@@ -12,7 +12,7 @@ use std::fmt;
 
 use super::decode::TYPE_TOKEN;
 use super::ir::{
-    BinOp, Callee, Const, Expr, ExprSugar, Head, Kind, Scalar, Stmt, StoreKind, UnOp, Var,
+    BinOp, Callee, Const, Expr, ExprSugar, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, UnOp, Var,
 };
 use super::names::Names;
 use super::passes::closures::Inline;
@@ -20,8 +20,8 @@ use super::passes::sugar_expressions::delegate_step;
 use super::passes::sugar_statements::enumerated;
 use super::passes::{async_await, closures};
 use super::print::{
-    bits_equal, callee_name, cells_of, declared_at, fits_int, made_in_place, reads_through,
-    script_enum, true_csharp, Tally,
+    axis, bare_elsewhere, bits_equal, bound_in_place_with, callee_name, cells_of, declared_at,
+    fits_int, hoisted_at, made_in_place, reads_through, script_enum, true_csharp, Tally,
 };
 use super::tree;
 use super::{Level, Options, Pass, Project};
@@ -79,10 +79,12 @@ pub fn agrees_within(f: &tree::Function, text: &str, limit: usize) -> Result<(),
         (None, Some(_)) => Ok(()),
         (None, None) => Err(missing("no such function", &f.head.name)),
         (Some(_), Some(_)) => Err(missing(&f.head.name, "a function with no body")),
-        (Some(body), None) => {
+        (Some(mut body), None) => {
+            enums::dropped_all(&mut body);
+            let none = Names::default();
             let held = Held {
                 head: &f.head,
-                names: Names::default(),
+                names: &none,
                 left: Cell::new(limit),
                 limit,
                 sharp: None,
@@ -117,7 +119,8 @@ pub fn agrees_source_within(
     receiver: bool,
     limit: usize,
 ) -> Result<(), ReparseError> {
-    agrees_written(f, text, options, receiver, limit, None, None)
+    let none = Names::default();
+    agrees_written(f, text, options, receiver, limit, (None, &none), None)
 }
 
 /// [`agrees_source`] of a text written with the project the printer had, which decides how a boxed value compared or converted is written.
@@ -128,7 +131,35 @@ pub fn agrees_source_with(
     receiver: bool,
     project: &Project,
 ) -> Result<(), ReparseError> {
-    agrees_written(f, text, options, receiver, MAX_NODES, Some(project), None)
+    let none = Names::default();
+    agrees_written(
+        f,
+        text,
+        options,
+        receiver,
+        MAX_NODES,
+        (Some(project), &none),
+        None,
+    )
+}
+
+/// [`agrees_source_with`] of a text written with the names `names` holds, whose natives list decides how a native's arguments and result are written.
+pub fn agrees_source_named(
+    f: &tree::Function,
+    text: &str,
+    options: Options,
+    project: &Project,
+    names: &Names,
+) -> Result<(), ReparseError> {
+    agrees_written(
+        f,
+        text,
+        options,
+        false,
+        MAX_NODES,
+        (Some(project), names),
+        None,
+    )
 }
 
 /// [`agrees_source_with`] of the text of a function written with the bodies `sited` names of `lambdas` where it binds them, as the export writes it: each lambda is read back as its parameters and its body.
@@ -140,27 +171,39 @@ pub(crate) fn agrees_source_binding(
     project: &Project,
     lambdas: &BTreeMap<u32, &tree::Function>,
     sited: &BTreeSet<u32>,
+    names: &Names,
 ) -> Result<(), ReparseError> {
     let bound = Some((lambdas, sited));
-    agrees_written(f, text, options, false, MAX_NODES, Some(project), bound)
+    agrees_written(
+        f,
+        text,
+        options,
+        false,
+        MAX_NODES,
+        (Some(project), names),
+        bound,
+    )
 }
 
 /// The lambdas a text is written with in place, and the offsets of those its function binds.
 type Bound<'b> = (&'b BTreeMap<u32, &'b tree::Function>, &'b BTreeSet<u32>);
 
-/// [`agrees_source_within`], with the project the printer had where it is given, and the lambdas written in place where they are.
+/// The project the printer had, where it had one, and the names it wrote with.
+type Written<'b> = (Option<&'b Project>, &'b Names);
+
+/// [`agrees_source_within`], with the project the printer had where it is given, the names it wrote with, and the lambdas written in place where they are.
 fn agrees_written(
     f: &tree::Function,
     text: &str,
     options: Options,
     receiver: bool,
     limit: usize,
-    project: Option<&Project>,
+    (project, names): Written<'_>,
     bound: Option<Bound<'_>>,
 ) -> Result<(), ReparseError> {
     let held = Held {
         head: &f.head,
-        names: Names::default(),
+        names,
         left: Cell::new(limit),
         limit,
         sharp: Some(options),
@@ -183,7 +226,10 @@ fn agrees_written(
         (None, Some(_)) => Ok(()),
         (None, None) => Err(missing("no such function", &f.head.name)),
         (Some(_), Some(_)) => Err(missing(&f.head.name, "a function with no body")),
-        (Some(body), None) => compare(&held.nodes(&f.body, 0)?, &body),
+        (Some(mut body), None) => {
+            enums::resolved(&mut body, project, names, options, &|name| name.to_owned());
+            compare(&held.hoisted(&f.body, held.nodes(&f.body, 0)?), &body)
+        }
     }
 }
 
@@ -239,6 +285,15 @@ const AT_MOST_ZERO: &str = "at most zero";
 
 /// `new T(a) { f_8 = b }`: the type, the constructor's arguments or none, then each field given its value.
 const INIT: &str = "new {}";
+
+/// A method called by its name alone in a method: the receiver's name and the method's, which the text may say of the receiver's method or of the free function of that name.
+const OWN: &str = "own";
+
+/// A local declared and given a zero: no statement where the local is one the source level declares at the top, and the assignment it reads as anywhere else.
+const DECLARED: &str = "declared";
+
+/// The mark a held body opens with: the names of the locals the source level declares at its top.
+const HOISTED: &str = "hoisted";
 
 /// The arguments of the constructor an object initialiser runs.
 const CTOR: &str = "new ()";
@@ -344,6 +399,11 @@ fn put_in(sk: &mut Sk, name: &str, value: &Sk) -> usize {
                 *sk = value.clone();
                 put += 1;
             }
+            // Each reading is the whole of what is written: a mention is one of them all.
+            Sk::Op(EITHER, items) => {
+                let each = items.iter_mut().map(|one| put_in(one, name, value));
+                put += each.max().unwrap_or(0);
+            }
             Sk::Op(_, items) | Sk::Call { args: items, .. } => open.extend(items.iter_mut()),
             Sk::Num(..) | Sk::Name(_) => {}
         }
@@ -429,14 +489,28 @@ fn member(base: Sk, name: &str) -> Sk {
             }
             ("double", "PositiveInfinity") => Sk::Num(f64::INFINITY.to_bits(), Lit::F64),
             ("double", "NegativeInfinity") => Sk::Num(f64::NEG_INFINITY.to_bits(), Lit::F64),
+            ("int", "MaxValue") => Sk::Num(i32::MAX as u64, Lit::Int),
+            ("uint", "MaxValue") => Sk::Num(u64::from(u32::MAX), Lit::Int),
             _ => Sk::Name(format!("{path}.{name}")),
         },
         other => Sk::Op(".", vec![other, Sk::Name(name.to_owned())]),
     }
 }
 
+/// The number a list's text stands for in `Hash("text")`: the hash of the text in lower case.
+// ⚠ A string is read as a name: `Hash` is never a name the printer gives what a call names.
+fn hashed(text: &str) -> Sk {
+    let bits = crate::hash::literal_string_hash(text.to_ascii_lowercase().as_bytes());
+    Sk::Num(u64::from(bits), Lit::Int)
+}
+
 /// A call; a reading of bits that is written as one is its operand.
 fn called(callee: Sk, mut args: Vec<Sk>) -> Sk {
+    if let (Sk::Name(name), [Sk::Name(text)]) = (&callee, args.as_slice()) {
+        if name == "Hash" {
+            return hashed(text);
+        }
+    }
     if let (Sk::Name(name), 1) = (&callee, args.len()) {
         let reading = name
             .strip_prefix("as_")
@@ -578,6 +652,10 @@ fn receives(receiver: &Sk, method: &str, callee: &Sk) -> bool {
             [base, Sk::Name(found)] => found == method && same(receiver, base),
             _ => false,
         },
+        Sk::Op(OWN, pair) => match pair.as_slice() {
+            [this, Sk::Name(found)] => found == method && same(receiver, this),
+            _ => false,
+        },
         _ => false,
     }
 }
@@ -591,6 +669,9 @@ fn same_call(name: &str, form: &Form, args: &[Sk], text: &Sk) -> bool {
     let by_name = |text: &Sk| match text {
         Sk::Op("()", items) => match items.split_first() {
             Some((Sk::Name(callee), given)) => callee == name && all(args, given),
+            Some((Sk::Op(OWN, pair), given)) => {
+                matches!(pair.get(1), Some(Sk::Name(callee)) if callee == name) && all(args, given)
+            }
             _ => false,
         },
         _ => false,
@@ -629,6 +710,16 @@ fn same_call(name: &str, form: &Form, args: &[Sk], text: &Sk) -> bool {
                 (true, ..) => by_name(text),
                 (false, Some(of), Sk::Op(".f", pair)) => match pair.as_slice() {
                     [base, Sk::Num(offset, _)] => offset == at && same(of, base),
+                    _ => false,
+                },
+                // The float a `Vector3` holds at the byte, by its member's name.
+                (false, Some(Sk::Name(of)), Sk::Name(path))
+                    if axis(*at).is_some_and(|axis| *path == format!("{of}.{axis}")) =>
+                {
+                    true
+                }
+                (false, Some(of), Sk::Op(".", pair)) if axis(*at).is_some() => match &pair[..] {
+                    [base, Sk::Name(member)] => axis(*at) == Some(member) && same(of, base),
                     _ => false,
                 },
                 (false, Some(of), text) => *whole && same(of, text),
@@ -696,6 +787,7 @@ fn same(held: &Sk, text: &Sk) -> bool {
         (Sk::Op(EITHER, held), text) => held.iter().any(|one| same(one, text)),
         (Sk::Num(a, _), Sk::Num(b, _)) => same_bits(*a, *b),
         (Sk::Name(a), Sk::Name(b)) => a == b,
+        (Sk::Name(held), Sk::Op(OWN, text)) => bare::same_own(held, text),
         (Sk::Op(a, xs), Sk::Op(b, ys)) => {
             a == b && xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| same(x, y))
         }
@@ -790,25 +882,43 @@ fn parted(text: Option<&Node>, held: Option<&Node>) -> String {
 }
 
 /// Holds the statements of the text against those of the function, block by block.
-// An explicit stack: a body nests as deep as its listing does.
+// An explicit stack: a body nests as deep as its listing does. A held block that opens with the
+// mark of what its body declares at the top takes each such local declared with its zero in the
+// text's block for no statement.
 fn compare(held: &[Node], text: &[Node]) -> Result<(), ReparseError> {
     let mut work = vec![(held, text)];
     while let Some((held, text)) = work.pop() {
+        let (hoisted, held): (&[Sk], &[Node]) = match held.split_first() {
+            Some((mark, rest)) if mark.word == HOISTED => (&mark.head, rest),
+            _ => (&[], held),
+        };
+        let declared_top = |t: &Node| {
+            let name = declared_name(t);
+            t.word == DECLARED
+                && hoisted
+                    .iter()
+                    .any(|h| matches!(h, Sk::Name(h) if Some(h.as_str()) == name))
+        };
+        let text: Vec<&Node> = text.iter().filter(|t| !declared_top(t)).collect();
         for n in 0..held.len().max(text.len()) {
-            let (h, t) = (held.get(n), text.get(n));
+            let (h, t) = (held.get(n), text.get(n).copied());
             // ⚠ A form either side does not read yet says nothing of what follows it in its block.
             let forms = (h.into_iter().chain(t)).find_map(|node| unread_in(&node.head));
             if let Some(form) = forms {
-                let line = t.or(text.last()).map_or(0, |t| t.line);
+                let line = t.or(text.last().copied()).map_or(0, |t| t.line);
                 return Err(ReparseError::Unread { line, form });
             }
             let (Some(h), Some(t)) = (h, t) else {
                 let line = text.get(n).or(text.last()).map_or(0, |t| t.line);
-                return Err(differs(line, text.get(n), held.get(n)));
+                return Err(differs(line, text.get(n).copied(), held.get(n)));
             };
             let heads =
                 h.head.len() == t.head.len() && h.head.iter().zip(&t.head).all(|(h, t)| same(h, t));
-            if h.word != t.word || !heads || h.blocks.len() != t.blocks.len() {
+            let word = match t.word {
+                DECLARED => "",
+                word => word,
+            };
+            if h.word != word || !heads || h.blocks.len() != t.blocks.len() {
                 return Err(differs(t.line, Some(t), Some(h)));
             }
             for (h, t) in h.blocks.iter().zip(&t.blocks) {
@@ -817,6 +927,17 @@ fn compare(held: &[Node], text: &[Node]) -> Result<(), ReparseError> {
         }
     }
     Ok(())
+}
+
+/// The local a declaration given its zero declares.
+fn declared_name(node: &Node) -> Option<&str> {
+    match node.head.as_slice() {
+        [Sk::Op("=", pair)] => match pair.first() {
+            Some(Sk::Name(name)) => Some(name),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Whether a case holds no statement, so that the labels after it are its own.
@@ -1060,6 +1181,8 @@ struct Parser<'a> {
     this: Option<String>,
     /// Whether a delegate bound to a lambda, as a statement of its own, is read as the lambda's parameters and body: else every lambda is a form not read.
     lambdas: bool,
+    /// The variables of the function being read that are named as a field is, declared so far.
+    own_locals: Vec<String>,
 }
 
 /// Reads every function of `text`, each of no more than `limit` statements and operands, hands each to `each` and returns the simple statements read.
@@ -1093,6 +1216,7 @@ fn read_in(
         limit,
         this,
         lambdas,
+        own_locals: Vec::new(),
     };
     parser.bump()?;
     while parser.tok != Tok::End {
@@ -1299,11 +1423,13 @@ impl<'a> Parser<'a> {
     /// Whether the `<` here opens type arguments that a `(` follows, as in `box<type_1>(x)`.
     fn generic_call_ahead(&self) -> bool {
         let mut ahead = self.clone();
-        ahead.generic(&mut String::new()).is_ok() && ahead.is("(")
+        // `F<T>(x)`, or a member of a generic type's instance: `Dictionary<K, V>.Method_3(x)`.
+        ahead.generic(&mut String::new()).is_ok() && (ahead.is("(") || ahead.is("."))
     }
 
     /// One function: its head, then its body.
     fn function(&mut self) -> Result<(String, Vec<Node>), ReparseError> {
+        self.own_locals.clear();
         self.modifiers()?;
         self.ty()?;
         let name = self.ident()?.to_owned();
@@ -1311,7 +1437,8 @@ impl<'a> Parser<'a> {
         while !self.is(")") {
             self.modifiers()?;
             self.ty()?;
-            self.ident()?;
+            let param = self.ident()?;
+            self.declares(param);
             if !self.eat(",")? {
                 break;
             }
@@ -1320,10 +1447,18 @@ impl<'a> Parser<'a> {
         Ok((name, self.block(0)?))
     }
 
+    /// Notes that `name` is declared a variable here: named as a field is, it is that variable wherever it stands alone.
+    fn declares(&mut self, name: &str) {
+        if field(name).is_some() {
+            self.own_locals.push(name.to_owned());
+        }
+    }
+
     /// The words before a head or a parameter that say how it is declared, which state nothing the body does.
     fn modifiers(&mut self) -> Result<(), ReparseError> {
-        const WORDS: [&str; 9] = [
+        const WORDS: [&str; 10] = [
             "static", "async", "virtual", "override", "public", "private", "unsafe", "ref", "out",
+            "internal",
         ];
         while matches!(&self.tok, Tok::Ident(word) if WORDS.contains(word)) {
             self.bump()?;
@@ -1405,10 +1540,14 @@ impl<'a> Parser<'a> {
 
     /// `x = (T a, U b) => value;` or `x = () => { .. };`: the variable given the lambda, the names of its parameters and its value, a block standing under the statement.
     fn bound_lambda(&mut self, line: u32, depth: u32) -> Result<Node, ReparseError> {
-        if self.declaration_ahead() {
+        let declared = self.declaration_ahead();
+        if declared {
             self.ty()?;
         }
         let name = self.ident()?.to_owned();
+        if declared {
+            self.declares(&name);
+        }
         self.expect("=")?;
         self.statements += 1;
         self.expect("(")?;
@@ -1417,7 +1556,9 @@ impl<'a> Parser<'a> {
             self.spend()?;
             self.modifiers()?;
             self.ty()?;
-            params.push(Sk::Name(self.ident()?.to_owned()));
+            let param = self.ident()?;
+            self.declares(param);
+            params.push(Sk::Name(param.to_owned()));
             if !self.eat(",")? {
                 break;
             }
@@ -1557,7 +1698,7 @@ impl<'a> Parser<'a> {
             "switch" => {
                 self.bump()?;
                 self.expect("(")?;
-                let head = vec![self.expr(depth)?];
+                let head = vec![self.switch_head(depth)?];
                 self.expect(")")?;
                 let blocks = vec![self.cases(depth)?];
                 Node {
@@ -1606,6 +1747,17 @@ impl<'a> Parser<'a> {
             }
             "yield" => {
                 self.bump()?;
+                if self.word("break") {
+                    self.bump()?;
+                    self.expect(";")?;
+                    out.push(Node {
+                        word: "yield break",
+                        head: Vec::new(),
+                        blocks: Vec::new(),
+                        line,
+                    });
+                    return Ok(());
+                }
                 self.expect_word("return")?;
                 let head = match self.is(";") {
                     true => Vec::new(),
@@ -1623,7 +1775,9 @@ impl<'a> Parser<'a> {
                 self.bump()?;
                 self.expect("(")?;
                 self.ty()?;
-                let item = Sk::Name(self.ident()?.to_owned());
+                let item = self.ident()?;
+                self.declares(item);
+                let item = Sk::Name(item.to_owned());
                 self.expect_word("in")?;
                 let source = self.expr(depth)?;
                 self.expect(")")?;
@@ -1650,7 +1804,9 @@ impl<'a> Parser<'a> {
                 if self.eat("(")? {
                     head.push(Sk::Name(self.ty()?));
                     if !self.is(")") {
-                        head.push(Sk::Name(self.ident()?.to_owned()));
+                        let name = self.ident()?;
+                        self.declares(name);
+                        head.push(Sk::Name(name.to_owned()));
                     }
                     self.expect(")")?;
                 }
@@ -1673,6 +1829,32 @@ impl<'a> Parser<'a> {
                 }
             }
             _ if self.lambdas && self.bound_ahead() => self.bound_lambda(line, depth)?,
+            _ if self.inlined_ahead() => self.inlined(line, depth)?,
+            // `T a = 0, b;`: each local given a value is assigned it, and one given its zero may be one declared at the top.
+            _ if self.declaration_ahead() => {
+                self.ty()?;
+                loop {
+                    let name = self.ident()?.to_owned();
+                    self.declares(&name);
+                    if self.eat("=")? {
+                        self.statements += 1;
+                        let value = self.expr(depth)?;
+                        let zero = matches!(&value, Sk::Num(0, _))
+                            || matches!(&value, Sk::Op("default", items) if items.is_empty());
+                        out.push(Node {
+                            word: if zero { DECLARED } else { "" },
+                            head: vec![assign(Sk::Name(name), value)],
+                            blocks: Vec::new(),
+                            line,
+                        });
+                    }
+                    if !self.eat(",")? {
+                        break;
+                    }
+                }
+                self.expect(";")?;
+                return Ok(());
+            }
             _ => {
                 let stated = self.simple(depth)?;
                 self.expect(";")?;
@@ -1701,21 +1883,9 @@ impl<'a> Parser<'a> {
             let line = self.line;
             let label = if self.word("case") {
                 self.bump()?;
-                let negative = self.eat("-")?;
-                let value = match self.bump()? {
-                    Tok::Num(bits, Lit::Int) => bits,
-                    other => {
-                        let what = format!("a case's number expected, not {}", describe(&other));
-                        return Err(self.refused(what));
-                    }
-                };
+                let label = self.case_label()?;
                 self.expect(":")?;
-                let value = if negative {
-                    value.wrapping_neg()
-                } else {
-                    value
-                };
-                Some(Sk::Num(value, Lit::Int))
+                Some(label)
             } else if self.word("default") && self.next_is(":") {
                 self.bump()?;
                 self.bump()?;
@@ -1794,6 +1964,9 @@ impl<'a> Parser<'a> {
             return Ok(Sk::Name("default".to_owned()));
         }
         self.expect_word("case")?;
+        if self.case_label_ahead() {
+            return self.case_label();
+        }
         let negative = self.eat("-")?;
         let number = match &self.tok {
             Tok::Num(bits, Lit::Int) => Some(*bits),
@@ -1820,12 +1993,14 @@ impl<'a> Parser<'a> {
         if self.declaration_ahead() {
             self.ty()?;
             let name = self.ident()?.to_owned();
+            self.declares(&name);
             if self.eat("=")? {
                 self.statements += 1;
                 return Ok(Some(assign(Sk::Name(name), self.expr(depth)?)));
             }
             while self.eat(",")? {
-                self.ident()?;
+                let name = self.ident()?;
+                self.declares(name);
             }
             return Ok(None);
         }
@@ -1962,7 +2137,8 @@ impl<'a> Parser<'a> {
         let mut e = self.primary(depth)?;
         loop {
             if self.eat("(")? {
-                e = called(e, self.list(")", depth)?);
+                let callee = bare::own_call(self.this.as_deref(), e);
+                e = called(callee, self.list(")", depth)?);
             } else if self.eat("[")? {
                 let index = self.expr(depth)?;
                 self.expect("]")?;
@@ -2078,7 +2254,20 @@ impl<'a> Parser<'a> {
                 Sk::Op("typeof", Vec::new())
             }
             Tok::Ident(_) if self.is("=>") => self.lambda(depth)?,
-            Tok::Ident(name) => Sk::Name(name.to_owned()),
+            // `f_10` alone in a method is the receiver's field, as `this.f_10` is.
+            Tok::Ident(name) if self.own_locals.iter().any(|own| own == name) => {
+                Sk::Name(name.to_owned())
+            }
+            // A method by its name alone, made a delegate of: the receiver's or the free function's.
+            Tok::Ident(name)
+                if !self.is("(") && self.this.is_some() && super::print::own_method(name) =>
+            {
+                bare::own_call(self.this.as_deref(), Sk::Name(name.to_owned()))
+            }
+            Tok::Ident(name) => match bare::own_field(self.this.as_deref(), name) {
+                Some(field) => field,
+                None => Sk::Name(name.to_owned()),
+            },
             other => {
                 let what = format!("an expression expected, not {}", describe(&other));
                 return Err(ReparseError::Syntax { line, what });
@@ -2534,6 +2723,7 @@ fn falls(body: &[tree::Stmt]) -> bool {
                 open.push(then);
                 open.push(els);
             }
+            Some(stmt) if super::passes::structure::never_runs_off(stmt) => {}
             _ => return true,
         }
     }
@@ -2617,7 +2807,7 @@ fn group_form(kind: tree::Group) -> Option<&'static str> {
 // and until it does the two differ, which is what the check is for.
 struct Held<'a> {
     head: &'a Head,
-    names: Names,
+    names: &'a Names,
     /// The statements and operands the function may still come to, of `limit`.
     left: Cell<usize>,
     limit: usize,
@@ -2642,6 +2832,15 @@ struct Held<'a> {
 }
 
 impl Held<'_> {
+    /// `nodes`, those of `body`, under the mark that names the locals the source level declares at the top of it.
+    // ⚠ Each body has its own: a lambda's variable may go by the name of one of its binder's.
+    fn hoisted(&self, body: &[tree::Stmt], nodes: Vec<Node>) -> Vec<Node> {
+        let names = (hoisted_at(body, self.head).into_iter()).map(|var| Sk::Name(self.var(var)));
+        let mut marked = vec![Node::held(HOISTED, names.collect(), Vec::new())];
+        marked.extend(nodes);
+        marked
+    }
+
     /// Whether the text is the source level's own and `pass` is on.
     fn on(&self, pass: Pass) -> bool {
         self.sharp.is_some_and(|options| options.on(pass))
@@ -2693,18 +2892,30 @@ impl Held<'_> {
     }
 
     /// A type's name as the source level writes it: a .NET primitive by its keyword.
-    // ⚠ A generic type's instance the project names is written with its arguments, which no
-    // function shows: such a name is held as it is listed, and the two then differ.
     fn type_name(&self, listed: &str) -> String {
-        match self.sharp().then(|| keyword(listed)).flatten() {
+        // An instance of a generic type a list names is that type and its arguments, as the printer
+        // writes it; the reader joins a type's arguments with no space.
+        let project = self.project.unwrap_or(Project::empty());
+        let instance = TypeKey::of_name(listed).filter(|key| {
+            let generic = (project.types.get(key)).is_some_and(|facts| facts.generic.is_some());
+            self.sharp() && generic && self.names.listed_type(listed).is_none()
+        });
+        if let Some(key) = instance {
+            return crate::gta6::script::project::types::display(project, self.names, key)
+                .replace(", ", ",");
+        }
+        // The user's name for a `type_` hash a list names, as the printer writes it, its arguments
+        // joined as the reader joins them.
+        let name = self.names.listed_type(listed).unwrap_or(listed);
+        match self.sharp().then(|| keyword(name)).flatten() {
             Some(keyword) => keyword.to_owned(),
-            None => listed.to_owned(),
+            None => name.replace(", ", ","),
         }
     }
 
     /// The name a call is written under, in the readable form of old or at the source level.
     fn callee_name(&self, callee: &Callee) -> String {
-        let listed = callee_name(callee, &self.names);
+        let listed = callee_name(callee, self.names);
         if !self.sharp() {
             return listed;
         }
@@ -3156,21 +3367,23 @@ impl Held<'_> {
                 statics,
             } => {
                 let space = if statics { "Static" } else { "Global" };
-                self.owned(
-                    program,
-                    format!("{space}_{offset:X}"),
-                    format!("{space}_{program:08X}_{offset:X}"),
-                )
+                // In true C# another program's global is a member of that program's class.
+                let other = match self.sharp.is_some_and(|options| true_csharp(&options)) {
+                    true => format!("program_{program:08X}.{space}_{offset:X}"),
+                    false => format!("{space}_{program:08X}_{offset:X}"),
+                };
+                self.owned(program, format!("{space}_{offset:X}"), other)
             }
             other => other.to_string(),
         }
     }
 
-    /// What belongs to `program`: `own` in the function's program, `other` in another.
+    /// What belongs to `program`: `own` in the function's program, under the program's name where a list names it, else `other`.
     fn owned(&self, program: u32, own: String, other: String) -> String {
-        match program == self.head.program {
-            true => own,
-            false => other,
+        match self.names.program(u64::from(program)) {
+            _ if program == self.head.program => own,
+            Some(name) => format!("{name}.{own}"),
+            None => other,
         }
     }
 
@@ -3438,6 +3651,9 @@ impl Held<'_> {
         if pass.is_some_and(|pass| !self.on(pass)) {
             return self.sk(e, d);
         }
+        if let Some(read) = self.property_use(kind, e, d)? {
+            return Ok(read);
+        }
         Ok(match (kind, e) {
             (ExprSugar::Field { .. }, Expr::LoadBytes { addr, offset, .. }) => {
                 self.field_sk(addr, *offset, d)?
@@ -3507,9 +3723,10 @@ impl Held<'_> {
                     _ => self.sk(e, d)?,
                 }
             }
-            // The rest the source level writes as the form of old does.
+            // The rest the source level writes as the form of old does, a method by the name the
+            // printer writes it under.
             (ExprSugar::Method, Expr::Call { callee, args, .. }) if !args.is_empty() => called(
-                member(self.sk(&args[0], d)?, last_name(callee)),
+                member(self.sk(&args[0], d)?, &self.called_name(callee)),
                 self.list(&args[1..], d)?,
             ),
             // A static property of the runtime's own types, by the type that declares it.
@@ -3607,7 +3824,7 @@ impl Held<'_> {
                 Some(Form::Made(self.type_name(&ty.name)))
             }
             // A receiver whose own type is the class is written in front of the method.
-            (Callee::Virtual { method, .. }, [_, ..]) => Some(Form::Method(method.clone())),
+            (Callee::Virtual { .. }, [_, ..]) => Some(Form::Method(self.called_name(callee))),
             // A type's own equality over two values of several cells is written with its sign.
             (Callee::Builtin { path, .. }, [_, _]) => match path.rsplit('.').next() {
                 Some("op_Equality") => Some(Form::Sign {
@@ -4024,6 +4241,9 @@ impl Held<'_> {
             }
             self.node(stmt, &mut out, d)?;
         }
+        if depth == 0 {
+            self.tail_jumps(stmts, &mut out);
+        }
         Ok(out)
     }
 
@@ -4142,6 +4362,12 @@ impl Held<'_> {
             }
             tree::Stmt::Switch { value, cases } => {
                 let mut all: Vec<Node> = Vec::new();
+                let every: Vec<i64> = cases
+                    .iter()
+                    .flat_map(|c| &c.labels)
+                    .flatten()
+                    .copied()
+                    .collect();
                 for (n, case) in cases.iter().enumerate() {
                     let labels = case.labels.iter().map(|label| match label {
                         Some(value) => Sk::Num(*value as u64, Lit::Int),
@@ -4160,7 +4386,8 @@ impl Held<'_> {
                         _ => all.push(Node::held("case", labels, vec![body])),
                     }
                 }
-                Node::held("switch", vec![self.sk(value, d)?], vec![all])
+                let head = self.switch_head(value, &every, d)?;
+                Node::held("switch", vec![head], vec![all])
             }
             tree::Stmt::Break => bare("break"),
             tree::Stmt::Continue => bare("continue"),
@@ -4238,9 +4465,14 @@ impl Held<'_> {
                     }
                 }
             }
+            tree::Sugar::Yield { .. } if on(Pass::Iterators) && async_await::breaks(sugar) => {
+                out.push(Node::held("yield break", Vec::new(), Vec::new()));
+            }
             tree::Sugar::Yield { value, .. } if on(Pass::Iterators) => match value.as_slice() {
                 // The one statement that keeps what is yielded says what that is.
-                [Stmt::Assign { value: kept, .. } | Stmt::Store { value: kept, .. }] => {
+                [Stmt::Assign { value: kept, .. }
+                | Stmt::Store { value: kept, .. }
+                | Stmt::StoreBytes { value: kept, .. }] => {
                     let yielded = vec![self.sk(kept, d)?];
                     out.push(Node::held("yield", yielded, Vec::new()));
                 }
@@ -4313,6 +4545,7 @@ impl Held<'_> {
                 let Some((value, labels)) = switched(arms) else {
                     return self.lowered(sugar, out, d);
                 };
+                let head = self.arms_head(arms, value, &labels, d)?;
                 // Each arm is left by a `break`: in the tests it stands for, no arm runs into the next.
                 let closed = |body: &[tree::Stmt]| -> Result<Vec<Node>, ReparseError> {
                     let mut nodes = self.nodes(body, d)?;
@@ -4336,7 +4569,7 @@ impl Held<'_> {
                     let label = vec![Sk::Name("default".to_owned())];
                     all.push(Node::held("case", label, vec![closed(default)?]));
                 }
-                out.push(Node::held("switch", vec![self.sk(value, d)?], vec![all]));
+                out.push(Node::held("switch", vec![head], vec![all]));
             }
             tree::Sugar::Event { seed, round, again } if on(Pass::Events) => {
                 let Some(read) = closures::subscription(seed, round, again) else {
@@ -4355,6 +4588,9 @@ impl Held<'_> {
                     self.lowered(sugar, out, d)?;
                 }
             }
+            tree::Sugar::Inlined { .. } if on(Pass::Inlined) => self.inlined(sugar, out, d)?,
+            tree::Sugar::InlinedForeach { .. } => self.inlined_foreach(sugar, out, d)?,
+            tree::Sugar::Tail { .. } if on(Pass::Inlined) => self.tail(sugar, out, d)?,
             _ => self.lowered(sugar, out, d)?,
         }
         Ok(())
@@ -4569,6 +4805,24 @@ impl Held<'_> {
             {
                 Sk::Name(self.function(*program, *at))
             }
+            // Another program's member bound to an object, where nothing else goes by its name.
+            (_, Expr::FunctionRef { program, at })
+                if *program != self.head.program
+                    && (self.project)
+                        .zip(self.sharp)
+                        .is_some_and(|(project, options)| {
+                            bare_elsewhere(
+                                project,
+                                self.names,
+                                &options,
+                                self.head.program,
+                                *program,
+                                *at,
+                            )
+                        }) =>
+            {
+                on(&format!("func_{:06X}", at & 0x00FF_FFFF))?
+            }
             _ => made(
                 self.type_name(&ty.name),
                 vec![self.sk(bound, d)?, self.sk(function, d)?],
@@ -4608,7 +4862,7 @@ impl Held<'_> {
         };
         let inner = Held {
             head: &body.head,
-            names: Names::default(),
+            names: self.names,
             left: Cell::new(self.left.get()),
             limit: self.limit,
             sharp: self.sharp,
@@ -4616,8 +4870,11 @@ impl Held<'_> {
             sites: declared_at(stmts, &body.head),
             tally: Tally::of(stmts),
             project: self.project,
-            lambdas: None,
-            sited: BTreeSet::new(),
+            lambdas: self.lambdas,
+            sited: match (self.lambdas, self.sharp) {
+                (Some(all), Some(options)) => bound_in_place_with(body, all, options),
+                _ => BTreeSet::new(),
+            },
             bound: Some((Var::Param(0), object)),
         };
         // The receiver is no parameter, nor is a cell of a value of several the body never names.
@@ -4643,7 +4900,10 @@ impl Held<'_> {
         }
         let (value, blocks) = match form {
             Inline::Value(value) => (inner.sk(value, d)?, Vec::new()),
-            Inline::Block(stmts) => (Sk::Op(BLOCK, Vec::new()), vec![inner.nodes(stmts, d)?]),
+            Inline::Block(stmts) => {
+                let nodes = inner.nodes(stmts, d)?;
+                (Sk::Op(BLOCK, Vec::new()), vec![inner.hoisted(stmts, nodes)])
+            }
         };
         self.left.set(inner.left.get());
         let lambda = Sk::Op(LAMBDA, vec![Sk::Op(PARAMS, params), value]);
@@ -4789,6 +5049,9 @@ impl Held<'_> {
                 out.push(Node::held("await", vec![awaited], Vec::new()));
                 self.simples(after, out, d)?;
             }
+            tree::Sugar::Yield { .. } if async_await::breaks(sugar) => {
+                out.push(Node::held("yield break", Vec::new(), Vec::new()));
+            }
             tree::Sugar::Yield { value, .. } => {
                 self.simples(value, out, d)?;
                 out.push(Node::held("yield", Vec::new(), Vec::new()));
@@ -4868,11 +5131,29 @@ impl Held<'_> {
             },
             tree::Sugar::SwitchOn { .. }
             | tree::Sugar::Event { .. }
-            | tree::Sugar::Cached { .. } => self.lowered(sugar, out, d)?,
+            | tree::Sugar::Cached { .. }
+            | tree::Sugar::Inlined { .. }
+            | tree::Sugar::Tail { .. }
+            | tree::Sugar::InlinedForeach { .. } => self.lowered(sugar, out, d)?,
         }
         Ok(())
     }
 }
+
+#[path = "reparse_bare.rs"]
+mod bare;
+#[path = "reparse_enums.rs"]
+mod enums;
+#[path = "reparse_file.rs"]
+mod file;
+#[path = "reparse_inlined.rs"]
+mod inlined;
+#[path = "reparse_property.rs"]
+mod property;
+pub use file::{agrees_file, unfiled, Unfiled};
+#[path = "reparse_members.rs"]
+mod members;
+pub use members::agrees_members;
 
 #[cfg(test)]
 #[path = "reparse_tests.rs"]

@@ -245,7 +245,9 @@ fn an_id_alone_builds_with_a_plain_sentence_and_ships_no_file() {
 
 /// A cooker that makes the file of the source as the build's own does.
 fn cook() -> impl Fn(&Path, &Path) -> Result<PathBuf, Vec<String>> {
-    |source: &Path, scratch: &Path| or_source::cook::cook_source(source, scratch)
+    |source: &Path, scratch: &Path| {
+        or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
+    }
 }
 
 #[test]

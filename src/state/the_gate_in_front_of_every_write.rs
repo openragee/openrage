@@ -129,6 +129,44 @@ fn the_gate_stands_in_front_of_every_write() {
             "answer_defrag",
             "the defragment's write, asked again once the preview is answered",
         ),
+        (
+            "batch.rs",
+            "batch_export",
+            "writing what a batch makes of the rows into the folder a picker chose",
+        ),
+        (
+            "overlay_refresh.rs",
+            "refresh_overlay_copy",
+            "rebuilding an overlay copy from the patched archive",
+        ),
+        (
+            "gta6_resource_save.rs",
+            "save_edited_resource",
+            "saving a GTA VI resource file's edited sections over it",
+        ),
+        (
+            "rpf9_scan.rs",
+            "extract_scanned_bodies",
+            "writing the bodies a scan found into the folder a picker chose",
+        ),
+        (
+            "gta6_modding/batch_export.rs",
+            "gta6_batch_export",
+            "writing GTA VI files as people open them into the folder a picker chose",
+        ),
+        (
+            "gta6_modding/text_search.rs",
+            "save_gta6_text_edits",
+            "writing copies of GTA VI archives with edited texts into the folder a picker chose",
+        ),
+        (
+            "gta6_modding/mod_package.rs",
+            "make_gta6_package_in",
+            "writing a GTA VI mod package into the folder a picker chose",
+        ),
+        // ⚠ Not `answer_gta6_apply` in `gta6_modding/mod_package_install.rs`: installing a
+        // package is the one write into GTA VI's install, which the gate refuses in every
+        // mode, and it is asked by a question of its own.
     ];
 
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state");
@@ -371,6 +409,42 @@ fn read_only_refuses_saving_an_archive_in_the_overlay() {
     assert!(
         std::fs::read(&overlay).expect("overlay") == bytes,
         "`ReadOnly` writes nothing inside an install, the overlay included"
+    );
+}
+
+/// No mode writes into GTA VI's install, its root and `mods` folder included, and a refusal offers neither a mode nor an overlay copy.
+#[test]
+fn no_mode_writes_into_gta_vi_s_install() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let config = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Game configVersion=\"1\">\n  <TitleId>{}</TitleId>\n</Game>\n",
+        or_title::Game::GtaVI.profile().gdk_title_id().expect("GTA VI's title id")
+    );
+    let marker = tmp.path().join(or_title::game::profile::GDK_CONFIG);
+    std::fs::write(marker, config).expect("config");
+    let shipped = tmp.path().join("common.rpf");
+    std::fs::write(&shipped, b"shipped archive").expect("archive");
+    let in_mods = tmp.path().join("mods").join("common.rpf");
+
+    let mut state = super::AppState::new();
+    state.retail_edit_session_allow = true;
+    for mode in EditMode::ALL {
+        state.prefs.edit_mode = mode;
+        for target in [tmp.path(), shipped.as_path(), in_mods.as_path()] {
+            assert_eq!(
+                state.gate_permits(Some(target)),
+                super::GateOutcome::Refused,
+                "{mode:?} wrote into {target:?}"
+            );
+        }
+    }
+    assert_eq!(
+        state.refused_write, None,
+        "no mode permits it, so none is offered"
+    );
+    assert_eq!(
+        state.overlay_copy.offer, None,
+        "nor a copy the gate would refuse"
     );
 }
 

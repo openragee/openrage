@@ -213,12 +213,15 @@ impl Around<'_> {
         if !self.kinds || returns != Some(1) {
             return None;
         }
-        let kind = self.project.slot_result(TypeKey::of_name(ty)?, *slot)?;
+        let held = self.project.slot(TypeKey::of_name(ty)?, *slot)?;
+        let kind = self.project.slot_results.get(&held)?;
         let lat = kinds::stated(kind);
         if lat == Lat::None {
             return None;
         }
-        let widened = self.interproc && kinds::narrow(kind) && !kind.is_float();
+        // ⚠ A list's word on a native's result says nothing of the cell's upper half.
+        let proved = !self.project.stated.slots.contains(&held);
+        let widened = self.interproc && proved && kinds::narrow(kind) && !kind.is_float();
         Some((lat, widened.then(|| kind.clone())))
     }
 }

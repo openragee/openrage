@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// `DDS `, little-endian.
 pub const DDS_MAGIC: u32 = 0x2053_4444;
@@ -163,7 +163,7 @@ impl Dds {
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(|source| IoError::FileReadFailed {
+        let bytes = std::fs::read(path).map_err(|source| Error::FileReadFailed {
             path: path.to_path_buf(),
             source,
         })?;
@@ -286,16 +286,17 @@ impl Dds {
 
     pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
-        std::fs::write(path, self.to_bytes()?).map_err(|source| IoError::FileWriteFailed {
+        std::fs::write(path, self.to_bytes()?).map_err(|source| Error::FileWriteFailed {
             path: path.to_path_buf(),
             source,
         })
     }
 }
 
-fn invalid(context: impl Into<String>) -> IoError {
-    IoError::InvalidData {
-        context: context.into(),
+fn invalid(context: impl Into<String>) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     }
 }
 

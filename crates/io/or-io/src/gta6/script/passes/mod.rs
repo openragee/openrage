@@ -12,6 +12,7 @@ pub mod async_await;
 pub mod classes;
 pub mod closures;
 pub mod coalesce;
+pub mod default_last;
 pub mod fields;
 pub mod forward;
 pub mod interproc;

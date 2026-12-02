@@ -1457,7 +1457,7 @@ impl<'m> Decoder<'m> {
 pub(crate) mod tests {
     use super::*;
     use crate::meta::binary::{parse_meta_binary_full, write_meta_binary, BinaryFormat};
-    use crate::meta::diagnostics::Diagnostics;
+    use crate::meta::diagnostics::DecodeGaps;
     use crate::meta::schema::SchemaLibrary;
 
     pub(crate) const ROOT: u32 = 0x1111_0001;
@@ -1627,7 +1627,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn open(bytes: &[u8]) -> Result<(MetaInstance, crate::meta::binary::MetaLayout)> {
-        parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut Diagnostics::strict())
+        parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut DecodeGaps::strict())
     }
 
     fn name(hash: u32) -> String {

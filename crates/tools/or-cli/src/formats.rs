@@ -569,7 +569,7 @@ fn metadata(
 ) -> Option<(String, bool)> {
     let (reader, parsed) = match container {
         Container::Meta(format) => {
-            let mut diags = or_io::meta::diagnostics::Diagnostics::lenient();
+            let mut diags = or_io::meta::diagnostics::DecodeGaps::lenient();
             let parsed = or_io::meta::binary::parse_meta_binary_with(library, bytes, &mut diags)
                 .map(|instance| {
                     or_io::meta::binary::root_types::name_for(

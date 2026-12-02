@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
-use or_io::Generation;
 use or_project::{
     build_root, find_sources, links::linked_sources, shadow_root, since_last_build, Container,
     Diff, ModuleKind, Plan, Presence, Source as Held,
@@ -409,7 +408,7 @@ fn source_row(folder: &Path, shadow: &Path, content: &str) -> AssetRow {
     let (bytes, listed) = textures_of(folder);
     let of_pictures = !(is_model || is_metadata || is_particles || is_bounds || is_paths);
     let bytes = of_pictures.then_some(bytes);
-    let target = Generation::from_slug(&manifest.target).map(Generation::edition_label);
+    let target = Some(manifest.target.edition_label());
     // ⚠ No target and no platform among the facts: the layout a source compiles to is its manifest's and nothing a person chooses, and a build compiles it for the platforms the build states.
     let mut facts = vec![
         (tr!("Came from"), came_from(&manifest.origin)),

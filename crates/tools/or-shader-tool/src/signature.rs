@@ -15,6 +15,13 @@ fn name_at(bytes: &[u8], at: usize) -> Option<String> {
 
 /// The elements of one signature part, whose elements are `stride` bytes and start with `skip` bytes before the 24-byte element proper.
 fn elements(part: &[u8], skip: usize) -> Vec<SignatureElement> {
+    (elements_used(part, skip).into_iter())
+        .map(|(element, _)| element)
+        .collect()
+}
+
+/// [`elements`], each with the mask of the components the program says it uses: for an input, the ones it reads.
+fn elements_used(part: &[u8], skip: usize) -> Vec<(SignatureElement, u8)> {
     let Some(count) = u32_at(part, 0) else {
         return Vec::new();
     };
@@ -31,19 +38,32 @@ fn elements(part: &[u8], skip: usize) -> Vec<SignatureElement> {
         ) else {
             return Vec::new();
         };
-        let Some(mask) = part.get(at + 20) else {
+        let (Some(mask), Some(used)) = (part.get(at + 20), part.get(at + 21)) else {
             return Vec::new();
         };
-        out.push(SignatureElement {
-            semantic: name,
-            index,
-            system_value,
-            component_type,
-            register,
-            mask: *mask,
-        });
+        out.push((
+            SignatureElement {
+                semantic: name,
+                index,
+                system_value,
+                component_type,
+                register,
+                mask: *mask,
+            },
+            *used,
+        ));
     }
     out
+}
+
+/// The inputs of a container that its program reads a component of.
+pub fn inputs_read(blob: &DxbcBlob<'_>) -> Vec<SignatureElement> {
+    (blob.parts().iter())
+        .filter(|part| &part.tag == b"ISGN")
+        .flat_map(|part| elements_used(part.data, 0))
+        .filter(|(_, read)| *read != 0)
+        .map(|(element, _)| element)
+        .collect()
 }
 
 /// The input and output signature of a container; a part that is missing or does not read gives an empty one.

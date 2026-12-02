@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{Described, Plain, Ptr, Reach, Record, Tagged, VariantOf};
 use crate::desc::{FieldRepr, Image, Unresolvable};
-pub use crate::error::ViewError;
+pub use crate::error::Error;
 
 /// What `View<'a, T>` derefs to: `#[record]` generates one per record, holding
 /// its accessors, and it derefs on to `T` for the fields.
@@ -52,20 +52,18 @@ impl<'a, T: Record> View<'a, T> {
     }
 
     /// The record at `offset` in `img`.
-    pub fn at_offset(img: Image<'a>, offset: usize) -> Result<Self, ViewError> {
+    pub fn at_offset(img: Image<'a>, offset: usize) -> Result<Self, Error> {
         RawView::at_offset(img, offset).map(Self::from_raw)
     }
 
     /// The record `address` points at.
-    pub fn at_address(img: Image<'a>, address: u64) -> Result<Self, ViewError> {
-        let offset = img
-            .resolve(address)
-            .map_err(|reason| ViewError::BadPointer {
-                ty: T::name().into(),
-                field: "<root>",
-                address,
-                reason: reason.to_string().into(),
-            })?;
+    pub fn at_address(img: Image<'a>, address: u64) -> Result<Self, Error> {
+        let offset = img.resolve(address).map_err(|reason| Error::BadPointer {
+            ty: T::name().into(),
+            field: "<root>",
+            address,
+            reason: reason.to_string().into(),
+        })?;
         Self::at_offset(img, offset)
     }
 
@@ -84,7 +82,7 @@ impl<'a, T: Record> View<'a, T> {
     }
 
     /// The same bytes as the variant `V`, when the base's tag selects it.
-    pub fn variant<V: VariantOf<T>>(this: &Self) -> Result<Option<View<'a, V>>, ViewError>
+    pub fn variant<V: VariantOf<T>>(this: &Self) -> Result<Option<View<'a, V>>, Error>
     where
         T: Tagged,
     {
@@ -96,11 +94,11 @@ impl<'a, T: Record> View<'a, T> {
 }
 
 /// `bytes[at..]` as a `&T`, checked for room and for alignment.
-fn cast<T: Plain + Described>(bytes: &[u8], at: usize) -> Result<&T, ViewError> {
+fn cast<T: Plain + Described>(bytes: &[u8], at: usize) -> Result<&T, Error> {
     let () = T::__LAYOUT;
     let len = std::mem::size_of::<T>();
     if at.checked_add(len).is_none_or(|end| end > bytes.len()) {
-        return Err(ViewError::OutOfBounds {
+        return Err(Error::OutOfBounds {
             ty: T::name(),
             offset: at,
             len,
@@ -109,7 +107,7 @@ fn cast<T: Plain + Described>(bytes: &[u8], at: usize) -> Result<&T, ViewError> 
     }
     let ptr = bytes.as_ptr().wrapping_add(at);
     if ptr.align_offset(std::mem::align_of::<T>()) != 0 {
-        return Err(ViewError::Misaligned {
+        return Err(Error::Misaligned {
             ty: T::name(),
             offset: at,
             align: std::mem::align_of::<T>(),
@@ -126,13 +124,13 @@ fn cast_run<'a, T: Plain>(
     at: usize,
     n: usize,
     ty: &dyn Fn() -> String,
-) -> Result<&'a [T], ViewError> {
+) -> Result<&'a [T], Error> {
     if n == 0 {
         return Ok(&[]);
     }
     let len = n.saturating_mul(std::mem::size_of::<T>());
     if at.checked_add(len).is_none_or(|end| end > bytes.len()) {
-        return Err(ViewError::OutOfBounds {
+        return Err(Error::OutOfBounds {
             ty: ty(),
             offset: at,
             len,
@@ -141,7 +139,7 @@ fn cast_run<'a, T: Plain>(
     }
     let ptr = bytes.as_ptr().wrapping_add(at);
     if ptr.align_offset(std::mem::align_of::<T>()) != 0 {
-        return Err(ViewError::Misaligned {
+        return Err(Error::Misaligned {
             ty: ty(),
             offset: at,
             align: std::mem::align_of::<T>(),
@@ -166,7 +164,7 @@ impl<T> Clone for RawView<'_, T> {
 impl<T> Copy for RawView<'_, T> {}
 
 impl<'a, T: Record> RawView<'a, T> {
-    fn at_offset(img: Image<'a>, offset: usize) -> Result<Self, ViewError> {
+    fn at_offset(img: Image<'a>, offset: usize) -> Result<Self, Error> {
         Ok(Self {
             t: cast::<T>(img.bytes(), offset)?,
             img,
@@ -179,11 +177,11 @@ impl<'a, T: Record> RawView<'a, T> {
         self.t
     }
 
-    fn resolve(&self, field: &'static str, address: u64) -> Result<Option<usize>, ViewError> {
+    fn resolve(&self, field: &'static str, address: u64) -> Result<Option<usize>, Error> {
         match self.img.resolve(address) {
             Ok(offset) => Ok(Some(offset)),
             Err(Unresolvable::Null) => Ok(None),
-            Err(reason) => Err(ViewError::BadPointer {
+            Err(reason) => Err(Error::BadPointer {
                 ty: T::name().into(),
                 field,
                 address,
@@ -206,7 +204,7 @@ impl<'a, T: Record> RawView<'a, T> {
         &self,
         field: &'static str,
         address: u64,
-    ) -> Result<Option<View<'a, U>>, ViewError> {
+    ) -> Result<Option<View<'a, U>>, Error> {
         match self.resolve(field, address)? {
             None => Ok(None),
             Some(offset) => View::at_offset(self.img, offset).map(Some),
@@ -214,14 +212,14 @@ impl<'a, T: Record> RawView<'a, T> {
     }
 
     #[doc(hidden)]
-    pub fn __str(&self, field: &'static str, address: u64) -> Result<Option<&'a CStr>, ViewError> {
+    pub fn __str(&self, field: &'static str, address: u64) -> Result<Option<&'a CStr>, Error> {
         let Some(offset) = self.resolve(field, address)? else {
             return Ok(None);
         };
         let tail = self.img.bytes().get(offset..).unwrap_or(&[]);
         CStr::from_bytes_until_nul(tail)
             .map(Some)
-            .map_err(|_| ViewError::OutOfBounds {
+            .map_err(|_| Error::OutOfBounds {
                 ty: format!("{}.{field}", T::name()),
                 offset,
                 len: tail.len() + 1,
@@ -235,12 +233,12 @@ impl<'a, T: Record> RawView<'a, T> {
         field: &'static str,
         address: u64,
         n: usize,
-    ) -> Result<Run<'a, U>, ViewError> {
+    ) -> Result<Run<'a, U>, Error> {
         if n == 0 {
             return Ok(Run::empty(self.img));
         }
         let Some(offset) = self.resolve(field, address)? else {
-            return Err(ViewError::BadPointer {
+            return Err(Error::BadPointer {
                 ty: T::name().into(),
                 field,
                 address,
@@ -258,11 +256,7 @@ impl<'a, T: Record> RawView<'a, T> {
     }
 
     #[doc(hidden)]
-    pub fn __trailing<U: Plain>(
-        &self,
-        field: &'static str,
-        n: usize,
-    ) -> Result<Run<'a, U>, ViewError> {
+    pub fn __trailing<U: Plain>(&self, field: &'static str, n: usize) -> Result<Run<'a, U>, Error> {
         let offset = self.at + std::mem::size_of::<T>();
         let items = cast_run::<U>(self.img.bytes(), offset, n, &|| {
             format!("{}.{field}", T::name())
@@ -279,11 +273,11 @@ impl<'a, T: Record> RawView<'a, T> {
         &self,
         field: &'static str,
         address: u64,
-    ) -> Result<Option<View<'a, U>>, ViewError> {
+    ) -> Result<Option<View<'a, U>>, Error> {
         let Some(offset) = self.resolve(field, address)? else {
             return Ok(None);
         };
-        let not_a_member = || ViewError::NotAMember {
+        let not_a_member = || Error::NotAMember {
             ty: T::name().into(),
             field,
             member: U::name().into(),
@@ -405,14 +399,14 @@ impl<'a, T: Record> Run<'a, T> {
 
 impl<'a, T: Record> Run<'a, Ptr<T>> {
     /// What element `index` points at; `None` for a null slot.
-    pub fn follow(&self, index: usize) -> Result<Option<View<'a, T>>, ViewError> {
+    pub fn follow(&self, index: usize) -> Result<Option<View<'a, T>>, Error> {
         let Some(slot) = self.items.get(index) else {
             return Ok(None);
         };
         match self.img.resolve(slot.raw()) {
             Ok(offset) => View::at_offset(self.img, offset).map(Some),
             Err(Unresolvable::Null) => Ok(None),
-            Err(reason) => Err(ViewError::BadPointer {
+            Err(reason) => Err(Error::BadPointer {
                 ty: format!("[{}]", T::name()).into(),
                 field: "<element>",
                 address: slot.raw(),

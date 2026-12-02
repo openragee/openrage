@@ -24,7 +24,7 @@ fn a_sampler_is_a_comparison_sampler_only_when_the_module_says_so() {
 #[test]
 fn a_resource_becomes_the_layout_entry_that_holds_it() {
     let both = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
-    let entry = Resource::Uniform { size: 64 }.layout_entry(9, both);
+    let entry = Resource::Uniform { size: 64 }.layout_entry(9, both, false);
     assert_eq!((entry.binding, entry.visibility), (9, both));
     assert!(matches!(
         entry.ty,
@@ -34,7 +34,7 @@ fn a_resource_becomes_the_layout_entry_that_holds_it() {
             min_binding_size: None
         }
     ));
-    let sampler = Resource::Sampler { comparison: true }.layout_entry(1, both);
+    let sampler = Resource::Sampler { comparison: true }.layout_entry(1, both, false);
     assert!(matches!(
         sampler.ty,
         wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)
@@ -44,7 +44,7 @@ fn a_resource_becomes_the_layout_entry_that_holds_it() {
         sample: wgpu::TextureSampleType::Float { filterable: true },
         multisampled: false,
     }
-    .layout_entry(2, both);
+    .layout_entry(2, both, false);
     assert!(matches!(
         texture.ty,
         wgpu::BindingType::Texture {

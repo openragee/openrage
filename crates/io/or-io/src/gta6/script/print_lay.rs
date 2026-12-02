@@ -1,7 +1,8 @@
 //! Breaking a statement that passes the width into lines, and a comment into lines of words.
 //!
-//! ⚠ Only a space becomes a line end, never one inside a string or inside the comment a
-//! statement ends with, so the text reads the same broken or not.
+//! ⚠ Only a space becomes a line end, or the place just inside the bracket of a call or of an
+//! initialiser a statement with no other place to cut is cut at, never one inside a string or
+//! inside the comment a statement ends with, so the text reads the same broken or not.
 
 /// The widest line written, counted in characters with its indentation.
 pub(super) const WIDTH: usize = 120;
@@ -29,12 +30,14 @@ enum Place {
     Sum,
     /// After the `=` of an assignment: cut only where a statement holds no other place.
     Assign,
+    /// Just inside the `(` of a call or the `{` of an initialiser: cut only where there is no `=` either.
+    Open,
 }
 
 impl Place {
     /// Whether every place of the kind breaks once one does; the others break only where a line is full.
     fn all(self) -> bool {
-        matches!(self, Place::Choice | Place::Or | Place::And)
+        matches!(self, Place::Choice | Place::Or | Place::And | Place::Open)
     }
 }
 
@@ -94,6 +97,87 @@ pub(super) fn comment(text: &str, indent: usize) -> String {
     out
 }
 
+/// `text`, a file, with each head laid over lines before a block laid again: on one line where it fits, its offset's comment over it where only the head fits, else as it stands.
+// ⚠ A head is laid where it is written, before the runtime's types take their short names: a
+// head cut then may fit after.
+pub(super) fn heads_relaid(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let opened = |s: &str| s.matches('(').count() as isize - s.matches(')').count() as isize;
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let code = line.trim_start();
+        let indent = line.len() - code.len();
+        let code = code.trim_end();
+        let mut depth = opened(code);
+        let pad = &line[..indent];
+        let slot = |comment: &str| {
+            comment.strip_prefix("func_").is_some_and(|digits| {
+                digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+        };
+        // A head of one line that passes the width only by its offset's comment has the comment over it.
+        let brace_next = lines.get(i + 1).map(|next| next.trim_end()) == Some(&format!("{pad}{{"));
+        if let (true, Some((head, comment))) = (brace_next, code.split_once(" // ")) {
+            let wide = indent + code.chars().count() > WIDTH;
+            if wide
+                && slot(comment)
+                && indent + head.chars().count() <= WIDTH
+                && !head.starts_with("//")
+            {
+                out.push_str(&format!("{pad}// {comment}\n{pad}{head}\n"));
+                i += 1;
+                continue;
+            }
+        }
+        if code.starts_with("//") || !code.ends_with([',', '(']) || depth <= 0 {
+            out.push_str(line);
+            i += 1;
+            continue;
+        }
+        let mut joined = code.to_owned();
+        let mut j = i + 1;
+        while depth > 0 && j < lines.len() {
+            let next = lines[j].trim_start();
+            if lines[j].len() - next.len() < indent + 4 {
+                break;
+            }
+            let next = next.trim_end();
+            // A cut just inside a call's bracket dropped no space.
+            if !joined.ends_with('(') {
+                joined.push(' ');
+            }
+            joined.push_str(next);
+            depth += opened(next);
+            j += 1;
+        }
+        let brace = lines.get(j).map(|next| next.trim_end()) == Some(&format!("{pad}{{"));
+        let laid = match (depth == 0 && brace, joined.split_once(" // ")) {
+            (true, _) if indent + joined.chars().count() <= WIDTH => {
+                Some(format!("{pad}{joined}\n"))
+            }
+            (true, Some((head, comment)))
+                if slot(comment) && indent + head.chars().count() <= WIDTH =>
+            {
+                Some(format!("{pad}// {comment}\n{pad}{head}\n"))
+            }
+            _ => None,
+        };
+        match laid {
+            Some(laid) => {
+                out.push_str(&laid);
+                i = j;
+            }
+            None => {
+                out.push_str(line);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Writes `text` from column `col` on and returns the column it ends at.
 fn put(out: &mut String, text: &str, indent: usize, col: usize, nested: usize) -> usize {
     let len = text.chars().count();
@@ -125,6 +209,11 @@ fn put(out: &mut String, text: &str, indent: usize, col: usize, nested: usize) -
     col
 }
 
+/// Whether `b` may end a name: the bracket after one is a call's.
+fn named(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'>'
+}
+
 /// `text` cut at the loosest places of the shallowest brackets that hold a place, and the kind of those places.
 // A part keeps the comma it ends with and the operator it starts with; the space between two parts is dropped.
 fn cut(text: &str) -> Option<(Place, Vec<&str>)> {
@@ -133,6 +222,8 @@ fn cut(text: &str) -> Option<(Place, Vec<&str>)> {
     let mut places: Vec<(usize, usize, usize, Place)> = Vec::new();
     // Where the first ` = ` outside every bracket ends, and where what it assigns starts.
     let mut assign: Option<(usize, usize)> = None;
+    // The first bracket of a call or of an initialiser at the shallowest depth one opens at: its depth, where the part before it ends and where the next starts.
+    let mut open: Option<(usize, usize, usize)> = None;
     let mut depth = 0usize;
     let mut i = 0;
     while i < bytes.len() {
@@ -143,8 +234,23 @@ fn cut(text: &str) -> Option<(Place, Vec<&str>)> {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
             }
-            b'/' if bytes.get(i + 1) == Some(&b'/') => break,
-            b'(' | b'[' | b'{' => depth += 1,
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                // ⚠ What a comment takes past the width is no reason to cut inside a bracket.
+                open = None;
+                break;
+            }
+            b'(' | b'{' => {
+                // A call with nothing in its brackets holds no part to cut off.
+                let empty = bytes.get(i + 1) == Some(&b')');
+                let called = bytes[i] == b'(' && i > 0 && named(bytes[i - 1]) && !empty;
+                let made = bytes[i] == b'{' && bytes.get(i + 1) == Some(&b' ');
+                let shallower = open.is_none_or(|(at, ..)| depth < at);
+                if (called || made) && shallower {
+                    open = Some((depth, i + 1, i + 1 + usize::from(made)));
+                }
+                depth += 1;
+            }
+            b'[' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
             b',' if bytes.get(i + 1) == Some(&b' ') => {
                 places.push((i + 1, i + 2, depth, Place::List));
@@ -169,8 +275,14 @@ fn cut(text: &str) -> Option<(Place, Vec<&str>)> {
         i += 1;
     }
     if places.is_empty() {
-        let (end, next) = assign?;
-        return Some((Place::Assign, vec![&text[..end], &text[next..]]));
+        if let Some((end, next)) = assign {
+            return Some((Place::Assign, vec![&text[..end], &text[next..]]));
+        }
+        let (_, end, next) = open?;
+        // A bracket with nothing after it holds no part to cut off, and a string no line end.
+        let rest = &text[next..];
+        let cut = !rest.is_empty() && !rest.starts_with('"');
+        return cut.then(|| (Place::Open, vec![&text[..end], rest]));
     }
     let shallowest = places.iter().map(|place| place.2).min()?;
     let here = places.iter().filter(|place| place.2 == shallowest);

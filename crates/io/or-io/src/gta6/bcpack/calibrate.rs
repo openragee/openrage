@@ -451,7 +451,11 @@ pub const BUNDLED_TABLES: &[u8] = include_bytes!("../../../data/bcpack-tables.bi
 pub fn load_cache(dir: &Path, member: u64) -> Option<Tables> {
     let read = |bytes: &[u8]| super::supplied::read(bytes).ok();
     let kept = std::fs::read(supplied_path(dir)).ok();
-    let Some(mut tables) = (kept.as_deref().and_then(read)).or_else(|| read(BUNDLED_TABLES)) else {
+    let Some(mut tables) = kept
+        .as_deref()
+        .and_then(read)
+        .or_else(|| Some((**super::bundled_tables()).clone()))
+    else {
         return calibration(dir, member);
     };
     tables.standing = Record::read(dir, tables.digest).standing_for(member);

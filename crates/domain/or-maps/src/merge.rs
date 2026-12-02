@@ -408,7 +408,8 @@ fn judged(bytes: &[u8], extension: &str) -> Result<Vec<Found>, Error> {
         "archetype-twice",
         "bounds-inverted",
     ];
-    let inside: Result<Inside, String> = crate::facts::inside_of(bytes, extension, None);
+    let inside: Result<Inside, String> =
+        crate::facts::inside_of(bytes, extension, None).map_err(|e| e.to_string());
     let path = "merged";
     let mut set = MapSet::new(path);
     set.sources.push(path.to_string());

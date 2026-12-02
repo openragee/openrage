@@ -153,6 +153,7 @@ mod tests {
                 default_uints: Vec::new(),
             }],
             techniques: Vec::new(),
+            ..GrcEffect::default()
         }
     }
 

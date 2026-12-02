@@ -1,6 +1,6 @@
 // NG block-level encrypt + decrypt primitives for retail RPF7 archives.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::keys::{
     Gta5NgEncryptState, NgDecryptTable, NgDecryptTableRound, NgEncryptLutRound,
@@ -66,8 +66,8 @@ pub fn encrypt_in_place(
     Ok(())
 }
 
-fn missing(slot: &'static str) -> IoError {
-    IoError::RpfCryptoFailed {
+fn missing(slot: &'static str) -> Error {
+    Error::RpfCryptoFailed {
         mode: "NG",
         message: format!(
             "encrypt state slot `{slot}` not derived; \

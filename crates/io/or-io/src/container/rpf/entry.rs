@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 
 use crate::container::resource::{DatResourceInfo, ResourceEnvelope, Rsc7};
 use crate::decl::*;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use super::header::{
     RPF_DIRECTORY_OFFSET_MARKER, RPF_FILE_ALIGNMENT_SHIFT, RPF_MAX_RESOURCE_CONSUMED_SIZE,
@@ -18,7 +18,7 @@ const FILE_OFFSET_MASK: u64 = (1 << 23) - 1;
 fn block_of(file_offset: u64) -> Result<u32> {
     let blocks = file_offset >> RPF_FILE_ALIGNMENT_SHIFT;
     if blocks > FILE_OFFSET_MASK {
-        return Err(IoError::RpfBadEntry {
+        return Err(Error::RpfBadEntry {
             message: format!("file_offset {file_offset:#x} doesn't fit in 23 bits"),
         });
     }
@@ -191,7 +191,7 @@ impl RpfEntry {
             RpfEntry::Binary(b) => {
                 let off = block_of(b.file_offset)?;
                 if b.consumed_size > RPF_MAX_RESOURCE_CONSUMED_SIZE {
-                    return Err(IoError::RpfBadEntry {
+                    return Err(Error::RpfBadEntry {
                         message: format!("consumed_size {} exceeds 24-bit max", b.consumed_size),
                     });
                 }
@@ -221,7 +221,7 @@ impl RpfEntry {
         };
 
         if name_offset > NAME_OFFSET_MASK as u32 {
-            return Err(IoError::RpfBadEntry {
+            return Err(Error::RpfBadEntry {
                 message: format!("name_offset {} exceeds 16-bit max", name_offset),
             });
         }

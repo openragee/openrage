@@ -10,8 +10,8 @@ use std::path::Path;
 use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
 
-use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{a_project_shell, names, shows, until};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_project_screens_on_screen::{a_project_shell, until};
 use super::the_wardrobe_operations_on_screen::a_shell_with_two_jackets;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;

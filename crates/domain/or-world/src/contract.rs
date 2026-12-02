@@ -18,8 +18,8 @@ use crate::collision::{BoxOverlap, GroundProbe, Hit, OrientedBox};
 use crate::kept::{Inputs, Section, SectionError};
 use crate::layers::{LayerAsk, LayersAnswer};
 use crate::model::{
-    AssetKey, Drawn, Draws, Feed, FrameFacts, Gate, Index, IndexFault, Instances, InteriorPlaced,
-    Light, MapId, Model, Moment, Occluders, PlacementRow, SkyFacts, Texture, TextureAsk, WaterQuad,
+    AssetKey, Drawn, Draws, Feed, Gate, Index, IndexFault, Instances, InteriorPlaced, Light, MapId,
+    Model, Moment, Occluders, PlacementRow, Texture, TextureAsk, WaterQuad,
 };
 use crate::policy::StreamPolicy;
 use crate::sentence::Sentence;
@@ -442,12 +442,8 @@ pub trait WorldLook: Sync {
     fn weathers(&self, _index: &Index) -> Vec<WeatherKind> {
         Vec::new()
     }
-    /// What the moment alone decides, the rest of the title's day handed to `out` by name.
-    fn frame(&self, at: &Moment, out: &mut dyn Feed) -> FrameFacts;
-    /// The sky of the moment for the plain pass to draw; `None` where the title states none, and the frame is cleared to one colour.
-    fn sky(&self, _at: &Moment) -> Option<SkyFacts> {
-        None
-    }
+    /// The title's day at the moment, handed to `out` by name.
+    fn frame(&self, at: &Moment, out: &mut dyn Feed);
 }
 
 /// An operation by the title's number of it.

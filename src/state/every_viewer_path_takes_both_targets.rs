@@ -480,7 +480,7 @@ fn every_viewer_path_that_matches_a_legacy_asset_handles_its_enhanced_twin() {
     for rel in VIEWER {
         let path = root.join(rel);
         if path.is_dir() {
-            crate::edition_strings::rust_files(&path, &mut files);
+            files.extend(or_test_support::rust_files(&path));
         } else {
             files.push(path);
         }

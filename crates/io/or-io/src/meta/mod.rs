@@ -13,7 +13,7 @@ pub mod srl;
 pub mod typed;
 
 pub use binary::{detect_binary_format, write_meta_binary, BinaryFormat};
-pub use diagnostics::{Diagnostics, ErrorMode, Gap, GapKind};
+pub use diagnostics::{DecodeGaps, ErrorMode, Gap, GapKind};
 pub use error::{MetaError, Result, UnsupportedShape};
 pub use instance::{write_meta, MetaDocument, MetaInstance, SourceFormat, Value};
 pub use schema::{

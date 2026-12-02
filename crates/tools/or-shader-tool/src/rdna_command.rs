@@ -303,8 +303,11 @@ fn check(mut args: Vec<String>, out: Option<PathBuf>) -> Result<(), String> {
         let (from, to) = units.split_once("..").ok_or("--units takes FROM..TO")?;
         options.units = Some(number(from)?..number(to)?);
     }
-    let body = match args.as_slice() {
-        [path] => std::fs::read(path).map_err(|e| format!("{path}: {e}"))?,
+    let (body, platform) = match args.as_slice() {
+        [path] => (
+            std::fs::read(path).map_err(|e| format!("{path}: {e}"))?,
+            or_io::Platform::XboxSeries,
+        ),
         [path, offset] => {
             let offset = number(offset)? as u64;
             let file = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
@@ -313,12 +316,15 @@ fn check(mut args: Vec<String>, out: Option<PathBuf>) -> Result<(), String> {
             if !matches!(find.kind, Rpf9BodyKind::Sgd5 { .. }) {
                 return Err(format!("the body at {offset:#X} is not an SGD5 effect container"));
             }
-            bytes
+            let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(path))
+                .unwrap_or(or_io::Platform::XboxSeries);
+            (bytes, platform)
         }
         _ => return Err("usage: rdna-devices <ARCHIVE.rpf> <OFFSET> [--out <REPORT.json>], or --merge <REPORT.json>...".into()),
     };
     if list {
-        let file = or_io::gta5::shaders::sgd5::Sgd5File::open(&body).map_err(|e| e.to_string())?;
+        let file = or_io::gta5::shaders::sgd5::Sgd5File::open(&body, platform)
+            .map_err(|e| e.to_string())?;
         print!("{}", rdna_devices::listing(&file, &body));
         return Ok(());
     }
@@ -326,7 +332,7 @@ fn check(mut args: Vec<String>, out: Option<PathBuf>) -> Result<(), String> {
         eprint!("\r  {done} of {of} units");
         let _ = std::io::stderr().flush();
     };
-    let report = rdna_devices::run(&exe, &body, &options, &progress)?;
+    let report = rdna_devices::run(&exe, &body, platform, &options, &progress)?;
     eprintln!();
     print!("{}", table(&report));
     match out {

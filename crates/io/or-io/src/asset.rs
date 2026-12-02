@@ -196,15 +196,20 @@ pub fn open(path: impl AsRef<Path>) -> Result<Asset, Error> {
         path: path.to_path_buf(),
         source,
     })?;
-    let ext = path.extension().and_then(|e| e.to_str());
-    let mut asset = match ext {
-        Some(e) if e.eq_ignore_ascii_case(Gxt2::EXTENSION) => {
-            Gxt2::from_bytes(&bytes).map(Asset::TextTable)?
-        }
-        _ => read(&bytes, ext.and_then(formats::format))?,
+    let mut asset = match path.extension().and_then(|e| e.to_str()) {
+        Some(ext) => from_bytes_as(&bytes, ext)?,
+        None => read(&bytes, None)?,
     };
     *asset.origin_mut() = Origin::new(path);
     Ok(asset)
+}
+
+/// A whole file named with the extension `ext`, as the owned root that extension and its header name.
+pub fn from_bytes_as(bytes: &[u8], ext: &str) -> Result<Asset, Error> {
+    if ext.eq_ignore_ascii_case(Gxt2::EXTENSION) {
+        return Gxt2::from_bytes(bytes).map(Asset::TextTable);
+    }
+    read(bytes, formats::format(ext))
 }
 
 /// A whole file, as the owned root its header names; a version two formats share is refused.
@@ -245,7 +250,7 @@ fn only_format_at(version: u32) -> Result<&'static Format, Error> {
         .collect();
     match found.as_slice() {
         [one] => Ok(one),
-        [] => Err(Error::UnknownVersion { version }),
+        [] => Err(Error::Version { ext: "", version }),
         [first @ .., last] => Err(Error::Ambiguous {
             version,
             formats: format!(

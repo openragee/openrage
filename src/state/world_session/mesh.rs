@@ -1,21 +1,28 @@
-//! A model as a title hands it, the game's own vertex bytes with their layout, made the vertices
-//! the plain world pass draws: done on a reading thread, never on the frame's.
+//! A model as a title hands it, the game's own vertex bytes with their layout, made ready for the
+//! device's store, which takes those bytes as they are: done on a reading thread, never on the
+//! frame's.
 
 use glam::Vec3;
 use or_io::half::half_to_f32;
-use or_renderer::MeshVertex;
 use std::sync::Arc;
 
-use or_world::model::{Element, ElementFormat, Mesh, Model, Semantic, Surface};
+use or_world::model::{
+    Element, ElementFormat, Mesh, Model, Semantic, Surface, TextureAsk, VertexLayout,
+};
 use or_world::pick::{Shape, ShapeLod};
 
-/// One mesh as the device's pages take it.
+/// One mesh as the device's store takes it: its file's vertex bytes with their layout.
 #[derive(Debug, Clone)]
 pub struct ArrivedMesh {
-    pub vertices: Vec<MeshVertex>,
+    pub layout: VertexLayout,
+    pub vertices: Vec<u8>,
     /// Three a triangle.
     pub indices: Vec<u32>,
     pub surface: Surface,
+    /// Every texture its material binds, each by the hash of its sampler's name, where its title's record states them.
+    pub maps: Vec<(u32, TextureAsk)>,
+    /// Its shader as its file states it, where its title's record does: what the game's own programs draw it with.
+    pub shader: Option<Arc<or_renderer::game_shaders::gta5::Shader>>,
 }
 
 /// One level of detail, drawn while the camera is nearer than `until` metres.
@@ -25,12 +32,15 @@ pub struct ArrivedLod {
     pub meshes: Vec<ArrivedMesh>,
 }
 
-/// A model read and decoded, the most detailed level first.
+/// A model read, the most detailed level first.
 #[derive(Debug, Clone, Default)]
 pub struct ArrivedModel {
     pub lods: Vec<ArrivedLod>,
     /// The same levels as the triangles a pick tests, which the session keeps while the device holds the model.
     pub shape: Arc<Shape>,
+    /// The lights a model of GTA V carries, and the box they are matched against a map's far lights by.
+    pub lights: Arc<[or_world_gta5::lights::ModelLight]>,
+    pub light_box: Option<(Vec3, Vec3)>,
 }
 
 impl ArrivedModel {
@@ -38,69 +48,31 @@ impl ArrivedModel {
     pub fn bytes(&self) -> u64 {
         let meshes = self.lods.iter().flat_map(|lod| &lod.meshes);
         meshes
-            .map(|mesh| {
-                (mesh.vertices.len() * std::mem::size_of::<MeshVertex>()
-                    + mesh.indices.len() * std::mem::size_of::<u32>()) as u64
-            })
+            .map(|mesh| (mesh.vertices.len() + std::mem::size_of_val(&*mesh.indices)) as u64)
             .sum()
     }
 }
 
-/// Up to four numbers of the element `element` of the vertex that starts at `vertex`; `None` where the bytes end before it does.
-fn numbers(vertex: &[u8], element: &Element) -> Option<[f32; 4]> {
+/// The position the element `element` of the vertex that starts at `vertex` states; `None` where the bytes end before it does or it is stored as no three numbers.
+fn position_of(vertex: &[u8], element: &Element) -> Option<Vec3> {
     let at = element.offset as usize;
     let bytes = vertex.get(at..at + element.format.size() as usize)?;
     let float = |n: usize| f32::from_le_bytes([bytes[n], bytes[n + 1], bytes[n + 2], bytes[n + 3]]);
     let half = |n: usize| half_to_f32(u16::from_le_bytes([bytes[n], bytes[n + 1]]));
-    Some(match element.format {
-        ElementFormat::F32x2 => [float(0), float(4), 0.0, 0.0],
-        ElementFormat::F32x3 => [float(0), float(4), float(8), 0.0],
-        ElementFormat::F32x4 => [float(0), float(4), float(8), float(12)],
-        ElementFormat::U8x4Norm => [0, 1, 2, 3].map(|n| f32::from(bytes[n]) / 255.0),
-        ElementFormat::U8x4 => [0, 1, 2, 3].map(|n| f32::from(bytes[n])),
-        ElementFormat::F16x2 => [half(0), half(2), 0.0, 0.0],
-        ElementFormat::F16x4 => [half(0), half(2), half(4), half(6)],
-    })
-}
-
-/// A normal as the element stores it: a byte a component is a number from −1 to 1.
-fn normal_of(stored: [f32; 4], format: ElementFormat) -> Vec3 {
-    let n = Vec3::new(stored[0], stored[1], stored[2]);
-    let n = match format {
-        ElementFormat::U8x4Norm => n * 2.0 - Vec3::ONE,
-        _ => n,
-    };
-    n.try_normalize().unwrap_or(Vec3::Z)
-}
-
-/// The normal of each vertex as the triangles about it face, for a mesh that states none.
-fn faced(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
-    let mut normals = vec![Vec3::ZERO; positions.len()];
-    for triangle in indices.as_chunks::<3>().0 {
-        let [a, b, c] = triangle.map(|i| i as usize);
-        let (Some(pa), Some(pb), Some(pc)) = (positions.get(a), positions.get(b), positions.get(c))
-        else {
-            continue;
-        };
-        // The cross product's length weighs a triangle by its area.
-        let face = (*pb - *pa).cross(*pc - *pa);
-        for at in [a, b, c] {
-            normals[at] += face;
+    match element.format {
+        ElementFormat::F32x3 | ElementFormat::F32x4 => {
+            Some(Vec3::new(float(0), float(4), float(8)))
         }
+        ElementFormat::F16x3 | ElementFormat::F16x4 => Some(Vec3::new(half(0), half(2), half(4))),
+        _ => None,
     }
-    normals
-        .into_iter()
-        .map(|n| n.try_normalize().unwrap_or(Vec3::Z))
-        .collect()
 }
 
-/// The vertices the plain pass draws `mesh` with; `None` where it states no position, no vertex, or an index past its vertices.
-// ⚠ A vertex colour is left white: the game's is light and wetness its own programs read, never a tint.
-pub fn decoded(mesh: &Mesh) -> Option<ArrivedMesh> {
+/// Where each vertex of `mesh` stands; `None` where it states no position, no vertex, a position that is no number, or an index past its vertices.
+// ⚠ The mesh itself is not decoded: the device reads its file's bytes, and what a mesh lacks (a normal, a coordinate) the plain program is fed a default for.
+pub fn positions(mesh: &Mesh) -> Option<Vec<Vec3>> {
     let stride = mesh.layout.stride as usize;
-    let find = |wanted: Semantic| mesh.layout.elements.iter().find(|e| e.semantic == wanted);
-    let position = find(Semantic::Position)?;
-    let (normal, uv) = (find(Semantic::Normal), find(Semantic::TexCoord(0)));
+    let position = (mesh.layout.elements.iter()).find(|e| e.semantic == Semantic::Position)?;
     let count = mesh.vertex_count();
     if count == 0 || mesh.indices.is_empty() || !mesh.indices.len().is_multiple_of(3) {
         return None;
@@ -109,69 +81,150 @@ pub fn decoded(mesh: &Mesh) -> Option<ArrivedMesh> {
         return None;
     }
     let mut positions = Vec::with_capacity(count);
-    let mut vertices = Vec::with_capacity(count);
     for vertex in mesh.vertices.chunks_exact(stride) {
-        let p = numbers(vertex, position)?;
-        let at = Vec3::new(p[0], p[1], p[2]);
+        let at = position_of(vertex, position)?;
         if !at.is_finite() {
             return None;
         }
-        let n = match normal {
-            Some(e) => Some(normal_of(numbers(vertex, e)?, e.format)),
-            None => None,
-        };
-        let t = match uv {
-            Some(e) => numbers(vertex, e)?,
-            None => [0.0; 4],
-        };
         positions.push(at);
-        vertices.push(MeshVertex::new(
-            at.to_array(),
-            n.unwrap_or(Vec3::Z).to_array(),
-            [t[0], t[1]],
-        ));
     }
-    if normal.is_none() {
-        for (vertex, n) in vertices.iter_mut().zip(faced(&positions, &mesh.indices)) {
-            vertex.normal = n.to_array();
-        }
-    }
-    Some(ArrivedMesh {
-        vertices,
-        indices: mesh.indices.clone(),
-        surface: mesh.surface,
-    })
+    Some(positions)
 }
 
-/// `model` as the pages take it, a level that holds no mesh that decodes left out; `None` where no level is left.
-pub fn arrived(model: &Model) -> Option<ArrivedModel> {
-    let lods: Vec<ArrivedLod> = (model.lods.iter())
-        .filter_map(|lod| {
-            let meshes: Vec<ArrivedMesh> = lod.meshes.iter().filter_map(decoded).collect();
-            (!meshes.is_empty()).then_some(ArrivedLod {
+/// `model` as the store takes it, a level that holds no mesh a pick can stand on left out; `None` where no level is left.
+pub fn arrived(mut model: Model) -> Option<ArrivedModel> {
+    let (mut lods, mut shapes) = (Vec::new(), Vec::new());
+    for (level, lod) in std::mem::take(&mut model.lods).into_iter().enumerate() {
+        let mut shape = ShapeLod::until(lod.distance);
+        let mut meshes = Vec::with_capacity(lod.meshes.len());
+        for (place, mesh) in lod.meshes.into_iter().enumerate() {
+            let Some(at) = positions(&mesh) else {
+                continue;
+            };
+            shape.push(at, &mesh.indices);
+            meshes.push(ArrivedMesh {
+                layout: mesh.layout,
+                vertices: mesh.vertices,
+                indices: mesh.indices,
+                surface: mesh.surface,
+                // By its place in the model as its title read it, whatever meshes were left out before it.
+                maps: or_renderer::game_shaders::gta5::maps(&model, level, place),
+                shader: or_renderer::game_shaders::gta5::shader(&model, level, place).map(Arc::new),
+            });
+        }
+        if !meshes.is_empty() {
+            lods.push(ArrivedLod {
                 until: lod.distance,
                 meshes,
-            })
-        })
-        .collect();
-    let shape = Shape {
-        lods: lods.iter().map(shape_of).collect(),
-    };
+            });
+            shapes.push(shape);
+        }
+    }
+    let record = model.title.as_ref();
+    let record = record.and_then(|title| title.downcast_ref::<or_world_gta5::Materials>());
     (!lods.is_empty()).then_some(ArrivedModel {
         lods,
-        shape: Arc::new(shape),
+        shape: Arc::new(Shape { lods: shapes }),
+        lights: record.map_or_else(Default::default, |record| record.lights.clone().into()),
+        light_box: record.and_then(|record| record.light_box),
     })
 }
 
-/// The triangles of `lod`, its meshes one after another.
-fn shape_of(lod: &ArrivedLod) -> ShapeLod {
-    let mut shape = ShapeLod::until(lod.until);
-    for mesh in &lod.meshes {
-        let positions = mesh
-            .vertices
-            .iter()
-            .map(|vertex| Vec3::from(vertex.position));
-        shape.push(positions, &mesh.indices);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_world::model::{AssetKey, Lod};
+    use or_world_gta5::{Bound, DrawnBy, Material, Materials};
+
+    /// A triangle of three floats a position, drawn by `indices`.
+    fn triangle(indices: [u32; 3]) -> Mesh {
+        let corners = [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        Mesh {
+            layout: VertexLayout {
+                stride: 12,
+                elements: vec![Element {
+                    semantic: Semantic::Position,
+                    format: ElementFormat::F32x3,
+                    offset: 0,
+                }],
+            },
+            vertices: (corners.iter().flatten())
+                .flat_map(|n| n.to_le_bytes())
+                .collect(),
+            indices: indices.to_vec(),
+            surface: Surface::default(),
+        }
     }
-    shape
+
+    #[test]
+    fn a_mesh_arrives_with_its_files_bytes_and_the_maps_its_own_shader_binds() {
+        let ask = |name: u64| TextureAsk {
+            scope: AssetKey(9),
+            name,
+            pixels: u32::MAX,
+        };
+        let shader = |sampler: u32, name: u64| Material {
+            shader: 1,
+            preset: 0,
+            draw_bucket: 0,
+            parameters: Vec::new(),
+            textures: vec![Bound {
+                parameter: sampler,
+                texture: String::new(),
+                embedded: false,
+                ask: ask(name),
+            }],
+        };
+        let drawn_by = |material: u16| DrawnBy {
+            material: Some(material),
+            ..DrawnBy::default()
+        };
+        // Three meshes of one level, each drawn by a shader of its own; the first names a vertex past its last and is left out.
+        let whole = triangle([0, 1, 2]);
+        let model = Model {
+            lods: vec![Lod {
+                distance: 80.0,
+                meshes: vec![triangle([0, 1, 3]), whole.clone(), whole.clone()],
+            }],
+            title: Some(Arc::new(Materials {
+                materials: vec![shader(10, 100), shader(11, 101), shader(12, 102)],
+                of: vec![vec![drawn_by(0), drawn_by(1), drawn_by(2)]],
+                ..Materials::default()
+            })),
+        };
+        let arrived = arrived(model).expect("two meshes arrive");
+        let meshes = &arrived.lods[0].meshes;
+        assert_eq!(meshes.len(), 2);
+        // The bytes are the file's, and each mesh's maps are its own shader's, whatever was left out before it.
+        assert_eq!(meshes[0].vertices, whole.vertices);
+        assert_eq!(meshes[0].layout, whole.layout);
+        assert_eq!(meshes[0].maps, [(11, ask(101))]);
+        assert_eq!(meshes[1].maps, [(12, ask(102))]);
+        // And each carries its shader as the file states it.
+        let shader = meshes[0].shader.as_ref().expect("its shader");
+        assert_eq!(
+            (shader.effect, shader.bucket, shader.skinned),
+            (1, 0, false)
+        );
+        assert_eq!(arrived.bytes(), 2 * (36 + 12));
+        // A model of a title that states no such record binds none, and one no mesh of which stands arrives as nothing.
+        let bare = Model {
+            lods: vec![Lod {
+                distance: 80.0,
+                meshes: vec![whole],
+            }],
+            title: None,
+        };
+        let plain = super::arrived(bare).expect("it arrives");
+        assert!(plain.lods[0].meshes[0].maps.is_empty());
+        assert!(plain.lods[0].meshes[0].shader.is_none());
+        let none = Model {
+            lods: vec![Lod {
+                distance: 80.0,
+                meshes: vec![triangle([0, 1, 3])],
+            }],
+            title: None,
+        };
+        assert!(super::arrived(none).is_none());
+    }
 }

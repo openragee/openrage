@@ -1,11 +1,7 @@
-//! Every material of a world bound once: its maps as places in one array of textures and its constants as a record of one buffer, so that draws of different materials go out in one call.
+//! Every material of a world bound once: its map as a place in one array of textures, named by a record of one buffer, so that draws of different materials go out in one call.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-
-use wgpu::util::DeviceExt;
-
-use super::material::WORLD_MAPS;
 
 /// What a device binds an array of textures with, a draw picking its own.
 pub(super) const FEATURES: wgpu::Features = wgpu::Features::TEXTURE_BINDING_ARRAY
@@ -13,35 +9,34 @@ pub(super) const FEATURES: wgpu::Features = wgpu::Features::TEXTURE_BINDING_ARRA
 /// The maps a table holds at most, and the least a device must bind for a table to be made.
 pub(super) const MAPS: u32 = 32_768;
 const LEAST: u32 = 1024;
-/// The words a record states the places of its maps in, after its constants.
-const PLACES: usize = 16;
-const _: () = assert!(PLACES >= WORLD_MAPS);
+/// The bytes of a record: the place of its map, in the first of four words.
+const RECORD: usize = 16;
 /// The records past which a flush writes the whole buffer in place of each.
 const EACH: usize = 64;
 
-/// The features of `features` a device binds a table with, `limits` raised to the maps a table holds as far as `has` reaches.
+/// The features of `features` a device draws a world with: those it binds a table with, `limits` raised to the maps a table holds as far as `has` reaches, and the one it draws a wireframe's triangles as lines with.
 pub fn device_needs(
     features: wgpu::Features,
     has: &wgpu::Limits,
     limits: &mut wgpu::Limits,
 ) -> wgpu::Features {
+    let lines = features & wgpu::Features::POLYGON_MODE_LINE;
     if !features.contains(FEATURES) {
-        return wgpu::Features::empty();
+        return lines;
     }
     let bound = &mut limits.max_binding_array_elements_per_shader_stage;
     *bound = (*bound).max(has.max_binding_array_elements_per_shader_stage.min(MAPS));
-    features & (FEATURES | wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY)
+    lines | features & (FEATURES | wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY)
 }
 
-/// A material's maps and constants as its own bind group binds them, made when first asked for.
+/// A material's map as its own bind group binds it, made when first asked for.
 pub(super) struct Handle {
     /// Its record in the table, where the world has one.
     pub(super) id: Option<u32>,
     group: OnceLock<wgpu::BindGroup>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    views: [wgpu::TextureView; WORLD_MAPS],
-    uniform: Vec<u8>,
+    view: wgpu::TextureView,
     /// Where its record is handed back when the last clone goes.
     freed: Option<Arc<Mutex<Vec<u32>>>>,
 }
@@ -50,18 +45,16 @@ impl Handle {
     pub(super) fn new(
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
-        views: [&wgpu::TextureView; WORLD_MAPS],
-        uniform: Vec<u8>,
+        view: &wgpu::TextureView,
         table: Option<&mut Table>,
     ) -> Self {
         let freed = table.as_ref().map(|table| Arc::clone(&table.freed));
         Self {
-            id: table.map(|table| table.add(views, &uniform)),
+            id: table.map(|table| table.add(view)),
             group: OnceLock::new(),
             layout: layout.clone(),
             sampler: sampler.clone(),
-            views: views.map(Clone::clone),
-            uniform,
+            view: view.clone(),
             freed,
         }
     }
@@ -69,34 +62,23 @@ impl Handle {
     /// Its own bind group: its maps by slot, the one sampler after them, and its constants after that.
     pub(super) fn group(&self, device: &wgpu::Device) -> &wgpu::BindGroup {
         self.group.get_or_init(|| {
-            let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("viewport-world-material-constants"),
-                contents: &self.uniform,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-            let mut entries: Vec<wgpu::BindGroupEntry> = (self.views.iter().zip(0u32..))
-                .map(|(view, binding)| wgpu::BindGroupEntry {
-                    binding,
-                    resource: wgpu::BindingResource::TextureView(view),
-                })
-                .collect();
-            entries.push(wgpu::BindGroupEntry {
-                binding: WORLD_MAPS as u32,
-                resource: wgpu::BindingResource::Sampler(&self.sampler),
-            });
-            entries.push(wgpu::BindGroupEntry {
-                binding: WORLD_MAPS as u32 + 1,
-                resource: uniform.as_entire_binding(),
-            });
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("viewport-world-material-bg"),
                 layout: &self.layout,
-                entries: &entries,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&self.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
             })
         })
     }
 
-    /// Its own bind group where it was made.
     pub(super) fn made(&self) -> Option<&wgpu::BindGroup> {
         self.group.get()
     }
@@ -123,11 +105,10 @@ pub(super) struct Table {
     partial: bool,
     /// What place 0 holds, which a map past the array's end is drawn as.
     filler: wgpu::TextureView,
-    /// The records, `record` bytes each: a material's constants, then the places of its maps in the group as last made.
+    /// The records, [`RECORD`] bytes each: the place of a material's map in the group as last made.
     records: Vec<u8>,
-    record: usize,
     /// The maps of each record, none where its material is gone, and the records to hand out again.
-    views: Vec<Option<[wgpu::TextureView; WORLD_MAPS]>>,
+    views: Vec<Option<wgpu::TextureView>>,
     free: Vec<u32>,
     freed: Arc<Mutex<Vec<u32>>>,
     /// The making of the group each record's places were last written for, and the making the group is of.
@@ -147,11 +128,7 @@ pub(super) struct Table {
 #[allow(clippy::mutable_key_type)]
 impl Table {
     /// A table for materials whose constants take `constants` bytes, where `device` binds one; `filler` is what a place with no map holds.
-    pub(super) fn new(
-        device: &wgpu::Device,
-        constants: usize,
-        filler: &wgpu::TextureView,
-    ) -> Option<Self> {
+    pub(super) fn new(device: &wgpu::Device, filler: &wgpu::TextureView) -> Option<Self> {
         let most = (device.limits().max_binding_array_elements_per_shader_stage).min(MAPS);
         // A developer's way back to a bind group a material, to tell the two apart by.
         let off = std::env::var_os("OPENRAGE_WORLD_MATERIALS").is_some_and(|v| v == "bound");
@@ -195,7 +172,7 @@ impl Table {
             partial: (device.features()).contains(wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY),
             filler: filler.clone(),
             records: Vec::new(),
-            record: (constants + PLACES * 4).next_multiple_of(16),
+
             views: Vec::new(),
             free: Vec::new(),
             freed: Arc::default(),
@@ -225,22 +202,19 @@ impl Table {
         }
     }
 
-    /// The record of a material of these maps and constants.
-    fn add(&mut self, views: [&wgpu::TextureView; WORLD_MAPS], uniform: &[u8]) -> u32 {
+    /// The record of a material of this map.
+    fn add(&mut self, view: &wgpu::TextureView) -> u32 {
         self.release();
         let id = self.free.pop().unwrap_or_else(|| {
             self.views.push(None);
             self.made_for.push(0);
-            self.records.resize(self.records.len() + self.record, 0);
+            self.records.resize(self.records.len() + RECORD, 0);
             self.views.len() as u32 - 1
         });
-        self.views[id as usize] = Some(views.map(Clone::clone));
+        self.views[id as usize] = Some(view.clone());
         // No group is of making nought: its places are written when it is first drawn
         self.made_for[id as usize] = 0;
-        let record = &mut self.records[id as usize * self.record..][..self.record];
-        record.fill(0);
-        let constants = uniform.len().min(record.len() - PLACES * 4);
-        record[..constants].copy_from_slice(&uniform[..constants]);
+        self.records[id as usize * RECORD..][..RECORD].fill(0);
         id
     }
 
@@ -271,41 +245,38 @@ impl Table {
         let mut written = Vec::new();
         for id in drawn {
             let id = id as usize;
-            let Some(maps) = self.views.get(id).and_then(Option::as_ref) else {
+            let Some(map) = self.views.get(id).and_then(Option::as_ref) else {
                 continue;
             };
             if std::mem::replace(&mut self.made_for[id], self.making) == self.making {
                 continue;
             }
-            let mut named = [0u32; WORLD_MAPS];
-            for (place, map) in named.iter_mut().zip(maps) {
-                *place = match self.places.get(map) {
-                    Some(place) => *place,
-                    None if (self.bound.len() as u32) < self.most => {
-                        self.bound.push(map.clone());
-                        self.places.insert(map.clone(), self.bound.len() as u32 - 1);
-                        self.bound.len() as u32 - 1
+            let place: u32 = match self.places.get(map) {
+                Some(place) => *place,
+                None if (self.bound.len() as u32) < self.most => {
+                    self.bound.push(map.clone());
+                    self.places.insert(map.clone(), self.bound.len() as u32 - 1);
+                    self.bound.len() as u32 - 1
+                }
+                // ponytail: past `most` textures a map is drawn as the filler; a second group, or an array as large as the device binds, if a frame ever draws more.
+                None => {
+                    if !std::mem::replace(&mut self.full, true) {
+                        tracing::warn!(
+                            most = self.most,
+                            "a frame's materials name more textures than one array binds: the rest draw white"
+                        );
                     }
-                    // ponytail: past `most` textures a map is drawn as the filler; a second group, or an array as large as the device binds, if a frame ever draws more.
-                    None => {
-                        if !std::mem::replace(&mut self.full, true) {
-                            tracing::warn!(
-                                most = self.most,
-                                "a frame's materials name more textures than one array binds: the rest draw white"
-                            );
-                        }
-                        0
-                    }
-                };
-            }
-            let at = (id + 1) * self.record - PLACES * 4;
-            self.records[at..at + WORLD_MAPS * 4].copy_from_slice(bytemuck::cast_slice(&named));
+                    0
+                }
+            };
+            let at = id * RECORD;
+            self.records[at..at + 4].copy_from_slice(&place.to_le_bytes());
             written.push(id);
         }
         if whole {
             self.base = self.bound.len().max(LEAST as usize);
         }
-        let needed = self.records.len().max(self.record) as wgpu::BufferAddress;
+        let needed = self.records.len().max(RECORD) as wgpu::BufferAddress;
         let kept = (self.buffer.take()).filter(|buffer| buffer.size() >= needed);
         let every = whole || kept.is_none() || written.len() > EACH;
         let buffer = kept.unwrap_or_else(|| {
@@ -320,8 +291,8 @@ impl Table {
             true => queue.write_buffer(&buffer, 0, &self.records),
             false => {
                 for id in written {
-                    let at = id * self.record;
-                    queue.write_buffer(&buffer, at as u64, &self.records[at..at + self.record]);
+                    let at = id * RECORD;
+                    queue.write_buffer(&buffer, at as u64, &self.records[at..at + RECORD]);
                 }
             }
         }

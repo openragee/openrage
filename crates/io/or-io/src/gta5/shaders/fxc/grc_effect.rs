@@ -1,6 +1,6 @@
 //! The `grcEffect` a `.fxc` file holds: its variables, constant buffers, techniques and programs.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::gta5::shaders::sps::DRAW_BUCKET_PRESET;
 
 const RGXE_MAGIC: &[u8; 4] = b"rgxe";
@@ -201,6 +201,10 @@ pub struct GrcEffect {
     pub cbuffers: Vec<GrcEffectCBuffer>,
     pub variables: Vec<GrcEffectVariable>,
     pub techniques: Vec<GrcEffectTechnique>,
+    /// How many of `cbuffers`, from the first, are the globals every effect shares; the rest are this effect's locals.
+    pub global_cbuffers: usize,
+    /// How many of `variables`, from the first, are globals.
+    pub global_variables: usize,
 }
 
 impl GrcEffect {
@@ -214,7 +218,7 @@ impl GrcEffect {
         let mut c = Cursor::new(bytes);
         let magic = c.take(4)?;
         if magic != RGXE_MAGIC {
-            return Err(IoError::InvalidStructure {
+            return Err(Error::InvalidStructure {
                 offset: 0,
                 message: format!(
                     "expected `rgxe`, found `{}`",
@@ -241,11 +245,11 @@ impl GrcEffect {
             read_program_bank(&mut c, stage, &mut programs)?;
         }
 
-        // Two banks of each, and the file gives no reason for the split. Nothing
-        // downstream distinguishes them, so they are concatenated in file order.
+        // Two banks of each, the globals and then the locals, concatenated in file order.
         let mut cbuffers = Vec::new();
         let mut variables = Vec::new();
-        for _ in 0..2 {
+        let (mut global_cbuffers, mut global_variables) = (0, 0);
+        for bank in 0..2 {
             let cbuffer_count = c.u8()?;
             for _ in 0..cbuffer_count {
                 cbuffers.push(read_cbuffer(&mut c)?);
@@ -253,6 +257,9 @@ impl GrcEffect {
             let variable_count = c.u8()?;
             for _ in 0..variable_count {
                 variables.push(read_variable(&mut c)?);
+            }
+            if bank == 0 {
+                (global_cbuffers, global_variables) = (cbuffers.len(), variables.len());
             }
         }
 
@@ -270,6 +277,8 @@ impl GrcEffect {
                 cbuffers,
                 variables,
                 techniques,
+                global_cbuffers,
+                global_variables,
             },
             c.pos,
         ))
@@ -342,7 +351,7 @@ fn read_program(c: &mut Cursor<'_>, stage: GrcProgramStage) -> Result<GrcEffectP
         let at = c.pos;
         let magic = c.peek(4)?;
         if magic != b"DXBC" {
-            return Err(IoError::InvalidStructure {
+            return Err(Error::InvalidStructure {
                 offset: at as u64,
                 message: format!(
                     "program `{name}` declares {length} bytes but does not start with `DXBC`"
@@ -473,12 +482,12 @@ impl<'a> Cursor<'a> {
     }
 
     pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.pos.checked_add(n).ok_or(IoError::PointerOutOfBounds {
+        let end = self.pos.checked_add(n).ok_or(Error::PointerOutOfBounds {
             offset: self.pos as u64,
             size: self.bytes.len(),
         })?;
         if end > self.bytes.len() {
-            return Err(IoError::PointerOutOfBounds {
+            return Err(Error::PointerOutOfBounds {
                 offset: end as u64,
                 size: self.bytes.len(),
             });
@@ -491,7 +500,7 @@ impl<'a> Cursor<'a> {
     pub(crate) fn peek(&self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.saturating_add(n);
         if end > self.bytes.len() {
-            return Err(IoError::PointerOutOfBounds {
+            return Err(Error::PointerOutOfBounds {
                 offset: end as u64,
                 size: self.bytes.len(),
             });

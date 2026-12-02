@@ -576,6 +576,28 @@ impl<'a> Entity<'a> {
         field::u32_at(self.inst, keys::NUM_CHILDREN).unwrap_or(0)
     }
 
+    /// `ambientOcclusionMultiplier`: the scale of the natural ambient light the entity takes, as a byte; 255 where it states none.
+    pub fn ambient_occlusion_multiplier(&self) -> u8 {
+        self.byte_at(keys::AMBIENT_OCCLUSION_MULTIPLIER, u8::MAX)
+    }
+
+    /// `artificialAmbientOcclusion`: the scale of the artificial ambient light the entity takes, as a byte; 255 where it states none.
+    pub fn artificial_ambient_occlusion(&self) -> u8 {
+        self.byte_at(keys::ARTIFICIAL_AMBIENT_OCCLUSION, u8::MAX)
+    }
+
+    /// `tintValue`: the row of its model's tint palette the entity is tinted by; nought where it states none.
+    pub fn tint_value(&self) -> u32 {
+        field::u32_at(self.inst, keys::TINT_VALUE).unwrap_or(0)
+    }
+
+    /// A member the file stores as a whole number and the game reads as a byte, held to a byte; `unstated` where the entity has none.
+    fn byte_at(&self, key: u32, unstated: u8) -> u8 {
+        let stated = field::i32_at(self.inst, key).map(i64::from);
+        let stated = stated.or_else(|| field::u32_at(self.inst, key).map(i64::from));
+        stated.map_or(unstated, |value| value.clamp(0, 255) as u8)
+    }
+
     pub fn lod_dist(&self) -> f32 {
         field::f32_at(self.inst, keys::LOD_DIST).unwrap_or(0.0)
     }

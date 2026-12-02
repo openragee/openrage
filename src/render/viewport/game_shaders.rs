@@ -188,7 +188,7 @@ impl RenderBridge {
         self.renderer.set_skin(state.anim.skin_matrices.clone());
     }
 
-    fn drop_game_scene(&mut self) {
+    pub(super) fn drop_game_scene(&mut self) {
         self.game_scene_key = None;
         self.held.game_key = None;
         self.decoded = Default::default();
@@ -202,8 +202,8 @@ impl RenderBridge {
         self.renderer.clear_deferred();
     }
 
-    /// Prepare the active drawable for the game's own passes when the mode draws them, and again when what it is made from changes.
-    pub fn refresh_game_scene(&mut self, state: &AppState) {
+    /// Hand the renderer the stars, the moon's face and the water's maps of the install, when they were read again.
+    pub(super) fn refresh_sky_textures(&mut self, state: &AppState) {
         let revision = state.clip_regions.sky_revision();
         if self.sky_textures_of != revision {
             self.sky_textures_of = revision;
@@ -212,6 +212,11 @@ impl RenderBridge {
             self.renderer
                 .set_water_textures((*state.clip_regions.water_textures()).clone());
         }
+    }
+
+    /// Prepare the active drawable for the game's own passes when the mode draws them, and again when what it is made from changes.
+    pub fn refresh_game_scene(&mut self, state: &AppState) {
+        self.refresh_sky_textures(state);
         if self.mode != ShadingMode::Shaded {
             if self.game_scene_key.is_some() {
                 self.drop_game_scene();

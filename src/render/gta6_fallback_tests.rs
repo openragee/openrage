@@ -96,14 +96,15 @@ fn a_geometry_the_pack_draws_nothing_of_is_left_out_before_its_material_is_made(
 
 #[test]
 fn a_pack_draws_an_effect_only_where_a_technique_of_it_has_a_pass() {
-    let stages = [(ShaderStageKind::Vertex, "v".to_string())].into();
+    let mut pass = Pass::default();
+    pass.stages.insert(ShaderStageKind::Vertex, "v".to_string());
     let mut manifest = SpirvPack::new(Production {
         translator: String::new(),
         legalizer: String::new(),
     });
     manifest.effects = vec![
         pack_effect("Own_Only", &[]),
-        pack_effect("drawn", &[(Pass { stages }, false)]),
+        pack_effect("drawn", &[(pass, false)]),
     ];
     let pack = GamePack::in_memory(manifest, HashMap::new());
     assert_eq!(

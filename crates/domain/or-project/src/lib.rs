@@ -49,7 +49,7 @@ pub use build::{
     Reproducible, Unchanged, Verification,
 };
 pub use built::{built_files, BuiltFiles, Folder};
-pub use container::{Container, Module, ModuleKind, Output, OutputKind, Target};
+pub use container::{Container, ContainerError, Module, ModuleKind, Output, OutputKind, Target};
 pub use contribution::{
     ArchiveContents, Claim, Contribution, Cooks, Figure, Item, ManifestEntry, SourceFolder,
 };

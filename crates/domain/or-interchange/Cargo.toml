@@ -20,10 +20,10 @@ glam.workspace = true
 
 # FBX is a binary node tree, and this reads one. The only reader with a licence the tree can take
 # (MIT OR Apache-2.0); it reads FBX 7.0 and later in binary, and no ASCII file.
-fbxcel = { version = "0.9", features = ["tree"] }
+fbxcel = { workspace = true, features = ["tree"] }
 
 [dev-dependencies]
 # Finds the shared corpus the export suite reads.
 or-test-support.workspace = true
 # Writes the FBX files the importer's suite reads, node by node.
-fbxcel = { version = "0.9", features = ["tree", "writer"] }
+fbxcel = { workspace = true, features = ["tree", "writer"] }

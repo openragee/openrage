@@ -1,5 +1,5 @@
 use super::format::GrcTextureFormat;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::half_to_f32;
 
 #[cfg(test)]
@@ -18,8 +18,9 @@ pub const MAX_DECODE_DIMENSION: u32 = 16384;
 
 fn validate_decode_dimensions(width: u32, height: u32) -> Result<()> {
     if width > MAX_DECODE_DIMENSION || height > MAX_DECODE_DIMENSION {
-        return Err(IoError::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "texture dimensions {width}x{height} exceed the maximum \
                  decodable size of {MAX_DECODE_DIMENSION}; the header is \
                  corrupt or this is not a texture"
@@ -318,13 +319,15 @@ pub fn decode_texture_data(
         F::A8 => decode_packed(data, width, height, &mut image, 1, |p| [0, 0, 0, p[0]])?,
 
         F::D16 | F::D24S8 | F::D32F | F::D32FS8 | F::X24G8 | F::X32S8 => {
-            return Err(IoError::InvalidData {
-                context: format!("{format:?} is a depth/stencil surface, not a sampleable image"),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("{format:?} is a depth/stencil surface, not a sampleable image"),
             })
         }
         F::None | F::Null => {
-            return Err(IoError::InvalidData {
-                context: "texture has no pixel format".to_string(),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: "texture has no pixel format".to_string(),
             })
         }
 
@@ -361,7 +364,7 @@ pub fn decode_texture_hdr(
             let blocks_y = height.div_ceil(4) as usize;
             let required = blocks_x * blocks_y * 16;
             if data.len() < required {
-                return Err(IoError::InsufficientData {
+                return Err(Error::DataTooSmall {
                     expected: required,
                     actual: data.len(),
                 });
@@ -413,8 +416,9 @@ pub fn decode_texture_hdr(
         })?,
 
         other => {
-            return Err(IoError::InvalidData {
-                context: format!("{other:?} is not an HDR format; use decode_texture_data"),
+            return Err(Error::Invalid {
+                what: "Invalid data".into(),
+                why: format!("{other:?} is not an HDR format; use decode_texture_data"),
             })
         }
     }
@@ -434,7 +438,7 @@ where
 {
     let expected = pixels * stride;
     if data.len() < expected {
-        return Err(IoError::InsufficientData {
+        return Err(Error::DataTooSmall {
             expected,
             actual: data.len(),
         });
@@ -500,7 +504,7 @@ where
     let required = blocks_x * blocks_y * block_bytes;
 
     if data.len() < required {
-        return Err(IoError::InsufficientData {
+        return Err(Error::DataTooSmall {
             expected: required,
             actual: data.len(),
         });
@@ -589,7 +593,7 @@ where
     let pixels = (width as usize) * (height as usize);
     let mut buf = vec![0u32; pixels];
     decoder(data, width as usize, height as usize, &mut buf).map_err(|msg| {
-        IoError::InvalidStructure {
+        Error::InvalidStructure {
             offset: 0,
             message: format!("{label} decode failed ({width}x{height}): {msg}"),
         }
@@ -618,7 +622,7 @@ where
     let pixels = (width as usize) * (height as usize);
     let expected = pixels * stride;
     if data.len() < expected {
-        return Err(IoError::InsufficientData {
+        return Err(Error::DataTooSmall {
             expected,
             actual: data.len(),
         });
@@ -660,8 +664,9 @@ pub fn encode_texture_data(
     rgba: &RgbaImage,
 ) -> Result<Vec<u8>> {
     if rgba.width != width || rgba.height != height {
-        return Err(IoError::InvalidData {
-            context: "Image dimensions don't match requested size".to_string(),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: "Image dimensions don't match requested size".to_string(),
         });
     }
 
@@ -704,8 +709,7 @@ pub fn encode_texture_data(
             Ok(data)
         }
         _ => {
-            Err(IoError::InvalidData {
-                context: format!("Encoding to {:?} not supported. Use original compressed data for lossless roundtrip.", format),
+            Err(Error::Invalid { what: "Invalid data".into(), why: format!("Encoding to {:?} not supported. Use original compressed data for lossless roundtrip.", format),
             })
         }
     }

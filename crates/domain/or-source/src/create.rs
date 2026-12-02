@@ -5,13 +5,15 @@
 
 use std::path::{Path, PathBuf};
 
+use or_io::Generation;
+
 use crate::asset::{folder_name, AssetManifest, How, Origin, MANIFEST};
 use crate::game_import::{tree_digest, Created, SOURCES_DIR};
 use crate::json::canonical;
-use crate::{git, textures};
+use crate::{git, textures, Problem};
 
 /// The layout an authored source compiles through; the build moves the file to the target it states.
-pub const AUTHORED_TARGET: &str = "gen8";
+pub const AUTHORED_TARGET: Generation = Generation::Gen8;
 
 /// A kind of source that can be started empty.
 pub struct NewKind {
@@ -31,12 +33,12 @@ pub const WHY_NOT_THE_REST: &str =
     "a drawable, a drawables, a fragment and a metadata source compile as an edit of a base file, and there is none to start from: import the game file, or a glTF for a model";
 
 /// A new empty source of `kind` called `name` under `sources/` of the project in `root`.
-pub fn new_source(root: &Path, kind: &str, name: &str) -> Result<Created, String> {
+pub fn new_source(root: &Path, kind: &str, name: &str) -> Result<Created, Problem> {
     match KINDS.iter().find(|k| k.kind == kind) {
         Some(_) => textures_from_images(root, name, &[]),
-        None => Err(format!(
+        None => Err(Problem::new(format!(
             "a {kind} source cannot be started empty: {WHY_NOT_THE_REST}"
-        )),
+        ))),
     }
 }
 
@@ -97,10 +99,10 @@ pub fn textures_from_images(
     root: &Path,
     name: &str,
     images: &[PathBuf],
-) -> Result<Created, String> {
+) -> Result<Created, Problem> {
     let (usable, refused) = sort_images(images);
     if let Some((image, why)) = refused.first() {
-        return Err(format!("{} {why}", image.display()));
+        return Err(Problem::new(format!("{} {why}", image.display())));
     }
     let created = author_textures(&root.join(SOURCES_DIR), name, &usable)?;
     // The ignore rules are the project's, and a failure to update them leaves the source whole.
@@ -111,7 +113,7 @@ pub fn textures_from_images(
 /// A textures source called `name` in `parent`, holding the pictures `files` copy in under the name each is given there; no DDS, and no `sources/` folder made around it.
 ///
 /// This is what a picture dropped on a garment becomes: the compile of the source is the build's.
-pub fn author_textures(parent: &Path, name: &str, files: &[Named]) -> Result<Created, String> {
+pub fn author_textures(parent: &Path, name: &str, files: &[Named]) -> Result<Created, Problem> {
     let origin = Origin {
         how: How::Authored,
         from_game: false,
@@ -121,11 +123,10 @@ pub fn author_textures(parent: &Path, name: &str, files: &[Named]) -> Result<Cre
         cooked_sha256: None,
         extra: Default::default(),
     };
-    let manifest = AssetManifest::new(textures::KIND, name, AUTHORED_TARGET, origin)
-        .map_err(|p| p.to_string())?;
+    let manifest = AssetManifest::new(textures::KIND, name, AUTHORED_TARGET, origin)?;
     std::fs::create_dir_all(parent)
-        .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
-    let (folder, named) = claim(parent, name)?;
+        .map_err(|e| Problem::new(format!("cannot make {}: {e}", parent.display())))?;
+    let (folder, named) = claim(parent, name).map_err(Problem::new)?;
     // The folder takes a number and so does the asset: two sources of one name would cook into one file.
     let manifest = AssetManifest {
         name: named,
@@ -153,7 +154,7 @@ pub fn author_textures(parent: &Path, name: &str, files: &[Named]) -> Result<Cre
         }),
         Err(why) => {
             let _ = std::fs::remove_dir_all(&folder);
-            Err(why)
+            Err(Problem::new(why))
         }
     }
 }

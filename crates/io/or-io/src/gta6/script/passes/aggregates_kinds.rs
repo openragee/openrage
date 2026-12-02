@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 use super::kind_cells;
 use crate::gta6::script::cfg;
 use crate::gta6::script::ir::{Callee, Expr, Head, Kind, Stmt, Var, Width};
-use crate::gta6::script::names::Names;
-use crate::gta6::script::passes::types::listed_wide;
+use crate::gta6::script::names::{Names, NativeType};
 use crate::gta6::script::project::{signatures, Param, Project};
 use crate::gta6::script::{Context, Pass, Stats};
 
@@ -30,6 +29,12 @@ enum Says {
     Same(Var),
     /// A way in no kind can be read off, which leaves the variable as it is.
     Refuse,
+}
+
+/// The named kind of several cells a type a natives list states is, a vector or a handle.
+fn wide_kind(ty: &NativeType) -> Option<Kind> {
+    let wide = ty.cells == 2 && matches!(ty.kind, Kind::Vector | Kind::Handle);
+    wide.then(|| ty.kind.clone())
 }
 
 /// Whether a kind names what the cells of a value of it are.
@@ -80,8 +85,10 @@ fn of_var(head: &Head, candidates: &Candidates, var: Var, cells: u32) -> Says {
 fn of_call(head: &Head, project: &Project, names: &Names, callee: &Callee, cells: u32) -> Says {
     match callee {
         Callee::Native { hash, .. } => {
-            let listed = names.native(*hash).and_then(|n| n.returns.as_deref());
-            match listed.map(listed_wide) {
+            let listed = names
+                .native_signature(*hash)
+                .and_then(|sig| sig.result.as_ref());
+            match listed.map(|ty| (ty.cells == 2).then(|| wide_kind(ty)).flatten()) {
                 None => Says::Nothing,
                 Some(Some(kind)) if kind_cells(&kind) == Some(cells) => Says::Kind(kind),
                 Some(_) => Says::Refuse,
@@ -209,15 +216,17 @@ fn handed(
         return none();
     };
     let params: Vec<(u32, Option<Kind>)> = match callee {
-        Callee::Native { hash, .. } => match names.native(*hash) {
-            Some(native) => (native.params.iter())
-                .map(|param| match listed_wide(&param.ty) {
-                    Some(kind) => (2, Some(kind)),
-                    None => (1, None),
-                })
-                .collect(),
-            None => return none(),
-        },
+        Callee::Native { hash, .. } => {
+            let params = names
+                .native_signature(*hash)
+                .and_then(|sig| sig.params.as_ref());
+            match params {
+                Some(params) => (params.iter())
+                    .map(|param| (param.ty.cells, wide_kind(&param.ty)))
+                    .collect(),
+                None => return none(),
+            }
+        }
         _ => {
             let key = signatures::key_of(head.program, callee);
             match key.and_then(|key| project.signatures.get(&key)) {

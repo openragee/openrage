@@ -579,8 +579,8 @@ pub(crate) fn write(
     let mut files: Vec<(String, PathBuf)> = Vec::new();
     let mut done = 0;
     for file in &plan.files {
-        watch.go_on()?;
-        watch.at(&file.path, done, plan.totals.bytes);
+        watch.stop_if_asked()?;
+        watch.report(&file.path, done, plan.totals.bytes);
         done += file.bytes();
         match &file.origin {
             // The pack writes its own two documents, and every other one is a file like a copy.
@@ -639,7 +639,7 @@ pub(crate) fn write(
             _ => Err(e),
         })
         .map_err(|source| io(format!("removing {}", scratch.display()), source))?;
-    watch.all(plan.totals.bytes);
+    watch.report_done(plan.totals.bytes);
     Ok(losses)
 }
 
@@ -665,7 +665,7 @@ fn pack_level(
         }
     }
     for (archive, members) in inside {
-        watch.go_on()?;
+        watch.stop_if_asked()?;
         let members = pack_level(members, scratch, counter, watch)?;
         let mut builder = RpfBuilder::default();
         for (path, source) in &members {

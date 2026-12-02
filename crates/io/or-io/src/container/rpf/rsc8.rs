@@ -7,16 +7,16 @@
 //! physical size. A pointer is `0x5000_0000` plus an offset into the virtual bytes, or `0x6000_0000`
 //! plus an offset into the physical bytes, which follow them.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::version::RSC8_MAGIC;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const VIRTUAL_BASE: u64 = 0x5000_0000;
 const PHYSICAL_BASE: u64 = 0x6000_0000;
 
-fn bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "an RSC8 resource".into(),
         why: why.into(),
     }
@@ -35,7 +35,7 @@ impl Rsc8 {
     pub const HEADER_LEN: usize = 16;
 
     pub fn detect(bytes: &[u8]) -> bool {
-        bytes.len() >= 4 && LE::read_u32(bytes) == RSC8_MAGIC
+        bytes.len() >= 4 && le::read_u32(bytes) == RSC8_MAGIC
     }
 
     /// A resource file: its header and its body, whose key (if any) is already off.
@@ -43,9 +43,9 @@ impl Rsc8 {
         if !Self::detect(bytes) || bytes.len() < Self::HEADER_LEN {
             return Err(bad("it does not begin with the RSC8 header"));
         }
-        let version = LE::read_u32(&bytes[4..]);
+        let version = le::read_u32(&bytes[4..]);
         let (virtual_flags, physical_flags) =
-            (LE::read_u32(&bytes[8..]), LE::read_u32(&bytes[12..]));
+            (le::read_u32(&bytes[8..]), le::read_u32(&bytes[12..]));
         let total = (virtual_flags & !0xF) as usize + (physical_flags & !0xF) as usize;
         let body = &bytes[Self::HEADER_LEN..];
         let data = match (version >> 8) & 0x1F {
@@ -116,21 +116,21 @@ impl Rsc8 {
     /// The little-endian `u16` at a pointer.
     pub fn u16_at(&self, pointer: u64) -> Result<u16> {
         self.bytes_at(pointer, 2)
-            .map(LE::read_u16)
+            .map(le::read_u16)
             .ok_or_else(|| self.outside(pointer))
     }
 
     /// The little-endian `u32` at a pointer.
     pub fn u32_at(&self, pointer: u64) -> Result<u32> {
         self.bytes_at(pointer, 4)
-            .map(LE::read_u32)
+            .map(le::read_u32)
             .ok_or_else(|| self.outside(pointer))
     }
 
     /// The little-endian `u64` at a pointer.
     pub fn u64_at(&self, pointer: u64) -> Result<u64> {
         self.bytes_at(pointer, 8)
-            .map(LE::read_u64)
+            .map(le::read_u64)
             .ok_or_else(|| self.outside(pointer))
     }
 
@@ -144,7 +144,7 @@ impl Rsc8 {
         Ok(String::from_utf8_lossy(&rest[..end]).into_owned())
     }
 
-    fn outside(&self, pointer: u64) -> IoError {
+    fn outside(&self, pointer: u64) -> Error {
         bad(format!("pointer {pointer:#x} lies outside the resource"))
     }
 }

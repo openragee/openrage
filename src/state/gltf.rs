@@ -87,7 +87,7 @@ pub struct Import {
 
 impl Import {
     /// Whether it replaces a scanned GTA VI body's geometry, whose report is its lines alone.
-    pub fn is_gta6(&self) -> bool {
+    pub fn is_gta_vi(&self) -> bool {
         self.gta6.is_some()
     }
 }
@@ -228,7 +228,7 @@ fn imported(
         keep_skinning: choice.keep_skinning,
     };
     let (saved, report) = or_cli::replace_mesh(name, bytes, choice.entry, &scene, &options)?;
-    Ok((Box::new((handler.parse)(Path::new(name), &saved)?), report))
+    Ok((Box::new(handler.open(Path::new(name), &saved)?), report))
 }
 
 impl AppState {

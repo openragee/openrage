@@ -5,7 +5,7 @@
 
 use super::super::planes::{blocks, mode, Half, ModeTables};
 use super::super::tests::encode;
-use super::super::{decode, decode_with, lane_widths, lanes};
+use super::super::{decode_with, lane_widths, lanes};
 use super::super::{BcPackError, Decode, Reading};
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -245,7 +245,7 @@ fn a_calibration_finds_made_up_tables_again_and_the_body_then_decodes_as_calibra
         let (texture, stream, truth) = chain(kind);
         let size = truth.len() as u64;
         assert_eq!(
-            decode(kind, &stream, size),
+            decode_with(kind, &stream, size, None),
             Err(BcPackError::NoBlockTables { kind }),
             "no table, no blocks"
         );

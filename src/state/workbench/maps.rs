@@ -393,7 +393,7 @@ impl AppState {
             &folder.join(or_maps::FILE),
         );
         if let Err(why) = refused {
-            self.show_error_toast(why);
+            self.show_error_toast(why.to_string());
             return;
         }
         if let Err(why) =
@@ -617,7 +617,7 @@ pub(super) fn add_to_pack(
                 sources.push(dir.clone());
                 made(report, name, dir);
             }
-            Err(why) => refused(report, name, why),
+            Err(why) => refused(report, name, why.to_string()),
         }
     });
     if let Err(why) = or_maps::import::learn(folder, &sources, into) {

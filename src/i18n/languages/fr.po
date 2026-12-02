@@ -16927,12 +16927,6 @@ msgstr "{seen} instances sur {selected} en vue, en {draws} appels de dessin"
 msgid "{models} models on the device ({megabytes} MB), {waiting} waited for"
 msgstr "{models} modèles sur la carte graphique ({megabytes} MB), {waiting} attendus"
 
-msgid "Lit by the game's own passes"
-msgstr "Éclairé par les passes propres du jeu"
-
-msgid "Lit by the plain pass: no game shader pack is read"
-msgstr "Éclairé par la passe simple : aucun pack de shaders du jeu n'est lu"
-
 msgid "Camera position {axis}, in metres"
 msgstr "Position {axis} de la caméra, en mètres"
 
@@ -16993,9 +16987,6 @@ msgstr "Vue du monde"
 msgid "{textures} textures on the device, {unread} not read, {waiting} waited for"
 msgstr "{textures} textures sur la carte graphique, {unread} non lues, {waiting} attendues"
 
-msgid "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn"
-msgstr "Lumières de {maps} cartes : {placed} placées, {lod} de niveau de détail, {distant} lointaines, {probes} sondes de réflexion ; {drawn} dessinées"
-
 msgid "Capture"
 msgstr "Capture"
 
@@ -17022,9 +17013,6 @@ msgstr "Ce n'est pas une ligne de caméra : copiez-en une avec « Copier la ca
 
 msgid "Hour"
 msgstr "Heure"
-
-msgid "The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"
-msgstr "L'heure du jour : ce qui est placé pour certaines heures se dessine pendant celles-ci, et le monde est éclairé par sa journée à cette heure"
 
 msgid "Story pack"
 msgstr "Pack de l'histoire"
@@ -17061,9 +17049,6 @@ msgstr "Association par les tables des archives ; {ciphered} des jeux de modifi
 
 msgid "In the interior {interior}, room {room}"
 msgstr "Dans l'intérieur {interior}, pièce {room}"
-
-msgid "Time and weather"
-msgstr "Heure et météo"
 
 msgid "What streams"
 msgstr "Ce qui est chargé en streaming"
@@ -17121,9 +17106,6 @@ msgstr "aucun fichier de GTA VI n'a été trouvé dans {folder}. Paramètres ▸
 msgid "Still loading: {what}"
 msgstr "Encore en chargement : {what}"
 
-msgid "the ground and fog under the water"
-msgstr "le sol et le brouillard sous l'eau"
-
 msgid "The level from above: the water, the land by its height, and the brighter, the more maps; click to look over a place"
 msgstr "Le niveau vu d'en haut : l'eau, la terre selon sa hauteur, et plus c'est clair, plus il y a de cartes ; cliquez pour regarder un lieu"
 
@@ -17163,11 +17145,6 @@ msgid "{count} model"
 msgid_plural "{count} models"
 msgstr[0] "{count} modèle"
 msgstr[1] "{count} modèles"
-
-msgid "the lights of {count} map"
-msgid_plural "the lights of {count} maps"
-msgstr[0] "les lumières de {count} carte"
-msgstr[1] "les lumières de {count} cartes"
 
 msgid "The names of this document's strings need the GTA VI key snapshot"
 msgstr "Les noms des chaînes de ce document nécessitent l'instantané de clés de GTA VI"
@@ -17513,9 +17490,6 @@ msgid_plural "{preset} changes the keys of {count} commands."
 msgstr[0] "{preset} change les touches de {count} commande."
 msgstr[1] "{preset} change les touches de {count} commandes."
 
-msgid "The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"
-msgstr "Le monde passe à la météo choisie en une minute du temps du jeu, comme change la météo du jeu lui-même"
-
 msgid "Not saved into its row: {reason}"
 msgstr "Non enregistré dans sa ligne : {reason}"
 
@@ -17741,8 +17715,8 @@ msgstr "Le monde de {game}, parcouru en vol"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "La première visite lit chaque archive de l'installation, ce qui prend plusieurs minutes ; l'index est conservé, donc la visite suivante s'ouvre aussitôt."
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "L'heure du jour : ce qui est placé pour certaines heures se dessine pendant celles-ci, et le soleil se tient là où cette heure le met"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "L'heure du jour : ce qui est placé pour certaines heures se dessine pendant celles-ci"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z en mètres, ou une ligne de caméra"
@@ -17761,9 +17735,6 @@ msgstr "Ouvrir le monde avec celles-ci"
 
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "Un monde ouvert avec d'autres options a son propre index, lu dans l'installation la première fois"
-
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "Dessiné par la passe simple : un soleil et une eau plane, et aucune ombre, aucun ciel ni aucun shader propre au jeu"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "La météo sous laquelle le monde est regardé : une carte placée pour certaines météos n'est diffusée que sous celles-ci"
@@ -19433,3 +19404,111 @@ msgstr "et {count} autres catégories"
 
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "Le document de la carte contient à cet emplacement une autre entité que celle sélectionnée, tel qu'un changement que l'écran Monde ne dessine pas l'a laissé : rien n'est modifié"
+
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "Ombré : le monde dessiné par les shaders du jeu"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "Le mode Ombré est proposé une fois les shaders du jeu traduits depuis cette installation ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "Le mode Ombré n'est pas encore disponible pour GTA V Enhanced : aucun programme d'Enhanced n'est traduit"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "Le mode Ombré n'est pas encore disponible pour le monde de GTA VI : ses propres programmes ne sont pas encore exécutés pour un monde"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "Dessiné en Matériau : aucun pack des shaders du jeu n'est lu"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "{own} maillages sont dessinés par leur propre shader, {stood_in} par le shader par défaut du jeu, et {left} ne sont pas dessinés"
+
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "{count} maillages de ce qui se fond par une copie de l'image ne sont pas encore dessinés"
+
+msgid "{count} shaders are still being built"
+msgstr "{count} shaders sont encore en cours de construction"
+
+msgid "Mark what its own shader does not draw"
+msgstr "Marquer ce que son propre shader ne dessine pas"
+
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "Alimenté comme le jeu l'alimente : la lumière ambiante de chaque entité là où son fichier l'indique, son fondu, sa teinte, son indicateur d'intérieur, l'horloge, l'ombre du soleil, l'humidité que sa météo laisse au monde, et le vent que sa météo souffle sur ses arbres et son herbe"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "Pas encore alimenté, et dessiné comme pour un modèle seul : la lumière ambiante de {count} entités qui la demandent au cycle du temps"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "{draws} tracés de listes d'herbe par le shader d'herbe du jeu posent {tufts} touffes, un tracé pour toutes les touffes d'une liste ; {left} maillages de listes d'herbe ne sont pas dessinés"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "Non alimenté pour les arbres et l'herbe : les rafales et les changements de direction du vent, qui souffle au minimum de sa météo depuis la direction où commence celui du jeu ; ce qu'agitent une voiture qui passe ou un pied ; et l'éclaircissement et le rétrécissement de l'herbe avec la distance, que le jeu calcule par une passe de calcul qui n'est pas exécutée"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "Une limite déclarée : l'herbe que le jeu sème sur le sol à l'exécution n'est pas dessinée"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "Non dessiné dans le ciel : les chapeaux de nuages, dont la liste et les images clés sont lues et dont aucune passe ne dessine encore les couches. Ce qu'une surface reflète est le ciel seul, sans rien du monde"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "L'exposition est mesurée sur l'image éclairée par les passes du jeu lui-même, et l'image est ramenée à l'écran par la passe composite du jeu, qui ajoute le halo lumineux et le vignettage du jour"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "L'exposition est mesurée sur l'image éclairée par les passes du jeu lui-même ; l'image est ramenée à l'écran par la passe simple du jeu"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "L'exposition est celle calculée pour la lumière du jour, comme pour un modèle seul : rien n'est mesuré"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "Non alimenté pour la passe qui ramène l'image à l'écran : le flou du lointain, les rayons du soleil, ce que l'objectif laisse sur l'image et le grain du film. L'exposition suit celle de l'image précédente sur la durée d'une image, là où le jeu prend la moyenne de trente"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "Non vérifié pour les arbres et l'herbe : le sens dans lequel chaque rotation partagée d'une touffe tourne autour de la verticale, et la hauteur de l'eau sous un arbre, prise dans le fichier d'eau du niveau là où le jeu interroge une carte qui lui est propre"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "Éclairé par {drawn} lumières, chacune par la passe propre du jeu pour sa forme : {models} lumières de modèles et {far} lumières lointaines de cartes sont allumées, {given_way} lumières lointaines ont cédé la place à la lumière d'un modèle, {capped} dépassent le maximum qu'une image dessine, et {glows} halos sont dessinés autour de leurs sources"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "Non alimenté pour les lumières : ce qu'indiquent les drapeaux d'une lumière, son clignotement, son ombre, les lumières que lui donne le fichier propre d'un archétype, le halo d'une lumière lointaine et les lumières lointaines vues de loin comme des sprites ; aucune lumière n'éclaire ce qui se fond"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "Non vérifié pour les lumières : en quoi comptent les octets de couleur d'une lumière lointaine, que la portée d'une lumière lointaine est mise à l'échelle comme celle de la lumière d'un modèle en extérieur, quelle largeur prend un halo pour sa taille indiquée, et comment la profondeur est lue autour de lui"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Non vérifié, car aucune note ni aucun fichier n'énonce la règle du jeu : la course du soleil et de la lune, le mélange de deux météos avec une région, l'ordre des modificateurs et la correspondance des variables de brouillard et de ciel"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "Parmi ceux dessinés par leur propre shader, {decals} sont des décalcomanies posées sur les surfaces, {blended} se fondent sur l'image éclairée et {water} sont l'eau d'une rivière, d'une piscine ou d'une fontaine"
+
+msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
+msgstr "Non alimenté pour ce qui se fond : les rayons du brouillard et les lumières d'un modèle ; il prend le brouillard du jour par son propre shader, comme ce qui est opaque le prend de la passe sur la profondeur"
+
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "{count} maillages de cartes d'arbres lointaines sont omis : leurs matériaux n'indiquent aucun alpha sous lequel découper, et l'image n'a ni la couverture par l'alpha ni l'alpha sous-échantillonné qui les découpent dans le jeu"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "Non vérifié également : quel shader direct le jeu choisit selon le nombre de lumières qui atteignent une surface ; celui sans lumière est dessiné"
+
+msgid "This graphics device cannot draw a world as a wireframe"
+msgstr "Ce périphérique graphique ne peut pas dessiner un monde en fil de fer"
+
+msgid "{drawn} of {sheets} sheets of water are drawn by the game's water shader; {hidden} are out of view or past its reach, and {left} quads of the water file are no sheet"
+msgstr "{drawn} nappes d'eau sur {sheets} sont dessinées par le shader d'eau du jeu ; {hidden} sont hors champ ou au-delà de sa portée, et {left} quads du fichier d'eau ne sont pas des nappes"
+
+msgid "The water is not drawn: {why}"
+msgstr "L'eau n'est pas dessinée : {why}"
+
+msgid "the install's water file or its tuning was not read"
+msgstr "le fichier d'eau de l'installation ou ses réglages n'ont pas été lus"
+
+msgid "The day's fog is laid over depth by the game's own pass"
+msgstr "Le brouillard du jour est posé sur la profondeur par la passe du jeu"
+
+msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
+msgstr "Aucun brouillard n'est posé sur la profondeur : le pack n'a pas de passe pour cela, ou le monde n'a pas de jour"
+
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "Limites déclarées de l'eau : elle est calme, car le jeu anime sa hauteur et ses rides hors de ses shaders ; elle reflète la carte du ciel, car l'image que le jeu dessine pour son reflet n'est pas dessinée ; la mer au-delà des quads du niveau et l'écume d'une rivière ne sont pas dessinées"
+
+msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
+msgstr "Non alimenté pour l'eau : l'écume et le mouillé que pose la simulation du jeu, le vent sur ses rides et les rayons du soleil dans le brouillard"

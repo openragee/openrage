@@ -17,7 +17,7 @@ use or_project::content::facts::Facts;
 use serde::Serialize;
 
 use crate::alloc::allocate;
-use crate::edit::{garment_mut, remedy, Copying, Error, Revision, Watch};
+use crate::edit::{garment_mut, remedy, write_with_revision, Copying, Error, Revision, Watch};
 use crate::facts::{inspect, Depth};
 use crate::intake::Scratch;
 use crate::mesh::{self, Op};
@@ -171,7 +171,7 @@ fn repair_step(
     };
     let total = paths.len() as u64;
     for (n, rel) in paths.iter().enumerate() {
-        watch.check()?;
+        watch.stop_if_asked()?;
         watch.progress.reached(n as u64, total);
         watch.progress.now_on(rel.clone());
         match repair::model(copying, &mut scratch, rel) {
@@ -205,7 +205,7 @@ fn textures_step(
     watch: &Watch,
 ) -> Result<StepReport, Error> {
     let options = textures::safe_options(wardrobe);
-    let found = textures::run(wardrobe, copying, None, &options, true, watch)?;
+    let found = textures::optimise_in(wardrobe, copying, None, &options, true, watch)?;
     let mut report = StepReport::new(Step::Textures);
     for one in &found.changed {
         report
@@ -229,7 +229,7 @@ fn order_step(wardrobe: &mut Wardrobe, watch: &Watch) -> Result<StepReport, Erro
     let facts = Facts::default();
     // One pin is let go at a time, since letting one go can free the place another clashed over.
     for _ in 0..=wardrobe.garments.len() {
-        watch.check()?;
+        watch.stop_if_asked()?;
         let found = check(wardrobe, &allocate(wardrobe), &facts);
         let next = (found.iter())
             .filter(|f| matches!(f.code, "position-clash" | "slot-full") && f.waived.is_none())
@@ -244,7 +244,7 @@ fn order_step(wardrobe: &mut Wardrobe, watch: &Watch) -> Result<StepReport, Erro
 /// State again the mask of every garment whose only disagreement with its skin is the skin bit, the way the finding's own remedy does.
 fn mask_step(wardrobe: &mut Wardrobe, watch: &Watch) -> Result<StepReport, Error> {
     let mut report = StepReport::new(Step::Mask);
-    watch.check()?;
+    watch.stop_if_asked()?;
     // Each mask is its own: mending one frees nothing for another, so the findings are read once.
     let found = check(wardrobe, &allocate(wardrobe), &Facts::default());
     for finding in found.iter().filter(|f| f.code == "mask-skin") {
@@ -374,7 +374,7 @@ pub fn all_safe_also(
         }
     };
     let left = standing(folder, &wardrobe);
-    let revision = textures::finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((Report { steps, left }, revision))
 }
 
@@ -411,6 +411,6 @@ pub fn repair_garment(folder: &Path, id: &str) -> Result<(StepReport, Option<Rev
             }
         }
     }
-    let revision = textures::finish(folder, before, &wardrobe, copying)?;
+    let revision = write_with_revision(folder, before, &wardrobe, copying)?;
     Ok((report, revision))
 }

@@ -123,6 +123,99 @@ fn a_pack_is_current_only_when_who_wrote_it_and_what_it_was_made_from_are_what_t
     );
 }
 
+/// A folder that is an install of the game whose executable is `executable`, of `bytes` bytes.
+fn install(dir: &Path, name: &str, executables: &[&str], bytes: usize) -> PathBuf {
+    let root = dir.join(name);
+    std::fs::create_dir_all(&root).expect("a folder");
+    for executable in executables {
+        std::fs::write(root.join(executable), vec![0u8; bytes]).expect("an executable");
+    }
+    root
+}
+
+#[test]
+fn a_pack_is_kept_by_game_and_by_the_build_of_its_executable() {
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let base = dir.path().join("shader-pack");
+    let legacy = install(dir.path(), "legacy", &["GTA5.exe"], 3);
+    let patched = install(dir.path(), "patched", &["GTA5.exe"], 5);
+    // An Enhanced install ships both executables
+    let enhanced = install(
+        dir.path(),
+        "enhanced",
+        &["GTA5.exe", "GTA5_Enhanced.exe"],
+        3,
+    );
+    let game = |root: &Path| {
+        or_title::game::Game::detect_from_root(root)
+            .expect("a game is told")
+            .asset_slug()
+    };
+    assert_ne!(game(&legacy), game(&enhanced));
+
+    let of_legacy = pack_folder(&base, &legacy);
+    assert_eq!(
+        of_legacy,
+        base.join(game(&legacy)).join(install_fingerprint(&legacy))
+    );
+    let of_patched = pack_folder(&base, &patched);
+    assert_eq!(of_patched.parent(), of_legacy.parent(), "one game");
+    assert_ne!(of_patched, of_legacy, "two builds of it");
+    let of_enhanced = pack_folder(&base, &enhanced);
+    assert_eq!(
+        of_enhanced,
+        base.join(game(&enhanced))
+            .join(install_fingerprint(&enhanced))
+    );
+    assert_ne!(of_enhanced.parent(), of_legacy.parent(), "two games");
+
+    let nothing = pack_folder(&base, &dir.path().join("no install"));
+    assert_eq!(nothing, base.join("unknown-game").join("unknown-build"));
+}
+
+#[test]
+fn the_one_folder_that_served_the_machine_is_ignored() {
+    let dir = tempfile::tempdir().expect("a scratch folder");
+    let base = dir.path().join("shader-pack");
+    let legacy = install(dir.path(), "legacy", &["GTA5.exe"], 3);
+    let fingerprint = install_fingerprint(&legacy);
+    // The pack an earlier editor baked, current in every way but where it is
+    let old = base.join("game");
+    write(&old, &pack(&fingerprint, 3));
+    assert_eq!(current_pack(&old, &identity(), &fingerprint), Some(3));
+
+    let mut controller = GamePackController::at(base.clone(), false);
+    assert_eq!(translated_in(controller.root()), None, "no install yet");
+    controller.aim_at(&legacy);
+    assert_eq!(controller.root(), pack_folder(&base, &legacy));
+    assert!(!controller.root().starts_with(&old));
+    assert_eq!(
+        current_pack(controller.root(), &identity(), &fingerprint),
+        None,
+        "the old folder is not read"
+    );
+
+    write(&pack_folder(&base, &legacy), &pack(&fingerprint, 2));
+    assert_eq!(
+        current_pack(controller.root(), &identity(), &fingerprint),
+        Some(2)
+    );
+    assert_eq!(
+        translated_in(&old),
+        Some(3),
+        "and the old folder is left as it was"
+    );
+
+    let named = base.join("named");
+    let mut owners = GamePackController::at(named.clone(), true);
+    owners.aim_at(&legacy);
+    assert_eq!(
+        owners.root(),
+        named,
+        "a pack the owner named stays the pack"
+    );
+}
+
 /// A stand-in for the helper: a script that says what its arguments ask of it.
 #[cfg(unix)]
 mod with_a_helper {

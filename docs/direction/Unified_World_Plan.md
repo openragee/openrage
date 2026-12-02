@@ -28,7 +28,7 @@ The app holds two GTA VI worlds, each a process-wide singleton with its own inde
 
 At `9fdf0fee` the World screen's viewer is `src/state/gta6_worldview/` (55 files, 18,010 lines, 189 tests); the bridge that draws it, which is the host today, is the world files of `src/render/viewport/` (13 files, 4,651 lines); the Map screen's world store is `src/state/gta6_world.rs` with `src/state/gta6_world_fill.rs`; and map edits are steps of a document's undo, in `src/state/gta6_map.rs` and its neighbours.
 
-- **The viewer is one static.** `viewer()` in `src/state/gta6_worldview/mod.rs` locks a `LazyLock<Mutex<Viewer>>`, and at `9fdf0fee` 23 call sites reach it, 10 of them in `src/self_check/shots/world.rs`. Five of the folder's statics are wrong for two sessions: in `src/state/gta6_worldview/sky.rs` the exposure, the sky radiance table with its worker's slot and the slot of the moment's worker, and in `src/state/gta6_worldview/sky_night.rs` the night maps of the install taken last.
+- **The viewer is one static.** `viewer()` in `src/state/gta6_worldview/mod.rs` locks a `LazyLock<Mutex<Viewer>>`, and at `9fdf0fee` 23 call sites reach it, 10 of them in `src/self_check/shots/world.rs`.
 - **The map index and the stream path have no test over an archive**; two tests of `src/state/gta6_worldview/texture_tests.rs` do write a resource with `write_rpf9_resource`, scan it in a scratch install and read a texture back.
 - **The selection carries no identity**: an instance names no node, map or entity, and nothing picks, selects or moves in the World screen.
 - **Three readers of a body by member hash live in the app**: `src/state/gta6_worldview/index_types.rs`, `src/state/gta6_worldview/lights_lod.rs` and `src/state/gta6_worldview/lights_index.rs`.
@@ -54,16 +54,16 @@ An install is browsed as a folder of archives and nothing of its world is read. 
 
 ### The renderer
 
-Three sets of game programs run today in three ways, and the GTA VI world runs none of GTA VI's. Nothing of GTA V Enhanced or RDR2 is run.
+Two sets of game programs run today in two ways, each for one model, and no world runs a program of its game. Nothing of GTA V Enhanced or RDR2 is run.
 
 | What is drawn | Its surfaces | Its lighting and post | Where the programs come from |
 |---|---|---|---|
 | A GTA V drawable in Shaded, and particles | GTA V Legacy's own programs | GTA V Legacy's own | a pack the helper `or-shader-tool` bakes into the configuration folder |
 | A GTA VI model in Shaded | GTA VI's own mesh and pixel programs, lowered in the process | OpenRage's own shaders | the install's effect containers, translated on a worker |
-| The GTA VI world | OpenRage's own `WORLD_SHADER` of `crates/runtime/or-renderer/src/world/shader.rs`, in ten families the app maps each material onto | GTA V Legacy's programs from that pack for the shadow's receive, the occlusion, the lights, the sky, the fog volumes, the distant lights, the coronas and the resolve; OpenRage's own shaders for GTA VI's history, grade, bloom and sharpening | no GTA VI program |
+| A world, of either title | OpenRage's own `PLAIN_SHADER` of `crates/runtime/or-renderer/src/plain.rs`, in the plain modes, with one colour map a material | the viewport's key light, head light and ambient; no post | no program of a game |
 
-- **The world shader has one vertex input and writes GTA V's four targets**, which GTA V Legacy's lighting then lights.
-- **The frame is one function.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws a GTA V drawable and the GTA VI world, branching on whether the day carries GTA VI's post, in 29 recorded calls whose order `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` holds; a pass in the pack's manifest carries no render state.
+- **The world shader has one vertex input and writes the viewport's forward target**; it enters no target of a game's frame.
+- **The frame is one function.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws a GTA V drawable and no world, in recorded calls whose order `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` holds; a pass in the pack's manifest carries no render state.
 - **A title-neutral draw list exists.** The renderer's `set_world` takes instances with no title type, and the overlay pass after the frame already draws lines and plain meshes over any world.
 
 ### What is written twice
@@ -151,8 +151,7 @@ pub trait ModelReader: Sync {
 pub trait WorldLook: Sync {
     fn switches(&self) -> Vec<SwitchKind>;
     fn weathers(&self, index: &Index) -> Vec<WeatherKind>;   // provided: none; the first is the one a world opens under
-    fn frame(&self, at: &Moment, out: &mut dyn Feed) -> FrameFacts;
-    fn sky(&self, at: &Moment) -> Option<SkyFacts>;          // provided: none, and the frame is cleared to one colour
+    fn frame(&self, at: &Moment, out: &mut dyn Feed);
 }
 pub trait EditTitle: Sync {
     fn operations(&self) -> Vec<OperationKind>;
@@ -176,7 +175,7 @@ pub struct Instances { pub models: Vec<AssetKey>, pub node: Vec<NodeId>, pub mod
     pub tint: Vec<[f32; 3]>, .. }
 ```
 
-Beside these, `model.rs` holds `MapId` (made by a link, never stored), `MapRow` (a name, a label, its boxes, its parents, its gate and its archive), `Drawn` (a body's key, its drawn entities, its drawn lists and the instances left out of them), `AssetKey`, `TextureAsk` (a scope, a name and the pixels wanted), `Moment`, `Switched`, `Index` (`with_title`, `title`, `named`), `InteriorPlaced`, `Light`, `Occluders`, `Model` with its `Lod`, `Mesh`, `VertexLayout` and `Surface` (a colour map, how it blends, a tint and its `Glow`: whether it shows its own colour unlit, always or by night), `Texture`, `FrameFacts`, `SkyFacts` (the zenith, the horizon, the sun's disc and how far the night's lights are on), the `Feed` trait with `FeedName`, `PlacementRow` and `interior_key`; `contract.rs` holds `Opening` (the configuration folder, the `Keys`, a cancel and a progress), `Worker` (a reading thread's state between reads), `EditPlace` (the opened world, its index and a folder where the store is one), `Applied` (the inverse and the maps changed) and the error types; and the modules `caps`, `policy`, `slots`, `sentence`, `pose`, `driver`, `kept`, `kit` and `fake` hold the rest.
+Beside these, `model.rs` holds `MapId` (made by a link, never stored), `MapRow` (a name, a label, its boxes, its parents, its gate and its archive), `Drawn` (a body's key, its drawn entities, its drawn lists and the instances left out of them), `AssetKey`, `TextureAsk` (a scope, a name and the pixels wanted), `Moment`, `Switched`, `Index` (`with_title`, `title`, `named`), `InteriorPlaced`, `Light`, `Occluders`, `Model` with its `Lod`, `Mesh`, `VertexLayout` and `Surface` (a colour map, a normal map, how it blends and a tint), `Texture`, the `Feed` trait with `FeedName`, `PlacementRow` and `interior_key`; `contract.rs` holds `Opening` (the configuration folder, the `Keys`, a cancel and a progress), `Worker` (a reading thread's state between reads), `EditPlace` (the opened world, its index and a folder where the store is one), `Applied` (the inverse and the maps changed) and the error types; and the modules `caps`, `policy`, `slots`, `sentence`, `pose`, `driver`, `kept`, `kit` and `fake` hold the rest.
 
 The build changed these parts; the others stand as the plan of 2026-11-26 set them: a world is a stack whose level is an option and never a switch, so two levels of one install are two sessions and two kept files (`WorldSpec::identity`); the kit opens a hand-built install with `Keys::None`; and an ask is a scope and a name, in batches the adapter groups by dictionary or pack.
 
@@ -272,19 +271,17 @@ A profile is what a game states so that the host can run its programs: data and 
 
 GTA V states a vertex buffer laid out by the vertex stage's inputs, a material as variables and samplers by name, and four colour targets with a depth and a stencil of material ids; GTA VI states vertex data and meshlet records in storage buffers, a material as a record of words with a heap of textures, and up to four targets with a float depth and no stencil.
 
-**The frame is six kinds of step.** `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists the 29 calls `render_deferred` records, in their order, for both frames it draws, so a declared list can be held to it call by call. The kinds: a scene's surfaces by its materials' programs; the host's buckets of instances; one program over the whole target; one program over a kept mesh, once a record of a list; a copy; and a compute pass read back late. GTA V's frame takes five and the World screen all six. A step also states a condition on the frame's values, the variant of a technique they pick, a stencil reference, a blend constant, and whether it keeps or clears its target.
+**The frame is four kinds of step.** `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists the calls `render_deferred` records, in their order, for the one frame it draws, a GTA V drawable's, so a declared list can be held to it call by call. The kinds: a scene's surfaces by its materials' programs; one program over the whole target; one program over a kept mesh, once a record of a list; and a copy. Every step runs a program of the game or none. A step also states a condition on the frame's values, the variant of a technique they pick, a stencil reference, a blend constant, and whether it keeps or clears its target.
 
-⚠ "Data, not code" has a counted exception, five passes that are a step of no kind: the exposure's meter, which is GTA V's frame's one, and the World screen's shadow cast by tile, rooms' lamps, terrain shadow and history. A dome and light volumes are a kept mesh and a list, which a kind states. Each of the five is a named pass in the renderer's module for its title, counted by a ledger a test holds; all five are in `or-renderer` today ([ruling 5](#asked-of-the-owner)).
+A dome and light volumes are a kept mesh and a list, which a kind states. The frame holds no pass that is a step of no kind: the measure of 2026-11-27 counted five such, the exposure's meter and the World screen's shadow cast by tile, rooms' lamps, terrain shadow and history, and all five are deleted ([ruling 5](#asked-of-the-owner)).
 
 The translators stay tools: the profile names its translator and the app hands the host one for each name, as `src/state/gta6_shader_translator.rs` and the helper process of `src/state/game_pack.rs` do today.
 
 ### The fallback
 
-What cannot be translated, or what a device cannot build, is drawn in the fallback, and the panel lists what fell back and why. The neutral fallback is the host's own shader over the `Surface` a model states for each mesh. The fake title, GTA V and a new game draw with it; no port of GTA V's materials into it is built.
+The owner's rule of 2026-11-30 ends the fallback inside a Shaded frame: no hand-written shader stands in for a game's program ([the record](Project_Context.md#a-shaded-frame-is-drawn-by-the-games-own-programs-fed-as-the-game-feeds-them-2026-11-30)). [Shaded_World_Plan.md](Shaded_World_Plan.md#when-a-program-cannot-run) says what is drawn when a program cannot run, and restates the drawing rows R71e to R71h as [R74](Roadmap.md#r74-shaded-is-drawn-by-the-programs-of-the-game).
 
-- **How it composes.** In GTA V Legacy's frame a fallback surface and a game's program already fill one G-buffer, depth and stencil, and one lighting pass lights both (a test of `crates/runtime/or-renderer/src/world/tests.rs` that needs a baked pack and a device, and so runs in no gate). Each brings its own vertex buffers and pipeline; what is shared is the targets' encoding and the stencil's material. So in GTA V a material that refuses falls back alone; GTA VI's frame has no such encoder until R71h writes one, and a refusal there puts the whole frame in the fallback ([ruling 13](#asked-of-the-owner)).
-- **GTA VI's is richer and stays.** Its ten families are a hand port of what its programs do: the rejected option A, already built. The bucket is neutral and stated once, in the core; the family is GTA VI's, read by the renderer's GTA VI module from the material record a model carries, with the mapping `src/render/viewport/world_material.rs` holds today. The families gain none. Until R71h they are GTA VI's whole frame, and that frame's shadow, occlusion, lights, sky, fog volumes, distant lights, coronas and resolve are borrowed from a pack baked from a GTA V Legacy install, which the architecture test lists step by step ([ruling 4](#asked-of-the-owner)).
-- **It is drawn on every gate.** A session has a fallback-only switch, and each title's shots script takes one shot with it on. The fake title has no material that refuses yet ([ruling 17](#asked-of-the-owner)).
+The host's own shader over the `Surface` a model states draws the fake title and both games' worlds in the plain modes alone, where the rule lets it; GTA VI's ten families, a hand port of what its programs do, and its lighting by a pack baked from a GTA V Legacy install are deleted.
 
 ### What the graphics library cannot run
 
@@ -303,7 +300,7 @@ The app has one world, three times over:
 
 - **One session**, in `src/state/`, keyed by the world it opened (game, install, options, layers), held by a handle on the flat `AppState` (`the_shell_is_flat_rather_than_deep`). It owns the opened install, the camera, the switches, the world thread and the reader pools, and no static holds a world: an install's tab and a project's tab are two sessions, as [R70c](Roadmap.md#r70c-the-gta-v-world-streamed-and-drawn) asks.
 - **One bridge**, in `src/render/viewport/`, that hands a session's selection and feed to the host and names no game.
-- **One set of panels**, whose sections follow the capabilities and the slots. Of the World panel's sections, Time and weather, Camera, Capture and Streaming are neutral; What streams becomes the switches as data, Mount the kept file's report, and the blocked section's sentence the adapter's key.
+- **One set of panels**, whose sections follow the capabilities and the slots. Of the World panel's sections, Time of day, Camera, Capture and Streaming are neutral; What streams becomes the switches as data, Mount the kept file's report, and the blocked section's sentence the adapter's key.
 
 ### The command line
 
@@ -414,7 +411,7 @@ Read `src/render/viewport/world.rs` and its neighbours, `crates/runtime/or-rende
 It lands in four parts, each on the shots, dumps and digests of R71b:
 
 1. **The session** of [the app](#the-app); `viewer()` gone from every call site and the shots steps addressed to a session; the five single-valued statics made fields of a session or of the opened install; the fallback-only switch, with its shot added to the script; the core's `Pose` in place of the panel's own; the architecture tests of the host and the app, with their ledgers.
-2. **The host.** The bridge's mechanics moved to `or-renderer` a module at a time, beginning with `src/render/viewport/world_budget.rs` and `src/render/viewport/world_pages.rs`; occlusion typed on the core's occluders; the selection's instances carrying their node; `src/render/viewport/world_material.rs` moved to the renderer's GTA VI module; the bridge reduced to handing a session to the host.
+2. **The host.** The bridge's mechanics moved to `or-renderer` a module at a time, beginning with `src/render/viewport/world_budget.rs` and the pages, which are `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` since [R74c](Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it); occlusion typed on the core's occluders; the selection's instances carrying their node; the bridge reduced to handing a session to the host.
 3. **The panels and the preferences**, by capability and slot, the old preferences read once.
 4. **The fake title drawn**, by the self-check and by a test of `or-renderer` that fails when the frame paints nothing, the renderer's test packs made reachable outside its tests.
 

@@ -4,7 +4,7 @@ use crate::codec::texture::{
     encode_texture_data, generate_mip_chain_with, max_mip_levels, AlphaRule, GrcTextureFormat,
     MipFilter, RgbaImage,
 };
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EncodeQuality {
@@ -76,8 +76,9 @@ pub fn encode_level(
 ) -> Result<Vec<u8>> {
     let expected = (width as usize) * (height as usize) * 4;
     if rgba.len() != expected {
-        return Err(IoError::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "encode_level got {} bytes, expected {} for a {}x{} RGBA8 level",
                 rgba.len(),
                 expected,
@@ -164,8 +165,9 @@ fn encode_bc7(width: u32, height: u32, rgba: &[u8], quality: EncodeQuality) -> R
 
 #[cfg(not(feature = "bc7-encode"))]
 fn encode_bc7(_width: u32, _height: u32, _rgba: &[u8], _quality: EncodeQuality) -> Result<Vec<u8>> {
-    Err(IoError::InvalidData {
-        context: "BC7 encoding requires the `bc7-encode` feature of or-io, which is off by \
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: "BC7 encoding requires the `bc7-encode` feature of or-io, which is off by \
                   default because it links Intel's ISPC texture compressor"
             .to_string(),
     })
@@ -222,21 +224,24 @@ pub fn encode_texture_with_options(
     opts: &TextureBuildOptions,
 ) -> Result<EncodedTexture> {
     if rgba.width != width || rgba.height != height {
-        return Err(IoError::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "image is {}x{} but {}x{} was requested",
                 rgba.width, rgba.height, width, height
             ),
         });
     }
     if !is_encodable(format) {
-        return Err(IoError::InvalidData {
-            context: format!("no encoder for {format:?}"),
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!("no encoder for {format:?}"),
         });
     }
     if !opts.allow_npot && (!width.is_power_of_two() || !height.is_power_of_two()) {
-        return Err(IoError::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "{width}x{height} is not power-of-two; GTA V expects power-of-two textures. \
                  Set `allow_npot` to override."
             ),
@@ -324,8 +329,9 @@ pub struct PsnrReport {
 
 pub fn rgba_psnr(a: &RgbaImage, b: &RgbaImage) -> Result<PsnrReport> {
     if a.width != b.width || a.height != b.height {
-        return Err(IoError::InvalidData {
-            context: format!(
+        return Err(Error::Invalid {
+            what: "Invalid data".into(),
+            why: format!(
                 "cannot compare a {}x{} image with a {}x{} one",
                 a.width, a.height, b.width, b.height
             ),

@@ -15,6 +15,7 @@ use super::samplers::{comparing, point};
 use super::screen::{ScreenError, ScreenPass, Space};
 use super::stand_in::Provided;
 use super::targets::render_target;
+use crate::recorder::Noted;
 
 const EFFECT: &str = "cascadeshadows_rendering";
 const TECHNIQUE: &str = "ShadowRenderNoSoft";
@@ -162,6 +163,18 @@ impl Fit {
     }
 }
 
+/// The variables a program that receives the sun's shadow reads of it, which [`Fit::values`] gives.
+pub const RECEIVED: [&str; 8] = [
+    "gCSMShaderVars_shared",
+    "gCSMDepthBias",
+    "gCSMDepthSlopeBias",
+    "gCSMResolution",
+    "gCSMShaderVars_deferred",
+    "particleShadowsParams",
+    "perspectiveShearParam",
+    "shadowParams2",
+];
+
 /// The sphere that holds the box from `min` to `max`.
 pub fn sphere_of(min: Vec3, max: Vec3) -> (Vec3, f32) {
     ((min + max) * 0.5, (max - min).length() * 0.5)
@@ -261,6 +274,11 @@ impl ShadowPass {
     }
 
     /// The texture of the map, for the bytes it holds.
+    /// The map the shadow is cast into, for a program of a surface that reads it for itself.
+    pub fn map(&self) -> &wgpu::TextureView {
+        &self.map
+    }
+
     pub fn texture(&self) -> &wgpu::Texture {
         self.map.texture()
     }
@@ -308,13 +326,14 @@ impl ShadowPass {
         self.render.write(queue, &values);
     }
 
-    /// Draw the surfaces of the scene, from the sun, into the first tile of the map: `cast` draws them into the pass it is given.
+    /// Draw what casts, from the sun, into the first `tiles` tiles of the map, one above the other: `cast` draws into the pass it is given what the tile it is told casts.
     pub fn record_cast(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        cast: impl FnOnce(&mut wgpu::RenderPass<'_>),
+        tiles: u32,
+        mut cast: impl FnMut(&mut wgpu::RenderPass<'_>, u32),
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun-shadow-cast"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -329,9 +348,12 @@ impl ShadowPass {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_viewport(0.0, 0.0, TILE as f32, TILE as f32, 0.0, 1.0);
-        pass.set_scissor_rect(0, 0, TILE, TILE);
-        cast(&mut pass);
+        for tile in 0..tiles.min(TILES) {
+            let top = tile * TILE;
+            pass.set_viewport(0.0, top as f32, TILE as f32, TILE as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, top, TILE, TILE);
+            cast(&mut pass, tile);
+        }
     }
 
     /// Multiply the self-shadow of the G-buffer by what the sun lets through, over what was drawn: `scales` is the target that holds it, and `depth` the depth and stencil of the frame, which are only read.
@@ -341,7 +363,7 @@ impl ShadowPass {
         shadows: &wgpu::TextureView,
         depth: &wgpu::TextureView,
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun-shadow-receive"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: shadows,

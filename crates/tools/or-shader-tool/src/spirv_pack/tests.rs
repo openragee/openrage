@@ -174,6 +174,25 @@ fn a_bake_leaves_no_temporary_file_behind() {
 }
 
 #[test]
+fn the_states_a_pass_sets_are_in_the_manifest_as_the_effect_states_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut effect = drawing_effect();
+    // The first technique's pass culls no face and writes no depth; the second sets nothing
+    effect.effect.techniques[0].passes[0].render_states = vec![(6, 1), (2, 0)];
+    let (pack, _) = bake_effects(&[effect], tmp.path(), &production(), "").unwrap();
+    let states: Vec<Vec<(u32, u32)>> = (pack.effects[0].techniques.iter())
+        .flat_map(|technique| &technique.passes)
+        .map(|pass| pass.states.iter().map(|s| (s.state, s.value)).collect())
+        .collect();
+    assert_eq!(states, [vec![(6, 1), (2, 0)], vec![]]);
+    // And they are what the manifest on disk holds
+    let written = std::fs::read(tmp.path().join(MANIFEST_FILE)).unwrap();
+    let read: SpirvPack = serde_json::from_slice(&written).unwrap();
+    assert_eq!(read, pack);
+    assert_eq!(read.schema_version, PACK_VERSION);
+}
+
+#[test]
 fn a_second_bake_reuses_what_the_first_wrote_and_a_missing_module_is_made_again() {
     let tmp = tempfile::tempdir().unwrap();
     let production = production();

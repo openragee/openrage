@@ -60,7 +60,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     match args.first().map(String::as_str) {
         Some("list" | "tree") => list(&args[1..]),
         Some("extract") => extract(&args[1..]),
-        Some("export") => export::run_cli(&args[1..]),
+        Some("export") => export::cmd_export(&args[1..]),
         Some("find") => find::run(&args[1..]),
         Some("catalogue") => catalogue::run(&args[1..]),
         Some("tree-install") => install::tree_install(&args[1..]),
@@ -162,10 +162,8 @@ fn take_common<'a>(
 /// The keys every GTA VI verb reads with, of either build: the one loader, in `gta6_keys`.
 pub(crate) use crate::gta6_keys::load as load_keys;
 
-/// Bundled names supplemented by `dir` or `OPENRAGE_GTA6_NAMES`, and the local vocabulary.
-pub(crate) fn load_resolver(dir: Option<&Path>) -> NameResolver {
-    crate::gta6_name_sources::load(dir)
-}
+/// Bundled names supplemented by a names folder or `OPENRAGE_GTA6_NAMES`, and the local vocabulary.
+pub(crate) use crate::gta6_name_sources::load as load_resolver;
 
 // --- mounting and the inner path --------------------------------------------
 
@@ -276,7 +274,7 @@ fn list(args: &[String]) -> ExitCode {
         json,
         strings,
     };
-    match do_list(Path::new(archive), &inner, &keys, &resolver, &show) {
+    match cmd_list(Path::new(archive), &inner, &keys, &resolver, &show) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Error: {e}");
@@ -293,7 +291,7 @@ struct Show {
     strings: bool,
 }
 
-fn do_list(
+fn cmd_list(
     path: &Path,
     inner: &[String],
     keys: &GtaViKeys,
@@ -604,7 +602,7 @@ struct Scope {
 
 /// [`extract_entries`] of every kind, written.
 #[cfg(test)]
-fn do_extract(
+fn cmd_extract(
     path: &Path,
     dest: &Path,
     inner: &[String],
@@ -939,7 +937,7 @@ fn census(args: &[String]) -> ExitCode {
     };
     let resolver = load_resolver(common.names_dir.as_deref());
 
-    match do_census(Path::new(root), &out, top_only, &keys, &resolver) {
+    match cmd_census(Path::new(root), &out, top_only, &keys, &resolver) {
         Ok(report) => {
             println!("{report}");
             ExitCode::SUCCESS
@@ -951,7 +949,7 @@ fn census(args: &[String]) -> ExitCode {
     }
 }
 
-fn do_census(
+fn cmd_census(
     root: &Path,
     out: &Path,
     top_only: bool,

@@ -179,6 +179,6 @@ fn describe(file: &Path) -> String {
         Ok(Reference::Here { path, .. }) => format!("{path} of this project"),
         Ok(Reference::Other { project, path, .. }) => format!("{path} of the project at {project}"),
         Ok(Reference::ById { id }) => format!("the game file {id}"),
-        Err(why) => why,
+        Err(why) => why.to_string(),
     }
 }

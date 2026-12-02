@@ -2,9 +2,8 @@ use super::*;
 
 const IDLE: Found = Found {
     indexed: true,
-    waiting: [0; 4],
+    waiting: [0; 3],
     standing: [40, 40, 900, 700],
-    adapting: false,
     water: false,
     selecting: false,
     fading: false,
@@ -32,6 +31,15 @@ fn the_steps_of_the_world_are_read() {
     );
     assert_eq!(parse("hour 17.5"), Ok(WorldStep::Hour(17.5)));
     assert_eq!(parse("hour 0"), Ok(WorldStep::Hour(0.0)));
+    assert_eq!(
+        parse("mode shaded"),
+        Ok(WorldStep::Mode(or_renderer::ShadingMode::Shaded))
+    );
+    assert_eq!(
+        parse("mode wireframe"),
+        Ok(WorldStep::Mode(or_renderer::ShadingMode::Wireframe))
+    );
+    assert!(parse("mode").is_err() && parse("mode lit").is_err());
     assert_eq!(parse("clean on"), Ok(WorldStep::Clean(true)));
     assert_eq!(parse("clean off"), Ok(WorldStep::Clean(false)));
     assert_eq!(parse("settle"), Ok(WorldStep::Settle(SETTLE_DEADLINE)));
@@ -188,7 +196,7 @@ fn a_far_node_still_fading_in_never_settles() {
 
 #[test]
 fn something_put_on_the_device_starts_the_quiet_frames_again() {
-    // The counts stand still, yet a texture came and a far stand-in bakes from it.
+    // The counts stand still, yet a texture came and what draws with it is made again.
     let mut rule = Settle::default();
     assert!(!rule.settled(at(0), IDLE));
     assert!(!rule.settled(at(1), IDLE));
@@ -196,22 +204,6 @@ fn something_put_on_the_device_starts_the_quiet_frames_again() {
     assert!(!rule.settled(at(2), came));
     assert!(!rule.settled(at(3), came));
     assert!(rule.settled(at(4), came));
-}
-
-#[test]
-fn an_exposure_still_adapting_never_settles() {
-    let adapting = Found {
-        adapting: true,
-        ..IDLE
-    };
-    let mut rule = Settle::default();
-    for frame in 0..10 {
-        assert!(!rule.settled(TICK * frame, adapting));
-    }
-    assert_eq!(rule.still(), "the exposure was still adapting");
-    assert!(!rule.settled(TICK * 10, IDLE));
-    assert!(!rule.settled(TICK * 11, IDLE));
-    assert!(rule.settled(TICK * 12, IDLE));
 }
 
 #[test]
@@ -232,7 +224,7 @@ fn a_selection_made_for_the_last_place_of_the_camera_never_settles() {
 #[test]
 fn something_waited_for_or_changed_starts_the_quiet_time_again() {
     let waiting = Found {
-        waiting: [0, 3, 0, 0],
+        waiting: [0, 3, 0],
         ..IDLE
     };
     let grown = Found {
@@ -250,7 +242,7 @@ fn something_waited_for_or_changed_starts_the_quiet_time_again() {
     assert!(!rule.settled(TICK * 3 + at(1), IDLE));
     assert_eq!(
         rule.last_waits(),
-        "maps 0.0 s, models 4.5 s, textures 0.0 s, lights 0.0 s, exposure 0.0 s"
+        "maps 0.0 s, models 4.5 s, textures 0.0 s"
     );
     assert!(
         !rule.settled(TICK * 4, IDLE),
@@ -277,13 +269,13 @@ fn a_world_with_no_index_never_settles_and_the_wait_says_what_was_still_arriving
     );
     assert_eq!(rule.still(), "no index of the install is held");
     let waiting = Found {
-        waiting: [2, 0, 7, 0],
+        waiting: [2, 0, 7],
         ..IDLE
     };
     assert!(!rule.settled(TICK * 11, waiting));
     assert_eq!(
         rule.still(),
-        "2 maps, 0 models, 7 textures and 0 maps' lights were still waited for"
+        "2 maps, 0 models and 7 textures were still waited for"
     );
     let water = Found {
         water: true,
@@ -296,7 +288,7 @@ fn a_world_with_no_index_never_settles_and_the_wait_says_what_was_still_arriving
     );
     assert_eq!(
         rule.still(),
-        "the water's ground or fog was still being read"
+        "the ground under the water was still being read"
     );
     let selecting = Found {
         selecting: true,

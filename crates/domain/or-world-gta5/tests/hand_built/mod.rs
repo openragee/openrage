@@ -72,6 +72,8 @@ pub const MID_TXD: &str = "scene_mid";
 pub const ROOT_TXD: &str = "scene_root";
 /// The texture every drawable of the scene binds as its `DiffuseSampler`, by name.
 pub const WALL: &str = "wall";
+/// A constant a test gives the scene's shader, which [`enhanced`] carries to the other target.
+pub const CONSTANT: &str = "specularIntensityMult";
 pub const MOSS: &str = "moss";
 /// The texture the drawable named `name` carries in its own dictionary and binds as its `BumpSampler`: one name a drawable, since a dictionary of drawables holds no two textures of one name.
 pub fn badge(name: &str) -> String {
@@ -195,6 +197,13 @@ pub fn enhanced(leaf: &str, bytes: &[u8]) -> Vec<u8> {
         parameters: vec![
             texture("DiffuseSampler", "DiffuseTex"),
             texture("BumpSampler", "BumpTex"),
+            // A constant is hashed under one spelling by both targets.
+            ShaderParamDef {
+                kind: ShaderParamKind::Float4,
+                semantic: None,
+                semantic_hash: None,
+                ..texture(CONSTANT, CONSTANT)
+            },
         ],
     });
     let remap = ParamRemap::of(&defs);

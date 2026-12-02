@@ -10,7 +10,7 @@ pub use normalize::{
 pub use parser::{parse_psc, SchemaItem};
 pub use types::*;
 
-pub fn build_library<I, S, B>(files: I) -> Result<SchemaLibrary, String>
+pub fn build_library<I, S, B>(files: I) -> crate::meta::Result<SchemaLibrary>
 where
     I: IntoIterator<Item = (S, B)>,
     S: AsRef<str>,

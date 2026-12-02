@@ -1,5 +1,3 @@
-use glam::Vec4;
-
 use super::*;
 
 /// The numbers of the install's visual settings.
@@ -13,14 +11,6 @@ fn install() -> ToneSettings {
         "Exposure.curve.offset" => 104.7,
         _ => default,
     })
-}
-
-fn lit_by(sun: f32, ambient: f32) -> Lighting {
-    Lighting {
-        directional_colour: Vec4::new(sun, sun, sun, 0.0),
-        natural_ambient: [Vec4::splat(ambient); 2],
-        ..Lighting::default()
-    }
 }
 
 #[test]
@@ -47,29 +37,69 @@ fn the_exposure_follows_the_curve_of_the_luminance_and_stays_within_what_the_mom
     assert_eq!(settings.exposure(1e-6, 0.0, -3.5, 1.0), 1.0);
 }
 
+// Holds the code to the private notes of what the game's composite pass is handed, not to the game.
 #[test]
-fn curves_blended_by_the_stops_of_the_light_are_written_as_that_blend_whatever_the_frames_stops() {
-    let tone = Tone {
-        bright_exposure: -5.0,
-        dark_exposure: -2.5,
-        stops: 0.0,
-        ..Tone::new(&install(), None, &lit_by(1.0, 1.0))
-    };
-    // The frame's own stops, held at nought, would give the dark curve at noon.
-    assert_eq!(tone.values()["TonemapParams"], vec![0.4, 2.0]);
-    let noon = tone.blended_by(-12.0);
-    assert_eq!(noon.values()["TonemapParams"], vec![0.0, 0.0]);
+fn the_composite_pass_is_handed_the_bloom_the_vignette_as_the_day_states_it_and_the_screens_gamma()
+{
+    let mut moment = Keyframe::default();
+    for (name, value) in [
+        ("postfx_vignetting_intensity", 0.25),
+        ("postfx_vignetting_radius", 3.0),
+        ("postfx_vignetting_contrast", 0.5),
+        ("postfx_vignetting_col_r", 0.125),
+        ("postfx_vignetting_col_g", 0.25),
+        ("postfx_vignetting_col_b", 0.5),
+        ("postfx_intensity_bloom", 2.0),
+        ("postfx_bright_pass_thresh", 1.5),
+        ("postfx_exposure", 0.75),
+        ("postfx_exposure_min", -1.0),
+        ("postfx_exposure_max", 2.5),
+    ] {
+        moment.set(name, value);
+    }
+    let settings = ToneSettings::from_visual(&|name, default| match name {
+        "Adaptation.step.size.mult" => 6.0,
+        "Adaptation.max.step.size" => 12.0,
+        "Adaptation.min.step.size" => 0.25,
+        "Adaptation.threshold" => 0.5,
+        _ => default,
+    });
+    let tone = Tone::new(&settings, Some(&moment), &Lighting::default());
+    let handed = tone.composite_values();
+    // One less the strength, the radius, and one and the share of the radius past one the contrast states.
     assert_eq!(
-        noon.one_over_white_point(),
-        1.0 / install().bright.w.max(1e-4)
+        handed["VignettingParams"],
+        [1.0 - 0.25, 3.0, 1.0 + (3.0 - 1.0) * 0.5, 0.0]
     );
-    // A linear exposure of two to the minus twelve, taken as stops, would be the dark curve whole.
+    assert_eq!(handed["VignettingColor"], [0.125, 0.25, 0.5, 0.0]);
+    assert_eq!(handed["Gamma"], [1.0 / 2.2]);
+    assert_eq!(handed["BloomParams"], tone.bloom.params());
+    assert_eq!(handed["BloomParams"][1], 2.0);
+    // What a measured exposure is worked out by: the install's curve and steps, and the moment's tweak and bounds.
+    let metering = tone.metering;
     assert_eq!(
-        tone.blended_by((-12f32).exp2()).values()["TonemapParams"],
-        vec![0.0, 1.0]
+        (
+            metering.curve_scale,
+            metering.curve_power,
+            metering.curve_offset
+        ),
+        (
+            settings.curve_scale,
+            settings.curve_power,
+            settings.curve_offset
+        )
     );
-    let dusk = tone.blended_by(-4.375);
-    assert_eq!(dusk.values()["TonemapParams"], vec![0.0, 0.25]);
-    let night = tone.blended_by(3.1);
-    assert_eq!(night.values()["TonemapParams"], vec![0.0, 1.0]);
+    assert_eq!(
+        (metering.tweak, metering.least, metering.most),
+        (0.75, -1.0, 2.5)
+    );
+    assert_eq!(
+        (
+            metering.step_mult,
+            metering.max_step,
+            metering.min_step,
+            metering.threshold
+        ),
+        (6.0, 12.0, 0.25, 0.5)
+    );
 }

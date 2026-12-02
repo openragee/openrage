@@ -153,6 +153,7 @@ mod tests {
                 key.to_string(),
             )]
             .into(),
+            states: Vec::new(),
         };
         let effect = pack_effect(
             "standard_y",

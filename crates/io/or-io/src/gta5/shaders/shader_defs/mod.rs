@@ -7,7 +7,7 @@ pub mod remap;
 
 #[cfg(feature = "fxc")]
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -706,17 +706,24 @@ fn slot() -> &'static RwLock<Installed> {
     SLOT.get_or_init(|| RwLock::new(Arc::new(None)))
 }
 
+fn installed() -> Installed {
+    slot()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+fn set_installed(defs: Option<ShaderDefinitions>) {
+    *slot().write().unwrap_or_else(PoisonError::into_inner) = Arc::new(defs);
+}
+
 /// Make a database the one this process answers from.
 pub fn install(defs: ShaderDefinitions) {
-    if let Ok(mut s) = slot().write() {
-        *s = Arc::new(Some(defs));
-    }
+    set_installed(Some(defs));
 }
 
 pub fn clear() {
-    if let Ok(mut s) = slot().write() {
-        *s = Arc::new(None);
-    }
+    set_installed(None);
 }
 
 /// Whether this process has a database at all.
@@ -726,16 +733,15 @@ pub fn clear() {
 /// "nothing was asked". The particle preview's warning depends on the
 /// difference.
 pub fn is_installed() -> bool {
-    slot().read().map(|s| s.as_ref().is_some()).unwrap_or(false)
+    installed().is_some()
 }
 
 /// Whether the installed database describes this shader.
 pub fn describes_shader(shader_hash: u32) -> bool {
-    slot()
-        .read()
-        .ok()
-        .and_then(|s| s.as_ref().as_ref().map(|d| d.shader(shader_hash).is_some()))
-        .unwrap_or(false)
+    installed()
+        .as_ref()
+        .as_ref()
+        .is_some_and(|d| d.shader(shader_hash).is_some())
 }
 
 /// Whether the installed database says this shader declares this parameter.
@@ -744,33 +750,26 @@ pub fn describes_shader(shader_hash: u32) -> bool {
 /// this allocates nothing, and the particle preview asks it per bound
 /// variable.
 pub fn declares(shader_hash: u32, param_hash: u32) -> bool {
-    slot()
-        .read()
-        .ok()
-        .and_then(|s| {
-            s.as_ref().as_ref().map(
-                |d| matches!(d.shader(shader_hash), Some(sh) if sh.parameter(param_hash).is_some()),
-            )
-        })
-        .unwrap_or(false)
+    installed().as_ref().as_ref().is_some_and(
+        |d| matches!(d.shader(shader_hash), Some(sh) if sh.parameter(param_hash).is_some()),
+    )
 }
 
 /// What a material's entry is, resolved through the installed database.
 pub fn describe(shader_hash: u32, param_hash: u32) -> Option<ShaderParamDef> {
-    let snapshot = slot().read().ok()?.clone();
+    let snapshot = installed();
     let defs = snapshot.as_ref().as_ref()?;
     defs.shader(shader_hash)?.parameter(param_hash).cloned()
 }
 
 /// `f` of the installed database; `None` with none installed.
 pub fn with_installed<R>(f: impl FnOnce(&ShaderDefinitions) -> R) -> Option<R> {
-    let snapshot = slot().read().ok()?.clone();
-    snapshot.as_ref().as_ref().map(f)
+    installed().as_ref().as_ref().map(f)
 }
 
 /// Every parameter the installed database declares for a shader, in file order.
 pub fn parameters_of(shader_hash: u32) -> Option<Vec<ShaderParamDef>> {
-    let snapshot = slot().read().ok()?.clone();
+    let snapshot = installed();
     let defs = snapshot.as_ref().as_ref()?;
     Some(defs.shader(shader_hash)?.parameters.clone())
 }
@@ -804,6 +803,7 @@ mod tests {
             cbuffers: Vec::new(),
             variables: vars,
             techniques: Vec::new(),
+            ..GrcEffect::default()
         }
     }
 

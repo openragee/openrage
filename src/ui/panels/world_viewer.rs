@@ -298,14 +298,14 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         false => ui.painter_at(rect),
     };
     match bridge.filter(|_| indexed) {
-        // ⚠ With no index held the frame holds only the water and the ground at the origin, which reads as the world: a plain backdrop until it is.
+        // With no index held nothing is drawn of the world: a plain backdrop until it is.
         Some(bridge) => {
             let ppp = ui.ctx().pixels_per_point();
             bridge.set_desired_size(
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
-            bridge.refresh_world(state.drivers.time_of_day.days, state.drivers.weather.state);
+            bridge.refresh_world();
             bridge.push_inputs(Default::default());
             match bridge.texture_id() {
                 Some(texture) => {
@@ -316,6 +316,10 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 None => {
                     painter.rect_filled(rect, 0.0, theme::BG_L2);
                 }
+            }
+            if !clean {
+                let refused = Err(super::viewport_mode_pills::gta6_world_shaded_refused());
+                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge, &refused);
             }
         }
         None => {
@@ -366,10 +370,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     }
 }
 
-/// What the world still waits for: maps, models, textures, maps' lights, and the water's ground and fog.
+/// What the world still waits for: maps, models and textures.
 struct Loading {
-    counts: [usize; 4],
-    water: bool,
+    counts: [usize; 3],
 }
 
 impl Loading {
@@ -379,19 +382,17 @@ impl Loading {
                 viewer.streaming().maps_waiting,
                 viewer.models_waiting,
                 viewer.textures_waiting,
-                viewer.lights.as_ref().map_or(0, |lights| lights.waiting()),
             ],
-            water: viewer.water_reading(),
         }
     }
 
     fn any(&self) -> bool {
-        self.water || self.counts.iter().any(|n| *n > 0)
+        self.counts.iter().any(|n| *n > 0)
     }
 
     /// The readout, `None` once nothing is still loading.
     fn said(&self) -> Option<String> {
-        let [maps, models, textures, lights] = self.counts;
+        let [maps, models, textures] = self.counts;
         let mut parts = Vec::new();
         if maps > 0 {
             parts.push(tr_n!("{count} map", "{count} maps", maps));
@@ -401,16 +402,6 @@ impl Loading {
         }
         if textures > 0 {
             parts.push(tr_n!("{count} texture", "{count} textures", textures));
-        }
-        if lights > 0 {
-            parts.push(tr_n!(
-                "the lights of {count} map",
-                "the lights of {count} maps",
-                lights
-            ));
-        }
-        if self.water {
-            parts.push(tr!("the ground and fog under the water").to_string());
         }
         (!parts.is_empty()).then(|| tr!("Still loading: {what}", what = parts.join(", ")))
     }
@@ -439,14 +430,13 @@ fn remember(ui: &egui::Ui, state: &mut AppState, viewer: &mut Viewer, root: &Pat
         let day = &mut state.drivers.time_of_day;
         day.set_hour(kept.hour);
         day.playing = false;
-        state.set_weather_state(kept.weather());
         return;
     }
     // A slider being dragged is kept once it is let go, not a file written a frame.
     if ui.input(|i| i.pointer.any_down()) {
         return;
     }
-    let now = WorldViewerPrefs::of(viewer, state.drivers.weather.state);
+    let now = WorldViewerPrefs::of(viewer);
     if now != state.prefs.world_viewer {
         state.prefs.world_viewer = now;
         crate::state::save_prefs(&state.prefs);

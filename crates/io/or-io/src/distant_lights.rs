@@ -3,7 +3,7 @@
 //! world blocks and stored big-endian. The `_hd` file has a 32-block grid and
 //! longer groups, the other 16 blocks.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The block grid's side in `distantlights.dat`.
 pub const BLOCKS: usize = 16;
@@ -297,9 +297,10 @@ impl Reader<'_> {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
-        context: format!("distant lights: {why}"),
+fn refuse(why: String) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("distant lights: {why}"),
     }
 }
 

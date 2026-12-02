@@ -1,25 +1,28 @@
 //! BCPack, the console's entropy coder over BC blocks, which a `.ttpf` body of codec kind 1 to 7
 //! is stored through: the kind is the BC number of the blocks.
 //!
-//! A body is one byte stream shared by 12 or 16 rANS lanes, each giving one symbol for every 8
-//! decoded bytes. The lanes of every mode decode here; BC1's symbols are rebuilt into blocks
-//! through its public tables, and BC3's, BC4's, BC5's, BC6H's and BC7's through tables the user
-//! supplies ([`supplied`]) or, without them, through tables fitted on the user's machine.
-//! BC1's public tables were fitted too, by their author, and nothing confirms them value for
-//! value: a read through them alone is not called exact, and through tables the user supplies a
-//! block that reads a value the two give differently is counted ([`Decode::unseconded`]).
+//! A body is one byte stream shared by 12, 15 or 16 rANS lanes, each giving one symbol for every 8
+//! decoded bytes. Every mode (BC1 to BC7) decodes here: BC1 through its built-in tables (and
+//! the bundled tables file where a preset slot is missing), BC2 through its built-in tables, and
+//! BC3 to BC7 through the bundled coder tables (`data/bcpack-tables.bin`) via [`bundled_tables`],
+//! a tables file the user supplies ([`supplied`]), or tables fitted on the user's machine
+//! ([`calibrate`]).
 //!
-//! A block's endpoints are predicted from an earlier block, and a reference to before a body's
-//! first block reads a 256-slot preset that is a constant of the coder and is in no stream: only
-//! BC1's is in the tree, from a source OpenRage can take it from. The presets and index tables of
-//! every mode are read from a file the user supplies ([`supplied`]); without one those of BC3,
-//! BC4 and BC5, BC6H's and BC7's two presets and the BC1 slot with no value are fitted from the user's own
-//! packs ([`calibrate`]); a body rebuilt through a fitted table is an estimate, and [`Decode`]
-//! says so. That a file reads does not make it the coder's tables: [`Decode`] counts the blocks
-//! that speak against the tables they went through, and [`Reading`] is what a read may be called.
+//! BC1's public tables were fitted by their author, and nothing confirms them value for value: a
+//! read through them alone is not called exact, and through supplied tables a block that reads a
+//! value the two give differently is counted ([`Decode::unseconded`]).
+//!
+//! A block's endpoints and indices may predict from an earlier block, and a reference before a
+//! body's first block reads a 256-slot preset that is in no stream. That a file reads does not
+//! make it the coder's tables: [`Decode`] counts the blocks that speak against the tables they
+//! went through, and [`Reading`] is what a read may be called.
+
+use std::sync::{Arc, OnceLock};
 
 mod bc1;
 mod bc1_tables;
+mod bc2;
+mod bc2_tables;
 mod bc6h;
 mod bptc;
 pub mod calibrate;
@@ -39,7 +42,7 @@ const ELEMENT_BYTES: u64 = 8;
 /// Why a BCPack body does not decode.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BcPackError {
-    #[error("codec kind {kind} is not a BCPack mode: the modes are 1 and 3 to 7")]
+    #[error("codec kind {kind} is not a BCPack mode: the modes are 1 to 7")]
     NotAMode { kind: u8 },
     #[error(
         "the entropy layer of BC{kind} decodes, but {}, so the body does not decode",
@@ -50,6 +53,8 @@ pub enum BcPackError {
     Size { size: u64 },
     #[error("lane {lane}'s fragment header narrows its symbols below one bit")]
     Header { lane: usize },
+    #[error("lane {lane} reached reserved rANS slot 0")]
+    ReservedSlot { lane: usize },
     #[error(
         "the stream ends after {consumed} bytes with symbols still owed; a piece of the file may \
          be missing"
@@ -78,27 +83,23 @@ pub enum BcPackError {
     PresetNotKnown { block: usize, slot: usize },
 }
 
-/// What rebuilding the blocks of codec kind `kind` lacks.
+/// What rebuilding the blocks of codec kind `kind` lacks when no tables were passed.
 fn missing(kind: u8) -> &'static str {
     match kind {
         4 | 5 => {
-            "its blocks follow a 256-slot preset of endpoints, which every measured body reads, \
-             and a table of index pairs, which OpenRage does not ship: `openrage-cli ttpf \
-             tables <file>` reads them from a tables file you supply, and `openrage-cli ttpf \
-             calibrate <folder>` fits them on this machine from the packs of a folder"
+            "no tables were given (its blocks follow a 256-slot preset of endpoints and indices \
+             and a table of index pairs, bundled in `data/bcpack-tables.bin` or loaded via \
+             `openrage-cli ttpf tables <file>` / fitted with `openrage-cli ttpf calibrate <folder>`)"
         }
         3 => {
-            "its blocks follow a 256-slot preset of endpoints, which most measured bodies read, \
-             and tables of index pairs and quadrants, which OpenRage does not ship: \
-             `openrage-cli ttpf tables <file>` reads them from a tables file you supply, and \
-             `openrage-cli ttpf calibrate <folder>` fits them on this machine from the packs of \
-             a folder"
+            "no tables were given (its blocks follow a 256-slot preset of endpoints and indices \
+             and tables of index pairs and quadrants, bundled in `data/bcpack-tables.bin` or \
+             loaded via `openrage-cli ttpf tables <file>` / fitted with `openrage-cli ttpf calibrate <folder>`)"
         }
         _ => {
-            "its blocks follow two 256-slot presets, of endpoints and of indices, which every \
-             measured body reads and OpenRage does not ship: `openrage-cli ttpf tables <file>` \
-             reads them from a tables file you supply, and `openrage-cli ttpf calibrate <folder>` \
-             fits them on this machine from the packs of a folder"
+            "no tables were given (its blocks follow 256-slot presets of endpoints and indices, \
+             bundled in `data/bcpack-tables.bin` or loaded via `openrage-cli ttpf tables <file>` / \
+             fitted with `openrage-cli ttpf calibrate <folder>`)"
         }
     }
 }
@@ -107,6 +108,7 @@ fn missing(kind: u8) -> &'static str {
 pub fn lane_widths(kind: u8) -> Option<&'static [u8]> {
     Some(match kind {
         1 => &[8, 8, 5, 6, 5, 5, 6, 5, 8, 8, 8, 8],
+        2 => &[4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 5, 8, 8],
         3 => &[4, 4, 8, 6, 6, 6, 6, 5, 6, 5, 8, 8],
         4 => &[8, 8, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6],
         5 => &[4, 4, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6],
@@ -118,7 +120,7 @@ pub fn lane_widths(kind: u8) -> Option<&'static [u8]> {
 
 /// Whether [`decode`] rebuilds blocks for codec kind `kind`.
 pub fn decodes(kind: u8) -> bool {
-    kind == 1
+    matches!(kind, 1..=7)
 }
 
 /// The symbols of each lane of a body of codec kind `kind` that decodes to `size` bytes: `size / 8` for each lane.
@@ -141,12 +143,58 @@ pub fn lanes(kind: u8, stored: &[u8], size: u64) -> Result<Vec<Vec<u16>>, BcPack
     Ok(lanes)
 }
 
+/// The coder's tables bundled in `data/bcpack-tables.bin`, parsed once on first use.
+pub fn bundled_tables() -> &'static Arc<Tables> {
+    static TABLES: OnceLock<Arc<Tables>> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let tables = supplied::read(calibrate::BUNDLED_TABLES)
+            .expect("the bundled BCPack tables file in data/bcpack-tables.bin parses");
+        Arc::new(tables)
+    })
+}
+
 /// The `size` bytes of BC blocks a body of codec kind `kind` decodes to, in the order the body's row stores them.
 pub fn decode(kind: u8, stored: &[u8], size: u64) -> Result<Vec<u8>, BcPackError> {
-    let lanes = lanes(kind, stored, size)?;
     match kind {
-        1 => bc1::blocks(&lanes),
-        _ => Err(BcPackError::NoBlockTables { kind }),
+        2 => {
+            let lanes = lanes(kind, stored, size)?;
+            bc2::blocks(&lanes)
+        }
+        1 | 3..=7 => decode_checked(kind, stored, size, Some(bundled_tables().as_ref()), false)
+            .map(|(bytes, _)| bytes),
+        _ => Err(BcPackError::NotAMode { kind }),
+    }
+}
+
+/// Decodes a body of codec kind `kind` directly into `out`, which must equal the body's uncompressed block bytes.
+pub fn decode_into(kind: u8, stored: &[u8], out: &mut [u8]) -> Result<(), BcPackError> {
+    let bytes = block_bytes(kind).ok_or(BcPackError::NotAMode { kind })?;
+    if out.is_empty() || !out.len().is_multiple_of(bytes) {
+        return Err(BcPackError::Size {
+            size: out.len() as u64,
+        });
+    }
+    let lanes = lanes(kind, stored, out.len() as u64)?;
+    if kind == 2 {
+        return bc2::blocks_into(&lanes, out);
+    }
+    let tables = bundled_tables();
+    match kind {
+        6 => {
+            bc6h::blocks_into(&lanes, tables.hdr(), false, out)?;
+            Ok(())
+        }
+        7 => {
+            bptc::blocks_into(&lanes, tables.bptc(), out)?;
+            Ok(())
+        }
+        _ => {
+            let resolved = tables
+                .resolved(kind)
+                .ok_or(BcPackError::NoBlockTables { kind })?;
+            planes::blocks_into(kind, &lanes, &resolved, out)?;
+            Ok(())
+        }
     }
 }
 
@@ -302,6 +350,10 @@ pub fn decode_checked(
     let lanes = lanes(kind, stored, size)?;
     let given = tables.filter(|tables| tables.supplied(kind));
     let refused = match (kind, given) {
+        (2, _) => {
+            let blocks = bc2::blocks(&lanes)?;
+            return Ok((blocks, Decode::default()));
+        }
         (_, Some(_)) => None,
         (1, None) => match bc1::blocks(&lanes) {
             Ok(blocks) => {
@@ -351,7 +403,7 @@ pub fn decode_checked(
 /// The bytes of a block of codec kind `kind`; `None` for a kind that is no mode.
 fn block_bytes(kind: u8) -> Option<usize> {
     match kind {
-        6 | 7 => Some(16),
+        2 | 6 | 7 => Some(16),
         _ => planes::mode(kind).map(planes::Mode::block_bytes),
     }
 }

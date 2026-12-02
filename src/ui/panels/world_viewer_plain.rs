@@ -95,7 +95,7 @@ impl crate::ui::panel_state::PanelState for Fields {
     const KEY: &'static str = "world-plain-fields";
 }
 
-fn said(ui: &mut egui::Ui, text: &str) {
+pub(super) fn said(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).color(theme::TEXT_SECONDARY));
 }
 
@@ -388,6 +388,7 @@ pub(super) fn selection(
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     state.world_follows_the_project();
+    let pack_status = state.game_pack.status().short_label();
     let keyed = view_keys::edit_key(ui, &state.prefs);
     let held = state.panels.get::<Capture>();
     let was_clean = held.clean;
@@ -497,7 +498,16 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
+            // Only the Legacy game's programs are translated, and a world is drawn by them once a pack of them is read.
+            let pack_read = bridge.game_shaders_available();
+            let shaded =
+                super::viewport_mode_pills::gta5_world_shaded(game, pack_read, &pack_status);
+            bridge.offer_world_shaded(game == Game::GtaVLegacy);
             bridge.refresh_world_feed(feed);
+            // A Shaded frame is drawn again until every pipeline it left a mesh out for has come.
+            if bridge.world_shaded_waiting() > 0 {
+                ui.ctx().request_repaint();
+            }
             bridge.push_inputs(Default::default());
             match bridge.texture_id() {
                 Some(texture) => {
@@ -508,6 +518,9 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 None => {
                     painter.rect_filled(rect, 0.0, theme::BG_L2);
                 }
+            }
+            if !clean {
+                super::viewport_mode_pills::world_mode_pills(ui, rect, bridge, &shaded);
             }
         }
         _ => {
@@ -566,11 +579,15 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
 
 /// The panel beside the view.
 pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
-    let drawn = bridge.map(|bridge| bridge.world_drawn());
+    let drawn = bridge.as_deref().map(|bridge| bridge.world_drawn());
+    let pack_status = state.game_pack.status().short_label();
     let Some(session) = state.world_session() else {
         return;
     };
     let game = session.key().game;
+    let shaded = (bridge.as_deref())
+        .and_then(|bridge| super::world_viewer_shaded::Shaded::seen(bridge, game, &pack_status));
+    let mut mark = None;
     let (standing, caps, kinds) = (session.standing(), session.caps(), session.option_kinds());
     let (waiting, unread) = (session.waiting(), session.unread());
     let (mut hour, camera) = (session.hour(), session.camera());
@@ -630,7 +647,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     let slider = ui.add(egui::Slider::new(&mut hour, 0.0..=23.99));
                     named(
                         slider,
-                        tr!("The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"),
+                        tr!("The hour of the day: what is placed for some hours draws inside them"),
                     );
                 }
                 Section::GoTo => {
@@ -737,10 +754,6 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                     for line in undrawn_lines(undrawn) {
                         said(ui, &line);
                     }
-                    said(
-                        ui,
-                        tr!("Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"),
-                    );
                 }
                 Section::Weather => {
                     ui.strong(tr!("Weather"));
@@ -774,11 +787,18 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 }
             }
         }
+        if let (Some(shaded), Standing::Open) = (&shaded, &standing) {
+            ui.separator();
+            mark = shaded.section(ui);
+        }
         if let (Some(layers), Standing::Open) = (&layers, &standing) {
             ui.separator();
             show = layers.section(ui);
         }
     });
+    if let (Some(bridge), Some(marked)) = (bridge, mark) {
+        bridge.mark_world_refusals(marked);
+    }
     super::world_viewer_layers::show(state, show);
     if settings {
         super::settings_window::open_settings_at(state, SettingsCategory::Games);

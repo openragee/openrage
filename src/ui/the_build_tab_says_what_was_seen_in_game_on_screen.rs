@@ -13,10 +13,10 @@ use or_maps::sample::{map_file, types_file, Archetype, Entity};
 use or_project::acceptance::{Place, Seen, Sheet, SHEET};
 use or_project::{OutputKind, Target};
 
-use super::frames_of_the_shell::{key, Shell};
+use super::frames_of_the_shell::{key, names, shows, Shell};
 use super::the_build_tab_on_screen::{a_files_project, a_part};
 use super::the_front_door_on_screen::{a_first_launch, click_on};
-use super::the_project_screens_on_screen::{names, shows, until, write};
+use super::the_project_screens_on_screen::{until, write};
 use crate::state::front_door::GuideDocument;
 use crate::state::workbench::{BuiltPart, BuiltSummary, LastBuild};
 use crate::ui::commands::{self, Action};

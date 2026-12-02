@@ -1,9 +1,8 @@
 //! Open in offers every workspace: a workspace is a layout and not a kind of content, so none is greyed, and one that cannot show
 //! the content says in a sentence why, under its name and again when it is pressed.
 
-use super::the_project_screens_on_screen::{
-    a_project_shell, click_nearest, names, right_click_on, shows,
-};
+use super::frames_of_the_shell::{names, shows};
+use super::the_project_screens_on_screen::{a_project_shell, click_nearest, right_click_on};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 

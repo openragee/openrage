@@ -3,7 +3,7 @@
 
 use std::io::{Seek, SeekFrom, Write};
 
-use byteorder::{ByteOrder, BE};
+use crate::bytes::be;
 
 use super::{bad, hash_name, name_hash, pad_to, Input, Plan, Toc};
 use crate::container::rpf::crypto::{CryptoTarget, RpfCryptoProvider};
@@ -36,7 +36,7 @@ pub(super) fn prologue(entries: usize) -> u64 {
 pub(super) fn read(input: &Input) -> Result<Toc> {
     let head = input.bytes(4, HEADER - 4)?;
     let mut h = [0u32; 3];
-    BE::read_u32_into(&head, &mut h);
+    be::read_u32_into(&head, &mut h);
     let (count, debug_at, tag) = (u64::from(h[0]), u64::from(h[1]) * 8, h[2]);
 
     let mut rows = input.bytes(HEADER, sealed_len(count))?;
@@ -56,7 +56,7 @@ pub(super) fn read(input: &Input) -> Result<Toc> {
         .take(count as usize)
         .map(|row| {
             let mut w = [0u32; 5];
-            BE::read_u32_into(row, &mut w);
+            be::read_u32_into(row, &mut w);
             decode(w)
         })
         .collect();
@@ -92,7 +92,7 @@ fn debug_names(debug: &[u8], count: usize) -> Result<Vec<String>> {
         .0
         .iter()
         .map(|pair| {
-            let at = BE::read_u32(pair) as usize;
+            let at = be::read_u32(pair) as usize;
             let tail = text
                 .get(at..)
                 .ok_or_else(|| bad("a debug name is out of range"))?;
@@ -188,7 +188,7 @@ pub(super) fn write<W: Write + Seek>(
         .zip(plan.names)
         .zip(rows.as_chunks_mut::<ROW>().0.iter_mut())
     {
-        BE::write_u32_into(&encode(entry, name_hash(name))?, row);
+        be::write_u32_into(&encode(entry, name_hash(name))?, row);
     }
 
     let mut debug = Vec::with_capacity(plan.names.len() * DEBUG_ROW);
@@ -220,7 +220,7 @@ pub(super) fn write<W: Write + Seek>(
 
     let mut head = [0u8; HEADER as usize];
     head[..4].copy_from_slice(&RpfVersion::Rpf6.magic().unwrap_or(0).to_le_bytes());
-    BE::write_u32_into(
+    be::write_u32_into(
         &[plan.entries.len() as u32, (debug_at / 8) as u32, tag],
         &mut head[4..],
     );

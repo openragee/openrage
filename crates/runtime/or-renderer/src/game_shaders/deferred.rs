@@ -1,9 +1,8 @@
 //! The game's deferred frame: opaque surfaces written to a G-buffer by the game's own passes, then lit by its lighting pass.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 
 use super::ambient::AmbientPass;
 use super::antialias::AntiAliasPass;
@@ -11,17 +10,18 @@ use super::bindings::Requirement;
 use super::bloom::BloomPass;
 use super::capsule_lights::{CapsuleLight, CapsuleLights};
 use super::coronas::{Corona, CoronaLook, Coronas};
+use super::depth_fog::DepthFogPass;
 use super::distant_lights::{DistantLight, DistantLights, SpriteLook};
 use super::dome::SkyPass;
 use super::engine::EngineConstants;
 use super::fog_volumes::{FogSky, FogVolume, FogVolumes};
 use super::mesh::scene::{MATERIAL_CLEAR, MATERIAL_TREE, MATERIAL_TYPE_MASK};
 use super::mesh::{bounds, Material, MeshScene, PipelineCache, Route, Surface};
+use super::meter::Meter;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::point_lights::{PointLight, PointLights};
 use super::resolve::ResolvePass;
-use super::room_mask::{LightRoom, RoomMask, MOST_BOXES, ROOM_BIT};
 use super::samplers::{point, smooth};
 use super::screen::{ScreenError, ScreenPass, Space};
 use super::shadow::{sphere_of, Fit, ShadowPass};
@@ -78,6 +78,13 @@ const DIRECTIONAL_BACKLIT: usize = 5;
 
 /// How many registers the light parameters of a lighting pass are.
 const LIGHT_PARAMS: usize = 14;
+
+/// The number the game gives the kind of light the sun is, in the first word of the fifth register.
+const DIRECTIONAL: f32 = 8.0;
+/// The sixth register of a light with no cone and no capsule.
+const NO_CONE: [f32; 4] = [0.0, 0.0, 1.0, 0.0];
+/// How much the last word of the eighth register grows in a second of the game's clock.
+const SHIMMER_PER_SECOND: f32 = 0.025;
 
 /// The target the passes that fill the G-buffer draw into, with the depth of the frame.
 pub fn gbuffer_target() -> Target {
@@ -292,6 +299,9 @@ pub struct Screen {
     pub reflection_levels: u32,
 }
 
+/// The variables of [`lighting_values`] that a program of a surface drawn over the lit frame reads as well: the size of the screen, and how many levels the map of what is reflected has.
+pub const OF_THE_SCREEN: [&str; 2] = ["globalScreenSize", "gReflectionMipCount"];
+
 /// The values of the variables the lighting passes read of the frame and of the light, by the names the game gives them.
 pub fn lighting_values(
     engine: &EngineConstants,
@@ -318,6 +328,13 @@ pub fn lighting_values(
     let mut light = vec![0.0f32; LIGHT_PARAMS * 4];
     light[4..7].copy_from_slice(&sun.travel.to_array());
     light[12..15].copy_from_slice(&sun.colour.to_array());
+    // A frame fed as the game feeds one states the rest of what the game sets for its sun: what kind of light it is, with no radius; the row a light with no cone has; and the time its water's shimmer moves by.
+    // ⚠ The falloff, the water's level and the four fades of the same rows are left at nought: the first two are no file's, and no program of the sun reads the fades.
+    if let Some(seconds) = engine.seconds {
+        light[4 * 4] = DIRECTIONAL;
+        light[5 * 4..6 * 4].copy_from_slice(&NO_CONE);
+        light[7 * 4 + 3] = seconds * SHIMMER_PER_SECOND;
+    }
 
     BTreeMap::from([
         ("globalScreenSize", size.clone()),
@@ -531,6 +548,8 @@ pub struct FramePasses {
     ambient: Option<AmbientPass>,
     /// None where the pack has no pass for it: the frame is then mapped straight to the screen.
     antialias: Option<AntiAliasPass>,
+    /// None where the pack has no pass for it: no fog is then laid over a world's depth.
+    depth_fog: Option<DepthFogPass>,
     /// None where the pack has no pass for it: the sun then shines on every surface it faces.
     shadow: Option<ShadowPass>,
     /// None where the pack has no pass for it: the bright part of the frame is then not put back over it.
@@ -551,9 +570,8 @@ pub struct FramePasses {
     coronas: Option<Coronas>,
     lighting: LightingPass,
     resolve: ResolvePass,
-    /// The rooms whose lamps light only what lies inside them, and the passes that mark them.
-    room_mask: RoomMask,
-    light_rooms: std::sync::Mutex<Vec<LightRoom>>,
+    /// None where the pack has no pass for it: no frame's exposure is then measured.
+    meter: Option<Meter>,
 }
 
 impl FramePasses {
@@ -571,6 +589,9 @@ impl FramePasses {
             .ok();
         let antialias = AntiAliasPass::new(device, queue, pack, display, inputs)
             .map_err(|error| tracing::warn!(%error, "the game's anti-aliasing is not drawn"))
+            .ok();
+        let depth_fog = DepthFogPass::new(device, queue, pack, inputs)
+            .map_err(|error| tracing::warn!(%error, "the game's fog over depth is not drawn"))
             .ok();
         let shadow = ShadowPass::new(device, queue, pack, inputs)
             .map_err(|error| tracing::warn!(%error, "the sun's shadow is not drawn"))
@@ -599,10 +620,17 @@ impl FramePasses {
         let bloom = BloomPass::new(device, queue, pack, inputs)
             .map_err(|error| tracing::warn!(%error, "the game's bloom is not drawn"))
             .ok();
-        let resolve = ResolvePass::new(device, queue, pack, display, antialias.is_none(), inputs)?;
+        let blurred = bloom.as_ref().map(BloomPass::blurred);
+        let to_screen = antialias.is_none();
+        let resolve = ResolvePass::new(device, queue, pack, display, to_screen, inputs, blurred)?;
+        let meter = Meter::new(device, queue, pack, inputs)
+            .map_err(|error| tracing::warn!(%error, "the exposure of a frame is not measured"))
+            .ok();
         Ok(Self {
+            meter,
             ambient,
             antialias,
+            depth_fog,
             shadow,
             bloom,
             sky,
@@ -614,8 +642,6 @@ impl FramePasses {
             coronas,
             lighting: LightingPass::new(device, queue, pack, hdr, inputs)?,
             resolve,
-            room_mask: RoomMask::new(device),
-            light_rooms: std::sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -629,6 +655,9 @@ impl FramePasses {
         }
         if let Some(antialias) = &mut self.antialias {
             antialias.bind(device, queue, inputs);
+        }
+        if let Some(depth_fog) = &mut self.depth_fog {
+            depth_fog.bind(device, queue, inputs);
         }
         if let Some(shadow) = &mut self.shadow {
             shadow.bind(device, queue, inputs);
@@ -649,7 +678,11 @@ impl FramePasses {
         if let Some(fog) = &mut self.fog {
             fog.bind(device, queue, inputs);
         }
-        self.resolve.bind(device, queue, inputs);
+        let blurred = self.bloom.as_ref().map(BloomPass::blurred);
+        self.resolve.bind(device, queue, inputs, blurred);
+        if let Some(meter) = &mut self.meter {
+            meter.bind(device, queue, inputs);
+        }
     }
 
     /// The textures the passes keep of their own, for the bytes they hold.
@@ -659,16 +692,56 @@ impl FramePasses {
             .flat_map(AmbientPass::textures)
             .chain(self.shadow.iter().map(ShadowPass::texture))
             .chain(self.bloom.iter().flat_map(BloomPass::textures))
+            .chain(self.meter.iter().flat_map(Meter::textures))
     }
 
-    /// Write the constants of this frame to the passes, with the `occlusion` the day's setting gives the ambient light.
+    /// Whether the pack has the passes a frame's exposure is measured by.
+    pub fn meters(&self) -> bool {
+        self.meter.is_some()
+    }
+
+    /// Write the constants of the passes that measure this frame's exposure, drawn at `seconds` of the game's clock; whether the exposure follows the last frame's, and `None` where the pack has no such passes.
+    pub fn write_meter(
+        &self,
+        queue: &wgpu::Queue,
+        engine: &EngineConstants,
+        tone: &Tone,
+        seconds: f32,
+    ) -> Option<bool> {
+        let meter = self.meter.as_ref()?;
+        Some(meter.write(queue, engine, &tone.metering, seconds))
+    }
+
+    /// Measure the exposure of the lit frame `hdr` by the game's passes, and hand it to the passes that map the frame to the screen.
+    pub fn record_meter(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        hdr: &wgpu::TextureView,
+        following: bool,
+    ) {
+        let Some(meter) = &self.meter else {
+            return;
+        };
+        let bloom = self.bloom.as_ref().map(BloomPass::exposure_texel);
+        let to: Vec<&wgpu::Texture> = (bloom.into_iter())
+            .chain([self.resolve.exposure_texel()])
+            .collect();
+        meter.record(encoder, hdr, following, &to);
+    }
+
+    /// The texel the exposure of the last frame measured is kept in.
+    pub fn measured_exposure(&self) -> Option<&wgpu::Texture> {
+        self.meter.as_ref().map(Meter::kept)
+    }
+
+    /// Write the constants of this frame to the passes, with the `occlusion` the day's setting gives the ambient light; the exposure `tone` gives is written unless the frame's is `measured`.
     pub fn write(
         &self,
         queue: &wgpu::Queue,
         engine: &EngineConstants,
         screen: &Screen,
         tone: &Tone,
-        occlusion: f32,
+        (occlusion, measured): (f32, bool),
     ) {
         if let Some(ambient) = &self.ambient {
             ambient.write(queue, engine, screen, occlusion);
@@ -676,11 +749,14 @@ impl FramePasses {
         if let Some(antialias) = &self.antialias {
             antialias.write(queue, engine, screen);
         }
+        if let Some(depth_fog) = &self.depth_fog {
+            depth_fog.write(queue, engine, screen);
+        }
         if let Some(bloom) = &self.bloom {
-            bloom.write(queue, screen, tone);
+            bloom.write(queue, screen, tone, measured);
         }
         self.lighting.write(queue, engine, screen);
-        self.resolve.write(queue, engine, screen, tone);
+        self.resolve.write(queue, engine, screen, tone, measured);
     }
 
     /// Write the lights the particles give this frame, which [`Self::record_lighting`] draws.
@@ -779,16 +855,22 @@ impl FramePasses {
         }
     }
 
-    /// Blur the bright part of the lit frame `hdr` and add it back to the frame, where `tone` has any bloom to add.
+    /// Blur the bright part of the lit frame `hdr` and add it back to the frame, where `tone` has any bloom to add; where the frame is `composited` the pass that maps it adds the blurred light itself.
     pub fn record_bloom(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr: &wgpu::TextureView,
         tone: &Tone,
+        composited: bool,
     ) {
         if let Some(bloom) = &self.bloom {
-            bloom.record(encoder, hdr, tone);
+            bloom.record(encoder, hdr, tone, composited);
         }
+    }
+
+    /// Whether the pack has the game's composite pass, which maps a frame to the screen as the game maps its own.
+    pub fn composites(&self) -> bool {
+        self.resolve.composites()
     }
 
     /// Whether the pack can draw the sky.
@@ -816,10 +898,9 @@ impl FramePasses {
         engine: &EngineConstants,
         sky: &super::sky::Sky,
         far: f32,
-        view: Option<&super::sky_view::SkyView>,
     ) {
         if let Some(pass) = &self.sky {
-            pass.write(queue, engine, sky, far, view);
+            pass.write(queue, engine, sky, far);
         }
     }
 
@@ -831,8 +912,8 @@ impl FramePasses {
     }
 
     /// Map the frame to the screen where nothing was drawn, in the pass that maps the frame.
-    pub fn record_background(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.resolve.record_background(pass);
+    pub fn record_background(&self, pass: &mut wgpu::RenderPass<'_>, composited: bool) {
+        self.resolve.record_background(pass, composited);
     }
 
     /// Whether the frame has any bloom to show beyond what was drawn, which is drawn by [`Self::record_halo`].
@@ -848,6 +929,18 @@ impl FramePasses {
     /// Whether the frame is anti-aliased: it is then mapped to a target of its own first, and drawn to the screen by [`Self::record_antialias`].
     pub fn antialiases(&self) -> bool {
         self.antialias.is_some()
+    }
+
+    /// Whether the pack has the game's fog pass over depth.
+    pub fn has_depth_fog(&self) -> bool {
+        self.depth_fog.is_some()
+    }
+
+    /// Lay the day's fog over the depth of the frame into `pass`, the lit frame with its depth and stencil read.
+    pub fn record_depth_fog(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(depth_fog) = &self.depth_fog {
+            depth_fog.record(pass);
+        }
     }
 
     /// Anti-alias the mapped frame onto the screen in `pass`, where the frame is.
@@ -886,6 +979,11 @@ impl FramePasses {
         (self.shadow.as_ref()).map(|s| s.texture().create_view(&Default::default()))
     }
 
+    /// The view of that map the pass that receives the shadow reads, which stays the same from a frame to the next.
+    pub(crate) fn shadow_view(&self) -> Option<&wgpu::TextureView> {
+        self.shadow.as_ref().map(ShadowPass::map)
+    }
+
     /// Write the constants of the pass that receives the shadow, the shadow's own being `shadow`.
     pub fn write_shadow_with(
         &self,
@@ -899,14 +997,15 @@ impl FramePasses {
         }
     }
 
-    /// Cast the shadow: `cast` draws the surfaces from the sun into the pass it is given.
+    /// Cast the shadow into the first `tiles` tiles of its map: `cast` draws into the pass it is given what the tile it is told casts, from the sun.
     pub fn record_shadow_cast(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        cast: impl FnOnce(&mut wgpu::RenderPass<'_>),
+        tiles: u32,
+        cast: impl FnMut(&mut wgpu::RenderPass<'_>, u32),
     ) {
         if let Some(shadow) = &self.shadow {
-            shadow.record_cast(encoder, cast);
+            shadow.record_cast(encoder, tiles, cast);
         }
     }
 
@@ -939,144 +1038,23 @@ impl FramePasses {
         self.ambient.as_ref().map(AmbientPass::depth)
     }
 
-    /// Draw the lights of `ranges` (points, spots, capsules) into `pass`; `in_room` only over the pixels a box marked, the stencil's reference at its bit.
-    fn record_lights_of(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        ranges: &[Range<u32>; 3],
-        in_room: bool,
-    ) {
-        if let Some(lights) = &self.lights {
-            lights.record_range(pass, ranges[0].clone(), in_room);
-        }
-        if let Some(spots) = &self.spots {
-            spots.record_range(pass, ranges[1].clone(), in_room);
-        }
-        if let Some(capsules) = &self.capsules {
-            capsules.record_range(pass, ranges[2].clone(), in_room);
-        }
-    }
-
-    /// Light the G-buffer into `pass`, by the sun and then by the lights that light every pixel, those before any box's; [`Self::record_rooms`] draws the rest.
+    /// Light the G-buffer into `pass`, by the sun and then by the lights.
     pub fn record_lighting(&self, pass: &mut wgpu::RenderPass<'_>, engine: &EngineConstants) {
         self.lighting.record(pass, &Sun::of(engine));
-        let rooms = self.light_rooms.lock().unwrap_or_else(|p| p.into_inner());
-        let free =
-            std::array::from_fn(|k| 0..rooms.first().map_or(u32::MAX, |r| r.lights[k].start));
-        self.record_lights_of(pass, &free, false);
+        if let Some(lights) = &self.lights {
+            lights.record(pass);
+        }
+        if let Some(spots) = &self.spots {
+            spots.record(pass);
+        }
+        if let Some(capsules) = &self.capsules {
+            capsules.record(pass);
+        }
     }
 
-    /// Draw the lamps of each box into the lit frame `hdr`, over the pixels whose surface lies inside the box: a box after another, its pixels marked in the stencil of `depth`, its lamps drawn over those an earlier box of theirs did not light, the marks cleared after each set of lamps.
-    // ⚠ Passes of their own: the lighting pass samples the depth, so the stencil cannot be written there.
-    pub fn record_rooms(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        hdr: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-    ) {
-        let rooms = self.light_rooms.lock().unwrap_or_else(|p| p.into_inner());
-        if rooms.is_empty() {
-            return;
-        }
-        fn stencil_pass<'a>(
-            encoder: &'a mut wgpu::CommandEncoder,
-            depth: &wgpu::TextureView,
-        ) -> wgpu::RenderPass<'a> {
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("room-mask"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: None,
-                    stencil_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            })
-        }
-        fn light_pass<'a>(
-            encoder: &'a mut wgpu::CommandEncoder,
-            hdr: &wgpu::TextureView,
-            depth: &wgpu::TextureView,
-        ) -> wgpu::RenderPass<'a> {
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("room-lights"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: hdr,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: None,
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            })
-        }
-        let marked = rooms.len().min(MOST_BOXES);
-        // Where the boxes of the set of lamps being drawn start.
-        let mut set = 0;
-        for k in 0..marked {
-            {
-                let mut pass = stencil_pass(encoder, depth);
-                if k > 0 && rooms[k].lights != rooms[k - 1].lights {
-                    // A new set of lamps starts from no mark: the last set's boxes are cleared.
-                    (set..k).for_each(|j| self.room_mask.clear(&mut pass, j));
-                    set = k;
-                } else if k > 0 {
-                    self.room_mask.keep(&mut pass, k - 1);
-                }
-                self.room_mask.mark(&mut pass, k);
-            }
-            let mut pass = light_pass(encoder, hdr, depth);
-            pass.set_stencil_reference(ROOM_BIT);
-            self.record_lights_of(&mut pass, &rooms[k].lights, true);
-        }
-        // ponytail: lamps past the most boxes a frame marks light unmasked; more marks if a frame shows that many.
-        if rooms.len() > marked {
-            let mut pass = light_pass(encoder, hdr, depth);
-            let mut drawn: Vec<&[Range<u32>; 3]> = vec![&rooms[marked - 1].lights];
-            for room in &rooms[marked..] {
-                if !drawn.contains(&&room.lights) {
-                    self.record_lights_of(&mut pass, &room.lights, false);
-                    drawn.push(&room.lights);
-                }
-            }
-        }
-        let mut pass = stencil_pass(encoder, depth);
-        (set..marked).for_each(|j| self.room_mask.clear(&mut pass, j));
-    }
-    /// Say which lamps of the lists written this frame light only their room's box, which [`Self::record_lighting`] masks them to.
-    pub fn write_light_rooms(
-        &self,
-        queue: &wgpu::Queue,
-        engine: &EngineConstants,
-        rooms: &[LightRoom],
-    ) {
-        let bounds: Vec<Mat4> = rooms.iter().map(|r| r.bounds).collect();
-        if !bounds.is_empty() {
-            let eye = engine.view.inverse().w_axis.truncate();
-            (self.room_mask).write(queue, engine.projection * engine.view, eye, &bounds);
-        }
-        let mut kept = self.light_rooms.lock().unwrap_or_else(|p| p.into_inner());
-        kept.clear();
-        kept.extend_from_slice(rooms);
-    }
-
-    /// Map the lit frame to the screen in `pass`.
-    pub fn record_resolve(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.resolve.record(pass);
+    /// Map the lit frame to the screen in `pass`, by the game's composite pass where the frame is `composited`.
+    pub fn record_resolve(&self, pass: &mut wgpu::RenderPass<'_>, composited: bool) {
+        self.resolve.record(pass, composited);
     }
 }
 

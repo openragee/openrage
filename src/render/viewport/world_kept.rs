@@ -1,12 +1,12 @@
-//! What the world keeps on the device and lets go: a model's meshes in the pages, the materials and palettes they hold, and what goes when the budgets are passed.
+//! What the world keeps on the device and lets go: a model's meshes in the pages, the materials they hold, and what goes when the budgets are passed.
 
 use std::collections::HashSet;
 
 use glam::Vec3;
+use or_world_gta6::index::ModelRef;
 
 use super::budget::{evicted, remember, Budgets, Idle};
-use super::{bucket_of, material, textures, Lod, Material, Mesh, Slot, WorldGpu};
-use crate::state::gta6_world::worldview::index::ModelRef;
+use super::{bucket_of, textures, Lod, Material, Mesh, Slot, WorldGpu};
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial, CpuModel};
 
 /// The most bytes of meshes a frame moves out of a page left with holes, and the most meshes it tries to.
@@ -24,11 +24,7 @@ impl WorldGpu {
             return id;
         }
         let material = Material {
-            maps: material::slots_of(cpu),
-            colours: std::array::from_fn(|at| material::is_colour(cpu, at)),
-            whole: std::array::from_fn(|at| material::read_whole(cpu, at)),
-            family: material::family_of(cpu.family),
-            constants: material::constants_of(cpu),
+            colour: cpu.colour,
             bucket: bucket_of(bucket),
             made: None,
             making: 0,
@@ -37,7 +33,7 @@ impl WorldGpu {
             priority: 0.0,
             at: Vec3::ZERO,
             meshes: 1,
-            of: Some((cpu.clone(), bucket)),
+            of: Some((*cpu, bucket)),
         };
         let id = match self.free_materials.pop() {
             Some(id) => {
@@ -49,7 +45,7 @@ impl WorldGpu {
                 self.materials.len() as u32 - 1
             }
         };
-        (self.material_of.entry(cpu.clone()).or_default()).push((bucket, id));
+        (self.material_of.entry(*cpu).or_default()).push((bucket, id));
         id
     }
 
@@ -84,24 +80,24 @@ impl WorldGpu {
         model: &CpuModel,
         (frame, eye): (u64, Vec3),
     ) -> Slot {
-        let mut palettes = Vec::with_capacity(model.palettes.len());
-        for (key, colours) in &model.palettes {
-            if palettes.contains(key) {
-                continue;
-            }
-            (self.palettes).hold((device, queue), *key, colours, budgets.most_side);
-            palettes.push(*key);
-        }
         let mut bytes = 0;
         let mut lods = Vec::with_capacity(model.lods.len());
         for lod in &model.lods {
             let mut meshes = Vec::with_capacity(lod.meshes.len());
             for mesh in &lod.meshes {
-                let place = (self.pages).put(device, queue, budgets, &mesh.vertices, &mesh.indices);
-                let Some(place) = place else {
+                let layout = (self.packed).get_or_insert_with(or_renderer::MeshVertex::layout);
+                let place = (self.store).put_bytes(
+                    device,
+                    queue,
+                    &budgets.sizes(),
+                    layout,
+                    bytemuck::cast_slice(&mesh.vertices),
+                    &mesh.indices,
+                );
+                let Ok(place) = place else {
                     continue;
                 };
-                bytes += place.bytes();
+                bytes += self.store.bytes(&place);
                 meshes.push(Mesh {
                     place,
                     material: self.material(&mesh.material, mesh.bucket),
@@ -121,29 +117,19 @@ impl WorldGpu {
             drawn: frame,
             held: frame,
             at: eye,
-            palettes,
         }
     }
 
-    /// Take `model` off the device and give its room in the pages back, and its materials and palettes where no other model holds them.
+    /// Take `model` off the device and give its room in the pages back, and its materials where no other model holds them.
     pub(super) fn forget(&mut self, model: &ModelRef) {
-        let Some(Slot::Ready {
-            lods,
-            bytes,
-            palettes,
-            ..
-        }) = self.models.remove(model)
-        else {
+        let Some(Slot::Ready { lods, bytes, .. }) = self.models.remove(model) else {
             return;
         };
         for mesh in lods.iter().flat_map(|lod| &lod.meshes) {
-            self.pages.free(mesh.place);
+            self.store.free(mesh.place);
             self.unuse_material(mesh.material);
         }
         self.model_bytes -= bytes;
-        for key in palettes {
-            self.palettes.release(key);
-        }
     }
 
     /// Move meshes out of the emptiest page into the others, a copy on the device of at most [`MOVED_A_FRAME`] bytes, while the pages hold more than the models' budget and a page: a page left with holes holds its whole size for the few meshes in it.
@@ -153,7 +139,7 @@ impl WorldGpu {
         budgets: &Budgets,
     ) {
         let page = budgets.page.0 + budgets.page.1;
-        let Some(emptiest) = self.pages.emptiest(budgets.models_kept + page) else {
+        let Some(emptiest) = self.store.emptiest(budgets.models_kept + page) else {
             return;
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -165,7 +151,7 @@ impl WorldGpu {
                 continue;
             };
             for mesh in lods.iter_mut().flat_map(|lod| &mut lod.meshes) {
-                if mesh.place.page != emptiest {
+                if (mesh.place.layout, mesh.place.page) != emptiest {
                     continue;
                 }
                 tries += 1;
@@ -173,10 +159,10 @@ impl WorldGpu {
                     break 'models;
                 }
                 // A mesh no other page has room for stays; a smaller one may still move.
-                let Some(place) = self.pages.moved(&mut encoder, mesh.place) else {
+                let Some(place) = self.store.moved(&mut encoder, mesh.place) else {
                     continue;
                 };
-                moved += place.bytes();
+                moved += self.store.bytes(&place);
                 (mesh.place, mesh.drawn) = (place, None);
             }
         }
@@ -236,7 +222,7 @@ impl WorldGpu {
         // ⚠ A material and a mesh made with a texture hold it on the device: both let it go here,
         // or the bytes counted as freed would stay.
         for material in &mut self.materials {
-            if material.maps.iter().flatten().any(|key| gone.contains(key)) {
+            if material.colour.is_some_and(|key| gone.contains(&key)) {
                 material.made = None;
             }
         }

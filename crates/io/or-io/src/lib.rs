@@ -1,4 +1,4 @@
-//! GTA V's file formats: the containers, the descriptions and the canonical
+//! The file formats of GTA V and GTA VI: the containers, the descriptions and the canonical
 //! writer, and the declarations `#[record]` turns into zero-copy structs.
 
 extern crate self as or_io;
@@ -10,6 +10,7 @@ pub mod audio_world_sectors;
 pub mod authoring;
 #[cfg(feature = "awc")]
 pub mod awc;
+pub(crate) mod bytes;
 pub mod cache_loader;
 pub mod codec;
 pub mod constants;
@@ -48,9 +49,9 @@ pub mod world_blanket;
 pub mod write;
 
 #[cfg(feature = "gta5")]
-pub use asset::{from_bytes, open, Asset};
+pub use asset::{from_bytes, from_bytes_as, open, Asset};
 pub use diagnostics::{Arg, Diagnostic, Diagnostics, Severity};
-pub use error::{Error, ErrorMode, IoError, Result};
+pub use error::{Error, Result};
 pub use generation::{Generation, TargetDescriptor, TargetId};
 pub use half::{f32_to_half, half_to_f32};
 pub use hash::{

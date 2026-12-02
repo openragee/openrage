@@ -6,7 +6,7 @@
 //! relative to the field holding them, so an unedited network saves
 //! byte-identical.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const MAGIC: [u8; 4] = *b"MoVE";
 const HEADER_LEN: usize = 32;
@@ -1221,9 +1221,10 @@ fn count8(n: usize) -> Result<u8> {
     u8::try_from(n).map_err(|_| refuse(format!("{n} states or transitions do not fit a u8")))
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
-        context: format!("mrf: {why}"),
+fn refuse(why: String) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("mrf: {why}"),
     }
 }
 

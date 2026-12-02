@@ -179,7 +179,9 @@ pub(crate) fn cmd_scan_shaders(args: &[String]) -> Result<(), String> {
             "the body at {offset:#X} is not an SGD5 effect container"
         ));
     }
-    let container = Sgd5File::open(&bytes)
+    let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(path))
+        .unwrap_or(or_io::Platform::XboxSeries);
+    let container = Sgd5File::open(&bytes, platform)
         .map_err(|e| format!("the SGD5 container at {offset:#X} does not read: {e}"))?;
     let census = census(&container, &bytes);
     let refused: usize = census.refused.values().sum();

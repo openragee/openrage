@@ -9,7 +9,7 @@ use or_io::gta5::{CNavMesh, CPathRegion, PhBoundAny, Vector3};
 use or_world::collision::BoundCollider;
 use or_world::layers::Shape;
 
-use crate::collision::OfBound;
+use crate::collision::bound_collider;
 use crate::world_index::{parse, Span};
 use crate::MapData;
 
@@ -119,7 +119,7 @@ pub(super) fn read(kind: FileKind, bytes: &[u8]) -> Result<Held, String> {
         FileKind::Map => map(bytes).map(Held::Map),
         FileKind::Bound => {
             let file = PhBoundAny::from_bytes(bytes).map_err(|e| e.to_string())?;
-            let collider = BoundCollider::new(&file).map_err(|e| e.to_string())?;
+            let collider = bound_collider(&file).map_err(|e| e.to_string())?;
             Ok(Held::Bound(collider))
         }
         FileKind::Paths => paths(bytes).map(Held::Paths),

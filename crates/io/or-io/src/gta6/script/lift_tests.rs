@@ -215,6 +215,27 @@ fn the_stores_of_one_instruction_are_written_deepest_first_while_none_sees_anoth
 }
 
 #[test]
+fn a_packed_vector_operation_takes_two_vectors_whole() {
+    let read = || Op::Unsized {
+        callee: operation("array_get_value"),
+        args: Some(2),
+        returns: None,
+    };
+    // The elements of two arrays multiplied: of the splits of four cells, two and two alone
+    // gives each operand a value of its own.
+    let f = lifted(vec![
+        vec![push(p(0)), push(int(0)), read()],
+        vec![push(p(1)), push(int(0)), read()],
+        vec![operate("packed_vector_multiply", 4, 2)],
+        vec![Op::Drop { cells: 2 }],
+        done(),
+    ])
+    .expect("the function lifts");
+    let element = operated("array_get_value", vec![p(0), int(0)], 2);
+    assert_eq!(block(&f, 0).stmts.first(), Some(&set(v(0, 0), element)));
+}
+
+#[test]
 fn a_step_that_takes_a_part_of_an_element_rules_its_count_out() {
     let read = Op::Unsized {
         callee: operation("array_get_value"),
@@ -599,4 +620,21 @@ fn a_function_that_runs_past_the_last_byte_of_the_code_falls_off_the_bytecode() 
         matches!(&refused, Err(LiftError::Stack { what, .. }) if what.as_str() == off),
         "{refused:?}"
     );
+}
+
+fn operate(name: &str, args: u32, returns: u32) -> Op {
+    let callee = operation(name);
+    Op::Call {
+        callee,
+        args,
+        returns,
+    }
+}
+
+fn operated(name: &str, args: Vec<Expr>, returns: u32) -> Expr {
+    Expr::Call {
+        callee: operation(name),
+        args,
+        returns: Some(returns),
+    }
 }

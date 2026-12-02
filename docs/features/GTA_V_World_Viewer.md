@@ -1,7 +1,7 @@
 # GTA V World Viewer
 
 The World screen flies a free camera through the world of a GTA V install, Legacy or Enhanced, as
-its maps stream in, drawn by the renderer's plain pass. It reads the install and writes nothing
+its maps stream in, drawn in the viewport's plain modes. It reads the install and writes nothing
 into it. What it does not draw yet is listed at the end.
 
 ## Opening it
@@ -21,10 +21,255 @@ The view is flown as GTA VI's is: drag to look, W A S D or Z Q S D to move, E an
 Shift faster, and the wheel sets the speed. The corner says what is still loading. [The keys](#the-keys)
 says when the view takes a key and which of them are commands.
 
+## The modes
+
+The pills at the top right of the view are those of a drawable's viewport
+([the World screens](Viewport_Shading_Modes.md#the-world-screens)): **Wireframe**, **Solid** and
+**Material** draw the world, and it opens in Material. **Shaded** draws the Legacy game's world
+by the game's own shaders ([Shaded](#shaded)): its pill is offered once a pack of them is read,
+and until then it is disabled and its tooltip says how far the bake is. For the Enhanced game it
+is disabled and says that no Enhanced program is translated yet. Wireframe is disabled on a
+device that draws no triangle as lines. The mode is not kept from one run to the next, and no
+mode is switched under a person: a world opened before its pack is ready stays in Material
+until Shaded is clicked
+(`shaded_is_offered_for_the_legacy_world_once_a_pack_is_read_and_refused_with_its_reason_until_then`,
+`a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_in_shaded_only_where_offered_with_a_pack`).
+
+## Shaded
+
+In Shaded the Legacy world is drawn by the game's own compiled shader programs, translated from
+the install and fed, never altered
+([the plan](../direction/Shaded_World_Plan.md)). No shader of OpenRage's decides a pixel of it.
+
+**The pack.** The programs are translated once from the install into a pack kept beside
+OpenRage's configuration, a pack an install. The editor bakes it by itself the first time it
+opens an install with none, in the background, and the command **Bake game shaders** (**Re-bake
+game shaders** once there is one) bakes it again; the menu bar and the Shaded pill's tooltip say
+how far it is. `OPENRAGE_GAME_PACK` names a pack baked
+elsewhere, which is read and never baked over, and `just game-pack` bakes one for the tests
+([the recipe](../guides/Development_Workflow.md#the-pack-of-the-games-shaders-for-tests)).
+
+**What is drawn.**
+
+- **Each mesh of each entity by one draw of its own material's technique**: the G-buffer
+  technique for the opaque draw buckets and the one that clips for the cutout bucket, the skinned
+  twins for a skinned mesh, with every parameter and every map its file states bound by name
+  and its vertices read as the file lays them
+  (`a_draw_takes_the_technique_of_its_bucket_in_each_step`). Before each draw the buffers the
+  game sets for a draw are written for that entity and that view
+  (`entities_of_one_mesh_land_at_their_own_place_with_their_own_scalar_in_two_views_at_once`).
+- **The sun's shadow** in four cascades about what the camera sees, each entity cast by its own
+  material's caster and by the one that reads its map where its coverage is cut
+  (`an_entity_of_a_world_shadows_another_below_it_by_its_own_caster_in_the_cascades`). The split
+  runs from half a metre to 256 m at a multiplier of one, which is what the cycle gave at noon;
+  the first cascade is scaled as the cycle says; the shadow is whole to half its reach and let go
+  towards the last tile's edge; and its edge is as soft as the cycle says
+  (`the_cascades_are_fed_the_split_the_first_scale_the_fade_and_the_softness_the_notes_give`).
+  What stands out of the camera's sight and casts into a cascade's tile is cast too, so a tower
+  behind the camera shades the street ahead
+  (`an_entity_out_of_the_cameras_sight_is_cast_into_the_cascades_and_drawn_in_no_view_of_the_camera`).
+- **Each entity with what the game sets for it** before its draw, beside its matrices
+  (`an_entity_inside_its_fade_band_covers_the_share_of_pixels_its_stipple_states_and_takes_the_ambient_its_bytes_scale`,
+  `a_draw_writes_an_entitys_scalars_stipple_interior_flag_tint_row_and_scale_over_the_frames`):
+  - **Its ambient light.** The two bytes of its placement scale the natural and the artificial
+    ambient light it takes, each over 255, where its archetype has the bit that asks for it. A
+    natural byte of 255 hands both over to the time cycle at the entity's place; that rule is the
+    game's code and no file's, so such an entity is drawn at one and counted in the panel.
+  - **Its fade.** An entity inside the band past its distance keeps a quarter, a half or three
+    quarters of its pixels, in a pattern of two by two the game picks by its alpha, and is drawn
+    by the technique that clips. The band of each level is the one the install's visual settings
+    state. A parent with all its children found stays whole while they fade in and gives way over
+    the 20 m nearer than where they are whole, so one of the two is whole at every distance: the
+    game's pattern for a half lies inside its pattern for three quarters, and two that faded at
+    once would leave a pixel in four bare
+    (`a_parent_stays_whole_while_its_children_fade_in_and_fades_out_once_they_are_whole`).
+  - **Its tint.** A material that binds a tint palette is tinted by the row its entity's tint
+    value picks, the column being the blue of each vertex's colour. A palette is stored blue
+    first, uncompressed, and is read so.
+  - **Its interior flag**, for an entity an interior places, and **its scale**, which a tree's
+    programs take out of its matrix.
+- **Decals**, laid over the surfaces of the G-buffer once every one of them is in, each by its
+  own effect's technique of the G-buffer: tested against the depth the surfaces left and writing
+  none, every target blended by the decal's alpha, and of each target the channels its pass's
+  masks name. A dirt decal therefore changes a wall's colour and leaves its normal alone, and a
+  decal of a normal alone the reverse. 34 effects of the Legacy install state the blend and the
+  four masks; a material of another effect that a file puts in the decal bucket takes the masks
+  GTA V's profile states for that step
+  (`a_decal_over_a_wall_changes_the_targets_its_pass_writes_where_its_alpha_covers_and_no_other`).
+- **What blends**, drawn over the lit frame the farthest first: glass, cables, and what glows
+  and blends or is added. Each is drawn by its effect's forward technique that lights itself,
+  the one for a surface no light of a model reaches, and where an effect has none by its plain
+  one. It is blended as its pass states (a surface that is added states so) and, where the pass
+  states nothing, by its alpha; an entity that fades is blended by its alpha there and keeps
+  every pixel. Its programs are fed the cascades of the sun's shadow and their map, the map of
+  what is reflected with the number of its levels, and the size of the screen
+  (`a_window_is_drawn_by_its_glass_effect_after_the_lit_frame_and_the_wall_behind_shows_through_it`,
+  `what_blends_is_blended_as_its_pass_states_and_by_its_entitys_alpha`,
+  `what_blends_reads_the_suns_shadow_of_the_cascades_for_itself`). No glass effect of the
+  Legacy pack reads a copy of the frame behind it. An opaque surface that glows needs no pass of
+  its own: its program of the G-buffer writes how much
+  (`a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program`).
+- **The lights.** Each light a model on the device carries is a light on each entity that draws
+  it, where its bone stands at rest: on through the hours its bits state, turning over the last
+  minute of an hour, cut off over the ten metres before the distance it states (a thousand
+  metres where it states none), reaching its falloff times what the time cycle scales a light
+  out of doors by, and as faded as its entity
+  (`a_lamp_on_an_entity_is_lit_at_its_hours_where_its_entity_stands_and_a_far_light_of_its_number_gives_way`).
+  The far lights of the maps the view stands on are lights too, their bytes read as the game
+  counts them, each drawn within the range of its map's category and from seven in the evening
+  to seven in the morning alone; a far light gives way to the light of a streamed model that
+  has its number, so that no lamp is lit twice
+  (`by_night_no_far_light_is_lit_where_a_light_of_a_streamed_model_stands_at_fixed_cameras`).
+  Each is drawn by the game's own pass for a light of its shape, a point, a cone or a segment,
+  in the pass that lights the frame, after the sun
+  (`a_lamp_of_a_world_lights_a_wall_within_its_reach_by_the_games_own_pass_and_nothing_past_it`),
+  and the glow about a model's light by the game's corona pass after what blends. A frame draws
+  the nearest 1,024 lights its view can show, and the panel counts each kind.
+- **The day** of the session's hour and weather from the install's timecycle, as one drawable's
+  is worked out: the sun, the ambient light, the sky's dome with the sun and the moon, the fog's
+  registers, the exposure and the tone, the bloom and the anti-aliasing, each by the game's own
+  program (`a_worlds_day_under_a_weather_by_its_name_is_the_day_one_drawable_has_under_that_weather`).
+  The **Hour** slider and the **Weather** list therefore change the light in Shaded.
+- **Render state** as each pass states it, and for what a pass does not state, the states GTA V's
+  profile gives the step. A terrain's and a tree's passes write their own stencil material.
+
+**What is listed, and not imitated.** The panel's **Shaded** section says how many meshes are
+drawn by their own shader, how many by the game's default shader and how many are not drawn,
+with each reason, and how many shaders are still being built.
+
+- **A material whose pass cannot be picked or built** is drawn by the game's `default` effect,
+  fed its own maps and parameters by name, and listed with the reason; where even that cannot be
+  built it is not drawn, and listed. **Mark what its own shader does not draw** lays a magenta
+  tint over those meshes, after the frame
+  (`a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_listed_or_not_drawn_and_listed`).
+- **What blends by a copy of the frame is not drawn**, and is counted. A mirror's programs read
+  its own view of the world, which no pass draws: the default effect draws it, and it is listed
+  with that reason.
+- **What blends takes the day's fog by its own programs**, from the registers the pass over
+  depth reads: a far pane of glass loses the share of itself to the fog that the wall beside it
+  loses, and lost in the fog both are its colour
+  (`a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is`).
+- **What blends is not fed** the fog's rays or the lights of a model: its programs read nought
+  for them, and `FORWARD_NOT_FED` in `crates/runtime/or-renderer/src/world/fed.rs` lists each
+  variable with what is read in its place
+  (`every_variable_a_forward_program_reads_of_the_engine_is_fed_or_listed`).
+- **Far tree cards are left out**, in the camera's view and in the cascades. Their materials
+  state an alpha reference of nought, so the technique that clips cuts only a texel of no alpha,
+  and a card's small levels have none: drawn, each is a rectangle over its hill. The game cuts
+  them by the coverage of a multisampled frame or, with no multisampling, by its sub-sampled
+  alpha and a pass after it; the frame here has neither, so a material of a far tree effect that
+  states no alpha to cut under is not drawn (`left_out` in
+  `crates/domain/or-world-gta5/src/profile.rs`,
+  `a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out_of_the_frame_and_listed`), and
+  the panel counts them. The far hills are bare of trees until one of the two is built.
+- **The sea and the lakes** are drawn by the game's water effect: each quad of the level's water
+  file as a sheet at its height with the opacity of its corners, by the pass the game draws a flat
+  sheet with in one go, after the lit frame and before the fog and the sky
+  (`the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_the_fog_and_the_sky`).
+  The pass reads a copy of the lit frame behind the sheet, how far that lies, the water's fog
+  map, which tints it place by place, and the map of the sky. Its registers are what the
+  install's water tuning file, the ripples of its weather and the time cycle state
+  (`the_registers_of_the_water_are_what_the_tuning_the_weather_and_the_cycle_state`), and its
+  maps are the install's own. Sheets are culled to the view and to 6,000 m. The panel says how
+  many of the sheets are drawn.
+- **A river, a pool and a fountain** are meshes of a map with water shaders of their own, and are
+  drawn in the pass of the sea, after its sheets, by the technique the game takes for them where
+  no fog pass of the water runs first: one for a river and a fountain, another for a pool and
+  shallow water (`WATER_TECHNIQUES` in `crates/domain/or-world-gta5/src/profile.rs`). Each reads
+  the registers the sea reads, the copy of the lit frame and how far that lies, the map of the
+  sky, the sun's shadow and the sea's maps that stand still, and a river the two times its flow
+  map is read at, which follow the clock
+  (`a_river_and_a_pool_are_drawn_by_their_own_technique_with_the_sea_and_a_river_flows_with_the_clock`).
+  A river's foam reads what the fog pass of the water leaves, which no pass draws: it is not
+  drawn, and is listed with that reason.
+- **Stated limits of the water.** It lies calm: the game moves the water's height and its
+  ripples outside its shaders, and neither is imitated, so the pass is given the ripple maps
+  that stand still. It reflects the map of the sky: the picture of the world the game draws for
+  its reflection is not drawn, and the pass that needs it, which the game takes where water
+  covers much of the picture, is not the one run. A river's ripples are the game's moving ones:
+  it is given the map that stands still. The sea past the level's quads is not drawn, nor is an
+  island pack's own water.
+- **Not fed to the water**: the foam and the wet the game's simulation lays, the wind on its
+  ripples beyond the least its weather states, and the rays of the sun through the fog.
+- **The day's fog is laid over depth** by the post effect's own pass for it, between the water
+  and the sky, fed the fog registers of the day; a drawable alone in the viewport has none.
+- **Not fed to the lights**, each listed in the panel: what a light's flags state (indoors or
+  out, a glow alone, a plane that cuts it), its flashing, its shadow, and the lights an
+  archetype's own file gives it; the glow of a far light, which states how bright it is and no
+  size; and the far lights seen from afar as sprites, since no rule read states what the game
+  writes into that pass's registers from its settings. No light lights what blends.
+  **Unverified**: what the colour bytes of a far light count in, that a far light's reach is
+  scaled as a model's is out of doors, how wide a glow is drawn for its stated size, and how the
+  depth is read about it.
+- **A pipeline is built on a worker**, and an entity one of whose meshes waits for its own is
+  left out whole until it has come; a frame never waits for the device's shader compiler
+  (`a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built`).
+- **With no pack the frame is Material**, and the section says so; so is the Enhanced game's.
+- **The clock.** The timer the game's programs read is a turn a second of the game's clock, and
+  the light pass is told the time its water's shimmer moves by
+  (`a_frame_fed_the_clock_states_the_timer_and_the_suns_rows_and_a_drawable_alone_keeps_its_own`).
+  A drawable alone in the viewport is fed no clock.
+- **How wet the world is** is the rain of its weather, as the install's weather file states it,
+  times one and a half and at most one
+  (`a_world_held_under_a_weather_is_as_wet_as_its_rain_times_one_and_a_half_at_most_one`).
+- **Trees in the wind.** A tree is bent by the wind of the session's weather: the least wind the
+  weather file states for it, of the 12 m/s of the game's strongest, times the time cycle's
+  multiplier, handed to each tree as the four winds, the clamp and the shift of phase the game
+  sets for a draw of a tree, with how far over the water each vertex stands. Not fed: gusts, the
+  walk of the wind's direction and strength, and what a car or a foot stirs, which the game
+  works out outside its shaders; the panel says so.
+- **Grass lists.** A grass list of a map is one draw of each mesh of its model by the game's own
+  instanced grass shader, every tuft read from the list's own 16 bytes an instance (its place,
+  the ground's normal, its colour, scale and shade), turned and sized as the game turns and
+  sizes it, and leant by the wind. The panel counts the draws and the tufts. Not fed: the game
+  culls, thins and shrinks a list's tufts with distance by a compute pass that is not run, so
+  every tuft of a list in range is drawn at its own size. **A stated limit**: the grass the game
+  scatters over the ground at run time is not drawn.
+- **Exposure and the pass that maps the frame.** A world's exposure is measured from its lit
+  frame by the game's own passes (the frame taken down to a texel of its luminance, then the
+  exposure by the curve of the visual settings, a step a frame towards it), and its frame is
+  mapped to the screen by the game's composite pass, which adds the bloom and the vignette the
+  day states. Fed nought, at which each does nothing: the blur of what lies far, the rays of the
+  sun and what the lens leaves on the picture. A drawable alone in the viewport keeps the
+  exposure worked out for its light.
+- **Not drawn in the sky**: the cloud hats, whose list and keyframes are read and whose layers
+  no pass draws yet. What a surface reflects is the sky alone.
+- **Not fed yet**, and drawn with the values one model alone is given: the ambient scales of an
+  entity that asks the time cycle for them, and of the sun's rows in the light pass its falloff,
+  the water's level and its four fades. One weather is read with no region and no modifier: a
+  session holds one weather, and the rule that picks a region at a place is not read. The panel
+  says so.
+- **Unverified.** Four of the game's rules are in no note and no file OpenRage reads, so the
+  tree's own statement of each stands and the panel lists them in its warning colour: the path
+  of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and
+  how the fog and sky variables are mapped onto registers. A frame can be right by every check
+  here and still differ from the game in these. A fifth is listed with them: which of its
+  forward techniques the game picks by the number of lights that reach a surface. Of the trees
+  and the grass two more: which way each of the eight turns the tufts share runs about the
+  upright, and the height of the water under a tree, taken from the level's water file where
+  the game asks a map of its own.
+
+**How the frame reaches the screen.** The game's last program writes what a screen shows,
+encoded for it already. egui takes a texel of a texture it is handed for the bytes it holds, so
+a frame the game's programs drew is handed to it through the view of the target that does not
+decode; through the target's own view it was decoded once more, and a pixel the program wrote as
+213 was seen as 170, the whole frame dark, hard and yellow
+(`a_shaded_frame_of_the_games_programs_is_seen_as_the_bytes_their_last_program_wrote`,
+`a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote`). ⚠ A frame of
+OpenRage's own shaders, in the other modes, is handed to egui as it always was.
+
+⚠ The states of a step where a pass states none are OpenRage's reading and not the game's
+(no face is culled, and the nearer surface wins or ties). Of what holds a caster back from
+shading itself, the slope is the game's and the constant is OpenRage's, since the game's is a
+share of each cascade's own depth and the tiles here share one depth.
+
+What a city view asks of the device, by stop, is in
+[the crate reference](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame).
+
 ## Selecting a thing
 
-A click in the view that is no drag selects the entity drawn under it, and the view draws it in
-a warm tint so that it is told from the rest. **Escape**, while the view takes the keys, lets
+A click in the view that is no drag selects the entity drawn under it, and the view marks it with
+a warm tint drawn over it, so that it is told from the rest. **Escape**, while the view takes the keys, lets
 it go ([the keys](#the-keys)); so does a click on the sky or on anything the world does not draw,
 and the panel then says that nothing stands under the click. One thing is selected at a time.
 
@@ -33,7 +278,7 @@ holds a model file called by it, and by its hash; its position, rotation and sca
 detail; its map file by the path inside the install's archives, and its place among that file's
 entities; and, for a thing a far model stands for, that far model with its own file and place.
 ⚠ Where a second entity places the same model at the same place, the section says so with that
-entity's address, and both are tinted, since nothing on screen tells them apart. A pack's copy of
+entity's address, and both are marked, since nothing on screen tells them apart. A pack's copy of
 a map is no such second entity: one copy of a map streams ([what streams](#what-streams)).
 
 | Button | What it does |
@@ -127,7 +372,7 @@ one selected.
   (`an_added_object_is_drawn_by_the_model_its_archetype_names_as_one_the_game_places_is`). ⚠ A
   prop of dark painted metal reads near black, as the game's own of that kind do: its colour map
   is that dark (the smallest level of the bench the shots add is about an eighth of white), and
-  the plain pass draws no specular light over it.
+  the plain modes draw no specular light over it.
 - **One step of Undo**, drawn at once and written when the project is saved, as a move is.
 - **It goes into a map of the project's own**, the source called by the project file's name and
   `_added` (`city_added.metadata.src` for `city.openrage-proj`), made empty at the first add and
@@ -186,7 +431,7 @@ does not give way to its children in another.
 ## The manipulator
 
 With a project open that can take a change, the selected object carries a manipulator in the
-view, drawn over the frame in colours of its own, so that it shows at any hour: red, green and
+view, drawn over the frame in colours of its own: red, green and
 blue for X, Y and Z, and yellow under the pointer.
 
 | Tool | Key | Handles | A drag |
@@ -248,13 +493,14 @@ title's options, and none of GTA VI's own:
 | Section | What it does | Shown when |
 |---|---|---|
 | What stands in the way | the index being read with its progress, or why the world did not open, as a sentence in the language in use with the file and what its reader said after it | the world is not open |
-| Hour | the hour of the day: a map placed for some hours streams inside them, a model its type file states hours for is drawn inside them, the sun stands where the hour puts it, in the south at noon, and the sky, the far lights and what glows by night follow it | the world is open |
+| Hour | the hour of the day: a map placed for some hours streams inside them, and a model its type file states hours for is drawn inside them. In a plain mode it changes what is placed and no light; in [Shaded](#shaded) it is the hour of the day the frame is lit by | the world is open |
 | Go to | puts the camera at `X Y Z` in metres, keeping where it looks, or at a pasted camera line; the camera's own line is shown below to copy | the world is open |
 | Selection | what a click selected, with its buttons, or why nothing is selected ([selecting a thing](#selecting-a-thing)); where the world states an edit store, the fields that move it and the button that deletes it ([moving and deleting a thing](#moving-and-deleting-a-thing)), and the Add field and Duplicate ([adding and copying a thing](#adding-and-copying-a-thing)) | the world names what a pick meets |
 | Options | the title's choices at open: for GTA V the DLC pack the mount stops at, by the name `dlclist.xml` gives it, and the map as the story or as multiplayer has it, the story's where none is chosen. **Open the world with these** opens it again, with the camera where it stood and at the hour it stood at | the title states an option |
 | Streaming | instances in view and draws, models and textures on the device with their megabytes, what is waited for, and how many things placed with no model named and how many instance lists of the maps loaded are not laid out (prop lists, and a grass list that did not read) | the world is open |
 | Weather | the weather the world is looked at under, by the game's own word for it, or its number where a map names a weather no word is known for: a map placed for some weathers streams under them alone. A world opens on a clear day | the world states a weather gate |
 | Could not be read | each reason a map, a model or a texture gave nothing, with how many | something was not read |
+| Shaded | what the frame of the game's own shaders drew and left out, the switch that marks what its own shader does not draw, how many sheets of water the game's water shader drew and whether the day's fog is laid over depth, with the water's stated limits, what is fed as the game feeds it, what is not fed yet, and the rules no note or file verifies ([Shaded](#shaded)); or why the frame is Material | the world is open and Shaded is the mode chosen |
 | Layers | a switch and a radius for each layer the world states, its count at the camera, the presets and the legend ([layers](#layers)) | the world is open and its title states a layer |
 
 A world opened with other options is another world: it has an index of its own, read from the
@@ -341,9 +587,11 @@ titles (`or_worlds`), streams and selects with the world core's `Driver` on a th
 and reads maps, models and textures in the core's reader pools. A frame takes what arrived, puts
 it on the device, and lays out the instances of the last selection the camera sees.
 
-- **Models** go to the device from the game's own vertex bytes by their layout: position, normal
-  and the first texture coordinate. A mesh that states no normal takes the facing of its
-  triangles.
+- **Models** go to the device as the game's own vertex bytes, in pages shared by the meshes of
+  one vertex layout: nothing of a vertex is decoded but its position, for a pick. The plain program
+  reads the position, the normal and the first texture coordinate at the file's own offsets
+  (`a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked`). A mesh that states no
+  normal is lit by the way each of its triangles faces.
 - **A model drawn into shadows alone is not drawn.** A level of a tree or a bush holds a second
   model beside the one that is seen: its leaves again under a shadow proxy shader, and a hull of
   its trunk that binds no texture. Its mask lacks the bit the seen model's has, and such a model
@@ -361,29 +609,18 @@ it on the device, and lays out the instances of the last selection the camera se
   to the device as they are; coverage alone (A8) goes as black under that coverage, which is what
   a sampler reads of it.
 - **A surface** is one colour map and a bucket: opaque, cut out where the game's draw bucket says,
-  or blended.
-- **The light** is one sun and the sky. The sun's way is the hour's, and at noon it stands about a
-  third of a right angle south of overhead, so that a wall is lit as the ground is; a face turned
-  from it takes the look's ambient light. The frame is then exposed under a shoulder, because the
-  game's colour maps are dark and made for a sun several times a surface's colour: asphalt and
-  roofs seen from height read as day, and white does not clip. By night the sun lights nothing
-  and the ambient light keeps a floor, so that a shape is told from the sky.
-- **The sky** runs from the colour of its horizon to that of its zenith, with the sun's disc where
-  the sun stands by day. The colours are the install's own: the time cycle file of the weather
-  chosen, read at the hour, each colour squared and times its intensity as the file states it and
-  bent under white. ⚠ The game's sun rises at 6 h and sets at 20 h and this screen's at 6 h and
-  18 h, so the cycle is read at the hour of the game's day at which its sun stands alike: noon
-  here reads the game's 13 h, and 18 h its 20 h. ⚠ The horizon is the mean of the file's east and
-  west, so the sky is the same all the way round; there is no cloud, no star and no moon. An
-  install that holds no cycle of the weather takes a plain sky by the height of the sun.
-- **A far light** of a map that streams is drawn as a round point added over the frame, behind
-  whatever stands nearer: its colour by its intensity as its file states them, in the hours the
-  file lights it. It is drawn no smaller than a little over a pixel and dimmer the farther it
-  stands. ⚠ It lights no surface, and what the game makes of the intensity byte is not measured.
-- **A surface that glows** is drawn at its own colour whatever the sun and the hour's tint: a
-  material whose shader is one of the game's emissive ones, by the name its file states. One of
-  the shaders that glow by night alone is lit as any surface by day and glows once the sun is
-  under the horizon. ⚠ It gives no light to what stands beside it.
+  or blended. Every other map its material binds is brought to the device with it, sized and let
+  go as the colour map is, for the game's own programs to sample once they draw a world; no plain
+  mode samples one, and `OPENRAGE_WORLD_MAPS=colour` leaves them out
+  ([what they cost](../reference/Crate_Reference.md#what-the-store-holds-and-what-it-measured)).
+- **The light** of a plain mode is the viewport's: the key light, the head light and the ambient a drawable's
+  surface takes in Solid and Material, over the viewport's background, at every hour
+  (`a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`). An instance is drawn
+  in the tint its body states and fades between levels of detail by a dither.
+- **The mark of a selection** is an overlay: the meshes of what is selected, and of a thing a
+  drag holds, drawn again after the world in a flat tint and tested against the frame's depth, so
+  that what hides the thing hides its mark
+  (`what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark`).
 - **Grass** is laid out from a map's grass lists: each list draws all its instances while the
   camera is within the list's distance of the middle of its box, grown by half the box's diagonal,
   each instance where the file's three shares of the box put it, in the file's colour, at a size
@@ -391,16 +628,18 @@ it on the device, and lays out the instances of the last selection the camera se
   reads the scale byte, the ground normal and the shade byte of an instance is not measured: an
   instance stands upright and unturned. A list whose archetype no model draws is counted with the
   lists not laid out.
-- **Water** is the level's water file, `water.xml`: each rectangle at its height, and the half of
-  one where the file cuts it, as one flat surface of one colour. A rectangle the file hides or
-  leaves out is not drawn.
 
 ## Checking it without a window
 
 `just shots` draws it: `game legacy FOLDER` or `game enhanced FOLDER` makes the install the active
-one, `workspace World` shows the screen, and the `world` steps `camera`, `hour`, `clean`, `settle`
-and `dump` act on it ([screenshots](../guides/Development_Workflow.md#screenshots)). `world
-converge` is a settle here, and the other `world` steps are GTA VI's alone and refuse. A dump is
+one, `workspace World` shows the screen, and the `world` steps `camera`, `hour`, `clean`, `settle`,
+`mode` and `dump` act on it ([screenshots](../guides/Development_Workflow.md#screenshots)). `world
+converge` is a settle here, and the other `world` steps are GTA VI's alone and refuse. `world mode
+shaded` reads the pack and chooses Shaded as a click on its pill does, a settle after it waits
+for the pipelines as well, and a dump then holds, under `shaded`, the draws of the camera's view
+and of each cascade, the meshes drawn by their own effect, by the default effect and not at all
+with their reasons, the pipelines asked for and built with their build time, and the bytes
+written for the draws. A dump is
 JSON: what is waited for, what was drawn, the bytes on the device, what a frame took, every
 reason something was not read with its count, and what is selected with its address. A script's
 own `click X Y` at a place of the view selects as a person's click does, and `key Escape` lets go.
@@ -408,10 +647,13 @@ own `click X Y` at a place of the view selects as a person's click does, and `ke
 `scripts/shots/gta5_world.shots` flies six fixed cameras of an install the environment names at
 noon (a street, the city from height, open country, the coast, low over the sea and over a lake),
 and shoots and dumps each; its head says how it is run. It judges nothing: the shots are looked
-at. A dump also names the weather, the sheets of water and what is not drawn.
+at. A dump also names the weather and what is not drawn.
+`scripts/shots/gta5_world_shaded.shots` flies the same six cameras in Shaded, with the first shot
+in Material before, and records each frame's passes and draws beside its dump, which says what
+the frame drew of the sea, the registers it set for the water and whether the fog was laid
+(`the_shaded_gta_v_script_stops_where_the_material_one_does_and_records_each_frame_it_shoots`).
 `scripts/shots/gta5_world_hours.shots` shoots the city from height and the street at noon, at
-17.5 h and at midnight, then a lake and a field; a dump says how many far lights the camera sees
-of how many are held, and how many draws show their own colour unlit.
+17.5 h and at midnight, then a lake and a field: an hour changes what is placed, and no light.
 `scripts/shots/gta5_world_layers.shots` shows the collision at the street, the road nodes and
 links at a crossroads from height, and the occluders and far lights over roofs; `world layers
 WORD[@RADIUS],...` shows those layers and no other, waits for the answer and prints its counts, and
@@ -441,18 +683,22 @@ head says how to make.
   points, of an interior's rooms and portals, of the levels of detail or of sound; a link whose
   far node is in a region out of reach is counted and not drawn; what is shown is not kept from
   one run to the next; and no item of a layer is edited.
-- **The game's own look.** No shader of the game runs: no shadow, cloud, star, moon, fog, tint
-  palette or normal map. The sun and the ambient light are the plain day's of `WorldLook::frame`;
-  the install's time cycle gives the colours of the sky alone, and the weather chosen changes
-  what streams and the sky and nothing of the light.
-- **Water as the game draws it.** The surface is flat, opaque and of one colour: no wave, no
-  reflection, no depth, no foam at a shore, and a river that is a mesh of a map is drawn as that
-  mesh. A pack's own water file (an island's) is not read.
-- **Lights and occluders.** A far light is a point on the frame and lights no surface; the lights
-  a model carries (a street lamp's own) are not read; nothing culls by a map's occluders.
+- **The game's own look, in part.** The Legacy world's opaque and cutout surfaces, the sun's
+  shadow, the day and the sky, its decals, what blends, its sea and its lakes are the game's own in
+  [Shaded](#shaded), with its rivers and pools and its lights by night; clouds are not drawn yet, nor is an entity's ambient light fed where
+  the time cycle is asked for it, and each is listed there. The Enhanced game's world has no Shaded.
+- **Water.** The level's water file, `water.xml`, is drawn in [Shaded](#shaded) alone, calm and
+  with the limits stated there; in the plain modes the sea and a lake show their beds. A river
+  that is a mesh of a map is drawn as that mesh in the plain modes and by its water shader in Shaded. A
+  pack's own water file (an island's) is not read.
+- **Lights and occluders.** Lights are drawn in [Shaded](#shaded) alone, with the limits stated
+  there: no far light seen from afar as a sprite, no shadow of a light, no flashing. In the plain
+  modes [the Far lights layer](#layers) shows where each far light stands. Nothing culls by a
+  map's occluders.
 - **Prop lists and stand-ins.** A map's prop lists are not laid out, and a thing placed whose
-  model nothing names draws nothing; the panel counts both. Grass does not bend, is not thinned
-  with distance, and is not placed where the game scatters it at run time over a surface.
+  model nothing names draws nothing; the panel counts both. In a plain mode grass does not bend;
+  in no mode is it thinned with distance, or placed where the game scatters it at run time over
+  a surface.
 - **Interiors as rooms.** An interior's entities stream in within its distance and draw whole; no
   room or portal hides any.
 - **Textures of other formats.** A texture stored any other way (luminance alone, a wider or a
@@ -460,10 +706,8 @@ head says how to make.
 - **Editing beyond a move, a turn, a scale, a deletion, an add and a copy.** No arrow key nudges,
   the manipulator snaps to nothing, an added object is not dropped to the ground it hangs over,
   and an object of an interior is refused. No outline, no selection of several things, and no
-  selection of an instance of a grass list or of a prop list. ⚠ The tint multiplies a surface's colour, so it shows little on a dark surface.
+  selection of an instance of a grass list or of a prop list.
 - **Maps a script asks for.** A map held back until a script asks is not streamed and cannot be
   asked for from the screen ([what streams](#what-streams)).
-- **Light by night.** A night frame is lit by its far lights, by what glows and by the floor of
-  the ambient light: no lamp lights the street under it, and no window lights a wall.
 - **A memory budget of its own.** Models and textures are let go by the budgets the GTA VI world
   uses, the longest unused first.

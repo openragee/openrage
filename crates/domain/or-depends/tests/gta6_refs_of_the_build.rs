@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use or_depends::gta6_refs::kept::Kept;
 use or_depends::gta6_refs::read::{read_files_of, ReadError, Report};
 use or_depends::gta6_refs::{Expect, Index, Key};
+use or_io::container::rpf::gta6_kinds::Gta6Kind;
 use or_io::container::rpf::{GtaViKeys, NameResolver, GTA6_SNAPSHOT_ENV};
 use or_test_support::skip_install;
 
@@ -76,7 +77,7 @@ fn read_until(
     root: &Path,
     files: &[PathBuf],
     (keys, names): (&GtaViKeys, &NameResolver),
-    bodies: &dyn Fn(&str) -> bool,
+    bodies: &dyn Fn(Option<Gta6Kind>) -> bool,
     within: Duration,
 ) -> (Index, Report, usize) {
     let deadline = Instant::now() + within;
@@ -139,7 +140,7 @@ fn shader_keys_archetype_words_and_enciphered_and_resource_bodies_resolve_as_the
     let archives: Vec<PathBuf> = archives.into_iter().map(|(_, path)| path).collect();
     let mut loose = Vec::new();
     packs(&root, &mut loose);
-    let every = |_: &str| true;
+    let every = |_: Option<Gta6Kind>| true;
 
     // (1) and (3): every body of the smallest archives, beside every loose pack.
     let mut files = loose.clone();
@@ -198,7 +199,7 @@ fn shader_keys_archetype_words_and_enciphered_and_resource_bodies_resolve_as_the
     );
 
     // (2): every table, for the names its rows hold, and every map types body.
-    let map_types = |kind: &str| kind == "map types";
+    let map_types = |kind: Option<Gta6Kind>| kind == Some(Gta6Kind::MapTypes);
     let (index, _, reached) = read_until(&root, &archives, (&keys, &names), &map_types, TABLES_FOR);
     let held = |expect, key| !index.holders(expect, key).is_empty();
     let (mut words, mut words_held, mut low_halves_held) = (0, 0, 0);

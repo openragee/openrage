@@ -5,30 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::Shell;
-use crate::state::front_door::{NewProject, Template};
-use crate::state::ThemeChoice;
+use super::frames_of_the_shell::{a_clothing_shell, names, shows, Shell};
 use crate::ui::theme;
-
-fn a_clothing_shell(dir: &Path) -> Shell {
-    let mut draft = NewProject::new(Template::Clothing, dir.to_path_buf());
-    draft.set_name("demo".into());
-    let file = draft.create().expect("a clothing project").file;
-    let mut shell = Shell::new(ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    shell.settled();
-    shell
-}
-
-fn names(shell: &Shell) -> Vec<String> {
-    (shell.described.iter())
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
-}
 
 fn until(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);

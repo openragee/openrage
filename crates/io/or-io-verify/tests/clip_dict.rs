@@ -13,7 +13,7 @@ use or_io_verify::gates::{self, files, name, offset_of_run, Filed, Gates, Opened
 const EXT: &str = "ycd";
 const T: Generation = Generation::Gen8;
 
-type E = or_io::decl::ViewError;
+type E = or_io::decl::Error;
 
 fn bytes_of<R: Record>(view: &View<'_, R>) -> Vec<u8> {
     or_io::decl::Plain::as_bytes(View::get(view)).to_vec()

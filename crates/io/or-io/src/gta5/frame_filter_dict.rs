@@ -81,7 +81,7 @@ impl CrFrameFilterMultiWeight {
         _: &mut [(u32, Value)],
         _: usize,
         cx: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         let entries = self
             .track_id_indices
             .iter()
@@ -140,7 +140,7 @@ pub enum Broken {
     #[error("the dictionary holds {codes} codes and {entries} filters")]
     Lengths { codes: usize, entries: usize },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// Every filter in `image`'s dictionary, checked for what the game assumes and never checks.

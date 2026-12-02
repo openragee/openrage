@@ -89,7 +89,7 @@ fn put(v: &mut [u8], at: usize, bytes: &[u8]) -> Result<()> {
             slot.copy_from_slice(bytes);
             Ok(())
         }
-        None => refuse("a key to write is past the section's end"),
+        None => no("a key to write is past the section's end"),
     }
 }
 

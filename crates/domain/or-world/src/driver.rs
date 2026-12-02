@@ -148,7 +148,7 @@ impl<'w> Driver<'w> {
             index,
             policy,
             words,
-            forest: Forest::waiting_for(policy.children),
+            forest: Forest::waiting_for(policy.children).crossing(policy.crossing),
             held: HashMap::new(),
             held_bytes: 0,
             streamed: BTreeSet::new(),

@@ -9,7 +9,7 @@ use super::overlay::{resolve_archive, MountOptions};
 use crate::install::materials::GtaInstall;
 use or_io::container::rpf::crypto::RpfCryptoProvider;
 use or_io::container::rpf::RpfArchive;
-use or_io::error::IoError;
+use or_io::error::Error;
 
 #[derive(Error, Debug)]
 pub enum VfsBuildError {
@@ -19,7 +19,7 @@ pub enum VfsBuildError {
     OpenRpf {
         path: PathBuf,
         #[source]
-        source: IoError,
+        source: Error,
     },
     #[error("the DLC list names no pack `{level}` to stop at, among the {listed} it names")]
     LevelNotListed { level: String, listed: usize },

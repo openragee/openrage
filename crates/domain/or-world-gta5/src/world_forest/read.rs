@@ -35,6 +35,8 @@ pub struct Placed {
     pub what: What,
     /// The hours its archetype draws in, one bit an hour with bit 0 for midnight.
     pub hours: u32,
+    /// What the game's programs are told of it for a draw, as [`crate::profile::EntityWord`] packs it.
+    pub drawn: u32,
 }
 
 impl Placed {
@@ -45,6 +47,19 @@ impl Placed {
             _ => self.what,
         }
     }
+}
+
+/// What the game's programs are told of `entity` for a draw, which is placed in an interior or is not, as one word.
+fn drawn_of(index: &WorldIndex, entity: &Entity<'_>, interior: bool) -> u32 {
+    let declared = index.archetype(entity.archetype());
+    crate::profile::EntityWord {
+        natural: entity.ambient_occlusion_multiplier(),
+        artificial: entity.artificial_ambient_occlusion(),
+        tint: entity.tint_value().min(255) as u8,
+        scales_ambient: declared.is_some_and(|a| crate::profile::scales_ambient(a.flags)),
+        interior,
+    }
+    .packed()
 }
 
 /// The hours the archetype named `archetype` draws in: every hour where the index holds none.
@@ -190,6 +205,7 @@ pub fn entities_of(index: &WorldIndex, map: &Map, data: &MapData<'_>) -> Result<
             to_world,
             what: what_of(index, archetype, interior),
             hours: hours_of(index, archetype),
+            drawn: drawn_of(index, &entity, false),
         });
         if interior {
             read.interiors.push(at as u32);
@@ -248,6 +264,7 @@ pub fn interior(
             to_world,
             what: what_of(index, name, false),
             hours: hours_of(index, name),
+            drawn: drawn_of(index, &entity, true),
         });
     }
     Ok(read)

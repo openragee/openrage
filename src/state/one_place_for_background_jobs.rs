@@ -437,7 +437,7 @@ fn the_kinds_the_list_test_runs_are_those_no_other_test_holds() {
         })
         .collect();
     let sources = [
-        include_str!("what_converting_still_gets_wrong_after_r55c.rs"),
+        include_str!("converting_is_listed_and_asked_inside_its_panel.rs"),
         include_str!("building_targets_from_the_app.rs"),
         include_str!("the_front_door_opens_and_closes.rs"),
         include_str!("dropping_and_importing_folders.rs"),

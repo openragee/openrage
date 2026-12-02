@@ -36,15 +36,42 @@ pub fn interleave_pcm16(channels: &[Vec<u8>]) -> Vec<u8> {
     pcm
 }
 
+/// Why a `.wav` does not read as samples.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WavError {
+    #[error("not a RIFF WAVE file")]
+    NotRiff,
+    #[error("a WAV chunk runs past the end of the file")]
+    ChunkPastEnd,
+    #[error("the WAV's data comes before its format")]
+    DataBeforeFormat,
+    #[error("the WAV has no data chunk")]
+    NoData,
+    #[error("the WAV is {bits}-bit, format {tag:#06x}: save it as {wanted} PCM")]
+    Unsupported {
+        bits: u16,
+        tag: u16,
+        wanted: &'static str,
+    },
+    #[error(
+        "the WAV states {channels} channel(s) at {rate} Hz, so it holds no samples to replace a stream with"
+    )]
+    NoSamples { channels: u16, rate: u32 },
+    #[error("the WAV holds a float sample that is not a number")]
+    NotANumber,
+}
+
 /// PCM16 samples, sample rate and channel count from a RIFF WAVE file.
-pub fn read_wav(bytes: &[u8]) -> Result<(Vec<u8>, u32, u16), String> {
+pub fn read_wav(bytes: &[u8]) -> Result<(Vec<u8>, u32, u16), WavError> {
     let (format, body) = wav_parts(bytes)?;
     let (tag, channels, rate, bits) = format_words(format);
     let pcm = tag == 1 || (tag == 0xFFFE && format.get(24..26) == Some(&[1, 0]));
     if !pcm || bits != 16 || channels == 0 {
-        return Err(format!(
-            "the WAV is {bits}-bit, format {tag:#06x}: save it as 16-bit PCM"
-        ));
+        return Err(WavError::Unsupported {
+            bits,
+            tag,
+            wanted: "16-bit",
+        });
     }
     let frame = usize::from(channels) * 2;
     Ok((body[..body.len() / frame * frame].to_vec(), rate, channels))
@@ -52,7 +79,7 @@ pub fn read_wav(bytes: &[u8]) -> Result<(Vec<u8>, u32, u16), String> {
 
 /// Interleaved samples in PCM16's units, sample rate and channel count from a RIFF WAVE file of
 /// 8-, 16-, 24- or 32-bit integer or 32- or 64-bit float samples.
-pub fn read_wav_samples(bytes: &[u8]) -> Result<(Vec<f64>, u32, u16), String> {
+pub fn read_wav_samples(bytes: &[u8]) -> Result<(Vec<f64>, u32, u16), WavError> {
     let (format, body) = wav_parts(bytes)?;
     let (tag, channels, rate, bits) = format_words(format);
     // An extensible format's sub-format GUID opens with the plain format's tag.
@@ -65,17 +92,15 @@ pub fn read_wav_samples(bytes: &[u8]) -> Result<(Vec<f64>, u32, u16), String> {
     let width = match (kind, bits) {
         (1, 8 | 16 | 24 | 32) | (3, 32 | 64) => usize::from(bits / 8),
         _ => {
-            return Err(format!(
-                "the WAV is {bits}-bit, format {tag:#06x}: save it as 8-, 16-, 24- or 32-bit \
-                 integer or 32- or 64-bit float PCM"
-            ))
+            return Err(WavError::Unsupported {
+                bits,
+                tag,
+                wanted: "8-, 16-, 24- or 32-bit integer or 32- or 64-bit float",
+            })
         }
     };
     if channels == 0 || rate == 0 {
-        return Err(format!(
-            "the WAV states {channels} channel(s) at {rate} Hz, so it holds no samples to replace a \
-             stream with"
-        ));
+        return Err(WavError::NoSamples { channels, rate });
     }
     let frame = usize::from(channels) * width;
     let whole = &body[..body.len() / frame * frame];
@@ -93,7 +118,7 @@ pub fn read_wav_samples(bytes: &[u8]) -> Result<(Vec<f64>, u32, u16), String> {
             }
         };
         if !v.is_finite() {
-            return Err("the WAV holds a float sample that is not a number".to_string());
+            return Err(WavError::NotANumber);
         }
         out.push(v);
     }
@@ -108,9 +133,9 @@ fn format_words(format: &[u8]) -> (u16, u16, u32, u16) {
 }
 
 /// A RIFF WAVE file's `fmt ` chunk of at least 16 bytes and the `data` chunk after it.
-fn wav_parts(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
+fn wav_parts(bytes: &[u8]) -> Result<(&[u8], &[u8]), WavError> {
     if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
-        return Err("not a RIFF WAVE file".to_string());
+        return Err(WavError::NotRiff);
     }
     let mut format: Option<&[u8]> = None;
     let mut at = 12;
@@ -119,18 +144,18 @@ fn wav_parts(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
             as usize;
         let body = bytes
             .get(at + 8..at + 8 + len)
-            .ok_or("a WAV chunk runs past the end of the file")?;
+            .ok_or(WavError::ChunkPastEnd)?;
         match &bytes[at..at + 4] {
             b"fmt " if len >= 16 => format = Some(body),
             b"data" => {
-                let format = format.ok_or("the WAV's data comes before its format")?;
+                let format = format.ok_or(WavError::DataBeforeFormat)?;
                 return Ok((format, body));
             }
             _ => {}
         }
         at += 8 + len + (len & 1);
     }
-    Err("the WAV has no data chunk".to_string())
+    Err(WavError::NoData)
 }
 
 #[cfg(test)]
@@ -181,10 +206,10 @@ mod tests {
 
         let nan: Vec<u8> = f32::NAN.to_le_bytes().to_vec();
         let why = read_wav_samples(&wav_of(3, 32, 1, &nan)).expect_err("refused");
-        assert!(why.contains("not a number"), "{why}");
+        assert!(why.to_string().contains("not a number"), "{why}");
         let why = read_wav_samples(&wav_of(3, 16, 1, &[0, 0])).expect_err("refused");
-        assert!(why.contains("16-bit, format 0x0003"), "{why}");
+        assert!(why.to_string().contains("16-bit, format 0x0003"), "{why}");
         let why = read_wav_samples(&wav_of(1, 16, 0, &[])).expect_err("refused");
-        assert!(why.contains("0 channel(s)"), "{why}");
+        assert!(why.to_string().contains("0 channel(s)"), "{why}");
     }
 }

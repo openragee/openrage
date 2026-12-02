@@ -9,7 +9,7 @@ mod install;
 
 use std::mem::size_of;
 
-use or_io::decl::{Described, File, Plain, Raw, Record, View, ViewError};
+use or_io::decl::{Described, Error, File, Plain, Raw, Record, View};
 use or_io::desc::Image;
 use or_io::gta5::waypoint_recording::*;
 use or_io::Generation;
@@ -27,7 +27,7 @@ fn put<R: Record + Described>(out: &mut Filed, v: &View<'_, R>) {
     );
 }
 
-fn walk(image: Image<'_>) -> Result<Filed, ViewError> {
+fn walk(image: Image<'_>) -> Result<Filed, Error> {
     let mut out = Filed::default();
     let root = View::<Raw<FwWaypointRecordingRoute>>::at_offset(image, 0)?;
     put(&mut out, &root);

@@ -13,6 +13,20 @@ use crate::state::AppState;
 /// How far into the moon's cycle the preview stands at the first of its days: near its full.
 const NEAR_FULL_MOON: f32 = 13.0;
 
+/// The wind of a world held under the weather named `name`, which its time cycle multiplies by `cycle_mult`; none where the install's weather file names no such weather, so that nothing stands in for what it would state.
+pub(super) fn world_wind(
+    data: &TimecycleData,
+    name: &str,
+    cycle_mult: f32,
+) -> Option<or_world_gta5::wind::WorldWind> {
+    let stated = data.weather.weather_type(name)?;
+    // An install with no settings file bends its trees by the game's own numbers.
+    let globals = data.branch_bend.clone().unwrap_or_default();
+    Some(or_world_gta5::wind::WorldWind::held_under(
+        stated, cycle_mult, globals,
+    ))
+}
+
 /// The day `data` states at `hours` of the `days`th day after the first in `weather`, its cycle time as the game counts it: whole days and the fraction of one gone by; none where the install holds no timecycle or not that weather's.
 pub(super) fn day_of(
     data: &TimecycleData,
@@ -21,6 +35,25 @@ pub(super) fn day_of(
     weather: WeatherState,
 ) -> Option<Day> {
     let name = weather.cycle_name();
+    // ⚠ An install with no weather file is as wet as the weather's name says, as it was before the file was read.
+    let wetness = wetness_under(data, name).unwrap_or_else(|| weather.wetness());
+    day_of_cycle(data, hours, days, name, wetness)
+}
+
+/// How wet a world held under the weather named `name` is, as the install's weather file states its rain; none where the file has no weather of that name.
+pub(super) fn wetness_under(data: &TimecycleData, name: &str) -> Option<f32> {
+    let stated = data.weather.weather_type(name)?;
+    Some(stated.wetness_at_rest())
+}
+
+/// The day `data` states at `hours` of the `days`th day after the first under the weather whose cycle is named `name`, the world as wet as `wetness` says; none where the install holds no timecycle or no cycle of that name.
+pub(super) fn day_of_cycle(
+    data: &TimecycleData,
+    hours: f32,
+    days: f32,
+    name: &str,
+    wetness: f32,
+) -> Option<Day> {
     let keyframe = data.timecycle.keyframe(hours, name, name, 0.0, 0.0)?;
     Some(Day {
         keyframe,
@@ -28,7 +61,7 @@ pub(super) fn day_of(
         hours,
         cycle_time: NEAR_FULL_MOON + days + hours / 24.0,
         moon_dim: data.visual_settings.get_f32("misc.MoonDimMult", 1.0),
-        wetness: weather.wetness(),
+        wetness,
         night_emissive: night_emissive(
             hours,
             data.visual_settings
@@ -38,9 +71,9 @@ pub(super) fn day_of(
         tone: ToneSettings::from_visual(&|name, default| {
             data.visual_settings.get_f32(name, default)
         }),
-        stated: None,
-        sky_view: None,
-        post: None,
+        bake: or_renderer::game_shaders::lighting::DynamicBake::from_visual(&|name, default| {
+            data.visual_settings.get_f32(name, default)
+        }),
     })
 }
 
@@ -160,11 +193,61 @@ fn sky_by_cycles(
 }
 
 impl RenderBridge {
-    /// Hand the renderer the day the drivers say, worked out again only when the hour, the weather or the install's timecycle changed; the GTA VI world lights its own.
-    pub(super) fn refresh_day(&mut self, state: &AppState) {
-        if self.world.shown {
+    /// The day of a world a session feeds, where the game's own programs draw it: the session's hour and weather through the install's timecycle, as one drawable's day is worked out, and again only when one of them changed.
+    // ⚠ One weather and no region, no modifier: the session holds one weather and the rule that picks a region at a place is not read.
+    fn refresh_world_day(&mut self, state: &AppState) {
+        let Some(session) = state.world.peek() else {
+            return;
+        };
+        self.refresh_sky_textures(state);
+        let (hour, weather) = (session.hour(), session.weather());
+        let data = state.clip_regions.timecycle();
+        let key = (Arc::as_ptr(&data) as usize, hour.to_bits(), weather);
+        if self.world_day_key == Some(key) {
             return;
         }
+        self.world_day_key = Some(key);
+        // The day a drawable's viewport set is not the world's, and is worked out again when that viewport is shown.
+        self.day_key = None;
+        let named = session
+            .weathers()
+            .into_iter()
+            .find(|kind| kind.id == weather);
+        let named = named.as_ref().map(|kind| kind.name.as_str());
+        let day = named.and_then(|name| {
+            // As wet as the weather file states its rain, and dry where the install has no file or no weather of that name.
+            let wetness = wetness_under(&data, name).unwrap_or(0.0);
+            day_of_cycle(&data, hour, 0.0, name, wetness)
+        });
+        // What the lights of the world's models and maps are lit by: the hour, and what the cycle and the settings scale them by.
+        self.world.lit_by = day.as_ref().map(|day| {
+            let of_the_cycle = |name: &str, unstated: f32| day.keyframe.get_or(name, unstated);
+            let of_the_settings =
+                |name: &str, unstated: f32| data.visual_settings.get_f32(name, unstated);
+            super::world_lights::LitBy::of(hour, &of_the_cycle, &of_the_settings)
+        });
+        // The wind the world's trees are bent by: what the weather file states of this weather, times what the cycle multiplies it by.
+        let wind = named.and_then(|name| {
+            let cycle = day
+                .as_ref()?
+                .keyframe
+                .get_or(or_world_gta5::wind::CYCLE_SPEED_MULT, 1.0);
+            world_wind(&data, name, cycle)
+        });
+        self.renderer.set_world_wind(wind);
+        self.renderer.set_day(day);
+        (self.renderer).set_world_sea(super::world_sea::world_sea(&data, named));
+    }
+
+    /// Hand the renderer the day the drivers say, worked out again only when the hour, the weather or the install's timecycle changed; a world drawn by the game's own programs is lit by its session's hour and weather, and a world in a plain mode by no day.
+    pub(super) fn refresh_day(&mut self, state: &AppState) {
+        if self.world.shown {
+            if self.world.plain.shown && self.mode == or_renderer::ShadingMode::Shaded {
+                self.refresh_world_day(state);
+            }
+            return;
+        }
+        self.world_day_key = None;
         let data = state.clip_regions.timecycle();
         let hour = state.drivers.time_of_day.hour;
         let weather = state.drivers.weather.state;
@@ -236,6 +319,68 @@ mod tests {
             <light_dir_mult> 1 3 </light_dir_mult></region></cycle></timecycle_keyframe_data>"#,
         );
         data
+    }
+
+    #[test]
+    fn a_worlds_day_under_a_weather_by_its_name_is_the_day_one_drawable_has_under_that_weather() {
+        let data = data();
+        let of_a_world = day_of_cycle(&data, 6.0, 2.0, "RAIN", 1.0).expect("the cycle is there");
+        let of_a_drawable = day_of(&data, 6.0, 2.0, WeatherState::Rain).expect("and for a state");
+        let read = |day: &Day| {
+            (
+                day.keyframe.get("light_dir_mult"),
+                day.hours,
+                day.cycle_time,
+                day.wetness,
+                day.night_emissive,
+            )
+        };
+        assert_eq!(read(&of_a_world), read(&of_a_drawable));
+        // Half way between the cycle's two samples, the keyframe is half way between their values.
+        assert_eq!(of_a_world.keyframe.get("light_dir_mult"), Some(2.0));
+        // A weather the install has no cycle for gives a world no day either, and it is lit by none.
+        assert!(day_of_cycle(&data, 6.0, 0.0, "EXTRASUNNY", 0.0).is_none());
+    }
+
+    #[test]
+    fn a_world_is_as_wet_as_its_weathers_rain_states_and_a_drawable_under_rain_as_wet_as_before() {
+        use or_io::gta5::data::weather::CContentsOfWeatherXmlFile;
+        // A weather file that states the rain of the five weathers a drawable's viewport offers as the game's does, and one more that rains a little.
+        let item = |name: &str, rain: &str| {
+            format!(r#"<Item><Name>{name}</Name><Rain value="{rain}"/></Item>"#)
+        };
+        let stated = [
+            ("CLEAR", "0"),
+            ("CLOUDS", "0"),
+            ("RAIN", "1.0"),
+            ("THUNDER", "1.0"),
+            ("FOGGY", "0"),
+            ("CLEARING", "0.2"),
+        ];
+        let items: String = stated.iter().map(|(name, rain)| item(name, rain)).collect();
+        let text = format!(
+            "<CContentsOfWeatherXmlFile><WeatherTypes>{items}</WeatherTypes></CContentsOfWeatherXmlFile>"
+        );
+        let mut data = data();
+        data.weather = CContentsOfWeatherXmlFile::parse(&text).expect("it reads");
+        // By the file, each of the five is as wet as its name said before the file was read: a drawable's day does not change.
+        let five = [
+            WeatherState::Clear,
+            WeatherState::Cloudy,
+            WeatherState::Rain,
+            WeatherState::Storm,
+            WeatherState::Fog,
+        ];
+        for state in five {
+            let by_the_file = wetness_under(&data, state.cycle_name());
+            assert_eq!(by_the_file, Some(state.wetness()), "{state:?}");
+        }
+        let rain = day_of(&data, 6.0, 0.0, WeatherState::Rain).expect("the cycle is there");
+        assert_eq!(rain.wetness, 1.0);
+        // A weather that rains a little leaves the world a little wet, which no name said; and one the file does not state is no answer.
+        assert_eq!(wetness_under(&data, "CLEARING"), Some(0.2 * 1.5));
+        assert_eq!(wetness_under(&data, "XMAS"), None);
+        assert_eq!(wetness_under(&TimecycleData::default(), "RAIN"), None);
     }
 
     #[test]

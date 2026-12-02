@@ -10,6 +10,18 @@ impl ViewportRenderer {
         width: u32,
         height: u32,
     ) -> Self {
+        let plain = crate::plain::module(device, false);
+        Self::drawing_meshes_by(device, queue, colour_format, (width, height), plain)
+    }
+
+    /// [`Self::new`] with the module the plain modes of a drawable's meshes are drawn by.
+    pub(super) fn drawing_meshes_by(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        colour_format: wgpu::TextureFormat,
+        (width, height): (u32, u32),
+        mesh_shader: wgpu::ShaderModule,
+    ) -> Self {
         let (width, height) = (width.max(1), height.max(1));
 
         let camera_uniform = CameraUniform {
@@ -132,11 +144,6 @@ impl ViewportRenderer {
             },
         ));
 
-        let mesh_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("viewport-mesh-shader"),
-            source: wgpu::ShaderSource::Wgsl(MESH_SHADER.into()),
-        });
-
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport-mesh-pipeline-layout"),
             bind_group_layouts: &[Some(&camera_bgl), Some(&material_bgl)],
@@ -256,12 +263,11 @@ impl ViewportRenderer {
                 (day.sun_colour, day.ambient)
             },
             game_sun: None,
+            game_seconds: None,
             key_light: (
                 crate::viewport::KEY_LIGHT_TOWARDS,
                 crate::viewport::KEY_LIGHT_STRENGTH,
             ),
-            plain_exposure: crate::viewport::PLAIN_EXPOSURE,
-            plain: None,
             sky_background: false,
             shadows: true,
             day: None,
@@ -274,9 +280,9 @@ impl ViewportRenderer {
             point_lights: Vec::new(),
             spot_lights: Vec::new(),
             capsule_lights: Vec::new(),
-            light_rooms: Vec::new(),
             distant_lights: Default::default(),
             coronas: None,
+            world_lights: Default::default(),
             fog_volumes: Vec::new(),
             sky_textures: Default::default(),
             water_textures: Default::default(),

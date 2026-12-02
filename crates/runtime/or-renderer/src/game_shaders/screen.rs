@@ -130,6 +130,9 @@ impl<K: PartialEq + Copy> Written<K> {
 
 /// One pass of an effect, ready to draw as a quad: its pipeline built, its resources bound and its buffers kept for a frame to write.
 pub struct ScreenPass {
+    /// The effect and the technique the pass is of, as the pack spells them, which a record of the frame's draws names.
+    effect: Arc<str>,
+    technique: Arc<str>,
     pass: Arc<PassPipeline>,
     /// What each binding of the pass is called, by group and binding.
     names: BTreeMap<(u32, u32), String>,
@@ -192,11 +195,12 @@ impl ScreenPass {
             technique: technique.to_string(),
             pass,
         };
-        let (vertex_key, pixel_key) = found
+        let of = found
             .techniques
             .iter()
             .find(|t| t.name.eq_ignore_ascii_case(technique))
-            .and_then(|t| t.passes.get(pass))
+            .ok_or_else(no_pass)?;
+        let (vertex_key, pixel_key) = (of.passes.get(pass))
             .and_then(pair_of)
             .ok_or_else(no_pass)?;
         let vertex_module = pack.module(vertex_key)?;
@@ -244,6 +248,8 @@ impl ScreenPass {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let mut screen = Self {
+            effect: found.name.as_str().into(),
+            technique: of.name.as_str().into(),
             pass: Arc::new(built),
             names,
             layouts,
@@ -265,6 +271,8 @@ impl ScreenPass {
         provide: &mut dyn FnMut(&str, &Requirement) -> Option<Provided>,
     ) -> Self {
         let mut other = Self {
+            effect: self.effect.clone(),
+            technique: self.technique.clone(),
             pass: self.pass.clone(),
             names: self.names.clone(),
             layouts: self.layouts.clone(),
@@ -345,6 +353,7 @@ impl ScreenPass {
         for (group, bind_group) in &self.groups {
             pass.set_bind_group(*group, bind_group, &[]);
         }
+        crate::recorder::draw(&self.effect, &self.technique, 1);
         pass.draw(0..CORNERS.len() as u32, 0..1);
     }
 
@@ -360,6 +369,7 @@ impl ScreenPass {
         for (group, bind_group) in &self.groups {
             pass.set_bind_group(*group, bind_group, &[]);
         }
+        crate::recorder::draw(&self.effect, &self.technique, 1);
         pass.draw(0..vertices, 0..1);
     }
 
@@ -383,6 +393,7 @@ impl ScreenPass {
         for (group, bind_group) in &self.groups {
             pass.set_bind_group(*group, bind_group, &[]);
         }
+        crate::recorder::draw(&self.effect, &self.technique, range.len() as u32);
         pass.draw(0..vertices, range);
     }
 

@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use crate::platform::file_dialogs;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;
@@ -20,18 +20,6 @@ pub(super) fn a_first_launch() -> Shell {
     shell.state.active_workspace = Workspace::Browse;
     shell.settled();
     shell
-}
-
-pub(super) fn names(shell: &Shell) -> Vec<String> {
-    shell
-        .described
-        .iter()
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-pub(super) fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
 }
 
 /// Draw frames until `text` is on screen; the cards of the start page are read on a worker.

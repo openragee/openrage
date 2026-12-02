@@ -1,8 +1,10 @@
-//! The manifest of a SPIR-V shader pack, version 3: content-addressed modules, what each binds, and which program each pass of each technique runs.
+//! The manifest of a SPIR-V shader pack: content-addressed modules, what each binds, and which program each pass of each technique runs with which render states.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+pub use super::render_state::RenderState;
 
 /// The stage a shader program runs at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -46,7 +48,7 @@ impl ShaderStageKind {
     }
 }
 
-pub const PACK_VERSION: u32 = 4;
+pub const PACK_VERSION: u32 = 5;
 
 /// The file name of the manifest inside a pack folder.
 pub const MANIFEST_FILE: &str = "manifest.json";
@@ -131,10 +133,13 @@ pub struct Technique {
     pub passes: Vec<Pass>,
 }
 
-/// The programs one pass runs, as keys of [`SpirvPack::programs`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The programs one pass runs, as keys of [`SpirvPack::programs`], and the render states it sets.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pass {
     pub stages: BTreeMap<ShaderStageKind, String>,
+    /// The states the effect sets for this pass, as it states them; empty where it sets none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<RenderState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

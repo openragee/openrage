@@ -80,7 +80,7 @@ The BC4 decoder writes R and leaves G and B at zero.
 ## `GrcTexture` fields
 
 `set_pixels` sets `width` and `height` to level 0, `format`, `depth` (1),
-`mip_count`, `cut_mip_levels` (0), `mip_stride` (`GrcTextureFormat::legacy_mip_stride`,
+`mip_count`, `cut_mip_levels` (0), `mip_stride` (`GrcTextureFormat::gen8_mip_stride`,
 which is what every shipped Legacy texture states: a quarter of a compressed texture's
 row of blocks, a row of texels), the sRGB bit of `info_bits` and `backing_store` (every level, level 0 first, padded
 to the unit the payload word states).

@@ -216,6 +216,20 @@ fn an_object_of_another_type_handed_to_a_typed_parameter_is_caught() {
     assert_eq!(denied(&f, &project), None);
 }
 
+#[test]
+fn an_object_of_another_type_returned_by_a_function_of_a_slot_line_said_to_return_a_type_is_caught()
+{
+    let f = straight(0, vec![set(0, made(OTHER))], local(0));
+    let mut project = Project::default();
+    project
+        .slot_results
+        .insert(own(), Kind::Object(WANT.to_owned()));
+    project.types = types(&[(WANT, None), (OTHER, None)]);
+    assert_eq!(denied(&f, &project).as_deref(), Some("slot result"));
+    project.types = types(&[(WANT, None), (OTHER, Some(WANT))]);
+    assert_eq!(denied(&f, &project), None);
+}
+
 /// A project in which the function is a method of [`HOLDER`], whose byte 0x10 is a `bool`.
 fn with_a_bool_field() -> Project {
     let mut project = Project::default();
@@ -359,4 +373,36 @@ fn a_parameter_stated_32_bits_whose_upper_half_the_function_reads_is_found() {
         &stating(Kind::Unknown)
     ));
     assert!(!read_for_more(&straight(1, vec![], low), &int32));
+}
+
+#[test]
+fn a_cell_of_another_kind_handed_to_a_parameter_the_calls_type_a_plain_kind_is_caught() {
+    let mut project = Project::default();
+    let param = Param {
+        kind: Kind::U32,
+        cells: 1,
+    };
+    let signature = Signature {
+        params: vec![param],
+        returns: 0,
+        result: Kind::Unknown,
+    };
+    let callee = FunctionKey::new(PROGRAM, CALLED);
+    project.signatures.insert(callee, signature);
+    project.handed.insert(callee, BTreeSet::from([0]));
+    let names = Names::default();
+    let checked = |f: &cfg::Function, project: &Project| {
+        let cx = Context::new(&names, project, Options::baseline());
+        check_blocks(f, &cx, Limits::DEFAULT)
+    };
+    // A parameter of the caller's own is any cell; a `uint` read of it is one widened so.
+    let any = straight(1, vec![called(vec![p(0)])], int(0));
+    let held = straight(1, vec![called(vec![Expr::cast(Scalar::U32, p(0))])], int(0));
+    let why = checked(&any, &project).expect_err("a cell of any bits is no uint");
+    assert!(why.starts_with("signature"), "{why}");
+    assert!(checked(&held, &project).is_ok());
+    // A kind only a natives list states proves nothing a run holds.
+    let mut stated = project.clone();
+    stated.stated.cells.insert(callee, BTreeSet::from([0]));
+    assert!(checked(&any, &stated).is_ok());
 }

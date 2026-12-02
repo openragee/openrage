@@ -119,17 +119,12 @@ fn texture_facts(sizes: impl Iterator<Item = usize>) -> Facts {
     ]
 }
 
-/// What a target's shader is called, and the textures it samples.
+/// The textures a target's shader samples.
 pub(super) trait Shaded: DrawableTarget + Sized {
-    fn effect(shader: &Self::InstanceData) -> u32;
     fn textures(group: &GrmShaderGroup<Self>, shader: &Self::InstanceData) -> Vec<String>;
 }
 
 impl Shaded for Gen8 {
-    fn effect(shader: &or_io::gta5::gen8::GrcInstanceData) -> u32 {
-        shader.basis_hash.get()
-    }
-
     fn textures(
         group: &GrmShaderGroup<Gen8>,
         shader: &or_io::gta5::gen8::GrcInstanceData,
@@ -141,10 +136,6 @@ impl Shaded for Gen8 {
 }
 
 impl Shaded for Gen9 {
-    fn effect(shader: &or_io::gta5::gen9::GrcInstanceDataG9) -> u32 {
-        shader.name.get()
-    }
-
     fn textures(
         group: &GrmShaderGroup<Gen9>,
         shader: &or_io::gta5::gen9::GrcInstanceDataG9,
@@ -186,7 +177,7 @@ pub(super) fn drawable_facts<T: Shaded>(
     facts.push(("Shaders".into(), counted(shaders.len())));
     // A shader, then each texture it samples on a row of its own.
     for shader in shaders {
-        let mut label = format!("  {}", shader_name(T::effect(shader)));
+        let mut label = format!("  {}", shader_name(T::effect_hash(shader)));
         let textures = group.map(|g| T::textures(g, shader)).unwrap_or_default();
         if textures.is_empty() {
             facts.push((label, "no textures".into()));

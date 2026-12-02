@@ -207,6 +207,7 @@ mod tests {
                             .map(|(name, sem)| variable(name, sem, GrcVariableType::Float))
                             .collect(),
                         techniques: Vec::new(),
+                        ..GrcEffect::default()
                     },
                 )
             })

@@ -143,7 +143,19 @@ pub fn install_default_library(library: SchemaLibrary) -> &'static SchemaLibrary
 /// Install the snapshot at `path` as the default, unless one is installed.
 pub fn install_snapshot(path: &Path) -> Result<&'static SchemaLibrary> {
     if let Some(installed) = INSTALLED.get() {
+        if installed.origin.as_deref() != Some(path) {
+            tracing::warn!(
+                path = %path.display(),
+                "a metadata schema snapshot is already installed, so this one is ignored"
+            );
+        }
         return Ok(&installed.library);
+    }
+    if crate::meta::binary::hash_index::has_default_index() {
+        tracing::warn!(
+            path = %path.display(),
+            "a default hash index was already built before this schema snapshot was installed"
+        );
     }
     let library = load_snapshot(path)?;
     if let Some(concern) = snapshot_age(path).concern() {

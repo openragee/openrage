@@ -31,6 +31,8 @@ mod a_project_holds_only_sources;
 #[cfg(test)]
 mod a_recook_reloads_what_is_open;
 #[cfg(test)]
+mod a_rename_on_disk_waits_for_the_extraction_reading_it;
+#[cfg(test)]
 mod a_right_click_or_a_drag_selects_its_row;
 #[cfg(test)]
 mod a_save_names_its_destination;
@@ -60,6 +62,8 @@ mod an_edit_stays_where_it_was_made;
 mod an_error_names_what_failed;
 #[cfg(test)]
 mod an_export_asks_before_it_alters_the_bytes;
+#[cfg(test)]
+mod an_extraction_holds_back_only_the_files_it_reads;
 #[cfg(test)]
 mod an_import_ends_with_a_toast_that_says_what_was_done_and_takes_it_back;
 #[cfg(test)]
@@ -92,6 +96,8 @@ mod converting_from_the_app;
 #[cfg(test)]
 mod converting_in_a_modders_words;
 #[cfg(test)]
+mod converting_is_listed_and_asked_inside_its_panel;
+#[cfg(test)]
 mod copy_cut_and_paste;
 pub mod dds_document;
 pub mod defrag_job;
@@ -120,11 +126,15 @@ mod every_add_lands_where_the_tree_shows_it;
 #[cfg(test)]
 mod every_edit_undoes;
 #[cfg(test)]
+mod every_question_fits_a_narrow_window;
+#[cfg(test)]
 mod every_view_follows_every_edit;
 #[cfg(test)]
 mod every_viewer_path_takes_both_targets;
 #[cfg(test)]
 mod every_write_asks_the_jobs_reading_it;
+#[cfg(test)]
+mod every_write_into_a_folder_a_job_reads_is_refused;
 mod expander;
 pub mod explorer;
 pub mod extract_job;
@@ -450,17 +460,7 @@ mod viewport_camera;
 #[cfg(test)]
 mod what_a_comparison_still_missed;
 #[cfg(test)]
-mod what_a_write_still_does_not_ask_after_r60h;
-#[cfg(test)]
 mod what_archive_rows_still_get_wrong;
-#[cfg(test)]
-mod what_archive_rows_still_get_wrong_after_r20g;
-#[cfg(test)]
-mod what_archive_rows_still_get_wrong_after_r20h;
-#[cfg(test)]
-mod what_converting_still_gets_wrong_after_r55c;
-#[cfg(test)]
-mod what_converting_still_gets_wrong_after_r55d;
 #[cfg(test)]
 mod what_the_create_menu_offers;
 pub mod workbench;
@@ -655,7 +655,7 @@ pub struct AppState {
 }
 
 /// Reads the languages, with the `.po` files of the configuration's `languages` folder laid over the built-in ones.
-fn read_the_languages() {
+pub(crate) fn read_the_languages() {
     crate::i18n::init(
         prefs::config_root()
             .map(|root| root.join("languages"))
@@ -665,8 +665,6 @@ fn read_the_languages() {
 
 impl AppState {
     pub fn new() -> Self {
-        // ⚠ Before the preferences are read: the first text asked for fixes the list of languages for the process.
-        read_the_languages();
         Self::from_prefs(load_prefs())
     }
 
@@ -678,7 +676,7 @@ impl AppState {
         keys.try_load_cached(&prefs);
         let mut materials_palette = MaterialsPaletteController::default();
         let mut clip_regions = ClipRegionsController::default();
-        let game_pack = GamePackController::default();
+        let game_pack = GamePackController::aimed(gta_install_root_from_prefs(&prefs).as_deref());
         let mut shader_defs = ShaderDefsController::default();
         shader_defs.start_staged();
         if let Some(install_root) = gta_install_root_from_prefs(&prefs) {

@@ -22,7 +22,7 @@ pub(crate) fn refused(bytes: u64, why: String) -> Fact {
 pub(crate) fn source_fact(at: &Path, depth: Depth, want: Option<&str>) -> Fact {
     let said = match or_source::cook::describe(at) {
         Ok(said) => said,
-        Err(why) => return refused(0, why),
+        Err(why) => return refused(0, why.to_string()),
     };
     if let Some(want) = want.filter(|want| *want != said.kind) {
         let (part, is) = match want {

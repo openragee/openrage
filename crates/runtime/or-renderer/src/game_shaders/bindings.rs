@@ -205,16 +205,17 @@ pub fn requirements(module: &naga::Module) -> Result<Vec<Requirement>, BindingEr
 }
 
 impl Resource {
-    /// The layout entry that holds this resource at `binding` for the stages in `visibility`.
+    /// The layout entry that holds this resource at `binding` for the stages in `visibility`; with `dynamic`, a uniform buffer is bound at an offset each draw sets.
     pub fn layout_entry(
         &self,
         binding: u32,
         visibility: wgpu::ShaderStages,
+        dynamic: bool,
     ) -> wgpu::BindGroupLayoutEntry {
         let ty = match self {
             Resource::Uniform { .. } => wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
+                has_dynamic_offset: dynamic,
                 min_binding_size: None,
             },
             Resource::Storage { read_only, .. } => wgpu::BindingType::Buffer {

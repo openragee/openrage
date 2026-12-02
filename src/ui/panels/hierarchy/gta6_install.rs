@@ -20,7 +20,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut AppState, doc: DocumentId) {
     let Some(root) = state.document(doc).and_then(|d| d.path.clone()) else {
         return;
     };
-    if !is_gta6(ui, &root) {
+    if !is_gta_vi(ui, &root) {
         return;
     }
     fallback(ui, state, &root, &gta6_keys());
@@ -91,7 +91,7 @@ fn names_row(ui: &mut egui::Ui, state: &mut AppState, root: &Path) {
 }
 
 /// Whether the folder at `root` holds GTA VI, asked of the disk once a folder.
-fn is_gta6(ui: &egui::Ui, root: &Path) -> bool {
+fn is_gta_vi(ui: &egui::Ui, root: &Path) -> bool {
     let id = egui::Id::new(("gta6_install_folder", root));
     if let Some(known) = ui.data(|d| d.get_temp::<bool>(id)) {
         return known;

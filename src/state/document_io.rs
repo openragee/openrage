@@ -242,21 +242,17 @@ pub(super) fn read_file_generation(path: &std::path::Path) -> Option<(or_io::Gen
     // A short read is not an error here: a file too small to hold an RSC7
     // header is simply not a paged resource.
     let read = file.read(&mut header).ok()?;
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let ext = path.extension()?.to_str()?;
     let version = rsc7_version(&header[..read])?;
-    Some((target_of(&ext, version)?, version))
+    let target = or_io::gta5::formats::format(ext)?
+        .target_of_version(version)
+        .ok()?;
+    Some((target, version))
 }
 
 fn rsc7_version(data: &[u8]) -> Option<u32> {
     use or_io::container::resource::{ResourceEnvelope, Rsc7};
     Rsc7::peek(data).ok().map(|seal| seal.version())
-}
-
-/// What `or_io::open` reads a file of `ext` at `version` as.
-fn target_of(ext: &str, version: u32) -> Option<or_io::Generation> {
-    or_io::gta5::formats::format(ext)?
-        .target_of_version(version)
-        .ok()
 }
 
 pub(super) fn parse_payload(
@@ -282,12 +278,11 @@ pub(super) fn parse_payload(
         }
     }
     if let Some(resource) = kind.resource_type() {
-        let target = rsc7_version(data)
-            .and_then(|version| target_of(resource.extension(), version))
+        let target = or_io::gta5::formats::target_of_bytes(resource.extension(), data)
             .unwrap_or(or_io::Generation::Gen8);
         let handler = payload_handlers::handler_for(resource, target)
             .ok_or_else(|| format!("No reader registered for {resource} ({})", target.slug()))?;
-        return (handler.parse)(path, data);
+        return handler.open(path, data);
     }
 
     match kind {

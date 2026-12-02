@@ -21,7 +21,7 @@
 //! - A match code of 0 ends the piece's matches: the unit is literals only, and the last unit's
 //!   count is however many bytes the piece still lacks.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const QUANTUM: usize = 0x40000;
 const PIECE: usize = 0x4000;
@@ -30,8 +30,8 @@ const WINDOW: usize = 0xFFFF;
 const MIN_MATCH: usize = 5;
 const TAIL: usize = 16;
 
-fn bad(what: &str) -> IoError {
-    IoError::DecompressionFailed(format!("LZB16: {what}"))
+fn bad(what: &str) -> Error {
+    Error::DecompressionFailed(format!("LZB16: {what}"))
 }
 
 struct Cursor<'a> {

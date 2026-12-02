@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use or_io::codec::mesh::{encode, GrcFvfChannel, VertexReader, VertexSource};
 use or_io::decl::{Gen8, Shared};
-use or_io::error::{IoError, Result};
+use or_io::error::{Error, Result};
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::{GrmGeometry, RmcDrawable};
 
@@ -766,8 +766,9 @@ impl GraftReport {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(IoError::InvalidData {
-        context: context.into(),
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     })
 }
 
@@ -1230,15 +1231,17 @@ pub fn drop_underwear(
                 }
                 let uvs: Vec<[f32; 2]> = {
                     let reader = VertexReader::new(&*geometry.vertex_buffer).ok_or_else(|| {
-                        IoError::InvalidData {
-                            context: "the skin's vertices cannot be read".into(),
+                        Error::Invalid {
+                            what: "Invalid data".into(),
+                            why: "the skin's vertices cannot be read".into(),
                         }
                     })?;
                     (0..reader.count())
                         .map(|v| reader.get(GrcFvfChannel::Tex0, v).map(|x| [x[0], x[1]]))
                         .collect::<Option<Vec<_>>>()
-                        .ok_or_else(|| IoError::InvalidData {
-                            context: "a skin vertex has no texture coordinates".into(),
+                        .ok_or_else(|| Error::Invalid {
+                            what: "Invalid data".into(),
+                            why: "a skin vertex has no texture coordinates".into(),
                         })?
                 };
                 if bounds.is_none() {
@@ -1279,7 +1282,10 @@ pub fn drop_underwear(
                         uv
                     }
                 })
-                .map_err(|why| IoError::InvalidData { context: why })?;
+                .map_err(|why| Error::Invalid {
+                    what: "Invalid data".into(),
+                    why,
+                })?;
             }
             lines.push(format!(
                 "level {level}: {turned} underwear vertices turned to skin"
@@ -1326,17 +1332,18 @@ pub fn unskin(
             if usize::from(*shader) < base || bounds.is_some() {
                 continue;
             }
-            let reader = VertexReader::new(&*geometry.vertex_buffer).ok_or_else(|| {
-                IoError::InvalidData {
-                    context: "the skin's vertices cannot be read".into(),
-                }
-            })?;
+            let reader =
+                VertexReader::new(&*geometry.vertex_buffer).ok_or_else(|| Error::Invalid {
+                    what: "Invalid data".into(),
+                    why: "the skin's vertices cannot be read".into(),
+                })?;
             let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
             for v in 0..reader.count() {
                 let x = reader
                     .get(GrcFvfChannel::Tex0, v)
-                    .ok_or_else(|| IoError::InvalidData {
-                        context: "a skin vertex has no texture coordinates".into(),
+                    .ok_or_else(|| Error::Invalid {
+                        what: "Invalid data".into(),
+                        why: "a skin vertex has no texture coordinates".into(),
                     })?;
                 for k in 0..2 {
                     lo[k] = lo[k].min(x[k]);
@@ -1518,4 +1525,24 @@ fn poking_triangles(skin: &GrmGeometry<Gen8>, surface: &Surface) -> Vec<bool> {
         }
     }
     flags
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vertices_at_one_place_are_one_and_face_the_mean_of_their_normals() {
+        let positions = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.00001], [1.0, 0.0, 0.0]];
+        let normals = [[2.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 0.0]];
+        let (group, dirs) = welded(&positions, &normals);
+        assert_eq!(group, vec![0, 0, 1]);
+        let ([x, y, z], half) = (dirs[0], std::f32::consts::FRAC_1_SQRT_2);
+        assert!(
+            (x - half).abs() < 1e-6 && (y - half).abs() < 1e-6 && z == 0.0,
+            "{:?}",
+            dirs[0]
+        );
+        assert_eq!(dirs[1], [0.0, 0.0, 1.0], "no normal faces up");
+    }
 }

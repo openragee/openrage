@@ -184,11 +184,11 @@ pub enum Broken {
         longest: usize,
     },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// The longest program an expression set holds, header included.
-pub fn longest_program(expressions: &View<'_, Raw<CrExpressions>>) -> Result<usize, ViewError> {
+pub fn longest_program(expressions: &View<'_, Raw<CrExpressions>>) -> Result<usize, Error> {
     let streams = expressions.expression_streams()?;
     let mut longest = 0;
     for i in 0..streams.len() {

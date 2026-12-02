@@ -1,11 +1,22 @@
+use or_io::gta5::data::branch_bend::BranchBendAndTriWaveMicroMovementsGlobals;
+use or_io::gta5::data::clouds::{CloudHatManager, CloudSettingsMap};
 use or_io::gta5::data::timecycle::Timecycle;
 use or_io::gta5::data::visual_settings::VisualSettings;
+use or_io::gta5::data::water::CWaterData;
+use or_io::gta5::data::watertune::CMainWaterTune;
+use or_io::gta5::data::weather::CContentsOfWeatherXmlFile;
 
 use super::gta6_weather::Gta6Weather;
 use crate::Vfs;
 
 pub const TIME_VFS_PATH: &str = "common:/data/levels/gta5/time.xml";
 pub const VISUAL_SETTINGS_VFS_PATH: &str = "common:/data/visualsettings.dat";
+pub const WEATHER_VFS_PATH: &str = "common:/data/levels/gta5/weather.xml";
+pub const WATER_VFS_PATH: &str = "common:/data/levels/gta5/water.xml";
+pub const WATER_TUNE_VFS_PATH: &str = "common:/data/watertune.xml";
+pub const BRANCH_BEND_VFS_PATH: &str = "common:/data/branchbend_windsettings.xml";
+pub const CLOUD_HATS_VFS_PATH: &str = "common:/data/clouds.xml";
+pub const CLOUD_KEYFRAMES_VFS_PATH: &str = "common:/data/cloudkeyframes.xml";
 
 /// The weather cycles an install ships, each in a file of its own beside the others.
 const CYCLES: [&str; 14] = [
@@ -30,6 +41,17 @@ const CYCLES: [&str; 14] = [
 pub struct TimecycleData {
     pub timecycle: Timecycle,
     pub visual_settings: VisualSettings,
+    /// The weather types a GTA V install's level states; empty where it holds no weather file or one that does not read.
+    pub weather: CContentsOfWeatherXmlFile,
+    /// The sheets of water a GTA V install's level states; none where it holds no water file or one that does not read.
+    pub water: Option<CWaterData>,
+    /// The numbers a GTA V install's sea is drawn with; none where it holds no tuning file or one that does not read.
+    pub water_tune: Option<CMainWaterTune>,
+    /// The numbers a GTA V install's trees are bent by the wind with; none where it holds no such file or one that does not read.
+    pub branch_bend: Option<BranchBendAndTriWaveMicroMovementsGlobals>,
+    /// The cloud hats a GTA V install's sky wears, and what each kind of cloud cover is drawn with through the day; none where it holds no such file or one that does not read.
+    pub cloud_hats: Option<CloudHatManager>,
+    pub cloud_settings: Option<CloudSettingsMap>,
     /// The weather types and modifiers a GTA VI install states; empty for any other.
     pub gta6_weather: Gta6Weather,
 }
@@ -54,9 +76,45 @@ pub fn load_timecycle(vfs: &Vfs) -> TimecycleData {
     let visual_settings = text(VISUAL_SETTINGS_VFS_PATH)
         .map(|text| VisualSettings::parse(&text))
         .unwrap_or_default();
+    let weather = text(WEATHER_VFS_PATH).and_then(|text| {
+        let read = CContentsOfWeatherXmlFile::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the weather file does not read"))
+            .ok()
+    });
+    let water = vfs.open(WATER_VFS_PATH).and_then(|bytes| {
+        let read = CWaterData::open(&bytes);
+        read.map_err(|error| tracing::warn!(%error, "the water file does not read"))
+            .ok()
+    });
+    let water_tune = text(WATER_TUNE_VFS_PATH).and_then(|text| {
+        let read = CMainWaterTune::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the water tuning file does not read"))
+            .ok()
+    });
+    let branch_bend = text(BRANCH_BEND_VFS_PATH).and_then(|text| {
+        let read = BranchBendAndTriWaveMicroMovementsGlobals::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the settings of the trees' wind do not read"))
+            .ok()
+    });
+    let cloud_hats = text(CLOUD_HATS_VFS_PATH).and_then(|text| {
+        let read = CloudHatManager::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the cloud hats do not read"))
+            .ok()
+    });
+    let cloud_settings = text(CLOUD_KEYFRAMES_VFS_PATH).and_then(|text| {
+        let read = CloudSettingsMap::parse(&text);
+        read.map_err(|error| tracing::warn!(%error, "the cloud keyframes do not read"))
+            .ok()
+    });
     TimecycleData {
         timecycle,
         visual_settings,
+        weather: weather.unwrap_or_default(),
+        water,
+        water_tune,
+        branch_bend,
+        cloud_hats,
+        cloud_settings,
         gta6_weather: Gta6Weather::default(),
     }
 }

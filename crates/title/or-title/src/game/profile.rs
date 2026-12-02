@@ -194,6 +194,11 @@ pub trait GameProfile: Send + Sync + 'static {
         self.executable_candidates()
     }
 
+    /// Launchers that sit beside the executable: a folder holding one is an install, though they name no build.
+    fn launcher_candidates(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     fn store_hints(&self) -> StoreHints {
         StoreHints::default()
     }

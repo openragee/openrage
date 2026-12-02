@@ -1,6 +1,6 @@
 //! The World panel beside the view, in the order a person uses it: what stands in the way, the
-//! hour and the weather, the places to go, the camera, what streams, the capture, and then what
-//! is streaming and what the mount found.
+//! hour, the places to go, the camera, what streams, the capture, and then what is streaming and
+//! what the mount found.
 
 use super::log::grouped;
 use super::world_viewer::{offered, Capture, Pose};
@@ -43,7 +43,6 @@ struct Drawn {
     megabytes: u64,
     textures: usize,
     unread: usize,
-    lit_by_the_game: bool,
 }
 
 /// The places found in the index the panel shows, by the index they were found in.
@@ -73,7 +72,7 @@ fn name_of(hash: u32) -> String {
 /// The name the vocabulary gives `group`, by its word or its hash, else its hash.
 fn group_name(
     vocabulary: &or_io::gta6::names::Vocabulary,
-    group: &gta6_worldview::index::Group,
+    group: &or_world_gta6::index::Group,
 ) -> String {
     let named = (group.word != 0)
         .then(|| vocabulary.name64(group.word))
@@ -111,7 +110,6 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         megabytes: d.bytes >> 20,
         textures: d.textures,
         unread: d.textures_unread,
-        lit_by_the_game: d.lit_by_the_game,
     });
     // ⚠ Asked of the session before the viewer is held: the session reaches the viewer itself.
     let (picking, picks, opens) = match state.world_session() {
@@ -142,7 +140,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let mut selection = None;
     let mut viewer = gta6_worldview::viewer();
     egui::ScrollArea::vertical().show(ui, |ui| {
-        if blocked(ui, state, &mut viewer, drawn) {
+        if blocked(ui, state, &mut viewer) {
             ui.separator();
         }
         day(ui, state, &mut viewer);
@@ -180,21 +178,14 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     drop(viewer);
     state.panels.get::<SelectionTyped>().typed = typed;
     if let Some(asked) = selection {
-        // A camera put down to look at what is picked is a cut, as a place gone to is.
         if selection_done(ui.ctx(), state, &picking, asked) {
-            gta6_worldview::viewer().cuts += 1;
             ui.ctx().request_repaint();
         }
     }
 }
 
 /// What stands between the person and the world, each with what to do: whether anything was said.
-fn blocked(
-    ui: &mut egui::Ui,
-    state: &mut AppState,
-    viewer: &mut Viewer,
-    drawn: Option<Drawn>,
-) -> bool {
+fn blocked(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) -> bool {
     if let Some(done) = viewer.building() {
         ui.strong(tr!(
             "Indexing the GTA VI world: {percent} %",
@@ -262,17 +253,6 @@ fn blocked(
         );
         any = true;
     }
-    if drawn.is_some_and(|d| d.draws > 0 && !d.lit_by_the_game) {
-        warned(
-            ui,
-            tr!("Lit by the plain pass: no game shader pack is read"),
-        );
-        said(
-            ui,
-            tr!("The game's shaders are not baked yet: bake them in Automate ▸ Bake game shaders"),
-        );
-        any = true;
-    }
     any
 }
 
@@ -291,9 +271,9 @@ fn rebuild_button(ui: &mut egui::Ui, viewer: &mut Viewer) {
     }
 }
 
-/// The hour and the weather the world is drawn at.
+/// The hour the world is drawn at.
 fn day(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
-    ui.strong(tr!("Time and weather"));
+    ui.strong(tr!("Time of day"));
     let hour = wide(
         ui,
         tr!("Hour"),
@@ -301,7 +281,7 @@ fn day(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
     );
     let hour = named(
         hour,
-        tr!("The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"),
+        tr!("The hour of the day: what is placed for some hours draws inside them"),
     );
     if hour.changed() {
         // ⚠ The Time bar and the world say one hour: a day left running would move the bar alone.
@@ -309,29 +289,6 @@ fn day(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
         day.set_hour(viewer.hour);
         day.playing = false;
     }
-    ui.horizontal(|ui| {
-        let current = state.drivers.weather.state;
-        let chosen = egui::ComboBox::from_id_salt("world_viewer_weather")
-            .selected_text(current.label())
-            .show_ui(ui, |ui| {
-                let mut chosen = current;
-                for weather in crate::state::drivers::WeatherState::ALL {
-                    if ui
-                        .selectable_label(weather == current, weather.label())
-                        .clicked()
-                    {
-                        chosen = weather;
-                    }
-                }
-                chosen
-            });
-        named(chosen.response.clone(), tr!("Weather"))
-            .on_hover_text(tr!("The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"));
-        ui.label(tr!("Weather"));
-        if let Some(weather) = chosen.inner.filter(|w| *w != current) {
-            state.set_weather_state(weather);
-        }
-    });
 }
 
 /// A slider under its label, as wide as the panel, so that a long label is never cut at the edge.
@@ -411,7 +368,6 @@ fn go_to(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
         ui.label(tr!("Go to"));
         if let Some(pose) = chosen.inner.flatten() {
             pose.put(&mut viewer.camera);
-            viewer.cuts += 1;
             ui.ctx().request_repaint();
         }
     });
@@ -545,7 +501,7 @@ fn streams(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
             named(ui.add(field), tr!("Filter groups by name"));
             let needle = filter.to_lowercase();
             let vocabulary = crate::state::gta6_names::vocabulary();
-            let mut rows: Vec<(&gta6_worldview::index::Group, String)> = (groups.iter())
+            let mut rows: Vec<(&or_world_gta6::index::Group, String)> = (groups.iter())
                 .map(|group| (group, group_name(&vocabulary, group)))
                 .filter(|(_, name)| needle.is_empty() || name.to_lowercase().contains(&needle))
                 .collect();
@@ -605,7 +561,6 @@ fn capture(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
         match Pose::read(&held.line) {
             Ok(pose) => {
                 pose.put(&mut viewer.camera);
-                viewer.cuts += 1;
                 held.line.clear();
                 ui.ctx().request_repaint();
             }
@@ -660,23 +615,6 @@ fn streaming(ui: &mut egui::Ui, viewer: &Viewer, drawn: Drawn) {
             waiting = count(viewer.textures_waiting as u64),
         ),
     );
-    if let Some(lights) = viewer.lights.as_ref().map(|l| l.report()) {
-        said(
-            ui,
-            &tr!(
-                "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn",
-                maps = count(lights.maps_read as u64),
-                placed = count(lights.placed as u64),
-                lod = count(lights.lod as u64),
-                distant = count(lights.distant as u64),
-                probes = count(lights.probes as u64),
-                drawn = count(lights.drawn as u64),
-            ),
-        );
-    }
-    if drawn.lit_by_the_game {
-        said(ui, tr!("Lit by the game's own passes"));
-    }
 }
 
 /// What the mount found: the documents read, the archives bound and the maps that stream at rest.

@@ -375,6 +375,20 @@ pub fn functions_in(
     cx: &Context<'_>,
     progress: Option<&Progress>,
 ) -> Output {
+    let (mut unit, steps, stats) = unit_in(program, rows, cx, progress);
+    super::machines_hidden(&mut unit, &steps, cx);
+    unit.front = Some(super::print::PROGRAM);
+    let files = super::emit::unit(&unit, cx, &stats);
+    Output { files, stats }
+}
+
+/// The functions `rows` of a program read through the passes, gathered under their classes, and the step functions read into their kick-offs: what [`functions_in`] writes, before any machine is left out.
+pub fn unit_in(
+    program: &Program,
+    rows: &[FunctionRow],
+    cx: &Context<'_>,
+    progress: Option<&Progress>,
+) -> (super::class::Unit, BTreeSet<u32>, Stats) {
     let imports = program
         .imports
         .iter()
@@ -439,12 +453,10 @@ pub fn functions_in(
         stats.incomplete += 1;
         written(progress);
     }
+    super::passes::names::across(&mut done, cx);
     let (done, steps) = super::passes::async_await::joined_steps(done, cx);
-    let mut unit = super::passes::classes::unit(program.program, imports, done, cx);
-    super::machines_hidden(&mut unit, &steps, cx);
-    unit.front = Some(super::print::PROGRAM);
-    let files = super::emit::unit(&unit, cx, &stats);
-    Output { files, stats }
+    let unit = super::passes::classes::unit(program.program, imports, done, cx);
+    (unit, steps, stats)
 }
 
 /// Gives each native the hash a supplied list states for the handler at its address, under the name a listing gives a hash, and each method of the runtime the path a supplied list states for it.

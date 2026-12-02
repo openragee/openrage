@@ -1,0 +1,96 @@
+# The GTA V Legacy World screen in Shaded, drawn by the game's own shaders, at the six fixed
+# cameras of gta5_world.shots at noon. Each stop is settled, which waits for the pipelines too,
+# then shot, its frame's passes and draws recorded, and dumped with what the frame drew by each
+# material's own shader, by the default shader and not at all. The first stop is shot in Material
+# before, so that the two modes are timed in one run. Then the same six stops at midnight, lit by
+# the lights of the models and the far lights of the maps, each dumped with how many lit it. It
+# judges nothing: look at the shots.
+#
+#   OPENRAGE_GAME_PACK=<a baked pack, or none to read the editor's own> \
+#       OPENRAGE_GTA5_INSTALL=<the Legacy install's folder> \
+#       OPENRAGE_CONFIG_DIR=<a scratch folder> just shots scripts/shots/gta5_world_shaded.shots OUT
+#
+# The first run over an install takes its index, which reads every archive: several minutes.
+size 1600 900
+game legacy ${OPENRAGE_GTA5_INSTALL}
+workspace World
+world clean on
+world hour 12
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+shot street_material
+world dump street_material.json
+world mode shaded
+world settle 1200
+shot street
+framerecord street_frame.json
+world dump street.json
+
+world camera -150 -1700 420 0 -24 60
+world settle 1200
+shot height
+framerecord height_frame.json
+world dump height.json
+
+world camera 1900 3900 110 40 -8 60
+world settle 1200
+shot country
+framerecord country_frame.json
+world dump country.json
+
+world camera -1450 -950 70 120 -10 60
+world settle 1200
+shot coast
+framerecord coast_frame.json
+world dump coast.json
+
+world camera -2000 -1350 8 300 -3 60
+world settle 1200
+shot sea
+framerecord sea_frame.json
+world dump sea.json
+
+world camera 1300 4000 80 40 -15 60
+world settle 1200
+shot lake
+framerecord lake_frame.json
+world dump lake.json
+
+world hour 0
+
+world camera 215 -900 34 20 -4 60
+world settle 1200
+shot street_night
+framerecord street_night_frame.json
+world dump street_night.json
+
+world camera -150 -1700 420 0 -24 60
+world settle 1200
+shot height_night
+framerecord height_night_frame.json
+world dump height_night.json
+
+world camera 1900 3900 110 40 -8 60
+world settle 1200
+shot country_night
+framerecord country_night_frame.json
+world dump country_night.json
+
+world camera -1450 -950 70 120 -10 60
+world settle 1200
+shot coast_night
+framerecord coast_night_frame.json
+world dump coast_night.json
+
+world camera -2000 -1350 8 300 -3 60
+world settle 1200
+shot sea_night
+framerecord sea_night_frame.json
+world dump sea_night.json
+
+world camera 1300 4000 80 40 -15 60
+world settle 1200
+shot lake_night
+framerecord lake_night_frame.json
+world dump lake_night.json

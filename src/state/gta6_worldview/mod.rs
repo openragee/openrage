@@ -23,15 +23,10 @@ use crate::ui::panels::log::grouped;
 mod edit;
 #[path = "stream_grass.rs"]
 mod grass;
-#[path = "index_shell.rs"]
 pub(crate) mod index;
 #[cfg(test)]
 #[path = "keys_tests.rs"]
 mod keys;
-pub(crate) mod lights;
-mod lights_corona;
-mod lights_distant;
-pub(crate) mod lights_frame;
 mod model;
 #[cfg(test)]
 #[path = "pick_tests.rs"]
@@ -39,33 +34,25 @@ mod pick;
 #[cfg(test)]
 #[path = "reference_tests.rs"]
 mod reference;
-pub(crate) mod sky;
-mod sky_night;
-mod sky_weather;
-mod slod_look;
+mod sky;
 #[cfg(test)]
 #[path = "stream_viewer_tests.rs"]
 mod stream_viewer;
-pub(crate) mod terrain;
 mod texture;
 pub(crate) mod water;
 #[cfg(test)]
 #[path = "whole_tests.rs"]
 mod whole;
-mod wind;
 
 pub use interior::Inside;
-#[cfg(test)]
-pub use model::Layer;
-pub use model::{Bucket, CpuMaterial, CpuModel, Family, RegionTint};
+pub use model::{Bucket, CpuMaterial, CpuModel};
 pub use texture::CpuTexture;
 
-use index::{Enabled, ModelRef, WorldIndex};
-use or_io::gta6::map::lights_lod;
 use or_world::pick::{Ray, Shape};
 use or_world::pool;
+use or_world_gta6::index::{Enabled, ModelRef, WorldIndex};
+use or_world_gta6::interior;
 pub(crate) use or_world_gta6::stream;
-use or_world_gta6::{interior, lights_law, lights_vars};
 use pool::{soonest, Pool};
 use stream::{Selected, Streaming, World};
 use texture::{OpenPacks, Places};
@@ -111,9 +98,6 @@ struct Build {
     ended: Arc<Mutex<Option<Built>>>,
 }
 
-/// What a day is worked out for: the hour, the days, the weathers, the camera's place north in hundreds of metres, whether the install's tables gave one, the exposure the frame metered, and the table of the sky's radiance.
-pub type DayFor = (u32, u32, sky::WeathersKey, i32, bool, u32, usize);
-
 impl Drop for Build {
     fn drop(&mut self) {
         self.cancel.set();
@@ -145,9 +129,8 @@ pub struct Viewer {
     wanted_of: u64,
     /// The selection under way whose waited-for models the readers were last given.
     asked_of: u64,
-    /// The models that selection waits for, and those the far stand-ins' atlas waits for.
+    /// The models that selection waits for.
     wanted: Vec<(f32, ModelRef)>,
-    species_models: Vec<(f32, ModelRef)>,
     /// The band each model of that selection is asked for in out of view, and those a frame last saw something wait for.
     bands: HashMap<ModelRef, f32>,
     in_view: HashSet<ModelRef>,
@@ -166,8 +149,6 @@ pub struct Viewer {
     /// Why there is no index, where a build failed.
     pub failed: Option<String>,
     pub camera: FlyCamera,
-    /// How many times the camera was put down somewhere else rather than flown there: each is a cut the exposure starts again at.
-    pub cuts: u32,
     /// The scale every level-of-detail distance is multiplied by.
     pub lod_scale: f32,
     /// The hour of the day, from 0 to 24: what is placed for some hours alone draws inside them.
@@ -178,8 +159,6 @@ pub struct Viewer {
     pub groups_chosen: bool,
     /// Whether the groups at rest are those the data alone proves, without what a fresh game is taken to have.
     pub groups_proven: bool,
-    /// The lights of the maps around the camera, once an index is held.
-    pub lights: Option<lights::Lights>,
     /// How many models wait to be read.
     pub models_waiting: usize,
     /// How many textures wait to be read.
@@ -189,12 +168,6 @@ pub struct Viewer {
     /// Where the camera stood the frame before, and how many times it jumped from there.
     last_eye: Option<Vec3>,
     pub jumps: usize,
-    /// How long the last frame took to work out its day, before the lights about the camera.
-    pub day_took: std::time::Duration,
-    /// The game's wind about the camera.
-    wind: wind::Wind,
-    /// The change of weather the frame is drawn in.
-    weathering: sky::Weathering,
 }
 
 impl Default for Viewer {
@@ -213,7 +186,6 @@ impl Default for Viewer {
             wanted_of: 0,
             asked_of: 0,
             wanted: Vec::new(),
-            species_models: Vec::new(),
             bands: HashMap::new(),
             in_view: HashSet::new(),
             soon: Default::default(),
@@ -233,21 +205,16 @@ impl Default for Viewer {
                 near: 0.5,
                 far: 20_000.0,
             },
-            cuts: 0,
             lod_scale: 1.0,
             hour: NOON,
             enabled: Enabled::default(),
             groups_chosen: false,
             groups_proven: false,
-            lights: None,
             models_waiting: 0,
             textures_waiting: 0,
             stale: [0; 2],
             last_eye: None,
             jumps: 0,
-            day_took: std::time::Duration::ZERO,
-            wind: wind::Wind::default(),
-            weathering: sky::Weathering::default(),
         }
     }
 }
@@ -312,7 +279,7 @@ impl Viewer {
         (self.have, self.world_restarts, self.unexplained) = (HashMap::new(), 0, 0);
         (self.shapes, self.picked, self.picked_shift) = (HashMap::new(), None, None);
         self.skipped.clear();
-        (self.textures, self.lights) = (None, None);
+        self.textures = None;
         // What the workers held goes with them, and a new world's thread is told everything again.
         (self.held, self.sent) = (Arc::default(), None);
         // ⚠ Where the packs' index is kept is found here, on this thread.
@@ -373,7 +340,6 @@ impl Viewer {
     fn take(&mut self, index: Arc<WorldIndex>, places: Option<Places>) {
         let places = places.map(Arc::new);
         if let Some(places) = places.clone() {
-            sky_night::read(Arc::clone(&places));
             let held = Arc::clone(&self.held);
             let weigh = |read: &Option<CpuTexture>| read.as_ref().map_or(0, CpuTexture::bytes);
             let open = OpenPacks::default();
@@ -393,9 +359,7 @@ impl Viewer {
         }
         if let Some(middle) = index.middle() {
             self.camera.position = middle + Vec3::Z * START_HEIGHT;
-            self.cuts += 1;
         }
-        self.lights = Some(lights::Lights::new(Arc::clone(&index)));
         let shared = Arc::clone(&index);
         let held = Arc::clone(&self.held);
         let weigh = |read: &Option<CpuModel>| read.as_ref().map_or(0, CpuModel::bytes);
@@ -506,13 +470,6 @@ impl Viewer {
         self.world.as_ref()?.latest().inside
     }
 
-    /// Whether the camera saw anything of the outside at the last selection: from a room, only through a portal to it.
-    pub fn sees_outside(&self) -> bool {
-        (self.world.as_ref()).is_none_or(|w| {
-            (w.latest().outside_through.as_ref()).is_none_or(|through| !through.is_empty())
-        })
-    }
-
     /// What was selected last for the camera, after the world's thread is told where the camera
     /// is and which models came to the device, will never come (`None`) or left it (`false`).
     pub fn selected(
@@ -543,6 +500,9 @@ impl Viewer {
         self.last_eye = Some(eye);
         let world = self.world.as_ref()?;
         world.look(eye, self.distance_scale());
+        if let Some(tables) = self.root.as_deref().and_then(sky::tables) {
+            world.set_fade(stream::fade_of(&tables.visual_settings));
+        }
         // The groups the world-state data has on at this hour and these modes, unless the person chose them.
         if let (false, Some(index)) = (self.groups_chosen, &self.index) {
             let on = index.default_on_in(self.hour, self.enabled.modes, self.groups_proven);
@@ -590,7 +550,7 @@ impl Viewer {
     // ⚠ The game calls a handler on a jump that was not read: this treatment is inferred.
     fn forget_asks(&mut self) {
         self.jumps += 1;
-        (self.wanted, self.species_models) = (Vec::new(), Vec::new());
+        self.wanted = Vec::new();
         self.bands.clear();
         self.in_view.clear();
         let models = self.models.as_ref().map_or(0, Pool::forget);
@@ -651,13 +611,6 @@ impl Viewer {
     pub fn world_given_up(&self) -> bool {
         self.unexplained >= MOST_RESTARTS && self.world.as_ref().is_some_and(World::died)
     }
-    /// Ask for the models the far stand-ins' atlas waits for, after what the selection waits for.
-    pub fn want_species_models(&mut self, models: Vec<(f32, ModelRef)>) {
-        if models != self.species_models {
-            self.species_models = models;
-            self.want_models();
-        }
-    }
 
     /// Say which models waited for a frame saw something wait for, in view: they are asked for first.
     pub fn see_models(&mut self, in_view: HashSet<ModelRef>) {
@@ -669,9 +622,7 @@ impl Viewer {
 
     /// Give the readers every model waited for that is not on the device, highest request priority first.
     fn want_models(&mut self) {
-        use or_world_gta6::streaming_rules::{
-            request_priority, BAND_LOW_DETAIL, BAND_OTHER, BAND_VISIBLE,
-        };
+        use or_world_gta6::streaming_rules::{request_priority, BAND_OTHER, BAND_VISIBLE};
         // ⚠ The readers serve the least first: a priority is handed them negated.
         let selected = self.wanted.iter().map(|(away, model)| {
             let band = match self.in_view.contains(model) {
@@ -681,12 +632,9 @@ impl Viewer {
             };
             (-request_priority(band, *away, None), *model)
         });
-        // The far stand-ins' atlas waits for far levels' models.
-        let species = (self.species_models.iter())
-            .map(|(away, model)| (-request_priority(BAND_LOW_DETAIL, *away, None), *model));
         // ⚠ A selection made before a model arrived still waits for it: it is not read twice.
         let left = self.left();
-        let wanted: Vec<(f32, ModelRef)> = (selected.chain(species))
+        let wanted: Vec<(f32, ModelRef)> = selected
             .filter(|(_, model)| !left && !self.have.contains_key(model))
             .collect();
         self.models_waiting = wanted.len();
@@ -798,118 +746,6 @@ impl Viewer {
         let bytes = read.as_ref().map_or(0, CpuModel::bytes);
         self.held.fetch_sub(bytes, Ordering::Relaxed);
         Some((model, read))
-    }
-
-    /// The day the frame is lit by, the lights around the camera, and the exposure a material's own light is given at, at the viewer's hour, exposed by the frame's own luminance where `metered` holds it. The day is made only where what it is worked out for is not what `given` holds, which then holds it: no day is the day last given.
-    pub fn sky(
-        &mut self,
-        days: f32,
-        weathers: sky::Weathers,
-        metered: Option<&or_renderer::viewport::Metered>,
-        given: &mut Option<DayFor>,
-    ) -> (
-        Option<Option<or_renderer::game_shaders::lighting::Day>>,
-        lights_frame::FrameLights,
-        f32,
-    ) {
-        let started = std::time::Instant::now();
-        let (eye, hour) = (self.camera.position, self.hour);
-        let tables = self.root.as_deref().and_then(sky::tables);
-        let inside = self.inside();
-        let moment = (tables.as_ref()).and_then(|tables| {
-            // Inside a room, the day takes the room's own modifier over the weather's.
-            let room = (inside.as_ref())
-                .map(|inside| ([inside.timecycle, inside.secondary_timecycle], inside.blend));
-            let moment = sky::moment(tables, hour, weathers, eye.y, room)?;
-            Some(sky::exposed(
-                tables,
-                moment,
-                (hour, weathers.target()),
-                self.cuts,
-                metered,
-            ))
-        });
-        let scale = sky::scale_of(moment.as_ref());
-        let table = (tables.as_ref()).and_then(|t| t.executable.variables.as_ref());
-        let light_frame = lights::LightFrame {
-            vars: (table.zip(moment.as_ref())).map_or_else(Default::default, |(table, m)| {
-                lights::LightVars::of(table, &m.own)
-            }),
-            day_phase: moment.as_ref().map(|m| m.day_phase),
-        };
-        // The lights take the exposure over pi; a material's own light is a radiance and takes it whole.
-        let exposure = match moment {
-            Some(_) => scale * std::f32::consts::PI,
-            None => 1.0,
-        };
-        // ⚠ A frame that changes none of these is lit by the day it has: made every frame, the day cost one at rest three quarters of a millisecond and was dropped.
-        let day_for: DayFor = (
-            hour.to_bits(),
-            days.to_bits(),
-            weathers.key(),
-            (eye.y / 100.0).round() as i32,
-            moment.is_some(),
-            exposure.to_bits(),
-            // A sky table worked out on a worker arrives some frames after the moment that asked for it.
-            (moment.as_ref()).map_or(0, |m| Arc::as_ptr(&sky::sky_radiance(m, eye.z)) as usize),
-        );
-        let day = (*given != Some(day_for)).then(|| {
-            *given = Some(day_for);
-            (tables.as_ref())
-                .zip(moment)
-                .map(|(tables, moment)| {
-                    sky::day_of_moment(tables, moment, (hour, days), weathers, eye)
-                })
-                .map(|mut day| {
-                    if let (Some(view), Some(root)) = (day.sky_view.as_mut(), self.root.as_deref())
-                    {
-                        view.stars = sky_night::stars(root);
-                    }
-                    day
-                })
-        });
-        self.day_took = started.elapsed();
-        if let (Some(tables), Some(world)) = (&tables, &self.world) {
-            world.set_fade(stream::fade_of(&tables.visual_settings));
-        }
-        let enabled = self.enabled.clone();
-        let selected = self.world.as_ref().map(|world| world.latest());
-        let rooms = selected.as_ref().map(|s| &s.rooms_seen);
-        let lights = self
-            .lights
-            .as_mut()
-            .map_or_else(Default::default, |lights| {
-                if let Some(tables) = &tables {
-                    lights.set_reach(lights_frame::LodReach::of(&tables.visual_settings));
-                    lights.set_distant_reach(lights_distant::DistantReach::of(
-                        &tables.visual_settings,
-                    ));
-                    (lights)
-                        .set_corona_reach(lights_corona::CoronaReach::of(&tables.visual_settings));
-                }
-                lights.set_enabled(&enabled);
-                lights.look(eye);
-                let view = lights_corona::View {
-                    eye,
-                    forward: self.camera.forward(),
-                    tan_half: (self.camera.fov_y * 0.5).tan(),
-                };
-                let none = interior::RoomsSeen::new();
-                let rooms = rooms.unwrap_or(&none);
-                lights.lights(&view, (hour, scale, lights::MOST), rooms, &light_frame)
-            });
-        (day, lights, exposure)
-    }
-
-    /// The water of the install shown once its quads are read, with the ground under it and the day it is seen in.
-    pub fn water(&self, weathers: sky::Weathers) -> Option<water::Seen> {
-        let root = self.root.as_deref()?;
-        water::seen(root, self.hour, weathers, self.camera.position.y)
-    }
-
-    /// The weathers this frame is drawn in, `chosen` the one the Weather bar names: the change towards it stepped on by the frame's time.
-    pub fn weathers(&mut self, chosen: crate::state::drivers::WeatherState) -> sky::Weathers {
-        self.weathering.step(chosen)
     }
 
     /// The scale every distance is multiplied by: the person's, and the lens's where it is narrower than the game's.

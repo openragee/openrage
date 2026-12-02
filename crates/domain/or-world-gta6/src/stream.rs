@@ -145,8 +145,6 @@ pub struct Selected {
     pub occluders: Arc<[Arc<or_io::gta6::map::occluders::MapOccluders>]>,
     /// The interior and room the camera stands in, where it stands in one.
     pub inside: Option<crate::interior::Inside>,
-    /// The rooms the camera sees of each interior it looks into.
-    pub rooms_seen: crate::interior::RoomsSeen,
     /// From the room the camera stands in, the pyramids through it the outside is seen through, as unit normals in the world; `None` where nothing of the outside is hidden.
     pub outside_through: Option<Vec<Vec<Vec3>>>,
 }
@@ -891,7 +889,6 @@ impl Streamer {
             if let (true, None, Some(pyramids)) = (inside, &through, &seen.outside) {
                 through = Some((*interior, pyramids.clone()));
             }
-            (out.rooms_seen).insert((*name, interior.entity as u32), seen.rooms.clone());
             close(&mut out, from);
         }
         // ⚠ GTA V's rule: from a room the outside is seen through the portals to it alone; what stands

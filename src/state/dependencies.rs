@@ -477,7 +477,7 @@ fn uses(index: &DependencyIndex, root: &Path, file: &str, boxes: &ModelContents)
         {
             continue;
         }
-        let mut why = or_depends::export::why(edge.via).to_string();
+        let mut why = or_depends::export::reason_of(edge.via).to_string();
         if let Some(says) = or_depends::export::verdict(edge.via) {
             why = format!("{why}; {says}");
         }

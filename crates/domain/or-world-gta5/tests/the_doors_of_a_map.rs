@@ -7,7 +7,7 @@ use glam::{Affine3A, Quat, Vec2, Vec3};
 use or_io::meta::instance::HashedString;
 use or_io::meta::{MetaInstance, Value};
 use or_world::collision::{BoundCollider, CollisionSet};
-use or_world_gta5::collision::OfBound;
+use or_world_gta5::collision::bound_collider;
 use or_world_gta5::doors::{
     clearance, find, pair, read_leaf, Blocked, Blocker, EntityAt, Found, FoundBy, HingeSide, Leaf,
     Motion, NamePatterns, Reason, Unread, Way, WidthAxis, ARC_SILL, ARC_SKIN, HINGE_EDGE_SHARE,
@@ -517,7 +517,7 @@ fn room(furniture: bool) -> Found {
 }
 
 fn collider(bound: or_io::gta5::PhBoundAny) -> Arc<BoundCollider> {
-    Arc::new(BoundCollider::new(&bound).expect("a bound built by hand is whole"))
+    Arc::new(bound_collider(&bound).expect("a bound built by hand is whole"))
 }
 
 #[test]

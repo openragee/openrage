@@ -884,6 +884,22 @@ fn receiver(project: &Project, key: FunctionKey) -> (usize, bool) {
     }
 }
 
+/// Whether argument `index` of `call` is the address of a variable the call takes as an `out`, as [`referred`] proves one: a script function that writes the whole variable before it reads any of it.
+pub(crate) fn fills(call: &Expr, index: usize, head: &Head, project: &Project) -> bool {
+    let Expr::Call { callee, args, .. } = call else {
+        return false;
+    };
+    let (first, this) = match callee {
+        Callee::Local { at, .. } => receiver(project, FunctionKey::new(head.program, *at)),
+        Callee::Import { program, at, .. } => receiver(project, FunctionKey::new(*program, *at)),
+        _ => return false,
+    };
+    let key = signatures::key_of(head.program, callee);
+    let proved = proved_args(key, args, head, project);
+    matches!(proved.get(index).copied().flatten(), Some((var, Handed::Out))
+        if index >= first && !(this && index == 0) && apart(index, var, args, &proved, head))
+}
+
 /// Reads the address of a variable handed to a call as `ref`, where it reaches that variable alone, and as `out` where the script function it is handed to writes it whole before it reads it.
 // ⚠ Never the first cell of a call that may be made on it: a receiver is written before the dot.
 // Only a native, and a script function proved to take no receiver or to be a struct's method, are

@@ -1,4 +1,4 @@
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 use crate::desc::PagingModel;
 
@@ -55,13 +55,13 @@ impl<'a> DatResource<'a> {
         } else if self.paging.is_physical(addr) {
             self.physical_offset + offset // Physical page (0x60000000 - 0x6FFFFFFF)
         } else {
-            return Err(IoError::InvalidPointerBase {
+            return Err(Error::InvalidPointerBase {
                 base: self.paging.space_nibble(addr),
             });
         };
 
         if file_offset >= self.total_size {
-            return Err(IoError::PointerOutOfBounds {
+            return Err(Error::PointerOutOfBounds {
                 offset: addr,
                 size: self.total_size,
             });
@@ -71,7 +71,7 @@ impl<'a> DatResource<'a> {
     }
 
     pub fn resolve_required(&self, addr: u64) -> Result<usize> {
-        self.resolve(addr)?.ok_or(IoError::NullPointer)
+        self.resolve(addr)?.ok_or(Error::NullPointer)
     }
 
     pub fn read_bytes(&self, offset: usize, len: usize) -> Result<&'a [u8]> {
@@ -117,7 +117,7 @@ impl<'a> DatResource<'a> {
     #[inline]
     fn check_bounds(&self, offset: usize, size: usize) -> Result<()> {
         if offset + size > self.data.len() {
-            return Err(IoError::PointerOutOfBounds {
+            return Err(Error::PointerOutOfBounds {
                 offset: offset as u64,
                 size: self.total_size,
             });
@@ -138,7 +138,7 @@ fn read_le<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N]> {
     data.get(offset..)
         .and_then(|s| s.first_chunk::<N>())
         .copied()
-        .ok_or(IoError::UnexpectedEof {
+        .ok_or(Error::UnexpectedEof {
             offset: offset as u64,
             needed: N,
             available: data.len().saturating_sub(offset),
@@ -164,11 +164,11 @@ mod tests {
         for offset in [usize::MAX - 1, usize::MAX] {
             assert!(matches!(
                 read_pointer(&data, offset),
-                Err(IoError::UnexpectedEof { needed: 8, .. })
+                Err(Error::UnexpectedEof { needed: 8, .. })
             ));
             assert!(matches!(
                 read_u16_raw(&data, offset),
-                Err(IoError::UnexpectedEof { needed: 2, .. })
+                Err(Error::UnexpectedEof { needed: 2, .. })
             ));
         }
     }

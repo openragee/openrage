@@ -26,6 +26,8 @@ pub struct EngineConstants {
     pub bones: Option<Vec<Mat4>>,
     /// The size of the picture in pixels, which a pass that reads a depth by the position of a pixel needs.
     pub screen: [f32; 2],
+    /// The seconds of the game's clock, for a frame fed the time as the game feeds it; none for a drawable alone, whose timer stands at one.
+    pub seconds: Option<f32>,
 }
 
 impl Default for EngineConstants {
@@ -40,6 +42,7 @@ impl Default for EngineConstants {
             lighting: None,
             bones: None,
             screen: [1.0, 1.0],
+            seconds: None,
         }
     }
 }
@@ -56,7 +59,7 @@ pub fn near_far(projection: &Mat4) -> (f32, f32) {
     }
 }
 
-pub(super) fn columns(m: Mat4) -> Vec<f32> {
+pub(crate) fn columns(m: Mat4) -> Vec<f32> {
     m.to_cols_array().to_vec()
 }
 
@@ -68,7 +71,7 @@ fn identity_bones() -> Vec<f32> {
 }
 
 /// The table of bone matrices with `pose` in its first places and the identity after: each matrix is three registers, the rows of its upper three by four.
-fn posed_bones(pose: &[Mat4]) -> Vec<f32> {
+pub(crate) fn posed_bones(pose: &[Mat4]) -> Vec<f32> {
     (0..BONES)
         .flat_map(|at| {
             let m = pose.get(at).copied().unwrap_or(Mat4::IDENTITY);
@@ -83,8 +86,44 @@ fn posed_bones(pose: &[Mat4]) -> Vec<f32> {
         .collect()
 }
 
+/// What the game's programs read as their timer at `seconds` of the game's clock: a turn a second, in radians.
+pub fn timer(seconds: f32) -> f32 {
+    (std::f64::consts::TAU * f64::from(seconds)) as f32
+}
+
 fn colour(c: Vec3) -> Vec<f32> {
     vec![c.x, c.y, c.z, 1.0]
+}
+
+/// The variables a frame of a world gives a value beside [`EngineConstants::values`]: the registers the water programs share, the size of the picture, and the cascades of the sun's shadow as a water program reads them.
+pub const OF_A_WORLD: &[&str] = &[
+    "gScaledTime",
+    "gOceanParams0",
+    "gOceanParams1",
+    "gOceanParams2",
+    "gFlowParams",
+    "gFlowParams2",
+    "globalScreenSize",
+    "gCSMShaderVars_shared",
+    "gCSMDepthBias",
+    "gCSMDepthSlopeBias",
+    "gCSMResolution",
+];
+
+/// Every variable [`EngineConstants::values`] gives a value, and those of [`OF_A_WORLD`], with a moment of the day or with none: a constant buffer that holds one is written each frame.
+pub fn names() -> &'static std::collections::BTreeSet<&'static str> {
+    static NAMES: std::sync::OnceLock<std::collections::BTreeSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let plain = EngineConstants::default();
+        let of_a_day = EngineConstants {
+            lighting: Some(Lighting::default()),
+            ..EngineConstants::default()
+        };
+        let both = [plain.values(), of_a_day.values()];
+        let own = both.iter().flat_map(|values| values.keys().copied());
+        own.chain(OF_A_WORLD.iter().copied()).collect()
+    })
 }
 
 impl EngineConstants {
@@ -146,7 +185,7 @@ impl EngineConstants {
             (
                 "globalScalars2",
                 vec![
-                    1.0,
+                    self.seconds.map_or(1.0, timer),
                     self.lighting
                         .as_ref()
                         .map_or(1.0, |lighting| lighting.night_emissive),

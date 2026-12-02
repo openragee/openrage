@@ -159,6 +159,20 @@ pub fn install_fingerprint(root: &Path) -> String {
         })
 }
 
+/// The folder under `base` that holds the pack of the install at `install`: one for each game, and under it one for each build of its executable.
+///
+/// ⚠ A pack is never read from `base/game`, where one folder served the machine: that pack is left where it is and baked again here.
+pub fn pack_folder(base: &Path, install: &Path) -> PathBuf {
+    let game = or_title::game::Game::detect_from_root(install)
+        .map_or("unknown-game", |game| game.asset_slug());
+    let fingerprint = install_fingerprint(install);
+    base.join(game).join(if fingerprint.is_empty() {
+        "unknown-build"
+    } else {
+        &fingerprint
+    })
+}
+
 fn read_pack(root: &Path) -> Option<SpirvPack> {
     serde_json::from_slice(&std::fs::read(root.join(MANIFEST_FILE)).ok()?).ok()
 }
@@ -289,6 +303,9 @@ impl Drop for Job {
 
 /// The pack of the game's shaders: whether there is one, and the helper that bakes it.
 pub struct GamePackController {
+    /// The folder the packs of every game and install are cached under.
+    base: PathBuf,
+    /// The pack of the install last named: `base` itself, which holds no pack, until one is.
     root: PathBuf,
     /// Whether the pack is one the owner baked elsewhere and named, which is read and never baked over.
     named: bool,
@@ -298,17 +315,19 @@ pub struct GamePackController {
 }
 
 impl GamePackController {
-    /// The pack under OpenRage's configuration `root`, or where `OPENRAGE_GAME_PACK` says one is.
+    /// The packs under OpenRage's configuration `root`, one for each game and install, or the one pack `OPENRAGE_GAME_PACK` names.
     pub fn new(config_root: &Path) -> Self {
         match std::env::var_os(PACK_ENV) {
             Some(root) => Self::at(PathBuf::from(root), true),
-            None => Self::at(config_root.join("shader-pack").join("game"), false),
+            None => Self::at(config_root.join("shader-pack"), false),
         }
     }
 
-    fn at(root: PathBuf, named: bool) -> Self {
+    /// A controller of the one pack at `base` where it is `named`, else of the packs cached under it.
+    fn at(base: PathBuf, named: bool) -> Self {
         Self {
-            root,
+            root: base.clone(),
+            base,
             named,
             status: GamePackStatus::Missing,
             job: None,
@@ -316,9 +335,16 @@ impl GamePackController {
         }
     }
 
-    /// Where the pack is read from and baked to.
+    /// Where the pack is read from and baked to: the folder of the install last named, and one that holds no pack before any is.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Read and bake the pack of the install at `install` from now on; a pack the owner named stays the pack.
+    pub fn aim_at(&mut self, install: &Path) {
+        if !self.named {
+            self.root = pack_folder(&self.base, install);
+        }
     }
 
     pub fn status(&self) -> &GamePackStatus {
@@ -398,6 +424,7 @@ impl GamePackController {
         install: &Path,
         force: bool,
     ) -> Option<GamePackEvent> {
+        self.aim_at(install);
         // A pack named by the variable is the owner's to keep: it is read and never written over
         if self.named {
             self.status = match translated_in(&self.root) {
@@ -508,6 +535,17 @@ impl GamePackController {
             }
         }
         told
+    }
+}
+
+impl GamePackController {
+    /// The controller a launch starts with: aimed at the pack of `install`, where one is set.
+    pub fn aimed(install: Option<&Path>) -> Self {
+        let mut controller = Self::default();
+        if let Some(install) = install {
+            controller.aim_at(install);
+        }
+        controller
     }
 }
 

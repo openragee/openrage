@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::{ArchetypeKind, MapData, MapTypes, StateGroups};
 use glam::Vec3;
 use or_io::meta::binary::parse_meta_binary_full;
-use or_io::meta::{Diagnostics, ErrorMode, MetaInstance};
+use or_io::meta::{DecodeGaps, ErrorMode, MetaInstance};
 use or_title::vfs::{EntryFacts, Vfs};
 use or_world::model::EVERY_HOUR;
 
@@ -131,6 +131,8 @@ struct ArchetypeRow {
     texture_dictionary: u32,
     /// `timeFlags`, which mean something of a time archetype.
     time_flags: u32,
+    /// `flags`, as the one word the type file states.
+    flags: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -243,6 +245,8 @@ pub struct Archetype {
     pub texture_dictionary: u32,
     /// `timeFlags`, which mean something of a time archetype: one bit an hour it draws in, bit 0 for midnight.
     pub time_flags: u32,
+    /// `flags`, as the one word the type file states.
+    pub flags: u32,
 }
 
 impl Archetype {
@@ -513,7 +517,7 @@ pub(crate) fn winning_files(
 
 /// A metadata file as its value tree, read as the dependency tables read one.
 pub fn parse(bytes: &[u8]) -> Option<MetaInstance> {
-    let mut diags = Diagnostics::new(ErrorMode::Lenient);
+    let mut diags = DecodeGaps::new(ErrorMode::Lenient);
     parse_meta_binary_full(or_io::meta::default_library(), bytes, &mut diags)
         .ok()
         .map(|(root, _)| root)
@@ -570,6 +574,7 @@ fn archetype_rows(bytes: &[u8]) -> Option<(Vec<ArchetypeRow>, Counted)> {
                 drawable_dictionary: archetype.drawable_dictionary(),
                 texture_dictionary: archetype.texture_dictionary(),
                 time_flags: archetype.time_flags(),
+                flags: archetype.flags(),
             }
         });
     let interiors = types
@@ -887,6 +892,7 @@ impl WorldIndex {
                     drawable_dictionary: archetype.drawable_dictionary,
                     texture_dictionary: archetype.texture_dictionary,
                     time_flags: archetype.time_flags,
+                    flags: archetype.flags,
                 };
                 if let Some(earlier) = index.archetypes.insert(archetype.name, declared) {
                     index.redefined += 1;

@@ -529,7 +529,7 @@ recorded testimony and the behaviour baselines
 ([Oracle_Testimony.md](../guides/Oracle_Testimony.md)).
 
 **or-kraken.** Decodes Oodle Kraken, the compressor most of RDR2's larger bodies use, through the
-pure-Rust `oozextract` port of ooz, vendored in its `oozextract` directory with one fix. It is a crate of its own so that the port's panics end in it
+pure-Rust `oozextract` port of ooz, vendored in its `oozextract` directory with one fix and without its asynchronous readers. It is a crate of its own so that the port's panics end in it
 (`.cargo/config.toml` compiles it with LLVM, which unwinds, where the rest of a development build is
 Cranelift, which does not) and so that the port's unstated licence stays out of `or-io`, which
 reaches it only through its `oodle` feature. It hands the port one 256 KiB quantum at a time, since
@@ -1514,7 +1514,7 @@ what it made, and for a game's file the hash of its own first cook in `asset.jso
 - Shipped Legacy files state a compressed texture's `mip_stride` per row of texels, a
   quarter of a row of blocks
   (`every_shipped_compressed_texture_states_its_stride_per_row_of_texels`), and
-  `GrcTextureFormat::legacy_mip_stride` is that word for `or-source`, `GrcTexture::set_pixels`
+  `GrcTextureFormat::gen8_mip_stride` is that word for `or-source`, `GrcTexture::set_pixels`
   and `GrcTexture::from_png`, and the retargeting between Legacy and Enhanced states and
   reads it (`a_texture_keeps_the_mip_stride_every_shipped_one_states_through_both_targets`).
   ⚠ The app's loose-DDS document still states a row of blocks.
@@ -1686,8 +1686,7 @@ once, a `CollisionSet` holds colliders by key with the transform that places
 each, and the set answers a ray, a swept sphere, a box overlap and the ground
 under a point in world space. What reads one of `or-io`'s declared bounds into
 those shapes is this crate's (`crates/domain/or-world-gta5/src/collision/bound.rs`):
-`BoundCollider::new` is the trait `collision::OfBound`, which a caller brings
-into scope, over the core's `BoundCollider::of_shapes`, which refuses a shape that is not sound whoever hands it (`a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece`); the ground asked at a
+`collision::bound_collider` builds on the core's `BoundCollider::of_shapes`, which refuses a shape that is not sound whoever hands it (`a_collider_of_shapes_refuses_a_shape_that_is_no_number_and_names_its_piece`); the ground asked at a
 height the query itself answered, with no rise, is the same ground, since what
 lies within a rounding of the top of the probe is looked for first
 (`the_ground_asked_at_the_height_it_answered_with_no_rise_is_the_same_ground`:
@@ -1713,10 +1712,10 @@ documents (`crates/domain/or-world-gta6/src/index_mount.rs`), the scan of an arc
 (`crates/domain/or-world-gta6/src/index_scan.rs`) and the world states
 (`crates/domain/or-world-gta6/src/index_states.rs`). ⚠ `index::open` and `index::build` are handed the key snapshot,
 and `index::open` and `index::keys` the configuration folder: the crate takes neither from the app, and
-`src/state/gta6_worldview/index_shell.rs` is where the app gives its own. `occluders` streams
+`src/state/gta6_worldview/index.rs` is where the app gives its own. `occluders` streams
 the occluders of the maps near a view through the core's `Pool`; `material` is a model's
-material record (`CpuMaterial`, `Family`); `lights_law` is the law of a local light as the nested volumes that
-draw it, and `lights_vars` the variables of the timecycle frame the lights read. The feature `made-up` builds
+material record (`CpuMaterial`); and `ambient` holds the ambient scales of an interior, by which the
+streaming tells indoors from outdoors. The feature `made-up` builds
 `index::tests_support`, indexes made up by hand, outside a test, for the tests of the app. It
 depends on `or-world`, `or-io`, `or-title` and `or-job`, and on no other adapter
 (`no_adapter_crate_depends_on_another_or_above_itself`).
@@ -1725,7 +1724,7 @@ What [R71b](../direction/Roadmap.md#r71b-the-gta-vi-world-behind-the-contract)'s
 document. The move changed no behaviour: the tests of the moved files run in their new crates,
 changed in imports alone, and `the_world_reads_as_its_reference_says` held after it to the digests
 written before it, and failed with the key snapshot kept from `index::build`. The app keeps
-`src/state/gta6_worldview/index_shell.rs` (the configuration folder and key snapshot it opens with,
+`src/state/gta6_worldview/index.rs` (the configuration folder and key snapshot it opens with,
 and `land_and_water`) and every file of the viewer that names the renderer or the app. ⚠ A line a
 moved file logs below an error no longer reaches the terminal, and one below `info` no longer
 reaches the Log panel: both are filtered by crate (`src/diagnostics/mod.rs`). Left: the rest of part 4 and part 5;
@@ -1845,8 +1844,8 @@ of the viewer and rewrote none of it.
   `a_script_managed_map_read_empty_as_a_parent_stays_wanted_where_a_camera_that_starts_past_its_child_drops_it`.
 
 Left of the part, and what stands in its way. The world's thread still streams and selects
-through GTA VI's own `Streamer`, the occluders and the lights still have their own loops and
-pools, and `select_asking` is whole. The core's `Driver` cannot hold GTA VI as both are built:
+through GTA VI's own `Streamer`, the occluders still have their own loop and
+pool, and `select_asking` is whole. The core's `Driver` cannot hold GTA VI as both are built:
 
 - **It is made over a `WorldInstall`**, which wants a model reader and a look; GTA VI's are
   the fifth part's.
@@ -2033,10 +2032,10 @@ Left for the rows that follow: the world thread around the driver and the reader
 - **The opened world.** `Gta5World` owns its `MountedGame`; `Gta5World::over` takes a mount a caller made with keys of its own. It states a height of the ground, a collision query, placement rows, a weather gate and water, and two words an instance: the name of the archetype, then the level in the low byte with why the instance stands as a box above it (`BOXED_UNNAMED`, `BOXED_UNDECLARED`). Its policy is GTA V's: a parent waits for exactly the children it states, and a map streams in by its box grown by the distance it is asked for ahead (`streams_in`).
 - **The index, through the core's kept file.** `rows` reads one root archive as a mount of its own with `WorldIndex::build` and writes what `WorldIndex::seal` makes of it, with the folder that patches the archive; `link` unseals each section and joins them with `Kept::joined`, which `or-depends` gained for it, then states a row for each map in the index's order: its name, its box where its file read, its parent as a row, and its gate. A map a group lets in by the clock or the weather is a `Gate::When`; one that only a request lets in, or whose group names no weather, is held behind a switch of the map's own name. What the link made rides on the index as `Linked`. The joined rows are byte for byte the index `or-depends` builds of the mount (`the_rows_joined_from_the_kept_sections_are_the_index_or_depends_builds_of_the_mount`). ⚠ An archive keeps its stamp at every level of DLC, where `MountedWorld` drops it: a world at a level has a kept file of its own, so two levels share no index, and a second start reads no archive at either (`two_levels_of_one_install_share_no_index_and_no_kept_file`, `a_second_start_reads_no_archive_and_an_archive_that_changed_is_the_one_read_again`). ⚠ A file of an archive that does not open leaves its row unread until the archive changes, where `or-depends`' own kept file reads the archive again at every start.
 - **Bodies.** `Body` is a map or an interior as `or_world_gta5::world_forest::read` reads one, which is public for it, with each parent's key turned from the map's name to its row. An interior is a body of its own, read from the body that places it. ⚠ An entity of an interior whose archetype no type file declares draws as far as the instance does under a view that scales no distance, where `WorldForest` takes the view that brought the interior in. Beside its entities a map's body states what `crates/domain/or-world-gta5/src/beside.rs` makes of the map (`Beside`): its box occluders, each as the rows that take the unit cube to it; its occlude models, each as points and triangles; and its far lights. ⚠ A box's turn is stored the other way round from the names of its two numbers. ⚠ A far light is stated in two halves, its kind, direction, reach and hours in the map and where it stands and its colour in the map that map names as its parent, so a map of far lights has its parent read with it, the parent states none by itself, and a light whose other half is absent or whose type the contract has no kind for is counted in `lights_unread`. A far light has no distance to fade by; the scale of a cone's bytes and of a capsule's, and colour and intensity as a byte over the most it holds, are not measured against the game. A map's grass lists are read by `crates/domain/or-world-gta5/src/grass.rs` (`GrassList::read`) from the members the file's own type table names, with no typed record of `or-io`: the list's box, its archetype, its distance and its scale range, and of each instance three 16-bit shares of the box, three bytes of colour and a byte of scale. `Body` adds a node for each list after its entities, a box of `Kind::Grass` that draws within the list's distance of the box's middle grown by half its diagonal, and `lay` lays every instance of a list the selection draws, upright and unturned, at the size between the two numbers of the scale range by its scale byte and tinted by its colour, a byte over the most it holds, its sphere about where it stands and as wide as the far corner of its archetype's box, since a tuft stands on its origin (`a_grass_list_reads_each_instance_as_its_file_packs_it_and_stands_it_inside_its_box`, `a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states`). A list whose box is the wrong way round or is no place is not read. ⚠ What the game makes of the scale byte, of the two bytes of an instance's ground normal and of its `Ao` byte is not measured, and the last two are read by nothing. ⚠ `WorldForest` lays out no grass list, so the comparison of the adapter with it (`crates/domain/or-world-gta5/tests/compare/mod.rs`) leaves the instances of a list, and a model lists alone draw with, out of what the two are held to. A list that does not read, or whose archetype no model draws, is counted with the prop lists in `Beside::lists`; no member of a prop list is read (`a_grass_list_whose_instance_states_a_member_no_number_fits_is_not_read`, `a_map_holds_the_grass_lists_that_read_and_counts_the_rest_with_its_prop_lists`). Measured on 2026-11-29 by `every_grass_list_of_an_install_reads_by_the_members_the_adapter_names` (slow tier, `crates/domain/or-world-gta5/tests/what_a_map_holds_besides_entities.rs`): on Legacy 88,267 of 88,267 grass lists of 19,392 map files read, holding 38,427,099 instances, and on Enhanced 88,331 of 88,331 of 19,956 map files, holding 38,467,941; on both a list holds 1,023 instances at the most, states a distance from 30 to 100 m, and its scale range lies within 0.2 to 1.65. No light of an archetype is stated either: the index keeps no extension of an archetype, and the lights a drawable carries have no place in the core's model. An interior's body states nothing beside its entities.
-- **Models.** A model is asked for by the name of its archetype, and `BOX`, a name above every archetype's, is the cube an instance stands as where nothing says what draws it; such an instance is laid with the sphere about that cube as its entity places it, since its node has no archetype to state a radius. The link lists every file that holds models by how it holds them (`Holding`: a drawable of its own file, an entry of a drawable dictionary, the drawable of a fragment) and the hash of its stem, the last copy in the mount's order. An archetype's model is looked for in the drawable dictionary it states where the mount holds that file, then in a fragment of the asset's name, then in a drawable (`held_at`), and its file is read by the layout its own RSC7 version names, through `or-io`'s owned values of either target, each file once a batch. A mesh is a geometry: the game's vertex bytes as the file has them where it interleaves them, with an element for each channel the core has a format for, and gathered a vertex at a time where an Enhanced file keeps a channel in a run of its own. Its `Surface` is the fallback's: the colour is the texture the shader's colour parameter binds, else the first it binds; the normal is the texture its bump parameter binds; the alpha is by the shader's draw bucket; and its `Glow` is by the shader's name, or its preset's, among the emissive shaders `models.rs` lists, those that glow by night alone told apart (`a_shader_that_gives_light_is_told_by_its_name_or_its_presets_and_by_night_where_it_says_so`). ⚠ A texture bound by name is asked for in the model's own dictionary where that dictionary holds one of the name, and in the archetype's otherwise: the files of the Enhanced installs bind by name what they carry. ⚠ An Enhanced file hashes a parameter under the spelling the shader's program has for it and a Legacy file under the sampler's, so the two targets ask by different names. The model's `title` is `Materials`: each shader's name, preset, draw bucket and every texture it binds, and which shader draws each mesh. `Gta5World::read_models` answers each ask with an `Outcome`: how the file holds it, its target, and the model or a `NoModel` that names why not. ⚠ The contract's `ModelReader` hands back models alone, so through it a model that does not read is logged and dropped.
+- **Models.** A model is asked for by the name of its archetype, and `BOX`, a name above every archetype's, is the cube an instance stands as where nothing says what draws it; such an instance is laid with the sphere about that cube as its entity places it, since its node has no archetype to state a radius. The link lists every file that holds models by how it holds them (`Holding`: a drawable of its own file, an entry of a drawable dictionary, the drawable of a fragment) and the hash of its stem, the last copy in the mount's order. An archetype's model is looked for in the drawable dictionary it states where the mount holds that file, then in a fragment of the asset's name, then in a drawable (`held_at`), and its file is read by the layout its own RSC7 version names, through `or-io`'s owned values of either target, each file once a batch. A mesh is a geometry: the game's vertex bytes as the file has them where it interleaves them, with an element for each channel the core has a format for, and gathered a vertex at a time where an Enhanced file keeps a channel in a run of its own. Its `Surface` is the fallback's: the colour is the texture the shader's colour parameter binds, else the first it binds; the normal is the texture its bump parameter binds; the alpha is by the shader's draw bucket. ⚠ A texture bound by name is asked for in the model's own dictionary where that dictionary holds one of the name, and in the archetype's otherwise: the files of the Enhanced installs bind by name what they carry. ⚠ An Enhanced file hashes a parameter under the spelling the shader's program has for it and a Legacy file under the sampler's, so the two targets ask by different names. The model's `title` is `Materials`: each shader's name, preset, draw bucket and every texture it binds, and which shader draws each mesh. `Gta5World::read_models` answers each ask with an `Outcome`: how the file holds it, its target, and the model or a `NoModel` that names why not. ⚠ The contract's `ModelReader` hands back models alone, so through it a model that does not read is logged and dropped.
 - **Textures.** `crates/domain/or-world-gta5/src/textures.rs`. An ask's scope is the name of a texture dictionary, or, with the bit `EMBEDDED`, the archetype whose model carries the texture in a dictionary of its own. A named dictionary that lacks the texture falls through to its parent and on, as the install's relationship files state: an archive's section of the kept file holds those files as bytes, and the link reads them, in XML or binary, into `Linked::texture_parent`, so a second start opens none. A dictionary is read once a batch, by its own version's layout, whatever the asks that reach it. A texture's levels are the file's bytes, undecoded, from the first level no larger than the pixels asked. `Gta5World::read_textures` answers each ask with the texture or a `NoTexture`: a format the core's texture has no word for, a cube or a volume, a tiled Enhanced texture, a chain that holds none, or a scope that names no dictionary.
 - **A node's name.** `crates/domain/or-world-gta5/src/named.rs`. An entity of a map is named by the logical path of its map file, its place among the file's entities and its guid, as `<path>  entity <place>  guid <guid>`: the words `openrage-cli world find` prints a placement by, and what `maps edit-game` takes as `--map` and `--entity`. An entity of an interior is named by its instance's address, then `interior entity` and its place among the interior's own, which no verb takes yet. Its archetype's name is the stem of its model's file where that file is the archetype's own and is called by it; an entry of a drawable dictionary has a hash alone (`a_node_is_named_by_the_path_of_its_map_file_its_place_and_its_guid_there`). `world_forest::read::Placed` carries the entity's guid for it. ⚠ An address is read back by its path and its places alone: no map file is opened to hold the guid against. A node of a map of a project's own (`Body::own`) is named `project  <source>  entity <place>  guid <guid>`, the source being its path in the project's maps content; `entity_of_address` reads it back with `Addressed::project` set, `node_at` refuses it, having no row to give, and `WorldInstall::node_in` finds its node in a body it is handed. `model_search` is the names a search of the models reads from a linked index, and `find::models_typed` the models a text typed so far lists, each with its name.
-- **The look, the ground and the collision.** One switch for each map only a request lets in, all labelled alike, since a switch has no name of its own; a frame is the plain day and no more, with a floor under its ambient light by night and under a bright sky, cleared to the horizon of its sky; the sky (`WorldLook::sky`, `crates/domain/or-world-gta5/src/sky.rs`) is the install's time cycle through `or_io`'s `Timecycle` and `or_title::load_timecycle`, read once, at the weather chosen and at the hour of the game's day at which its sun stands as the plain day's does (`cycle_hour`: the game's sun sets at 20 h, the plain day's at 18 h), each colour squared, times its intensity and the sky's strength and bent under white, the horizon the mean of the file's east and west, and a plain sky by the sun's height where the install holds no cycle of the weather (`the_sky_is_the_cycles_of_the_weather_at_the_hour_and_the_plain_one_where_none_is_read`, `the_plain_sky_differs_from_horizon_to_zenith_and_follows_the_hour`, `the_cycle_is_read_at_the_hour_of_the_games_day_its_sun_stands_alike_at`); the frame's sun rising at +X, which is east, standing 0.6 of a radian south of overhead at noon so that a wall is lit as the ground is, and setting at -X (`the_sun_rises_in_the_east_stands_in_the_south_at_noon_and_sets_in_the_west`), under an exposure of 1.6 that the plain pass applies. Its weathers are the names a group may state (`WEATHER_NAMES`), the clear day first, which is the one a session opens under, then any weather a gate of the index names that none of those names hashes to, listed by its number so that the map it gates can be seen (`a_weather_a_group_names_that_no_name_is_known_for_is_listed_by_its_number`). Its water is the level's water file through `or_io`'s `CWaterData`, each quad the game draws as a `WaterQuad`, the hidden and the left-out ones dropped and a cut one as the half that keeps its corner, which is where the file's own `covers` says it lies for every type (`a_cut_quad_of_any_type_is_water_where_the_file_says_it_covers_and_nowhere_else`); an install with no such file has no water, and a file that is no water file is refused (`the_water_file_of_an_install_reaches_the_world_as_sheets_at_their_heights`). ⚠ A pack's own water file is not read. Each ask about the ground, a ray or a box makes a `WorldCollision` and reads the bounds of its column afresh.
+- **The look, the ground and the collision.** One switch for each map only a request lets in, all labelled alike, since a switch has no name of its own. Its day is its programs', so `WorldLook::frame` hands nothing by name. Its weathers are the names a group may state (`WEATHER_NAMES`), the clear day first, which is the one a session opens under, then any weather a gate of the index names that none of those names hashes to, listed by its number so that the map it gates can be seen (`a_weather_a_group_names_that_no_name_is_known_for_is_listed_by_its_number`). Its water is the level's water file through `or_io`'s `CWaterData`, each quad the game draws as a `WaterQuad`, the hidden and the left-out ones dropped and a cut one as the half that keeps its corner, which is where the file's own `covers` says it lies for every type (`a_cut_quad_of_any_type_is_water_where_the_file_says_it_covers_and_nowhere_else`); an install with no such file has no water, and a file that is no water file is refused (`the_water_file_of_an_install_reaches_the_world_as_sheets_at_their_heights`). ⚠ A pack's own water file is not read. Each ask about the ground, a ray or a box makes a `WorldCollision` and reads the bounds of its column afresh.
 
 It is held by the kit over an install built by hand (`crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`, in the registry's crate, which alone names the title and its edit store; the install in `crates/domain/or-world-gta5/tests/hand_built/mod.rs` over the fixtures of the world index's own suites), where the rule of a list holds nothing of it; by the comparison of `crates/domain/or-world-gta5/tests/compare/mod.rs`, which asks the core's driver over the adapter and `WorldForest` about one view, each from nothing, and names the first difference in the maps wanted, the interiors, each instance's archetype, level, fade, place and box, and the models waited for (`the_scene_of_the_kit_is_selected_as_the_forest_selects_it`, `boxes_orphans_an_interiors_own_ladder_and_a_lost_parent_are_selected_as_the_forest_selects_them`); and by the kept file's tests above. Each part of the adapter was broken once to see its check fail. What neither asks is held in `crates/domain/or-world-gta5/tests/what_no_rule_of_the_kit_asks_of_gta5.rs`, each test seen failing with its part broken: a group's weathers as the gate of its map (`a_map_its_group_gates_by_the_weather_comes_in_under_the_weathers_the_group_names`), a drawable's levels, distances, elements, vertex bytes and triangles (`a_drawable_of_its_own_file_reads_as_the_levels_the_vertices_and_the_triangles_it_states`), the box and what gives no model, the last copy of a drawable, a box overlap by the bound's name and a ray's reach, a placement row's archetype and place, the link of an interior's entity under its instance or its own parent (`an_entity_of_an_interior_stands_under_the_instance_or_under_its_own_parent_there`), an instance's sphere, the capabilities, a map that names itself, a pack the title update patches (`a_pack_the_title_update_patches_links_from_its_sections_as_or_depends_indexes_it`), the sun's side and the keys of an opening; what an option and a layer make of the mount is held beside `mount_of` in `crates/domain/or-world-gta5/src/title.rs`. Over the installs, in the slow tier (`crates/domain/or-world-gta5/tests/gta5_over_a_real_install.rs`, 2026-11-27, Legacy then Enhanced, with the keys of each executable): the rows joined from the kept sections are byte for byte the index `or-depends` builds, of 11076 and 11052 maps; at eight fixed cameras, each at noon and at midnight, with every model ready and with one in three loading, the driver over the adapter and `WorldForest` want the same maps for the same reason, bring in the same interiors and select the same instances, 16 of 16 views on each install, from 2661 to 8284 instances a view (`the_adapter_selects_as_the_forest_does_at_fixed_cameras_of_a_real_install`); a world at the pack in the middle of the DLC list keeps a file of its own and holds 10032 and 9996 maps, and a second start of either world reads no archive (`a_level_of_a_real_install_keeps_an_index_of_its_own_and_a_second_start_reads_no_archive`); and 12 of the kit's rules hold over a scene read off the index, the world opened with the keys of the executable (`the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install`, 2026-11-28): the policy, the frame, the slots, what streams, what draws, the columns, a child's parent, a held map, a map by the clock, and three more below. ⚠ The rule of the capabilities is no longer one of them: since GTA V states an edit store it wants that store beside the world, which this crate cannot name, so that suite asks the world itself for the ground, the highest of a fixed camera's column as `or-depends` finds it over a mount of its own, for a ray down to it, and for the placement rows, counted against the map as its reader reads it (passed on Legacy on 2026-11-28 after that change, not seen failing since it, and not run on Enhanced). The three more: the kept index, built afresh in a folder of its own; an interior, at a fixed camera whose selection holds instances inside one, counted as `WorldForest` selects them; and the lights and occluders, counted against the maps in the forest as `or_world_gta5::MapData` reads them, 80791 far lights and 1374 occluders at the first camera on Legacy and 79527 and 1374 on Enhanced. ⚠ The rule of the models is asked there and its answer printed, and it holds on neither install: it wants every texture of every model, and some do not read, as below. The others are not asked there: a parent that draws alone until its children load states a scene no real map is arranged as, a list has nothing laid out, and the capabilities and the four rules of an edit store want the store, which the registry's crate names.
 
@@ -2455,7 +2454,13 @@ strip and a model's indexed mesh, which `particle_trails` and `particle_meshes` 
 renderer will. `gpu_timer` writes a timestamp between the stages of a frame on a device that has
 timestamp queries (`gpu_timer::FEATURES`) and reads them back a frame late, so that the viewport
 reports what each stage took on the device without waiting for it; the Statistics panel and
-`or-shader-tool render-drawable --frames` show it.
+`or-shader-tool render-drawable --frames` show it. `recorder` notes, for a frame drawn inside its
+`recording`, each pass begun through it by its label and each draw by a game program under it, with
+the effect, the technique and the instances; outside one it notes nothing. `game_shaders::states`
+turns the render states a pass sets, which the pack's manifest carries, into what a pipeline is built
+from. `game_shaders::store` holds a world's meshes on the device as their files lay them, and
+`plain` is the one program of the plain modes
+([the store](#what-the-store-holds-and-what-it-measured)).
 
 `instance` holds what every wgpu instance of the app and the tools is given.
 OpenRage draws through Vulkan, Direct3D 12 or Metal. **OpenGL is not supported**:
@@ -2485,43 +2490,184 @@ surface draws as Material with that reason. The app opens a card two backends
 hold under Vulkan with no code of its own: an instance ranks adapters by their
 kind and lists Vulkan's first.
 
+### An entity drawn as the game draws it, and a world in the frame
+
+[R74d](../direction/Roadmap.md#r74d-an-entity-drawn-as-the-game-draws-it) and [R74e](../direction/Roadmap.md#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game) draw the GTA V Legacy world in Shaded by the game's own programs, fed and not altered: one indexed draw for each mesh of each entity in each view of the frame, by the technique the game's rule gives its material. Their modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/domain/or-world-gta5/src/profile.rs` | What GTA V's frame states of a draw, as data with no device: `PER_DRAW`, the variables the game sets for a draw, each marked where it is a product with the view; `technique`, the technique a material of a draw bucket takes in the G-buffer, in a cascade, as a decal over the G-buffer and over the lit frame, with `camera_step`, the step of the camera's view a bucket is drawn in, and `forward_techniques`, the ones tried for what blends; and `GBUFFER_STATES`, `CASCADE_STATES`, `DECAL_STATES` and `FORWARD_STATES`, the render states of each step where a pass states none of a block. ⚠ Neither table of states is read from the game: the depth and the face are what the frame of one drawable sets by hand, and the stencil is every surface writing its material |
+| `crates/runtime/or-renderer/src/game_shaders/fed.rs` | `class_of` classes a constant buffer; `build` builds a pass for meshes of one file layout, with each buffer written for a draw bound at an offset a draw sets; `Feed` holds the three arenas, makes a material's groups for a pass once (`bind`) and writes what a draw of an entity reads in a view (`offsets`): a copy of the matrices' buffer an entity a view, and of every other one an entity |
+| `crates/runtime/or-renderer/src/game_shaders/fed/arena.rs` | One device buffer of runs at the device's offset alignment, written on the CPU and sent in one write; it is made again, larger, when a frame or a material outgrows it, and counts that up |
+| `crates/runtime/or-renderer/src/world/fed.rs` | `FedMaterial`, a mesh's shader as its file states it with each map on the device read as the file stores it; the world's draws of a frame, entity by entity, in rows: the surfaces of the G-buffer and each cascade's casters sorted by pipeline, material and page, then the decals, then what blends, the farthest first; the pipelines, built by workers; `FORWARD_NOT_FED`, the variables a forward program reads that a frame gives no value; and `FedReport`, what a frame drew by its own effect, by the default effect, not at all and not yet |
+| `crates/runtime/or-renderer/src/world/shadow.rs` | The fit of four cascades about what the camera sees by the game's split, with what the cycle gives them (`CycleShadow`); `spanning`, which has their one depth reach what the frame draws; and `CasterTiles`, by which a host keeps what casts into a tile from out of the camera's sight |
+| `crates/io/or-io/src/gta5/data/weather.rs` | `weather.xml` read typed under the engine's names: the weather types with their sun, cloud, wind, rain, snow and fog, and the order they follow in; `wetness_at_rest` is how wet a world held under one comes to be |
+
+**What a pair of programs binds** (`no_pair_of_the_packs_world_techniques_sets_more_buffers_for_a_draw_than_a_layout_takes`, with `OPENRAGE_GAME_PACK` naming the Legacy pack, 2026-12-01): 13 constant buffers at most over the G-buffer and cascade techniques, skinned and not, of the pack's effects, and 5 of them at most written for a draw, where a device's layout takes 8 bindings at an offset a draw sets.
+
+**What a city view asks** (`just shots scripts/shots/gta5_world_shaded.shots OUT` over the Legacy install with the pack of version 5, 1,600 by 900 at noon, on Metal on the owner's Mac, the `dev` profile as that recipe builds it, the machine's load average between 28 and 64 on 30 cores; 2026-12-01 at `7997d8631`). A mesh is counted once a draw of the world, however many entities place it:
+
+| Stop | Draws, camera | Draws, four cascades | Bytes written for the draws | Copies written | Meshes by their own effect | By the default effect | Not drawn yet | Frame at rest |
+|---|---|---|---|---|---|---|---|---|
+| street | 2,838 | 110 + 191 + 436 + 1,205 | 547,520 | 1,882 | 2,602 | 2 | 188 | 61.7 ms |
+| height | 2,227 | 32 + 44 + 68 + 248 | 229,872 | 898 | 2,227 | 0 | 34 | 102.0 ms |
+| country | 1,960 | 50 + 63 + 109 + 293 | 264,176 | 1,032 | 1,936 | 0 | 88 | 81.4 ms |
+| coast | 584 | 135 + 156 + 251 + 540 | 178,624 | 697 | 540 | 0 | 132 | 78.9 ms |
+| sea | 2,227 | 37 + 37 + 66 + 377 | 281,328 | 1,099 | 2,131 | 0 | 38 | 156.1 ms |
+| lake | 1,844 | 41 + 44 + 79 + 380 | 270,576 | 1,057 | 1,844 | 0 | 27 | 25.9 ms |
+
+**What the cascades ask once they are fed as the game's** (the same recipe and machine, at `0e33f06f1` with the panel's lists after it, the machine's load average between 57 and 63 on 30 cores; 2026-12-01). The split reaches 256 m where it reached 176.6 m, and a frame is handed what casts into a tile from out of the camera's sight; an entity inside its fade band is drawn by the technique that clips, which is a pipeline more for its material.
+
+| Stop | Draws, camera | Draws, four cascades | Bytes written for the draws | Copies written | Pipelines asked for and built |
+|---|---|---|---|---|---|
+| street | 2,838 | 130 + 255 + 888 + 3,070 | 1,149,632 | 3,469 | 72 |
+| height | 2,227 | 40 + 54 + 113 + 604 | 296,432 | 1,158 | 76 |
+| country | 1,960 | 68 + 176 + 649 + 2,409 | 1,103,600 | 4,311 | 101 |
+| coast | 584 | 237 + 501 + 1,588 + 4,359 | 2,398,656 | 7,584 | 115 |
+| sea | 2,395 | 37 + 37 + 146 + 486 | 390,384 | 1,525 | 120 |
+| lake | 1,923 | 41 + 69 + 96 + 829 | 343,792 | 1,343 | 121 |
+
+The pipelines are counted since the pack was read, stop after stop: the six stops ask for 121 and 121 build. The frame times of that run are not given: under that load they ran from 48 ms to 252 ms and say nothing of the change.
+
+**What the decals and what blends ask** (`just shots scripts/shots/gta5_world_shaded.shots`, 2026-12-01 at `10f5e2d76`, the machine's load average between 71 and 95 on 30 cores). Decals are a row of the pass that fills the G-buffer, after its surfaces, and what blends a row of the pass over the lit frame; a mesh is counted once however many entities draw it, those out of the camera's sight that the cascades are handed among them.
+
+| Stop | Draws, surfaces of the G-buffer | Draws, decals | Draws, what blends | Draws, four cascades | Meshes by their own effect | of them decals | of them what blends | Meshes of a bucket no step draws | Pipelines asked for and built |
+|---|---|---|---|---|---|---|---|---|---|
+| street | 2,856 | 173 | 13 | 130 + 255 + 900 + 3,129 | 4,004 | 382 | 21 | 12 | 97 |
+| height | 2,285 | 17 | 0 | 88 + 102 + 164 + 678 | 2,489 | 18 | 0 | 17 | 102 |
+| country | 2,129 | 78 | 8 | 78 + 190 + 687 + 2,483 | 3,378 | 313 | 23 | 2 | 136 |
+| coast | 624 | 120 | 9 | 281 + 550 + 1,641 + 4,432 | 1,741 | 217 | 28 | 10 | 161 |
+| sea | 2,409 | 20 | 2 | 37 + 37 + 159 + 499 | 2,345 | 21 | 2 | 16 | 166 |
+| lake | 1,960 | 25 | 0 | 41 + 69 + 96 + 831 | 2,268 | 49 | 0 | 2 | 167 |
+
+In that run of 2026-12-01 at `10f5e2d76`, of the 16,286 meshes of the six stops, 16,225 are drawn by their own effect, 2 by the default effect and none is refused; the 59 meshes of a bucket no step draws, in the same run, are all of water effects. The pipelines are counted since the pack was read, stop after stop: the six stops ask for 167 and 167 build, in 2.1 s of the workers' time in all, the driver having the programs compiled already. The frame times of that run are not given: under that load they ran from 84 ms to 263 ms and say nothing of the change. What blends at those stops is of four glass effects, the cable effect, three that glow, and the effects `spec` and `default`, each by `lightweight0_draw`.
+
+- **Materials, before the decals and what blends were drawn.** In the run at `7997d8631` of 2026-12-01, of the 11,789 meshes of the six stops, 11,280 are drawn by their own effect, 2 by the default effect (`glass_breakable`, in the cutout bucket, has no technique that clips) and none is refused; 507 are of a bucket no step draws yet: 422 of decal effects, 56 of water effects, and 29 of glass, cables and what else blends.
+- **Pipelines.** The six stops ask for 87, and 87 build, none refused. The workers spent 33.0 s building them, 1.95 s the longest, in the first run of the day (at `1103f5f60`), and 1.0 s, 35 ms the longest, in the run at `7997d8631` after it, when the driver had the programs compiled already.
+- **The frame.** The same street in Material is 6.8 ms a frame at rest, in the same run. Of a Shaded frame laid out again, making the world's draws takes 2.7 ms to 36.0 ms and recording the frame 1.9 ms to 11.5 ms on the CPU, by stop; the rest of a frame is the device's and was not split, since the device's timer gave no stage a time in that run. ⚠ The times are of a machine other work loaded, and two runs of one stop differ by more than two stops do.
+
+### A world's sea and the fog over its depth
+
+[R74i](../direction/Roadmap.md#r74i-water-by-the-water-effect) draws the sea and the lakes of the GTA V Legacy world in Shaded by the game's water effect, and lays the day's fog over the world's depth by the game's own pass ([R74h](../direction/Roadmap.md#r74h-clouds-fog-and-the-reflection-map)). Its modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/io/or-io/src/gta5/data/watertune.rs` | `watertune.xml` read typed under the engine's names: the sea's colour and the opacity of a quad that states none, the scale of the ripples and of the foam, the glint's tightness, how far the sun pierces the water's fog, and the rectangle of the level the fog map lies over. |
+| `crates/domain/or-world-gta5/src/sea.rs` | What the game's water programs are given, as data with no device: `sea_of`, the sheets of a water file with the opacity of their corners and a count of the quads that are none; `mesh_of` and `vertex_layout`, the sheets as the vertex program reads them; the pass a flat sheet is drawn by and its stencil; and each register as the tuning, a weather's ripples, the cycle and the clock give it. |
+| `crates/runtime/or-renderer/src/world/water_fed.rs` | `FedSea`: the mesh in a store of its own, the pass built on a worker, the install's maps bound by their sampler's name with what the frame lends (the copy of the lit frame, the half depth, the map of the sky, the map of the sun's shadow), the sheets culled to the view and the reach, and `SeaReport`, what a frame drew and set. |
+| `crates/runtime/or-renderer/src/viewport/world_water.rs` | The two steps in the frame: the sea over a copy of the lit frame, writing its depth and its mark in the stencil, and the fog over depth; and the registers the water programs of a frame share. |
+| `crates/domain/or-world-gta5/src/profile.rs`, `crates/runtime/or-renderer/src/world/fed.rs` | A river, a pool and a fountain: `Step::Water`, the step of the camera's view a material of the water bucket is drawn in, with the two techniques tried and the states of the step; and the row of the frame's draws for it, issued in the pass of the sea after its sheets, with what the sea lends a map's water bound by each sampler's name (`lent_to_a_map`). A far tree card that states no alpha to cut under is left out there by the profile's `left_out`. |
+| `crates/runtime/or-renderer/src/game_shaders/depth_fog.rs` | `DepthFogPass`: the pass of the post effect that lays the fog over depth, with the states the game draws it by. |
+| `crates/io/or-io/src/gta5/data/branch_bend.rs` | The settings file of the trees' wind read typed under the engine's names: the wind speeds a leaf moves low and high at, how far and how much slower the three winds beside the main one are turned, the clamp of a bend and how stiff a tree whose cards alone move is. |
+| `crates/domain/or-world-gta5/src/wind.rs` | What the game sets for a draw of a tree, as data with no device: `WorldWind`, the wind of a world held under a weather; `tree_wind`, the four winds, the clamp, the shift of phase and the height over the water of one tree; `Random`, the game's generator that turns a tree's three winds; and `grass_bending`, how far the wind leans the grass. |
+| `crates/domain/or-world-gta5/src/grass.rs` | A grass list as the game's grass program reads it: `Packed::raw`, the 16 bytes of an instance; `shared_rows`, the eight turns and sizes every list shares; `GrassList::draw_parameters`, what the game sets for a draw of a list. |
+| `crates/runtime/or-renderer/src/world/fed.rs` | `WorldBatch`: a list on the device, drawn by one draw of every instance of each of its meshes, in the G-buffer and in each cascade, with groups of its own that bind the list's buffer of instances. |
+| `crates/io/or-io/src/gta5/data/clouds.rs` | The level's cloud hats and its kinds of cloud cover read typed: `CloudHatManager` and `CloudSettingsMap`, with `PtxKeyframe::at`, a curve through the day mixed between its rows. Read with the day and drawn by nothing yet. |
+| `crates/runtime/or-renderer/src/game_shaders/meter.rs` | `Meter`: a world's exposure measured by the post effect's own passes, in the chain of targets the game holds for the frame's height (`chain`, `between`), with `Metering`, the registers the exposure pass reads. |
+| `crates/runtime/or-renderer/src/game_shaders/resolve.rs` | `ResolvePass`: the simple pass that maps a frame to the screen, and for a world's frame the game's composite pass, handed the blurred light of the bloom, the vignette and the gamma (`Tone::composite_values`). |
+
+**What the passes read.** The water effect's technique has 20 passes, and a flat sheet's one-pass form is the seventh; the post effect's technique has 129, of which four read the fog's registers, the first being the one run (`the_pass_the_sea_is_drawn_by_reads_the_map_of_the_sky_and_no_picture_drawn_for_its_reflection`, with `OPENRAGE_GAME_PACK` naming the Legacy pack of version 5, 2026-12-01).
+
+**What the six stops draw of the sea** (`just shots scripts/shots/gta5_world_shaded.shots OUT` over the Legacy install with that pack, 1,600 by 900 at noon under the weather CLEAR, on Metal on the owner's Mac, the `dev` profile as that recipe builds it, at `eb6e3a841`, 2026-12-01). The level's water file states 504 quads, and each is a sheet: none is stated invisible, of the type the game leaves out, or without extent. Each stop's frame records the sea's pass after the lighting pass and before the fog's and the sky's, every draw of it by the effect `water` and its technique `water`, and one draw of the fog by the post effect.
+
+| Stop | Sheets drawn | Out of view | Past 6,000 m | Draws of the sea | Draws of the world, camera |
+|---|---|---|---|---|---|
+| street | 154 | 205 | 145 | 17 | 2,838 |
+| height | 135 | 151 | 218 | 29 | 2,227 |
+| country | 149 | 257 | 98 | 27 | 1,960 |
+| coast | 15 | 305 | 184 | 10 | 584 |
+| sea | 127 | 143 | 234 | 20 | 2,395 |
+| lake | 123 | 318 | 63 | 23 | 1,923 |
+
+A sheet is counted drawn where the camera's frustum holds the sphere about it, so a stop inland draws sheets that the land hides. The registers at every stop: the ripples 0.273 rough (the weather's 0.42 in its least wind of 0.3, moved by half) and 0.04 wide, the glint 5 strong and 1,118 tight, a reflection of 0.25, the sun piercing the fog by 1.1, and a sea 0.25 rough. The frames at rest took 33 ms to 174 ms in the run at `eb6e3a841` of 2026-12-01, with the machine's load average between 43 and 62 on 30 cores: they say nothing of what the sea costs.
+
+### A world's lights
+
+[R74g](../direction/Roadmap.md#r74g-the-lights-of-the-gta-v-world) lights the GTA V Legacy world in Shaded by the lights of its streamed models and the far lights of its maps. Its modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/domain/or-world-gta5/src/lights.rs` | The rules, as data with no device: `model_lights`, the light attributes of a drawable or a fragment in the model's own space; `lit_at`, `cutoff_fade`, `reach` and `corona`, when a light is on, how it is cut off, how far it reaches and what glow it has; what a byte of a far light counts in, the ranges by category and the hours the far lights are held; `light_id`, the number a far light is matched by; and `entity_lights` and `far_lights`, the lights of a frame as an eye sees them at a moment of the day. |
+| `crates/domain/or-world-gta5/src/models.rs`, `crates/domain/or-world-gta5/src/beside.rs` | A model's record carries its lights and the box they are matched by; a far light is unpacked by the rules above, with the category of its map. |
+| `crates/runtime/or-renderer/src/world.rs` | `WorldLights`: the lights of a world a frame draws beside the particles', each kind for the game's own pass of that kind, and the glows. |
+| `src/render/viewport/world_lights.rs` | The bridge: the lights of the models on the device and of the maps a selection stands on, culled to what the view can show, held to `MOST_LIGHTS`, and counted (`LightsDrawn`). |
+
+At the six stops of `scripts/shots/gta5_world_shaded.shots` at midnight (2026-12-01, one run of the development profile at 1,600 by 900, on a machine other work loaded; the dumps of that run):
+
+| Stop | Lights of models lit | Far lights lit | Far lights given way | Drawn as volumes | Glows | Frame at rest, ms |
+|---|---|---|---|---|---|---|
+| street | 279 | 2,066 | 105 | 576 | 12 | 193 |
+| height | 0 | 302 | 0 | 27 | 0 | 187 |
+| country | 26 | 153 | 0 | 3 | 1 | 168 |
+| coast | 230 | 1,067 | 3 | 238 | 12 | 210 |
+| sea | 0 | 57 | 0 | 57 | 0 | 129 |
+| lake | 4 | 61 | 0 | 24 | 0 | 97 |
+
+No stop reaches the cap of 1,024. ⚠ The times are of a loaded machine and say little of the lights' own cost: in the same run of 2026-12-01 the same stops at noon took 56 ms to 363 ms, where a frame drew 13 lights at the most.
+
+### What the store holds and what it measured
+
+[R74c](../direction/Roadmap.md#r74c-one-store-with-a-model-as-its-file-lays-it) put a world's meshes on the device as their files lay them. Its modules:
+
+| Module | What it holds |
+|---|---|
+| `crates/runtime/or-renderer/src/game_shaders/store.rs` | `Store`: a mesh's vertex bytes as its file has them and its indices, in pages of their own for each vertex layout; `put` takes a core `Mesh`, `Stored` says where it lies, and an element in an encoding the device has no vertex format for is rewritten in its own bytes as it is uploaded and counted by the encoding the file states (`rewritten`). No vertex is expanded to floats and no index to a vertex |
+| `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` | the allocator of a layout's pages, which the app's bridge held before: first fit of the fullest page, a page let go with its last mesh, a mesh moved out of the emptiest by a copy on the device. A caller's budget reaches it as numbers (`Sizes`), and a layout's first page is a whole one halved eight times, each after it twice the one before |
+| `crates/runtime/or-renderer/src/game_shaders/store/matched.rs` | `matched`: for a file layout and the inputs of a vertex program, the vertex buffers of a pipeline. Each input reads the file's element of its meaning at the file's offset, in the device's format for what the file holds as the kind the program declares; a program that declares another width is given the element as it is, and the device fills the rest. An input the file has no element for, or one the device reads nowhere, is fed its meaning's default from a buffer of one vertex whose stride is nought, and is listed (`Lacking`, with why: `Lack`). `inputs_of` reads a program's inputs from its module and `signature_inputs` from the signature the pack's manifest holds; `build_pass_pipeline_fed` in `crates/runtime/or-renderer/src/game_shaders/pipeline.rs` builds a pass that reads a mesh so |
+| `crates/runtime/or-renderer/src/game_shaders/gta5.rs` | what the renderer reads of the record a GTA V model carries (`Materials` of `or_world_gta5`): the maps a mesh's shader binds, the effect of a pack a shader names, and `streams`, what the vertex programs of that effect's G-buffer and cascade techniques read that a mesh's bytes do not feed |
+| `crates/runtime/or-renderer/src/plain.rs` | `PLAIN_SHADER`, the one program of the plain modes: a drawable's meshes and a world's instances are lit by its one `shade`, and `crates/runtime/or-renderer/tests/shader_ledger.rs` holds the ledger to one such module (`the_plain_modes_are_one_program`) |
+| `src/render/viewport/world_host.rs` | what both of the app's bridges of a world call: the budgets of a device, a mesh of the store as the renderer draws it, a material made again when its map changes, and a frame's draws sorted and handed to the renderer with the marks of what is picked |
+
+A world's plain modes read the store: `crates/runtime/or-renderer/src/world/pipelines.rs` builds one set of pipelines a vertex layout by the same `matched`, a normal stored as fractions of one read as the numbers from −1 to 1 it stands for, and a mesh that states no normal lit by the way each triangle faces. GTA V's meshes go there as their files' bytes. A GTA VI model's vertex data lies in blocks of its own that the app still decodes, so its meshes go to the same store as the vertices that decode gives, under the layout `MeshVertex::layout` states.
+
+What it measured over the Legacy install at the eight fixed cameras of `crates/domain/or-world-gta5/tests/gta5_over_a_real_install.rs`, with the pack baked on 2026-11-30 (`every_mesh_drawn_at_fixed_cameras_feeds_its_effects_programs_or_is_listed` in `crates/runtime/or-renderer/tests/the_streams_a_real_install_feeds.rs`, 2026-12-01 at `ffa3e09f8`):
+
+- **Streams.** Of 44,550 meshes, 27,387 feed from their own bytes every input the vertex programs of their effect's G-buffer and cascade techniques declare, 16,948 lack one and 215 are drawn by an effect with none of those techniques. 16,550 of those that lack one lack a tangent alone: the G-buffer programs of the effects with no normal map declare one, and their models' files hold none. 395 lack a second or a third texture coordinate, and 3 a tangent and the first coordinate. Each is fed the default of its meaning. All 310 meshes of a skinned model feed their weights and bone slots.
+- **Encodings.** The meshes are of 19 vertex layouts. Of their 254,150 elements, 2 are in an encoding the device has no format for, both packed normals of ten bits a number, which the store rewrites as eight bits a number: 202 values. The store refuses no mesh: every vertex is a multiple of four bytes.
+- **A material.** Each of the 44,550 meshes is drawn by a shader of its model's group whose effect the pack names (`the_models_and_textures_a_selection_draws_with_read_at_fixed_cameras`, 2026-12-01 at `7b31e8323`).
+
+**Every map.** A fed world's texture pool takes every map a material binds, each by the hash of its sampler's name, though a plain mode samples the colour map alone; `OPENRAGE_WORLD_MAPS=colour` leaves the others out (`the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so`). The maps beside the colour are sized by distance and let go as the colour map is. What the device holds at the six cameras of `scripts/shots/gta5_world.shots` over the Legacy install, in MiB, by the script's dumps (`just shots`, 2026-12-01 at `115b44e66`; the first column is the same script on 2026-11-30 at the head of R74a, when every mesh was repacked to a vertex of 52 bytes in pages of 256 MiB):
+
+| Camera | Before the store | The colour map alone | Every map | Textures, colour alone | Textures, every map |
+|---|---|---|---|---|---|
+| street | 296 | 246 | 269 | 908 | 1,315 |
+| height | 299 | 250 | 272 | 1,168 | 1,616 |
+| country | 569 | 483 | 523 | 1,590 | 2,330 |
+| coast | 606 | 528 | 588 | 1,974 | 3,072 |
+| sea | 608 | 541 | 605 | 2,145 | 3,333 |
+| lake | 612 | 574 | 647 | 2,283 | 3,617 |
+
+Every map costs between 22 and 73 MiB more at a camera, and the most a camera holds with every map is 647 MiB, pages and textures together, against the 1 GiB the textures alone may keep and the 3 GiB the models may (`Budgets::of`). It fits, so every map is taken, and a world drawn by the game's own programs will find them on the device. Until one is, they are read and held for nothing a frame shows, which is what the switch is for.
+
 ### What the measures found
 
 What [R71m](../direction/Roadmap.md#r71m-the-measures-that-decide-the-design) measured of the frame and of RDR2 on 2026-11-27, at `cb55fc42` with this change, each with the command that measures it again; GTA VI's programs are in [GTA_VI_Builds.md](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to).
 
-**The deferred frame is six kinds of step and five passes no kind states.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws two frames today: a GTA V drawable in Shaded, and the GTA VI World screen, which branches on whether the day carries GTA VI's post. `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists both in order and counts the kinds (`cargo nextest run -p or-renderer --test the_frame_as_targets_and_passes --no-capture` prints the list); a pass added to the source, or a call that records into the frame added to, taken from or moved within `render_deferred`, fails it until it is entered. What kind a step is, whose program draws it and how often are a reading entered by hand.
+**The deferred frame is four kinds of step, each by a program of the game or by none.** `render_deferred` in `crates/runtime/or-renderer/src/viewport/game_frame.rs` draws one frame: a GTA V drawable in Shaded, or a GTA V Legacy world ([below](#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame)). `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` lists it in order and counts the kinds (`cargo nextest run -p or-renderer --test the_frame_as_targets_and_passes --no-capture` prints the list); a pass added to the source, or a call that records into the frame added to, taken from or moved within `render_deferred`, fails it until it is entered. What kind a step is, whose program draws it and how often are a reading entered by hand.
 
 | Target | Format | Written by |
 |---|---|---|
-| The G-buffer, four targets | `GBUFFER_FORMAT` | the G-buffer pass; the third's alpha by the shadow's receive and the terrain's, the fourth's red and green by the occlusion's last pass |
-| Depth and stencil | `DEPTH_STENCIL_FORMAT` | the G-buffer pass, the nearer the greater; the stencil holds a material (`MATERIAL_DEFAULT`, `MATERIAL_TREE`, `MATERIAL_CLEAR` where nothing drew) and, above it, a room's marks (`ROOM_BIT`) |
-| The sun's shadow | `MAP_FORMAT` of `shadow`, four tiles one above the other | the cast |
+| The G-buffer, four targets | `GBUFFER_FORMAT` | the G-buffer pass; the third's alpha by the shadow's receive, the fourth's red and green by the occlusion's last pass |
+| Depth and stencil | `DEPTH_STENCIL_FORMAT` | the G-buffer pass, the nearer the greater; the stencil holds a material (`MATERIAL_DEFAULT`, `MATERIAL_TREE`, `MATERIAL_CLEAR` where nothing drew) |
+| The sun's shadow | `MAP_FORMAT` of `shadow` | the cast |
 | The depth at half size, and two of occlusion | 16-bit float, 8-bit | the occlusion's passes |
 | The lit frame | `HDR_FORMAT` | the lighting pass and every pass after it until the frame is mapped |
 | The map of the sky | 16-bit float, with levels | the CPU, when the day changes (`ReflectionMap`) |
-| The cloud noise, the terrain's shadow, the copy water reads, the bloom's buffers, a history of two | their own | one pass or copy each |
-| The mapped frame, then the screen | the display's | the resolve, then the anti-aliasing or the sharpening |
+| The cloud noise, the copy water reads, the bloom's buffers | their own | one pass or copy each |
+| The mapped frame, then the screen | the display's | the resolve, then the anti-aliasing |
 
 | Kind of step | What it is | Where the frame uses it |
 |---|---|---|
-| Surfaces | a scene's surfaces, each by the program its material's effect has for the pass's route | the G-buffer, the cast, what blends, the water's fog, the dome and its two discs |
-| Buckets | the host's own shader over its buckets of instances | the World screen alone: the G-buffer, the cast, what glows, what blends |
-| Screen | one program over the whole target, with its stencil test, blend and write mask | the shadow's receive, the occlusion, the directional light, the noise, the bloom, the resolve with the background or the halo it maps where nothing drew, the anti-aliasing; GTA VI's history, grade, bloom and sharpening; the terrain's shadow |
-| Instances | one program over a mesh the host keeps, once a record of a list the frame wrote | the point, spot and capsule lights, the fog volumes, the distant lights, the coronas, a room's marks |
-| Copy | one texture into another | the copy water reads; GTA VI's history, grade and bloom back into the lit frame |
-| Measure | a compute program whose counts are read back late | the exposure's meter |
+| Surfaces | a scene's surfaces, each by the program its material's effect has for the pass's route; a world's entities, each mesh by the technique the game's rule gives its material | the G-buffer, the cast, what blends, the water's fog, the sky's dome and discs |
+| Screen | one program over the whole target, with its stencil test, blend and write mask | the shadow's receive, the occlusion, the directional light, the sky's noise, the bloom, the resolve with the background or the halo it maps where nothing drew, the anti-aliasing |
+| Instances | one program over a mesh the host keeps, once a record of a list the frame wrote | the light volumes, the distant lights, the fog volumes |
+| Copy | one texture into another | the copy water reads |
 
-The GTA V frame takes five of the six, every one but Buckets, and the World screen all six (`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted`). A row of a list must also state what the reading found in every kind: a condition on the frame's values (the occlusion's strength, whether the sun shines, whether a camera stands in a fog volume), one of several passes of a technique picked by them (the sky's variants, the directional light's), a stencil reference, a blend constant, and whether the pass keeps or clears what its target held. Five passes are no row as they stand, and each is code in `or-renderer` today:
+`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted` holds the list to the source, every step to a program of the game's or to none, and the four steps a world's entities are drawn in, the G-buffer's surfaces, its decals, the cast and what blends over the lit frame, to the game's programs. A row of a list must also state what the reading found in every kind: a condition on the frame's values (the occlusion's strength, whether the sun shines, whether a camera stands in a fog volume), one of several passes of a technique picked by them (the sky's variants, the directional light's), a stencil reference, a blend constant, and whether the pass keeps or clears what its target held.
 
-- **The world's cast**: four tiles of one target, each with its viewport, its view and the instances the CPU culled to it (`Cascades`, `draw_shadow`).
-- **The rooms' lamps**: a pass that marks the stencil and a pass of lamps for each box a frame has, up to `MOST_BOXES`, the marks kept or cleared by whether two boxes share their lamps (`record_rooms`).
-- **The terrain's shadow** is marched again only when the sun has turned since it last was.
-- **GTA VI's history**: two targets swapped from frame to frame, a camera offset every earlier step takes, and a history thrown away by how far the camera went.
-- **The meter**: counts read back a frame or two late, which set a later frame's exposure, and no pass while a read is pending. It is the one such pass of the GTA V frame.
+Between passes the CPU picks the sky's variant and writes its constants, builds the map of the sky when the day changes, writes each list of lights as records, and writes every constant, a game program's by the name its reflection gives it (`EngineConstants::values`, `lighting_values` and each pass's own). The bloom is already a list of steps as data (`plan` in `crates/runtime/or-renderer/src/game_shaders/bloom.rs`).
 
-Between passes the CPU fits the cascades and culls the instances to them, picks the sky's variant and writes its constants, builds the map of the sky when the day changes, writes each list of lights as records, and writes every constant: a game program's by the name its reflection gives it (`EngineConstants::values`, `lighting_values` and each pass's own), a host shader's as one block. The bloom of the GTA V frame is already a list of steps as data (`plan` in `crates/runtime/or-renderer/src/game_shaders/bloom.rs`). Of the World screen's steps that run a program, more are GTA V Legacy's than OpenRage's: the shadow's receive, the occlusion, the directional light and the light volumes, the sky's noise, dome and discs, the distant lights, the coronas, the fog volumes and the resolve all come from the borrowed pack.
-
-**A fallback surface and a game's program share one frame's targets in the GTA V frame.** The G-buffer pass records the scene's surfaces by the pack's programs and then the host's buckets by its own shader into the same four targets and the same depth and stencil; the cast and the pass of what blends take both the same way. Each brings its own vertex buffers and pipeline, so nothing of a vertex layout is shared; what is shared is the encoding, which the host's shader writes as the game's programs do (`the_games_passes_light_an_instance_of_the_world_as_they_light_a_surface_of_the_default_effect`), and the stencil's material. `a_surface_of_the_games_own_effect_and_an_instance_of_the_world_fill_one_g_buffer_and_hide_each_other_by_its_one_depth` draws one of each into one frame and reads the G-buffer where each hides the other. Both need a pack (`OPENRAGE_GAME_PACK`) and a device, so the default tier ignores them. GTA VI's own frame is another matter: its pixel programs write their own targets over a float depth with no stencil (`TARGETS` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs`), and a surface its programs do not draw is drawn after the frame is lit, as Material over the same depth, never into those targets.
+**A world's entities enter that frame's G-buffer and its shadow map, and no other target.** In the plain modes a world is drawn by the host's own program, in the viewport's forward passes ([the world session](#the-world-session)). GTA VI's own frame is another matter: its pixel programs write their own targets over a float depth with no stencil (`TARGETS` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs`), and a surface its programs do not draw is drawn after the frame is lit, as Material over the same depth, never into those targets.
 
 **RDR2's maps and types are GTA V's, in paged metadata under another head.** `crates/io/or-io-verify/tests/rdr2_world_census.rs` mounts an install with the keys its executable unlocks, counts every file by extension, puts a sample of each world extension to every reader that could take it, and looks in the bodies for what a world asks (`OPENRAGE_GAME_ROOT`, then `cargo nextest run --profile all -p or-io-verify --test rdr2_world_census --no-capture`). On the owner's install:
 
@@ -2583,7 +2729,10 @@ and counts a pass as built only when every stage it names is, by stage set and b
 technique, and with `--device` builds each pass of a vertex stage and at most a pixel stage as one pipeline and classifies how the pixel inputs meet the vertex outputs (`signature`). `translate-check` also counts each translated module's bindings against its
 container's reflection (`bindings`). `bake-pack` (`spirv_pack`) writes the SPIR-V
 pack: one legalized module per program a pass runs and a manifest of what each
-binds and which pass runs which (types in `or-io`'s `spirv_pack`). With its
+binds, which pass runs which and the render states each pass sets (types in `or-io`'s `spirv_pack`).
+`census` needs no translator: from the effect files it prints what each pass binds and states, every
+constant buffer's class and the bytes a draw writes, and with a pack what cannot be built
+([the census](../direction/Shader_Pipeline_Design.md#what-the-effects-state)). With its
 `render-drawable` feature, `render-drawable` draws one drawable of a file or an install
 with a pack into a PNG, taking the scene from `or-cli`'s `export_scene` and the textures
 from the `.ytd` beside it, and `render-census` counts how much of an install's
@@ -2630,7 +2779,7 @@ values and the canonical writer.
   decompressed payload with pointer resolution, read as bytes; `PgRscBuilder`
   lays one out.
 - System memory is addressed from `0x50000000` and graphics memory from
-  `0x60000000` (`crates/io/or-io/src/constants.rs`). `IoError`
+  `0x60000000` (`crates/io/or-io/src/constants.rs`). `Error`
   (`crates/io/or-io/src/error.rs`) is this machinery's error.
 - ⚠ `ErrorMode::Lenient`, the default, succeeds with less than the file holds:
   a dictionary skips an entry it cannot read. A read path with no compiled
@@ -2773,14 +2922,16 @@ and opens the next.
 |---|---|
 | `src/state/world_session.rs` | `WorldSession`, what the screen and the panel ask (where it stands, its capabilities, its title's options, its camera and hour, what is waited for, what could not be read with its reason), and `WorldFeed`, what the bridge takes and tells back: the last selection, models and textures as plain data, the look's frame values, where a model stands on the device |
 | `src/state/world_session/driven.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
-| `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, decoded on a reader to the vertices the plain pass draws, and to the `Shape` a pick tests |
+| `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, handed on as they are with the maps each mesh's shader binds (`arrived`), its positions alone decoded on a reader to the `Shape` a pick tests |
 | `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own, draws a map as its document's tree places it (`lay_document`) and states `Capability::Pick` and `Capability::Edits` |
 | `src/state/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
 | `src/state/gta6_world_delete.rs` | an entity taken out from the World screen, a submodule of `gta6_map`: `delete_gta6_world_selection` asks the session which maps the removal renumbers (`WorldSession::renumbered_with`, from the index's parent names), reads those no document holds on a worker (`WorldRemoval`, a job the list shows and stops), and `poll_world_removal` makes `or_world_gta6::edit::entities`' removal a step of each document, kept as one group (`MapsWork::world_groups`) that `world_step_follows` steps together from `AppState::step` |
 | `src/state/gta6_world_fits.rs` | whether the map document the World screen last changed still fits its archive: `world_fit_is_asked` plans its save on a worker with `AppState::archive_copy_plan`, the plan File ▸ Save into a copy of the archive… makes, writing nothing; `world_fit` gives the `Fit` of the document's revision and asks again where it changed |
 | `src/ui/panels/world_viewer_keys.rs` | the keys of a World view, shared by GTA V's and GTA VI's: `holds_keys` (a field that holds the keyboard takes its keys), `fly`, `world_command`, `edit_key` and `run`, which runs Undo, Redo and Delete for a view that holds the keyboard and the view's own command |
-| `src/render/viewport/world_plain.rs` | the bridge's path for a feed: pages of the kind the GTA VI world's are, one material a colour map and bucket, instances culled by their spheres and laid a run a model and level, the sun, the ambient light, the exposure and the clear colour from the look (`lit_by`), the world's water as one mesh (`water_mesh`), and the look's sky, the far lights and what glows (`sky_of`, `point_of`, `glows`) |
+| `src/render/viewport/world_plain.rs` | the bridge's path for a feed: each mesh in the renderer's store as its file lays it, one material a colour map and bucket, every other map a material binds brought to the device where the budgets say so, instances culled by their spheres and laid a run a model and level, drawn in the plain mode chosen for the world under the viewport's own lights and background |
+| `src/render/viewport/world_host.rs` | what that path and GTA VI's bridge both call ([the store](#what-the-store-holds-and-what-it-measured)): the budgets, a mesh of the store as the renderer draws it, a material made again, a frame's draws handed over, and the overlay's draws of what is picked (`marks`) |
 | `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
+| `src/ui/panels/world_viewer_shaded.rs` | the panel's Shaded section of a fed world: what the frame of the game's own shaders drew by each material's own effect, by the default effect and not at all, the switch that marks those, and what is not fed yet; or why the frame is Material |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
 | `src/state/workbench/world_tool.rs` | the World screen's manipulator: `WorldTool` (the tool, the handle under the pointer and the drag under way), `world_gizmo`, and a drag as `world_drag_begins`, `world_drag_moves`, `world_drag_ends` and `world_drag_given_up` |
 | `src/state/workbench/world_add.rs` | adding and copying on the World screen: `WorldAdd` (the Add field's text, the model chosen and the add that waits for its place), `world_add_suggestions` over `or_world_gta5::find::models_typed`, `add_world_object`, `world_add_settles` and `duplicate_world_selection`, each an envelope of `store::ADD` into the map `store::added_map` gives |
@@ -2807,9 +2958,9 @@ and opens the next.
   but never the Escape that leaves a clean frame
   (`a_click_in_the_view_selects_what_stands_at_that_pixel_and_escape_lets_it_go`). The panel's
   Selection section is `selection_lines` with three buttons, shown where the world states
-  `Capability::Pick`. The bridge lays the picked node with
-  `PICKED_TINT`, asked of the feed as `picked_node`, and with it every instance of its model laid
-  exactly where it stands: `Picked::twins` names those, the panel says each, and which of two such
+  `Capability::Pick`. The bridge marks the picked node, asked of the feed as `picked_node`, by the
+  renderer's overlay (`marks`, `set_world_picked`, in the tint `PICK_TINT`), and with it every
+  instance of its model laid exactly where it stands: `Picked::twins` names those, the panel says each, and which of two such
   the device shows is only the order they are drawn in. ⚠ A model the device let go is not drawn and
   is not met. ⚠ The position is copied through GTA V's script forms whatever the title: a title
   with script forms of its own would need a slot for them.
@@ -2884,12 +3035,11 @@ and opens the next.
   and names what was met from its map's body read again (`Bodies`): the node's place is
   `Instance::node`, which the streamer now states for every instance it lays. `poll` takes the
   answer as the same `Picking`, and tells the viewer what to tint (`Viewer::picked`, a `Tinted`):
-  the bridge asks the layout to lay those instances as picked (`Layout::picked`), which is
-  `or_renderer::world::PICKED` in the instance's `cast_only`, and lays the frame out again when
-  the pick changes. ⚠ The tint is not laid in the instance's own tint, as the plain pass lays
-  GTA V's: a model's own material takes none of an instance's tint, so the world's program
-  multiplies the albedo of a picked instance by `PICKED_TINT` itself, in the G-buffer and in the
-  plain modes alike. The address is the archive, the offset of the
+  the bridge asks the layout which of the instances it laid are those (`Layout::picked`,
+  `picked_laid`), hands their meshes to the renderer's overlay (`set_world_picked`), and lays the
+  frame out again when the pick changes. The overlay draws them again after the world in the flat
+  tint `PICK_TINT`, tested against the frame's depth, so no surface's shading knows of a pick and
+  an instance keeps its own tint and fade. The address is the archive, the offset of the
   map's body and the place, the words `rpf map-entity` takes, the archive between quotes where
   its path holds a space
   (`an_archive_whose_path_holds_a_space_is_one_word_of_the_address`). ⚠ Each click's thread
@@ -2910,10 +3060,9 @@ and opens the next.
   `what_another_node_places_exactly_where_the_picked_stands_is_named_as_its_twin`,
   `a_click_at_a_pixel_selects_the_entity_that_stands_there_and_a_click_on_the_sky_lets_go` (a
   session over a viewer of its own, on a world `World::of_maps` holds by hand),
-  `what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before`,
-  `the_program_multiplies_a_picked_instance_by_the_tint_the_renderer_states` and, on a device with
-  a pack,
-  `a_picked_instance_of_a_models_material_fills_the_g_buffer_in_the_tint_of_a_pick_and_a_tint_alone_does_not`.
+  `what_a_person_picked_is_laid_as_picked_and_nothing_else_is_laid_otherwise_than_before` and, on
+  a device,
+  `what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark`.
   ⚠ The shapes are a second copy of the positions and indices of every model on the device; what
   that costs in memory is not measured. ⚠ The view's click, the panel's section and the opening of
   the map's document are drawn by `scripts/shots/gta6_world_pick.shots` on a build, and by no
@@ -2924,9 +3073,7 @@ and opens the next.
   7,647; the unselected frame of the program before the pick's change differed from the one
   after in 7,791. **Open in the Map screen** showed the entity's map with that entity selected,
   at the position the World panel gave. `the_world_reads_as_its_reference_says` held after the
-  change to the digests written before it, 961 of 961 on that build, 2026-11-29. ⚠ Back from the
-  Map screen the World view is over-exposed until its exposure has converged again; whether the
-  screen did so before this change was not checked.
+  change to the digests written before it, 961 of 961 on that build, 2026-11-29.
 - **An edit.** `WorldSession::opened` lends the opened world and its index to the thread that
   draws, where the project's store applies; `lay` hands the session's thread the body of each map
   an edit changed, or none for a map the install's body stands for again, and the thread hands
@@ -2978,7 +3125,7 @@ and opens the next.
   draws with too; the World view paints its lines with egui over the frame's image, so no pass
   of a title lights it. A drag changes nothing but how the frame draws the picked node:
   `WorldSession::shift_picked` hands the session a matrix, `WorldFeed::picked_shift` hands it to
-  the bridge, and the plain pass lays that node, and no twin of it, through it with its sphere
+  the bridge, which lays that node, and no twin of it, through it with its sphere
   (`the_picked_node_is_laid_through_the_shift_of_a_drag_and_a_twin_of_it_is_not`). Letting go
   asks `world_edit` for what the handle changed alone: a move, a turn, or a scale, which is
   `first_edit::Change::Scale` through `store::scale_to`. ⚠ The shift stands after the drag until
@@ -3002,60 +3149,17 @@ and opens the next.
   each is read once a frame. A stand-in box is asked of no reader, so an entity with no archetype
   draws nothing; the session counts such instances and the lists no body lays out (`Undrawn`), and
   the panel says how many.
-- **Light.** The plain pass adds a fixed ambient light and has no exposure of its own, so `lit_by`
-  hands the look's ambient light over as a tint of every instance, divides the key by that tint,
-  and the renderer's `set_plain_exposure` exposes the frame under a shoulder
-  (`a_noon_sun_south_of_overhead_lights_the_ground_and_a_wall_above_a_floor_once_exposed_and_an_exposure_of_one_changes_nothing`,
-  which needs the renderer's `gpu-tests` feature). ⚠ The exposure rides in the fourth number of the
-  camera's place in its uniform, which no program read, and at 1, where the renderer begins and
-  where a frame no session feeds is put back, the pass returns what it lit untouched: GTA VI's
-  frame in the plain pass is as it was. Measured with normals read at six cameras of Legacy on
-  2026-11-28, by a count added for the run and removed: 35,900 of 36,000 meshes state a normal,
-  which sides with the facing of its triangles at 11,384,295 vertices and against it at 132,729, so the dark
-  ground seen from height was the sun overhead, the ambient light unused and no exposure, not
-  normals.
-- **Sky, far lights, glow and tint.** `WorldFeed::sky` hands the look's `SkyFacts` and
-  `WorldFeed::lights` the far lights of the bodies in the forest that are lit in the hour, gathered
-  on the session's thread when the hour or a body's count of lights changes (`lights_of` in
-  `src/state/world_session/driven/lit.rs`,
-  `the_far_lights_of_the_bodies_streamed_are_handed_for_the_hours_their_files_light_them_in`). The
-  renderer draws both in `crates/runtime/or-renderer/src/world/plain_sky.rs`: `PlainSky`, one
-  triangle over the target drawn first in the opaque pass with no depth written, its view rays
-  taken from the camera moved to the origin, and `PlainLight`, a round point added over the frame
-  and tested against the depth the world wrote, no smaller than `LEAST_PIXELS` and dimmer the
-  smaller that makes it
-  (`the_sky_runs_from_its_horizons_colour_to_its_zeniths_and_the_disc_stands_where_the_sun_does`,
-  `a_far_light_is_drawn_no_smaller_than_the_least_and_dimmer_the_farther`). ⚠ Neither exists
-  until `set_plain_sky` or `set_plain_lights` is first given one, a frame of the game's passes
-  draws neither, and `light_world_feed` takes both away on a frame no session feeds: GTA VI's
-  frame in the plain pass is as it was, and a session that states no far light draws none of the
-  session before it
-  (`a_fed_frame_draws_its_looks_sky_and_its_far_lights_and_a_frame_no_session_feeds_draws_neither`).
-  The two programs are held to `PlainSky::colour` and `light_drawn`, which are their arithmetic
-  on the CPU, by the pixels of a frame drawn on a device, which a wireframe draws neither into
-  (`the_sky_and_a_far_light_reach_the_frame_at_the_colours_stated_and_a_wireframe_draws_neither`).
-  A material whose surface glows is made in the renderer's emissive family, which the plain pass
-  draws at its own colour, and the instances of a mesh it draws are laid a second time past the
-  rest with no tint of the day; one that glows by night alone is made again when the sky's
-  `night` crosses a half
-  (`a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day_and_one_of_the_night_only_by_night`).
-  An instance's own tint, `Instances::tint`, multiplies the day's
-  (`an_instance_takes_the_colour_its_body_states_over_the_days_tint`). Looked at on the Legacy
-  install on 2026-11-29 by `scripts/shots/gta5_world_hours.shots` at 1600 by 900 (shots in
-  scratch, no suite of the tree holds these figures): at the height camera at midnight the
-  session held 20,045 far lights, of which the camera saw 8,508, and 310 draws glowed, against
-  305, 242 and 23 at noon; at the field camera at noon 53,540 instances were selected where
-  2,589 were before grass was laid, and no list was counted as not laid out where 1,005 were.
-  The Enhanced install gave the same counts of lights at that camera.
-- **Water, weather and formats.** The session reads the world's water once it opens and hands it
-  to the feed; the bridge draws it after the instances, blended, with no sphere. A session opens
-  under the first weather its title names and `set_weather` changes it
+- **Light.** A fed world draws in the plain mode chosen for it, Material at first, and in Shaded by
+  the game's own programs where its panel offers it and a pack of them is read
+  (`a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_in_shaded_only_where_offered_with_a_pack`); in a plain mode each
+  material one colour map, under the key light and over the background the viewport has: the bridge sets
+  no light, sky, exposure, water or glow of its own
+  (`a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`). An instance's tint is
+  what its body states (`an_instance_takes_the_colour_its_body_states`).
+- **Weather and formats.** A session opens under the first weather its title names and
+  `set_weather` changes it
   (`a_map_a_weather_gates_is_in_under_that_weather_and_out_under_the_one_the_world_opens_with`).
   DXT3 goes to the device as BC2, and coverage alone as black under that coverage (`on_device`).
-  On a device, a fed frame takes its look's exposure, draws its water as one instance past the
-  selection's, is laid out again when the sky's tint changes, and the next frame no session
-  feeds is put back to the exposure the renderer began with
-  (`a_fed_frame_takes_its_looks_exposure_and_draws_its_water_and_a_frame_no_session_feeds_is_exposed_no_more`).
 - **The pick, looked at.** On the Legacy install on 2026-11-28, by `scripts/shots/gta5_world_pick.shots`
   at 1600 by 900 with the panel open (shots in scratch, no suite of the tree holds this): a click
   on a far building selected entity 17 of a map file of the heist pack, at its far level, and a
@@ -3066,7 +3170,8 @@ and opens the next.
   file as placing it a second time. One copy of a map streams since the same day
   ([what streams](#what-streams-of-a-gta-v-mount)). Of the view's pixels, those that differ from the shot before the
   click by more than 24 of 255 in a channel: 19,107 for the building, and for the palm none while
-  the picked node alone was tinted and 3,341 once its twin was tinted with it.
+  the picked node alone was tinted and 3,341 once its twin was tinted with it, the tint then a
+  multiplier of the surface's colour and not the overlay.
 - **Measured.** On the owner's Mac on 2026-11-28, with the code as this section first described
   it, by a shots script kept in scratch at 1600 by 900 pixels (no suite of the tree holds these
   figures). At a street camera
@@ -3272,7 +3377,10 @@ the format-agnostic timeline both previews use.
 A paged format is three registrations and no lines in `src/`: a `FormatHandler`
 in `src/state/format_handlers.rs` (which extensions name it), a
 `PayloadHandler` (how to read, write and create it) and a `FormatCapabilities`
-row (what the editor can do with it). A `kinds` row is optional; without one
+row (what the editor can do with it). A builtin `PayloadHandler` reads through
+`or_io::from_bytes_as`, which picks the owned root from the extension and the
+RSC7 version, and saves through `Asset::to_bytes_repairing`; only `.ypt` (its
+canonical step) and `.ysc` (its decompiled listing) add to that. A `kinds` row is optional; without one
 the row is visibly provisional
 (`a_format_nobody_described_gets_an_obviously_provisional_row`).
 `src/state/adding_a_format.rs` declares a format inside itself and walks
@@ -3317,7 +3425,7 @@ edits returns them from `edited_sections`, and `src/state/gta6_resource_save.rs`
 loose resource.
 
 `src/state/capabilities.rs` is the table, builtins plus a process-global behind
-a lock, keyed by `kind` because a `FormatId` cannot name an archive, a text
+a lock (per thread in a test build, `plugins/README.md`), keyed by `kind` because a `FormatId` cannot name an archive, a text
 document or a metadata document. Every other field is an `Option` cell, and
 `None` is the usual answer:
 

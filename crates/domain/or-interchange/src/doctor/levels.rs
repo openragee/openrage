@@ -4,7 +4,7 @@
 //! declarations, so it draws with the same materials and reads the same channels, and only each geometry's vertices and
 //! triangles are fewer. The high level is not touched. A level is never given a material or a layout of its own.
 
-use or_io::error::{IoError, Result};
+use or_io::error::{Error, Result};
 use or_io::gta5::RmcDrawable;
 
 use super::decimate::decimate;
@@ -90,8 +90,9 @@ impl LevelReport {
 }
 
 fn refuse<T>(context: impl Into<String>) -> Result<T> {
-    Err(IoError::InvalidData {
-        context: context.into(),
+    Err(Error::Invalid {
+        what: "Invalid data".into(),
+        why: context.into(),
     })
 }
 

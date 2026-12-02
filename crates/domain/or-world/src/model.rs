@@ -254,6 +254,12 @@ pub struct Light {
     pub fade: (f32, f32),
     /// The hours it is lit in, a bit an hour.
     pub hours: u32,
+    /// How fast it fades out to its range.
+    pub exponent: f32,
+    /// How bright the glow about its source is, before its intensity; nought where it has none.
+    pub corona: f32,
+    /// The number its title matches it by against a light of a streamed model, which then takes its place; nought where it states none.
+    pub id: u32,
 }
 
 /// A box that hides what stands behind it.
@@ -423,7 +429,7 @@ pub fn rows_at(at: Vec3) -> [[f32; 4]; 3] {
 }
 
 /// What a vertex element means to a shader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Semantic {
     Position,
     Normal,
@@ -435,28 +441,54 @@ pub enum Semantic {
 }
 
 /// How a vertex element is stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ElementFormat {
+    F32,
     F32x2,
     F32x3,
     F32x4,
     U8x4Norm,
     U8x4,
+    F16,
     F16x2,
+    F16x3,
     F16x4,
+    /// Three signed numbers of ten bits each, from −1 to 1, and two bits more, in four bytes.
+    S10x3Norm,
+    U16Norm,
+    U16x2Norm,
+    U8x2Norm,
+    I16x2,
+    I16x4,
 }
 
 impl ElementFormat {
     /// Its bytes.
     pub fn size(self) -> u32 {
         match self {
-            Self::F32x2 => 8,
+            Self::F16 | Self::U16Norm | Self::U8x2Norm => 2,
+            Self::F32
+            | Self::U8x4Norm
+            | Self::U8x4
+            | Self::F16x2
+            | Self::S10x3Norm
+            | Self::U16x2Norm
+            | Self::I16x2 => 4,
+            Self::F16x3 => 6,
+            Self::F32x2 | Self::F16x4 | Self::I16x4 => 8,
             Self::F32x3 => 12,
             Self::F32x4 => 16,
-            Self::U8x4Norm | Self::U8x4 | Self::F16x2 => 4,
-            Self::F16x4 => 8,
         }
     }
+}
+
+/// The four numbers of an element stored as [`ElementFormat::S10x3Norm`]: three of ten bits, then one of two, each signed and from −1 to 1.
+pub fn tens_of(bytes: [u8; 4]) -> [f32; 4] {
+    let raw = u32::from_le_bytes(bytes);
+    // Shifted to the top of the word and back, so that its own top bit is its sign.
+    let signed = |shift: u32, bits: u32| ((raw >> shift) << (32 - bits)) as i32 >> (32 - bits);
+    let ten = |shift: u32| (signed(shift, 10) as f32 / 511.0).max(-1.0);
+    [ten(0), ten(10), ten(20), (signed(30, 2) as f32).max(-1.0)]
 }
 
 /// One element of a vertex.
@@ -486,18 +518,6 @@ pub enum Alpha {
     Blend,
 }
 
-/// Whether a surface gives light of its own, and when.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Glow {
-    /// It is lit as any surface is.
-    #[default]
-    None,
-    /// It shows its own colour whatever lights it, at every hour.
-    Always,
-    /// It shows its own colour by night, and is lit as any surface by day.
-    Night,
-}
-
 /// What the plain pass draws a mesh with where no program of the game does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Surface {
@@ -506,7 +526,6 @@ pub struct Surface {
     pub alpha: Alpha,
     /// Linear red, green, blue and alpha its colour is multiplied by.
     pub tint: [f32; 4],
-    pub glow: Glow,
 }
 
 impl Default for Surface {
@@ -516,7 +535,6 @@ impl Default for Surface {
             normal: None,
             alpha: Alpha::Opaque,
             tint: [1.0; 4],
-            glow: Glow::None,
         }
     }
 }
@@ -597,31 +615,6 @@ pub struct Texture {
     pub format: TextureFormat,
     pub srgb: bool,
     pub levels: Vec<Vec<u8>>,
-}
-
-/// What the moment alone decides of a frame, as the host and the plain pass need it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrameFacts {
-    /// A unit vector towards the sun.
-    pub sun: Vec3,
-    /// Linear red, green and blue.
-    pub key: [f32; 3],
-    pub ambient: [f32; 3],
-    pub exposure: f32,
-    pub clear: [f32; 3],
-}
-
-/// The sky of a moment as the plain pass draws it: linear red, green and blue.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SkyFacts {
-    pub zenith: [f32; 3],
-    pub horizon: [f32; 3],
-    /// The colour of the sun's disc; black for none.
-    pub sun_disc: [f32; 3],
-    /// The disc's angular radius, in radians.
-    pub sun_radius: f32,
-    /// How far the lights of the night are on, 0 by day to 1 by night.
-    pub night: f32,
 }
 
 /// A corner of a level rectangle, by the compass.

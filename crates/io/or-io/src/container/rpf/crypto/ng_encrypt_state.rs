@@ -22,7 +22,7 @@ pub fn derive_encrypt_state(
     progress: &dyn Fn(EncryptDeriveProgress),
 ) -> Result<Gta5NgEncryptState> {
     if decrypt_tables.len() != NG_DECRYPT_TABLE_ROUNDS {
-        return Err(crate::error::IoError::RpfCryptoFailed {
+        return Err(crate::error::Error::RpfCryptoFailed {
             mode: "NG",
             message: format!(
                 "expected {} decrypt-table rounds, got {}",

@@ -45,7 +45,10 @@ impl AppState {
         if self.workbench.held_by_another.is_some() {
             return Some(crate::i18n::tr(READ_ONLY));
         }
-        let is_a_model = matches!(row.source_kind.as_deref(), Some("drawable" | "drawables"));
+        let is_a_model = matches!(
+            row.source_kind.as_deref(),
+            Some(models::DRAWABLE | models::DRAWABLES)
+        );
         if row.kept != Kept::Source || !is_a_model {
             return Some(tr!(
                 "Only a drawable or a drawables source has geometry to replace"
@@ -66,7 +69,7 @@ impl AppState {
             return;
         };
         let (folder, refused) = (row.path.clone(), self.replace_geometry_refused(row));
-        let dictionary = row.source_kind.as_deref() == Some("drawables");
+        let dictionary = row.source_kind.as_deref() == Some(models::DRAWABLES);
         if let Some(why) = refused {
             self.show_info_toast(why);
             return;

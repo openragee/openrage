@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
+use or_renderer::game_shaders::store::Sizes;
 
 /// The bytes of models, and of textures, put on the device in one frame; the rest wait for the next.
 const MODELS_A_FRAME: u64 = 48 << 20;
@@ -39,6 +40,17 @@ pub(super) struct Budgets {
     pub most_buffer: u64,
     /// The longest side a texture is asked for at, in pixels.
     pub most_side: u32,
+    /// Whether every map a material binds is brought to the device, where only its colour map is else.
+    pub every_map: bool,
+}
+
+/// The variable that says which maps of a material a fed world brings to the device: `colour` for its colour map alone, anything else, or nothing, for every map it binds.
+// ⚠ The plain modes sample the colour map alone; every map is what a game's programs sample. What the others cost the device is measured in the crate reference, and this is the one switch that leaves them out.
+pub(super) const MAPS_VARIABLE: &str = "OPENRAGE_WORLD_MAPS";
+
+/// Whether `value` of [`MAPS_VARIABLE`] leaves every map but the colour map out.
+pub(super) fn colour_alone_set(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value.trim().eq_ignore_ascii_case("colour"))
 }
 
 /// The variable a person sets to the device memory, in MiB, the world's budgets are worked out from, where the device states none.
@@ -72,6 +84,17 @@ impl Budgets {
             ),
             most_buffer: limits.max_buffer_size,
             most_side: limits.max_texture_dimension_2d,
+            every_map: true,
+        }
+    }
+}
+
+impl Budgets {
+    /// What the store's pages take of the budgets.
+    pub(super) fn sizes(&self) -> Sizes {
+        Sizes {
+            page: self.page,
+            most_buffer: self.most_buffer,
         }
     }
 }
@@ -82,9 +105,8 @@ pub struct WorldCost {
     /// The whole of the frame's world on the CPU, and whether it laid the world out again.
     pub refresh: Duration,
     pub laid: bool,
-    /// Of the frame: putting what arrived on the device, and working out the day and the lights about the camera.
+    /// Of the frame: putting what arrived on the device.
     pub taking: Duration,
-    pub lights: Duration,
     /// Of the last layout: drawing the occluders, the cull and the placing, and all of it.
     pub occlude: Duration,
     pub cull: Duration,
@@ -94,14 +116,15 @@ pub struct WorldCost {
     pub hidden: usize,
     /// Occluder boxes and models drawn.
     pub occluders: (usize, usize),
-    /// Instances laid out, and those of them laid out for their shadow alone.
+    /// Instances laid out.
     pub laid_instances: usize,
-    pub shadow_only: usize,
     /// Bytes of models and of textures put on the device this frame.
     pub uploaded: (u64, u64),
     /// Models and textures let go so far, and those of them that came back.
     pub evicted: (u64, u64),
     pub reread: (u64, u64),
+    /// Of the frame, where the game's own programs draw the world: making its draws with what the game sets for each, and recording the whole frame's calls.
+    pub fed: (Duration, Duration),
 }
 
 /// How many entries each of the world's maps and sets holds, for a census of what grows.
@@ -116,7 +139,6 @@ pub struct WorldSets {
     pub materials: usize,
     pub free_materials: usize,
     pub material_keys: usize,
-    pub palettes: usize,
     /// The models and the textures remembered as let go.
     pub gone: (usize, usize),
 }
@@ -134,7 +156,6 @@ impl super::WorldGpu {
             materials: self.materials.len(),
             free_materials: self.free_materials.len(),
             material_keys: self.material_of.len(),
-            palettes: self.palettes.len(),
             gone: (self.gone.0.len(), self.gone.1.len()),
         }
     }

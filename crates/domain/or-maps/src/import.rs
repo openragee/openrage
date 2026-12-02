@@ -44,9 +44,30 @@ fn extension(name: &str) -> String {
         .map_or(String::new(), |(_, e)| e.to_ascii_lowercase())
 }
 
+/// Why importing or forgetting map sources failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    MetadataExtract(String),
+    #[error("becomes a {kind} source, and a maps module holds map files, type files, models and textures")]
+    UnsupportedRole { kind: String },
+    #[error("{0}")]
+    Decompile(String),
+    #[error("{0}")]
+    Model(#[from] crate::model::Error),
+}
+
 /// Make a source of one game file in `folder`, and return its folder; the pack is not told of it ([`learn`] does that).
-pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, Error> {
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let stem = file.name.rsplit_once('.').map_or(file.name, |(s, _)| s);
     match extension(file.name).as_str() {
         ext @ ("ymap" | "ytyp") => or_source::metadata::extract(
@@ -62,20 +83,21 @@ pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, String> {
             },
         )
         .map_err(|problems| {
-            problems
-                .iter()
-                .map(|p| p.message.clone())
-                .collect::<Vec<_>>()
-                .join("; ")
+            Error::MetadataExtract(
+                problems
+                    .iter()
+                    .map(|p| p.message.clone())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
         }),
         ext => {
             // ⚠ A source of a kind the module holds no role for would join a set whose rules then call it unreadable.
             if let Some(row) = game_import::kind_of(ext) {
                 if crate::facts::role_of(row.kind, ext).is_none() {
-                    return Err(format!(
-                        "becomes a {} source, and a maps module holds map files, type files, models and textures",
-                        row.kind
-                    ));
+                    return Err(Error::UnsupportedRole {
+                        kind: row.kind.to_string(),
+                    });
                 }
             }
             game_import::decompile(
@@ -88,6 +110,7 @@ pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, String> {
                     ..Origin::default()
                 },
             )
+            .map_err(Error::Decompile)
         }
     }
 }
@@ -104,15 +127,15 @@ pub fn learn(
     folder: &Path,
     made: &[PathBuf],
     into: Option<&str>,
-) -> Result<Option<(String, bool)>, String> {
+) -> Result<Option<(String, bool)>, Error> {
     let mut model = if folder.join(crate::model::FILE).is_file() {
-        Maps::read(folder).map_err(|e| e.to_string())?
+        Maps::read(folder)?
     } else {
         Maps::new()
     };
     if made.is_empty() {
         if !folder.join(crate::model::FILE).is_file() {
-            model.write(folder).map_err(|e| e.to_string())?;
+            model.write(folder)?;
         }
         return Ok(None);
     }
@@ -139,13 +162,13 @@ pub fn learn(
             }
         }
     }
-    model.write(folder).map_err(|e| e.to_string())?;
+    model.write(folder)?;
     Ok(Some((id, new)))
 }
 
 /// Take the source folders `gone` (names of the module's folder, with `/`) out of every set that names them, and the sets left with no source because of it out of the pack. Whether the model changed.
-pub fn forget(folder: &Path, gone: &[String]) -> Result<bool, String> {
-    let mut model = Maps::read(folder).map_err(|e| e.to_string())?;
+pub fn forget(folder: &Path, gone: &[String]) -> Result<bool, Error> {
+    let mut model = Maps::read(folder)?;
     let before = model.clone();
     for set in &mut model.maps {
         set.sources.retain(|source| !gone.contains(source));
@@ -159,7 +182,7 @@ pub fn forget(folder: &Path, gone: &[String]) -> Result<bool, String> {
     if model == before {
         return Ok(false);
     }
-    model.write(folder).map_err(|e| e.to_string())?;
+    model.write(folder)?;
     Ok(true)
 }
 
@@ -168,21 +191,24 @@ pub fn add_files(
     folder: &Path,
     incoming: &[Incoming<'_>],
     into: Option<&str>,
-) -> Result<Added, String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+) -> Result<Added, Error> {
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let mut added = Added::default();
     for file in incoming {
         // A manifest of the game is kept as it is: the manifest of the pack's own maps is written from it.
         if extension(file.name) == "ymf" {
             match crate::manifest::keep(folder, file.bytes) {
                 Ok(path) => added.kept.push(path),
-                Err(why) => added.refused.push((file.name.to_string(), why)),
+                Err(why) => added.refused.push((file.name.to_string(), why.to_string())),
             }
             continue;
         }
         match add_one(folder, file) {
             Ok(dir) => added.made.push(dir),
-            Err(why) => added.refused.push((file.name.to_string(), why)),
+            Err(why) => added.refused.push((file.name.to_string(), why.to_string())),
         }
     }
     if let Some((id, true)) = learn(folder, &added.made, into)? {

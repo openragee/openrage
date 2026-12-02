@@ -6,10 +6,8 @@
 //! with the path a case names.
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::{key, Shell};
-use super::the_wardrobe_operations_on_screen::{
-    a_shell_with_two_jackets, click_on, names, put, shows, until,
-};
+use super::frames_of_the_shell::{key, names, shows, Shell};
+use super::the_wardrobe_operations_on_screen::{a_shell_with_two_jackets, click_on, put, until};
 use crate::platform::file_dialogs;
 use crate::ui::commands::{self, Action};
 use crate::ui::theme;

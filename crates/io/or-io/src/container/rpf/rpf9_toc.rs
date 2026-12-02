@@ -15,13 +15,13 @@ use std::ffi::OsStr;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use byteorder::{BigEndian, ByteOrder, LE};
+use crate::bytes::{be, le};
 
 use super::gta6_extract;
 use super::gta6_keygate;
 use super::gta6_strings::StringCipher;
 use super::rpf9::Rpf9Header;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The environment variable that names a user's GTA VI key snapshot.
 pub const GTA6_SNAPSHOT_ENV: &str = "OPENRAGE_GTA6_KEYS";
@@ -125,23 +125,23 @@ impl<'a> Cursor<'a> {
     }
 
     fn u32(&mut self) -> Result<u32> {
-        Ok(LE::read_u32(self.take(4)?))
+        Ok(le::read_u32(self.take(4)?))
     }
 
     fn u64(&mut self) -> Result<u64> {
-        Ok(LE::read_u64(self.take(8)?))
+        Ok(le::read_u64(self.take(8)?))
     }
 }
 
-fn snapshot_short(want: usize, have: usize) -> IoError {
-    IoError::Invalid {
+fn snapshot_short(want: usize, have: usize) -> Error {
+    Error::Invalid {
         what: "a GTA VI key snapshot".into(),
         why: format!("it ends at {have} bytes, before the {want} the format states"),
     }
 }
 
-fn snapshot_bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn snapshot_bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "a GTA VI key snapshot".into(),
         why: why.into(),
     }
@@ -166,7 +166,7 @@ fn unmask_with(bytes: &[u8], exe_path: Option<&OsStr>) -> Result<Option<Vec<u8>>
             "it is masked and needs the GTA VI executable to open; set {GTA6_EXE_ENV} to its path"
         ))
     })?;
-    let exe = std::fs::read(exe_path).map_err(|source| IoError::FileReadFailed {
+    let exe = std::fs::read(exe_path).map_err(|source| Error::FileReadFailed {
         path: PathBuf::from(exe_path),
         source,
     })?;
@@ -240,7 +240,7 @@ impl GtaViKeys {
             }
             let mut words = [0u32; WORDS];
             for (i, word) in words.iter_mut().enumerate() {
-                *word = LE::read_u32(&blob[4 + i * 4..]);
+                *word = le::read_u32(&blob[4 + i * 4..]);
             }
             blobs.insert(
                 registry_id,
@@ -285,13 +285,13 @@ impl GtaViKeys {
     pub fn content_decrypt(&self, key_id: u32, iv: &[u8; 16], data: &mut [u8]) -> Result<()> {
         let (Some(input), Some(round)) = (&self.content_input_tables, &self.content_round_tables)
         else {
-            return Err(IoError::RpfEncryptionUnsupported { key_id });
+            return Err(Error::RpfEncryptionUnsupported { key_id });
         };
         let registry_id = (u64::from(key_id) << 32) | 0x0200_0000;
         let blob = self
             .content_blobs
             .get(&registry_id)
-            .ok_or(IoError::RpfEncryptionUnsupported { key_id })?;
+            .ok_or(Error::RpfEncryptionUnsupported { key_id })?;
         super::gta6_content::ctr_xor(data, iv, &blob.words, &blob.output, input, round);
         Ok(())
     }
@@ -309,7 +309,7 @@ impl GtaViKeys {
         let cipher = self
             .string
             .as_ref()
-            .ok_or(IoError::RpfEncryptionUnsupported {
+            .ok_or(Error::RpfEncryptionUnsupported {
                 key_id: STRING_KEY_ID,
             })?;
         cipher.cbc_decrypt(data);
@@ -321,7 +321,7 @@ impl GtaViKeys {
         let cipher = self
             .string
             .as_ref()
-            .ok_or(IoError::RpfEncryptionUnsupported {
+            .ok_or(Error::RpfEncryptionUnsupported {
                 key_id: STRING_KEY_ID,
             })?;
         cipher.cbc_encrypt(data)
@@ -337,7 +337,7 @@ impl GtaViKeys {
     /// executable is refused, since nothing else can open it.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(|source| IoError::FileReadFailed {
+        let bytes = std::fs::read(path).map_err(|source| Error::FileReadFailed {
             path: path.to_path_buf(),
             source,
         })?;
@@ -370,7 +370,7 @@ impl GtaViKeys {
             .or_else(|| config_dir.map(|dir| dir.join(GTA6_SNAPSHOT_FILE_NAME)))
             .filter(|p| p.is_file());
         if let Some(path) = user {
-            let bytes = std::fs::read(&path).map_err(|source| IoError::FileReadFailed {
+            let bytes = std::fs::read(&path).map_err(|source| Error::FileReadFailed {
                 path: path.clone(),
                 source,
             })?;
@@ -400,7 +400,7 @@ impl GtaViKeys {
     fn blob(&self, registry_id: u64) -> Result<&KeyBlob> {
         self.blobs
             .get(&registry_id)
-            .ok_or(IoError::RpfEncryptionUnsupported {
+            .ok_or(Error::RpfEncryptionUnsupported {
                 // The registry id is 64-bit; its low word is what identifies the key.
                 key_id: registry_id as u32,
             })
@@ -417,7 +417,7 @@ impl GtaViKeys {
         let w = &blob.words;
         let mut state = [0u32; 4];
         for (i, lane) in state.iter_mut().enumerate() {
-            *lane = BigEndian::read_u32(&encoded[i * 4..]) ^ w[i];
+            *lane = be::read_u32(&encoded[i * 4..]) ^ w[i];
         }
         let t = &self.round_tables;
         for r in 1..=ROUNDS {
@@ -477,7 +477,7 @@ impl GtaViKeys {
     /// value advances to the block just read. `data` must be a whole number of 16-byte blocks.
     fn cbc_decrypt(&self, registry_id: u64, iv: &[u8; 16], data: &mut [u8]) -> Result<()> {
         if !data.len().is_multiple_of(16) {
-            return Err(IoError::Invalid {
+            return Err(Error::Invalid {
                 what: "an RPF9 cipher region".into(),
                 why: format!("it is {} bytes, not a whole number of blocks", data.len()),
             });
@@ -552,7 +552,7 @@ fn parse_content_section(
         }
         let mut words = [0u32; WORDS];
         for (i, word) in words.iter_mut().enumerate() {
-            *word = LE::read_u32(&blob[4 + i * 4..]);
+            *word = le::read_u32(&blob[4 + i * 4..]);
         }
         blobs.insert(
             registry_id,
@@ -610,7 +610,7 @@ fn parse_string_section(c: &mut Cursor<'_>) -> Result<Option<StringCipher>> {
     }
     let mut words = [0u32; WORDS];
     for (i, word) in words.iter_mut().enumerate() {
-        *word = LE::read_u32(&blob[4 + i * 4..]);
+        *word = le::read_u32(&blob[4 + i * 4..]);
     }
     let output = read_byte_tables(&blob[4 + WORDS * 4..]);
     Ok(Some(StringCipher {
@@ -651,7 +651,7 @@ fn read_word_tables(bytes: &[u8]) -> Box<[[u32; MAP_LEN]; MAPS]> {
     let mut tables = Box::new([[0u32; MAP_LEN]; MAPS]);
     for (i, table) in tables.iter_mut().enumerate() {
         for (j, word) in table.iter_mut().enumerate() {
-            *word = LE::read_u32(&bytes[(i * MAP_LEN + j) * 4..]);
+            *word = le::read_u32(&bytes[(i * MAP_LEN + j) * 4..]);
         }
     }
     tables
@@ -759,8 +759,8 @@ fn round8(x: u64) -> u64 {
     (x + 7) & !7
 }
 
-fn toc_bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn toc_bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "an RPF9 table of contents".into(),
         why: why.into(),
     }
@@ -776,8 +776,8 @@ fn index_key(
     let mut found: Option<u64> = None;
     for i in 0..n {
         let at = (0x40 + 8 * i) as usize;
-        let kind = LE::read_u16(&bytes[at..]);
-        let off = u64::from(LE::read_u32(&bytes[at + 4..]));
+        let kind = le::read_u16(&bytes[at..]);
+        let off = u64::from(le::read_u32(&bytes[at + 4..]));
         if kind == 1 {
             if found.is_some() {
                 return Err(toc_bad("more than one index cipher descriptor"));
@@ -792,10 +792,10 @@ fn index_key(
     if bytes.len() < at + 22 {
         return Err(toc_bad("the index descriptor runs past the metadata"));
     }
-    let key_id = LE::read_u32(&bytes[at..]);
-    let cipher_type = LE::read_u16(&bytes[at + 4..]);
+    let key_id = le::read_u32(&bytes[at..]);
+    let cipher_type = le::read_u16(&bytes[at + 4..]);
     if cipher_type != INDEX_CIPHER_TYPE {
-        return Err(IoError::RpfEncryptionUnsupported { key_id });
+        return Err(Error::RpfEncryptionUnsupported { key_id });
     }
     let mut iv = [0u8; 16];
     iv.copy_from_slice(&bytes[at + 6..at + 22]);
@@ -809,11 +809,11 @@ fn parse_groups(
     metadata_start: u64,
     metadata_size: u64,
 ) -> Result<(u32, Vec<Rpf9Group>)> {
-    let toc_end = u64::from(LE::read_u32(&bytes[0x04..]));
-    let split = u64::from(LE::read_u32(&bytes[0x08..]));
-    let group_count = u64::from(LE::read_u16(&bytes[0x20..]));
-    let external_count = u64::from(LE::read_u16(&bytes[0x22..]));
-    let entries = u64::from(LE::read_u32(&bytes[0x24..]));
+    let toc_end = u64::from(le::read_u32(&bytes[0x04..]));
+    let split = u64::from(le::read_u32(&bytes[0x08..]));
+    let group_count = u64::from(le::read_u16(&bytes[0x20..]));
+    let external_count = u64::from(le::read_u16(&bytes[0x22..]));
+    let entries = u64::from(le::read_u32(&bytes[0x24..]));
     let index_width = u64::from(bytes[0x2C]);
     if !(1..=2).contains(&index_width) || external_count > group_count || group_count > 64 {
         return Err(toc_bad("the group layout is unsupported"));
@@ -831,11 +831,11 @@ fn parse_groups(
         if bytes.len() < at + 24 {
             return Err(toc_bad("a group record runs past the table"));
         }
-        let name_hash = LE::read_u64(&bytes[at..]);
-        let count = u64::from(LE::read_u32(&bytes[at + 8..]));
-        let offset = u64::from(LE::read_u32(&bytes[at + 12..]));
-        let fmt = LE::read_u32(&bytes[at + 16..]);
-        let padding = LE::read_u32(&bytes[at + 20..]);
+        let name_hash = le::read_u64(&bytes[at..]);
+        let count = u64::from(le::read_u32(&bytes[at + 8..]));
+        let offset = u64::from(le::read_u32(&bytes[at + 12..]));
+        let fmt = le::read_u32(&bytes[at + 16..]);
+        let padding = le::read_u32(&bytes[at + 20..]);
         let width = u64::from(fmt & 0xFFFF);
         let external_flag = fmt >> 16;
         let (region_start, region_end) = if external_flag == 1 {
@@ -929,7 +929,7 @@ mod tests {
         for cut in [4, 20, 100, bytes.len() - 1] {
             assert!(matches!(
                 GtaViKeys::parse(&bytes[..cut]),
-                Err(IoError::Invalid { .. })
+                Err(Error::Invalid { .. })
             ));
         }
     }
@@ -1067,13 +1067,13 @@ mod tests {
         // Truncated inside the content section, and a wrong content mode tag, are both refused.
         assert!(matches!(
             GtaViKeys::parse(&good[..good.len() - 1]),
-            Err(IoError::Invalid { .. })
+            Err(Error::Invalid { .. })
         ));
         let mut wrong_mode = good.clone();
         wrong_mode[mode_tag_at..mode_tag_at + 4].copy_from_slice(&0xDEADu32.to_le_bytes());
         assert!(matches!(
             GtaViKeys::parse(&wrong_mode),
-            Err(IoError::Invalid { .. })
+            Err(Error::Invalid { .. })
         ));
     }
 }

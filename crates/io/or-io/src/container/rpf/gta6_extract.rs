@@ -9,12 +9,12 @@
 
 use std::path::Path;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 use sha2::{Digest, Sha256};
 
 use super::gta6_keygate::{decode_masked, encode_masked};
 use super::rpf9_toc::{GTA6_SNAPSHOT_ENV, STRING_KEY_ID};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 /// The masked snapshot an executable yielded, kept beside the keys cache.
 pub const KEYS_CACHE_FILE_NAME: &str = "gtavi_keys_cache.dat";
@@ -54,7 +54,7 @@ fn snapshot_for_exe_with(
     bundled: &[&[u8]],
     builds: &[Build],
 ) -> Result<(Vec<u8>, SnapshotSource)> {
-    let exe = std::fs::read(exe_path).map_err(|source| IoError::FileReadFailed {
+    let exe = std::fs::read(exe_path).map_err(|source| Error::FileReadFailed {
         path: exe_path.to_path_buf(),
         source,
     })?;
@@ -94,8 +94,8 @@ fn snapshot_for_exe_with(
     Ok((plain, source))
 }
 
-fn keys_nothing(exe_path: &Path) -> IoError {
-    IoError::Invalid {
+fn keys_nothing(exe_path: &Path) -> Error {
+    Error::Invalid {
         what: format!("the GTA VI executable {}", exe_path.display()),
         why: format!(
             "it keys neither the bundled key snapshot nor a build OpenRage reads keys from, so set \
@@ -105,7 +105,7 @@ fn keys_nothing(exe_path: &Path) -> IoError {
 }
 
 fn write_cache(path: &Path, masked: &[u8]) -> Result<()> {
-    let failed = |source| IoError::FileWriteFailed {
+    let failed = |source| Error::FileWriteFailed {
         path: path.to_path_buf(),
         source,
     };
@@ -250,17 +250,17 @@ fn snapshot_from(exe: &[u8], build: &Build, sha256: &[u8; 32]) -> Result<Vec<u8>
             ImageKind::Pe => {
                 let record = read_va(exe, build, build.registry + at, RECORD_LEN)?;
                 (
-                    LE::read_u64(record),
-                    LE::read_u64(&record[8..]),
-                    LE::read_u64(&record[16..]),
+                    le::read_u64(record),
+                    le::read_u64(&record[8..]),
+                    le::read_u64(&record[16..]),
                 )
             }
             // The registry is split in two: `{u64 id, u64 zero, u64 size}` records here, and the
             // blob addresses in a parallel array there, one record apart.
             ImageKind::Ps5Self => {
-                let id = LE::read_u64(read_va(exe, build, build.registry + at, 8)?);
-                let size = LE::read_u64(read_va(exe, build, build.registry + at + 16, 8)?);
-                let va = LE::read_u64(read_va(exe, build, build.registry_blobs + at, 8)?);
+                let id = le::read_u64(read_va(exe, build, build.registry + at, 8)?);
+                let size = le::read_u64(read_va(exe, build, build.registry + at + 16, 8)?);
+                let va = le::read_u64(read_va(exe, build, build.registry_blobs + at, 8)?);
                 (id, va, size)
             }
         };
@@ -377,8 +377,8 @@ fn le<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     bytes.get(at..at.checked_add(N)?)?.try_into().ok()
 }
 
-fn bad(why: impl Into<String>) -> IoError {
-    IoError::Invalid {
+fn bad(why: impl Into<String>) -> Error {
+    Error::Invalid {
         what: "a GTA VI executable".into(),
         why: why.into(),
     }
@@ -581,7 +581,7 @@ mod tests {
         let mut file = std::fs::File::open(archive).expect("open the archive");
         let mut head = [0u8; 64];
         file.read_exact(&mut head).expect("read the header");
-        let toc_end = LE::read_u32(&head[4..]) as usize;
+        let toc_end = le::read_u32(&head[4..]) as usize;
         let mut toc = head.to_vec();
         toc.resize(toc_end, 0);
         file.read_exact(&mut toc[64..])

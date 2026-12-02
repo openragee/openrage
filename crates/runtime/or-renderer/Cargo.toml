@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "GPU rendering for GTA V particle effects preview"
+description = "The wgpu viewport: models, particle effects and the GTA V and GTA VI worlds, drawn with the game's own shaders"
 
 [features]
 # The tests that need a real GPU adapter. Off by default.
@@ -57,19 +57,12 @@ image.workspace = true
 # `half_to_f32` for the tests that read back half-float render targets; GTA VI's arena of a
 # model's triangles, which the traced sun's mask walks.
 or-io = { workspace = true, features = ["gta6"] }
-# The day's floor on a light direction, which the shadow direction shares.
-or-title.workspace = true
-# The ambient scales an instance of the GTA VI world states, which the G-buffer's program unpacks.
-or-world-gta6.workspace = true
-# The frame and game clock a shots run fixes, so that two runs draw the same frames.
-or-transport.workspace = true
 # The workers that build a GTA VI pass: no more at once than the machine spares.
 or-job.workspace = true
-
-# Pre-flighting WGSL before wgpu sees it, since wgpu answers a bad module with
-# a panic rather than an error. Shared with the shader baker so both ends of
-# the pipeline reject the same set — see the crate docs.
-
+# A mesh as the core's model holds it, the game's own vertex bytes with their layout, which the store puts on the device as they are.
+or-world.workspace = true
+# The record a model of GTA V carries, each mesh's shader as its file states it, which the renderer's GTA V module reads.
+or-world-gta5.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
@@ -86,3 +79,5 @@ naga = { workspace = true, features = ["spv-out"] }
 or-test-support.workspace = true
 # Scratch folders the tests remove when they end, a failed test's too.
 tempfile.workspace = true
+# An install mounted and its keys, for the suite that reads what a real install's meshes feed.
+or-title.workspace = true

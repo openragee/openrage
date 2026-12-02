@@ -365,79 +365,30 @@ fn draw_shading_mode_pills(
     rect: egui::Rect,
     bridge: &mut RenderBridge,
 ) -> Option<ShadingMode> {
-    const PILL_W: f32 = 28.0;
-    const PILL_GAP: f32 = 2.0;
-    const ROUNDING: f32 = 11.0;
-
     // ⚠ The channel pill is offered only when the asset has a channel to
     // show. A mode that renders a uniform mid-grey because nothing is there
     // looks like a broken viewport rather than an empty selection.
     let channel_pill = bridge.debug_channels_available();
-    let mut pills: Vec<(ShadingMode, String)> = vec![
-        (ShadingMode::Wireframe, "Wireframe".into()),
-        (ShadingMode::Solid, "Solid".into()),
-        (ShadingMode::Material, "Material".into()),
+    let mut pills: Vec<super::viewport_mode_pills::ModePill> = vec![
+        (ShadingMode::Wireframe, "Wireframe".into(), true),
+        (ShadingMode::Solid, "Solid".into(), true),
+        (ShadingMode::Material, "Material".into(), true),
         (
             ShadingMode::Shaded,
             shaded_tooltip(bridge.game_shaders_available(), bridge.game_scene_report()),
+            true,
         ),
     ];
     if channel_pill {
         pills.push((
             ShadingMode::Channel,
             "One vertex channel, unlit — pick which below".into(),
+            true,
         ));
     }
-
-    let total_w = PILL_W * pills.len() as f32 + PILL_GAP * (pills.len() as f32 - 1.0);
-    let row_origin = egui::pos2(rect.right() - 8.0 - total_w, rect.top() + 8.0);
-    let row_rect = egui::Rect::from_min_size(row_origin, egui::vec2(total_w, SHADING_PILL_H));
-
-    ui.painter()
-        .rect_filled(row_rect.expand(4.0), ROUNDING + 2.0, theme::overlay_bg());
-
-    let active = bridge.mode();
-    let mut chosen = None;
-    for (i, (mode, tooltip)) in pills.iter().enumerate() {
-        let x = row_origin.x + i as f32 * (PILL_W + PILL_GAP);
-        let pill_rect = egui::Rect::from_min_size(
-            egui::pos2(x, row_origin.y),
-            egui::vec2(PILL_W, SHADING_PILL_H),
-        );
-        let id = ui.id().with(("shading_pill", *mode as u8));
-        let resp = ui.interact(pill_rect, id, egui::Sense::click());
-
-        let is_active = active == *mode;
-        let bg = if is_active {
-            theme::ACCENT.get()
-        } else if resp.hovered() {
-            theme::BG_L2.gamma_multiply(1.4)
-        } else {
-            theme::BG_L2.get()
-        };
-        let fg = if is_active {
-            theme::ON_ACCENT.get()
-        } else {
-            theme::TEXT_PRIMARY.get()
-        };
-
-        ui.painter().rect_filled(pill_rect, ROUNDING, bg);
-        if !is_active {
-            ui.painter().rect_stroke(
-                pill_rect,
-                ROUNDING,
-                egui::Stroke::new(1.0_f32, theme::BORDER),
-                egui::StrokeKind::Inside,
-            );
-        }
-
-        draw_shading_icon(ui.painter(), pill_rect.center(), *mode, fg);
-
-        if resp.clicked() {
-            bridge.set_mode(*mode);
-            chosen = Some(*mode);
-        }
-        let _ = resp.on_hover_text(tooltip.as_str());
+    let chosen = super::viewport_mode_pills::mode_pills(ui, rect, bridge.mode(), &pills);
+    if let Some(mode) = chosen {
+        bridge.set_mode(mode);
     }
     chosen
 }
@@ -607,7 +558,7 @@ fn edit_rgba(ui: &mut egui::Ui, colour: &mut [f32; 4]) {
     }
 }
 
-fn draw_shading_icon(
+pub(super) fn draw_shading_icon(
     painter: &egui::Painter,
     centre: egui::Pos2,
     mode: ShadingMode,

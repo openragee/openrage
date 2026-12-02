@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use super::*;
 use crate::gta6::script::cfg;
 use crate::gta6::script::ir::{BinOp, Callee, Const, Kind, Returns, Scalar, VarInfo};
@@ -7,6 +5,7 @@ use crate::gta6::script::passes::sugar_statements::{rewrite, Found};
 use crate::gta6::script::project::reach::Reach;
 use crate::gta6::script::project::{Member, TypeFacts};
 use crate::gta6::script::{Context, Names, Options};
+use std::collections::BTreeMap;
 
 // Made up: the program, a value type's hash, and the offsets of the functions the loops call.
 const PROGRAM: u32 = 1;
@@ -225,6 +224,19 @@ fn a_value_made_copied_advanced_in_place_and_read_first_is_a_foreach() {
 }
 
 #[test]
+fn an_enumerator_of_a_type_with_interfaces_is_a_foreach_that_disposes_of_nothing() {
+    // ⚠ C# would dispose of a disposable enumerator; the code does not, and the header says so.
+    let mut project = project();
+    if let Some(t) = project.types.get_mut(&ENUMERATOR) {
+        t.interfaces
+            .push(crate::gta6::script::ir::TypeKey(0x8000_0001));
+    }
+    let (is, found) = read_with(site(MAKE, MADE, 0, 3), &project, Options::default());
+    assert_eq!(found.held, 1, "{is:?}");
+    assert!(matches!(is.as_slice(), [Stmt::Sugar(_)]), "{is:?}");
+}
+
+#[test]
 fn a_pair_the_project_does_not_prove_stays_a_loop() {
     let unchanged = |project: &Project, why: &str| {
         let was = site(MAKE, MADE, 0, 3);
@@ -291,12 +303,9 @@ fn a_pair_the_project_does_not_prove_stays_a_loop() {
             }),
         ),
         (
-            "the type implements an interface, which may make it disposable",
+            "the enumerator's type is not in the project",
             Box::new(|p: &mut Project| {
-                if let Some(t) = p.types.get_mut(&ENUMERATOR) {
-                    t.interfaces
-                        .push(crate::gta6::script::ir::TypeKey(0x8000_0001));
-                }
+                p.types.remove(&ENUMERATOR);
             }),
         ),
         (

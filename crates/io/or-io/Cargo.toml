@@ -1,6 +1,6 @@
 [package]
 name = "or-io"
-description = "Reads, edits and writes GTA V's file formats: RSC7 resources, RPF7 archives, and the declarations that describe them"
+description = "Reads, edits and writes GTA V's file formats (RSC7 resources, RPF7 archives and the declarations that describe them), every other RPF and IMG generation, and GTA VI's and RDR2's formats behind features"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -14,7 +14,6 @@ or-io-macros.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-byteorder.workspace = true
 # The on-disk keys cache and the metadata schema snapshot are `bincode`;
 # `crypto` and `meta` turn it on.
 bincode = { workspace = true, optional = true }
@@ -39,12 +38,12 @@ aes = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }
 # SHA-256 for the GTA VI key snapshot's exe-gated mask and, resumed from a keyed state through
 # `compress`, a story save's tag (`gta6`).
-sha2 = { version = "0.10", optional = true, features = ["compress"] }
+sha2 = { workspace = true, optional = true, features = ["compress"] }
 bytemuck = { workspace = true, optional = true }
 memmap2 = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
 
-quick-xml = { version = "0.38", features = ["serialize"], optional = true }
+quick-xml = { workspace = true, features = ["serialize"], optional = true }
 
 # Enhanced `.awc` streams are MP3. A pure-Rust port of minimp3, so `awc`
 # still builds for wasm32.

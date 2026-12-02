@@ -228,7 +228,7 @@ impl Rpf9ScanFind {
         let container = some(bytes, word)?;
         let kind = match byte(bytes)? {
             0 => Rpf9BodyKind::Archive(
-                Rpf9Header::read(&take::<RPF9_HEADER_SIZE>(bytes)?)
+                Rpf9Header::parse_unchecked(&take::<RPF9_HEADER_SIZE>(bytes)?)
                     .map_err(|_| unreadable("states an archive header that is not RPF9's"))?,
             ),
             1 => Rpf9BodyKind::Zlib(run(bytes)?),
@@ -386,7 +386,7 @@ mod tests {
         };
         let mut head = [0x5Au8; RPF9_HEADER_SIZE];
         head[..4].copy_from_slice(&super::super::RPF9_MAGIC.to_le_bytes());
-        let header = Rpf9Header::read(&head).expect("an RPF9 head");
+        let header = Rpf9Header::parse_unchecked(&head).expect("an RPF9 head");
         let mut finds: Vec<Rpf9ScanFind> = [
             Rpf9BodyKind::Archive(header),
             Rpf9BodyKind::StoredRsc8 {

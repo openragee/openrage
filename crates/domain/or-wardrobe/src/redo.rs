@@ -110,9 +110,19 @@ pub fn redo(folder: &Path, redo: &Redo) -> Result<(), Error> {
         ));
     }
     let mut returned: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let put_aside_again = |returned: &[(PathBuf, PathBuf)]| {
-        for (from, to) in returned {
-            let _ = std::fs::rename(to, from);
+    let put_aside_again = |returned: &[(PathBuf, PathBuf)], refused: Error| {
+        let left: Vec<String> = (returned.iter())
+            .filter_map(|(from, to)| {
+                let e = std::fs::rename(to, from).err()?;
+                Some(format!("{} ({e})", to.display()))
+            })
+            .collect();
+        match left.is_empty() {
+            true => refused,
+            false => Error::NotPutBack {
+                refused: Box::new(refused),
+                left: left.join(", "),
+            },
         }
     };
     for rel in redo.held.iter().filter(|rel| stays_inside(rel)) {
@@ -121,24 +131,23 @@ pub fn redo(folder: &Path, redo: &Redo) -> Result<(), Error> {
             continue;
         }
         if to.exists() {
-            put_aside_again(&returned);
-            return Err(Error::Refused(format!(
+            let refused = Error::Refused(format!(
                 "{rel} is in the pack again with other contents, so the change cannot be made again over it"
-            )));
+            ));
+            return Err(put_aside_again(&returned, refused));
         }
         let moved = to
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::rename(&from, &to));
         if let Err(e) = moved {
-            put_aside_again(&returned);
-            return Err(Error::Io(to.display().to_string(), e));
+            let refused = Error::Io(to.display().to_string(), e);
+            return Err(put_aside_again(&returned, refused));
         }
         returned.push((from, to));
     }
     if let Err(e) = redo.after.write(folder) {
-        put_aside_again(&returned);
-        return Err(e.into());
+        return Err(put_aside_again(&returned, e.into()));
     }
     Ok(())
 }

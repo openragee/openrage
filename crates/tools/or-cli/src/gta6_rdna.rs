@@ -121,7 +121,9 @@ fn corpus_of(path: &str, offset: u64, limit: u64, fresh: bool) -> Result<PathBuf
             "the body at {offset:#X} is not an SGD5 effect container"
         ));
     }
-    let container = Sgd5File::open(&bytes)
+    let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(path))
+        .unwrap_or(or_io::Platform::XboxSeries);
+    let container = Sgd5File::open(&bytes, platform)
         .map_err(|e| format!("the SGD5 container at {offset:#X} does not read: {e}"))?;
     let programs: Vec<Option<Vec<u8>>> = (container.programs.iter())
         .map(|program| {

@@ -266,12 +266,10 @@ pub struct At {
 pub struct Record(pub Value);
 
 impl Record {
-    /// The record of `entity`.
     pub fn entity(entity: &CEntityDefAny) -> Result<Self, String> {
         entity.to_value().map(Self).map_err(|e| e.to_string())
     }
 
-    /// The record of `archetype`.
     pub fn archetype(archetype: &CBaseArchetypeDefAny) -> Result<Self, String> {
         archetype.to_value().map(Self).map_err(|e| e.to_string())
     }
@@ -1540,7 +1538,7 @@ fn change_map(
             let stands = entity_at(map, *entity)?;
             let record = Record::entity(stands)?;
             let (stated, stored) = (edit::pose_of(stands).rotation, stands.rotation);
-            edit::place_entity(map, *entity, pose.checked()?)?;
+            edit::place_entity(map, *entity, pose.checked()?).map_err(|e| e.to_string())?;
             // ⚠ A pose that restates the rotation the entity has turns nothing, and the four numbers stay as the file stores
             // them: a stored rotation is a little off length one for about one entity of the game in six, and taken to length
             // one it would read as a turn beside the move.
@@ -1608,7 +1606,7 @@ fn change_map(
                     (None, None) => map.entities.iter().find(|entity| fits(entity)),
                 };
                 let copied = copied.ok_or_else(unfit)?.clone();
-                edit::add_entity(map, &copied, placed, pose)?
+                edit::add_entity(map, &copied, placed, pose).map_err(|e| e.to_string())?
             };
             grow(map);
             let inverse = Operation::RemoveEntity {
@@ -1642,7 +1640,7 @@ fn change_map(
                 })
                 .map(|(at, _)| if at > index { at - 1 } else { at })
                 .collect();
-            edit::remove_entity(map, index)?;
+            edit::remove_entity(map, index).map_err(|e| e.to_string())?;
             if let Some(extents) = extents {
                 extents.state(map)?;
             }
@@ -1918,9 +1916,11 @@ fn change_types(
             };
             let added = match (types.archetypes.is_empty(), &copied) {
                 (true, Some(like)) => {
-                    edit::add_new_archetype(types, first_archetype(like, name, asset.as_deref())?)?
+                    edit::add_new_archetype(types, first_archetype(like, name, asset.as_deref())?)
+                        .map_err(|e| e.to_string())?
                 }
-                _ => edit::add_archetype(types, copied.as_ref(), name, asset.as_deref())?,
+                _ => edit::add_archetype(types, copied.as_ref(), name, asset.as_deref())
+                    .map_err(|e| e.to_string())?,
             };
             let inverse = Operation::RemoveArchetype {
                 source,
@@ -1931,7 +1931,7 @@ fn change_types(
         }
         Operation::RemoveArchetype { archetype, .. } => {
             let record = Record::archetype(archetype_at(types, *archetype)?)?;
-            edit::remove_archetype(types, *archetype)?;
+            edit::remove_archetype(types, *archetype).map_err(|e| e.to_string())?;
             let inverse = Operation::InsertArchetype {
                 source,
                 expects: None,

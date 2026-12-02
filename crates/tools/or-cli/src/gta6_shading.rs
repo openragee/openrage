@@ -275,7 +275,9 @@ pub(crate) fn cmd_scan_shading(args: &[String]) -> Result<(), String> {
     let offset = super::rpf::parse_offset(offset)?;
     let file = std::fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
     let (_, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
-    let container = Sgd5File::open(&bytes)
+    let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(path))
+        .unwrap_or(or_io::Platform::XboxSeries);
+    let container = Sgd5File::open(&bytes, platform)
         .map_err(|e| format!("the SGD5 container at {offset:#X} does not read: {e}"))?;
     let hash = wanted
         .strip_prefix("0x")
@@ -904,7 +906,9 @@ pub(crate) fn cmd_scan_effect_use(args: &[String]) -> Result<(), String> {
 
     let source = std::fs::File::open(effects).map_err(|e| format!("open({effects}): {e}"))?;
     let (_, bytes) = read_rpf9_body(&source, offset, limit).map_err(|e| e.to_string())?;
-    let container = Sgd5File::open(&bytes)
+    let platform = or_io::container::rpf::rpf9_platform_of(std::path::Path::new(effects))
+        .unwrap_or(or_io::Platform::XboxSeries);
+    let container = Sgd5File::open(&bytes, platform)
         .map_err(|e| format!("the SGD5 container at {offset:#X} does not read: {e}"))?;
     let mut used: BTreeMap<u32, (u64, u64)> = BTreeMap::new();
     for (_, named) in &drawables {

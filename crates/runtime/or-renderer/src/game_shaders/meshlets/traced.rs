@@ -40,7 +40,10 @@ impl MeshletScene {
 
     /// How far the traced writer is, where one is set: `None` while a worker builds it, then `Ok` or why the device refused it.
     pub fn traced_state(&self) -> Option<Option<Result<(), String>>> {
-        self.traced.borrow().as_ref().map(TracedMask::state)
+        self.traced
+            .borrow()
+            .as_ref()
+            .map(|t| t.state().map(|r| r.map_err(|e| e.to_string())))
     }
 
     /// The rays the traced writer casts this frame.
@@ -56,7 +59,7 @@ impl MeshletScene {
     /// The traced writer's arena rewritten for `posed`, the model's triangles where a pose puts them.
     pub fn refit_traced(&self, posed: &[Triangle]) -> Result<(), String> {
         match self.traced.borrow_mut().as_mut() {
-            Some(traced) => traced.refit(posed),
+            Some(traced) => traced.refit(posed).map_err(|e| e.to_string()),
             None => Err("no traced writer is set".to_owned()),
         }
     }

@@ -141,7 +141,7 @@ fn a_parent_in_the_parent_map_swaps_with_its_children_as_one_in_their_own_file_d
     let near = seen(&mut forest, &at(70.0, 0.0, 0.0));
     assert_eq!(drawn(&near), hashes(&["hd_a", "hd_b"]));
     assert!(near.instances.iter().all(|i| i.map == hash("m_hd")));
-    // No child draws beside its parent at any distance along the way.
+    // No child draws whole beside its parent whole at any distance along the way, but at the 100 m where the children have just become whole and the parent begins to give way.
     for away in (0..30).map(|k| k as f32 * 10.0) {
         let both = seen(&mut forest, &at(away, 0.0, 0.0));
         let whole = |name: &str| {
@@ -149,7 +149,7 @@ fn a_parent_in_the_parent_map_swaps_with_its_children_as_one_in_their_own_file_d
             of.is_some_and(|i| i.fade >= 1.0)
         };
         assert!(
-            !(whole("lod_p") && (whole("hd_a") || whole("hd_b"))),
+            away == 100.0 || !(whole("lod_p") && (whole("hd_a") || whole("hd_b"))),
             "{away} m: {:?}",
             drawn(&both)
         );
@@ -861,10 +861,10 @@ fn of_the_maps_a_view_wants_the_nearest_is_read_first() {
 
 #[test]
 fn two_instances_of_one_interior_each_bring_its_entities_and_a_link_inside_it_holds() {
-    // A shelf 5 m into the shop, and the far model that stands for it past 50 m.
+    // A shelf 5 m into the shop, and the far model that stands for it past 60 m and has given way to it within 40 m.
     let shelf_far = Ent {
         lod_dist: 200.0,
-        child_lod_dist: 50.0,
+        child_lod_dist: 60.0,
         level: LOD,
         num_children: 1,
         ..ent("shelf_lod", [5.0, 0.0, 0.0])
@@ -899,7 +899,7 @@ fn two_instances_of_one_interior_each_bring_its_entities_and_a_link_inside_it_ho
     let (index, _) = WorldIndex::build(&source, None);
     let mut forest = WorldForest::new(&index, &source, ROOMY);
 
-    // Between the two shops, some 30 m from each shelf: within the 50 m its far model states.
+    // Between the two shops, some 30 m from each shelf: within the 60 m its far model states, and the 20 m less by which that model has given way.
     let between = at(1000.0, 30.0, 0.0);
     let streamed = forest.stream(&between, &noon());
     let brought: Vec<u32> = streamed.interiors.iter().map(|i| i.entity).collect();
@@ -1116,4 +1116,61 @@ fn a_map_one_of_whose_entities_did_not_read_is_refused_for_no_link_into_it_holds
         .collect();
     assert_eq!(wanted, ["m_whole"]);
     assert_eq!(drawn(&forest.select(&view, &all_ready)), hashes(&["hd_b"]));
+}
+
+#[test]
+fn a_parent_stays_whole_while_its_children_fade_in_and_fades_out_once_they_are_whole() {
+    let (lod, hd) = two_files();
+    let files = vec![
+        map_file("m_lod", &lod),
+        map_file("m_hd", &hd),
+        family_types(),
+    ];
+    let dir = install(&[("x64a.rpf", files)]);
+    let game = mount(dir.path());
+    let source = MountedWorld::new(&game, dir.path());
+    let (index, _) = WorldIndex::build(&source, None);
+    // How opaque the parent and its children draw from `away` metres off the parent, by whose place its children are judged: nought for what does not draw.
+    let fades = |away: f32| {
+        // A forest of its own, so that no fade in time carries over from another distance.
+        let mut forest = WorldForest::new(&index, &source, ROOMY);
+        let selected = seen(&mut forest, &at(0.0, away, 0.0));
+        let of = |name: &str| {
+            let drawn = selected.instances.iter();
+            let mut its = drawn.filter(|i| i.archetype == hash(name)).map(|i| i.fade);
+            its.next().unwrap_or(0.0)
+        };
+        assert_eq!(of("hd_a"), of("hd_b"), "{away}: the children fade as one");
+        (of("lod_p"), of("hd_a"))
+    };
+    // The children draw whole to the 100 m their parent states for them and fade out over the 20 m past it. Past that the parent draws alone; while they fade it is whole under them; and it fades out over the 20 m nearer than where they are whole.
+    let near = |got: f32, wanted: f32| (got - wanted).abs() < 0.01;
+    for (away, parent, child) in [
+        (130.0, 1.0, 0.0),
+        (115.0, 1.0, 0.25),
+        (110.0, 1.0, 0.5),
+        (105.0, 1.0, 0.75),
+        (100.0, 1.0, 1.0),
+        (95.0, 0.75, 1.0),
+        (90.0, 0.5, 1.0),
+        (85.0, 0.25, 1.0),
+        (75.0, 0.0, 1.0),
+    ] {
+        let got = fades(away);
+        assert!(
+            near(got.0, parent) && near(got.1, child),
+            "{away} m: the parent {} and its children {}",
+            got.0,
+            got.1
+        );
+    }
+    // One of the two is whole at every distance: drawn by the game's programs, two that fade at once keep the same pixels of a square of four and leave the others bare.
+    for step in 0..=300 {
+        let away = step as f32 * 0.5;
+        let (parent, child) = fades(away);
+        assert!(
+            parent >= 1.0 || child >= 1.0,
+            "{away} m: neither is whole, the parent {parent} and its children {child}"
+        );
+    }
 }

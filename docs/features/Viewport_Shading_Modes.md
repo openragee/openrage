@@ -31,7 +31,8 @@ replaced it, and draw its lights and fog again; what they have no pass wired for
 Three passes draw into the sRGB `colour_view`: opaque (the editor's lines with
 depth writes, so geometry occludes them, then meshes and particle models, then
 the bones over everything), transparent (particles that do not write depth,
-trails), and one for particles that do. `MESH_SHADER` has four fragment entry points, `fs_solid`, `fs_channel`,
+trails), and one for particles that do. The plain program, `PLAIN_SHADER` in
+`crates/runtime/or-renderer/src/plain.rs`, has four fragment entry points for a drawable's meshes, `fs_solid`, `fs_channel`,
 `fs_material` and `fs_material_blend`; Solid and Material multiply by its `shade`, a
 grey key light, camera headlight and ambient. There is no tonemap, bloom, fog or
 shadow.
@@ -99,9 +100,11 @@ subtract by eye, so it turns a debug view into a wrong one.
 
 ## Shaded: the game's shaders
 
-Shaded draws the open `.ydr`, `.yft` or selected `.ydd` entry with the game's own passes. Its pill is always offered; where no SPIR-V pack is read (`OPENRAGE_GAME_PACK`, else `shader-pack/game` under the configuration folder, where the helper bakes it) its tooltip says to bake one (Automate ▸ Bake game shaders) and it draws as Material, and a restart opens in Material when the pack is gone. The pack is the one `or-shader-tool bake-pack` writes ([Shader_Pipeline_Design.md](../direction/Shader_Pipeline_Design.md#meshes-with-materials)), which the app has the helper bake in the background once a game is set ([how](../direction/Shader_Pipeline_Design.md#baked-from-the-app)). A preferences file written before the mode took this name keeps the key `game`, which reads as Shaded, as the key `shaded` of the deferred mode does.
+Shaded draws the open `.ydr`, `.yft` or selected `.ydd` entry with the game's own passes. Its pill is always offered; where no SPIR-V pack is read (`OPENRAGE_GAME_PACK`, else the folder of the game and of the build of its executable in `shader-pack` under the configuration folder, where the helper bakes it) its tooltip says to bake one (Automate ▸ Bake game shaders) and it draws as Material, and a restart opens in Material when the pack is gone. The pack is the one `or-shader-tool bake-pack` writes ([Shader_Pipeline_Design.md](../direction/Shader_Pipeline_Design.md#meshes-with-materials)), which the app has the helper bake in the background once a game is set ([how](../direction/Shader_Pipeline_Design.md#baked-from-the-app)). A preferences file written before the mode took this name keeps the key `game`, which reads as Shaded, as the key `shaded` of the deferred mode does.
 
 `src/render/game_scene.rs` extracts the active drawable's most detailed level as an interchange scene with no textures of its own, (a vehicle is drawn with its wheels: it ships one wheel model, the left front's (and a left rear as well for a bike or a truck), in a physics child, and `fragment_wheels` puts it at every wheel bone of the skeleton with the bone's own transform, turned half about the vertical on the far side of the vehicle, the way the game dresses a vehicle with the wheel it ships; the wheel has no shader group and indexes the vehicle's) finds each texture a material names through `texture_resolution::resolve`, as a mesh's diffuse is found, and turns the scene into the surfaces and materials `or_renderer::game_shaders::drawable::surfaces_of` returns. The bridge prepares them once for each `MeshCacheKey` with `ViewportRenderer::prepare_deferred`, which draws as the game does: what is opaque is written by each effect's `deferred_draw` pass to four G-buffer targets and to the viewport's depth and stencil (the stencil holds the material, and a pixel nothing drew keeps the value the lighting skips); where the sun shines the surfaces are drawn from it as depth into one tile of the game's cascade map, by the depth-only passes of its `cascadeshadows` effect, and the game's `cascadeshadows_rendering` pass multiplies what reaches each pixel into the self-shadow in the alpha of the G-buffer; the game's `ssao` passes then darken the ambient scales of the G-buffer where other surfaces stand close around a pixel (the downscaled depth, the sampling, two blurs that keep the edges of depth, and the upscale that multiplies them in, at the strength of the day's `ssao_inten`), and the game's own `directional` pass reads them and lights the frame, by the sun where it shines and by the ambient light alone where it does not; what blends is drawn into the lit frame with the effect's forward pass (and marks the stencil as what is opaque does, except for what is seen through (the glass of a window or a vehicle, the blur of a rotor) where something opaque is drawn, since a pane over nothing that marked it would be mapped to the screen as black in place of letting the background show through, and the rotor blur of a helicopter would be a black star), the bright part of the frame is blurred at four sizes by the game's own bloom passes and added back to it (and, round what was drawn, to the background), and the frame is mapped by the game's `postfx` pass (`pp_simple`) to a target of its own, which the game's anti-aliasing pass of the same effect (`pp_AA`, FXAA, reading the luminance the mapping leaves in alpha) draws to the screen, and the lines and the models are drawn over that. Where the pack has no such passes, or the device refuses them, the bridge prepares a `MeshScene` instead (`ViewportRenderer::game_target`: its colour, and its reversed depth, one at the near plane), and each surface is lit by its own forward pass. A surface whose effect the pack lacks, or that has no pass the route draws, is left out and listed in the pill's tooltip. Without a scene, as when no drawable is open, the mode draws as Material does, rather than a blank viewport.
+
+The game's last program writes what a screen shows, encoded for it already, and egui takes a texel of a texture it is handed for the bytes it holds: a frame the game's programs drew is handed to it through the view of the target that does not decode (`a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote`). Until 2026-12-01 it was handed through the target's sRGB view, and seen one decoding too dark. ⚠ A frame of the other modes is still handed that way.
 
 What a scene costs to make and to draw is held down by four things it keeps (#804, #806 to #809 and #811). A buffer of constants is planned once for the names the engine sets, so a frame copies numbers to places found before and writes the buffer only where its bytes changed (`Uniform::write`); and the surfaces whose constants come to the same bytes before the engine's values (the layout, the effect's defaults and the material's vectors) share one buffer, which a scene writes once for all of them. A texture is uploaded once for each distinct set of texels, found by a sample of them and confirmed by comparing them all, with the levels below its first made a row at a time across the cores, and the pipeline cache keeps those uploads from a scene to the next, letting go of the ones the next scene does not name, so an edit that leaves a texture alone does not upload it again; the bridge likewise keeps the first levels the textures of the last scene were decoded to (`DecodedTextures`). A vertex stage's file is read and its vertex layout worked out when its pipeline is built, and kept with the pipeline. Each of these has a test that fails without it, and the renderer's own cost is measured by timing `render` and the scene's preparation in a release build, which is how the figures in those pull requests were taken.
 
@@ -123,6 +126,35 @@ of the key of what is uploaded, so a change of view builds the draws again). Wir
 edge of the ped once, from the vertices as the last pose wrote them, so a clip moves the edges as it
 moves the ped. Shaded is not offered: the game's passes belong to a document's materials. The
 self-check draws each view and the bones through the viewport.
+
+## The World screens
+
+Both World screens take the same pills, drawn by `world_mode_pills` in
+`src/ui/panels/viewport_mode_pills.rs`. The mode is the bridge's (`world_mode` and `set_world_mode` in
+`src/render/viewport/world.rs`): Material until one is chosen, and kept in no preference. Channel
+is not offered.
+
+| Mode | Draws of a world |
+|---|---|
+| Wireframe | each mesh's triangles as lines in the instance's tint, unlit; disabled, with its reason, on a device that draws no triangle as lines |
+| Solid | each mesh in the instance's tint, with no map |
+| Material | each mesh with its one colour map times the instance's tint: opaque, cut out by the map's coverage, or blended by it, as its bucket says |
+| Shaded | the GTA V Legacy world by the game's own programs, once a pack of them is read ([what it draws and lists](GTA_V_World_Viewer.md#shaded)); for every other world the pill is offered and disabled, and its tooltip says why |
+
+A world is drawn by the program a drawable's plain modes are, `PLAIN_SHADER` in
+`crates/runtime/or-renderer/src/plain.rs`: its stages for a world's instances light a surface by
+the one function a drawable's take, `shade`, over the viewport's background
+(`every_plain_mode_of_a_drawable_is_drawn_as_the_program_it_once_had_of_its_own_drew_it` holds a
+drawable's four modes to the frames its own program drew). They read each mesh's vertices as its
+file lays them, with one set of pipelines a vertex layout
+(`a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked`). An instance keeps the tint its body states and its
+level-of-detail fade, a dither. No sky, sun, exposure, water, glow, shadow, lamp or post chain is
+drawn for a world in a plain mode. What is picked is marked after the world by an overlay in a flat tint
+(`PICK_TINT`), tested against the frame's depth. The tests are
+`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason_where_no_game_program_draws_it` and
+`a_world_is_drawn_as_each_plain_mode_draws_a_surface_and_shaded_draws_none_of_it`;
+[GTA_V_World_Viewer.md](GTA_V_World_Viewer.md) and [GTA_VI_World_Viewer.md](GTA_VI_World_Viewer.md)
+say what each screen hands the program.
 
 ## Out of scope
 

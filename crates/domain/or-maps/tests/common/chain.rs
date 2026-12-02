@@ -193,7 +193,7 @@ fn trees(folder: &Path, sources: &[String]) -> Result<Vec<MetaInstance>, String>
     sources
         .iter()
         .map(|source| {
-            let cooked = or_maps::facts::cooked(&folder.join(source))?;
+            let cooked = or_maps::facts::cooked(&folder.join(source)).map_err(|e| e.to_string())?;
             MetaDocument::parse(or_io::meta::default_library(), cooked)
                 .map(|document| document.instance)
                 .map_err(|e| format!("{source}: {e}"))
@@ -355,7 +355,8 @@ impl Pack {
                 virtual_path: None,
             })
             .collect();
-        let added = add_files(&folder, &incoming, None).map_err(Unmade::NotMade)?;
+        let added =
+            add_files(&folder, &incoming, None).map_err(|e| Unmade::NotMade(e.to_string()))?;
         if let Some((_, why)) = added.refused.first() {
             // A tree with a file left out would have links the plan cannot see.
             return Err(Unmade::NotMade(why.clone()));
@@ -681,11 +682,13 @@ impl Pack {
             }
         };
         // ⚠ From here a failure leaves the pack other than it was made.
-        let flagged = read_entity(&dir, at.index).and_then(|mut flagged| {
-            // The lowest bit, which says nothing of where the LOD parent is.
-            flagged.flags ^= 1;
-            Record::entity(&flagged)
-        });
+        let flagged = read_entity(&dir, at.index)
+            .map_err(|e| e.to_string())
+            .and_then(|mut flagged| {
+                // The lowest bit, which says nothing of where the LOD parent is.
+                flagged.flags ^= 1;
+                Record::entity(&flagged)
+            });
         let stated = flagged.and_then(|record| {
             let stated = Operation::ReplaceEntity {
                 source: at.source.clone(),

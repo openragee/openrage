@@ -53,8 +53,9 @@ type Site = (BlockId, usize);
 // removes a clear of bytes an earlier clear left zero (`cleared_again`). With `escape`, it moves a
 // value in its block past the binding of a delegate just made (`delegates`), and past the setting
 // of an element of an array just made (`initialisers`): `made`.
-// `dead-loads` also drops a branch whose arms meet where its test cannot fault, and a read kept
-// for nothing that the next statement makes first.
+// `dead-loads` also drops a branch whose arms meet where its test cannot fault, a read kept
+// for nothing that the next statement makes first, and a load nothing reads, or a value
+// evaluated alone, through an address the test that alone leads into its block went through.
 pub fn run(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) -> bool {
     let options = &cx.options;
     if f.head.incomplete.is_some() || f.cfg.blocks.is_empty() {
@@ -763,14 +764,14 @@ fn stores(f: &mut cfg::Function, finer: bool) -> bool {
     changed
 }
 
-/// The address an assignment nothing reads loads through, where the load is all its value does.
+/// The address an assignment nothing reads, or a value evaluated alone, loads through, where the load is all it does.
 fn unread_load<'a>(facts: &Facts, stmt: &'a Stmt) -> Option<&'a Expr> {
-    let Stmt::Assign { target, value } = stmt else {
-        return None;
+    let value = match stmt {
+        Stmt::Assign { target, value } if facts.unread(*target) => value,
+        // What `values` leaves of a temporary nothing reads: the load alone, for its fault.
+        Stmt::Eval(value) => value,
+        _ => return None,
     };
-    if !facts.unread(*target) {
-        return None;
-    }
     let mut inner = value;
     while let Expr::Cast { e, .. } = inner {
         inner = &**e;
@@ -923,6 +924,7 @@ fn loads(f: &mut cfg::Function) -> bool {
         false
     };
 
+    let preds = f.cfg.predecessors();
     let mut dead: HashSet<Site> = HashSet::new();
     let mut decided: Vec<(BlockId, BlockId)> = Vec::new();
     for (b, block) in f.cfg.blocks.iter().enumerate() {
@@ -930,15 +932,34 @@ fn loads(f: &mut cfg::Function) -> bool {
         // addresses it has gone through since memory was last written.
         let mut since: HashSet<Var> = HashSet::new();
         let mut recent: Vec<&Expr> = Vec::new();
+        // What the test of the one block that leads here went through: nothing has run since,
+        // so the same address holds the same value, an address taken or not (`x.f != 0 ? .. : x.f`).
+        let mut tested: Vec<&Expr> = Vec::new();
+        if let Some([from]) = preds.get(b).map(Vec::as_slice) {
+            if let Some(test) = (*from != b)
+                .then(|| f.cfg.blocks[*from].term.expr())
+                .flatten()
+            {
+                sure_loads(test, &mut |addr| tested.push(addr));
+            }
+        }
         for (k, stmt) in block.stmts.iter().enumerate() {
-            let safe = unread_load(&facts, stmt).is_some_and(|addr| match addr {
-                Expr::Var(base) => since.contains(base) || above(*base, (b, k)),
-                computed => recent.contains(&computed),
+            let safe = unread_load(&facts, stmt).is_some_and(|addr| {
+                let pure = || {
+                    let does = Effects::of_expr(&facts, addr);
+                    !does.call && !does.alloc
+                };
+                (tested.contains(&addr) && pure())
+                    || match addr {
+                        Expr::Var(base) => since.contains(base) || above(*base, (b, k)),
+                        computed => recent.contains(&computed),
+                    }
             });
             if safe {
                 dead.insert((b, k));
                 continue;
             }
+            tested.clear();
             let steady = !Effects::of_stmt(&facts, stmt).writes_memory();
             if !steady {
                 recent.clear();

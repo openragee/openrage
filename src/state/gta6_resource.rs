@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use or_io::container::rpf::{Rpf9Resource, Rpf9Role, Rpf9Signature};
@@ -499,14 +499,47 @@ fn bound_lines(b: &Bound, drawn: bool, lines: &mut Vec<String>) {
     lines.extend(refused);
 }
 
+struct EffectsCache {
+    loaded_from: Option<Option<std::path::PathBuf>>,
+    defs: Option<ShaderDefinitions>,
+}
+
+impl EffectsCache {
+    /// Ensures `defs` reflects `path`, reloading whenever the config root path changes.
+    /// Returns `true` when a load/reload happened.
+    fn ensure_loaded(&mut self, path: Option<std::path::PathBuf>) -> bool {
+        if self.loaded_from.as_ref() == Some(&path) {
+            return false;
+        }
+        let initial = self.loaded_from.is_none();
+        if !initial || self.defs.is_none() {
+            self.defs = path.as_deref().and_then(kept_effects);
+        }
+        self.loaded_from = Some(path);
+        true
+    }
+}
+
 /// GTA VI's effects from each `SGD5` container the app has read, which name a drawable's shaders.
 // ponytail: one database for the whole app, which no view empties.
-static EFFECTS: Mutex<Option<ShaderDefinitions>> = Mutex::new(None);
+static EFFECTS: Mutex<EffectsCache> = Mutex::new(EffectsCache {
+    loaded_from: None,
+    defs: None,
+});
 /// How many times [`EFFECTS`] has learned a container's effects.
 static EFFECTS_LEARNED: AtomicU64 = AtomicU64::new(0);
 
-/// Whether [`EFFECTS`] has been given what an earlier run kept.
-static KEPT_READ: AtomicBool = AtomicBool::new(false);
+#[derive(Default)]
+struct KeptState {
+    started_for: Option<Option<std::path::PathBuf>>,
+    loaded_for: Option<Option<std::path::PathBuf>>,
+}
+
+/// Tracks which `config_root()` path has started and finished loading kept effects, without holding [`EFFECTS`].
+static KEPT_STATE: Mutex<KeptState> = Mutex::new(KeptState {
+    started_for: None,
+    loaded_for: None,
+});
 
 /// Where the effects the app has read are kept across runs.
 // ⚠ Named anew when a kept effect gains a field an older file lacks: `gta6_effects.json` predates
@@ -515,29 +548,37 @@ fn kept_effects_path() -> Option<std::path::PathBuf> {
     super::prefs::config_root().map(|root| root.join("gta6_effects_placed.json"))
 }
 
-fn effects() -> MutexGuard<'static, Option<ShaderDefinitions>> {
-    let mut known = EFFECTS
+fn effects() -> MutexGuard<'static, EffectsCache> {
+    let path = kept_effects_path();
+    let mut cache = EFFECTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Set once the read is done, under the lock, so `kept_effects_ready` says false until then.
-    if !KEPT_READ.load(Ordering::Acquire) {
-        if known.is_none() {
-            *known = kept_effects_path().and_then(|path| kept_effects(&path));
-        }
-        KEPT_READ.store(true, Ordering::Release);
+    if cache.ensure_loaded(path.clone()) {
+        let mut kept = KEPT_STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        kept.loaded_for = Some(path);
     }
-    known
+    cache
 }
 
-/// Whether the effects an earlier run kept have been read; the first call starts reading them on a worker.
+/// Whether the effects an earlier run kept have been read; the first call for a config folder starts reading them on a worker.
 ///
 /// ⚠ The kept file is tens of megabytes of JSON: read on the UI thread it held a frame half a second.
 pub(super) fn kept_effects_ready() -> bool {
-    static STARTED: AtomicBool = AtomicBool::new(false);
-    if !STARTED.swap(true, Ordering::Relaxed) {
+    let path = kept_effects_path();
+    let mut kept = KEPT_STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if kept.loaded_for.as_ref() == Some(&path) {
+        return true;
+    }
+    if kept.started_for.as_ref() != Some(&path) {
+        kept.started_for = Some(path);
+        drop(kept);
         std::thread::spawn(|| drop(effects()));
     }
-    KEPT_READ.load(Ordering::Acquire)
+    false
 }
 
 /// The effects kept at `path`; `None` where there are none or they do not read.
@@ -559,7 +600,10 @@ fn keep_effects(path: &std::path::Path, text: serde_json::Result<String>) -> Res
 
 /// Whether the app knows any GTA VI effect, read this run or kept from an earlier one.
 pub(super) fn effects_known() -> bool {
-    effects().as_ref().is_some_and(|e| !e.shaders.is_empty())
+    effects()
+        .defs
+        .as_ref()
+        .is_some_and(|e| !e.shaders.is_empty())
 }
 
 /// The effect a shader's name hash names among those the app has read, else `hash_` and the hash.
@@ -569,22 +613,24 @@ pub(crate) fn effect_name(hash: u32) -> String {
 
 /// The effect a shader's name hash names among those the app has read.
 pub(crate) fn known_effect(hash: u32) -> Option<String> {
-    (effects().as_ref()).and_then(|e| e.name_material(hash, &[]).shader)
+    (effects().defs.as_ref()).and_then(|e| e.name_material(hash, &[]).shader)
 }
 
 /// The effect whose name hashes to `hash`, among those the app has read.
 pub(crate) fn effect_def(hash: u32) -> Option<ShaderDef> {
-    (effects().as_ref()).and_then(|e| e.shader(hash).cloned())
+    (effects().defs.as_ref()).and_then(|e| e.shader(hash).cloned())
 }
 
 /// Keep the effects of `bytes`, an `SGD5` container, for the drawables' shaders; how many it holds.
-pub(super) fn learn_effects(bytes: &[u8]) -> Result<usize, String> {
-    let file = Sgd5File::open(bytes).map_err(|e| e.to_string())?;
+pub(super) fn learn_effects(bytes: &[u8], platform: or_io::Platform) -> Result<usize, String> {
+    let file = Sgd5File::open(bytes, platform).map_err(|e| e.to_string())?;
     let learned = shader_definitions("gta6", "gta6", std::slice::from_ref(&file));
     let count = learned.shaders.len();
     let fresh: HashSet<u32> = learned.shaders.iter().map(|s| s.name_hash).collect();
     let mut effects = effects();
-    let known = effects.get_or_insert_with(|| ShaderDefinitions::new("gta6", "gta6"));
+    let known = effects
+        .defs
+        .get_or_insert_with(|| ShaderDefinitions::new("gta6", "gta6"));
     known.shaders.retain(|s| !fresh.contains(&s.name_hash));
     known.shaders.extend(learned.shaders);
     EFFECTS_LEARNED.fetch_add(1, Ordering::Relaxed);
@@ -646,7 +692,7 @@ pub(crate) fn material_rows(
     let effects = effects();
     let mut out = Vec::new();
     for (i, s) in d.shaders.iter().enumerate() {
-        let effect = (effects.as_ref()).and_then(|e| e.shader(s.name_hash));
+        let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
         let hash = format!("{:08X}", s.name_hash);
         let heading = match effect {
             Some(effect) => tr!(
@@ -803,7 +849,7 @@ fn constant_values(words: &[u32], effect: Option<&ShaderDef>, hash: u32) -> (Str
 pub(crate) fn parameter_rows(shaders: &[Shader]) -> Vec<Vec<(String, bool)>> {
     let (names, effects) = (gta5_names(), effects());
     let row = |s: &Shader, hash| {
-        let effect = (effects.as_ref()).and_then(|e| e.shader(s.name_hash));
+        let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
         let def = effect.and_then(|e| drawable_parameter(e, hash));
         (parameter_name(&names, hash), def.is_some_and(holds_floats))
     };
@@ -902,7 +948,7 @@ fn drawable_lines(d: &Drawable, shaders: bool, lines: &mut Vec<String>) {
     let gta5 = gta5_names();
     let listed = if shaders { d.shaders.as_slice() } else { &[] };
     for (i, s) in listed.iter().enumerate() {
-        let effect = (effects.as_ref()).and_then(|e| e.shader(s.name_hash));
+        let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
         match effect {
             None => lines.push(tr!(
                 "Shader {index} is named only by its hash, hash_{hash}, and binds {keys} texture keys.",
@@ -985,5 +1031,39 @@ mod tests {
         assert_eq!(read.shaders[0].parameters[0].name_hash, 0x1111_0001);
         std::fs::write(&path, b"{ not json").expect("damaged");
         assert!(kept_effects(&path).is_none());
+    }
+
+    #[test]
+    fn effects_cache_reloads_when_the_config_path_changes() {
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let write_one = |name: &str| {
+            let path = dir.path().join(name).join("gta6_effects_placed.json");
+            let mut defs = ShaderDefinitions::new("gta6", "gta6");
+            defs.shaders.push(ShaderDef {
+                name: name.to_string(),
+                name_hash: name_hash32(name.as_bytes()),
+                effect: name.to_string(),
+                draw_bucket: None,
+                vertex_type: 0,
+                traits: Vec::new(),
+                parameters: Vec::new(),
+            });
+            keep_effects(&path, defs.to_json()).expect("kept");
+            path
+        };
+        let first = write_one("first_effect");
+        let second = write_one("second_effect");
+        let mut cache = EffectsCache {
+            loaded_from: None,
+            defs: None,
+        };
+        assert!(cache.ensure_loaded(Some(first.clone())));
+        assert_eq!(cache.defs.as_ref().unwrap().shaders[0].name, "first_effect");
+        assert!(!cache.ensure_loaded(Some(first)));
+        assert!(cache.ensure_loaded(Some(second)));
+        assert_eq!(
+            cache.defs.as_ref().unwrap().shaders[0].name,
+            "second_effect"
+        );
     }
 }

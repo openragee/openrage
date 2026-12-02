@@ -321,7 +321,7 @@ fn tint_pointers<T: DrawableTarget>(ext: &str, data: &[u8]) -> Vec<u64> {
         return Vec::new();
     };
     let image = Image::new(pages.bytes(), virtual_size);
-    let read = || -> Result<Vec<u64>, or_io::decl::ViewError> {
+    let read = || -> Result<Vec<u64>, or_io::decl::Error> {
         Ok(match ext {
             "ydr" => vec![{ View::<Raw<GtaDrawable<T>>>::at_offset(image, 0)?.tint_data }.raw()],
             _ => {

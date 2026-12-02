@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use or_cli::{Gta6BulkExport, Gta6BulkRoot, Gta6BulkSummary};
+use or_io::container::rpf::gta6_kinds::Gta6Kind;
 use or_io::container::rpf::{RpfVersion, RPF9_MAGIC};
 use or_job::{Cancel, Progress, Report, Snapshot};
 
@@ -18,25 +19,26 @@ use crate::state::{
     RpfNodeId, RpfSessionNode,
 };
 
-/// What a GTA VI export keeps, by kind label (none keeps every kind), and whether its textures
+/// What a GTA VI export keeps, by kind (none keeps every kind), and whether its textures
 /// are written as DDS rather than PNG.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Gta6ExportChoice {
-    pub(crate) kinds: Vec<String>,
+    pub(crate) kinds: Vec<Gta6Kind>,
     pub(crate) dds: bool,
 }
 
 impl Gta6ExportChoice {
     /// The kinds of GTA VI file the batch `kind` writes, as GTA V's batch takes its models or its dictionaries.
     pub(crate) fn of(kind: Batch) -> Self {
-        let kinds: &[&str] = match kind {
-            Batch::Gltf => &["drawable", "fragment", "drawable dictionary"],
-            Batch::Pictures => &["texture dictionary"],
+        let kinds = match kind {
+            Batch::Gltf => vec![
+                Gta6Kind::Drawable,
+                Gta6Kind::Fragment,
+                Gta6Kind::DrawableDictionary,
+            ],
+            Batch::Pictures => vec![Gta6Kind::TextureDictionary],
         };
-        Self {
-            kinds: kinds.iter().map(|k| k.to_string()).collect(),
-            dds: false,
-        }
+        Self { kinds, dds: false }
     }
 }
 
@@ -202,12 +204,6 @@ impl AppState {
             ));
             return true;
         }
-        let in_install = (self.gta6_mods_install())
-            .is_some_and(|install| super::mod_package::inside(&install, &folder));
-        if in_install || super::mod_package::in_a_gta6_install(&folder) {
-            self.show_error_toast(super::mod_package::in_game_folder(&folder));
-            return true;
-        }
         match self.gate_permits(Some(&folder)) {
             GateOutcome::Proceed => {}
             GateOutcome::Refused => return true,
@@ -225,7 +221,7 @@ impl AppState {
             .collect();
         let ask = Gta6BulkExport {
             out: folder.clone(),
-            kinds: choice.kinds,
+            kinds: choice.kinds.iter().map(|k| k.label().to_string()).collect(),
             open: true,
             dds: choice.dds,
             // A conversion holds more than the body the budget counts, so few convert at once.

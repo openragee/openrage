@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use or_project::OutputKind;
 
-use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{names, shows, until, write};
+use super::frames_of_the_shell::{names, shows, Shell};
+use super::the_project_screens_on_screen::{until, write};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::workbench::LastBuild;
 use crate::state::ThemeChoice;

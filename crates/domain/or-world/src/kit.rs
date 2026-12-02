@@ -249,7 +249,7 @@ impl Rule {
             Self::Streams => "a_map_streams_from_inside_its_box_and_nothing_streams_from_nowhere",
             Self::Policy => "the_policy_states_every_level",
             Self::Models => "every_model_a_selection_draws_with_reads_whole",
-            Self::Frame => "the_look_states_a_whole_frame_at_every_hour",
+            Self::Frame => "the_look_feeds_numbers_at_every_hour",
             Self::Draws => "a_body_says_what_draws_each_of_its_nodes",
             Self::SessionBody => "a_sessions_body_stands_until_the_next_apply_and_no_longer",
             Self::Named => "a_node_is_named_by_an_address_that_names_it_alone",
@@ -1075,29 +1075,10 @@ fn frame(fixture: &Fixture, scratch: &Path) -> Held {
             weather: fixture.scene.weather,
         };
         let mut fed = Numbers(true);
-        let facts = look.frame(&at, &mut fed);
-        let colours = [facts.key, facts.ambient, facts.clear];
-        let lit = (colours.iter().flatten()).all(|part| part.is_finite() && *part >= 0.0);
-        let towards = (facts.sun.length() - 1.0).abs() <= 1e-3;
-        let exposed = facts.exposure.is_finite() && facts.exposure > 0.0;
-        // A sky is stated or not, and one stated is of colours a pass can draw.
-        let sky = look.sky(&at).is_none_or(|sky| {
-            let colours = [sky.zenith, sky.horizon, sky.sun_disc];
-            (colours.iter().flatten()).all(|part| part.is_finite() && *part >= 0.0)
-                && sky.sun_radius.is_finite()
-                && sky.sun_radius >= 0.0
-                && (0.0..=1.0).contains(&sky.night)
-        });
-        if !sky {
+        look.frame(&at, &mut fed);
+        if !fed.0 {
             return Err(format!(
-                "at {hour} h the sky is {:?}: a colour is to be a number not below nought, the disc's radius too, and the night from 0 to 1",
-                look.sky(&at)
-            ));
-        }
-        if !(towards && lit && exposed && fed.0) {
-            return Err(format!(
-                "at {hour} h the frame is {facts:?}, and every value fed by name is a number: {}; the sun is to be a unit vector, a colour a number not below nought and the exposure above nought",
-                fed.0
+                "at {hour} h the look feeds by name a value that is no number"
             ));
         }
     }
@@ -1543,7 +1524,7 @@ macro_rules! conformance_kit {
             a_map_streams_from_inside_its_box_and_nothing_streams_from_nowhere => Streams,
             the_policy_states_every_level => Policy,
             every_model_a_selection_draws_with_reads_whole => Models,
-            the_look_states_a_whole_frame_at_every_hour => Frame,
+            the_look_feeds_numbers_at_every_hour => Frame,
             a_body_says_what_draws_each_of_its_nodes => Draws,
             a_sessions_body_stands_until_the_next_apply_and_no_longer => SessionBody,
             a_node_is_named_by_an_address_that_names_it_alone => Named,

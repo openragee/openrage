@@ -2,14 +2,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use thiserror::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ErrorMode {
-    #[default]
-    Lenient,
-
-    Strict,
-}
-
 /// Every way reading, viewing, opening or saving a file fails.
 #[derive(Error, Debug)]
 #[non_exhaustive]
@@ -29,13 +21,6 @@ pub enum Error {
 
     #[error("Invalid RSC7 magic: expected 0x37435352, found {found:#X}")]
     InvalidMagic { found: u32 },
-
-    #[error("Unsupported {resource_type} version: found {found}, expected {expected}")]
-    UnsupportedVersionDetailed {
-        found: u32,
-        resource_type: String,
-        expected: String,
-    },
 
     #[error("Decompression failed: {0}")]
     DecompressionFailed(String),
@@ -81,12 +66,6 @@ pub enum Error {
 
     #[error("Data too large: {size} bytes exceeds maximum {max} bytes")]
     DataTooLarge { size: usize, max: usize },
-
-    #[error("Insufficient data: expected {expected} bytes, got {actual}")]
-    InsufficientData { expected: usize, actual: usize },
-
-    #[error("Invalid data: {context}")]
-    InvalidData { context: String },
 
     #[error("Unsupported behaviour type for serialization: {type_name}")]
     UnsupportedBehaviourWrite { type_name: String },
@@ -167,9 +146,6 @@ pub enum Error {
     #[error("a `{found}` record is not a `{expected}`")]
     WrongType { expected: String, found: String },
 
-    #[error("{0}")]
-    Tree(String),
-
     #[error("{what} at {at:#x}: expected {expected}, found {found}")]
     Shape {
         what: Box<str>,
@@ -184,7 +160,10 @@ pub enum Error {
     #[error(".{ext} is not declared for {edition}")]
     NoTarget { ext: &'static str, edition: String },
 
-    #[error("a .{ext} at RSC7 version {version} is not a layout OpenRage declares")]
+    #[error(
+        "{}RSC7 version {version} is not a layout OpenRage declares",
+        if ext.is_empty() { String::new() } else { format!("a .{ext} at ") }
+    )]
     Version { ext: &'static str, version: u32 },
 
     #[error("the built-in description of .{ext} is inconsistent: {problems}")]
@@ -229,9 +208,6 @@ pub enum Error {
 
     #[error("RSC7 version {version} is {formats}; open it by a path whose extension says which")]
     Ambiguous { version: u32, formats: String },
-
-    #[error("RSC7 version {version} is not a layout OpenRage declares")]
-    UnknownVersion { version: u32 },
 }
 
 /// A format's own error for a save it refused, kept whole so a caller can downcast it.
@@ -298,15 +274,6 @@ impl Clone for Error {
             },
             Io(e) => Io(dup(e)),
             InvalidMagic { found } => InvalidMagic { found: *found },
-            UnsupportedVersionDetailed {
-                found,
-                resource_type,
-                expected,
-            } => UnsupportedVersionDetailed {
-                found: *found,
-                resource_type: resource_type.clone(),
-                expected: expected.clone(),
-            },
             DecompressionFailed(s) => DecompressionFailed(s.clone()),
             PointerOutOfBounds { offset, size } => PointerOutOfBounds {
                 offset: *offset,
@@ -345,13 +312,6 @@ impl Clone for Error {
             DataTooLarge { size, max } => DataTooLarge {
                 size: *size,
                 max: *max,
-            },
-            InsufficientData { expected, actual } => InsufficientData {
-                expected: *expected,
-                actual: *actual,
-            },
-            InvalidData { context } => InvalidData {
-                context: context.clone(),
             },
             UnsupportedBehaviourWrite { type_name } => UnsupportedBehaviourWrite {
                 type_name: type_name.clone(),
@@ -423,7 +383,6 @@ impl Clone for Error {
                 expected: expected.clone(),
                 found: found.clone(),
             },
-            Tree(s) => Tree(s.clone()),
             Shape {
                 what,
                 at,
@@ -487,18 +446,8 @@ impl Clone for Error {
                 version: *version,
                 formats: formats.clone(),
             },
-            UnknownVersion { version } => UnknownVersion { version: *version },
         }
     }
 }
-
-/// The container and pack path's name for [`Error`].
-pub type IoError = Error;
-
-/// The owned form's name for [`Error`].
-pub type OwnedError = Error;
-
-/// A view's name for [`Error`].
-pub type ViewError = Error;
 
 pub type Result<T> = std::result::Result<T, Error>;

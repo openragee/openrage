@@ -39,6 +39,20 @@ fn tracked_game_content_is_fatal_by_extension() {
 }
 
 #[test]
+fn a_module_of_a_baked_shader_pack_staged_is_fatal() {
+    let repo = Scratch::repository("prov-module");
+    // The word a SPIR-V module opens with, and nothing of one after it.
+    repo.write(
+        "pack/spirv/0a/0a1b.spv",
+        b"\x03\x02\x23\x07 not really a module",
+    );
+    repo.git(&["add", "-A"]);
+    let out = repo.xtask(&["lint-provenance"]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("look like game content"));
+}
+
+#[test]
 fn an_untracked_container_with_no_known_extension_warns_and_never_fails() {
     let repo = Scratch::repository("prov-stray");
     repo.write("src/lib.rs", b"pub fn f() {}\n");

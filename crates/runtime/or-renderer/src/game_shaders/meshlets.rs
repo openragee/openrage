@@ -570,7 +570,8 @@ fn layout_of(
     }
     let entries: Vec<wgpu::BindGroupLayoutEntry> = (required.iter())
         .map(|(requirement, count)| {
-            let mut entry = (requirement.resource).layout_entry(requirement.binding, visibility);
+            let mut entry =
+                (requirement.resource).layout_entry(requirement.binding, visibility, false);
             entry.count = *count;
             entry
         })

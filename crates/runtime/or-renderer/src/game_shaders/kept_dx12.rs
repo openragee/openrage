@@ -272,7 +272,8 @@ fn groups_of(
             if groups.len() <= at {
                 groups.resize(at + 1, None);
             }
-            let mut entry = (requirement.resource).layout_entry(requirement.binding, visibility);
+            let mut entry =
+                (requirement.resource).layout_entry(requirement.binding, visibility, false);
             entry.count = count;
             groups[at].get_or_insert_with(Vec::new).push(entry);
         }

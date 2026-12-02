@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::other_bodies::MoveNetworkHead;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::mrf::{FCurve, Keyframe, Operation, Operator};
 
 const WHAT: &str = "GTA VI MoVE network";
@@ -835,9 +835,10 @@ impl Body<'_> {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
-        context: format!("{WHAT}: {why}"),
+fn refuse(why: String) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("{WHAT}: {why}"),
     }
 }
 

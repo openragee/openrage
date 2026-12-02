@@ -23,7 +23,9 @@ pub(super) fn strategy_of<R: Read + Seek>(source: &mut R) -> io::Result<ScanStra
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(ScanStrategy::ZlibHeads),
         Err(e) => return Err(e),
     }
-    let facts = Rpf9Header::read(&head).ok().and_then(|h| h.facts().ok());
+    let facts = Rpf9Header::parse_unchecked(&head)
+        .ok()
+        .and_then(|h| h.facts().ok());
     Ok(facts.map_or(ScanStrategy::ZlibHeads, |facts| facts.scan))
 }
 

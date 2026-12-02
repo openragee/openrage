@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::gta6::script::cfg::{Block, Cfg, Function, Terminator};
 use crate::gta6::script::class::Role;
 use crate::gta6::script::ir::{
@@ -8,6 +6,7 @@ use crate::gta6::script::ir::{
 use crate::gta6::script::names::Names;
 use crate::gta6::script::project::{FieldFacts, Member, Project, TypeFacts};
 use crate::gta6::script::{Context, Options, Pass, Stats};
+use std::collections::BTreeMap;
 
 /// The program the tests' functions belong to.
 const PROGRAM: u32 = 0x1122_3344;
@@ -180,6 +179,35 @@ fn with_member(flags: u32, member: Option<bool>) -> Project {
     project
 }
 
+#[test]
+fn a_virtual_calls_integer_result_is_widened_as_its_line_proves_and_never_on_a_lists_word() {
+    let slot = FunctionKey::new(PROGRAM, 0x200);
+    let read = || {
+        vec![set(
+            0,
+            Expr::cast(Scalar::I32, virtual_call(THING, 3, vec![param(1)], 1)),
+        )]
+    };
+    let mut project = with_member(0, None);
+    if let Some(facts) = project.types.get_mut(&TypeKey(0xAA)) {
+        facts.slots.insert(3, slot);
+    }
+    project.slot_results.insert(slot, Kind::I32);
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Signs)
+        .with(Pass::Interproc);
+    let f = typed_with(read(), &project, options);
+    assert_eq!(
+        f.cfg.blocks[0].stmts,
+        [set(0, virtual_call(THING, 3, vec![param(1)], 1))]
+    );
+    // The kind a natives list states of what the line hands back says nothing of the cell above it.
+    project.stated.slots.insert(slot);
+    let f = typed_with(read(), &project, options);
+    assert_eq!(f.cfg.blocks[0].stmts, read());
+}
+
 /// A call of the function at `at` of the tests' program.
 fn direct(at: u32, args: Vec<Expr>) -> Stmt {
     Stmt::Eval(Expr::Call {
@@ -266,4 +294,40 @@ fn an_element_read_from_an_array_of_references_refers_to_what_the_array_holds() 
     let off = typed_with(stmts, &project, Options::baseline());
     assert_eq!(kind_of(&off, Var::Local(1)), Kind::Unknown);
     assert_eq!(kind_of(&off, Var::Local(7)), Kind::Unknown);
+}
+
+#[test]
+fn a_parameter_copied_to_what_a_virtual_call_is_made_on_takes_no_likely_int() {
+    let mut project = with_member(0, None);
+    let own = FunctionKey::new(PROGRAM, 0);
+    project
+        .widened
+        .insert(own, std::collections::BTreeSet::from([1, 2]));
+    let stmts = vec![
+        set(0, param(1)),
+        Stmt::Eval(virtual_call(THING, 3, vec![local(0), int(1)], 0)),
+        direct(0x300, vec![param(2)]),
+    ];
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Signs)
+        .with(Pass::Interproc)
+        .with(Pass::WidenedInts);
+    let mut f = function(stmts);
+    f.head.params = 3;
+    let names = Names::default();
+    super::super::run_in(
+        &mut f,
+        &Context::new(&names, &project, options),
+        &mut Stats::default(),
+    );
+    // The local a call is made on is an object, which an `int` copied to it would undo.
+    assert_eq!(kind_of(&f, Var::Local(0)), object(THING));
+    assert_ne!(kind_of(&f, Var::Param(1)), Kind::I32);
+    // The other parameter, handed on whole, keeps its likely reading.
+    assert_eq!(kind_of(&f, Var::Param(2)), Kind::I32);
+}
+
+fn param(n: u32) -> Expr {
+    Expr::Var(Var::Param(n))
 }

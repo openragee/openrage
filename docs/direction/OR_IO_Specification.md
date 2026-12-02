@@ -97,7 +97,7 @@ foundation -> io -> title -> domain -> runtime -> app
 
 | Crate | Becomes | Where it stands |
 |---|---|---|
-| `or-rage-core` | the crate root: hashing, `IoError`, diagnostics, generations, address constants | merged in R66c |
+| `or-rage-core` | the crate root: hashing, `Error`, diagnostics, generations, address constants | merged in R66c |
 | `or-rage-types` | `or_io::prim`, the binary primitives under their engine names (`PgPtr`, `AtArray`, `DatBase`, the math types) | merged; ruling 2 of 2026-09-24 kept them, and `prim`, the classic layer the compiled readers were written in, was deleted with its `binrw` paging (P65, #336) |
 | `or-format-api` | `or_io::desc`: the pack format, type plans, records, `Image`, the value tree | merged; `names`, the vocabulary for consumers that still bind by name, stays in `crates/asset/or-format-api` and goes with its last consumer; the app no longer depends on it (#327), and `or-asset` and `or-title`'s tests still do |
 | `or-pack-build` | `or_io::desc::export` | merged; its `inventory` registration and `build_pack` are deleted (P65, #336), and `audit` stays |
@@ -521,7 +521,7 @@ Byte-identity with the shipped file is reported where it falls out and never req
 
 ### Errors
 
-Reading, viewing, opening and saving a file return one `#[non_exhaustive]` error, `or_io::Error` (#240); the description and writer layers beneath keep their own (`BuildError`, `PlanError` and the rest). The container and pack path takes an `ErrorMode`: `Lenient` skips a bad child with a diagnostic and goes on, `Strict` stops at the first. A view's error names the type and the offset or field of an out-of-bounds, misaligned, bad-pointer or not-a-member failure. A save the format's validation refuses is `Error::Refused`, which carries the format's own error whole, reached through `source()`, so a caller can downcast it to that format's `Broken` (`a_refused_save_carries_its_typed_reason`). `IoError`, `OwnedError` and `ViewError` remain as aliases of it until R66f, because the `gta5` modules and the verify suites still name them. Diagnostics are collected rather than logged, so a library user decides what to print.
+Reading, viewing, opening and saving a file return one `#[non_exhaustive]` error, `or_io::Error` (#240); the description and writer layers beneath keep their own (`BuildError`, `PlanError` and the rest). The container and pack path takes an `ErrorMode`: `Lenient` skips a bad child with a diagnostic and goes on, `Strict` stops at the first. A view's error names the type and the offset or field of an out-of-bounds, misaligned, bad-pointer or not-a-member failure. A save the format's validation refuses is `Error::Refused`, which carries the format's own error whole, reached through `source()`, so a caller can downcast it to that format's `Broken` (`a_refused_save_carries_its_typed_reason`). `Error`, `Error` and `Error` remain as aliases of it until R66f, because the `gta5` modules and the verify suites still name them. Diagnostics are collected rather than logged, so a library user decides what to print.
 
 ### Features
 

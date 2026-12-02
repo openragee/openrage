@@ -271,7 +271,7 @@ fn bound_read(
     let method = Method::free(binder.clone());
     print::method_in(&mut written, &method, None, 0, &cx, &lambdas);
     let text = text.map_or_else(|| written.clone(), str::to_owned);
-    let read = agrees_source_binding(binder, &text, cx.options, project, &lambdas, &sited);
+    let read = agrees_source_binding(binder, &text, cx.options, project, &lambdas, &sited, &names);
     (written, read)
 }
 
@@ -503,4 +503,34 @@ fn a_string_reads_as_its_text_where_the_project_read_the_programs_strings() {
     print::function_in(&mut text, &f, &cx);
     assert!(text.contains("return String_18;"), "{text}");
     assert_eq!(read(&f, &text), Ok(()), "{text}");
+}
+
+#[test]
+fn a_zero_at_the_top_of_a_lambda_is_no_statement_and_one_of_its_binder_is_its_own() {
+    use crate::gta6::script::ir::Expr;
+    // The lambda reads through the address of a local of its own first: declared at its top with its zero.
+    let address = Expr::AddrOf {
+        var: Var::Local(3),
+        cell: 0,
+    };
+    let lambda = lambda_body(vec![simple(Stmt::Eval(native("USE", vec![p(1), address])))]);
+    // The binder assigns a zero to a local of the same name first, where it declares it.
+    let mut binds = binder();
+    binds.body.insert(
+        0,
+        simple(set(
+            Var::Local(3),
+            Expr::Const(crate::gta6::script::ir::Const::i32(0)),
+        )),
+    );
+    binds.body.push(used(local(3)));
+    let (text, read) = bound_read(&binds, &lambda, None);
+    assert_eq!(text.matches("Cell local_3 = 0;").count(), 2, "{text}");
+    assert_eq!(read, Ok(()), "{text}");
+    // The binder's own is its statement: without it, the text holds another function.
+    let first = text.find("Cell local_3 = 0;").unwrap_or(0);
+    let mut dropped = text.clone();
+    dropped.replace_range(first..first + "Cell local_3 = 0;".len(), "");
+    let (_, read) = bound_read(&binds, &lambda, Some(dropped.as_str()));
+    assert!(read.is_err(), "{dropped}");
 }

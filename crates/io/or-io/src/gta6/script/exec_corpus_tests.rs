@@ -14,14 +14,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use super::*;
+use crate::gta5::script::natives::NativeDb;
 use crate::gta6::script::class;
-use crate::gta6::script::ir::{Const, VmType};
+use crate::gta6::script::ir::{Const, StoreKind, VmType};
 use crate::gta6::script::lift::LiftError;
 use crate::gta6::script::opcode::Op;
 use crate::gta6::script::program::{FunctionRow, Program};
 use crate::gta6::script::project::{self, index};
 use crate::gta6::script::reparse::{self, ReparseError};
 use crate::gta6::script::{decode, decompile, function_in, lift, print, Pass};
+
+#[path = "exec_members_tests.rs"]
+mod members;
+#[path = "exec_async_tests.rs"]
+mod written;
 
 /// A folder of `*.ysc.cs`.
 const LISTINGS: &str = "OPENRAGE_LIFTED_LISTINGS";
@@ -34,6 +40,24 @@ const PROJECT: &str = "OPENRAGE_LIFTED_PROJECT";
 /// A file of the differences a run is known to find, a line each as the report writes it up to its second `: `; the run then fails on any other and on any of these it does not find.
 const EXPECTED: &str = "OPENRAGE_LIFTED_EXPECTED";
 
+/// A natives list the readable source is written and read back with; without it the text names no native's types.
+const NATIVES: &str = "OPENRAGE_LIFTED_NATIVES";
+
+/// The names of the natives list [`NATIVES`] names, else none.
+// ⚠ A file named that does not read fails: the run would have read back less than was asked.
+fn natives_named() -> Names {
+    let Some(path) = std::env::var_os(NATIVES) else {
+        return Names::default();
+    };
+    let bytes = std::fs::read(&path).unwrap_or_else(|why| panic!("{NATIVES}: {why}"));
+    let label = path.to_string_lossy().into_owned();
+    let list = NativeDb::parse(label, &bytes).unwrap_or_else(|why| panic!("{NATIVES}: {why}"));
+    Names {
+        natives: Some(list),
+        ..Names::default()
+    }
+}
+
 /// The project [`PROJECT`] names, where it names one.
 // ⚠ A file named that does not load fails: the run would have checked with less than was asked.
 pub(super) fn whole_project() -> Option<Project> {
@@ -42,7 +66,30 @@ pub(super) fn whole_project() -> Option<Project> {
     Some(index::load(&bytes).unwrap_or_else(|why| panic!("{PROJECT}: {why}")))
 }
 
+/// Names lists, separated as `PATH` is, that the before/after checks run the passes with: with none, every check runs with no list.
+const NAMES: &str = "OPENRAGE_LIFTED_NAMES";
+
+/// The lists [`NAMES`] names, read in order.
+// ⚠ A list named that does not read fails: the run would have checked with less than was asked.
+fn listed_names() -> Names {
+    let mut names = Names::default();
+    let Some(paths) = std::env::var_os(NAMES) else {
+        return names;
+    };
+    for path in std::env::split_paths(&paths) {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|why| panic!("{NAMES}: {}: {why}", path.display()));
+        let label = path.display().to_string();
+        names
+            .read_list(&label, &text)
+            .unwrap_or_else(|why| panic!("{NAMES}: {why}"));
+    }
+    names
+}
+
 const WORKERS: usize = 8;
+/// One function in this many is also read back as `--profile exact` writes it.
+const EXACT_EVERY: usize = 8;
 /// The differences the suite that reads text back keeps the words of: the rest are counted.
 const SHOWN: usize = 100;
 /// The stack of a worker: the reader and the passes recurse on what a listing nests.
@@ -667,7 +714,7 @@ fn every_function_of_every_listing_does_what_it_did() {
     let Some(paths) = listings(what) else {
         return;
     };
-    let names = Names::default();
+    let names = listed_names();
     let whole = whole_project();
     let found = each(&paths, |path| {
         let (mut first, mut every) = (Found::default(), Found::default());
@@ -720,6 +767,8 @@ fn every_function_of_every_listing_does_what_it_did() {
                 None => every.wrong("panics", &at, "the join's way back or the oracle panicked"),
             }
         }
+        let imports = listing.imports.clone();
+        written::given_back(&stem, listing.program, imports, &finished, &all, &mut every);
         (first, every)
     });
     let (first, every): (Vec<Found>, Vec<Found>) = found.into_iter().unzip();
@@ -1084,6 +1133,99 @@ fn changed(f: &cfg::Function) -> BTreeSet<u32> {
     changed
 }
 
+/// What [`Handed::fits`] finds of an object and a type.
+enum Fit {
+    Held,
+    /// The code proves no more than a type some objects under which are of it.
+    Open,
+    Not,
+}
+
+/// Whether `e`, under the readings that hand on its whole cell, is an object made there, of its own type and no other.
+fn exact(e: &Expr) -> bool {
+    let mut at = e;
+    for _ in 0..16 {
+        match at {
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            } => at = &**inner,
+            Expr::NewObject(_) => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The bits of a constant `e` is, under the readings that hand on its whole cell.
+fn constant(e: &Expr) -> Option<u64> {
+    let mut at = e;
+    for _ in 0..16 {
+        match at {
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            } => at = &**inner,
+            Expr::Const(c) => return Some(c.bits),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The base an address is moved from by constants, and the offset that makes with `offset`; `None` where it is moved by what is no constant.
+fn folded(addr: &Expr, offset: u32) -> Option<(&Expr, u32)> {
+    let (mut addr, mut offset) = (addr, offset);
+    for _ in 0..16 {
+        let Expr::ByteOffset {
+            addr: inner,
+            offset: by,
+        } = addr
+        else {
+            return Some((addr, offset));
+        };
+        let Expr::Const(c) = &**by else {
+            return None;
+        };
+        offset = offset.checked_add(u32::try_from(c.bits).ok()?)?;
+        addr = &**inner;
+    }
+    None
+}
+
+/// Whether `kind` is one the rounds type a cell or a result with by what every way in hands it.
+fn plain_kind(kind: &Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Bool
+            | Kind::I8
+            | Kind::U8
+            | Kind::I16
+            | Kind::U16
+            | Kind::I32
+            | Kind::U32
+            | Kind::F32
+    )
+}
+
+/// Whether a cell of these bits is one a value of `kind` widens to.
+fn bits_fit(bits: u64, kind: &Kind) -> bool {
+    let signed = bits as i64;
+    let within = |least: i64, most: i64| least <= signed && signed <= most;
+    match kind {
+        Kind::Bool => bits <= 1,
+        Kind::I8 => within(i8::MIN.into(), i8::MAX.into()),
+        Kind::U8 => bits <= u8::MAX.into(),
+        Kind::I16 => within(i16::MIN.into(), i16::MAX.into()),
+        Kind::U16 => bits <= u16::MAX.into(),
+        Kind::I32 => within(i32::MIN.into(), i32::MAX.into()),
+        Kind::U32 | Kind::F32 => bits <= u32::MAX.into(),
+        _ => true,
+    }
+}
+
 /// The parameter cells a project types by what every call hands them, and the ways the code of the listings shows into each such function.
 // ⚠ Read off the code apart from the proof: what the check takes an argument to be is only what
 // makes it, a few forms, so a cell it cannot say of is passed over, never held.
@@ -1091,6 +1233,8 @@ struct Handed<'a> {
     project: &'a Project,
     /// What a call through a slot runs, as the compiled programs' own tables say; `None` where no folder of them is named.
     dispatch: Option<&'a Dispatch>,
+    /// The offsets reference stores through a base the check types nothing of write at.
+    unresolved: Mutex<BTreeSet<u32>>,
 }
 
 impl Handed<'_> {
@@ -1107,6 +1251,90 @@ impl Handed<'_> {
             Kind::Object(name) => TypeKey::of_name(name),
             _ => None,
         }
+    }
+
+    /// The plain kind the parameter cell `cell` of `key` is, where the project types it so by the calls, and not on a natives list's word.
+    fn plain(&self, key: &FunctionKey, cell: u32) -> Option<Kind> {
+        if !self.project.handed.get(key)?.contains(&cell) {
+            return None;
+        }
+        let stated = self.project.stated.cells.get(key);
+        let held = self.project.signatures.get(key)?;
+        let param = held
+            .params
+            .get(project::signatures::param_at(held, cell)?)?;
+        let listed = stated.is_some_and(|cells| cells.contains(&cell));
+        (plain_kind(&param.kind) && !listed).then(|| param.kind.clone())
+    }
+
+    /// What shows that `e`, a value `f` hands or hands back where the project says `want`, is of another kind: `None` where its form is of it, or says nothing.
+    // ⚠ Read off the form apart from the proof, a few forms: one it cannot say of is passed over.
+    fn unlike(
+        &self,
+        f: &cfg::Function,
+        changed: &BTreeSet<u32>,
+        e: &Expr,
+        want: &Kind,
+    ) -> Option<String> {
+        let mut e = e;
+        while let Expr::Sugar { e: inner, .. }
+        | Expr::Cast {
+            to: Scalar::I64 | Scalar::U64,
+            e: inner,
+        } = e
+        {
+            e = inner;
+        }
+        let kind = match e {
+            Expr::Const(c) => {
+                return (!bits_fit(c.bits, want)).then(|| format!("the constant {:#X}", c.bits))
+            }
+            Expr::Truth(_) => Kind::Bool,
+            Expr::Binary { op, .. } if op.is_logical() => Kind::Bool,
+            Expr::Binary { at, .. } => at.clone(),
+            Expr::Load {
+                ty: Scalar::I64 | Scalar::U64,
+                ..
+            } => return Some("a whole cell loaded".to_owned()),
+            Expr::Load { ty, .. } | Expr::Cast { to: ty, .. } => {
+                let wide = ty.kind();
+                let fits = wide == *want || passes::types::widens(&wide, want);
+                return (!fits).then(|| format!("a cell widened as {wide:?}"));
+            }
+            Expr::Var(Var::Param(n)) if changed.contains(n) => {
+                return Some("a parameter its function changes".to_owned())
+            }
+            Expr::Var(Var::Param(n)) => {
+                let own = FunctionKey::new(f.head.program, f.head.at);
+                let widened =
+                    (self.project.widened.get(&own)).is_some_and(|cells| cells.contains(n));
+                match self.plain(&own, *n) {
+                    Some(kind) => kind,
+                    None if widened && *want == Kind::I32 => return None,
+                    None => return Some(format!("its parameter {n}, which nothing types plain")),
+                }
+            }
+            Expr::Call {
+                callee,
+                returns: None | Some(1),
+                ..
+            } => {
+                let key = project::signatures::key_of(f.head.program, callee)?;
+                let held = self.project.signatures.get(&key);
+                let listed = self.project.stated.results.contains(&key);
+                match held.filter(|held| held.returns == 1 && !listed) {
+                    Some(held) if plain_kind(&held.result) => held.result.clone(),
+                    _ => {
+                        return Some(format!(
+                            "the result of func_{:06X}, which nothing types plain",
+                            key.at()
+                        ))
+                    }
+                }
+            }
+            _ => return None,
+        };
+        (kind != *want).then(|| format!("a value of {kind:?}"))
     }
 
     fn any(&self, key: &FunctionKey) -> bool {
@@ -1188,6 +1416,280 @@ impl Handed<'_> {
     /// Holds each argument `f`'s calls hand a cell the project types by the calls, and each way `f` shows into a function so typed: by name, through a slot, by a reference or a delegate.
     fn held(&self, f: &cfg::Function, found: &mut Found, at: &str) {
         self.reached(f, true, found, at);
+    }
+
+    /// The object types the project says the one cell `key` hands back is of: by its signature, and by the line of a slot that holds it.
+    fn result_types(&self, key: &FunctionKey) -> Vec<TypeKey> {
+        let held = self
+            .project
+            .signatures
+            .get(key)
+            .filter(|held| held.returns == 1);
+        let own = held.and_then(|held| self.object(&held.result));
+        let line = (self.project.slot_results.get(key)).and_then(|kind| self.object(kind));
+        own.into_iter().chain(line).collect()
+    }
+
+    /// Holds every `return` of `f` to the plain kind the rounds type its result, where they do and not on a natives list's word.
+    fn plain_returns(&self, f: &cfg::Function, found: &mut Found, at: &str) {
+        let own = FunctionKey::new(f.head.program, f.head.at);
+        let project = self.project;
+        let held = project
+            .signatures
+            .get(&own)
+            .filter(|held| held.returns == 1);
+        let rounds = project.returned.contains(&own) && !project.stated.results.contains(&own);
+        let Some(want) = held
+            .map(|held| &held.result)
+            .filter(|kind| rounds && plain_kind(kind))
+        else {
+            return;
+        };
+        let changed = changed(f);
+        for block in &f.cfg.blocks {
+            let Terminator::Return(value) = &block.term else {
+                continue;
+            };
+            found.count("returns of results the rounds type a plain kind", 1);
+            let why = match value {
+                None => Some("returns no value".to_owned()),
+                Some(value) => self.unlike(f, &changed, value, want),
+            };
+            if let Some(why) = why {
+                let why = format!("{why}, where the project types its result {want:?}");
+                found.wrong(
+                    "values of another kind handed back as results the rounds type a plain kind",
+                    at,
+                    &why,
+                );
+            }
+        }
+    }
+
+    /// Holds every `return` of `f` to each type the project says its result is: a constant other than null, or an object the code proves of another type, fails.
+    fn returns(&self, f: &cfg::Function, found: &mut Found, at: &str) {
+        self.plain_returns(f, found, at);
+        let own = FunctionKey::new(f.head.program, f.head.at);
+        let wants = self.result_types(&own);
+        if wants.is_empty() {
+            return;
+        }
+        found.count("functions whose result the project types an object", 1);
+        let changed = changed(f);
+        for block in &f.cfg.blocks {
+            let Terminator::Return(value) = &block.term else {
+                continue;
+            };
+            found.count("returns of results the project types", 1);
+            let Some(value) = value else {
+                found.wrong(
+                    "results the project types, handed back another way",
+                    at,
+                    "returns no value",
+                );
+                continue;
+            };
+            if let Some(bits) = constant(value).filter(|bits| *bits != 0) {
+                let why = format!("returns {bits:#X}, where the project types its result");
+                found.wrong(
+                    "constants handed back as results the project types",
+                    at,
+                    &why,
+                );
+                continue;
+            }
+            let Some(made) = self.made(f, &changed, value, 0) else {
+                continue;
+            };
+            for want in &wants {
+                match self.fits(made, exact(value), *want) {
+                    Fit::Held => {
+                        found.count("objects handed back as results the project types, held", 1)
+                    }
+                    Fit::Open => found.count(
+                        "objects handed back as results the project types, of a type some objects under which are of it",
+                        1,
+                    ),
+                    Fit::Not => {
+                        let why = format!("returns an object of {made}, where the project types its result {want}");
+                        found.wrong(
+                            "objects of another type handed back as results the project types",
+                            at,
+                            &why,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Holds each call through a slot whose line the project types the result of: every function the tables say the call may run hands back an object of that type, and the runtime's own runs none.
+    fn slot_calls(&self, f: &cfg::Function, found: &mut Found, at: &str) {
+        let project = self.project;
+        let mut note = |e: &Expr| {
+            let Expr::Call {
+                callee: Callee::Virtual { ty, slot, .. },
+                returns: None | Some(1),
+                ..
+            } = e
+            else {
+                return;
+            };
+            let Some(ty) = TypeKey::of_name(ty) else {
+                return;
+            };
+            let Some(want) = project
+                .slot_result(ty, *slot)
+                .and_then(|kind| self.object(kind))
+            else {
+                return;
+            };
+            found.count(
+                "calls through a slot whose line's result the project types",
+                1,
+            );
+            let Some(dispatch) = self.dispatch else {
+                found.wrong(
+                    "calls through a slot whose line's result the project types, unheld",
+                    at,
+                    "no compiled programs say what the call may run",
+                );
+                return;
+            };
+            for entry in dispatch.entries(ty, *slot) {
+                let why = match entry {
+                    // No object is of a type whose table leaves the slot empty.
+                    Entry::Empty => continue,
+                    Entry::Runtime(of) => {
+                        format!("through slot {slot} of {ty}, which may run a method of the runtime's type {of}")
+                    }
+                    Entry::Function(g) => {
+                        let types = self.result_types(&g);
+                        if types.iter().any(|held| project.is_a(*held, want)) {
+                            found.count("functions a call through such a slot may run, held", 1);
+                            continue;
+                        }
+                        format!("through slot {slot} of {ty}, which may run func_{:06X} of program {:08X}, whose result the project does not type {want}", g.at(), g.program())
+                    }
+                };
+                found.wrong(
+                    "calls through a slot whose line's result the project types that may run another",
+                    at,
+                    &why,
+                );
+            }
+        };
+        for block in &f.cfg.blocks {
+            for stmt in &block.stmts {
+                stmt.each_expr(&mut |top| top.walk(&mut note));
+            }
+            if let Some(e) = block.term.expr() {
+                e.walk(&mut note);
+            }
+        }
+    }
+
+    /// Holds each store of a reference through a base the check types to the type the project says the field it lands in holds; counts those through a base it types nothing of.
+    fn stores(&self, f: &cfg::Function, found: &mut Found, at: &str) {
+        let project = self.project;
+        let changed = changed(f);
+        for stmt in f.cfg.blocks.iter().flat_map(|block| &block.stmts) {
+            let Stmt::Store {
+                kind: StoreKind::Ref,
+                addr,
+                offset,
+                value,
+            } = stmt
+            else {
+                continue;
+            };
+            found.count("reference stores", 1);
+            let Some((base, offset)) = folded(addr, *offset) else {
+                found.count(
+                    "reference stores through an address moved by what is no constant",
+                    1,
+                );
+                continue;
+            };
+            let Some(ty) = self.made(f, &changed, base, 0) else {
+                found.count(
+                    "reference stores through a base the check types nothing of",
+                    1,
+                );
+                if let Ok(mut offsets) = self.unresolved.lock() {
+                    offsets.insert(offset);
+                }
+                continue;
+            };
+            found.count("reference stores through a base the check types", 1);
+            let field = project.field(ty, offset).filter(|field| field.bytes == 8);
+            let Some(want) = field.and_then(|field| self.object(&field.kind)) else {
+                continue;
+            };
+            found.count("reference stores to a field the project types", 1);
+            if let Some(bits) = constant(value).filter(|bits| *bits != 0) {
+                let why = format!(
+                    "stores {bits:#X} at {offset:#X} of {ty}, a field the project types {want}"
+                );
+                found.wrong("constants stored to fields the project types", at, &why);
+                continue;
+            }
+            let Some(made) = self.made(f, &changed, value, 0) else {
+                continue;
+            };
+            match self.fits(made, exact(value), want) {
+                Fit::Held => found.count("objects stored to fields the project types, held", 1),
+                Fit::Open => found.count(
+                    "objects stored to fields the project types, of a type some objects under which are of it",
+                    1,
+                ),
+                Fit::Not => {
+                    let why = format!("stores an object of {made} at {offset:#X} of {ty}, a field the project types {want}");
+                    found.wrong(
+                        "objects of another type stored to fields the project types",
+                        at,
+                        &why,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whether an object the code proves of `made` is of `want`: held where `made` is one; where the code proves only that it is of `made` or a type under it, open where a type under `made` may be one, being under a class `want` is under or `want` being an interface.
+    fn fits(&self, made: TypeKey, exact: bool, want: TypeKey) -> Fit {
+        if self.project.is_a(made, want) {
+            return Fit::Held;
+        }
+        let interface = (self.project.types.get(&want)).is_some_and(|facts| facts.base.is_none());
+        match !exact && (interface || self.project.is_a(want, made)) {
+            true => Fit::Open,
+            false => Fit::Not,
+        }
+    }
+
+    /// Counts the reference fields the project holds, and those at an offset some reference store through a base the check types nothing of writes.
+    fn fields_census(&self, found: &mut Found) {
+        let offsets = match self.unresolved.lock() {
+            Ok(offsets) => offsets.clone(),
+            Err(_) => return,
+        };
+        for field in self.project.fields.values().flatten() {
+            if field.bytes != 8 {
+                continue;
+            }
+            let hit = offsets.contains(&field.offset);
+            match (&field.kind, hit) {
+                (Kind::Pointer, false) => found.count("fields of no type of reference", 1),
+                (Kind::Pointer, true) => found.count("fields of no type of reference, at an offset a store through an untyped base writes", 1),
+                (Kind::Object(_), false) => found.count("fields typed an object", 1),
+                (Kind::Object(_), true) => found.count("fields typed an object, at an offset a store through an untyped base writes", 1),
+                _ => {}
+            }
+        }
+        found.count(
+            "offsets reference stores through an untyped base write at",
+            offsets.len() as u64,
+        );
     }
 
     /// [`Handed::held`], of the calls too where `calls`.
@@ -1287,6 +1789,9 @@ impl Handed<'_> {
             }
             found.count("functions lifted", 1);
             self.held(&f, &mut found, &at);
+            self.returns(&f, &mut found, &at);
+            self.slot_calls(&f, &mut found, &at);
+            self.stores(&f, &mut found, &at);
         }
         found.keep(SHOWN);
         found
@@ -1294,6 +1799,14 @@ impl Handed<'_> {
 
     /// Holds a function that does not lift by what its instructions name: a function the calls type, or a slot that may run one, is reached by what no call read shows.
     fn unlifted(&self, program: &Program, row: &FunctionRow, found: &mut Found, at: &str) {
+        let own = FunctionKey::new(program.program, row.at);
+        if !self.result_types(&own).is_empty() {
+            found.wrong(
+                "results the project types, handed back another way",
+                at,
+                "does not lift",
+            );
+        }
         let what = "parameters the calls type, reached another way";
         let Ok(insns) = decode::function_in(program, self.project, row) else {
             let mut programs: Vec<u32> = program
@@ -1397,6 +1910,23 @@ impl Handed<'_> {
                 continue;
             }
             let Some(want) = self.typed(&key, start) else {
+                if let Some(want) = self.plain(&key, start) {
+                    found.count(
+                        "arguments handed to parameters the calls type a plain kind",
+                        1,
+                    );
+                    if let Some(why) = self.unlike(f, changed, arg, &want) {
+                        let why = format!(
+                            "hands func_{:06X} cell {start} {why}, where the project types it {want:?}",
+                            key.at()
+                        );
+                        found.wrong(
+                            "values of another kind handed to parameters the calls type a plain kind",
+                            at,
+                            &why,
+                        );
+                    }
+                }
                 continue;
             };
             found.count("arguments handed to parameters the calls type", 1);
@@ -1488,7 +2018,7 @@ impl Handed<'_> {
 }
 
 /// What one table of a compiled program holds in a slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Entry {
     Empty,
     Function(FunctionKey),
@@ -1525,6 +2055,10 @@ struct Dispatch {
     open: Vec<(TypeKey, usize)>,
     /// The functions some cell of which the project types by the calls.
     typed: BTreeSet<FunctionKey>,
+    /// Every table, by key and place, under each type its object is, whatever it holds.
+    every_by_class: BTreeMap<TypeKey, Vec<(TypeKey, usize)>>,
+    /// Every table whose line no table states whole.
+    every_unknown: Vec<(TypeKey, usize)>,
 }
 
 /// A table, by key and place, and the slots of it an interface's methods take.
@@ -1595,7 +2129,25 @@ impl Dispatch {
             unknown: Vec::new(),
             open: Vec::new(),
             typed: handed.project.handed.keys().copied().collect(),
+            every_by_class: BTreeMap::new(),
+            every_unknown: Vec::new(),
         };
+        let mut every_by_class: BTreeMap<TypeKey, Vec<(TypeKey, usize)>> = BTreeMap::new();
+        let mut every_unknown = Vec::new();
+        for (key, held) in &dispatch.rows {
+            for (n, row) in held.iter().enumerate() {
+                match dispatch.line(row) {
+                    Some(line) => {
+                        for ty in line {
+                            every_by_class.entry(ty).or_default().push((*key, n));
+                        }
+                    }
+                    None => every_unknown.push((*key, n)),
+                }
+            }
+        }
+        dispatch.every_by_class = every_by_class;
+        dispatch.every_unknown = every_unknown;
         let mut by_class: BTreeMap<TypeKey, Vec<(TypeKey, usize)>> = BTreeMap::new();
         let mut by_interface: BTreeMap<TypeKey, Vec<Landing>> = BTreeMap::new();
         let (mut unknown, mut open) = (Vec::new(), Vec::new());
@@ -1733,6 +2285,17 @@ impl Dispatch {
         found.into_iter().collect()
     }
 
+    /// What each table a call through slot `slot` of the class `ty` may run holds in the slot: every table under `ty`, and every one whose line no table states whole.
+    fn entries(&self, ty: TypeKey, slot: u32) -> Vec<Entry> {
+        let under = self.every_by_class.get(&ty).into_iter().flatten();
+        let tables = under.chain(&self.every_unknown);
+        let held = tables.filter_map(|at| self.row(*at)?.vtable.get(slot as usize).copied());
+        let mut entries: Vec<Entry> = held.collect();
+        entries.sort_unstable();
+        entries.dedup();
+        entries
+    }
+
     /// Why the runtime itself may call what `row`'s table holds in `slot`; `None` where it never does.
     fn reaches(&self, row: &Row, slot: u32) -> Option<String> {
         let Some(line) = self.line(row) else {
@@ -1781,6 +2344,7 @@ fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other
     let unread = Handed {
         project: &project,
         dispatch: None,
+        unresolved: Mutex::new(BTreeSet::new()),
     };
     // ⚠ Named or not, a slot a typed function fills is held: by the tables where they are named.
     let dispatch = std::env::var_os(PROGRAMS)
@@ -1791,6 +2355,7 @@ fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other
     let handed = Handed {
         project: &project,
         dispatch: dispatch.as_ref(),
+        unresolved: Mutex::new(BTreeSet::new()),
     };
     // ⚠ Where the compiled programs are named, their own code is what is held: a listing names a
     // type of the runtime by a name and not by its number, so it does not say which a call goes
@@ -1801,6 +2366,8 @@ fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other
         };
         let mut found = Found::all(each(&paths, |path| handed.compiled(path)));
         handed.slots(&mut found);
+        handed.fields_census(&mut found);
+        found.count("results the rounds type", project.returned.len() as u64);
         let cells = project.handed.values().map(|cells| cells.len() as u64);
         found.count("parameter cells the calls type", cells.sum());
         found.keep(SHOWN);
@@ -1876,12 +2443,15 @@ fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other
             passes::values::run_in(&mut lowered, &cx, &mut stats);
             passes::types::run_in(&mut lowered, &cx, &mut stats);
             handed.held(&lowered, &mut found, &at);
+            handed.returns(&lowered, &mut found, &at);
+            handed.stores(&lowered, &mut found, &at);
         }
         found.keep(SHOWN);
         found
     });
     let mut found = Found::all(found);
     handed.slots(&mut found);
+    handed.fields_census(&mut found);
     found.count(
         "parameter cells the calls type",
         project
@@ -1894,6 +2464,225 @@ fn every_object_handed_to_a_parameter_the_calls_type_is_of_its_type_and_no_other
     eprintln!("HANDED: {} listing(s)", paths.len());
     found.report("HANDED");
     assert!(found.wrong.is_empty());
+}
+
+#[test]
+fn the_holds_of_plain_kinds_fail_where_the_code_hands_a_value_of_another() {
+    use crate::gta6::script::project::signatures::tests::{function, listing};
+    let functions = [
+        function("void", 0x10, 1, "Native.DEMO.USE(p0); return;"),
+        function(
+            "VmValue",
+            0x20,
+            1,
+            "if (((as_i32(p0) == 0))) { return load_u64(p0, 0x8); } return 4;",
+        ),
+        // An `int`, and a byte widened with zeroes, which reads as the same `int`.
+        function(
+            "void",
+            0x100,
+            1,
+            "func_000010(((as_i32(p0) + as_i32(1)))); func_000010(load_u8(p0, 0x8)); return;",
+        ),
+        // A whole cell, a float and a constant no `int` widens to.
+        function(
+            "void",
+            0x110,
+            1,
+            "func_000010(load_u64(p0, 0x8)); func_000010(((as_f32(p0) * as_f32(2.5f)))); func_000010(0x100000000); return;",
+        ),
+    ];
+    let text = listing(1, &functions);
+    let check = |kind: Kind| -> Vec<String> {
+        let mut project = Project::default();
+        let cell = |kind: Kind| Param { kind, cells: 1 };
+        let takes = Signature {
+            params: vec![cell(kind.clone())],
+            returns: 0,
+            result: Kind::Unknown,
+        };
+        let gives = Signature {
+            params: vec![cell(Kind::Unknown)],
+            returns: 1,
+            result: kind,
+        };
+        project.signatures.insert(FunctionKey::new(1, 0x10), takes);
+        project.signatures.insert(FunctionKey::new(1, 0x20), gives);
+        project
+            .handed
+            .insert(FunctionKey::new(1, 0x10), BTreeSet::from([0]));
+        project.returned.insert(FunctionKey::new(1, 0x20));
+        let handed = Handed {
+            project: &project,
+            dispatch: None,
+            unresolved: Mutex::new(BTreeSet::new()),
+        };
+        let mut found = Found::default();
+        let names = Names::default();
+        let cx = Context::baseline(&names);
+        let listing = Listing::open(&text).expect("the listing opens");
+        for f in listing.functions() {
+            let mut f = cfg::lower(f.expect("the function reads")).expect("it lowers");
+            let mut stats = Stats::default();
+            passes::values::run_in(&mut f, &cx, &mut stats);
+            passes::types::run_in(&mut f, &cx, &mut stats);
+            let at = format!("func_{:06X}", f.head.at);
+            handed.held(&f, &mut found, &at);
+            handed.returns(&f, &mut found, &at);
+        }
+        found.wrong
+    };
+    let wrong = check(Kind::I32);
+    assert_eq!(wrong.len(), 4, "{wrong:#?}");
+    assert!(
+        wrong.iter().all(|why| !why.contains("func_000100")),
+        "{wrong:#?}"
+    );
+    // Typed a float, the `int` and the byte are of another kind.
+    let wrong = check(Kind::F32);
+    assert!(
+        wrong
+            .iter()
+            .filter(|why| why.contains("func_000100"))
+            .count()
+            == 2,
+        "{wrong:#?}"
+    );
+}
+
+#[test]
+fn the_holds_of_results_slot_lines_and_fields_fail_where_the_code_shows_another_type() {
+    use crate::gta6::script::project::signatures::tests::{function, listing};
+    use crate::gta6::script::project::{FieldFacts, TypeFacts};
+    let ty = |n: u64| TypeKey(0x0000_0001_0000_0000 | n);
+    let new = |n: u64| format!("Vm.NewObject(new VmType(\"{}\"))", ty(n));
+    let object = |n: u64| Kind::Object(ty(n).to_string());
+    let stored = format!("store_ref({}, 0x10, {}); return;", new(0xC1), new(0xB1));
+    let functions = [
+        function("VmValue", 0x10, 0, &format!("return {};", new(0xB1))),
+        function("VmValue", 0x20, 0, "return 5;"),
+        function("void", 0x30, 0, &stored),
+        function(
+            "VmValue",
+            0x40,
+            2,
+            "return Virtual.type_00000001000000C1.Method_6(p0, p1);",
+        ),
+    ];
+    let text = listing(1, &functions);
+    let typed = |base: Option<TypeKey>| {
+        let mut project = Project::default();
+        for (n, base) in [(0xA1, None), (0xB1, base), (0xC1, None)] {
+            let facts = TypeFacts {
+                base,
+                slots: BTreeMap::from([(6, FunctionKey::new(1, 0x10))]),
+                ..TypeFacts::default()
+            };
+            project.types.insert(ty(n), facts);
+        }
+        for at in [0x10, 0x20] {
+            let signature = Signature {
+                params: Vec::new(),
+                returns: 1,
+                result: object(0xA1),
+            };
+            project
+                .signatures
+                .insert(FunctionKey::new(1, at), signature);
+        }
+        project
+            .slot_results
+            .insert(FunctionKey::new(1, 0x10), object(0xA1));
+        let field = FieldFacts {
+            offset: 0x10,
+            bytes: 8,
+            kind: object(0xA1),
+        };
+        project.fields.insert(ty(0xC1), vec![field]);
+        project
+    };
+    let check = |project: &Project| -> BTreeSet<String> {
+        let handed = Handed {
+            project,
+            dispatch: None,
+            unresolved: Mutex::new(BTreeSet::new()),
+        };
+        let mut found = Found::default();
+        let names = Names::default();
+        let cx = Context::baseline(&names);
+        let listing = Listing::open(&text).expect("the listing opens");
+        for f in listing.functions() {
+            let mut f = cfg::lower(f.expect("the function reads")).expect("it lowers");
+            let mut stats = Stats::default();
+            passes::values::run_in(&mut f, &cx, &mut stats);
+            passes::types::run_in(&mut f, &cx, &mut stats);
+            handed.returns(&f, &mut found, "f");
+            handed.slot_calls(&f, &mut found, "f");
+            handed.stores(&f, &mut found, "f");
+        }
+        let what = |line: &String| line.split(": ").next().unwrap_or_default().to_owned();
+        found.wrong.iter().map(what).collect()
+    };
+    let unrelated = check(&typed(None));
+    for what in [
+        "objects of another type handed back as results the project types",
+        "constants handed back as results the project types",
+        "objects of another type stored to fields the project types",
+        "calls through a slot whose line's result the project types, unheld",
+    ] {
+        assert!(unrelated.contains(what), "{what}: {unrelated:?}");
+    }
+    // An object of a type under the one said stands for it; a constant and a call no table
+    // says the targets of never do.
+    let under = check(&typed(Some(ty(0xA1))));
+    let expected = BTreeSet::from([
+        "constants handed back as results the project types".to_owned(),
+        "calls through a slot whose line's result the project types, unheld".to_owned(),
+    ]);
+    assert_eq!(under, expected);
+    // An object a parameter's type bounds may be of an interface, or of a class under its own.
+    let bounded = function(
+        "void",
+        0x50,
+        1,
+        &format!("store_ref({}, 0x10, p0); return;", new(0xC1)),
+    );
+    let text = listing(1, &[bounded]);
+    let held = |base: Option<TypeKey>, of: u64| -> bool {
+        let mut project = typed(None);
+        if let Some(facts) = project.types.get_mut(&ty(0xA1)) {
+            facts.base = base;
+        }
+        let param = Param {
+            kind: object(of),
+            cells: 1,
+        };
+        let signature = Signature {
+            params: vec![param],
+            returns: 0,
+            result: Kind::Unknown,
+        };
+        project
+            .signatures
+            .insert(FunctionKey::new(1, 0x50), signature);
+        let handed = Handed {
+            project: &project,
+            dispatch: None,
+            unresolved: Mutex::new(BTreeSet::new()),
+        };
+        let mut found = Found::default();
+        let listing = Listing::open(&text).expect("the listing opens");
+        for f in listing.functions() {
+            let f = cfg::lower(f.expect("the function reads")).expect("it lowers");
+            handed.stores(&f, &mut found, "f");
+        }
+        found.wrong.is_empty()
+    };
+    let class = Some(TypeKey(0x8000_0000));
+    assert!(held(None, 0xB1));
+    assert!(!held(class, 0xB1));
+    // A class above the field's type bounds one some objects under which are of it.
+    assert!(held(Some(ty(0xB1)), 0xB1));
 }
 
 #[test]
@@ -1939,15 +2728,59 @@ fn reread_done(
 ) -> (Result<(), ReparseError>, Result<(), ReparseError>) {
     let mut own = String::new();
     print::function_in(&mut own, &done, cx);
-    let sharp = reparse::agrees_source_with(&done, &own, cx.options, false, cx.project);
+    let sharp = reparse::agrees_source_named(&done, &own, cx.options, cx.project, cx.names);
     let tree::Function { head, body } = done;
     let lowered = tree::Function {
         head,
         body: tree::desugar(body),
     };
+    // ⚠ The readable form of old is read back with no names list, so it is written with none.
     let mut source = String::new();
-    print::function(&mut source, &lowered, cx.names);
+    print::function(&mut source, &lowered, &Names::default());
     (reparse::agrees(&lowered, &source), sharp)
+}
+
+/// Reads back the free functions of a listing's unit from the file the export writes of it: each one written as its tree is, with no lambda in place, which [`read_bound`] reads.
+fn read_file(
+    stem: &str,
+    listing: &Listing<'_>,
+    finished: Vec<tree::Function>,
+    cx: &Context<'_>,
+    found: &mut Found,
+) {
+    let (functions, steps) = passes::async_await::joined_steps(finished, cx);
+    let mut unit = passes::classes::unit(listing.program, listing.imports.clone(), functions, cx);
+    crate::gta6::script::machines_hidden(&mut unit, &steps, cx);
+    let lambdas = crate::gta6::script::emit::in_place(&unit, cx);
+    let hidden = print::Hidden::of(&unit, &lambdas, cx);
+    let files = crate::gta6::script::emit::unit(&unit, cx, &Stats::default());
+    let Some(file) = files.first() else {
+        return;
+    };
+    let read: Vec<&tree::Function> = (unit.functions.iter())
+        .filter(|method| method.role != class::Role::Lambda && !method.is_async)
+        .filter(|method| !hidden.rewrites(method.function.head.at))
+        .map(|method| &method.function)
+        .filter(|f| print::bound_in_place(f, &lambdas, cx).is_empty())
+        .collect();
+    let results = reparse::agrees_file(&file.text, cx.names, &read, cx.options, cx.project);
+    let results = match results {
+        Ok(results) => results,
+        Err(why) => return found.wrong("files that do not read", stem, &why.to_string()),
+    };
+    for (f, result) in read.iter().zip(results) {
+        let at = format!("{stem}: {}", f.head.name);
+        match result {
+            Ok(()) => found.count("functions of a file that read back", 1),
+            Err(ReparseError::TooLarge { .. }) => {
+                found.count("functions of a file too large to read back", 1);
+            }
+            Err(ReparseError::Unread { .. }) => {
+                found.count("functions of a file with a form not read back yet", 1);
+            }
+            Err(why) => found.wrong("functions of a file read as another", &at, &why.to_string()),
+        }
+    }
 }
 
 /// Reads back each function of a listing's unit that binds a lambda in place as the export writes it: with the body of each written where it binds it, read as the lambda's parameters and body against the body's own tree.
@@ -1976,7 +2809,7 @@ fn read_bound(
     }
     for method in methods {
         let f = &method.function;
-        if method.role == class::Role::Lambda || method.is_async || f.head.incomplete.is_some() {
+        if method.is_async || f.head.incomplete.is_some() {
             continue;
         }
         let sited = print::bound_in_place(f, &lambdas, cx);
@@ -1989,7 +2822,10 @@ fn read_bound(
         let read = caught(|| {
             let mut text = String::new();
             print::method_in(&mut text, method, None, 0, cx, &lambdas);
-            reparse::agrees_source_binding(f, &text, cx.options, cx.project, &lambdas, &sited)
+            let names = cx.names;
+            reparse::agrees_source_binding(
+                f, &text, cx.options, cx.project, &lambdas, &sited, names,
+            )
         });
         found.read_back(&at, read.map(Some));
     }
@@ -2001,7 +2837,10 @@ fn every_function_written_reads_back_as_the_function() {
     let Some(paths) = listings(what) else {
         return;
     };
-    let names = Names::default();
+    // The names lists too: what a text writes only under a list (an enum's member, a hash's text) is read back.
+    let mut names = listed_names();
+    names.natives = natives_named().natives;
+    let none = Names::default();
     let whole = whole_project();
     let found = each(&paths, |path| {
         let (mut first, mut every) = (Found::default(), Found::default());
@@ -2024,17 +2863,26 @@ fn every_function_written_reads_back_as_the_function() {
             }
         };
         let project = whole.as_ref().or(own.as_ref()).unwrap_or(Project::empty());
-        let four = Context::baseline(&names);
+        let four = Context::baseline(&none);
         let all = Context::new(&names, project, Options::default());
+        let exact = Options::default().profiled(crate::gta6::script::Profile::Exact);
+        let exact = Context::new(&names, project, exact);
         // The functions the passes are done with, which the export writes as a unit.
         let mut finished = Vec::new();
         // A function at a time: what one came to is counts, and the words of the first differences.
-        for f in listing.functions() {
+        for (n, f) in listing.functions().enumerate() {
             let Ok(f) = f else {
                 first.wrong("listings refused", &stem, "a function does not read");
                 break;
             };
             let at = format!("{stem}: {}", f.head.name);
+            // ⚠ One function in [`EXACT_EVERY`] is also written and read back under `--profile exact`.
+            if n % EXACT_EVERY == 0 {
+                let f = f.clone();
+                let read = caught(|| function_in(f, &exact, &mut Stats::default()).ok());
+                let read = read.map(|done| done.map(|done| reread_done(done, &exact).1));
+                third.read_back(&format!("{at} (exact)"), read);
+            }
             let again = f.clone();
             first.read_back(&at, caught(|| reread(f, &four)));
             let done = caught(|| function_in(again, &all, &mut Stats::default()).ok());
@@ -2057,9 +2905,20 @@ fn every_function_written_reads_back_as_the_function() {
             every.keep(SHOWN);
             third.keep(SHOWN);
         }
+        let imports = listing.imports.clone();
+        written::read_back(
+            &stem,
+            listing.program,
+            imports,
+            &finished,
+            (&all, all.names),
+            &mut third,
+        );
         let bound = caught(|| {
             let mut found = Found::default();
+            read_file(&stem, &listing, finished.clone(), &all, &mut found);
             read_bound(&stem, &listing, finished, &all, &mut found);
+            members::read_named(&stem, &listing, project, &mut found);
             found
         });
         match bound {
@@ -2092,7 +2951,7 @@ fn every_function_written_reads_back_as_the_function() {
     // ⚠ A form the reader does not hold yet is counted by its name under "parts at", and compared
     // no further than it: the count says how much of the text is held, and is no failure.
     own.report("REREAD, every pass, the source level's own text");
-    bound.report("REREAD, every pass, a function with the lambdas it binds written in place");
+    bound.report("REREAD, every pass, a function with the lambdas it binds written in place, and the program's file");
     let none = |found: &Found| found.wrong.is_empty();
     assert!(none(&first) && none(&every) && none(&own) && none(&bound));
 }
@@ -2183,7 +3042,7 @@ fn every_compiled_program_reads_and_lifts_to_what_its_listing_does() {
         }
         None => BTreeMap::new(),
     };
-    let names = Names::default();
+    let names = listed_names();
     let cx = Context::new(&names, project, Options::default());
     let found = each(&paths, |path| {
         let mut found = Found::default();
@@ -2235,6 +3094,10 @@ fn every_compiled_program_reads_and_lifts_to_what_its_listing_does() {
                 }
                 None => found.wrong("panics", &at, "the lifter panicked"),
             }
+        }
+        // The units the export writes: each method written as an `async` method held to what it was written from.
+        if let Some(all) = &whole {
+            written::compiled(&stem, &program, all, &cx, &mut found);
         }
 
         let text = listed

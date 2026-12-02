@@ -1,4 +1,5 @@
 use crate::context::CLEAR_COLOR;
+use crate::recorder::Noted;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
@@ -70,6 +71,44 @@ impl MeshVertex {
     }
 }
 
+impl MeshVertex {
+    /// How its bytes are laid out, as the store reads a mesh's: its position, its normal, its texture coordinate and its colour.
+    pub fn layout() -> or_world::model::VertexLayout {
+        use or_world::model::{Element, ElementFormat, Semantic, VertexLayout};
+        use std::mem::{offset_of, size_of};
+        let element = |semantic, format, offset: usize| Element {
+            semantic,
+            format,
+            offset: offset as u32,
+        };
+        VertexLayout {
+            stride: size_of::<Self>() as u32,
+            elements: vec![
+                element(
+                    Semantic::Position,
+                    ElementFormat::F32x3,
+                    offset_of!(Self, position),
+                ),
+                element(
+                    Semantic::Normal,
+                    ElementFormat::F32x3,
+                    offset_of!(Self, normal),
+                ),
+                element(
+                    Semantic::TexCoord(0),
+                    ElementFormat::F32x2,
+                    offset_of!(Self, uv),
+                ),
+                element(
+                    Semantic::Colour(0),
+                    ElementFormat::F32x4,
+                    offset_of!(Self, colour),
+                ),
+            ],
+        }
+    }
+}
+
 /// The attributes of a [`MeshVertex`], which every pipeline that reads one lays out the same.
 pub(crate) const MESH_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
     0 => Float32x3,
@@ -94,7 +133,7 @@ pub struct MeshDraw {
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
-    /// Where the camera stands in `xyz`, and in `w` how far the plain modes expose what they lit: 1 leaves it as lit.
+    /// Where the camera stands in `xyz`; `w` is 1.
     camera_pos_ws: [f32; 4],
     camera_misc: [f32; 4],
     /// The way towards the key light of the plain modes in `xyz`, of unit length, and how strongly it lights in `w`.
@@ -106,9 +145,6 @@ pub const KEY_LIGHT_TOWARDS: Vec3 = Vec3::new(0.4, 0.8, 0.3);
 
 /// How strongly the key light lights until a caller sets another.
 pub const KEY_LIGHT_STRENGTH: f32 = 0.55;
-
-/// The exposure of the plain modes until a caller sets another: what they lit is drawn as it is.
-pub const PLAIN_EXPOSURE: f32 = 1.0;
 
 /// What the shader reads of a key light: the unit way towards it and its strength; the first light where `towards` points nowhere.
 fn key_light_uniform(towards: Vec3, strength: f32) -> [f32; 4] {
@@ -258,11 +294,10 @@ pub struct ViewportRenderer {
     game_light: (Vec3, Vec3),
     /// The way towards the sun the game's passes are lit from; over the camera's shoulder where none is set.
     game_sun: Option<Vec3>,
+    /// The seconds of the game's clock a frame of the game's programs is fed.
+    game_seconds: Option<f32>,
     /// The way towards the key light of the plain modes, and its strength.
     key_light: (Vec3, f32),
-    plain_exposure: f32,
-    /// The sky and the far lights of the plain pass, made when a caller first sets either.
-    pub(crate) plain: Option<crate::world::plain_sky::PlainExtras>,
     /// Whether the game's own sky is drawn where nothing else is, in place of the background colour.
     sky_background: bool,
     /// Whether the sun's shadow is cast and received by the game's passes.
@@ -282,13 +317,14 @@ pub struct ViewportRenderer {
     point_lights: Vec<crate::game_shaders::point_lights::PointLight>,
     spot_lights: Vec<crate::game_shaders::spot_lights::SpotLight>,
     capsule_lights: Vec<crate::game_shaders::capsule_lights::CapsuleLight>,
-    light_rooms: Vec<crate::game_shaders::room_mask::LightRoom>,
     distant_lights: (
         crate::game_shaders::distant_lights::SpriteLook,
         Arc<[crate::game_shaders::distant_lights::DistantLight]>,
     ),
     /// The coronas of the lights, and how the pass reads the depth about each; none draws no corona.
     coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>,
+    /// The lights of a world's models and maps, which light a Shaded frame of it beside the particles'.
+    world_lights: crate::world::WorldLights,
     fog_volumes: Vec<crate::game_shaders::fog_volumes::FogVolume>,
     /// The stars and the face of the moon the install gives, which a sky background draws at night.
     sky_textures: crate::game_shaders::dome::SkyTextures,
@@ -325,12 +361,6 @@ struct DeferredFrame {
     refraction: Option<wgpu::TextureView>,
     /// Where the second colour the water fog pass writes goes, which nothing reads; made with the copy.
     fog_sink: Option<wgpu::TextureView>,
-    /// What samples the lit frame for its exposure.
-    meter: meter::Meter,
-    /// GTA VI's passes after the frame is lit, which a day that states them is drawn through.
-    post: post::Post,
-    /// GTA VI's colour grade over the lit frame.
-    grade: crate::game_shaders::grade::GradePass,
 }
 
 /// A pass over `colour` that reads the depth and the stencil of the frame and writes neither, as the lighting, the sky and what blends are drawn: `stencil` says what it does with the stencil where it marks it.
@@ -342,7 +372,7 @@ fn over_the_frame<'a>(
     depth: &'a wgpu::TextureView,
     stencil: Option<wgpu::Operations<u32>>,
 ) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: colour,
@@ -409,11 +439,6 @@ impl ViewportRenderer {
         self.capsule_lights = lights;
     }
 
-    /// Say which of the lights set last light only their room's box; none by default.
-    pub fn set_light_rooms(&mut self, rooms: Vec<crate::game_shaders::room_mask::LightRoom>) {
-        self.light_rooms = rooms;
-    }
-
     /// Show `lights` seen from afar in Shaded as sprites of `size`, which the game's distant lights pass draws.
     pub fn set_distant_lights(
         &mut self,
@@ -426,6 +451,23 @@ impl ViewportRenderer {
     /// Show the glow of the lights' sources in Shaded, which the game's corona pass draws where nothing nearer hides them.
     pub fn set_coronas(&mut self, coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>) {
         self.coronas = coronas;
+    }
+
+    /// Light a Shaded frame of the world with `lights`, each kind by the game's own pass for it, beside what the particles give; an empty set lights it by the sun alone.
+    pub fn set_world_lights(&mut self, lights: crate::world::WorldLights) {
+        self.world_lights = lights;
+    }
+
+    /// How many lights of the world the last set holds: those that shine all round, in a cone and from a segment, and the glows about their sources.
+    pub fn world_lights(&self) -> [usize; 4] {
+        let lights = &self.world_lights;
+        let glows = lights.coronas.as_ref().map_or(0, |(_, glows)| glows.len());
+        [
+            lights.points.len(),
+            lights.spots.len(),
+            lights.capsules.len(),
+            glows,
+        ]
     }
 
     /// Fill the air of Shaded with `volumes`, which the game's fog volume pass draws over the lit frame.
@@ -488,6 +530,15 @@ impl ViewportRenderer {
 
     pub fn colour_view(&self) -> &wgpu::TextureView {
         &self.colour_view
+    }
+
+    /// The view of the colour target a frame of `mode` is shown through by what lays it on a screen and takes a texel for the bytes it holds, as egui does.
+    // ⚠ The last of a game's programs writes what a screen shows, encoded for it already, so its frame is handed as the bytes it holds: read through the target's own view they would be decoded once more, and the frame shown too dark. A frame of OpenRage's own shaders is handed as it always was.
+    pub fn shown_view(&self, mode: ShadingMode) -> &wgpu::TextureView {
+        match self.deferred_in(mode) {
+            Some(_) => &self.colour_display_view,
+            None => &self.colour_view,
+        }
     }
 
     pub fn depth_view(&self) -> &wgpu::TextureView {
@@ -617,6 +668,11 @@ impl ViewportRenderer {
         self.background = wgpu::Color { r, g, b, a };
     }
 
+    /// The background colour, as it was set.
+    pub fn background(&self) -> wgpu::Color {
+        self.background
+    }
+
     /// The colour and depth target a scene drawn in [`ShadingMode::Shaded`] is prepared for: this viewport's own, with its reversed depth.
     pub fn game_target(&self) -> crate::game_shaders::pipeline::Target {
         crate::game_shaders::pipeline::Target {
@@ -664,19 +720,6 @@ impl ViewportRenderer {
         self.key_light = (towards, strength);
     }
 
-    /// How far the plain world pass exposes what it lit: at any exposure but 1 a colour is multiplied by it and bent under white; at 1, where it begins, what was lit is drawn as it is.
-    pub fn set_plain_exposure(&mut self, exposure: f32) {
-        self.plain_exposure = match exposure.is_finite() && exposure > 0.0 {
-            true => exposure,
-            false => PLAIN_EXPOSURE,
-        };
-    }
-
-    /// The exposure of the plain world pass, as it was set.
-    pub fn plain_exposure(&self) -> f32 {
-        self.plain_exposure
-    }
-
     /// The way towards the key light and its strength, as they were set.
     pub fn key_light(&self) -> (Vec3, f32) {
         self.key_light
@@ -696,7 +739,7 @@ impl ViewportRenderer {
     ) {
         let aspect = self.width as f32 / self.height as f32;
         // Where the frame is anti-aliased over time, everything drawn takes the camera's offset of this frame
-        let view_proj = self.jitter(mode) * camera.view_proj(aspect);
+        let view_proj = camera.view_proj(aspect);
         let inv_view_proj = view_proj.inverse();
         let eye = camera.eye();
         queue.write_buffer(
@@ -705,7 +748,7 @@ impl ViewportRenderer {
             bytemuck::cast_slice(&[CameraUniform {
                 view_proj: view_proj.to_cols_array_2d(),
                 inv_view_proj: inv_view_proj.to_cols_array_2d(),
-                camera_pos_ws: [eye.x, eye.y, eye.z, self.plain_exposure],
+                camera_pos_ws: [eye.x, eye.y, eye.z, 1.0],
                 camera_misc: [
                     camera.near,
                     camera.far,
@@ -720,12 +763,6 @@ impl ViewportRenderer {
             timer.begin(encoder);
         }
         let deferred = self.deferred_in(mode);
-        // ⚠ The plain pass's own sky and far lights: a frame of the game's passes draws neither.
-        let plain =
-            (self.plain.as_ref()).filter(|_| deferred.is_none() && mode != ShadingMode::Wireframe);
-        if let Some(plain) = plain {
-            plain.write(queue, view_proj, eye);
-        }
         if let Some((deferred, scene)) = deferred {
             self.render_deferred(encoder, queue, camera, aspect, deferred, scene);
         } else if let (ShadingMode::Shaded, Some(scene)) = (mode, &self.gta6_scene) {
@@ -741,7 +778,7 @@ impl ViewportRenderer {
         }
 
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-opaque-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_view,
@@ -778,9 +815,6 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
 
-            if let Some(plain) = plain {
-                plain.draw_sky(&mut pass, &self.bind_group);
-            }
             let depth_tested = self.line_count - self.lines_in_front;
             if let (Some(buffer), true) = (&self.line_buffer, depth_tested > 0) {
                 pass.set_pipeline(&self.pipeline);
@@ -790,13 +824,7 @@ impl ViewportRenderer {
             }
 
             self.draw_surface_meshes(&mut pass, mode);
-            // The deferred frame has drawn the world into its G-buffer already, and a wireframe shows no surface
-            if deferred.is_none() && mode != ShadingMode::Wireframe {
-                self.world.draw_forward(&mut pass, &self.bind_group);
-            }
-            if let Some(plain) = plain {
-                plain.draw_lights(&mut pass, &self.bind_group);
-            }
+            self.world.draw_forward(&mut pass, &self.bind_group, mode);
 
             if let Some(game) = &self.game_particles {
                 game.models.draw(&mut pass, &self.model_batches);
@@ -806,7 +834,7 @@ impl ViewportRenderer {
         self.gpu_mark(encoder, "lines and models");
 
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-transparent-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_view,
@@ -839,7 +867,7 @@ impl ViewportRenderer {
             .iter()
             .any(|b| b.depth_write && !b.instances.is_empty());
         if has_write_enabled {
-            let mut write_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut write_pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-transparent-pass-depth-write"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.colour_view,
@@ -922,34 +950,27 @@ impl ViewportRenderer {
             (ShadingMode::Shaded, None) => ShadingMode::Material,
             (other, _) => other,
         };
-        match mode {
-            ShadingMode::Wireframe | ShadingMode::Shaded => {}
-            ShadingMode::Solid | ShadingMode::Material | ShadingMode::Channel => {
-                let default_pipeline = match mode {
-                    ShadingMode::Solid => &self.solid_pipeline,
-                    ShadingMode::Material => &self.material_pipeline,
-                    ShadingMode::Channel => &self.channel_pipeline,
-                    ShadingMode::Wireframe | ShadingMode::Shaded => {
-                        unreachable!("filtered above")
-                    }
-                };
-                let material = matches!(mode, ShadingMode::Material);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                for draw in &self.meshes {
-                    pass.set_pipeline(match material && draw.bump {
-                        true => &self.bump_pipeline,
-                        false => default_pipeline,
-                    });
-                    self.draw_mesh(pass, draw, mode);
-                }
-                // In the order the drawable lists them, as the game's alpha bucket is
-                if material {
-                    pass.set_pipeline(&self.material_blend_pipeline);
-                    // A normal map has no translucent texel: its alpha is no coverage.
-                    for draw in self.meshes.iter().filter(|draw| !draw.bump) {
-                        self.draw_mesh(pass, draw, mode);
-                    }
-                }
+        let default_pipeline = match mode {
+            ShadingMode::Wireframe | ShadingMode::Shaded => return,
+            ShadingMode::Solid => &self.solid_pipeline,
+            ShadingMode::Material => &self.material_pipeline,
+            ShadingMode::Channel => &self.channel_pipeline,
+        };
+        let material = matches!(mode, ShadingMode::Material);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        for draw in &self.meshes {
+            pass.set_pipeline(match material && draw.bump {
+                true => &self.bump_pipeline,
+                false => default_pipeline,
+            });
+            self.draw_mesh(pass, draw, mode);
+        }
+        // In the order the drawable lists them, as the game's alpha bucket is
+        if material {
+            pass.set_pipeline(&self.material_blend_pipeline);
+            // A normal map has no translucent texel: its alpha is no coverage.
+            for draw in self.meshes.iter().filter(|draw| !draw.bump) {
+                self.draw_mesh(pass, draw, mode);
             }
         }
     }
@@ -1262,158 +1283,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
-const MESH_SHADER: &str = r#"
-struct Camera {
-    view_proj: mat4x4<f32>,
-    inv_view_proj: mat4x4<f32>,
-    camera_pos_ws: vec4<f32>,
-    camera_misc: vec4<f32>,
-    key_light: vec4<f32>,
-};
-@group(0) @binding(0) var<uniform> camera: Camera;
-@group(1) @binding(0) var diffuse_tex: texture_2d<f32>;
-@group(1) @binding(1) var diffuse_smp: sampler;
-
-struct VsIn {
-    @location(0) position:   vec3<f32>,
-    @location(1) normal:     vec3<f32>,
-    @location(2) uv:         vec2<f32>,
-    @location(3) colour:     vec4<f32>,
-    @location(4) depth_bias: f32,
-};
-
-struct VsOut {
-    @builtin(position) clip_pos: vec4<f32>,
-    @location(0) world_normal: vec3<f32>,
-    @location(1) uv: vec2<f32>,
-    @location(2) colour: vec4<f32>,
-    @location(3) world_pos: vec3<f32>,
-};
-
-// regression that a constant-NDC bias kept reproducing.
-// The renderer pairs this scheme with a *reverse-Z* depth buffer
-// (see `perspective_reverse_z_rh` in the host code), which gives
-const BIAS_MAX_PULL: f32 = 0.05;
-const BIAS_DIST_SCALE: f32 = 0.002;
-
-@vertex
-fn vs_main(in: VsIn) -> VsOut {
-    var out: VsOut;
-    let to_camera = camera.camera_pos_ws.xyz - in.position;
-    let dist_to_cam = length(to_camera);
-    let view_dir = to_camera / max(dist_to_cam, 1e-6);
-    let pull_metres = in.depth_bias * min(BIAS_MAX_PULL, dist_to_cam * BIAS_DIST_SCALE);
-    let biased_pos = in.position + view_dir * pull_metres;
-    out.clip_pos = camera.view_proj * vec4<f32>(biased_pos, 1.0);
-    out.world_normal = in.normal;
-    out.uv = in.uv;
-    out.colour = in.colour;
-    out.world_pos = in.position;
-    return out;
-}
-
-fn shaded_normal(world_normal: vec3<f32>, front_facing: bool) -> vec3<f32> {
-    if (front_facing) {
-        return world_normal;
-    }
-    return -world_normal;
-}
-
-fn shade(world_normal: vec3<f32>, world_pos: vec3<f32>, front_facing: bool) -> f32 {
-    let n = normalize(shaded_normal(world_normal, front_facing));
-    let key_dir = camera.key_light.xyz;
-    let view_dir = normalize(camera.camera_pos_ws.xyz - world_pos);
-    let key = max(dot(n, key_dir), 0.0) * camera.key_light.w;
-    let head = max(dot(n, view_dir), 0.0) * 0.30;
-    return key + head + 0.15;
-}
-
-@fragment
-fn fs_solid(
-    in: VsOut,
-    @builtin(front_facing) front_facing: bool,
-) -> @location(0) vec4<f32> {
-    let s = shade(in.world_normal, in.world_pos, front_facing);
-    return vec4<f32>(in.colour.rgb * s, in.colour.a);
-}
-
-// Unlit on purpose. The colour slot carries a channel's value rather than a
-// colour, and `shade` would scale it by a lighting term the user cannot
-// subtract back out by eye.
-@fragment
-fn fs_channel(in: VsOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(in.colour.rgb, 1.0);
-}
-
-// Opaque texels write depth in `fs_material`; the rest wait for `fs_material_blend`, which
-// writes none, so a translucent shell never hides the surface inside it.
-const OPAQUE_ALPHA: f32 = 0.999;
-
-fn material_colour(in: VsOut, front_facing: bool) -> vec4<f32> {
-    let tex = textureSample(diffuse_tex, diffuse_smp, in.uv);
-    let s = shade(in.world_normal, in.world_pos, front_facing);
-    return vec4<f32>(tex.rgb * in.colour.rgb * s, tex.a * in.colour.a);
-}
-
-@fragment
-fn fs_material(
-    in: VsOut,
-    @builtin(front_facing) front_facing: bool,
-) -> @location(0) vec4<f32> {
-    let c = material_colour(in, front_facing);
-    if (c.a < OPAQUE_ALPHA) {
-        discard;
-    }
-    return c;
-}
-
-@fragment
-fn fs_material_blend(
-    in: VsOut,
-    @builtin(front_facing) front_facing: bool,
-) -> @location(0) vec4<f32> {
-    let c = material_colour(in, front_facing);
-    if (c.a >= OPAQUE_ALPHA) {
-        discard;
-    }
-    return c;
-}
-
-// The texture is a tangent-space normal map: it tilts the normal the surface is shaded by and
-// colours nothing. Its z is rebuilt from x and y, so a two-channel map reads as a three-channel one.
-// No vertex carries a tangent here, so the frame is how the position and the texture coordinate
-// change across the pixel; where the coordinate does not change, the normal stays the vertex's.
-@fragment
-fn fs_bump(
-    in: VsOut,
-    @builtin(front_facing) front_facing: bool,
-) -> @location(0) vec4<f32> {
-    let t = textureSample(diffuse_tex, diffuse_smp, in.uv).xy * 2.0 - 1.0;
-    let n = normalize(shaded_normal(in.world_normal, front_facing));
-    let dp1 = dpdx(in.world_pos);
-    let dp2 = dpdy(in.world_pos);
-    let duv1 = dpdx(in.uv);
-    let duv2 = dpdy(in.uv);
-    let dp2perp = cross(dp2, n);
-    let dp1perp = cross(n, dp1);
-    let tangent = dp2perp * duv1.x + dp1perp * duv2.x;
-    let bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
-    let longest = max(dot(tangent, tangent), dot(bitangent, bitangent));
-    let scale = inverseSqrt(max(longest, 1e-30));
-    let z = max(sqrt(max(1.0 - dot(t, t), 0.0)), 0.01);
-    let bumped = tangent * (t.x * scale) + bitangent * (t.y * scale) + n * z;
-    let s = shade(bumped, in.world_pos, true);
-    return vec4<f32>(in.colour.rgb * s, in.colour.a);
-}
-"#;
-
 mod build;
 mod game_frame;
-mod meter;
-mod post;
-pub mod post_math;
-mod post_shaders;
-pub use meter::Metered;
+mod world_water;
+pub use world_water::{FOG_PASS, SEA_COPY, SEA_PASS};
+#[cfg(any(test, feature = "test-support"))]
+mod states_taken;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod world_fed_tests;
+#[cfg(test)]
+mod world_post_tests;
+#[cfg(test)]
+mod world_water_tests;
+#[cfg(test)]
+mod world_wind_tests;

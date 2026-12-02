@@ -93,8 +93,6 @@ pub(super) enum Body {
     Raw(Vec<u8>),
     Zlib(Vec<u8>),
     Nested(Vec<u8>),
-    // Not every test that includes this file builds a chunked body.
-    #[allow(dead_code)]
     Chunked(Vec<(Vec<u8>, bool)>),
 }
 

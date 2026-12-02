@@ -79,7 +79,7 @@ impl NoTexture {
     }
 }
 
-/// A texture of either target as the contract's, its levels the file's own bytes; a level above `pixels` a side is passed over while a smaller one is stored.
+/// A texture of either target as the contract's, its levels the file's own bytes but for the order of a texel stored blue first; a level above `pixels` a side is passed over while a smaller one is stored.
 pub(crate) fn texture_of<S: TextureSource>(texture: &S, pixels: u32) -> Result<Texture, NoTexture> {
     let stated = texture.pixel_format();
     let format = match stated {
@@ -89,7 +89,7 @@ pub(crate) fn texture_of<S: TextureSource>(texture: &S, pixels: u32) -> Result<T
         GrcTextureFormat::DXT5A => TextureFormat::Bc4,
         GrcTextureFormat::DXN => TextureFormat::Bc5,
         GrcTextureFormat::BC7 => TextureFormat::Bc7,
-        GrcTextureFormat::A8B8G8R8 => TextureFormat::Rgba8,
+        GrcTextureFormat::A8B8G8R8 | GrcTextureFormat::A8R8G8B8 => TextureFormat::Rgba8,
         GrcTextureFormat::A8 => TextureFormat::A8,
         other => return Err(NoTexture::Format(format!("{other:?}"))),
     };
@@ -110,7 +110,12 @@ pub(crate) fn texture_of<S: TextureSource>(texture: &S, pixels: u32) -> Result<T
             }
             first = (wide, high);
         }
-        levels.push(bytes.to_vec());
+        let mut bytes = bytes.to_vec();
+        // ⚠ The one format whose bytes are not handed on as the file has them: its texels are stored blue first, and the contract's are red first. A tint palette is stored so.
+        if stated == GrcTextureFormat::A8R8G8B8 {
+            (bytes.as_chunks_mut::<4>().0.iter_mut()).for_each(|texel| texel.swap(0, 2));
+        }
+        levels.push(bytes);
     }
     let whole = |bytes: &Vec<u8>| bytes.len() == format.level_bytes(first.0, first.1);
     if !levels.first().is_some_and(whole) {
@@ -146,7 +151,7 @@ impl Dictionary {
     /// `bytes` read by the layout its own RSC7 version names.
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let refused = |e: or_io::Error| e.to_string();
-        match layout_of("ytd", bytes)?.is_gen9() {
+        match layout_of("ytd", bytes).map_err(refused)?.is_gen9() {
             true => <PgDictionary<GrcTextureG9> as File>::from_bytes(bytes)
                 .map(Self::Gen9)
                 .map_err(refused),
@@ -250,7 +255,10 @@ impl Gta5World {
                 Ok(target) => target,
                 Err(why) => {
                     let version = |(ask, _): &(TextureAsk, u32)| {
-                        (*ask, Err(NoTexture::Model(NoModel::Version(why.clone()))))
+                        (
+                            *ask,
+                            Err(NoTexture::Model(NoModel::Version(why.to_string()))),
+                        )
                     };
                     out.extend(wanted.iter().map(version));
                     continue;
@@ -259,10 +267,12 @@ impl Gta5World {
             let entry = |(_, entry): &(TextureAsk, u32)| *entry;
             if target.is_gen9() {
                 drawables_of::<Gen9, _>(holding, &bytes, &wanted, entry, |(ask, _), drawable| {
+                    let drawable = drawable.map(|(drawable, _)| drawable);
                     out.push((*ask, carried_by::<Gen9>(drawable, ask)));
                 });
             } else {
                 drawables_of::<Gen8, _>(holding, &bytes, &wanted, entry, |(ask, _), drawable| {
+                    let drawable = drawable.map(|(drawable, _)| drawable);
                     out.push((*ask, carried_by::<Gen8>(drawable, ask)));
                 });
             }
@@ -280,4 +290,56 @@ fn carried_by<T: Target>(
     let dictionary = group.and_then(|group| group.texture_dictionary.as_deref());
     let held = dictionary.and_then(|held| held_in::<T>(held, ask.name, ask.pixels));
     held.unwrap_or(Err(NoTexture::NotEmbedded))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A texture of one level, as a file states one.
+    struct Stated(GrcTextureFormat, (u32, u32), Vec<u8>);
+
+    impl TextureSource for Stated {
+        fn pixel_format(&self) -> GrcTextureFormat {
+            self.0
+        }
+        fn is_srgb(&self) -> bool {
+            false
+        }
+        fn stored_size(&self) -> (u32, u32) {
+            self.1
+        }
+        fn stored_levels(&self) -> u32 {
+            1
+        }
+        fn payload(&self) -> &[u8] {
+            &self.2
+        }
+    }
+
+    #[test]
+    fn a_palette_stored_blue_first_is_read_red_first_and_one_stored_red_first_as_it_is() {
+        // Two texels of a palette's row: a red and a blue, each with its own alpha.
+        let (red, blue) = ([200u8, 20, 10, 255], [10u8, 20, 200, 128]);
+        let red_first: Vec<u8> = [red, blue].concat();
+        let blue_first: Vec<u8> = ([red, blue].iter())
+            .flat_map(|texel| [texel[2], texel[1], texel[0], texel[3]])
+            .collect();
+        let read = |format, bytes: Vec<u8>| {
+            texture_of(&Stated(format, (2, 1), bytes), u32::MAX).expect("it reads")
+        };
+        for (format, bytes) in [
+            (GrcTextureFormat::A8B8G8R8, red_first.clone()),
+            (GrcTextureFormat::A8R8G8B8, blue_first),
+        ] {
+            let texture = read(format, bytes);
+            assert_eq!(texture.format, TextureFormat::Rgba8, "{format:?}");
+            assert_eq!((texture.width, texture.height), (2, 1));
+            assert_eq!(
+                texture.levels,
+                std::slice::from_ref(&red_first),
+                "{format:?}"
+            );
+        }
+    }
 }

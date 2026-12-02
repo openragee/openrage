@@ -17074,12 +17074,6 @@ msgstr "Экземпляров в поле зрения: {seen} из {selected},
 msgid "{models} models on the device ({megabytes} MB), {waiting} waited for"
 msgstr "Моделей на видеокарте: {models} ({megabytes} MB), ожидается: {waiting}"
 
-msgid "Lit by the game's own passes"
-msgstr "Освещено собственными проходами игры"
-
-msgid "Lit by the plain pass: no game shader pack is read"
-msgstr "Освещено простым проходом: пак шейдеров игры не читается"
-
 msgid "Camera position {axis}, in metres"
 msgstr "Положение камеры по оси {axis}, в метрах"
 
@@ -17140,9 +17134,6 @@ msgstr "Вид мира"
 msgid "{textures} textures on the device, {unread} not read, {waiting} waited for"
 msgstr "Текстур на видеокарте: {textures}, не прочитано: {unread}, ожидается: {waiting}"
 
-msgid "Lights of {maps} maps: {placed} placed, {lod} level-of-detail, {distant} distant, {probes} reflection probes; {drawn} drawn"
-msgstr "Источники света карт ({maps}): размещённых: {placed}, уровня детализации: {lod}, дальних: {distant}, зондов отражения: {probes}; отрисовано: {drawn}"
-
 msgid "Capture"
 msgstr "Захват"
 
@@ -17169,9 +17160,6 @@ msgstr "Это не строка камеры: скопируйте строку
 
 msgid "Hour"
 msgstr "Час"
-
-msgid "The hour of the day: what is placed for some hours draws inside them, and the world is lit by its day at that hour"
-msgstr "Час дня: то, что размещено для определённых часов, рисуется в эти часы, а мир освещается своим днём в этот час"
 
 msgid "Story pack"
 msgstr "Пак сюжета"
@@ -17208,9 +17196,6 @@ msgstr "Сопоставлено по таблицам архивов; заши�
 
 msgid "In the interior {interior}, room {room}"
 msgstr "В интерьере {interior}, комната {room}"
-
-msgid "Time and weather"
-msgstr "Время и погода"
 
 msgid "What streams"
 msgstr "Что подгружается"
@@ -17269,9 +17254,6 @@ msgstr "в {folder} не найдено файлов GTA VI. В разделе �
 msgid "Still loading: {what}"
 msgstr "Ещё загружается: {what}"
 
-msgid "the ground and fog under the water"
-msgstr "дно и туман под водой"
-
 msgid "The level from above: the water, the land by its height, and the brighter, the more maps; click to look over a place"
 msgstr "Уровень сверху: вода, суша по её высоте, и чем светлее, тем больше карт; щёлкните, чтобы посмотреть на место"
 
@@ -17313,12 +17295,6 @@ msgid_plural "{count} models"
 msgstr[0] "{count} модель"
 msgstr[1] "{count} модели"
 msgstr[2] "{count} моделей"
-
-msgid "the lights of {count} map"
-msgid_plural "the lights of {count} maps"
-msgstr[0] "огни {count} карты"
-msgstr[1] "огни {count} карт"
-msgstr[2] "огни {count} карт"
 
 msgid "The names of this document's strings need the GTA VI key snapshot"
 msgstr "Для имён строк этого документа нужен снимок ключей GTA VI"
@@ -17674,9 +17650,6 @@ msgstr[0] "{preset} меняет клавиши {count} команды."
 msgstr[1] "{preset} меняет клавиши {count} команд."
 msgstr[2] "{preset} меняет клавиши {count} команд."
 
-msgid "The world goes over to the weather chosen in a minute of the game's time, as the game's own weather changes"
-msgstr "Мир переходит к выбранной погоде за минуту игрового времени, как меняется погода в самой игре"
-
 msgid "Not saved into its row: {reason}"
 msgstr "Не сохранено в свою строку: {reason}"
 
@@ -17902,8 +17875,8 @@ msgstr "Мир {game} в режиме полёта"
 msgid "The first visit reads every archive of the install, which takes several minutes; the index is kept, so the next visit opens at once."
 msgstr "Первое посещение читает каждый архив установки, что занимает несколько минут; индекс сохраняется, поэтому следующее посещение открывается сразу."
 
-msgid "The hour of the day: what is placed for some hours draws inside them, and the sun stands where that hour puts it"
-msgstr "Час суток: то, что размещено лишь на некоторые часы, рисуется в эти часы, а солнце стоит там, куда его ставит этот час"
+msgid "The hour of the day: what is placed for some hours draws inside them"
+msgstr "Час суток: то, что размещено лишь на некоторые часы, рисуется в эти часы"
 
 msgid "X Y Z in metres, or a camera line"
 msgstr "X Y Z в метрах или строка камеры"
@@ -17922,9 +17895,6 @@ msgstr "Открыть мир с этими"
 
 msgid "A world opened with other options has an index of its own, read from the install the first time"
 msgstr "У мира, открытого с другими параметрами, свой индекс, который в первый раз читается из установки"
-
-msgid "Drawn by the plain pass: one sun and level water, and no shadow, sky or shader of the game's own"
-msgstr "Нарисовано простым проходом: одно солнце и ровная вода, без теней, неба и собственных шейдеров игры"
 
 msgid "The weather the world is looked at under: a map placed for some weathers streams under them alone"
 msgstr "Погода, при которой показан мир: карта, размещённая для некоторых погод, подгружается только при них"
@@ -19620,3 +19590,111 @@ msgstr "и ещё категорий: {count}"
 
 msgid "The map's document holds another entity at that place than the one selected, as a change the World screen does not draw left it: nothing is changed"
 msgstr "Документ карты содержит на этом месте другую сущность, а не выбранную: таким его оставило изменение, которое экран «Мир» не рисует. Ничего не изменено"
+
+msgid "Shaded: the world drawn by the game's own shaders"
+msgstr "С затенением: мир, нарисованный собственными шейдерами игры"
+
+msgid "Shaded is offered once the game's shaders are translated from this install ({status})"
+msgstr "Режим «С затенением» будет доступен, когда шейдеры игры будут переведены из этой установки ({status})"
+
+msgid "Shaded is not available for GTA V Enhanced yet: no Enhanced program is translated"
+msgstr "Режим «С затенением» пока недоступен для GTA V Enhanced: ни одна программа Enhanced не переведена"
+
+msgid "Shaded is not available for the GTA VI world yet: its own programs are not run for a world"
+msgstr "Режим «С затенением» пока недоступен для мира GTA VI: его собственные программы пока не выполняются для мира"
+
+msgid "Drawn in Material: no pack of the game's shaders is read"
+msgstr "Нарисовано в режиме «Материал»: пакет шейдеров игры не прочитан"
+
+msgid "{own} meshes are drawn by their own shader, {stood_in} by the game's default shader, and {left} are not drawn"
+msgstr "Мешей, нарисованных собственным шейдером: {own}; шейдером игры по умолчанию: {stood_in}; не нарисовано: {left}"
+
+msgid "{count} meshes of what blends by a copy of the frame are not drawn yet"
+msgstr "Мешей того, что смешивается через копию кадра, пока не рисуется: {count}"
+
+msgid "{count} shaders are still being built"
+msgstr "Шейдеров ещё собирается: {count}"
+
+msgid "Mark what its own shader does not draw"
+msgstr "Отмечать то, что не рисует собственный шейдер"
+
+msgid "Fed as the game feeds it: each entity's ambient light where its file states it, its fade, its tint, its interior flag, the clock, the sun's shadow, how wet its weather leaves the world, and the wind its weather blows on its trees and its grass"
+msgstr "Подаётся так, как подаёт игра: окружающий свет каждой сущности там, где его задаёт её файл, её затухание, её оттенок, её флаг интерьера, часы, тень солнца, насколько её погода увлажняет мир, и ветер, которым её погода дует на её деревья и траву"
+
+msgid "Not fed yet, and drawn as for one model alone: the ambient light of {count} entities that ask the time cycle for it"
+msgstr "Ещё не подаётся и рисуется как для одной модели: окружающий свет {count} сущностей, которые запрашивают его у временного цикла"
+
+msgid "{draws} draws of grass lists by the game's grass shader place {tufts} tufts, one draw for every tuft of a list; {left} meshes of grass lists are not drawn"
+msgstr "{draws} вызовов отрисовки списков травы травяным шейдером игры размещают {tufts} пучков, один вызов на все пучки списка; {left} мешей списков травы не рисуются"
+
+msgid "Not fed to the trees and the grass: the gusts and the turns of the wind, which blows as its weather's least from where the game's begins; what a passing car or a foot stirs; and the thinning and the shrinking of grass with distance, which the game works out by a compute pass that is not run"
+msgstr "Не подаётся деревьям и траве: порывы и повороты ветра, который дует с наименьшей силой своей погоды оттуда, откуда начинает ветер игры; то, что поднимает проезжающая машина или нога; и прореживание и уменьшение травы с расстоянием, которые игра вычисляет вычислительным проходом, который не выполняется"
+
+msgid "A stated limit: the grass the game scatters over the ground at run time is not drawn"
+msgstr "Заявленное ограничение: трава, которую игра рассыпает по земле во время работы, не рисуется"
+
+msgid "Not drawn in the sky: the cloud hats, whose list and keyframes are read and whose layers no pass draws yet. What a surface reflects is the sky alone, with nothing of the world in it"
+msgstr "Не рисуется в небе: облачные шапки, список и ключевые кадры которых читаются, а слои пока не рисует ни один проход. Поверхность отражает одно небо, без чего-либо из мира"
+
+msgid "The exposure is measured from the lit frame by the game's own passes, and the frame is mapped to the screen by the game's composite pass, which adds the bloom and the day's vignette"
+msgstr "Экспозиция измеряется по освещённому кадру собственными проходами игры, и кадр выводится на экран композитным проходом игры, который добавляет свечение и виньетку дня"
+
+msgid "The exposure is measured from the lit frame by the game's own passes; the frame is mapped to the screen by the game's simple pass"
+msgstr "Экспозиция измеряется по освещённому кадру собственными проходами игры; кадр выводится на экран простым проходом игры"
+
+msgid "The exposure is the one worked out for the day's light, as for one model alone: nothing is measured"
+msgstr "Экспозиция — та, что вычислена для света дня, как для одной модели: ничего не измеряется"
+
+msgid "Not fed to the pass that maps the frame: the blur of what lies far, the rays of the sun, what the lens leaves on the picture and the film's noise. The exposure follows the last frame's by one frame's time, where the game takes the mean of thirty"
+msgstr "Не подаётся проходу, который выводит кадр на экран: размытие далёкого, лучи солнца, то, что объектив оставляет на кадре, и шум плёнки. Экспозиция следует за экспозицией прошлого кадра за время одного кадра, тогда как игра берёт среднее по тридцати"
+
+msgid "Unverified of the trees and the grass: which way each shared turn of a tuft runs about the upright, and the height of the water under a tree, taken from the level's water file where the game asks a map of its own"
+msgstr "Не проверено для деревьев и травы: в какую сторону каждый общий поворот пучка идёт вокруг вертикали, и высота воды под деревом, взятая из файла воды уровня там, где игра обращается к собственной карте"
+
+msgid "Lit by {drawn} lights, each by the game's own pass for its shape: {models} lights of models and {far} far lights of maps are lit, {given_way} far lights gave way to a model's light, {capped} are past the most a frame draws, and {glows} glows are drawn about their sources"
+msgstr "Освещено источниками света: {drawn}, каждый — собственным проходом игры для его формы. Горят источники моделей: {models} и дальние источники карт: {far}; дальних источников, уступивших свету модели: {given_way}; сверх предела кадра: {capped}; ореолов вокруг источников нарисовано: {glows}"
+
+msgid "Not fed to the lights: what a light's flags state, its flashing, its shadow, the lights an archetype's own file gives it, the glow of a far light, and the far lights seen from afar as sprites; no light lights what blends"
+msgstr "Не подаётся источникам света: то, что задают флаги источника, его мигание, его тень, источники, которые даёт собственный файл архетипа, ореол дальнего источника и дальние источники, видимые издали как спрайты; ни один источник не освещает то, что смешивается"
+
+msgid "Unverified of the lights: what the colour bytes of a far light count in, that a far light's reach is scaled as a model's light's is out of doors, how wide a glow is drawn for its stated size, and how the depth is read about it"
+msgstr "Не проверено для источников света: в чём считаются байты цвета дальнего источника, что дальность дальнего источника масштабируется так же, как у источника модели под открытым небом, какой ширины рисуется ореол для заданного размера и как читается глубина вокруг него"
+
+msgid "Unverified, as no note or file states the game's rule: the path of the sun and the moon, the blend of two weathers with a region, the order of modifiers, and how the fog and sky variables are mapped"
+msgstr "Не проверено, так как ни одна заметка и ни один файл не задаёт правило игры: путь солнца и луны, смешение двух погод с регионом, порядок модификаторов и соответствие переменных тумана и неба"
+
+msgid "Of those drawn by their own shader, {decals} are decals laid over the surfaces, {blended} blend over the lit frame and {water} are the water of a river, a pool or a fountain"
+msgstr "Из нарисованных собственным шейдером {decals} — декали, наложенные на поверхности, {blended} смешиваются поверх освещённого кадра и {water} — вода реки, бассейна или фонтана"
+
+msgid "Not fed to what blends: the fog's rays and the lights of a model; it takes the day's fog by its own shader, as what is opaque takes it from the pass over depth"
+msgstr "Не подаётся тому, что смешивается: лучи тумана и источники света модели; дневной туман оно получает собственным шейдером, как непрозрачное получает его от прохода по глубине"
+
+msgid "{count} meshes of far tree cards are left out: their materials state no alpha to cut under, and the frame has neither the coverage by alpha nor the sub-sampled alpha that cuts them in the game"
+msgstr "Мешей дальних карточек деревьев пропущено: {count}. Их материалы не задают альфу, ниже которой вырезать, а в кадре нет ни покрытия по альфе, ни субдискретизированной альфы, которые вырезают их в игре"
+
+msgid "Unverified as well: which forward shader the game picks by the number of lights that reach a surface; the one for no light is drawn"
+msgstr "Также не проверено: какой прямой шейдер игра выбирает по числу источников света, достигающих поверхности; рисуется шейдер без источников"
+
+msgid "This graphics device cannot draw a world as a wireframe"
+msgstr "Это графическое устройство не может рисовать мир в виде каркаса"
+
+msgid "{drawn} of {sheets} sheets of water are drawn by the game's water shader; {hidden} are out of view or past its reach, and {left} quads of the water file are no sheet"
+msgstr "{drawn} из {sheets} листов воды рисуются шейдером воды игры; {hidden} вне поля зрения или дальше его досягаемости, а {left} квадов файла воды не являются листами"
+
+msgid "The water is not drawn: {why}"
+msgstr "Вода не рисуется: {why}"
+
+msgid "the install's water file or its tuning was not read"
+msgstr "файл воды установки или его настройка не прочитаны"
+
+msgid "The day's fog is laid over depth by the game's own pass"
+msgstr "Туман дня накладывается по глубине собственным проходом игры"
+
+msgid "No fog is laid over depth: the pack has no pass for it, or the world has no day"
+msgstr "Туман по глубине не накладывается: в пакете нет прохода для этого или у мира нет дня"
+
+msgid "Stated limits of the water: it lies calm, as the game moves its height and its ripples outside its shaders; it reflects the map of the sky, as the picture the game draws for its reflection is not drawn; the sea past the level's quads and the foam of a river are not drawn"
+msgstr "Заявленные ограничения воды: она спокойна, так как игра двигает её высоту и рябь вне своих шейдеров; она отражает карту неба, так как картинка, которую игра рисует для отражения, не рисуется; море за квадами уровня и пена реки не рисуются"
+
+msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
+msgstr "Не подаётся воде: пена и мокрота, которые кладёт симуляция игры, ветер на её ряби и лучи солнца сквозь туман"

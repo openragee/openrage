@@ -5,9 +5,9 @@
 use egui::epaint::ClippedShape;
 use egui::Shape;
 
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{names, shows, Shell};
 use super::the_front_door_on_screen::a_first_launch;
-use super::the_project_screens_on_screen::{a_project_shell, names, shows, until};
+use super::the_project_screens_on_screen::{a_project_shell, until};
 use crate::state::front_door::{NewProject, Step, Template};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};

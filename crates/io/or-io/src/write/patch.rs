@@ -93,9 +93,9 @@ impl std::fmt::Display for PatchError {
 
 impl std::error::Error for PatchError {}
 
-impl From<PatchError> for crate::IoError {
+impl From<PatchError> for crate::Error {
     fn from(error: PatchError) -> Self {
-        crate::IoError::SerializationFailed {
+        crate::Error::SerializationFailed {
             offset: 0,
             message: error.to_string(),
         }

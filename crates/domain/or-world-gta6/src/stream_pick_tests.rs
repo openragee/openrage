@@ -558,11 +558,21 @@ fn a_map_laid_again_while_a_reader_held_its_body_is_taken_in_as_it_is_laid_now()
         let sections = None;
         streamer.laid.put(MAP, Some(LaidBody { map, sections }));
     };
+    // ⚠ The streamer's own reader, but one that says each map it has read: laid again before the
+    // reader read it, the map would be read as laid now and the race would not be run.
+    let (told, heard) = std::sync::mpsc::channel();
+    let (shared, held) = (Arc::clone(&index), streamer.laid.clone());
+    let read = move |files: &mut HashMap<u32, std::fs::File>, name: u32| {
+        let body = super::super::read_body(&shared, &held, files, name);
+        let _ = told.send(name);
+        body
+    };
+    streamer.readers = or_world::pool::Pool::new(1, HashMap::new, read);
     // The body laid first is the one a reader reads once the first turn asked for the map.
     lay(&streamer, made_up());
     streamer.stream(&view);
-    // ⚠ Time for the reader to have read it: read later, it reads the second body, and the test holds whatever takes it in.
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    let wait = std::time::Duration::from_secs(20);
+    while heard.recv_timeout(wait).expect("the map is read") != MAP {}
     let up = [0.0, 20.0, 10.0];
     let mut moved = made_up();
     moved.entities[0].position = up;

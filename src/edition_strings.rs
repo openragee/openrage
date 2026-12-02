@@ -5,27 +5,13 @@
 //! text included, because a user reads those too.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The source roots whose literals reach a user: the app and `openrage-cli`.
 const ROOTS: &[&str] = &["src", "crates/tools/or-cli/src"];
 
 fn repo_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-}
-
-pub(crate) fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
 }
 
 pub(crate) fn is_ident(b: u8) -> bool {
@@ -217,7 +203,7 @@ fn names_a_generation(text: &str) -> bool {
 pub(crate) fn user_facing_literals(roots: &[&str]) -> (usize, Vec<(String, usize, String)>) {
     let mut files = Vec::new();
     for root in roots {
-        rust_files(&repo_root().join(root), &mut files);
+        files.extend(or_test_support::rust_files(&repo_root().join(root)));
     }
     files.sort();
 

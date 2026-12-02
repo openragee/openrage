@@ -383,6 +383,11 @@ pub(crate) fn tokens(text: &str) -> impl Iterator<Item = Token<'_>> {
                 return Some(Token::Text(text));
             }
         }
+        // A comment runs to its own end, whatever tags stand in it.
+        if rest.starts_with("<!--") {
+            rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
+            continue;
+        }
         let end = rest.find('>')?;
         let inside = &rest[1..end];
         rest = &rest[end + 1..];

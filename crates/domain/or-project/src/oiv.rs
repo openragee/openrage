@@ -234,8 +234,8 @@ pub(crate) fn write(
     let mut losses = Vec::new();
     let mut done = 0;
     for file in plan.files.iter().filter(|file| file.path != ASSEMBLY) {
-        watch.go_on()?;
-        watch.at(&file.path, done, plan.totals.bytes);
+        watch.stop_if_asked()?;
+        watch.report(&file.path, done, plan.totals.bytes);
         done += file.bytes();
         match &file.origin {
             Origin::Copy { from, bytes } => {
@@ -274,7 +274,7 @@ pub(crate) fn write(
     }
     let mut out = writer.finish().map_err(refused)?;
     std::io::Write::flush(&mut out).map_err(io(format!("writing {}", at.display())))?;
-    watch.all(plan.totals.bytes);
+    watch.report_done(plan.totals.bytes);
     Ok(losses)
 }
 

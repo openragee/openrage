@@ -212,7 +212,7 @@ fn a_gltf_replaces_a_gta_vi_drawable_s_geometry_as_a_step_that_undoes_and_saves(
     let Some(Asked::Import(asked)) = &state.gltf.asked else {
         panic!("the import's question");
     };
-    assert!(asked.is_gta6());
+    assert!(asked.is_gta_vi());
     let Some(Ok((_, report))) = &asked.made else {
         panic!(
             "worked out: {:?}",

@@ -5,35 +5,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::Shell;
+use super::frames_of_the_shell::{a_clothing_shell, names, shows, Shell};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
-
-/// A shell with the project the Clothing pack template makes open on its Wardrobe.
-fn a_clothing_shell(dir: &Path) -> Shell {
-    let mut draft = NewProject::new(Template::Clothing, dir.to_path_buf());
-    draft.set_name("demo".into());
-    let file = draft.create().expect("a clothing project").file;
-    let mut shell = Shell::new(ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    shell.settled();
-    shell
-}
-
-fn names(shell: &Shell) -> Vec<String> {
-    shell
-        .described
-        .iter()
-        .filter_map(|widget| widget.name.clone())
-        .collect()
-}
-
-fn shows(shell: &Shell, text: &str) -> bool {
-    names(shell).iter().any(|name| name.contains(text))
-}
 
 /// The pack was read, holds no garment, and the frame shows its one drop area.
 fn an_empty_pack_is_drawn(shell: &Shell) -> bool {

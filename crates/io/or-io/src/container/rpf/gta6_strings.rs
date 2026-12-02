@@ -13,7 +13,7 @@
 //! output maps, the two shared tables and the IV are game-derived and live only in the key snapshot,
 //! never in the tree.
 
-use byteorder::{BigEndian, ByteOrder};
+use crate::bytes::be;
 
 use super::gta6_write::{invert_byte_table, Rpf9CipherCore};
 use crate::error::Result;
@@ -53,7 +53,7 @@ impl StringCipher {
         let w = &self.words;
         let mut state = [0u32; 4];
         for (i, lane) in state.iter_mut().enumerate() {
-            *lane = BigEndian::read_u32(&encoded[i * 4..]) ^ w[i];
+            *lane = be::read_u32(&encoded[i * 4..]) ^ w[i];
         }
         let t = &self.round;
         for r in 1..=ROUNDS {

@@ -355,7 +355,7 @@ fn article(type_name: &str) -> &'static str {
     }
 }
 
-fn not_a(wanted: &str, key: u32, found: &GameObjectItem) -> crate::error::IoError {
+fn not_a(wanted: &str, key: u32, found: &GameObjectItem) -> crate::error::Error {
     refuse(format!(
         "the item {} is {} {}, not {wanted}",
         key_hex(key),

@@ -5,7 +5,7 @@
 //! run and a region's fourth lanes) is zero in every shipped file, so a save
 //! writes zeros there and an open refuses anything else.
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const TAG: u32 = u32::from_be_bytes(*b"WMAP");
 const HEADER_LEN: usize = 52;
@@ -482,9 +482,10 @@ fn put_region(out: &mut Vec<u8>, region: &WaterMapRegion) {
     }
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
-        context: format!("waterheight: {why}"),
+fn refuse(why: String) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("waterheight: {why}"),
     }
 }
 

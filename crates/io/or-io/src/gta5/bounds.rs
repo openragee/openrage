@@ -352,14 +352,14 @@ impl PhBoundGeometry {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         if self.vertex_attribs.is_empty() {
             return Ok(());
         }
         match raw.num_per_vertex_attribs {
             0 | 1 => raw.num_per_vertex_attribs = 1,
             per => {
-                return Err(OwnedError::Invalid {
+                return Err(Error::Invalid {
                     what: "PhBoundGeometry::vertex_attribs".into(),
                     why: format!(
                         "the run is one word per vertex, and `num_per_vertex_attribs` states {per}"
@@ -423,7 +423,7 @@ impl PhOptimizedBvh {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.num_nodes = raw.num_nodes.max(raw.num_nodes_in_use);
         raw.cur_subtree_header_index = raw.num_subtree_headers;
         Ok(())
@@ -493,7 +493,7 @@ impl PhBoundComposite {
         _: &mut [(u32, Value)],
         _: usize,
         _: &Cx,
-    ) -> Result<(), OwnedError> {
+    ) -> Result<(), Error> {
         raw.max_num_bounds = raw.max_num_bounds.max(raw.num_bounds);
         Ok(())
     }
@@ -523,8 +523,8 @@ const RUNS: &str = "runs";
 const COUNTS_BYTES: usize = 4 * OCTANT_COUNT;
 const TABLE_BYTES: usize = 8 * OCTANT_COUNT;
 
-fn behind_a_pointer(at: usize) -> OwnedError {
-    OwnedError::Invalid {
+fn behind_a_pointer(at: usize) -> Error {
+    Error::Invalid {
         what: OCTANT_MAP.into(),
         why: format!("an octant map is reached through a pointer, not embedded at {at:#x}"),
     }
@@ -540,30 +540,25 @@ impl Owned for OctantMap {
     type Raw = Raw<OctantVertsTable>;
     const LEAF: bool = false;
 
-    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
         Err(behind_a_pointer(at))
     }
 
-    fn to_raw(
-        &self,
-        _: &mut Vec<(u32, Value)>,
-        at: usize,
-        _: &Cx,
-    ) -> Result<Self::Raw, OwnedError> {
+    fn to_raw(&self, _: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Self::Raw, Error> {
         Err(behind_a_pointer(at))
     }
 
-    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, OwnedError> {
+    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, Error> {
         octants_of(v)
             .and_then(|runs| runs.try_into().ok())
             .map(|octants| Self { octants })
-            .ok_or_else(|| OwnedError::Invalid {
+            .ok_or_else(|| Error::Invalid {
                 what: OCTANT_MAP.into(),
                 why: "the value was not read by the octant map's codec".into(),
             })
     }
 
-    fn to_element(&self, _: &Cx) -> Result<Value, OwnedError> {
+    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
         Ok(Value::Blob {
             codec: OCTANT_MAP.into(),
             parts: vec![(
@@ -793,7 +788,7 @@ pub enum Broken {
         capacity: usize,
     },
     #[error("{0}")]
-    View(#[from] ViewError),
+    View(#[from] Error),
 }
 
 /// Every bound reachable from `root`, checked for what the game assumes and never checks.
@@ -855,6 +850,7 @@ fn check_geometry(g: &View<'_, Raw<PhBoundGeometry>>, at: &str) -> Result<(), Br
     }
     let polygons = g.polygons()?;
     for (index, p) in polygons.views().enumerate() {
+        let (image, offset) = (View::image(&p), View::offset(&p));
         let vertex_list: Vec<usize> = match { p.area }.to_bits() & PRIMITIVE_TYPE_MASK {
             0 => p
                 .vertex_indices
@@ -862,20 +858,20 @@ fn check_geometry(g: &View<'_, Raw<PhBoundGeometry>>, at: &str) -> Result<(), Br
                 .map(|v| (v & VERTEX_INDEX_MASK) as usize)
                 .collect(),
             1 => {
-                vec![View::variant::<Raw<PhPrimSphere>>(&p)?.map_or(0, |s| s.center_index as usize)]
+                let s = View::<Raw<PhPrimSphere>>::at_offset(image, offset)?;
+                vec![s.center_index as usize]
             }
             2 | 4 => {
-                let c = View::<Raw<PhPrimCapsule>>::at_offset(View::image(&p), View::offset(&p))?;
+                let c = View::<Raw<PhPrimCapsule>>::at_offset(image, offset)?;
                 vec![c.end_index0 as usize, c.end_index1 as usize]
             }
-            3 => View::variant::<Raw<PhPrimBox>>(&p)?
-                .map(|b| {
-                    b.vertex_indices
-                        .iter()
-                        .map(|v| (v & VERTEX_INDEX_MASK) as usize)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            3 => {
+                let b = View::<Raw<PhPrimBox>>::at_offset(image, offset)?;
+                b.vertex_indices
+                    .iter()
+                    .map(|v| (v & VERTEX_INDEX_MASK) as usize)
+                    .collect()
+            }
             bits => {
                 return Err(Broken::UnknownPrimitive {
                     at: at(),
@@ -908,7 +904,9 @@ fn check_geometry(g: &View<'_, Raw<PhBoundGeometry>>, at: &str) -> Result<(), Br
         }
     }
     let materials = g.num_materials as usize;
-    if let Ok(indices) = g.poly_mat_index_list() {
+    // ⚠ A null list keeps its count, as a null hull does, so only a list that is there is checked.
+    if !{ g.poly_mat_index_list }.is_null() {
+        let indices = g.poly_mat_index_list()?;
         if let Some(&material) = indices.iter().filter(|m| **m as usize >= materials).max() {
             return Err(Broken::Material {
                 at: at(),

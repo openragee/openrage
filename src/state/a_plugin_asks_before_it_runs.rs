@@ -205,7 +205,9 @@ pub(super) fn state_with_ydd(plugin: &InstalledPlugin, path: PathBuf) -> AppStat
     let resource = DocumentKind::Ydd.resource_type().expect("a paged format");
     let handler = super::payload_handlers::handler_for(resource, or_io::Generation::Gen8)
         .expect("a payload handler");
-    let payload = (handler.parse)(&path, &bytes).expect("the authored .ydd reads");
+    let payload = handler
+        .open(&path, &bytes)
+        .expect("the authored .ydd reads");
     let mut doc = Document::new(1, Some(path), payload);
     doc.set_resource(super::document_io::resource_image_for(
         DocumentKind::Ydd,

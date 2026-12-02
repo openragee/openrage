@@ -6,12 +6,13 @@
 
 use std::path::{Path, PathBuf};
 
-use or_project::adopt::{Recognised, Recogniser};
+use or_project::adopt::{claimed, Recognised, Recogniser};
+use or_project::content::folder::start_folder;
 use or_project::content::Content;
 use or_project::{Contribution, Module, ModuleKind};
 
 use crate::model::{Weapons, FILE};
-use crate::plan::{contribution, module_folder};
+use crate::plan::{contribution, WHAT};
 
 /// The id of the weapons content an adoption makes.
 const ID: &str = "weapons";
@@ -43,20 +44,8 @@ impl Recogniser for WeaponPack {
             return Ok(None);
         }
         let model = Weapons::read(folder).map_err(|e| e.to_string())?;
-        let sources: Vec<PathBuf> = model
-            .weapons
-            .iter()
-            .flat_map(|w| &w.sources)
-            .map(|s| folder.join(s.replace('/', std::path::MAIN_SEPARATOR_STR)))
-            .collect();
-        // The file of the model, and everything inside a source it names.
-        let claimed: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| {
-                **file == folder.join(FILE) || sources.iter().any(|s| file.starts_with(s))
-            })
-            .cloned()
-            .collect();
+        let sources = model.weapons.iter().flat_map(|w| &w.sources);
+        let claimed = claimed(folder, FILE, sources.map(String::as_str), files);
         let names: Vec<&str> = model.weapons.iter().map(|w| w.name.as_str()).collect();
         let summary = format!("{} weapon(s): {}", model.weapons.len(), names.join(", "));
         Ok(Some(Recognised {
@@ -71,10 +60,6 @@ impl Recogniser for WeaponPack {
 
 /// Make the folder of the weapons module `module`: the folder, and an empty `weapons.json` in it unless it has one.
 pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
-    let folder = module_folder(project_folder, module).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    if folder.join(FILE).exists() {
-        return Ok(());
-    }
-    Weapons::new().write(&folder).map_err(|e| e.to_string())
+    let empty = |folder: &Path| Weapons::new().write(folder);
+    start_folder(project_folder, module, WHAT, FILE, empty)
 }

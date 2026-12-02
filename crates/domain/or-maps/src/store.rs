@@ -551,8 +551,9 @@ pub fn added_map(
             from_game: false,
             virtual_path: None,
         };
-        let dir = import::add_one(&folder, &incoming).map_err(refused)?;
+        let dir = import::add_one(&folder, &incoming).map_err(|e| refused(e.to_string()))?;
         let told = import::learn(&folder, std::slice::from_ref(&dir), None)
+            .map_err(|e| e.to_string())
             .and_then(|_| session.reread_model().map_err(|e| e.to_string()));
         if let Err(why) = told {
             if let Err(e) = std::fs::remove_dir_all(&dir) {

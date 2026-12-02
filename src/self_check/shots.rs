@@ -220,6 +220,7 @@ impl Shell {
             }
             Step::Mode(mode) => {
                 self.bridge.set_mode(*mode);
+                self.bridge.set_world_mode(*mode);
                 state.remember_shading_mode(*mode);
             }
             Step::Click {
@@ -345,6 +346,19 @@ impl Shell {
                 self.model_perf(state, *frames, &out.join(name), *in_full)?;
             }
             Step::ModelPasses => self.bridge.rebuild_model_passes(),
+            Step::FrameRecord(name) => {
+                let path = out.join(name);
+                let (drawn, record) = or_renderer::recorder::recording(|| self.idle(state, 1));
+                drawn?;
+                let text = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
+                std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+                println!(
+                    "record  {}: {} passes, {} draws",
+                    path.display(),
+                    record.passes.len(),
+                    record.draws().count()
+                );
+            }
             Step::ModelFrame(picked) => {
                 let doc = state
                     .active_document

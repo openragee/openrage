@@ -576,6 +576,24 @@ and three of R71b's five parts are built.
   - [ ] [R71l Leftovers and the ledger of what was deleted](#r71l-leftovers-and-the-ledger-of-what-was-deleted)
   - [ ] [R71m The measures that decide the design](#r71m-the-measures-that-decide-the-design)
   - [ ] [R71n The GTA V files moved into the adapter](#r71n-the-gta-v-files-moved-into-the-adapter)
+- [ ] [R74 Shaded is drawn by the programs of the game](#r74-shaded-is-drawn-by-the-programs-of-the-game) — the plan of 2026-11-30, in the parts below, after the owner's rule of that day; nothing of it is built, and the World screens of R71 are what it starts from
+  - [ ] [R74a The rule held by a ledger and the hand-written world shading deleted](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted)
+  - [ ] [R74b A pack its census its states and a record of the calls a frame makes](#r74b-a-pack-its-census-its-states-and-a-record-of-the-calls-a-frame-makes)
+  - [ ] [R74c One store with a model as its file lays it](#r74c-one-store-with-a-model-as-its-file-lays-it)
+  - [ ] [R74d An entity drawn as the game draws it](#r74d-an-entity-drawn-as-the-game-draws-it)
+  - [ ] [R74e The GTA V world G-buffer and shadows by the programs of the game](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game)
+  - [ ] [R74f The day and each entity fed as the game feeds them](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them)
+  - [ ] [R74g The lights of the GTA V world](#r74g-the-lights-of-the-gta-v-world)
+  - [ ] [R74h Clouds fog and the reflection map](#r74h-clouds-fog-and-the-reflection-map)
+  - [ ] [R74i Water by the water effect](#r74i-water-by-the-water-effect)
+  - [ ] [R74j Trees and grass](#r74j-trees-and-grass)
+  - [ ] [R74k Forward surfaces and the post chain](#r74k-forward-surfaces-and-the-post-chain)
+  - [ ] [R74l The frame as a list a profile states](#r74l-the-frame-as-a-list-a-profile-states)
+  - [ ] [R74m The programs of GTA V Enhanced in Shaded](#r74m-the-programs-of-gta-v-enhanced-in-shaded)
+  - [ ] [R74n The GTA VI frame lifted out of the scene of a model](#r74n-the-gta-vi-frame-lifted-out-of-the-scene-of-a-model)
+  - [ ] [R74o GTA VI surfaces by its own programs](#r74o-gta-vi-surfaces-by-its-own-programs)
+  - [ ] [R74p The GTA VI world lit by its own programs](#r74p-the-gta-vi-world-lit-by-its-own-programs)
+  - [ ] [R74q The ledger closes](#r74q-the-ledger-closes)
 
 ---
 
@@ -1134,7 +1152,7 @@ says it is not read until it is opened. `reparent` gives a new handle to every n
 reads through the archive renamed, wherever its row now sits, so a nested archive moved out of one
 archive still reads and saves once that one is renamed on disk. `register_archive` refuses with an
 error once the ids are used, where it panicked.
-`src/state/what_archive_rows_still_get_wrong_after_r20g.rs` holds each clause, and each of its tests
+`src/state/a_rename_on_disk_waits_for_the_extraction_reading_it.rs` holds each clause, and each of its tests
 failed before its fix, or with the fix taken out, except two: the guard that an archive which will
 not open ends the wait, which no earlier design failed, and the move half of the refused rename,
 which [R25j](#r25j-a-drag-carries-every-selected-row) already held. What is left: a renamed
@@ -1176,7 +1194,7 @@ move on disk, an undo or redo, a defragment and an overlay refresh still ask `no
 also holds the files its rows sit in or are, as
 [R20h](#r20h-what-archive-rows-still-get-wrong-after-r20g) left them: the last two unload the
 archive's row, so an archive already open under the rows is held as well.
-`src/state/what_archive_rows_still_get_wrong_after_r20h.rs` holds the drag, the save, the defragment
+`src/state/an_extraction_holds_back_only_the_files_it_reads.rs` holds the drag, the save, the defragment
 and refresh, the count that reads nothing and the mended archive, and
 `src/ui/the_counts_of_only_one_type_read_nothing_until_clicked.rs` drives the real menu; each failed
 before its fix, or with the fix taken out. What is left: a drag out of a very large selection, an
@@ -6276,7 +6294,7 @@ fixed before its heading so that a window narrower than that narrows it (`questi
 `src/ui/panels/mod.rs`). The guess that a long texture name widened the question was wrong: the one
 label already wrapped at 760 points. What failed was that the rows after a wrap began under the
 file's line, and that a window narrower than 760 clipped the question at both edges.
-`src/state/what_converting_still_gets_wrong_after_r55c.rs` holds each. Five tests failed before the
+`src/state/converting_is_listed_and_asked_inside_its_panel.rs` holds each. Five tests failed before the
 fix: `a_gltf_exports_write_is_listed_as_an_export_and_cancel_export_reaches_it` and
 `an_export_as_write_is_listed_as_an_export_and_cancel_export_reaches_it` (both listed as
 "Extracting"), `the_palette_and_its_key_convert_the_open_document_with_no_row_selected` (the
@@ -8024,7 +8042,7 @@ through a `..`, or in another case where the disk ignores case, is the folder a 
 `starts_with` compared spellings. The read of the install for Uses takes its turn: a mount cannot
 stop, so a read a save drops runs on unheard, and the next waits for it, while a read dropped before
 its turn does not begin; the placements and bounds reads stop at their next map or bound and are not
-held. `src/state/what_a_write_still_does_not_ask_after_r60h.rs` holds each. Its one test that passed
+held. `src/state/every_write_into_a_folder_a_job_reads_is_refused.rs` holds each. Its one test that passed
 before the fix is the cut file sent to the Recycle Bin, a guard on a call that was already there;
 R60h's glTF sidecar test was seen failing with the sidecars' names left out of the paths asked
 about. Left: the jobs are asked before an extraction's or a conversion's Replace, Skip or Keep both,
@@ -8074,7 +8092,7 @@ in another case; the case-spelling test is the disk's to answer, so hosted Linux
 negative check and the `..` spelling only, and it starts a pack build with `building` and never
 calls `ended` for `JobKind::DlcPack`; the guard in `poll_extract_job` that spares Uses a read after
 an extraction that skipped every item has no test; and the header of
-`src/state/what_a_write_still_does_not_ask_after_r60h.rs` omits the drag and the cut paste it
+`src/state/every_write_into_a_folder_a_job_reads_is_refused.rs` omits the drag and the cut paste it
 covers. The cost of `no_job_touches` on the UI thread is
 [R59f](#r59f-performance-and-cache-tuning)'s.
 
@@ -9756,10 +9774,11 @@ Documents written by hand hold it, in `crates/io/or-io/src/gta5/data/water/tests
 save to the bytes they came as (`every_water_file_is_typed_whole_and_saves_to_its_fixed_point`,
 2026-11-25; [their quads](../reference/Crate_Reference.md#io-crates)), once an item that states
 no corner read as a quad at zero, as a stripped level's does
-(`an_item_that_states_no_corner_is_a_quad_at_zero_and_saves_as_it_came`). For a GTA VI install the
-world has the install's day, the sun's shadow in cascades
-(`crates/runtime/or-renderer/src/world/shadow.rs`), the game's lighting passes, lamps, a sky and
-water ([the day](../features/GTA_VI_World_Viewer.md#the-day)). For GTA V the Shaded viewport lights
+(`an_item_that_states_no_corner_is_a_quad_at_zero_and_saves_as_it_came`). A world of either
+title is drawn in the plain modes, with no day, shadow, lamp, sky or water
+([the modes](../features/GTA_VI_World_Viewer.md#the-modes)); the GTA V Legacy world is drawn in
+Shaded as well since [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game), by the game's own programs, with the day, the sky and the
+sun's shadow in the cascades of `crates/runtime/or-renderer/src/world/shadow.rs`. For GTA V the Shaded viewport lights
 one model from the install's timecycle
 ([Viewport_Shading_Modes.md](../features/Viewport_Shading_Modes.md)). Left: the water drawn, the
 feed of GTA V's timecycle and weather into the world's lighting, the shadow cascades and the sky,
@@ -10877,32 +10896,22 @@ for the asks it holds, a material's fallback surface by its sampler names, and t
 GTA V install, read only
 ([brief](Unified_World_Plan.md#the-gta-v-world-drawn-in-the-fallback-pass-r71e)).
 
-**Where it stands.** The World screen draws a GTA V install, read only, in the plain pass
-([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). A noon frame reads as day, the
-level's water is drawn flat, one copy of a map streams and a time archetype draws in its hours;
+**Where it stands.** The World screen draws a GTA V install, read only, in the plain modes
+([GTA_V_World_Viewer.md](../features/GTA_V_World_Viewer.md)). One copy of a map streams and a
+time archetype draws in its hours;
 tests and figures are under
 [the world session](../reference/Crate_Reference.md#the-world-session) and
 [what streams of a GTA V mount](../reference/Crate_Reference.md#what-streams-of-a-gta-v-mount).
 
-Since 2026-11-29 the frame follows the hour. The sky is a gradient with a sun disc, its colours
-the install's time cycle read at the hour and the weather
-(`the_sky_is_the_cycles_of_the_weather_at_the_hour_and_the_plain_one_where_none_is_read`), drawn
-only where a session feeds one
-(`a_fed_frame_draws_its_looks_sky_and_its_far_lights_and_a_frame_no_session_feeds_draws_neither`).
-A map's far lights are points in the hours their file lights them
-(`the_far_lights_of_the_bodies_streamed_are_handed_for_the_hours_their_files_light_them_in`), a
-surface of an emissive shader is drawn unlit
-(`a_surface_that_glows_is_drawn_unlit_with_no_tint_of_the_day_and_one_of_the_night_only_by_night`),
-and the ambient light keeps a floor by night
-(`a_night_frame_keeps_a_floor_of_ambient_light_and_a_frame_is_cleared_to_its_skys_horizon`); the sky's
-and the lights' pixels are held by
-`the_sky_and_a_far_light_reach_the_frame_at_the_colours_stated_and_a_wireframe_draws_neither`. A grass list is a node of the forest and lays its
+The frame does not follow the hour: it is drawn in the plain mode chosen for the world, Material
+at first, under the viewport's own lights and background, with no sky, sun, far light or glow
+([R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted)). A grass list is a node of the forest and lays its
 instances at the place, colour and scale its file states
 (`a_grass_list_is_a_box_drawn_within_its_distance_and_lays_each_instance_it_states`); the lists of
 an install are held to the members read by
 `every_grass_list_of_an_install_reads_by_the_members_the_adapter_names`.
 
-Since the same day a model its file masks out of what a camera sees, a tree's shadow stand-in,
+A model its file masks out of what a camera sees, a tree's shadow stand-in,
 is left out (`a_model_its_file_masks_out_of_what_a_camera_sees_is_no_mesh_of_the_level`).
 A world opened again keeps its camera, one kept file is built by one session
 (`a_second_build_of_a_kept_file_waits_for_the_first_and_a_cancelled_one_never_holds_it`), and why
@@ -10910,7 +10919,7 @@ a world did not open is a sentence of the core's in the language in use
 (`why_a_world_did_not_open_is_said_in_the_language_in_use_with_what_its_reader_named`).
 
 Left: every program of the game, with its clouds, stars, moon, shadows and lamps that light a
-surface; water with depth and reflection, or the sky's colour toward the horizon; prop lists; the maps a new game's script asks for;
+surface; its sky and its water; prop lists; the maps a new game's script asks for;
 occluders; a pack's own water; a synthetic world drawn level by level, the instances held to
 R71d's capture, and the contract's freeze.
 
@@ -10935,7 +10944,7 @@ world drawn through Legacy's programs, fed its day from the install's timecycle
 ([brief](Unified_World_Plan.md#the-render-profile-and-the-programs-of-gta-v-legacy-r71f)).
 
 **Where it stands.** Not started. The frame is `render_deferred` in
-`crates/runtime/or-renderer/src/viewport/game_frame.rs`, whose 29 recorded calls a test lists in
+`crates/runtime/or-renderer/src/viewport/game_frame.rs`, whose recorded calls a test lists in
 order for a declared list to be held to
 (`crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs`); the pack is one folder for
 the machine, a pass of its manifest carries no render state, and the game's instanced variants bind
@@ -10981,15 +10990,15 @@ write its targets with, or the whole frame in the fallback where the two cannot 
 lighting by its own programs where the measures allow
 ([brief](Unified_World_Plan.md#the-programs-of-gta-vi-over-a-world-r71h)).
 
-**Where it stands.** Not started. The GTA VI world is drawn by OpenRage's own shader in families,
-and its shadow, occlusion, lights, sky, fog and resolve by GTA V Legacy's programs; GTA VI's
+**Where it stands.** Not started. The GTA VI world is drawn in the plain modes by OpenRage's own
+plain shader, with no shadow, light, sky or fog
+([R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted)); GTA VI's
 programs run for one model's surface pass. Measured on 2026-11-27, a Metal device on the owner's Mac built and drew with
 413 of the 476 shading pairs handed to it, and the binder refuses 272 of 748 for what the game
 fills, 124 of them for the transform of an instance; the lighting translates and is not run, 64 of
 its bindings being known by hash alone
 ([what a build's programs come to](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to)).
-That picture is the fallback and gains no family, and GTA VI's frame has no encoder for a fallback
-surface.
+GTA VI's frame has no encoder for a fallback surface.
 
 **Depends on.** [R71c](#r71c-one-world-session-one-frame-host-and-panels-by-capability); [R71f](#r71f-the-render-profile-and-the-programs-of-gta-v-legacy) for the kinds of step.
 
@@ -11172,10 +11181,9 @@ to](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to) and [what the m
 found](../reference/Crate_Reference.md#what-the-measures-found). Nearly every GTA VI program
 translates and almost no pass binds, for what the game fills at run time; a Metal
 device builds most passes that shade a model; and the lighting is not run for want of what feeds it,
-not of translation. The frame is six kinds of step and five passes no kind states
-(`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted`), and a
-fallback surface and a game's program fill one G-buffer in the GTA V frame
-(`a_surface_of_the_games_own_effect_and_an_instance_of_the_world_fill_one_g_buffer_and_hide_each_other_by_its_one_depth`).
+not of translation. The frame of one drawable is four kinds of step, each by a program of the
+game or by none
+(`the_frame_is_listed_in_the_passes_the_source_labels_and_the_kinds_it_needs_are_counted`).
 RDR2's maps and type files are GTA V's by name, under a head no reader takes
 (`crates/io/or-io-verify/tests/rdr2_world_census.rs`). Left: the share by the fallback's families,
 the lighting's bindings by name, a model's frame on Metal, the order RDR2's archives mount in, and
@@ -11354,6 +11362,332 @@ mod…, a Mods panel — which the CLI covers today; and the PlayStation 5 key s
 light that build's rows up.
 
 ---
+
+### R74 Shaded is drawn by the programs of the game
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The owner's rule of 2026-11-30
+([the record](Project_Context.md#a-shaded-frame-is-drawn-by-the-games-own-programs-fed-as-the-game-feeds-them-2026-11-30)):
+a Shaded frame is drawn by the game's own compiled programs, translated by OpenRage's pipeline and
+fed as the game feeds them, with no program altered and no hand-written shading standing in for
+one. The World screens are drawn today in the plain modes alone, by OpenRage's own plain shader,
+and offer Shaded disabled. [Shaded_World_Plan.md](Shaded_World_Plan.md) owns
+the rule's words, what is deleted, kept and reused, how each input is fed, the briefs of the rows
+below and [the rulings](Shaded_World_Plan.md#rulings);
+[Shaded_World_Technical_Plan.md](Shaded_World_Technical_Plan.md) owns how each is built. It restates
+[R71e](#r71e-the-gta-v-world-drawn-in-the-fallback-pass),
+[R71f](#r71f-the-render-profile-and-the-programs-of-gta-v-legacy),
+[R71g](#r71g-the-programs-of-gta-v-enhanced) and
+[R71h](#r71h-the-programs-of-gta-vi-over-a-world), whose fallback pass the rule ends.
+
+**Where it stands.** [R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted) is built and its shots are not yet compared by a person; [R74b](#r74b-a-pack-its-census-its-states-and-a-record-of-the-calls-a-frame-makes) is built but for the states a frame still sets by hand; [R74c](#r74c-one-store-with-a-model-as-its-file-lays-it) is built but for the viewport's scene and half of the second bridge; [R74d](#r74d-an-entity-drawn-as-the-game-draws-it) and [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game) are built for the GTA V Legacy world, each with what it leaves; no other row is begun.
+
+### R74a The rule held by a ledger and the hand-written world shading deleted
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** One test that holds every shader module made from OpenRage's own text to a ledger of overlays, other modes, host utilities, the studio and debts; the mode switch on both World screens; and the deletion of the GTA V world's invented look and of GTA VI's hand-written world shading, so that both worlds draw in Material. ([brief](Shaded_World_Plan.md#the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted-r74a)).
+
+**Where it stands.** Built, and its shots are not yet compared by a person. `crates/runtime/or-renderer/tests/shader_ledger.rs` finds every shader module the renderer and the app make from OpenRage's own text by the call that makes it and holds each to an entry: an overlay, another mode, a host utility, the studio, or a debt that names the game program replacing it and its row (`every_module_made_from_our_own_text_is_in_the_ledger`, `a_module_is_found_by_its_call_wherever_its_text_lives`, `the_ledger_refuses_what_it_does_not_hold`). The debts are pinned and none is this row's: the three left are the GTA VI model's resolve, its lit frame and the traced rays.
+
+Both World screens draw in Wireframe, Solid or Material by the pills a drawable's viewport has, and Shaded is offered disabled with its reason where no program of a game draws the world (`a_world_is_offered_the_four_modes_and_shaded_is_refused_with_its_reason_where_no_game_program_draws_it`, `a_fed_frame_is_drawn_in_the_plain_mode_chosen_for_a_world_and_in_shaded_only_where_offered_with_a_pack`). A world is drawn by the one program of `crates/runtime/or-renderer/src/world/shader.rs` under the viewport's own lights and background (`a_world_is_drawn_as_each_plain_mode_draws_a_surface_and_shaded_draws_none_of_it`, `a_cutout_is_cut_by_its_map_and_what_blends_is_blended_by_it`, `both_forms_of_the_program_are_valid_and_the_tabled_one_reads_its_map_through_the_table`, `a_fed_frame_leaves_the_key_light_and_the_background_the_viewport_has`), and what is picked is marked by an overlay drawn after it (`what_is_picked_is_marked_over_the_frame_in_the_overlays_tint_and_what_hides_it_hides_its_mark`). No sky, sun, exposure, water look, glow, shadow, lamp, wind, far stand-in card, post chain or room mask is drawn for a world of either title, and `crates/runtime/or-renderer/tests/the_frame_as_targets_and_passes.rs` holds the game's frame to one drawable's.
+
+Left: no person has compared the shots of the scripts in `scripts/shots/` before and after for either world, so the second and third clauses of the row's end are not shown; GTA VI's last Shaded shots are kept nowhere in the tree; `crates/runtime/or-renderer/src/world/shadow.rs`, the cascade fit, stood uncalled until [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game) cast a world into it; and the interior ambient scales stay, because the streaming tells indoors from outdoors by them.
+
+**Depends on.** Nothing.
+
+**Done when.** A module with no entry and a new debt each fail the ledger, both seen failing; each world's shots script draws in Material the instances it drew before; and a Wireframe and a Material frame of one drawable are unchanged.
+
+### R74b A pack its census its states and a record of the calls a frame makes
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** A pack baked on the owner's Mac that the tests which need one find; a census verb over the effect files and the pack; each pass's render states in the manifest; the cache keyed by game and install; and a recorder of the passes and draws a frame makes at run time. ([brief](Shaded_World_Plan.md#a-pack-its-census-its-states-and-a-record-of-the-calls-a-frame-makes-r74b)).
+
+**Where it stands.** Built, but for the render states a frame still sets by hand, which are listed last.
+
+- **The pack.** The helper builds on the owner's Mac and bakes the Legacy install; the figures of 2026-11-30 are in [the pipeline's design](Shader_Pipeline_Design.md#what-a-bake-writes). `just game-pack` (`cargo xtask game-pack`, `crates/tools/xtask/src/game_pack.rs`) bakes it outside the tree and prints the `OPENRAGE_GAME_PACK` line ([the recipe](../guides/Development_Workflow.md#the-pack-of-the-games-shaders-for-tests)), and the provenance lint now refuses a translated module by its extension (`a_module_of_a_baked_shader_pack_staged_is_fatal`), seen refusing one staged from the baked pack. The tests of `or-renderer` and of the app that need a pack ran with it that day for the first time on this machine; 198 of the 199 tests of `or-renderer` pass with the device and the pack (`cargo nextest run -p or-renderer --profile all --features gpu-tests`, 2026-11-30), the one that fails being of a GTA VI model's meshlets, which reads no pack and fails the same without one.
+- **The census.** `or-shader-tool census` (`crates/tools/or-shader-tool/src/census.rs`, its rules held by `crates/tools/or-shader-tool/src/census/tests.rs`), with what it measured in [the pipeline's design](Shader_Pipeline_Design.md#what-the-effects-state).
+- **The states.** `Pass::states` in the manifest, as the engine's numbers (`crates/io/or-io/src/gta5/shaders/render_state.rs`), with `PACK_VERSION` at 5, and `drawn_as` in the renderer. A scene takes from its pass the face it culls, behind `a_state_taken_from_the_pass_leaves_the_shaded_frame_as_it_was_and_flipped_in_the_manifest_changes_it` on the baked pack and `a_drawable_in_shaded_is_the_same_frame_with_the_states_its_passes_state_as_with_those_set_by_hand` over the corpus; on the synthetic pack, `the_face_a_pass_says_it_culls_is_culled_only_where_the_scene_takes_it` and `what_a_pass_says_of_depth_blending_and_the_channels_it_writes_is_taken_state_by_state` show each kind of state read.
+- **The cache.** `pack_folder` in `src/state/game_pack.rs`: a folder for the game and under it one for the build of its executable (`a_pack_is_kept_by_game_and_by_the_build_of_its_executable`, `the_one_folder_that_served_the_machine_is_ignored`).
+- **The recorder.** `or_renderer::recorder` (`crates/runtime/or-renderer/src/recorder.rs`): the passes of the Shaded frame of one drawable are begun through it and the draws of a scene's surfaces and of the frame's quads are noted with their effect and technique. `the_record_of_a_frame_names_the_effect_and_the_technique_each_surface_was_drawn_by` holds it on the synthetic pack, `the_record_of_a_drawable_in_shaded_names_the_effects_and_techniques_its_materials_state` on the baked pack and the corpus, and the `framerecord` step of a shots script writes it.
+
+Left: the stencil, the blend, the depth comparison and the depth written are still set by hand in `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs`, because what the passes state differs from it for some effect and taking it changes a frame ([which, and where](Shader_Pipeline_Design.md#what-the-effects-state)); the passes that light and map the frame keep every state by hand; and the recorder does not note the passes begun in the files [R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted) deletes, nor those of a GTA VI model.
+
+**Depends on.** Nothing.
+
+**Done when.** The recorder's list for one drawable in Shaded names its materials' effects and techniques; a hand-set state replaced by the manifest's leaves the frame as it was and a state flipped in the manifest changes it; and a translated module staged in a commit fails the hook.
+
+### R74c One store with a model as its file lays it
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** A mesh's vertex bytes and indices on the device as the file holds them, in pages by layout, with a pipeline's vertex layout matched to the program's inputs by semantic; a material as every parameter and sampler by name; one plain shader for the other modes; and one bridge for both worlds' host. ([brief](Shaded_World_Plan.md#one-store-a-model-as-its-file-lays-it-r74c)).
+
+**Where it stands.** Built, but for the viewport's Shaded scene, which still draws from buffers of its own, and for the second bridge, half of which is merged; both are listed last. The modules and every figure are in [the crate reference](../reference/Crate_Reference.md#what-the-store-holds-and-what-it-measured).
+
+- **The material.** The record a GTA V model carries in its `title` (`Materials` of `or_world_gta5`) holds each shader as its file states it: the hash of its name, its draw bucket byte as it is, every parameter that is no texture by the hash of its name and every texture by the hash of its sampler's with what a reader is asked for it by; and for each mesh which shader draws it, whether its model states it is skinned, and the bones its vertices' slots name (`a_material_carries_every_parameter_and_every_texture_its_file_states_and_how_its_mesh_is_skinned`, for both targets). The plain `Surface` of one colour map stays, for the plain modes. A mesh now keeps an element in every encoding a file states, where nine of the sixteen were left out of its layout (`a_geometry_whose_vertices_or_indices_are_not_whole_is_refused_with_its_reason`, 2026-12-01).
+- **The store.** `crates/runtime/or-renderer/src/game_shaders/store.rs` holds a mesh's vertex bytes as the file has them, with its indices, in pages of the meshes of one layout; the allocator moved there from the app with its budget passed in as numbers. `matched` gives a pipeline its vertex buffers for a file layout and a vertex program, by semantic, at the file's offsets, in the device's own formats, with a width that differs left to the device, an element the device has no format for rewritten in its own bytes at upload and counted, and an input the file lacks fed from a buffer of one vertex and listed (`each_input_reads_the_files_element_of_its_meaning_at_the_files_offset`, `an_input_the_file_has_no_element_for_is_fed_its_default_and_listed`, `an_encoding_the_device_has_no_format_for_is_rewritten_in_its_own_bytes_and_no_other`). A vertex colour written into a model's file bytes reaches a program that outputs it, and read from the wrong offset does not (`a_vertex_colour_of_a_models_file_bytes_reaches_a_program_that_outputs_it`).
+- **The plain modes over the store.** A world's plain program reads the position, the normal and the first texture coordinate of a mesh's file bytes through the same `matched`, one set of pipelines a layout, and GTA V's models are no longer repacked: only their positions are decoded, for a pick (`a_mesh_drawn_from_its_files_bytes_is_the_mesh_the_world_once_repacked`, `a_mesh_arrives_with_its_files_bytes_and_the_maps_its_own_shader_binds`). GTA VI's vertex data lies in blocks of its own, so its meshes go to the same store as the vertices its decode gives.
+- **One plain program.** `PLAIN_SHADER` in `crates/runtime/or-renderer/src/plain.rs` draws the plain modes of a drawable and of a world by one `shade`, and the ledger holds one such module (`the_plain_modes_are_one_program`). A drawable's Wireframe, Solid, Material and channel frames are, pixel for pixel, those its own program drew (`every_plain_mode_of_a_drawable_is_drawn_as_the_program_it_once_had_of_its_own_drew_it`).
+- **Every map.** A fed world's pool takes every map a material binds, each by the hash of its sampler's name, sized and let go as the colour map is, and `OPENRAGE_WORLD_MAPS=colour` leaves the others out (`the_pool_takes_every_map_a_material_binds_where_the_budgets_say_so`). The device holds them, by the measure in the crate reference; nothing samples them until a world is drawn by the game's programs.
+- **One host, in part.** `src/render/viewport/world_host.rs` is what both bridges call for their budgets, a mesh of the store as the renderer draws it, a material made again when its map changes, and a frame's draws sorted, handed over and marked where picked.
+
+Left: the two bridges are still two. Each has its own taking of what arrives, its own cull and layout (GTA VI's by chunks, with occlusion and swaps; a feed's by spheres), its own texture pool with its own rule for a map's size, its own letting go, and its own table of materials; GTA VI's alone waits for a model's maps before it tells it whole, and reaches its viewer where a feed's is handed a session. And the viewport's Shaded scene (`crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs`) still writes a vertex for every index, in floats, with bone slots of the whole scene: it draws from a decoded surface, not from a file's bytes, and a mesh of the store states its bones a geometry at a time, which is the buffer [R74d](#r74d-an-entity-drawn-as-the-game-draws-it) writes for a draw. So the first clause of the row's end is not shown. The plain modes of both worlds are the pictures they were (`just shots`, 2026-12-01, held to the shots of R74a's head of 2026-11-30): `scripts/shots/gta6_world_reference_compare.shots` holds every shot of GTA VI within its bounds and every dump alike, and each shot of `scripts/shots/gta5_world.shots` shows the same place in Material with the same draws by its dump, 1,423,387 or more of its 1,440,000 pixels the same, the rest where a map had reached another size when the shot was taken.
+
+**Depends on.** [R74a](#r74a-the-rule-held-by-a-ledger-and-the-hand-written-world-shading-deleted) and [R74b](#r74b-a-pack-its-census-its-states-and-a-record-of-the-calls-a-frame-makes).
+
+**Done when.** A drawable in Shaded draws the same frame from the store as from the expanded buffers; over the Legacy install at fixed cameras every mesh drawn has each stream its programs read or is listed, each converted element counted; and a vertex colour of a synthetic model reaches a program that outputs it.
+
+### R74d An entity drawn as the game draws it
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The buffers the game sets for a draw written for each entity in each view and bound at their offsets, bones among them, with one draw an entity and no rewrite of a program. ([brief](Shaded_World_Plan.md#an-entity-drawn-as-the-game-draws-it-r74d)).
+
+**Where it stands.** Built for a world (2026-12-01); the viewport's one drawable still draws through its own scene. The figures of a city view are in [the crate reference](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame).
+
+- **Buffers by class.** `crates/runtime/or-renderer/src/game_shaders/fed.rs` classes each constant buffer a pair of programs binds as written for a draw, once a frame or when its material is made, by the variables GTA V's profile says the game sets for a draw (`PER_DRAW` in `crates/domain/or-world-gta5/src/profile.rs`, which marks the products with the view) and by the names the engine gives a value (`a_buffer_is_of_the_class_of_the_most_frequent_thing_written_to_it`). A buffer is filled whole in its three layers, then the draw's values are written over their variables; three arenas hold them (`crates/runtime/or-renderer/src/game_shaders/fed/arena.rs`), and a material's groups are made once a pass.
+- **Only the buffers written for a draw are bound at an offset a draw sets.** A pair of the Legacy pack's G-buffer and cascade techniques binds 13 constant buffers at most and a device's layout takes 8 such bindings; 5 of a pair at most are written for a draw (`no_pair_of_the_packs_world_techniques_sets_more_buffers_for_a_draw_than_a_layout_takes`, with `OPENRAGE_GAME_PACK`, 2026-12-01). The others lie at an offset their group is made with.
+- **One copy of the matrices an entity a view, and of the rest an entity.** Three entities of one mesh, each of a material of its own, land at their own places with their own scalars in two views of one frame, by a synthetic effect whose programs read registers as a translated program does; 9 copies are written, 6 of the matrices and 3 of the scalars (`entities_of_one_mesh_land_at_their_own_place_with_their_own_scalar_in_two_views_at_once`). Seen failing both ways the row names: with every draw given the first entity's offsets 1 of 3 is right in each view, and with the second view given the first view's copies none is right in the second (`a_draw_given_the_first_entitys_offsets_or_the_first_views_matrices_is_seen_to_be_wrong` keeps both faults).
+- **An arena that outgrows its buffer** as a material is bound, or as a frame is written, is made again before a group binds a run of it, and the groups that bound the old one are made again (`arenas_that_outgrow_their_buffers_as_materials_are_bound_and_as_a_frame_is_written_draw_the_same`); the first city view found this, as a group refused by the device.
+
+Left: an entity's bones are at rest, and what else the game sets for a draw is [R74f](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them)'s, which feeds it; the viewport's one drawable is not drawn through this path; and what an arena holds of a material no mesh binds any longer is not given back.
+
+**Depends on.** [R74c](#r74c-one-store-with-a-model-as-its-file-lays-it).
+
+**Done when.** On a synthetic pack whose programs read constants as the game's do, entities of one mesh land at their own places with their own per-draw value in two views at once, seen failing with the first entity's offset kept; and on a baked pack the draws, bytes and frame time of a fixed city view are recorded.
+
+### R74e The GTA V world G-buffer and shadows by the programs of the game
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The world's entities drawn into the G-buffer by each material's own technique in the game's order of rows, the cascades cast by each material's own caster, the stencil id of each kind of entity, a refusing material drawn by the game's default effect, marked and listed, and the World screen opening a Legacy install in Shaded. ([brief](Shaded_World_Plan.md#the-gta-v-worlds-g-buffer-and-shadows-by-the-games-programs-r74e)).
+
+**Where it stands.** Built for the Legacy world but for what is listed last (2026-12-01). What it draws, what it lists and how it is checked without a window are in [the GTA V world viewer's document](../features/GTA_V_World_Viewer.md#shaded), and its modules and figures in [the crate reference](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame).
+
+- **The technique rule** is `technique` of `crates/domain/or-world-gta5/src/profile.rs`, tested with no device: the G-buffer technique for the opaque buckets and the one that clips for the cutout bucket, their skinned twins, the material's own cascade technique and the one that reads a map where coverage is cut and the effect has it, and none for what blends, a decal and water (`a_draw_takes_the_technique_of_its_bucket_in_each_step`).
+- **The G-buffer.** `crates/runtime/or-renderer/src/world/fed.rs` issues one indexed draw for each mesh of each entity from the store, with the layout `matched` gives and the offsets of what the game sets for it, sorted by pipeline, material and page, inside the frame's own G-buffer pass. A square drawn as one drawable and the same square placed alone in a world fill the four targets alike, byte for byte, by three effects (`a_drawable_in_the_viewport_and_the_same_placed_alone_in_a_world_fill_the_same_gbuffer`, with the pack; seen failing with a material's parameters withheld, 458 pixels of a target).
+- **Render state** is the pack's where a pass states it, block by block, over a table the profile states for the step (`GBUFFER_STATES`, `CASCADE_STATES`; `stated_over` in `crates/runtime/or-renderer/src/game_shaders/states.rs`). So a world's terrain and trees write the stencil material their passes state and test the depth as they state it; the viewport's one drawable keeps the states it had.
+- **The cascades.** Four, fitted by `crates/runtime/or-renderer/src/world/shadow.rs`, each entity cast once into each cascade its sphere reaches by its own material's caster, with that cascade's matrices; the frame's own pass receives them. A square's shadow on a floor is as dark, within 6 of 765, as the one-tile shadow of the same two surfaces as one drawable, near and through the last cascade (`an_entity_of_a_world_shadows_another_below_it_by_its_own_caster_in_the_cascades`; seen failing with every cascade given the first one's matrices). The one depth of the tiles spans what the frame draws (`the_depth_of_the_tiles_spans_what_a_frame_draws_far_below_a_camera_in_the_air`): before it did, the ground under a camera 420 m up read as shadowed.
+- **Pipelines off the frame.** A worker builds each, keyed by its programs, its states, its step and the layout it reads; an entity one of whose meshes waits is left out whole until it comes (`a_frame_does_not_wait_for_a_pipeline_and_an_entity_is_drawn_once_its_own_is_built`; seen failing with the frame made to wait).
+- **Refusals.** A material whose pass cannot be picked or built is drawn by the pack's `default` effect with its own maps and parameters by name, listed with the reason and marked by an overlay where the panel's switch is on; with no such effect it is not drawn, and listed (`a_material_whose_pass_cannot_be_picked_is_drawn_by_the_default_effect_and_listed_or_not_drawn_and_listed`, `a_material_of_an_effect_the_pack_lacks_is_drawn_by_the_games_default_effect_and_marked_where_asked`).
+- **The day** of a Shaded world is its session's hour and weather through the path one drawable's takes (`day_of_cycle` in `src/render/viewport/day.rs`), and the frame draws the game's sky.
+- **The screen.** Shaded is offered for the Legacy world once a pack is read, and refused with its reason for the Enhanced world, for GTA VI's and while no pack is read; a world opens in Material and no mode is switched under a person; with the pack withheld the frame is Material and the panel says so (`shaded_is_offered_for_the_legacy_world_once_a_pack_is_read_and_refused_with_its_reason_until_then`, `a_fed_world_is_drawn_in_shaded_where_offered_with_a_pack_and_in_material_with_the_pack_withheld`).
+
+Left: the viewport's drawable keeps `select_pass_at`, its shared caster effect and its own draw, since moving it changes its shadow of a cutout; the viewport's fallback of Shaded to Material is not deleted; a draw's stencil material is the one its pass states and nought for the rest, so no entity is told as a ped, a vehicle or an interior's; an entity waits for its pipelines and its model is told ready before them; and no person has compared the shots with the game.
+
+**Depends on.** [R74d](#r74d-an-entity-drawn-as-the-game-draws-it).
+
+**Done when.** A drawable in the viewport and the same drawable alone in the world fill the same G-buffer; over the Legacy install the recorder names each material's effect and technique and each refusal has its reason; and a frame with the pack withheld is Material and says so.
+
+### R74f The day and each entity fed as the game feeds them
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The per-draw scalars from an entity's ambient bytes and fade, the stipple and forced group of a fade, the tint palette, the clock, a keyframe of two weathers with region and modifiers, the weather file read typed, the visual settings the frame reads, and the cascades' and the directional pass's constants. ([brief](Shaded_World_Plan.md#the-day-and-each-entity-fed-as-the-game-feeds-them-r74f)).
+
+**Where it stands.** Built for the Legacy world but for what is listed last (2026-12-01). What a Shaded world is fed and what it lists is in [the GTA V world viewer's document](../features/GTA_V_World_Viewer.md#shaded). The tests named here hold the code to the feed notes, not to the game.
+
+- **How the frame reaches the screen came first.** The yellow and brown cast, the black shadows and the black far trees of the first Shaded shots were none of the feed: the frame the game's programs wrote was right, and was shown one decoding too dark. egui 0.34 takes a texel of a registered texture for the bytes it holds, and was handed the frame through the target's sRGB view; a pixel the last program wrote as 213 was seen as 170. A frame the game's programs drew, a world's or one drawable's, is now handed through the view that does not decode (`a_shaded_frame_of_the_games_programs_is_seen_as_the_bytes_their_last_program_wrote`, `a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote`; both seen failing with the target's own view handed, 109 against 175). ⚠ A frame of OpenRage's own shaders is handed as it was, and is shown the same decoding too dark: that is put to the owner, not changed here.
+- **A real mesh, both ways.** A terrain piece, a tree and a wall of the install, each with its real maps, are lit alike as one drawable and placed alone in a world: no pixel of the terrain piece is apart by more than 6 of 255, 44 of the tree's 2,637 and 28 of the wall's 2,682 are, by 21 at most (`a_real_mesh_is_lit_alike_as_one_drawable_and_alone_in_a_world`, with the pack and the Legacy install, 2026-12-01; seen failing with the red and the blue of a vertex colour changed places in the world's bytes, 388 of the terrain's 672 pixels). So the store reads a file's vertex colours in the order one drawable's decoder does, and a map is read as its file stores it by both.
+- **The per-draw values** are GTA V's profile's (`draw_values` in `crates/domain/or-world-gta5/src/profile.rs`), made of the one word an instance carries of its entity's file and of its fade: the scalars from the two ambient bytes where the archetype's flags ask for it (`an_entitys_ambient_bytes_scale_its_light_where_its_archetype_says_so`), the stipple and the technique that clips (`a_fading_entity_keeps_the_pixels_of_its_stipple_and_takes_the_technique_that_clips`), the tint row over the palette's height and the entity's scale (`an_entitys_tint_value_picks_the_row_of_its_palette_and_its_scale_is_read_off_its_matrix`), and the interior flag. The host writes them over the frame's (`a_draw_writes_an_entitys_scalars_stipple_interior_flag_tint_row_and_scale_over_the_frames`), and through the game's own programs an entity inside its band covers the share of pixels its stipple states and takes the ambient its byte scales (`an_entity_inside_its_fade_band_covers_the_share_of_pixels_its_stipple_states_and_takes_the_ambient_its_bytes_scale`, with the pack). A level's band is the visual settings' (`a_level_fades_over_the_band_the_visual_settings_state_for_it`). A palette is stored blue first and uncompressed, which the adapter did not read: every tinted material was tinted by a grey stand-in (`a_palette_stored_blue_first_is_read_red_first_and_one_stored_red_first_as_it_is`).
+- **The clock** feeds the timer and the light pass's time for a world, and a drawable alone keeps its own (`a_frame_fed_the_clock_states_the_timer_and_the_suns_rows_and_a_drawable_alone_keeps_its_own`).
+- **The weather file** is read typed in `crates/io/or-io/src/gta5/data/weather.rs` under the engine's names, and a world is as wet as its weather's rain states (`a_world_held_under_a_weather_is_as_wet_as_its_rain_times_one_and_a_half_at_most_one`); the five weathers a drawable's viewport offers come to the wetness their names gave (`a_world_is_as_wet_as_its_weathers_rain_states_and_a_drawable_under_rain_as_wet_as_before`).
+- **The visual settings** give the fade bands and the four ends of the dynamic bake (`the_ambient_a_baked_surface_keeps_is_between_the_ends_the_visual_settings_state`); the install's are the game's defaults but for the three far levels, which fade over 25 m.
+- **The cascades** take the game's split to 256 m, the cycle's scale of the first, the fade from half the reach let go towards the last tile's edge, the softness and the caster's slope (`the_cascades_are_fed_the_split_the_first_scale_the_fade_and_the_softness_the_notes_give`; seen failing with the split of 176.6 m and the fade over the last tenth); and what casts into a tile from out of the camera's sight is handed and cast (`an_entity_out_of_the_cameras_sight_is_cast_into_the_cascades_and_drawn_in_no_view_of_the_camera`, `a_shaded_world_is_handed_what_casts_into_its_view_from_out_of_sight`).
+- **The panel** lists what is fed, what is not, and in its warning colour the four rules no note or file states.
+
+Left: the keyframe is one weather with no region and no modifier, since a session holds one weather and no file OpenRage reads states where a region or a modifier applies; an entity whose natural byte is 255 asks the time cycle for its ambient scales, a rule of the game's code, and is drawn at one and counted; the emissive scale is one; of the sun's rows in the light pass the falloff, the water's level and the four fades are not fed; the wind the weather file states is read and reaches no program until [R74j](#r74j-trees-and-grass); a cross-fade between two levels of one drawable is not done; the constant a caster is held back by is the host's; and no person has compared the shots with the game. At the six stops the cascades draw between 1.4 and 6.4 times what they drew, since they reach further and are handed what is out of sight ([the figures](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame)).
+
+**Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
+
+**Done when.** One test a register computes what a synthetic entity's byte, tint or fade must yield by the notes; a model inside its fade band covers the share of pixels its stipple states; and the panel lists the rules no note or file states as unverified.
+
+### R74g The lights of the GTA V world
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** Each light attribute of a streamed model as a deferred volume with its hours, fades and flags; LOD lights as volumes with the game's constants and ranges; distant sprites and coronas through the passes that exist. ([brief](Shaded_World_Plan.md#lights-r74g)).
+
+**Where it stands.** Built for the GTA V Legacy world but for the far lights seen from afar as sprites (2026-12-01): a Shaded frame is lit by the lights of its streamed models and by the far lights of its maps, each by the game's own pass for a light of its shape.
+
+- **The lights of a model.** `model_lights` of `crates/domain/or-world-gta5/src/lights.rs` reads each light attribute of a drawable or a fragment when its model is decoded, where its bone stands at rest, and the model's record carries them with the box they are matched by. `entity_lights` lays them on each entity that draws the model: on through the hours its 24 bits state and turning over the last minute of an hour (`lit_at`), cut off over the ten metres before the distance its byte states or a thousand metres where it states none (`cutoff_fade`), reaching its falloff times the cycle's falloff multiplier out of doors (`reach`), and as faded as its entity.
+- **The far lights of a map.** The two halves a map states are joined as before, and their bytes now count in what the game counts them in: an intensity of 48, a half angle of 180 degrees, a capsule of 140 m and a glow of 32 at the most a byte holds; each is drawn within the range of its map's category (150, 450 and 1,250 m, fading over the last 50), between seven in the evening and seven in the morning (`far_lights`). A far light whose number a light of a streamed model has is left out, so that no lamp is lit twice. The number is a hash of the entity's box in the world, in tenths of a metre, with the light's place among its model's (`light_id`).
+- **In the frame.** `src/render/viewport/world_lights.rs` gathers both for a frame, keeps what the view can show and the nearest 1,024, and hands each to the pass of its shape: a point, a cone, a segment. They are drawn in the pass that lights the frame, after the sun, one instanced draw a kind, as the game's own light volumes are (`a_lamp_of_a_world_lights_a_wall_within_its_reach_by_the_games_own_pass_and_nothing_past_it`, seen failing with the world's lights kept from the pass). The glow about a model's light is drawn by the corona pass after what blends: two and a half times its stated size and as bright as its light, by the cycle's sprite size and brightness and the settings' two scales (`corona`).
+- **Held to the rules, not to the game.** A test a rule computes what the rule gives in other words than the code's, and each was seen failing with its rule changed: the hours and the last minute, the cutoff, the reach, the glow, what a byte of a far light counts in with the ranges, the hours the far lights are held, and the number (the tests of `crates/domain/or-world-gta5/src/lights.rs`). One holds a lamp to its hours and to the far light of its number giving way (`a_lamp_on_an_entity_is_lit_at_its_hours_where_its_entity_stands_and_a_far_light_of_its_number_gives_way`), and two the bridge (`a_lamp_is_handed_to_the_pass_of_its_shape_at_its_hours_where_the_view_can_show_it`, `a_far_light_gives_way_to_a_lamp_of_its_number_and_the_nearest_lights_are_kept_past_the_cap`).
+- **Over the install.** By a street of the Legacy install at midnight the models in the selection carry 301 lights, 281 of them lit, the maps state 17,355 far lights of which 2,073 are lit, and 105 far lights give way to a streamed light of their number; no far light is lit that a streamed light has the number of, seen failing with 105 lit twice when a far light does not give way (`by_night_no_far_light_is_lit_where_a_light_of_a_streamed_model_stands_at_fixed_cameras`, with `OPENRAGE_GAME_ROOT` naming the install, 2026-12-01). That 105 match says the number is the game's for those lamps; it does not say every lamp is matched.
+- **The shots.** `scripts/shots/gta5_world_shaded.shots` has a second pass at midnight over its six stops. At the street 576 lights are drawn as volumes (46 points, 474 cones and 56 segments, of 279 lights of models and 2,066 far lights lit) and 12 glows, and a frame at rest took 193 ms where the same stop at noon took 149 ms, in one run of the development profile at 1,600 by 900 on a machine other work loaded (a load average of 45 to 65 on 30 cores; 2026-12-01, the dumps of that run). Streets and squares are lit under their lamps, trees stand lit, and windows glow by the G-buffer programs' own night emissive.
+
+Left, each listed in the panel. Not fed: what a light's flags state (indoors or out, a glow alone, the plane that cuts it), its flashing, its shadow and the fades of its shine and its volume; the lights an archetype's own file gives it, which the index does not keep; the glow of a far light, which states how bright it is and no size; and the far lights seen from afar as sprites, since the settings name their size, their hours and their twinkle and no rule read states what the game writes into the three registers of that pass from them, so past 1,250 m no light is drawn and a far city is lit by its night emissive alone. No light lights what blends. Unverified: what the colour bytes of a far light count in; that a far light's reach is scaled as a model's is out of doors; how wide a glow is drawn for its stated size, and how the depth about it is read, since the install's settings state neither. A light of a model whose archetype states an extension, or whose collision reaches past its drawable, is given another number than the game's and is not matched, so its far light is lit with it. The cap of 1,024 is the host's, and no stop reached it. No person has compared the shots with the game.
+
+**Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
+
+**Done when.** A synthetic lamp lights a wall inside its radius at the hours its bits state and not otherwise; and by night the recorder shows no light drawn both as a LOD light and as a streamed one.
+
+### R74h Clouds fog and the reflection map
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The cloud hats through their own effect, the depth fog pass in its place, and the reflection map from the sky and then the world's far levels. ([brief](Shaded_World_Plan.md#clouds-fog-and-the-reflection-map-r74h)).
+
+**Where it stands.** The depth fog is built for the GTA V Legacy world, with [R74i](#r74i-water-by-the-water-effect); the cloud hats' two files are read and no hat is drawn; the reflection map is not started, and the programs it needs are found (2026-12-01).
+
+- **The fog over depth.** The game's own pass for it is found by what it reads: of the 129 passes of the post effect's technique, four read the fog's registers, and the first of them is the one the game runs (`the_pass_the_sea_is_drawn_by_reads_the_map_of_the_sky_and_no_picture_drawn_for_its_reflection`, with `OPENRAGE_GAME_PACK` naming the Legacy pack). `crates/runtime/or-renderer/src/game_shaders/depth_fog.rs` runs it over a world's lit frame after the water and before the sky, fed the registers the day already fills, with the game's own states for it: blended by the alpha it writes, drawn where its quad at the fog's start is nearer than the frame, and nowhere the stencil says nothing was drawn. The recorder shows it in that place (`the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_the_fog_and_the_sky`), and at each of the six stops of `scripts/shots/gta5_world_shaded.shots`. A drawable alone in the viewport is given none.
+
+Left: the rays of the sun through the fog are a pass of their own that is not run, and the fog pass is told their strength is nought; no check holds a fogged pixel to a number, though one holds what blends to the fog the pass lays over what is opaque (`a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is`); the mapping of the cycle's fog variables onto the registers stays unverified, as it was.
+
+- **The cloud hats are read and not drawn.** `crates/io/or-io/src/gta5/data/clouds.rs` reads the level's list of hats typed (`CloudHatManager`: each hat's place, size and turning about the camera, its layers by the names of their drawables, how each layer comes and goes, and how its maps slide) and the kinds of cloud cover (`CloudSettingsMap`: for each kind a weather names, which hats may appear and how likely, and twelve curves through the day of the colours, densities and light a hat is drawn with), and the install's two files are loaded with the day (`the_hats_are_read_with_their_layers_and_a_member_not_stated_is_the_games_own`, `a_kind_of_cover_is_read_with_its_hats_and_a_curve_is_mixed_between_its_rows`). The Legacy install states 20 hats of 111 layers and 7 kinds of cover (counted in its files on 2026-12-01). The eight cloud effects of the pack translate, and their draw technique reads its own buffer of about thirty variables, the fog's registers and a depth map, but nothing draws a hat: its layers are drawables no map places, which the world's store is handed by no path yet, and what the game sets each of those variables to from the curves was read in the private notes and not built. The sky's own noise clouds are as they were.
+- **The reflection map is the sky alone, and what would fill it is found.** The game draws the far levels of the world into the six faces of a cube by each material's technique of the `cube` group, which 111 of 111 effects have with an ordinary vertex and pixel stage, and then fills each level of the map surfaces read by the nine passes of the `refMipBlur` technique of the game's sprite effect, the first of which reads the cube and the others the map itself, each by four numbers (the level, the width of the blur, its scale and a texel's height); all of them translate (the baked pack's manifest, 2026-12-01). None of it is run: six more views of the world drawn by forward techniques that read the day's light, the cube, and the rule for which levels of detail a face draws are a row's work that was not begun.
+
+Left of the hats and the reflection: everything but the reading, each listed in the panel.
+
+**Depends on.** [R74e](#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game).
+
+**Done when.** The recorder shows the fog pass between water and sky and each hat a weather names drawn or listed; and a reflective surface shows a far building once the map holds the world.
+
+### R74i Water by the water effect
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The water quads drawn by the water effect's technique with the tuning file, the fog pass and refraction composite before it, and the river and pool registers. ([brief](Shaded_World_Plan.md#water-r74i)).
+
+**Where it stands.** The sea and the lakes of the GTA V Legacy world are drawn in Shaded by the game's water effect, and its rivers, pools and fountains by their own water effects; a river's foam is not, and the game's two-pass water is not built (2026-12-01).
+
+- **Which pass.** The water effect has one technique of 20 passes. The game draws a flat sheet by one of two: where the water covers much of the picture, after a fog pass of the water's own and a composite, reflecting a picture of the world drawn for the purpose; where it covers little, in one pass that reads the frame behind the sheet, how far that lies, the water's fog map and the map of the sky. The one pass is the one drawn, since everything it reads can be given it (`SINGLE_PASS_FLAT` in `crates/domain/or-world-gta5/src/sea.rs`).
+- **The sheets.** `sea_of` turns each quad of the level's water file into a sheet with the opacity of its corners, a half of a rectangle as the three corners its type keeps; `mesh_of` lays them out as the vertex program reads them (a place, a coordinate it does not read, the opacity in the colour), and `crates/runtime/or-renderer/src/world/water_fed.rs` puts the mesh in a store and draws the sheets the camera sees within 6,000 m, sheets that follow one another in one draw. The Legacy level states 504 quads and every one is a sheet: none is stated invisible, of the type the game leaves out, or without extent.
+- **In the frame.** After the lit frame and before the fog and the sky, over a copy of the lit frame, writing its depth and the game's own mark in the stencil, so that the sky leaves it be (`the_sea_of_a_world_is_drawn_by_the_water_effect_after_the_light_and_before_the_fog_and_the_sky`).
+- **The feed.** `crates/io/or-io/src/gta5/data/watertune.rs` reads the tuning file typed, and the weather file's reader the ripples of a weather. From them, the cycle and the clock: where the fog map lies over the level, how rough and wide the ripples are, the glint's strength and tightness, how much the water reflects, how far the sun pierces its fog, the water's two colours, the time, the size of the picture, and the cascades of the sun's shadow (`the_registers_of_the_water_are_what_the_tuning_the_weather_and_the_cycle_state`). The maps are the install's own: the two ripple maps, the foam, the fog map and the noise.
+- **Rivers, pools and fountains.** They are meshes of a map whose materials are of the water bucket, and are drawn in the pass of the sea after its sheets (`Step::Water` of `crates/domain/or-world-gta5/src/profile.rs`), by the technique the game takes where no fog pass of the water runs first: `alt5_draw` for a river and a fountain, `alt6_draw` for a pool and shallow water, an effect having one of the two. The frame lends a material of the world what the sea reads: the copy of the lit frame, how far that lies, the map of the sky, the sun's shadow and the sea's maps that stand still, beside the registers the water programs share. Five effects are held to it on the pack, and a river's surface is another picture at another moment of the clock and the same at the same moment, seen failing with the flow register held at one moment (`a_river_and_a_pool_are_drawn_by_their_own_technique_with_the_sea_and_a_river_flows_with_the_clock`). At the six stops of `scripts/shots/gta5_world_shaded.shots` the 59 meshes of water effects that no step drew are drawn, and none is left of a bucket no step draws (2026-12-01, the dumps of that run).
+- **A reader mended on the way.** The weather file of the install holds a comment with tags in it, and the scanner took the tags for elements, so that one weather of 17 was read and a world was dry under every weather but the first. A comment is now passed over whole (`a_comment_that_holds_tags_is_passed_over_and_the_types_after_it_are_read`, `the_seas_tuning_reads_and_a_weather_states_its_ripples`).
+
+Left, each listed in the panel. Stated limits: the water lies calm, since the game moves its height and its ripples outside its shaders, and the ripple maps given are the ones that stand still; it reflects the map of the sky and no picture of the world. Not drawn: a river's foam, whose programs read what the fog pass of the water leaves; the sea past the level's quads; the pack's own water file of an island. Not fed: the foam and the wet the simulation lays (the pass is given none), the wind on the ripples beyond the least its weather states, and the place of the moving grid, which a river's vertex program reads as nought. Not verified: the render states of a map's water, which no pass states beyond its blend and are taken as the sea's; the order of the corner bytes in far blocks, where the game's own code reads them otherwise than near, and that the copy read behind a sheet is taken before the sky where the game's is after its fog pass. No person has compared the shots with the game.
+
+**Depends on.** [R74h](#r74h-clouds-fog-and-the-reflection-map).
+
+**Done when.** The recorder shows the sea drawn by the water effect; and a river's flow register follows the clock.
+
+### R74j Trees and grass
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The tree effects' wind registers from the weather's wind, and grass batches through the game's own instanced grass programs, their instance buffers filled in the game's layout. ([brief](Shaded_World_Plan.md#trees-and-grass-r74j)).
+
+**Where it stands.** Built for the GTA V Legacy world but for the game's cull of a grass list (2026-12-01): a tree is bent by the wind of its weather through the registers the game sets for a draw of a tree, and a grass list is one draw of each mesh of its model by the game's own instanced grass program, every tuft read from the list's own records.
+
+- **What this row was written to feed is not what the game feeds.** The row named the register that scales a tree's micro-movement. The tree programs of the Legacy pack take a vertex through one of two movements by how far over the water it stands: under it the old movement by the clock, which that register scales, and over it a bend by the wind handed in four vectors (17 effects of the pack read them, `or-shader-tool census` over the baked pack, 2026-12-01). The register that says how far over the water a vertex stands was given nothing, so every tree moved as one under water, at its effect's own strengths, whatever the weather: that is the foliage two shots differed by.
+- **The wind.** `crates/domain/or-world-gta5/src/wind.rs` states what the game sets for a draw of a tree: the wind and three more turned from it by the tree's own generator of numbers, seeded by where it stands, each slower by a share the settings state; how far between a low and a high wind the leaves move; the tree's shift of phase; the speed a bend is not held back under; and the row that turns a vertex into its height over the water. The wind is the weather file's least for the session's weather, of the 12 m/s the game's strongest wind blows at, times the time cycle's multiplier, along the direction the game's wind begins with. `crates/io/or-io/src/gta5/data/branch_bend.rs` reads the settings file of the trees' wind typed, and the install's is loaded with the day (`the_settings_are_read_member_by_member_and_one_not_stated_is_the_games_own`). They are written for each entity with the buffers a draw sets, by name, so only a program that reads them takes them (`PER_DRAW` of `crates/domain/or-world-gta5/src/profile.rs`).
+- **Held on the pack.** A square of the `trees` effect whose vertices weigh the wind is another picture at another moment of the clock, by more pixels in a stronger wind, and another picture in another wind at one moment; one whose vertices weigh nothing is the same picture whatever the clock and the wind (`a_weighted_vertex_of_a_tree_moves_with_the_clock_by_more_in_a_stronger_wind_and_one_of_no_weight_stays`, seen failing with the four vectors not written, and with nothing of the wind handed to the draw, which is the state before this row).
+- **A grass list is a batch.** The game's grass program reads an instance's number and, by it, a record of 16 bytes from a buffer of the list's instances: the place as three 16-bit shares of the list's box, two bytes of the ground's normal, the colour, the scale and the shade, which are the bytes a map's file holds for an instance (`GrassList::raw_instances`, `an_instance_is_laid_as_the_games_programs_read_one_and_the_shared_turns_go_once_about`). The normal and the shade, which nothing read, are read. It reads eight turns and sizes every list shares from a buffer the game fills once, and for the list its box, its range of sizes and how far a tuft leans to the ground (`GrassList::draw_parameters`). `WorldBatch` of `crates/runtime/or-renderer/src/world/fed.rs` is such a list on the device, and a Shaded frame issues one draw of every instance of each mesh of its model, in the G-buffer and in each cascade, where each tuft was a draw of its own that read a record of noughts (2,467 such draws at the coast's stop of the base, into the cascades alone).
+- **Held on the pack.** One draw by the `grass_batch` effect of the three instances of a list, each drawn in its own colour where a plain mode stands it by the same record, and nothing at the corner of the box where a record of noughts would stand (`a_batch_of_grass_is_one_draw_of_every_instance_by_the_grass_effect_and_each_lands_where_its_record_puts_it`, seen failing with the list's buffer withheld).
+- **In the shots.** At the coast's stop of `scripts/shots/gta5_world_shaded.shots` a frame issues 4 draws of grass lists for 1,754 tufts, and from the shore of the lake north of the country stop (a camera at 1950, 3950, 45) 37 draws for 6,164 (2026-12-01, the dumps of those runs). The first shots drew each tuft as a card of one colour with nothing cut away: a list's groups were kept from the layout before its maps had come, and are now made again when the material a mesh is handed with is another. After it the tufts are thin dry blades where a plain mode stands them.
+- **The grass in the wind.** A frame gives every list the clock its blades move by and how far the wind leans them, by the share of the wind's speed between the two the game's grass answers to (`the_grass_leans_by_the_share_of_the_wind_between_what_it_answers_to_and_never_backwards`).
+
+Left, each listed in the panel. Not fed: the game culls a list, thins it and shrinks its tufts with distance by a compute program that writes the instances it keeps into a second buffer; that pass is not run, the program is told so by the game's own switch, and every tuft of a list in range is drawn at its own size. The pack's compute program translates, and what it needs is a buffer a pass appends to and a count copied into a draw's arguments. Not fed to the wind: gusts, the walk of its direction and of its strength between a weather's least and most, what a car or a foot stirs, and the field of wind about a tree the player stands by, all of which the game works out on the processor. Stated limit: the grass the game scatters over the ground at run time. Not verified: which way each shared turn runs about the upright (the eight are the same set either way); the height of the water under a tree, taken from the level's water file and nought where no sheet lies, where the game asks a map of its own that holds its rivers; whether a grass list casts into the cascades, which the game does at its highest setting alone and a frame here always does.
+
+**Depends on.** [R74f](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them).
+
+**Done when.** A synthetic tree vertex with a wind weight moves with the clock and one with none stays; and the recorder shows a grass batch drawn by the grass effect with the count of its instances.
+
+### R74k Forward surfaces and the post chain
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** Blended, glass and decal rows by the game's forward technique groups with each pass's write masks, exposure measured through the post effect's own chain, and the full composite pass. ([brief](Shaded_World_Plan.md#forward-surfaces-and-the-post-chain-r74k)).
+
+**Where it stands.** Built for the GTA V Legacy world (2026-12-01): the forward surfaces, an exposure measured from the lit frame by the game's own passes, and the frame mapped to the screen by the game's composite pass. A drawable alone in the viewport keeps the exposure worked out for its light and the simple pass.
+
+- **The exposure is measured by the game's passes, the curve and the steps among them.** The game works none of it out on the processor: its post effect has a pass that takes the luminance of a colour as it takes a mean, four that take means of blocks of texels, one that keeps the brightest of four, and a pass that reads the texel of the frame's luminance and the texel of the last frame's exposure and writes this frame's, by the curve of the visual settings and steps held between a least and a most. `crates/runtime/or-renderer/src/game_shaders/meter.rs` runs them over a world's lit frame before the bloom: a copy at half the size, the brightest of each four of that, the same again through as many targets as the game puts between a quarter of the frame and its chain, the chain the game holds for the frame's height (one for 1080, one for 900, one for any other), then the exposure, which is copied into the texel the bloom's bright pass and the pass that maps the frame read it from (`the_chain_is_the_one_the_game_holds_for_a_height_and_ends_at_one_texel`, `the_registers_hold_the_curve_the_bounds_and_the_steps_as_the_pass_reads_them`). None of these passes is among those Metal's compiler refuses.
+- **Held on the pack.** A frame of one light measures that light's luminance, and one bright above and dark below the mean of the two; its exposure is what the curve gives it, held while the frame stays; when the frame goes dark the exposure climbs by the step the settings state for one frame's time, never back, and settles at the dark frame's and holds there; and a clock that stands still measures anew, at once (`a_bright_and_a_dark_frame_settle_at_the_exposures_the_curve_gives_them_and_hold_there`, seen failing with the pass that follows the last frame's never taken). In a frame of a world a dark wall is exposed for longer than a pale one, and a world under no day measures nothing (`a_world_under_a_day_is_exposed_by_what_its_lit_frame_measures_and_a_world_under_none_is_not`, seen failing with the measure switched off).
+- **The composite pass.** Of the technique's passes the eleventh is the one the game maps its frame by where it has no motion blur, no noise and no depth of field of its own: it adds the blurred light of the bloom, darkens the corners, maps by the filmic curve at the exposure, corrects the colour and raises the result to the screen's gamma. A world's frame under a day with a sky is mapped by it, the bloom's last step left to it, and fed the bloom's strength, the vignette the time cycle states and the gamma the game takes where a person set none (`the_composite_pass_is_handed_the_bloom_the_vignette_as_the_day_states_it_and_the_screens_gamma`); a day that states a vignette darkens a corner of the picture and leaves its middle, and one that states none leaves both (`a_world_under_a_day_is_mapped_by_the_composite_pass_which_darkens_its_corners_as_the_day_states`, seen failing with the simple pass kept). Metal's compiler takes it.
+
+Left of the post chain, each listed in the panel. Fed nought, at which each does nothing: the blur of what lies far (the pass mixes in a blurred frame by a strength that is nought, and no blurred frame is made), the rays of the sun, which the game itself switches off in this pass, and what the lens leaves on the picture. Not run: the variants of the pass with noise, motion blur and depth of field. Differs from the game: the steps follow the last frame's exposure by this frame's time, where the game hands the pass the mean of thirty frames' times; the white point the bloom's bright pass divides by is mixed by the exposure worked out for the day's light, since the measured one is not read back; and no camera pushes the exposure. The frame of a world with no sky keeps the simple pass.
+
+The forward surfaces:
+
+- **Decals** are laid over the G-buffer after its surfaces, each by its own effect's technique of the G-buffer, tested against the depth and writing none, every target blended by the decal's alpha and written in the channels its pass's masks name; where a pass states none, by the masks `DECAL_STATES` of `crates/domain/or-world-gta5/src/profile.rs` gives the step (`a_decal_over_a_wall_changes_the_targets_its_pass_writes_where_its_alpha_covers_and_no_other`, seen failing with every mask forced to all).
+- **What blends** (glass, cables, what glows and blends or is added) is drawn over the lit frame the farthest first by its forward technique for a surface no light reaches, blended as its pass states and by its entity's alpha, and fed the cascades of the sun's shadow, the map of what is reflected and the size of the screen (`a_window_is_drawn_by_its_glass_effect_after_the_lit_frame_and_the_wall_behind_shows_through_it`, `what_blends_is_blended_as_its_pass_states_and_by_its_entitys_alpha`, `what_blends_reads_the_suns_shadow_of_the_cascades_for_itself`). An opaque surface that glows needs no pass: its program of the G-buffer writes how much (`a_surface_that_glows_writes_how_much_into_the_gbuffer_by_its_own_program`).
+- **A parent gives way to its children once they are whole**, where it gave way as they faded in: by the game's stipple two that fade at once leave pixels bare, which is what dotted the far trees and bushes at rest (`a_parent_stays_whole_while_its_children_fade_in_and_fades_out_once_they_are_whole`). At the lake's stop 127 of the 402 instances in view were children inside such a cross-fade and 8 their parents (2026-12-01, a count of the fades a frame was handed, taken once and not kept in the tree).
+- **At the six stops** of `scripts/shots/gta5_world_shaded.shots` (2026-12-01 at `10f5e2d76`, [the figures](../reference/Crate_Reference.md#an-entity-drawn-as-the-game-draws-it-and-a-world-in-the-frame)), 16,225 meshes are drawn by their own effect, 1,000 of them decals and 74 what blends; 2 by the default effect; none is refused; and 59, all of water effects, are of a bucket no step draws yet.
+
+Left of the forward surfaces: the rule that picks among the forward techniques by the number of lights is in no note, so the one for no light is drawn and the panel lists it as unverified; what blends is fed no ray of the fog and no light of a model (`FORWARD_NOT_FED`), and takes the day's fog by its own programs: measured on the pack, a far pane of glass and the wall beside it lose the same share to the fog, 0.90 of each under one fog, with the variable that scales a forward program's fog left at nought, and at one the pane is lost to a colour 26 of 765 away from the wall's (`a_far_pane_of_glass_is_fogged_as_the_wall_beside_it_is`, 2026-12-01; no note states what the game sets that variable to); a mirror, whose programs read a view of the world no pass draws, is drawn by the default effect and listed; a material of the bucket that blends by a copy of the frame is not drawn and is counted; far tree cards are left out and counted, since their materials state an alpha reference of nought and the frame has neither the coverage of a multisampled target nor the sub-sampled alpha that cut them in the game, and drawn whole each is a rectangle over its hill (`left_out` of `crates/domain/or-world-gta5/src/profile.rs`; 1,916 meshes of the two far tree effects at the six stops, every one stating nought, 2026-12-01 by the dumps of `scripts/shots/gta5_world_shaded.shots`). The sub-sampled alpha was looked for in the pack: every far tree effect has its technique of the G-buffer, whose program drops a texel under a tenth of alpha always and every other pixel of one under three quarters; the pass that mends the pixels dropped was not found by name, the one pass of the post effect that reads the alpha of four neighbours states no state of its own, and no file states what the engine sets for it or which rows take the technique, so it is not run; decals are issued in the order that changes pipelines least, where the game's is the order of its lists; the band of 25 m that three levels fade over is laid outward from their distance, where the game ends every band 20 m past it; a child that is still fading in time does not hold its parent whole; with no sky, a frame shows its background wherever nothing opaque was drawn, whatever blends there; a tile of a lake's bed is stippled over nothing where it stands in its fade band, since the levels below it hold no bed there for it to fade over (at the country stop the tile is of the high level, 239 m away and 0.52 opaque, and no level draws a bed in the middle of the lake; picked and dumped once on 2026-12-01), which the lake drawn over it hides; and no person has compared the shots with the game. The viewport's one drawable draws its decals and what blends as it did.
+
+**Depends on.** [R74f](#r74f-the-day-and-each-entity-fed-as-the-game-feeds-them).
+
+**Done when.** The recorder shows a window drawn by the glass effect after the lit frame; and exposure settles at different values on a bright and a dark view and holds.
+
+### R74l The frame as a list a profile states
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The render profile in the contract and the fake title, and GTA V Legacy's frame and GTA VI's restated as targets and steps. ([brief](Shaded_World_Plan.md#the-frame-as-a-list-a-profile-states-r74l)).
+
+**Where it stands.** Not started. The frame is the function `render_deferred`.
+
+**Depends on.** [R74g](#r74g-the-lights-of-the-gta-v-world) to [R74k](#r74k-forward-surfaces-and-the-post-chain), and [R74n](#r74n-the-gta-vi-frame-lifted-out-of-the-scene-of-a-model).
+
+**Done when.** The recorder's list for a frame drawn from the profile equals the function's, for a drawable and for the GTA V world, before the function is deleted.
+
+### R74m The programs of GTA V Enhanced in Shaded
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** A reader of the technique and pass structure of Enhanced's container, a bake into a pack of the same manifest, and Enhanced's profile. ([brief](Shaded_World_Plan.md#gta-v-enhanced-r74m)).
+
+**Where it stands.** Not started. No Enhanced program has been translated, and an Enhanced install's world is not Shaded.
+
+**Depends on.** [R74l](#r74l-the-frame-as-a-list-a-profile-states).
+
+**Done when.** The share of Enhanced's programs that lower and that each backend takes is recorded; and over the Enhanced install the world draws in Shaded through its own programs, with what does not listed.
+
+### R74n The GTA VI frame lifted out of the scene of a model
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The lighting, occlusion, shadow-resolve, exposure and tone steps that the branch `agent/gta6-frame-light` runs by GTA VI's own programs, as a frame given targets, a depth and a view, with the kinds of material built ahead and no read-back in the frame. ([brief](Shaded_World_Plan.md#gta-vis-frame-lifted-out-of-the-models-scene-r74n)).
+
+**Where it stands.** Not started, and waiting for that branch to land: its steps are bound to the model's scene.
+
+**Depends on.** The frame-light branch on `main`.
+
+**Done when.** The reference models' shots before and after the lift are the same pictures; and the ledger holds the hand-written light from all around as a debt.
+
+### R74o GTA VI surfaces by its own programs
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** GTA VI's opaque and alpha-clip mesh passes over the store's entities, with the world-matrix buffer and the object, draw and instance records filled by the host, and materials through the game's own buffer and texture table. ([brief](Shaded_World_Plan.md#gta-vis-surfaces-by-its-own-programs-r74o)).
+
+**Where it stands.** Not started. The model viewport runs these passes for one model with the game-filled records at nought; the GTA VI world draws in Material.
+
+**Depends on.** [R74c](#r74c-one-store-with-a-model-as-its-file-lays-it) and [R74n](#r74n-the-gta-vi-frame-lifted-out-of-the-scene-of-a-model).
+
+**Done when.** A model alone in the viewport and alone in the world fill the same targets; and each material of a map is drawn by its own program or listed with its reason, on Metal among the backends.
+
+### R74p The GTA VI world lit by its own programs
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** On the lifted frame, every kind of material a world writes, local lights, four cascades, then the sky's, clouds', fog's, water's and post chain's own programs, and the GTA VI world opening in Shaded. ([brief](Shaded_World_Plan.md#gta-vis-world-lit-by-its-own-programs-r74p)).
+
+**Where it stands.** Not started.
+
+**Depends on.** [R74o](#r74o-gta-vi-surfaces-by-its-own-programs).
+
+**Done when.** The recorder's list for a GTA VI frame names no GTA V effect; and each pass not yet fed is listed in the panel. The row is split into parts when R74o closes.
+
+### R74q The ledger closes
+
+[↑ checklist](#phase-12--one-world-for-every-title)
+
+**What.** The documents brought to the tree, and the debt kind removed from the ledger so that none can be entered again. ([brief](Shaded_World_Plan.md#the-ledger-closes-r74q)).
+
+**Where it stands.** Not started.
+
+**Depends on.** [R74m](#r74m-the-programs-of-gta-v-enhanced-in-shaded) and [R74p](#r74p-the-gta-vi-world-lit-by-its-own-programs).
+
+**Done when.** The ledger holds overlays, other modes, host utilities and the studio only.
 
 ## Appendix A — union coverage index
 

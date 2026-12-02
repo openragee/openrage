@@ -26,17 +26,10 @@ fn workspace() -> PathBuf {
 
 /// Every `.rs` file under `folder`, by its path from it, in path order.
 fn rust_files(folder: &Path) -> Vec<String> {
-    let (mut found, mut pending) = (Vec::new(), vec![folder.to_path_buf()]);
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                let under = path.strip_prefix(folder).expect("a file under the folder");
-                found.push(under.to_string_lossy().replace('\\', "/"));
-            }
-        }
+    let mut found = Vec::new();
+    for path in or_test_support::rust_files(folder) {
+        let under = path.strip_prefix(folder).expect("a file under the folder");
+        found.push(under.to_string_lossy().replace('\\', "/"));
     }
     found.sort();
     found

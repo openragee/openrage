@@ -36,7 +36,7 @@ pub fn print_usage() {
 }
 
 pub fn run(args: &[String]) -> ExitCode {
-    match run_inner(args) {
+    match cmd_bulk(args) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
@@ -118,7 +118,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     })
 }
 
-fn run_inner(args: &[String]) -> Result<ExitCode, String> {
+fn cmd_bulk(args: &[String]) -> Result<ExitCode, String> {
     if args.is_empty() {
         print_usage();
         return Err("no arguments".to_string());

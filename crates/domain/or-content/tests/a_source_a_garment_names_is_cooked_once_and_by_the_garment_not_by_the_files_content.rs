@@ -8,6 +8,7 @@ use std::path::Path;
 use or_content::plans_from;
 use or_project::{find_sources, Container, Cooks, Module, Origin, Output, Source, SourceFolder};
 use or_source::asset::{AssetManifest, How, Origin as AssetOrigin, Source as AssetSource};
+use or_source::create::AUTHORED_TARGET;
 use or_wardrobe::{Component, Garment, Ped, Slot, Wardrobe};
 
 fn drawables_source(dir: &Path, name: &str) {
@@ -21,7 +22,7 @@ fn drawables_source(dir: &Path, name: &str) {
         cooked_sha256: None,
         extra: BTreeMap::new(),
     };
-    let manifest = AssetManifest::new("drawables", name, "gen8", origin).unwrap();
+    let manifest = AssetManifest::new("drawables", name, AUTHORED_TARGET, origin).unwrap();
     AssetSource {
         dir: dir.to_path_buf(),
         manifest,

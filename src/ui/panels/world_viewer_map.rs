@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
+use or_world_gta6::index::{Enabled, WorldIndex};
 
 use super::world_viewer_places::Place;
-use crate::state::gta6_world::worldview::index::{Enabled, WorldIndex};
 use crate::state::gta6_world::worldview::Viewer;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
@@ -441,7 +441,6 @@ pub fn draw(ui: &mut egui::Ui, overview: &mut Overview, viewer: &mut Viewer) {
             middle: point.extend(ground),
         };
         place.pose().put(&mut viewer.camera);
-        viewer.cuts += 1;
         ui.ctx().request_repaint();
     }
     response.on_hover_text(tr!(

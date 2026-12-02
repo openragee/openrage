@@ -16,9 +16,9 @@ use or_world::contract::{
 use or_world::driver::{Driver, InteriorAt};
 use or_world::kept::{self, Input, Inputs, Section, Stamp};
 use or_world::model::{
-    rows_at, signed_fade, AssetKey, Drawn, Draws, Feed, FrameFacts, Gate, Index, Instance,
-    Instances, InteriorPlaced, Light, MapId, MapRow, Model, Moment, Occluders, PlacementRow,
-    Switched, Texture, TextureAsk,
+    rows_at, signed_fade, AssetKey, Drawn, Draws, Feed, Gate, Index, Instance, Instances,
+    InteriorPlaced, Light, MapId, MapRow, Model, Moment, Occluders, PlacementRow, Switched,
+    Texture, TextureAsk,
 };
 use or_world::policy::StreamPolicy;
 use or_world::slots::{Extras, SwitchKind};
@@ -280,15 +280,7 @@ impl<W: Deref<Target = Their> + Send + Sync> WorldLook for World<W> {
         Vec::new()
     }
 
-    fn frame(&self, _at: &Moment, _out: &mut dyn Feed) -> FrameFacts {
-        FrameFacts {
-            sun: Vec3::Z,
-            key: [1.0; 3],
-            ambient: [0.1; 3],
-            exposure: 1.0,
-            clear: [0.0; 3],
-        }
-    }
+    fn frame(&self, _at: &Moment, _out: &mut dyn Feed) {}
 }
 
 impl<W: Deref<Target = Their> + Send + Sync> WorldInstall for World<W> {

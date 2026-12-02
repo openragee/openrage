@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use wgpu::util::DeviceExt as _;
 
 use super::pipeline::PassPipeline;
+use crate::recorder::Noted;
 
 /// What a pass wrote to its first colour target.
 #[derive(Debug, Clone)]
@@ -47,6 +48,9 @@ pub struct Frame {
     colour: wgpu::Texture,
     depth: wgpu::Texture,
 }
+
+/// The label of the one pass [`Frame::render`] draws into.
+pub const FRAME_PASS: &str = "frame-pass";
 
 impl Frame {
     pub fn new(device: &wgpu::Device, size: u32) -> Self {
@@ -125,8 +129,8 @@ impl Frame {
         let depth = self.depth.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
+            let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(FRAME_PASS),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &colour,
                     depth_slice: None,

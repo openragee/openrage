@@ -12,7 +12,7 @@
 //! the key snapshot [`GtaViKeys`] carries, so a run deciphers only when the snapshot has the string
 //! section and is otherwise refused.
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use crate::container::rpf::GtaViKeys;
 use crate::meta::error::{MetaError, Result};
@@ -56,7 +56,7 @@ pub fn parse(body: &[u8]) -> Result<Vec<Run>> {
     if body.len() < 4 {
         return Err(blob_bad("shorter than its 4-byte count"));
     }
-    let count = LE::read_u32(&body[0..4]) as usize;
+    let count = le::read_u32(&body[0..4]) as usize;
     let header = count
         .checked_mul(8)
         .and_then(|h| h.checked_add(4))
@@ -65,8 +65,8 @@ pub fn parse(body: &[u8]) -> Result<Vec<Run>> {
     let mut off = header;
     let mut runs = Vec::with_capacity(count);
     for i in 0..count {
-        let id = LE::read_u32(&body[4 + i * 8..]);
-        let len = LE::read_u32(&body[8 + i * 8..]);
+        let id = le::read_u32(&body[4 + i * 8..]);
+        let len = le::read_u32(&body[8 + i * 8..]);
         let end = off
             .checked_add(len as usize)
             .filter(|&e| e <= body.len())
@@ -165,7 +165,7 @@ pub fn append_string(body: &[u8], id: u32, text: &str, keys: &GtaViKeys) -> Resu
     keys.string_encrypt(&mut plain)
         .map_err(|e| blob_bad(e.to_string()))?;
     let mut out = [&body[..run.off], &plain[..], &body[run.off + len..]].concat();
-    LE::write_u32(&mut out[8 + i * 8..], grown);
+    le::write_u32(&mut out[8 + i * 8..], grown);
     Ok(out)
 }
 

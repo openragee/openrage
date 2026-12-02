@@ -3,7 +3,8 @@
 
 use or_project::OutputKind;
 
-use super::the_project_screens_on_screen::{a_project_shell, names, shows};
+use super::frames_of_the_shell::{names, shows};
+use super::the_project_screens_on_screen::a_project_shell;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;

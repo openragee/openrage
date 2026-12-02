@@ -4,11 +4,12 @@
 use image::{DynamicImage, ImageBuffer};
 
 use crate::codec::texture::MAX_DECODE_DIMENSION;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
-fn refuse(why: impl std::fmt::Display) -> IoError {
-    IoError::InvalidData {
-        context: format!("failed to read the PSD: {why}"),
+fn refuse(why: impl std::fmt::Display) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("failed to read the PSD: {why}"),
     }
 }
 

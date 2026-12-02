@@ -5,13 +5,9 @@
 //! test in or-io.
 
 use super::*;
-use fixture::Body;
+use crate::rpf9_fixture::{self as fixture, Body};
 use or_io::container::rpf::Gta6Cipher;
 use or_io::gta6::hash::name_hash64;
-
-#[allow(clippy::duplicate_mod)]
-#[path = "rpf9_fixture.rs"]
-mod fixture;
 
 /// A hand-built entry: index, name64, optional recovered name, optional cipher.
 fn entry(index: u32, name64: u64, name: Option<&str>, cipher: bool) -> Gta6Entry {
@@ -117,7 +113,7 @@ fn extract_writes_a_nested_archive_as_its_row_states_it() {
         strings: false,
     };
     let resolver = resolver_of(&SAMPLE_NAMES);
-    let n = do_extract(&path, &dest, &[], &pick, &keys, &resolver).expect("the extract runs");
+    let n = cmd_extract(&path, &dest, &[], &pick, &keys, &resolver).expect("the extract runs");
     assert_eq!(n, 1, "the nested archive is written");
 
     let written = std::fs::read(dest.join("child.rpf")).expect("read the written archive");
@@ -260,7 +256,7 @@ fn extract_decrypt_writes_a_deciphered_body() {
         strings: false,
     };
     let n =
-        do_extract(&archive, dest.path(), &[], &pick, &keys, &resolver).expect("the extract runs");
+        cmd_extract(&archive, dest.path(), &[], &pick, &keys, &resolver).expect("the extract runs");
     assert_eq!(n, 1, "exactly the one flagged entry is written");
 
     let written = files_under(dest.path());
@@ -344,7 +340,7 @@ fn a_nested_archive_extracted_from_its_row_opens_as_the_mount_does() {
         decrypt: false,
         strings: false,
     };
-    let n = do_extract(
+    let n = cmd_extract(
         &archive,
         dest.path(),
         &[],

@@ -682,6 +682,23 @@ pub fn for_each_source(
     Ok(())
 }
 
+/// The `.fxc` files of `folder` in an install, or every `.fxc` under a folder of loose files, as `(name, bytes)`.
+pub(crate) fn read_effect_files(
+    path: &Path,
+    folder: &str,
+) -> Result<Vec<(String, Vec<u8>)>, InventoryError> {
+    let install = path.join("common.rpf").exists();
+    let prefix = format!("{folder}/");
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for_each_source(path, Target::Gen8, &mut |name, bytes| {
+        let wanted = name.ends_with(".fxc") && (!install || name.starts_with(&prefix));
+        if wanted {
+            files.push((name.to_string(), bytes.to_vec()));
+        }
+    })?;
+    Ok(files)
+}
+
 /// Scan a file, a directory of loose files, or a game install, whichever `path` is.
 pub fn scan_path(path: &Path, target: Target) -> Result<Inventory, InventoryError> {
     let mut inventory = Inventory::default();

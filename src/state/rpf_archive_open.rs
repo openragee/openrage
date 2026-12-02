@@ -55,12 +55,7 @@ fn is_rpf9(path: &Path) -> bool {
 pub(super) fn gta6_crypto(path: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
     use or_io::container::rpf::Gta6Context;
     // The keys are those of the build whose platform letter the archive's header states at 0x19.
-    let mut head = [0u8; 0x1A];
-    let read = std::fs::File::open(path)
-        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut head));
-    let platform = read
-        .ok()
-        .and_then(|()| or_io::Platform::from_letter(head[0x19]));
+    let platform = or_io::container::rpf::rpf9_platform_of(path);
     let keys = super::rpf9_scan::rpf9_table::keys_of(platform).ok()?;
     Some(Arc::new(Gta6Context {
         keys,

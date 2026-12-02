@@ -17,9 +17,9 @@ use crate::tables::NamedBounds;
 
 const MAGIC: [u8; 4] = *b"ORWI";
 /// The version of the bytes this file writes: a change to them takes another.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The version of what a build reads of each file: a change to what a row holds of the same file takes another.
-pub const RULES: u32 = 4;
+pub const RULES: u32 = 5;
 /// The most a kept index inflates to, in bytes.
 const MOST_BYTES: usize = 1 << 28;
 
@@ -323,6 +323,7 @@ fn put_archive(out: &mut Vec<u8>, rows: &ArchiveRows) {
                 put_u32(out, archetype.drawable_dictionary);
                 put_u32(out, archetype.texture_dictionary);
                 put_u32(out, archetype.time_flags);
+                put_u32(out, archetype.flags);
             }
         }
         put_counted(out, &file.inside);
@@ -480,6 +481,7 @@ impl<'a> Reader<'a> {
                         drawable_dictionary: r.u32()?,
                         texture_dictionary: r.u32()?,
                         time_flags: r.u32()?,
+                        flags: r.u32()?,
                     })
                 })?),
                 false => None,

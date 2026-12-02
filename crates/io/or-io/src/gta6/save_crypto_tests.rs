@@ -1,31 +1,50 @@
 //! The story-save cipher's tests: the reference vectors the emulated executable gave, the counter
-//! walk, and — when the build and a real save are on this machine — the round trip over them.
+//! walk, and — when the build and a real save are named — the round trip over them.
+
+use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::container::rpf::GTA6_EXE_ENV;
 
-/// Where the measured build lies when the test that needs it runs, and the newest autosave it wrote.
-const EXE: &str = r"K:\Documents\gtavi-xbox-build-1.0.2.1\game_scarlett_master.exe";
-const SAVE: &str = concat!(
-    r"C:\Users\seed\AppData\Local\victory\data\7952987A\saves\0009000000000001",
-    r"\00000000-0000-0000-0000-00007952987a\SARC0015~f3ad35e1a05a7da0\v39\0"
-);
+/// Names a story save's slot version folder (`SARC00xx~...\vN`, holding `0`, `1` and `manifest`).
+const STORY_SAVE_ENV: &str = "OPENRAGE_GTA6_STORY_SAVE";
 
-fn cipher() -> Option<SaveCipher> {
-    let exe = std::fs::read(EXE).ok()?;
-    SaveCipher::from_exe(&exe).ok()
+fn read(path: &Path) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The save cipher of the executable `OPENRAGE_GTA6_EXE` names.
+fn cipher(what: &str) -> Option<SaveCipher> {
+    let Some(exe) = std::env::var_os(GTA6_EXE_ENV) else {
+        or_test_support::skip_install(what, format_args!("set {GTA6_EXE_ENV}"));
+        return None;
+    };
+    Some(SaveCipher::from_exe(&read(exe.as_ref())).expect("the executable's save cipher"))
+}
+
+/// The cipher, and the version folder `OPENRAGE_GTA6_STORY_SAVE` names.
+fn story_save(what: &str) -> Option<(SaveCipher, PathBuf)> {
+    let Some(dir) = std::env::var_os(STORY_SAVE_ENV) else {
+        or_test_support::skip_install(what, format_args!("set {STORY_SAVE_ENV}"));
+        return None;
+    };
+    Some((cipher(what)?, PathBuf::from(dir)))
 }
 
 #[test]
 fn the_seed_block_matches_the_emulated_executable() {
-    let Some(cipher) = cipher() else { return };
+    let Some(cipher) = cipher("the save cipher's seed block") else {
+        return;
+    };
     assert_eq!(cipher.keystream_block(cipher.seed()), REFERENCE_BLOCK);
 }
 
 #[test]
 fn the_newest_autosave_decrypts_to_a_jsav_head() {
-    let (Some(cipher), Ok(save)) = (cipher(), std::fs::read(SAVE)) else {
+    let Some((cipher, dir)) = story_save("a real story save's JSAV head") else {
         return;
     };
+    let save = read(&dir.join("0"));
     assert!(save.starts_with(b"ASAV"));
     let plain = cipher.crypt(save.get(0x170..).unwrap());
     assert_eq!(&plain[2..6], b"JSAV");

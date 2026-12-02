@@ -15,7 +15,7 @@ use or_io::meta::binary::synth::{name_hash, pso_layout_for_instance};
 use or_io::meta::binary::{parse_meta_binary_full, write_meta_binary};
 use or_io::meta::instance::{parse_meta, HashedString};
 use or_io::meta::{
-    write_meta, ArrayKind, BinaryFormat, Diagnostics, Field, FieldHint, FieldType, MetaInstance,
+    write_meta, ArrayKind, BinaryFormat, DecodeGaps, Field, FieldHint, FieldType, MetaInstance,
     PointerPolicy, SchemaLibrary, StringKind, StructDef, Value,
 };
 
@@ -162,7 +162,7 @@ fn encode(lib: &SchemaLibrary, inst: &MetaInstance) -> Vec<u8> {
 }
 
 fn decode(bytes: &[u8]) -> MetaInstance {
-    let mut diags = Diagnostics::lenient();
+    let mut diags = DecodeGaps::lenient();
     let (inst, _) =
         parse_meta_binary_full(support::schema(), bytes, &mut diags).expect("re-read synthesised");
     assert!(

@@ -238,7 +238,7 @@ impl Gta5Keys {
             return Ok(std::sync::Arc::clone(state));
         }
         if !self.has_ng() {
-            return Err(crate::error::IoError::RpfCryptoFailed {
+            return Err(crate::error::Error::RpfCryptoFailed {
                 mode: "NG",
                 message: "cannot derive NG encrypt state without NG decrypt tables; \
                      re-extract keys with full key recovery"

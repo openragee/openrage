@@ -537,3 +537,259 @@ fn a_texture_has_levels_below_its_first_and_the_coarsest_is_its_average() {
         );
     }
 }
+
+#[test]
+fn the_technique_a_draw_is_noted_under_is_the_one_whose_pass_it_takes() {
+    let dir = pack_on_disk();
+    let pack = GamePack::open(dir.path()).expect("the pack opens");
+    let effect = |name: &str| {
+        (pack.manifest().effects.iter())
+            .find(|e| e.name == name)
+            .expect("the effect")
+    };
+    for name in ["synthetic", "sunlit", "water_test"] {
+        let effect = effect(name);
+        let (technique, pass) =
+            select_technique_at(effect, Route::Forward, false, Coverage::Opaque, 0)
+                .expect("a pass");
+        // Each synthetic effect has one technique of one pass
+        assert!(std::ptr::eq(technique, &effect.techniques[0]), "{name}");
+        assert!(std::ptr::eq(pass, &technique.passes[0]), "{name}");
+        assert_eq!(
+            select_pass_at(effect, Route::Forward, false, Coverage::Opaque, 0),
+            Some(pass)
+        );
+    }
+    // No route takes a technique the effect lacks
+    let none = select_technique_at(
+        effect("synthetic"),
+        Route::GBuffer,
+        false,
+        Coverage::Opaque,
+        0,
+    );
+    assert!(none.is_none());
+}
+
+/// The technique of `effect` in the pack at `dir`, which has one.
+fn only_technique(dir: &tempfile::TempDir, effect: &str) -> String {
+    let pack = GamePack::open(dir.path()).expect("the pack opens");
+    let effect = (pack.manifest().effects.iter())
+        .find(|e| e.name == effect)
+        .expect("the effect");
+    assert_eq!(effect.techniques.len(), 1);
+    effect.techniques[0].name.clone()
+}
+
+#[cfg_attr(
+    not(feature = "gpu-tests"),
+    ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+)]
+#[test]
+fn the_record_of_a_frame_names_the_effect_and_the_technique_each_surface_was_drawn_by() {
+    use crate::recorder::{recording, DrawRecord, PassKind};
+    let dir = pack_on_disk();
+    let of = |effect: &str| Material {
+        effect: effect.into(),
+        ..material([1.0; 4], Some([255; 4]))
+    };
+    let effects = ["sunlit", "synthetic", "water_test", "synthetic"];
+    let surfaces: Vec<(Surface, Material)> = (effects.iter().enumerate())
+        .map(|(at, effect)| (quad(-(at as f32)), of(effect)))
+        .collect();
+    let test = "the_record_of_a_frame_names_the_effect_and_the_technique";
+    let (rendered, record) = recording(|| render(&dir, &surfaces, test));
+    let Some(rendered) = rendered else {
+        return;
+    };
+    assert_eq!(rendered.expect("the surfaces render").drawn, effects.len());
+
+    let [pass] = &record.passes[..] else {
+        panic!("one pass was begun, not {:?}", record.passes);
+    };
+    assert_eq!(pass.label, super::super::frame::FRAME_PASS);
+    assert_eq!(pass.kind, PassKind::Render);
+    let expected: Vec<DrawRecord> = (effects.iter())
+        .map(|effect| DrawRecord {
+            effect: effect.to_string(),
+            technique: only_technique(&dir, effect),
+            instances: 1,
+        })
+        .collect();
+    assert_eq!(pass.draws, expected);
+    // The synthetic effects do not all draw by one technique, so a name is not noted by chance
+    assert_ne!(expected[1].technique, expected[2].technique);
+
+    // A frame drawn outside a recording notes nothing, and the next recording starts empty
+    render(&dir, &surfaces, test);
+    assert!(recording(|| ()).1.passes.is_empty());
+}
+
+mod stated {
+    use or_io::gta5::shaders::render_state as rs;
+    use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+
+    use super::super::super::frame::Frame;
+    use super::super::super::states::Taken;
+    use super::super::super::synthetic::pack_builder;
+    use super::super::scene::PipelineCache;
+    use super::*;
+
+    /// The synthetic pack with an effect `stating`, which draws as `synthetic` does by a pass that sets `states`.
+    fn pack_stating(states: &[(u32, u32)]) -> tempfile::TempDir {
+        pack_builder()
+            .effect_stating(
+                "stating",
+                "lightweight0_draw",
+                &[
+                    (ShaderStageKind::Vertex, "vs"),
+                    (ShaderStageKind::Pixel, "ps"),
+                ],
+                states,
+            )
+            .write()
+    }
+
+    fn tinted(effect: &str, tint: [f32; 4]) -> Material {
+        Material {
+            effect: effect.into(),
+            ..material(tint, Some([255; 4]))
+        }
+    }
+
+    /// The middle pixel of `surfaces` drawn with the pack at `dir`, its pipelines taking `taken` of what their passes state.
+    fn middle_taking(
+        gpu: &(wgpu::Device, wgpu::Queue),
+        dir: &tempfile::TempDir,
+        surfaces: &[(Surface, Material)],
+        taken: Taken,
+    ) -> [u8; 4] {
+        let (device, queue) = gpu;
+        let pack = GamePack::open(dir.path()).expect("the pack opens");
+        let camera = overhead();
+        let engine = EngineConstants {
+            view: camera.view(),
+            projection: camera.projection(),
+            sun_direction: camera.light_direction(),
+            ..EngineConstants::default()
+        };
+        let frame = Frame::new(device, SIZE);
+        let scene = MeshScene::prepare_with(
+            &mut PipelineCache::taking(taken),
+            device,
+            queue,
+            &pack,
+            &Target::default(),
+            surfaces,
+        );
+        assert_eq!(scene.drawn(), surfaces.len(), "{:?}", scene.skipped());
+        scene.update(queue, &engine);
+        frame.render(device, queue, |pass| scene.record(pass));
+        middle(&frame.read_back(device, queue))
+    }
+
+    /// What a case is called, the states its pass sets, what the scene takes of them, and the middle pixel that shows it taken.
+    type Case = (&'static str, &'static [(u32, u32)], Taken, [u8; 4]);
+
+    const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+    const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+
+    #[cfg_attr(
+        not(feature = "gpu-tests"),
+        ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+    )]
+    #[test]
+    fn the_face_a_pass_says_it_culls_is_culled_only_where_the_scene_takes_it() {
+        let Some(gpu) = gpu("the_face_a_pass_says_it_culls_is_culled") else {
+            return;
+        };
+        let surfaces = [(quad(0.0), tinted("stating", RED))];
+        let cull = Taken {
+            cull: true,
+            ..Taken::NONE
+        };
+        let shown = |value: u32, taken: Taken| {
+            let dir = pack_stating(&[(rs::CULLMODE, value)]);
+            middle_taking(&gpu, &dir, &surfaces, taken)[0] > 128
+        };
+        // Culling neither face shows the quad, and of the two faces it shows one
+        assert!(shown(1, cull));
+        assert_ne!(shown(2, cull), shown(3, cull));
+        // Left to the scene, which culls nothing of this effect, what the pass states changes nothing
+        assert!(shown(2, Taken::NONE) && shown(3, Taken::NONE));
+    }
+
+    #[cfg_attr(
+        not(feature = "gpu-tests"),
+        ignore = "needs a GPU adapter: acquisition can hang, not just fail"
+    )]
+    #[test]
+    fn what_a_pass_says_of_depth_blending_and_the_channels_it_writes_is_taken_state_by_state() {
+        let Some(gpu) = gpu("what_a_pass_says_of_depth_blending_and_the_channels") else {
+            return;
+        };
+        // The nearer quad is drawn first by the stating pass, and the farther after it by the plain one
+        let pair = |tint| {
+            [
+                (quad(0.0), tinted("stating", tint)),
+                (quad(-1.0), tinted("synthetic", GREEN)),
+            ]
+        };
+        let cases: [Case; 4] = [
+            (
+                "a pass that writes no depth is drawn over by what lies behind it",
+                &[(rs::ZWRITEENABLE, 0)],
+                Taken {
+                    depth_write: true,
+                    ..Taken::NONE
+                },
+                [0, 255, 0, 255],
+            ),
+            (
+                "a pass that writes red alone leaves the other channels as they were",
+                &[(rs::COLORWRITEENABLE, 1), (rs::ZWRITEENABLE, 1)],
+                Taken {
+                    write_mask: true,
+                    ..Taken::NONE
+                },
+                [255, 0, 0, 0],
+            ),
+            (
+                "a pass that passes no depth test draws nothing",
+                &[(rs::ZFUNC, 1)],
+                Taken {
+                    depth_compare: true,
+                    ..Taken::NONE
+                },
+                [0, 255, 0, 255],
+            ),
+            (
+                "a pass that adds is added to what is there",
+                &[
+                    (rs::ALPHABLENDENABLE, 1),
+                    (rs::SRCBLEND, 2),
+                    (rs::DESTBLEND, 2),
+                ],
+                Taken {
+                    blend: true,
+                    ..Taken::NONE
+                },
+                [255, 255, 0, 255],
+            ),
+        ];
+        for (what, states, taken, want) in cases {
+            let dir = pack_stating(states);
+            let surfaces = pair(RED);
+            // The adding pass is drawn last, over the green one
+            let surfaces: Vec<_> = if taken.blend {
+                surfaces.into_iter().rev().collect()
+            } else {
+                surfaces.to_vec()
+            };
+            let hand_set = middle_taking(&gpu, &dir, &surfaces, Taken::NONE);
+            assert!(near(hand_set, [255, 0, 0, 255]), "{what}: {hand_set:?}");
+            let stated = middle_taking(&gpu, &dir, &surfaces, taken);
+            assert!(near(stated, want), "{what}: {stated:?}");
+        }
+    }
+}

@@ -1,10 +1,7 @@
-use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
-
 use egui::Color32;
 use egui_phosphor::regular as ph;
 
-use super::format_handlers::Tier;
+use super::format_handlers::{Live, Tier, Tiered};
 use super::DocumentKind;
 use crate::ui::dock::Workspace;
 use crate::ui::theme;
@@ -596,7 +593,7 @@ static KINDS: &[KindInfo] = &[
 
 #[derive(Default)]
 pub struct KindRegistry {
-    tiers: HashMap<Tier, HashMap<DocumentKind, KindInfo>>,
+    tiers: Tiered<DocumentKind, KindInfo>,
 }
 
 impl KindRegistry {
@@ -604,24 +601,9 @@ impl KindRegistry {
         Self::default()
     }
 
-    pub fn register_at(&mut self, tier: Tier, info: KindInfo) {
-        self.tiers.entry(tier).or_default().insert(info.kind, info);
-    }
-
-    pub fn get(&self, kind: DocumentKind) -> Option<KindInfo> {
-        for tier in [Tier::Preferred, Tier::Standard, Tier::Fallback] {
-            if let Some(found) = self.tiers.get(&tier).and_then(|m| m.get(&kind)) {
-                return Some(*found);
-            }
-        }
-        None
-    }
-}
-
-fn live() -> &'static RwLock<KindRegistry> {
-    static LIVE: OnceLock<RwLock<KindRegistry>> = OnceLock::new();
-    LIVE.get_or_init(|| {
-        let mut registry = KindRegistry::new();
+    /// The rows `KINDS` cannot hold, which name no kind of the enum.
+    fn builtin() -> Self {
+        let mut registry = Self::new();
         // `.ysc` has no named kind, and it opens as decompiled source, which
         // the Data workspace shows.
         let ysc = DocumentKind::Registered(or_io::container::resource::ResourceType::Ysc);
@@ -632,9 +614,19 @@ fn live() -> &'static RwLock<KindRegistry> {
                 ..KindInfo::provisional(ysc)
             },
         );
-        RwLock::new(registry)
-    })
+        registry
+    }
+
+    pub fn register_at(&mut self, tier: Tier, info: KindInfo) {
+        self.tiers.insert(tier, info.kind, info);
+    }
+
+    pub fn get(&self, kind: DocumentKind) -> Option<KindInfo> {
+        self.tiers.get(&kind).copied()
+    }
 }
+
+static LIVE: Live<KindRegistry> = Live::new(KindRegistry::builtin);
 
 // A registration seam, called by nothing in-tree by definition. ⚠ Not the
 // same item as `KindRegistry::register`, which tests reach: a rule keyed on
@@ -645,15 +637,12 @@ pub fn register(info: KindInfo) {
 }
 
 pub fn register_at(tier: Tier, info: KindInfo) {
-    live()
-        .write()
-        .expect("kind table poisoned")
-        .register_at(tier, info);
+    LIVE.write(|registry| registry.register_at(tier, info));
 }
 
 impl DocumentKind {
     pub fn info(self) -> KindInfo {
-        if let Some(registered) = live().read().expect("kind table poisoned").get(self) {
+        if let Some(registered) = LIVE.read(|registry| registry.get(self)) {
             return registered;
         }
         KINDS

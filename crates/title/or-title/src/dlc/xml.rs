@@ -3,13 +3,14 @@
 use quick_xml::escape::{resolve_predefined_entity, unescape};
 use quick_xml::events::BytesRef;
 
-use or_io::error::IoError;
+use or_io::error::Error;
 
-pub type Result<T> = std::result::Result<T, IoError>;
+pub type Result<T> = std::result::Result<T, Error>;
 
-pub(crate) fn xml_err(msg: impl Into<String>) -> IoError {
-    IoError::InvalidData {
-        context: msg.into(),
+pub(crate) fn xml_err(msg: impl Into<String>) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: msg.into(),
     }
 }
 

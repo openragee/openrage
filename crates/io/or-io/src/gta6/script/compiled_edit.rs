@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::disasm::{self, asm};
 use super::{Compiled, CompiledError, Instruction, HEADER_LEN, MAX_OPERANDS, NATIVE, POINTER_BASE};
@@ -234,7 +234,7 @@ fn entry_jump(at: usize, room: usize, to: usize) -> Result<Vec<u8>, FunctionErro
 /// The body offset of the first section after the code, by the pointers of the header; the body's end where none is.
 fn next_section(body: &[u8], code_end: usize) -> usize {
     let pointed = (0x08..HEADER_LEN).step_by(8).filter(|at| *at != 0xE8);
-    let offsets = pointed.filter_map(|at| LE::read_u64(&body[at..]).checked_sub(POINTER_BASE));
+    let offsets = pointed.filter_map(|at| le::read_u64(&body[at..]).checked_sub(POINTER_BASE));
     let offsets = offsets.filter_map(|o| usize::try_from(o).ok());
     (offsets.filter(|o| *o >= code_end && *o <= body.len()))
         .min()
@@ -267,11 +267,11 @@ fn switch_table(ins: &Instruction) -> Option<u32> {
 
 /// Where in `body` the pooled data the case tables lie in starts, and its length.
 fn pooled(body: &[u8]) -> (usize, usize) {
-    let at = LE::read_u64(&body[0xF0..]).checked_sub(POINTER_BASE);
+    let at = le::read_u64(&body[0xF0..]).checked_sub(POINTER_BASE);
     let at = at
         .and_then(|o| usize::try_from(o).ok())
         .unwrap_or(usize::MAX);
-    (at, LE::read_u32(&body[0xFC..]) as usize)
+    (at, le::read_u32(&body[0xFC..]) as usize)
 }
 
 /// The code offsets a switch's cases go to, counted from the switch; none for any other instruction.
@@ -286,7 +286,7 @@ fn switch_cases(body: &[u8], ins: &Instruction) -> Vec<i64> {
             let at = blob_at
                 .checked_add(place)
                 .filter(|_| place + 4 <= blob_len)?;
-            let rel = LE::read_i32(body.get(at..at.checked_add(4)?)?);
+            let rel = le::read_i32(body.get(at..at.checked_add(4)?)?);
             Some(ins.offset as i64 + 2 + i64::from(rel))
         })
         .collect()
@@ -342,7 +342,7 @@ fn move_cases(out: &mut [u8], laid: &asm::Assembled) -> Result<(), FunctionError
         };
         for case in 0..switch.count {
             let place = table + case as usize * 4;
-            let old = LE::read_i32(&out[place..]);
+            let old = le::read_i32(&out[place..]);
             let was = origin as i64 + 2 + i64::from(old);
             let now = usize::try_from(was)
                 .ok()
@@ -375,7 +375,7 @@ fn move_cases(out: &mut [u8], laid: &asm::Assembled) -> Result<(), FunctionError
         }
     }
     for (place, rel) in writes {
-        LE::write_i32(&mut out[place..], rel);
+        le::write_i32(&mut out[place..], rel);
     }
     Ok(())
 }
@@ -445,10 +445,10 @@ pub fn replace_function(
                 out.resize(code_start, 0);
                 out.extend_from_slice(&grown);
                 out.resize(align(out.len()), 0);
-                LE::write_u64(&mut out[0xE8..], POINTER_BASE + code_start as u64);
+                le::write_u64(&mut out[0xE8..], POINTER_BASE + code_start as u64);
                 Layout::Moved { code_start }
             };
-            LE::write_u32(&mut out[0xF8..], len);
+            le::write_u32(&mut out[0xF8..], len);
             (laid, layout)
         }
     };

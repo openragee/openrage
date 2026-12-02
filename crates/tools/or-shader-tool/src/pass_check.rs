@@ -11,7 +11,7 @@ use or_renderer::game_shaders::link::match_interpolation;
 
 use sha1::{Digest, Sha1};
 
-use crate::inventory::{facts, for_each_source, InventoryError, Target};
+use crate::inventory::{facts, read_effect_files, InventoryError};
 use crate::passes::{program_index, Outcome, PassTally, PipelineTally};
 use crate::signature::{link, signatures};
 use crate::spirv_check::{check_with, fold, naga_module, ModuleCompiler, Reached};
@@ -53,23 +53,6 @@ fn judge(blob: &[u8], stage: GrcProgramStage, compiler: Option<&dyn ModuleCompil
             }
         }
     }
-}
-
-/// The `.fxc` files of `folder` in an install, or every `.fxc` under a folder of loose files, as `(name, bytes)`.
-pub(crate) fn read_effect_files(
-    path: &Path,
-    folder: &str,
-) -> Result<Vec<(String, Vec<u8>)>, InventoryError> {
-    let install = path.join("common.rpf").exists();
-    let prefix = format!("{folder}/");
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    for_each_source(path, Target::Gen8, &mut |name, bytes| {
-        let wanted = name.ends_with(".fxc") && (!install || name.starts_with(&prefix));
-        if wanted {
-            files.push((name.to_string(), bytes.to_vec()));
-        }
-    })?;
-    Ok(files)
 }
 
 /// Every `.fxc` of `folder` in an install, or every `.fxc` under a folder of loose files, judged a pass at a time.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use or_io::container::rpf::crypto::RpfCryptoProvider;
 use or_io::container::rpf::RpfArchive;
-use or_io::error::IoError;
+use or_io::error::Error;
 use or_io::gta5::data::materials_palette::parser::build_palette_entries;
 use or_io::gta5::data::materials_palette::{MaterialPalette, MaterialPaletteSource};
 
@@ -47,7 +47,7 @@ pub enum MaterialPaletteLoadError {
     Rpf {
         path: PathBuf,
         #[source]
-        source: IoError,
+        source: Error,
     },
     #[error("`{path}` not found inside `{archive}`")]
     EntryMissing { archive: PathBuf, path: String },
@@ -56,7 +56,7 @@ pub enum MaterialPaletteLoadError {
         archive: PathBuf,
         entry: String,
         #[source]
-        source: IoError,
+        source: Error,
     },
     #[error("Parsed palette is empty (no usable rows in materials.dat)")]
     EmptyPalette,

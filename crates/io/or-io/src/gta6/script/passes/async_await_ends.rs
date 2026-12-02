@@ -105,7 +105,7 @@ fn finished(stmt: &Stmt) -> bool {
 }
 
 /// Whether a hidden run is the end of a machine, and whether it completes the task itself.
-fn end_of(hidden: &[tree::Stmt]) -> Option<bool> {
+pub(super) fn end_of(hidden: &[tree::Stmt]) -> Option<bool> {
     let mut ends = false;
     tree::each_simple(hidden, &mut |stmt| ends |= finished(stmt));
     if !ends {
@@ -118,10 +118,19 @@ fn end_of(hidden: &[tree::Stmt]) -> Option<bool> {
     Some(completes)
 }
 
-/// The cells a statement hands a function after the first thing it gives it.
+/// The cells a statement hands a function after the first thing it gives it: one in sight, or the one call of a hidden run a `return` of the result stands for, with the `return` it ends in.
 fn handed(stmt: Option<&tree::Stmt>) -> Option<&[Expr]> {
-    let tree::Stmt::Simple(Stmt::Eval(called)) = stmt? else {
-        return None;
+    let called = match stmt? {
+        tree::Stmt::Simple(Stmt::Eval(called)) => called,
+        tree::Stmt::Sugar(sugar) => match &**sugar {
+            Sugar::Hidden(run) => match run.as_slice() {
+                [tree::Stmt::Simple(Stmt::Eval(called))]
+                | [tree::Stmt::Simple(Stmt::Eval(called)), tree::Stmt::Return(_)] => called,
+                _ => return None,
+            },
+            _ => return None,
+        },
+        _ => return None,
     };
     let mut called = called;
     while let Expr::Sugar { e, .. }

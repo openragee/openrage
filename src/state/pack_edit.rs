@@ -118,7 +118,8 @@ mod tests {
 
     fn target_of(image: &crate::state::ResourceImage) -> or_io::Generation {
         or_io::gta5::formats::format("ydr")
-            .and_then(|f| f.target_of_version(image.seal.version()).ok())
+            .expect(".ydr is declared")
+            .target_of_version(image.seal.version())
             .expect("a declared .ydr version")
     }
 

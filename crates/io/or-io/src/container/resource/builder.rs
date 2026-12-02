@@ -1,5 +1,7 @@
 pub use crate::container::paging::{FIXED_PHYSICAL_BASE, FIXED_VIRTUAL_BASE};
 
+use crate::Error;
+
 /// An RSC7 flag word's page shape, `datResourceInfo::Sizes`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DatResourceSizes {
@@ -260,32 +262,23 @@ impl DatResourceSizes {
     }
 }
 
-pub fn dat_encode_resource_flags_v2(data_size: u32, leaf_size: u32, version: u8) -> u32 {
+/// The flag word of a page layout that holds `data_size` bytes in pages of `leaf_size`, at `version`.
+pub fn dat_encode_flags(data_size: u32, leaf_size: u32, version: u8) -> Result<u32, Error> {
     if data_size == 0 {
-        return 0;
+        return Ok(0);
     }
 
     for leaf_shift in 0u8..16 {
         let base_chunk_size = (leaf_size as u64) << leaf_shift;
 
         if let Some(sizes) = try_fit_size(data_size, base_chunk_size, leaf_shift, version) {
-            return sizes.to_flags();
+            return Ok(sizes.to_flags());
         }
     }
-
-    tracing::warn!(
-        data_size,
-        leaf_size,
-        version,
-        "Flag encoding fallback triggered - this indicates a bug"
-    );
-    let sizes = DatResourceSizes {
-        leaf_shift: 15,
-        base_count: 127,
-        version,
-        ..Default::default()
-    };
-    sizes.to_flags()
+    Err(Error::Invalid {
+        what: format!("a heap of {data_size} bytes"),
+        why: format!("no page layout of {leaf_size}-byte leaves holds it"),
+    })
 }
 
 fn try_fit_size(
@@ -414,12 +407,12 @@ fn try_fit_size(
     }
 }
 
-pub fn dat_encode_resource_flags(data_size: u32) -> u32 {
-    dat_encode_resource_flags_v2(data_size, RSC_VIRTUAL_LEAF_SIZE, 0)
+pub fn dat_encode_resource_flags(data_size: u32) -> Result<u32, Error> {
+    dat_encode_flags(data_size, RSC_VIRTUAL_LEAF_SIZE, 0)
 }
 
-pub fn dat_encode_physical_flags(data_size: u32) -> u32 {
-    dat_encode_resource_flags_v2(data_size, RSC_PHYSICAL_LEAF_SIZE, 0xD)
+pub fn dat_encode_physical_flags(data_size: u32) -> Result<u32, Error> {
+    dat_encode_flags(data_size, RSC_PHYSICAL_LEAF_SIZE, 0xD)
 }
 
 #[derive(Debug, Default)]
@@ -485,7 +478,7 @@ mod tests {
 
     #[test]
     fn test_encode_respects_tail_restrictions() {
-        let flags = dat_encode_resource_flags(4096);
+        let flags = dat_encode_resource_flags(4096).expect("it fits");
         let sizes = DatResourceSizes::from_flags(flags);
         assert!(
             sizes.validate_tail_chunks(),
@@ -493,7 +486,7 @@ mod tests {
             sizes
         );
 
-        let flags = dat_encode_resource_flags(12288);
+        let flags = dat_encode_resource_flags(12288).expect("it fits");
         let sizes = DatResourceSizes::from_flags(flags);
         assert!(
             sizes.validate_tail_chunks(),
@@ -501,7 +494,7 @@ mod tests {
             sizes
         );
 
-        let flags = dat_encode_resource_flags(1_000_000);
+        let flags = dat_encode_resource_flags(1_000_000).expect("it fits");
         let sizes = DatResourceSizes::from_flags(flags);
         assert!(
             sizes.validate_tail_chunks(),

@@ -471,7 +471,7 @@ impl<'a> Walk<'a> {
         for (pixel, index) in first.iter_mut().enumerate() {
             let (row, half, odd) = place(pixel);
             let symbol = self.lanes[INDEX_LANES[row]][2 * block + half];
-            let field = (0..depth).fold(0, |all, bit| {
+            let field = (0..4).fold(0, |all, bit| {
                 all | (((symbol >> (2 * bit + odd)) & 1) << bit)
             });
             let adds = ((difference(field) << shift) & 0xF) as u8;
@@ -663,21 +663,24 @@ pub(super) fn out_of_range(shape: &Shape, fields: &[u16; FIELDS], signed: bool) 
         })
 }
 
-/// The BC6H blocks that `lanes` rebuild through `presets`, how many hang on a preset value that
-/// is not known, and how many no encoder writes: one with an end out of its base's range, read
-/// as the signed format's where `signed`, or with an anchor's index past half its range.
-///
-/// A value that is not known is taken from the nearest slot that knows it, and its block counted.
-pub(super) fn blocks(
+/// Writes the BC6H blocks that `lanes` rebuild through `presets` into `out`, returning how many
+/// hang on a preset value that is not known and how many no encoder writes.
+pub(super) fn blocks_into(
     lanes: &[Vec<u16>],
     presets: &Presets,
     signed: bool,
-) -> Result<Rebuilt, BcPackError> {
+    out: &mut [u8],
+) -> Result<(usize, usize), BcPackError> {
     let presets = &presets.stood_in();
     let mut walk = Walk::new(lanes, presets, false)?;
-    let mut bytes = Vec::with_capacity(16 * walk.blocks);
+    let need = 16 * walk.blocks;
+    if out.len() != need {
+        return Err(BcPackError::Size {
+            size: out.len() as u64,
+        });
+    }
     let (mut unknown, mut stray) = (0, 0);
-    for block in 0..walk.blocks {
+    for (block, dst) in (0..walk.blocks).zip(out.as_chunks_mut::<16>().0) {
         let (shape, partition) = walk.step(block)?;
         let known = walk.ends_known(block, shape) && walk.indices_known(block);
         unknown += usize::from(!known);
@@ -688,8 +691,24 @@ pub(super) fn blocks(
             .iter()
             .all(|&pixel| indices[pixel] < half);
         stray += usize::from(!anchored || out_of_range(shape, walk.fields(block), signed));
-        bytes.extend(write(shape, walk.fields(block), partition, &indices));
+        dst.copy_from_slice(&write(shape, walk.fields(block), partition, &indices));
     }
+    Ok((unknown, stray))
+}
+
+/// The BC6H blocks that `lanes` rebuild through `presets`, how many hang on a preset value that
+/// is not known, and how many no encoder writes: one with an end out of its base's range, read
+/// as the signed format's where `signed`, or with an anchor's index past half its range.
+///
+/// A value that is not known is taken from the nearest slot that knows it, and its block counted.
+pub(super) fn blocks(
+    lanes: &[Vec<u16>],
+    presets: &Presets,
+    signed: bool,
+) -> Result<Rebuilt, BcPackError> {
+    let blocks = lanes.first().map_or(0, Vec::len) / 2;
+    let mut bytes = vec![0u8; 16 * blocks];
+    let (unknown, stray) = blocks_into(lanes, presets, signed, &mut bytes)?;
     Ok(Rebuilt {
         bytes,
         unknown,

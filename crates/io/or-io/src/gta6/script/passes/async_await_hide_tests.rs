@@ -1,8 +1,9 @@
-use super::super::joined_steps;
 use super::super::kick::{hide_reached, names_in};
+use super::super::{hide_machines_in, joined_steps};
 use super::*;
 use crate::gta6::script::class::{Class, ClassKind, Method, Role, Unit};
 use crate::gta6::script::ir::TypeKey;
+use crate::gta6::script::project::ProgramInfo;
 use crate::gta6::script::{Context, Names, Options, Pass, Project};
 
 /// The type of the machine the tests write, the owner `grouped` gives a store.
@@ -86,7 +87,10 @@ fn a_machine_another_program_may_reach_stays_written_and_so_does_its_start_funct
     let unnamed = |_: TypeKey| false;
     // Reached by no other program, the machine and its start function go.
     let mut written = held.clone();
-    assert_eq!(hide_reached(&mut written, &steps, &nowhere, &unnamed), 1);
+    assert_eq!(
+        hide_reached(&mut written, &steps, &nowhere, &unnamed, false),
+        1
+    );
     assert_eq!(written.functions.len(), 1);
     assert_eq!(written.functions[0].function, kick);
 
@@ -95,7 +99,7 @@ fn a_machine_another_program_may_reach_stays_written_and_so_does_its_start_funct
         let reached = move |of: u32| of == at;
         let mut written = held.clone();
         assert_eq!(
-            hide_reached(&mut written, &steps, &reached, &unnamed),
+            hide_reached(&mut written, &steps, &reached, &unnamed, false),
             0,
             "{at:#x}"
         );
@@ -104,12 +108,44 @@ fn a_machine_another_program_may_reach_stays_written_and_so_does_its_start_funct
     // ⚠ So does its type named outside.
     let named = |key: TypeKey| key == MACHINE;
     let mut written = held.clone();
-    assert_eq!(hide_reached(&mut written, &steps, &nowhere, &named), 0);
+    assert_eq!(
+        hide_reached(&mut written, &steps, &nowhere, &named, false),
+        0
+    );
     assert_eq!(written, held);
     // Another type named outside is none of the machine's.
     let elsewhere = |key: TypeKey| key != MACHINE;
     let mut written = held.clone();
-    assert_eq!(hide_reached(&mut written, &steps, &nowhere, &elsewhere), 1);
+    assert_eq!(
+        hide_reached(&mut written, &steps, &nowhere, &elsewhere, false),
+        1
+    );
+}
+
+#[test]
+fn a_machine_of_a_program_the_project_holds_and_nothing_imports_is_not_written() {
+    let names = Names::default();
+    let options = Options::baseline().with(Pass::Await);
+    let cx = Context::new(&names, Project::empty(), options);
+    let (functions, steps) = joined_steps(program(STARTS, HANDS, options), &cx);
+    let (step, other) = (functions[0].clone(), handing(&functions[1]));
+    let held = unit(vec![machine(step, other)], vec![functions[2].clone()]);
+    let mut alone = Project::default();
+    let info = ProgramInfo {
+        program: held.program,
+        ..ProgramInfo::default()
+    };
+    alone.programs.insert(held.program, info);
+    let mut written = held.clone();
+    assert_eq!(hide_machines_in(&mut written, &steps, &alone, false), 1);
+    assert!(written.classes.is_empty());
+    // ⚠ A program the project does not hold may be imported by any: its machines stay.
+    let mut written = held.clone();
+    assert_eq!(
+        hide_machines_in(&mut written, &steps, Project::empty(), false),
+        0
+    );
+    assert_eq!(written, held);
 }
 
 #[test]

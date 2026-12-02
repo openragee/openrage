@@ -17,13 +17,10 @@ use std::time::Duration;
 use glam::Vec3;
 use or_job::{Cancel, Progress};
 use or_renderer::FlyCamera;
-use or_world::caps::{Capability, WorldCaps};
+use or_world::caps::WorldCaps;
 use or_world::contract::{Keys, Refused, Worker, WorldError, WorldSpec, WorldTitle};
 use or_world::driver::Driver;
-use or_world::model::{
-    AssetKey, Feed, FeedName, FrameFacts, Instances, Light, MapId, Moment, SkyFacts, Switched,
-    Texture, TextureAsk, WaterQuad,
-};
+use or_world::model::{AssetKey, Instances, MapId, Moment, Switched, Texture, TextureAsk};
 use or_world::pick::{self, Ray, Shape, Shaped};
 use or_world::pool::Pool;
 use or_world::sentence;
@@ -34,13 +31,11 @@ use or_world::streaming::{NodeId, NodeState};
 mod building;
 mod counted;
 mod laid;
-mod lit;
 mod opening;
 
 use laid::Laid;
 use opening::{open, Refusals};
 
-use self::lit::{Gathered, Handed};
 use super::mesh::{arrived, ArrivedModel};
 use super::{
     LaidMap, Opened, Picking, Probed, Reason, Selection, Standing, Undrawn, Unread, Waiting,
@@ -134,7 +129,6 @@ struct State {
     /// The weather a person chose; `None` for the first the title names.
     weather: Option<u64>,
     weathers: Vec<WeatherKind>,
-    water: Option<Arc<[WaterQuad]>>,
     undrawn: Undrawn,
     /// Where each model stands on the device, not yet taken by the thread.
     told: Vec<(AssetKey, NodeState)>,
@@ -149,8 +143,6 @@ struct State {
     textures: VecDeque<(TextureAsk, Option<Texture>)>,
     waiting: Waiting,
     unread: Vec<Unread>,
-    facts: FrameFacts,
-    handed: Handed,
 }
 
 struct Shared {
@@ -163,17 +155,6 @@ struct Shared {
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
-    }
-}
-
-/// The plain day before any world states its own: noon's.
-fn no_facts() -> FrameFacts {
-    FrameFacts {
-        sun: Vec3::Z,
-        key: [1.0; 3],
-        ambient: [0.3; 3],
-        exposure: 1.0,
-        clear: [0.1, 0.2, 0.4],
     }
 }
 
@@ -203,7 +184,6 @@ pub struct DrivenSession {
     hour: f32,
     weather: Option<u64>,
     weathers: Vec<WeatherKind>,
-    water: Option<Arc<[WaterQuad]>>,
     undrawn: Undrawn,
     shared: Arc<Shared>,
     /// What the last poll took from the thread.
@@ -212,8 +192,6 @@ pub struct DrivenSession {
     caps: WorldCaps,
     waiting: Waiting,
     unread: Vec<Unread>,
-    facts: FrameFacts,
-    handed: Handed,
     selection: Option<Arc<Selection>>,
     picking: Picking,
     pick_open: bool,
@@ -265,7 +243,6 @@ impl DrivenSession {
                 hour: 12.0,
                 weather: None,
                 weathers: Vec::new(),
-                water: None,
                 undrawn: Undrawn::default(),
                 told: Vec::new(),
                 asks: None,
@@ -277,8 +254,6 @@ impl DrivenSession {
                 textures: VecDeque::new(),
                 waiting: Waiting::default(),
                 unread: Vec::new(),
-                facts: no_facts(),
-                handed: Handed::default(),
             }),
             woken: Condvar::new(),
             cancel: Cancel::new(),
@@ -300,7 +275,6 @@ impl DrivenSession {
             hour: 12.0,
             weather: None,
             weathers: Vec::new(),
-            water: None,
             undrawn: Undrawn::default(),
             shared,
             standing: Standing::Opening(0.0),
@@ -308,8 +282,6 @@ impl DrivenSession {
             caps: WorldCaps::none(),
             waiting: Waiting::default(),
             unread: Vec::new(),
-            facts: no_facts(),
-            handed: Handed::default(),
             selection: None,
             picking: Picking::Nothing,
             pick_open: false,
@@ -377,12 +349,9 @@ impl WorldSession for DrivenSession {
         let eye = Some((self.camera.position, self.camera.fov_y));
         let moved = state.eye != eye || state.hour != self.hour || state.weather != self.weather;
         (state.eye, state.hour, state.weather) = (eye, self.hour, self.weather);
-        // Both are stated once, when the world opens.
+        // Stated once, when the world opens.
         if self.weathers.len() != state.weathers.len() {
             self.weathers.clone_from(&state.weathers);
-        }
-        if self.water.is_none() {
-            self.water.clone_from(&state.water);
         }
         self.undrawn = state.undrawn;
         self.standing = match &state.standing {
@@ -393,8 +362,6 @@ impl WorldSession for DrivenSession {
         self.caps = state.caps;
         self.waiting = state.waiting;
         self.unread.clone_from(&state.unread);
-        self.facts = state.facts;
-        self.handed.take(&state.handed);
         self.selection.clone_from(&state.selection);
         self.picking.clone_from(&state.picking);
         self.pick_open = state.pick_open;
@@ -555,10 +522,6 @@ impl WorldFeed for DrivenSession {
         self.camera.clone()
     }
 
-    fn facts(&self) -> FrameFacts {
-        self.facts
-    }
-
     fn selection(&self) -> Option<Arc<Selection>> {
         self.selection.clone()
     }
@@ -581,18 +544,6 @@ impl WorldFeed for DrivenSession {
         self.shared.woken.notify_all();
     }
 
-    fn water(&self) -> Option<Arc<[WaterQuad]>> {
-        self.water.clone()
-    }
-
-    fn sky(&self) -> Option<SkyFacts> {
-        self.handed.sky
-    }
-
-    fn lights(&self) -> Option<(u64, Arc<[Light]>)> {
-        Some(self.handed.lights.clone())
-    }
-
     fn picked_node(&self) -> Option<NodeId> {
         self.picking.picked().map(|picked| picked.node)
     }
@@ -600,13 +551,6 @@ impl WorldFeed for DrivenSession {
     fn picked_shift(&self) -> Option<glam::Mat4> {
         self.shift
     }
-}
-
-/// A feed that takes nothing: the plain pass reads the frame's facts alone.
-struct Unfed;
-
-impl Feed for Unfed {
-    fn set(&mut self, _name: FeedName<'_>, _value: &[f32]) {}
 }
 
 /// The nearest each model of `instances` stands to `eye`, by its place among the models.
@@ -666,20 +610,10 @@ fn run(
     let policy = install.policy();
     let weathers = install.look().weathers(&index);
     let first_weather = weathers.first().map(|weather| weather.id);
-    let water = match install.caps().has(Capability::Water) {
-        true => match install.water(&index) {
-            Ok(quads) => Some(Arc::from(quads)),
-            Err(why) => {
-                tracing::warn!(%why, "the water of a world did not read");
-                None
-            }
-        },
-        false => None,
-    };
     {
         let mut state = shared.state();
         (state.standing, state.caps) = (Standing::Open, install.caps());
-        (state.weathers, state.water) = (weathers, water);
+        state.weathers = weathers;
         state.opened = Some((Arc::clone(&install), Arc::clone(&index)));
     }
     let maps = {
@@ -713,7 +647,7 @@ fn run(
                 (install.models()).models_or_why(&index, &[ask], worker, &mut out);
                 let undecoded = sentence!("No mesh of the model has a layout the plain pass draws");
                 Read(out.pop().map(|(_, model)| {
-                    model.and_then(|model| arrived(&model).ok_or(Refused::because(undecoded)))
+                    model.and_then(|model| arrived(model).ok_or(Refused::because(undecoded)))
                 }))
             },
         )
@@ -748,7 +682,6 @@ fn run(
     let (mut version, mut last) = (0u64, None::<Instances>);
     let mut undrawn = Undrawn::default();
     let mut laid = Laid::default();
-    let mut gathered = Gathered::default();
     // What is picked and is to be said again once a selection draws it.
     let mut again: Option<(pick::Picked, u32)> = None;
     // The node to pick once a selection draws it, and the turns waited.
@@ -992,17 +925,17 @@ fn run(
             models: models_waiting,
             textures: texture_asks.len(),
         };
-        let facts = install.look().frame(&moment, &mut Unfed);
-        let sky = install.look().sky(&moment);
-        let lights = gathered.of(&selected.bodies, &moment);
         let busy =
             waiting.any() || selected.fading || changed || again.is_some() || fresh.is_some();
         let mut state = shared.state();
         if changed {
+            let bodies = selected.bodies.iter();
             state.selection = Some(Arc::new(Selection {
                 version,
                 instances: selected.instances,
                 fading: selected.fading,
+                bodies: bodies.clone().map(|(_, body)| Arc::clone(body)).collect(),
+                body_keys: bodies.map(|(key, _)| *key).collect(),
             }));
         }
         if let Some(answer) = answer {
@@ -1013,11 +946,7 @@ fn run(
         }
         state.models.extend(arrived_models);
         state.textures.extend(arrived_textures);
-        (state.waiting, state.facts, state.undrawn) = (waiting, facts, undrawn);
-        state.handed.sky = sky;
-        if let Some(lights) = lights {
-            state.handed.lights = lights;
-        }
+        (state.waiting, state.undrawn) = (waiting, undrawn);
         state.unread = refusals.counted();
         let turn = match busy {
             true => TURN.0,

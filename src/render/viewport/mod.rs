@@ -27,6 +27,8 @@ mod retarget;
 mod texture_upload;
 mod usage;
 mod world;
+mod world_lights;
+mod world_sea;
 
 use retarget::{anim_scene_signature, retarget_uploads};
 
@@ -38,6 +40,7 @@ pub(crate) use photo::lay_shadow;
 pub(crate) use posing::pose_uploads;
 pub(crate) use texture_upload::bound_texture;
 use texture_upload::upload_texture;
+pub use world_lights::LightsDrawn;
 
 /// Where a photograph's alpha comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +197,8 @@ pub struct RenderBridge {
     camera: OrbitCamera,
 
     texture_id: Option<egui::TextureId>,
+    /// The view of the frame egui was last handed.
+    shown: Option<wgpu::TextureView>,
 
     desired_size: (u32, u32),
 
@@ -253,6 +258,8 @@ pub struct RenderBridge {
     gta6_maps: gta6_late_maps::LateMaps,
     /// What the day the renderer holds was worked out from: the install's timecycle, the hour and the weather.
     day_key: Option<(usize, u32, u32, crate::state::drivers::WeatherState)>,
+    /// What the day of a world drawn by the game's own programs was worked out for: the install's timecycle, the session's hour and its weather.
+    world_day_key: Option<(usize, u32, u64)>,
 
     gpu_textures: crate::render::gpu_budget::GpuTextures<Arc<wgpu::BindGroup>>,
     /// The maps of open packs a worker still read when the meshes were last built without them.
@@ -309,6 +316,7 @@ impl RenderBridge {
             thumbnails: crate::render::thumbnails::ThumbnailRenderer::new(colour_format),
             camera: OrbitCamera::default(),
             texture_id: None,
+            shown: None,
             desired_size: (1, 1),
             lines: Vec::new(),
             bone_lines: 0,
@@ -339,6 +347,7 @@ impl RenderBridge {
             gta6_since: None,
             gta6_maps: Default::default(),
             day_key: None,
+            world_day_key: None,
             maps_waiting: Vec::new(),
             maps_uploaded: 0,
             gpu_textures: crate::render::gpu_budget::GpuTextures::new(
@@ -506,6 +515,7 @@ impl RenderBridge {
         self.visible = false;
         self.world.shown = false;
         self.world.plain.shown = false;
+        self.world.shaded_offered = false;
     }
 
     pub fn refresh_lines(&mut self, state: &AppState) {
@@ -738,19 +748,34 @@ impl RenderBridge {
         self.renderer
             .set_background(state.drivers.world_background.colour);
         self.renderer
-            // The world is seen under its sky, whatever a model's background is set to.
-            .set_sky_background(state.drivers.world_background.sky || self.world.shown);
+            // A world drawn by the game's own programs is seen under the game's sky, whatever a model's background is set to; a world in a plain mode has the viewport's.
+            .set_sky_background(
+                state.drivers.world_background.sky
+                    || (self.world.shown && !self.world.plain.shown)
+                    || (self.world.plain.shown && self.mode == ShadingMode::Shaded),
+            );
         self.refresh_day(state);
+        // A world the game's own programs draw is fed the game's clock; a drawable alone keeps the timer it had.
+        let fed = self.world.plain.shown && self.mode == ShadingMode::Shaded;
+        (self.renderer).set_game_seconds(fed.then(|| or_transport::clock::game_seconds() as f32));
         self.refresh_key_light(state);
-        self.light_world_feed();
         // The sprites are laid out for the camera of this frame
         self.renderer
             .prepare_game_particles(&self.device, &self.queue, &self.camera);
         self.end_world();
         self.renderer.prepare_game_frame(&self.device, &self.queue);
+        let started = std::time::Instant::now();
+        self.renderer
+            .prepare_world_fed(&self.device, &self.queue, &self.camera, self.mode);
+        let prepared = started.elapsed();
         self.renderer
             .render(encoder, &self.queue, &self.camera, self.mode);
-        self.renderer.take_dirty()
+        self.world.cost.fed = (prepared, started.elapsed() - prepared);
+        // A frame of a game's programs is shown through another view of the target than one of OpenRage's own: egui is handed it anew.
+        let shown = self.renderer.shown_view(self.mode).clone();
+        let another = self.shown.as_ref() != Some(&shown);
+        self.shown = Some(shown);
+        self.renderer.take_dirty() || another
     }
 
     fn upload_meshes(
@@ -907,8 +932,9 @@ impl RenderBridge {
         self.game_scene_key = None;
     }
 
+    /// The view of the frame egui is handed: made again where [`Self::end_frame`] says so, which it does when another view shows the frame.
     pub fn colour_texture_view(&self) -> &wgpu::TextureView {
-        self.renderer.colour_view()
+        self.renderer.shown_view(self.mode)
     }
 
     pub fn set_texture_id(&mut self, id: egui::TextureId) {
@@ -1017,6 +1043,213 @@ mod tests {
         let error = pollster::block_on(validation.pop());
         assert!(error.is_none(), "{error:?}");
         assert_ne!(moved, rest, "{}: the pose did not move it", path.display());
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
+    fn the_record_of_a_drawable_in_shaded_names_the_effects_and_techniques_its_materials_state() {
+        use or_renderer::game_shaders::mesh::{bounds, Coverage};
+        use std::collections::BTreeMap;
+        const WHAT: &str = "the_record_of_a_drawable_in_shaded_names_its_effects";
+        const PX: u32 = 128;
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let Ok(pack) = std::env::var("OPENRAGE_GAME_PACK") else {
+            or_test_support::skip_install(WHAT, format_args!("OPENRAGE_GAME_PACK names no pack"));
+            return;
+        };
+        let device = Arc::new(device);
+        let mut bridge = RenderBridge::new(
+            device.clone(),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
+        bridge.mode = ShadingMode::Shaded;
+        bridge.renderer.resize(&device, PX, PX);
+        let manifest = bridge
+            .game_pack
+            .as_ref()
+            .expect("a pack")
+            .manifest()
+            .clone();
+
+        let mut state = AppState::new();
+        let mut files = or_test_support::Corpus::new(env!("CARGO_MANIFEST_DIR"), "ydr")
+            .target(or_test_support::TARGET_GEN8)
+            .find();
+        files.sort_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX));
+        let mut checked = 0;
+        for (id, path) in (0..).zip(files) {
+            let Ok(asset) = or_io::open(&path) else {
+                continue;
+            };
+            // A document of its own number, so that the bridge makes its scene and keeps none of the last
+            let doc = Document::new(id, Some(path.clone()), DocPayload::Resource(asset));
+            state.active_document = Some(doc.id);
+            state.documents = vec![doc];
+            // What the viewport shows of it, which is what the scene is made of
+            let Some(surfaces) =
+                crate::render::game_scene::surfaces_shown(&state, &mut Default::default())
+            else {
+                continue;
+            };
+            let Some((min, max)) = bounds(&surfaces) else {
+                continue;
+            };
+            let mut camera = OrbitCamera::default();
+            camera.frame_sphere((min + max) * 0.5, (max - min).length() * 0.5);
+            bridge.refresh_game_scene(&state);
+            let Some(report) = bridge.game_scene_report().cloned() else {
+                continue;
+            };
+            let (frame, record) = or_renderer::recorder::recording(|| {
+                bridge.render_pass(&camera, ShadingMode::Shaded, PX)
+            });
+            frame.unwrap();
+            let named = path.display();
+
+            // What the materials state, less the surfaces the scene said it left out: an effect, and how many surfaces of it
+            let mut stated: BTreeMap<String, usize> = BTreeMap::new();
+            for (_, material) in &surfaces {
+                *stated
+                    .entry(material.effect.to_ascii_lowercase())
+                    .or_default() += 1;
+            }
+            for (effect, _) in &report.left_out {
+                if let Some(count) = stated.get_mut(&effect.to_ascii_lowercase()) {
+                    *count = count.saturating_sub(1);
+                }
+            }
+            stated.retain(|_, count| *count > 0);
+            assert_eq!(stated.values().sum::<usize>(), report.drawn, "{named}");
+
+            // A surface is drawn once, into the G-buffer or over the lit frame
+            let blended = (surfaces.iter()).any(|(_, m)| m.coverage == Coverage::Blended);
+            let mut drawn: BTreeMap<String, usize> = BTreeMap::new();
+            let surface_passes = ["viewport-gbuffer-pass", "viewport-blended-pass"];
+            for (label, draw) in record.draws() {
+                let effect = draw.effect.to_ascii_lowercase();
+                if !surface_passes.contains(&label) || !stated.contains_key(&effect) {
+                    continue;
+                }
+                *drawn.entry(effect).or_default() += 1;
+                assert_eq!(draw.instances, 1, "{named}");
+                // The technique is one of that effect in the pack, and the G-buffer's is a deferred one
+                let of_the_pack = (manifest.effects.iter())
+                    .find(|e| e.name == draw.effect)
+                    .is_some_and(|e| e.techniques.iter().any(|t| t.name == draw.technique));
+                assert!(of_the_pack, "{named}: {draw:?}");
+                let deferred = draw.technique.starts_with("deferred");
+                assert_eq!(deferred, label == surface_passes[0], "{named}: {draw:?}");
+            }
+            assert_eq!(drawn, stated, "{named}: {record:#?}");
+            assert!(!blended || record.pass(surface_passes[1]).is_some());
+
+            // The frame's passes are begun in the frame's order
+            let labels: Vec<&str> = record.passes.iter().map(|p| p.label.as_str()).collect();
+            let at = |label: &str| {
+                (labels.iter().position(|l| *l == label))
+                    .unwrap_or_else(|| panic!("{named}: no pass `{label}` in {labels:?}"))
+            };
+            assert!(at("viewport-gbuffer-pass") < at("viewport-lighting-pass"));
+            assert!(at("viewport-lighting-pass") < at("viewport-blended-pass"));
+            assert!(at("viewport-blended-pass") < at("viewport-resolve-pass"));
+            // The lighting is drawn by the game's own programs, which the record names
+            let lighting = record.pass("viewport-lighting-pass").expect("the pass");
+            assert!(!lighting.draws.is_empty(), "{named}: {lighting:?}");
+            checked += 1;
+            if checked == 6 {
+                break;
+            }
+        }
+        if checked == 0 {
+            or_test_support::skip_corpus(WHAT, "no .ydr that draws in Shaded");
+        }
+        println!("{WHAT}: {checked} drawables");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
+    fn a_drawable_in_shaded_is_the_same_frame_with_the_states_its_passes_state_as_with_those_set_by_hand(
+    ) {
+        use or_renderer::game_shaders::mesh::bounds;
+        use or_renderer::game_shaders::states::Taken;
+        const WHAT: &str =
+            "a_drawable_in_shaded_is_the_same_frame_with_the_states_its_passes_state";
+        const PX: u32 = 128;
+        let Some((device, queue)) = crate::render::test_device(WHAT) else {
+            return;
+        };
+        let Ok(pack) = std::env::var("OPENRAGE_GAME_PACK") else {
+            or_test_support::skip_install(WHAT, format_args!("OPENRAGE_GAME_PACK names no pack"));
+            return;
+        };
+        let pack = std::path::PathBuf::from(pack);
+        let device = Arc::new(device);
+        let mut bridge = RenderBridge::new(
+            device.clone(),
+            Arc::new(queue),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        bridge.mode = ShadingMode::Shaded;
+        bridge.renderer.resize(&device, PX, PX);
+
+        let mut state = AppState::new();
+        let mut files = or_test_support::Corpus::new(env!("CARGO_MANIFEST_DIR"), "ydr")
+            .target(or_test_support::TARGET_GEN8)
+            .find();
+        files.sort();
+        let (mut compared, mut shown) = (0, 0);
+        for path in files {
+            let Ok(asset) = or_io::open(&path) else {
+                continue;
+            };
+            let doc = Document::new(0, Some(path.clone()), DocPayload::Resource(asset));
+            state.active_document = Some(doc.id);
+            state.documents = vec![doc];
+            let Some(surfaces) = crate::render::game_scene::surfaces_of_active_document(&state)
+            else {
+                continue;
+            };
+            let Some((min, max)) = bounds(&surfaces) else {
+                continue;
+            };
+            let mut camera = OrbitCamera::default();
+            camera.frame_sphere((min + max) * 0.5, (max - min).length() * 0.5);
+            // Reading the pack again forgets the scene and its pipelines; `by_hand` then has the next ones take nothing from the passes
+            let mut frame = |by_hand: bool| {
+                assert!(bridge.set_game_pack_path(&pack));
+                if by_hand {
+                    bridge.renderer.take_states(Taken::NONE);
+                }
+                bridge.refresh_game_scene(&state);
+                let drawn = bridge.game_scene_report().map(|report| report.drawn);
+                let image = bridge.render_pass(&camera, ShadingMode::Shaded, PX);
+                (image.unwrap(), drawn)
+            };
+            let (as_drawn, drawn) = frame(false);
+            let (by_hand, drawn_by_hand) = frame(true);
+            assert_eq!(drawn, drawn_by_hand, "{}", path.display());
+            assert!(
+                as_drawn == by_hand,
+                "{}: the frame differs with the states its passes state",
+                path.display()
+            );
+            compared += 1;
+            let first = as_drawn.get_pixel(0, 0);
+            shown += usize::from(as_drawn.pixels().any(|pixel| pixel != first));
+        }
+        if compared == 0 {
+            or_test_support::skip_corpus(WHAT, "no .ydr that draws in Shaded");
+            return;
+        }
+        assert!(
+            shown > 0,
+            "none of the {compared} drawables showed anything"
+        );
+        println!("{WHAT}: {compared} drawables alike, {shown} of them showing something");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::io::{Read, Seek, SeekFrom};
 
 use super::{stream_table_offset, AwcChunkKind, AwcStream, AWC_MAGIC_LE, HEADER_BYTES};
 use crate::container::rpf::rsc8::Rsc8;
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 const LOUDNESS_RECORD: usize = 8;
 const MARKER_RECORD: usize = 16;
@@ -39,7 +39,7 @@ impl AwcMarker {
 pub fn markers(payload: &[u8]) -> Result<Vec<AwcMarker>> {
     let (records, rest) = payload.as_chunks::<MARKER_RECORD>();
     if !rest.is_empty() {
-        return Err(IoError::Invalid {
+        return Err(Error::Invalid {
             what: "a markers chunk".into(),
             why: format!("its {} bytes are not whole 16-byte records", payload.len()),
         });
@@ -70,7 +70,7 @@ pub fn track_ids(markers: &[AwcMarker]) -> Vec<u32> {
 /// The markers of each stream that has a markers chunk in the plain container at `offset` of
 /// `file`, read from the container's tables and those chunks alone.
 pub fn read_markers(mut file: impl Read + Seek, offset: u64) -> Result<Vec<(u32, Vec<AwcMarker>)>> {
-    let refuse = |why: &str| IoError::Invalid {
+    let refuse = |why: &str| Error::Invalid {
         what: "an audio container".into(),
         why: why.into(),
     };
@@ -136,7 +136,7 @@ impl AwcStream {
     pub fn loudness(&self) -> Option<Result<Vec<AwcLoudness>>> {
         let payload = &self.chunk(AwcChunkKind::Loudness)?.payload;
         if payload.len() % LOUDNESS_RECORD != 0 {
-            return Some(Err(IoError::Invalid {
+            return Some(Err(Error::Invalid {
                 what: "a loudness chunk".into(),
                 why: format!("its {} bytes are not whole 8-byte records", payload.len()),
             }));
@@ -159,7 +159,7 @@ impl AwcStream {
         Some(Rsc8::open(payload).and_then(|rsc| {
             let len = Rsc8::HEADER_LEN + rsc.virtual_size() + rsc.physical_size();
             if len != payload.len() {
-                return Err(IoError::Invalid {
+                return Err(Error::Invalid {
                     what: "an animation chunk".into(),
                     why: format!(
                         "its RSC8 states {len} bytes and the chunk holds {}",

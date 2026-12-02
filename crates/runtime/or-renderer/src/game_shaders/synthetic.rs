@@ -67,9 +67,135 @@ struct Out {
     return out;
 }";
 
-/// A pack with the effect `synthetic`, whose forward technique draws a texture tinted by a material constant, and `sunlit`, which shows where the light is.
+/// A vertex stage that reads its constants as a translated program does: one uniform a constant buffer, an array of registers of four floats, a matrix in four of them a column each. The clip position is the position through `gWorldViewProj`, and the place in the world, through `gWorld`, goes on to the pixel stage.
+pub(crate) const PLACED_VERTEX: &str = "
+struct Out {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world: vec4<f32>,
+}
+struct Matrices { registers: array<vec4<f32>, 12> }
+@group(0) @binding(1) var<uniform> matrices: Matrices;
+@vertex fn main(@location(0) position: vec3<f32>) -> Out {
+    var out: Out;
+    out.world = position.x * matrices.registers[0] + position.y * matrices.registers[1]
+        + position.z * matrices.registers[2] + matrices.registers[3];
+    out.position = position.x * matrices.registers[8] + position.y * matrices.registers[9]
+        + position.z * matrices.registers[10] + matrices.registers[11];
+    return out;
+}";
+
+/// A pixel stage that reads `globalScalars` in the thirteenth register of the buffer the game sets for a draw, the light's fourth number in a buffer of the frame, and a tint in a buffer of the material: red is the draw's first scalar by the tint, green its second by the light's fourth, blue an eighth of where the pixel is along the world's X.
+pub(crate) const PLACED_PIXEL: &str = "
+struct Globals { registers: array<vec4<f32>, 13> }
+struct Lighting { registers: array<vec4<f32>, 1> }
+struct Locals { registers: array<vec4<f32>, 1> }
+@group(1) @binding(2) var<uniform> globals: Globals;
+@group(1) @binding(3) var<uniform> lighting: Lighting;
+@group(1) @binding(12) var<uniform> locals: Locals;
+@fragment fn main(@location(0) world: vec4<f32>) -> @location(0) vec4<f32> {
+    let scalars = globals.registers[12];
+    return vec4<f32>(
+        scalars.x * locals.registers[0].x,
+        scalars.y * lighting.registers[0].w,
+        world.x * 0.125,
+        1.0,
+    );
+}";
+
+/// The effect `placed` of [`pack_builder`]: its technique `deferred_draw` runs [`PLACED_VERTEX`] and [`PLACED_PIXEL`], whose constant buffers are laid out as the game's of those names are, as far as the variables named go.
+fn placed(builder: PackBuilder) -> PackBuilder {
+    builder
+        .buffer(
+            "placed_matrices",
+            "rage_matrices",
+            256,
+            vec![
+                variable("gWorld", 0, 64),
+                variable("gWorldView", 64, 64),
+                variable("gWorldViewProj", 128, 64),
+                variable("gViewInverse", 192, 64),
+            ],
+        )
+        .buffer(
+            "placed_globals",
+            "misc_globals",
+            352,
+            vec![
+                variable("globalFade", 0, 16),
+                variable("globalScalars", 192, 16),
+                variable("globalScalars2", 208, 16),
+            ],
+        )
+        .buffer(
+            "placed_lighting",
+            "lighting_globals",
+            32,
+            vec![
+                variable("gDirectionalLight", 0, 16),
+                variable("gDirectionalColour", 16, 16),
+            ],
+        )
+        .buffer(
+            "placed_locals",
+            "megashader_locals",
+            16,
+            vec![variable("matTint", 0, 16)],
+        )
+        .program(
+            "vs_placed",
+            ShaderStageKind::Vertex,
+            PLACED_VERTEX,
+            Reflection {
+                bindings: vec![binding("rage_matrices", "cbuffer", BindingClass::Cbv, 0, 1)],
+                constant_buffers: vec!["placed_matrices".into()],
+                inputs: vec![element("POSITION", 0, 0, 7)],
+                outputs: Vec::new(),
+            },
+        )
+        .program(
+            "ps_placed",
+            ShaderStageKind::Pixel,
+            PLACED_PIXEL,
+            Reflection {
+                bindings: vec![
+                    binding("misc_globals", "cbuffer", BindingClass::Cbv, 1, 2),
+                    binding("lighting_globals", "cbuffer", BindingClass::Cbv, 1, 3),
+                    binding("megashader_locals", "cbuffer", BindingClass::Cbv, 1, 12),
+                ],
+                constant_buffers: vec![
+                    "placed_globals".into(),
+                    "placed_lighting".into(),
+                    "placed_locals".into(),
+                ],
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+            },
+        )
+        .effect(
+            "placed",
+            "deferred_draw",
+            &[
+                (ShaderStageKind::Vertex, "vs_placed"),
+                (ShaderStageKind::Pixel, "ps_placed"),
+            ],
+        )
+}
+
+/// `builder` with an effect named as the game's default effect is, which draws by the programs of `placed`: what a material is drawn by where its own effect cannot.
+pub(crate) fn with_default(builder: PackBuilder) -> PackBuilder {
+    builder.effect(
+        "default",
+        "deferred_draw",
+        &[
+            (ShaderStageKind::Vertex, "vs_placed"),
+            (ShaderStageKind::Pixel, "ps_placed"),
+        ],
+    )
+}
+
+/// A pack with the effect `synthetic`, whose forward technique draws a texture tinted by a material constant, `sunlit`, which shows where the light is, and `placed`, whose programs read their constants as a translated program does.
 pub(crate) fn pack_builder() -> PackBuilder {
-    PackBuilder::new()
+    placed(PackBuilder::new())
         .buffer(
             "m",
             "rage_matrices",

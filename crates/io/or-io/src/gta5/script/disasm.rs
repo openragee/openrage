@@ -21,7 +21,7 @@ use or_io::gta5::script::opcode::{self, InstructionSet, Op, OpcodeInfo, Shape};
 
 use super::natives::NativeDb;
 use super::{ScrProgram, CODE_PAGE_SIZE};
-use crate::error::IoError;
+use crate::error::Error;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Instruction {
@@ -133,10 +133,11 @@ impl fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-impl From<DecodeError> for IoError {
+impl From<DecodeError> for Error {
     fn from(e: DecodeError) -> Self {
-        IoError::InvalidData {
-            context: e.to_string(),
+        Error::Invalid {
+            what: "Invalid data".into(),
+            why: e.to_string(),
         }
     }
 }

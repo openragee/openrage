@@ -106,10 +106,11 @@ pub(in crate::gta6::script::passes) fn leftover(
     }
 }
 
-/// Removes each assignment to a variable nothing reads, keeping a call on its right side as a statement.
+/// Removes each assignment to a variable nothing reads, keeping a call on its right side as a statement, and a value a temporary was given that may fault as one.
 pub(super) fn dead(f: &mut cfg::Function) -> bool {
     let facts = Facts::of(f);
     let mut changed = false;
+    let head = &f.head;
     for block in &mut f.cfg.blocks {
         let old = std::mem::take(&mut block.stmts);
         for stmt in old {
@@ -119,6 +120,11 @@ pub(super) fn dead(f: &mut cfg::Function) -> bool {
                         Ok(None) => changed = true,
                         Ok(Some(call)) => {
                             block.stmts.push(Stmt::Eval(call));
+                            changed = true;
+                        }
+                        // A temporary nothing reads keeps no value: what may fault is evaluated alone.
+                        Err(value) if target.is_temporary() && one_cell(head, &value) => {
+                            block.stmts.push(Stmt::Eval(value));
                             changed = true;
                         }
                         Err(value) => block.stmts.push(Stmt::Assign { target, value }),

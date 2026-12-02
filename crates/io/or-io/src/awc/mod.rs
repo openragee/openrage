@@ -24,7 +24,7 @@ pub mod opus;
 pub mod replace;
 pub mod wav;
 
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 
 pub use codec::{Accumulator, Codec};
 pub use crypto::AwcKey;
@@ -900,9 +900,10 @@ fn gaps_between(
     gaps
 }
 
-fn refuse(why: String) -> IoError {
-    IoError::InvalidData {
-        context: format!("awc: {why}"),
+fn refuse(why: String) -> Error {
+    Error::Invalid {
+        what: "Invalid data".into(),
+        why: format!("awc: {why}"),
     }
 }
 

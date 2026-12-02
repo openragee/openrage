@@ -378,14 +378,14 @@ pub struct Behaviour {
     pub fields: BehaviourFields,
 }
 
-fn refuse<T>(why: &'static str) -> Result<T> {
+fn no<T>(why: &'static str) -> Result<T> {
     Err(HeaderlessError::Particles(why))
 }
 
 fn need(holds: bool, why: &'static str) -> Result<()> {
     match holds {
         true => Ok(()),
-        false => refuse(why),
+        false => no(why),
     }
 }
 
@@ -415,7 +415,7 @@ fn array(v: &Bytes, what: &'static str, at: usize, equal: bool) -> Result<(usize
     match v.ptr(what, at)? {
         Some(to) => Ok((to, count.into(), capacity.into())),
         None if count == 0 => Ok((0, 0, capacity.into())),
-        None => refuse("an array of elements has no pointer"),
+        None => no("an array of elements has no pointer"),
     }
 }
 
@@ -650,7 +650,7 @@ fn kfps<const N: usize>(
     let read: Vec<Kfp> = (0..N)
         .map(|i| kfp(v, starts[i], Some((ids[i], base[i]))))
         .collect::<Result<_>>()?;
-    read.try_into().or_else(|_| refuse(WRONG))
+    read.try_into().or_else(|_| no(WRONG))
 }
 
 /// The evolution list at `at`, whose values are of the ids `owner` where given.
@@ -782,7 +782,7 @@ fn event_rule(
     let to = v.to("event", e + at)?;
     match dict.get(&to) {
         Some(&(i, code)) if code == name_hash32(rule_name.as_bytes()) => Ok((to, i)),
-        _ => refuse("an event's rule is not the one its name names"),
+        _ => no("an event's rule is not the one its name names"),
     }
 }
 
@@ -964,7 +964,7 @@ fn spawner(
         None => None,
         Some(e) => match effects.get(&e) {
             Some(&(i, _)) => Some(i),
-            None => return refuse("a spawner's effect is not a rule of the list"),
+            None => return no("a spawner's effect is not a rule of the list"),
         },
     };
     Ok(Spawner {

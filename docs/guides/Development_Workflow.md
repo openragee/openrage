@@ -59,6 +59,10 @@ hits with `CARGO_TARGET_DIR` in the environment, 10 of 10 with `--target-dir`.
 A lane's target directory is cargo's default, `target/` under the worktree, and
 the runner's ambient `CARGO_TARGET_DIR` passes through untouched.
 
+To keep build output on another drive, set `OPENRAGE_TARGET_ROOT` to a folder
+there: `just agent-worktree NAME` then makes the lane's `target` a link to
+`NAME` under it (a junction on Windows), so every path above still holds.
+
 - ⚠ Leave `CARGO_TARGET_DIR` and `CARGO_INCREMENTAL` unset in a lane. A target directory shared
   between worktrees serves one lane another's stale build of a crate such as
   `or-io-macros`, and its suites go green measuring nothing.
@@ -249,6 +253,7 @@ allows, so a new target never moves the ceiling.
 | `just test-format MODULE` | one format's or-io-verify corpus suite and its owned-cost test, slow tier and ignored tests included |
 | `just slow-tier` | rewrite the slow tier in `.config/nextest.toml` from the timings of the last `just test` |
 | `just test-install CRATE SUITE [PART…]` | one test binary that reads a game install, slow tier included, a test at a time, kept to the tests whose names hold a PART ([install suites](#install-suites)) |
+| `just game-pack [OUT]` | bakes the pack of the game's shaders from the Legacy install `OPENRAGE_GAME_ROOT` names, outside the tree, and prints the `OPENRAGE_GAME_PACK` line the tests that need a pack read ([the pack for tests](#the-pack-of-the-games-shaders-for-tests)) |
 | `just self-check` | the app's startup and every panel through real egui frames with no window; `--viewport` adds a surfaceless GPU device, `--open PATH` with it opens a file through the real load path and draws it in its workspace, and `--frames N` sets the frames per unit |
 | `just shots SCRIPT DIR` | the same frames driven by a script of steps, each `shot` saved as a PNG in `DIR` ([screenshots](#screenshots)) |
 | `just check` | `cargo check --workspace` |
@@ -438,6 +443,28 @@ tier names.
   message, or did not finish with how long it ran, and each figure with its
   numerator, its denominator, the suite, the install and the date.
 
+### The pack of the game's shaders for tests
+
+A test that draws with the game's own programs reads a baked pack from the folder
+`OPENRAGE_GAME_PACK` names and records `skip_install` without it, so on a machine with no pack it
+has not run. `just game-pack` bakes one: it builds `or-shader-tool` with its translator (the
+`native-front` feature, which needs a C++ compiler), runs `bake-pack` over the first Legacy
+install `OPENRAGE_GAME_ROOT` names, and ends by printing the line that sets the variable.
+
+- ⚠ **The pack is game content.** It is baked into `openrage-game-pack` under the machine's
+  temporary folder, or the folder given as `OUT`, and never into the tree: the provenance lint
+  fails a commit that holds a translated module.
+- **The tests that read it** are the device tests of `or-renderer`, which are ignored unless its
+  `gpu-tests` feature is on, and the app's Shaded tests, which are always ignored:
+  `cargo nextest run -p or-renderer --profile all --features gpu-tests`, and
+  `cargo nextest run -p openrage --bin openrage --profile all --run-ignored only -E 'test(shaded)'`, each with
+  the variable set for that command. A test that skipped has not passed.
+- **A pack is of one version of the manifest.** `PACK_VERSION` in
+  `crates/io/or-io/src/gta5/shaders/spirv_pack.rs` rises when the manifest gains a field, and a
+  pack of another version is refused by name: bake again.
+- **What the effects state** is printed by `or-shader-tool census INSTALL [--pack PACK]`, which
+  needs no translator: [the census](../direction/Shader_Pipeline_Design.md#what-the-effects-state).
+
 ### The clean-checkout state
 
 `just test-no-pack` sets the two variables AGENTS.md names for a clean
@@ -485,8 +512,8 @@ kept in the tree names no folder of the machine it runs on; a variable that is
 not set fails the line that names it.
 
 A run draws on a fixed clock, `or_transport::clock`: each frame is a sixtieth
-of a second whatever it took, the game time moves a sixtieth a frame from
-where `world converge` last started it, and random draws start from one seed,
+of a second whatever it took, the game time moves a sixtieth a frame, and
+random draws start from one seed,
 so that what reads that clock draws the same frames in two runs.
 
 | Step | Does |
@@ -518,12 +545,13 @@ so that what reads that clock draws the same frames in two runs.
 | `shot NAME` | saves `NAME.png` |
 | `picker NAME` | saves `NAME.png` of Browse with nothing open, which is the start page |
 | `settings NAME PAGE` | draws the Settings page with that label, at its own window size |
-| `world camera X Y Z YAW PITCH [FOV]` | puts the World screen's camera at a place in metres, with its yaw and pitch in degrees (a yaw of 0 looks along +Y and a growing yaw turns towards −X) and, where given, its vertical field of view in degrees; it waits for the install's index first, because the viewer moves its camera when it takes one; the World panel's Copy the camera writes this line. Every `world` step needs `game gta6 FOLDER` and `workspace World` before it; after `game legacy FOLDER` or `game enhanced FOLDER` the World screen is [GTA V's](../features/GTA_V_World_Viewer.md#checking-it-without-a-window), which takes `camera`, `hour`, `clean`, `settle` and `dump` and refuses the rest |
-| `world hour H` | sets the hour, from 0 up to 24, of what the world places and of the light it is drawn in, and stops the day |
+| `world camera X Y Z YAW PITCH [FOV]` | puts the World screen's camera at a place in metres, with its yaw and pitch in degrees (a yaw of 0 looks along +Y and a growing yaw turns towards −X) and, where given, its vertical field of view in degrees; it waits for the install's index first, because the viewer moves its camera when it takes one; the World panel's Copy the camera writes this line. Every `world` step needs `game gta6 FOLDER` and `workspace World` before it; after `game legacy FOLDER` or `game enhanced FOLDER` the World screen is [GTA V's](../features/GTA_V_World_Viewer.md#checking-it-without-a-window), which takes `camera`, `hour`, `clean`, `settle`, `mode` and `dump`, and the steps its own document lists |
+| `world hour H` | sets the hour, from 0 up to 24, of what the world places, and stops the day; it changes no light of a world in a plain mode, and is the hour of the day a GTA V world in Shaded is lit by |
+| `world mode MODE` | draws the world in `wireframe`, `solid`, `material` or `shaded`, as its pills do, and fails where the world is not drawn in that mode; on a GTA V World screen `shaded` first reads the pack of the game's shaders, where the run has not, and a `world settle` after it waits for the pipelines too |
 | `world clean on`, `world clean off` | draws the world alone over the whole window, with no panel, line or toast over it, so that a `shot` is the frame at the size `size` gives; `off` puts the view back in the dock |
-| `world settle [SECONDS]` | draws frames until the viewer holds an index, waits for no map, model or texture, the exposure has arrived, and nothing streamed in has changed for two frames in a row; after `SECONDS`, 180 with no number, the run fails and says what was still arriving |
-| `world converge [SECONDS]` | over a settled world, twice in a row with nothing arriving, has the exposure taken whole from the camera's place and waits for it to arrive, then forgets the temporal history and draws 64 frames from the first camera offset with the game time started at nought, so that a `shot` after it is the same frame in any run; after `SECONDS`, 120 with no number, the run fails |
-| `world dump FILE` | writes, as JSON in the output folder, what the World screen's viewer wants and draws at its camera: the names of the maps wanted and loaded, the nodes of the loaded maps and those that draw by kind and level, the instances its lists draw, its far cards, the hour and the groups on, and each node that draws with how opaque, and under `frame` what the last frame drew and whether the game's passes lit it; `FILE` is a name, not a path |
+| `world settle [SECONDS]` | draws frames until the viewer holds an index, waits for no map, model or texture and for no water being read, and nothing streamed in has changed for two frames in a row; after `SECONDS`, 180 with no number, the run fails and says what was still arriving |
+| `world converge [SECONDS]` | the wait `world settle` makes, under the name the reference scripts call it by; after `SECONDS`, 120 with no number, the run fails |
+| `world dump FILE` | writes, as JSON in the output folder, what the World screen's viewer wants and draws at its camera: the names of the maps wanted and loaded, the nodes of the loaded maps and those that draw by kind and level, the instances its lists draw, its far cards (the stand-ins selected, which nothing draws), the hour and the groups on, and each node that draws with how opaque, and under `frame` what the last frame drew; `FILE` is a name, not a path |
 | `world shift DX DY DZ`, `world delete` | moves what a `click` selected by that many metres, or takes it out, as the Selection section's fields and button do: on a GTA V World screen in the project opened by `project FILE`, with the far models that stood for it alone; on a GTA VI World screen in the document of its map, a removal as a job the frames after it end. Both fail where nothing is selected |
 | `world modes MODE…` | streams the game modes named, each `base`, `story` or `minigames`, in place of those on; the groups on follow them |
 | `world fly VX VY VZ SECONDS` | draws frames for `SECONDS`, moving the World screen's camera by the velocity given in metres a second as each frame is drawn, so that a `world dump` after it sees the world as a moving camera does |
@@ -533,8 +561,9 @@ so that what reads that clock draws the same frames in two runs.
 | `world group ID on\|off` | switches the script-managed group whose id is `ID` in hexadecimal on or off, as ticking it in the World panel does; from then on the hour and the modes no longer set the groups |
 | `model perf FRAMES FILE [full]` | draws `FRAMES` frames of the open GTA VI model at rest, then as many with the camera turned once round it by even steps of its yaw, and writes as JSON in the output folder what they cost: each frame's time on the CPU, the three stages of its own passes where the device times them (the shadow, the targets, the mask and the meter), and what it asked of the device: passes, draws, bind groups set, the queue's writes and their bytes, buffer copies, and vertices times instances; before them, a digest of the bytes each target of its passes holds, by which two runs of one build are told apart, and the same digests drawn with the vertices fitted to each surface and with the most an instance has, which the step fails on where they differ; the step is refused unless the model is drawn in Shaded by its own passes. A frame draws again only the passes whose inputs moved, so at rest it draws no surface; with `full` every frame draws every pass, which is what a frame cost before that |
 | `model passes` | forgets every pass built of the open GTA VI model's own programs, so that the frames after it build them again with its maps decoded already: the log then says when its first frame and its last surface were drawn by them, and what each prepare cost |
+| `framerecord FILE` | draws one more frame and writes, as JSON in the output folder, the passes it began, by label and in order, and under each the draws that name a game program: the effect, the technique and how many instances (`or_renderer::recorder`) |
 | `compare NAME REFERENCE.png MEAN SHARE` | measures the shot `NAME` against the image at `REFERENCE.png`, which must be of its size: prints the mean absolute difference of red, green and blue in levels of 255 and the share of pixels with a channel more than 16 levels away, and saves `NAME.diff.png` beside the shot; a mean over `MEAN`, or a share over `SHARE` percent, fails the run at its end, so one run judges every comparison, and so does a reference that is not there. A line with one bound is refused: a mean alone lets through a small region that is wholly wrong |
-| `comparedump FILE REFERENCE.json` | holds the `world dump` written as `FILE` to the dump at `REFERENCE.json`, field by field over the list `COMPARED` of `src/self_check/shots/dumps.rs`: the camera, what is switched on, the maps wanted and loaded, the nodes by level, each node that draws with how opaque, the far cards, how many instances the frame was given and saw, and which pass lit it; the fields `LEFT_OUT` names there, how long a selection or a read took, how many reads the run made and what the device holds, are not compared. A field that differs, a field neither list names and a reference that is not there each fail the run at its end |
+| `comparedump FILE REFERENCE.json` | holds the `world dump` written as `FILE` to the dump at `REFERENCE.json`, field by field over the list `COMPARED` of `src/self_check/shots/dumps.rs`: the camera, what is switched on, the maps wanted and loaded, the nodes by level, each node that draws with how opaque, the far cards, and how many instances the frame was given and saw; the fields `LEFT_OUT` names there, how long a selection or a read took, how many reads the run made and what the device holds, are not compared. A field that differs, a field neither list names and a reference that is not there each fail the run at its end |
 
 A GTA VI model drawn in Shaded by its own translated programs has one developer
 option, the environment variable `OPENRAGE_GTA6_SHADED`: words separated by
@@ -604,18 +633,15 @@ before.
 
 | Check | What it holds | What it cannot see |
 |---|---|---|
-| the digests, `the_world_reads_as_its_reference_says` | exactly: the index's rows, the vertices, indices and materials of models, the level bytes of textures, the selection, the lights and the occluders at each camera of the script and over maps, and the day's sky, water and wind at its hours | the device and the frame: nothing is drawn |
-| the dumps, `comparedump` | exactly: at each shot, the maps wanted and loaded, each node that draws with how opaque, the far cards, how many instances the frame was given and saw, and whether the game's passes lit it | what a node looks like |
+| the digests, `the_world_reads_as_its_reference_says` | exactly: the index's rows, the vertices, indices and materials of models, the level bytes of textures, the water's quads and the ground under them, and the selection and the occluders at each camera of the script and over maps | the device and the frame: nothing is drawn |
+| the dumps, `comparedump` | exactly: at each shot, the maps wanted and loaded, each node that draws with how opaque, the far cards, and how many instances the frame was given and saw | what a node looks like |
 | the shots, `compare` | within two bounds a shot: the frame as it is drawn | a difference smaller than two runs of one build show |
 
 Every command takes the build from the environment: `OPENRAGE_GTA6_BUILD` is the folder that holds
 its archives and `OPENRAGE_GTA6_EXE` its executable, which the keys are read from. Set
-`OPENRAGE_CONFIG_DIR` to a scratch folder kept between runs, so the index is built once, and
-`OPENRAGE_GAME_PACK` to a baked shader pack. ⚠ With no pack the frame is lit by the plain pass,
-which draws no sky, sun or lamp, and a shot is then the same at every hour (measured: the noon and
-dusk shots of a run with no pack were the same file). A dump says which pass lit its frame
-(`frame.lit_by_the_game`), and `comparedump` fails a run lit by one pass against a reference lit by
-the other.
+`OPENRAGE_CONFIG_DIR` to a scratch folder kept between runs, so the index is built once. ⚠ A world
+is drawn in Material, which draws no sky, sun or lamp, so a shot is the same at every hour; no
+shader pack is read for it.
 
 **The shots and the dumps.** At the revision before the change, in a lane of it:
 
@@ -652,13 +678,13 @@ through the file kept there as a start of the viewer does, so that a second run 
 folder holds the index read back, and says what the kept file served. It digests each of the
 index's tables; the models of archetypes evenly spaced
 among those the index places, in the order of their words; textures of the packs evenly spaced in
-the order of their keys, and some of those the digested models name; the selection, the lights,
-the occluders and the day at each shot of the script; and the selection over maps evenly spaced
+the order of their keys, and some of those the digested models name; the water's quads and the
+ground under them; the selection and the occluders at each shot of the script; and the selection over maps evenly spaced
 among those that stream at rest. How many of each is a constant at the head of the suite. No name
-of the game is written in it: every set is chosen by its place in an order. It reads its cameras, hours,
-modes and weathers from the drawing script and refuses a step of it that it does not follow, a group
+of the game is written in it: every set is chosen by its place in an order. It reads its cameras, hours
+and modes from the drawing script and refuses a step of it that it does not follow, a group
 switched or a flight, so that the digests are never taken of another world than the shots
-(`the_reference_script_gives_the_suite_its_cameras_hours_modes_and_weathers`). It writes a reference that is not there and never writes over one, fails on a digest
+(`the_reference_script_gives_the_suite_its_cameras_hours_and_modes`). It writes a reference that is not there and never writes over one, fails on a digest
 that differs, one the reference lacks and one the world no longer gives, and skips unless the
 build and one of the two files are named. A part that moves the code the suite reads moves the
 suite's imports with it and changes nothing else of it: a digest whose making changed is a
@@ -669,7 +695,7 @@ part's dump field, 2026-11-27, load averages between 85 and 97 with other lanes 
 run of the script against a first (`compare` and `comparedump` over its twelve stops):
 
 - **The digests agree exactly**: 961 of 961, a held run against a written one.
-- **The 24 compared fields of every dump agree exactly.**
+- **The compared fields of every dump agree exactly.**
 - **What the device holds does not agree**, and those fields are left out of the comparison: the
   textures on the device differed in about one key in a hundred, the slots of the far stand-ins
   in most, and the draws of a frame by 4 in 4,775 at the interior. They follow the order in which

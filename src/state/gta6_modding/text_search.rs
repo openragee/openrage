@@ -23,7 +23,7 @@ use crate::state::rpf_archive_open::tree_verbs::{
     as_read_said, patched_said, plan_save, with_kept, write_planned, Found as RowAt, Replaced,
     Saved,
 };
-use crate::state::{AppState, DocumentId};
+use crate::state::{AppState, DocumentId, GateOutcome};
 
 /// The most bytes a text table read by the search inflates to.
 const LIMIT: u64 = 256 << 20;
@@ -361,10 +361,10 @@ impl AppState {
     pub(crate) fn text_install_root(&self, doc_id: DocumentId) -> Option<PathBuf> {
         let path = self.document(doc_id)?.path.as_deref()?;
         let (archive, _) = scanned_body(path)?;
-        let is_gta6 = |dir: &Path| {
+        let is_gta_vi = |dir: &Path| {
             or_title::Game::detect_from_root(dir).is_some_and(crate::state::gta_vi::read_by_scan)
         };
-        let install = archive.ancestors().skip(1).find(|&dir| is_gta6(dir));
+        let install = archive.ancestors().skip(1).find(|&dir| is_gta_vi(dir));
         install.or(archive.parent()).map(Path::to_path_buf)
     }
 
@@ -463,14 +463,15 @@ impl AppState {
     }
 
     /// Save every edited line of the last search into new copies of their archives in `folder`, on
-    /// a worker: each table into its own row, each archive into one copy.
+    /// a worker: each table into its own row, each archive into one copy. `Err` says why it did not
+    /// start, except a refusal of the write gate, which says so itself.
     pub(crate) fn save_gta6_text_edits(&mut self, folder: PathBuf) -> Result<(), String> {
         if running() {
             return Err(busy());
         }
         let searched = found().as_ref().map(|s| s.root.clone());
-        let in_game = searched.is_some_and(|root| super::mod_package::inside(&root, &folder));
-        if in_game || super::mod_package::in_a_gta6_install(&folder) {
+        // ⚠ The folder searched is the game's even with no title's marker, which the gate cannot see.
+        if searched.is_some_and(|root| super::mod_package::inside(&root, &folder)) {
             return Err(super::mod_package::in_game_folder(&folder));
         }
         let edits: Vec<Edit> = (found()
@@ -491,6 +492,11 @@ impl AppState {
         .collect();
         if edits.is_empty() {
             return Err(tr!("No text of the keys found is edited").to_string());
+        }
+        match self.gate_permits(Some(&folder)) {
+            GateOutcome::Proceed => {}
+            GateOutcome::Refused => return Ok(()),
+            GateOutcome::Confirm(_) => return Err(super::mod_package::in_game_folder(&folder)),
         }
         let (cancel, progress) = (Cancel::new(), Progress::new());
         *lock(&RUNNING) = Some(Running {

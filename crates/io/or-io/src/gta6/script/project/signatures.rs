@@ -28,7 +28,7 @@ use crate::gta6::script::ir::{
 use crate::gta6::script::passes::types::yielded_shape;
 use crate::gta6::script::print::cells_of;
 use crate::gta6::script::program::Program;
-use crate::gta6::script::Names;
+use crate::gta6::script::{Names, Options, Pass};
 
 #[path = "signatures_arguments.rs"]
 mod arguments;
@@ -324,6 +324,125 @@ pub fn settle(project: &mut Project) {
     project.unseen.clear();
     project.unseen_slots.clear();
     project.blind_natives = false;
+}
+
+/// Gives [`by_calls`] the plain kind a natives list states each native's result is, by the key a call names the native by, with the cells the list says its arguments fill; what a typing after it rests on it is kept apart in [`Project::stated`].
+// ⚠ The list's word, which may be another title's, and which says nothing of what the native
+// leaves in the cell's upper half: a grade of its own, never a proof of how a cell is widened.
+pub fn state_natives(project: &mut Project, names: &Names) {
+    let mut stated = BTreeMap::new();
+    let of = |hash: u64| {
+        let signature = names.native_signature(hash)?;
+        let (result, cells) = (signature.result.as_ref()?, signature.param_cells()?);
+        let plain = result.cells == 1 && arguments::Plain::of(&result.kind).is_some();
+        plain.then(|| (result.kind.clone(), cells))
+    };
+    // A compiled program names a native by its handler's address, a listing by its hash.
+    let hashes = names.natives.iter().flat_map(|list| list.hashes());
+    for hash in hashes {
+        stated.extend(of(hash).map(|held| (hash, held)));
+    }
+    for (rva, hash) in &names.native_hashes {
+        stated.extend(of(*hash).map(|held| (u64::from(*rva), held)));
+    }
+    project.natives_stated = stated;
+}
+
+/// The places of `program`, its parameters and results, that [`by_calls`] typed on a natives list's word, each by its function's name, for the header; `None` where none, or where `native-types` is off.
+pub fn stated_places(
+    project: &Project,
+    names: &Names,
+    options: &Options,
+    program: u32,
+) -> Option<Vec<String>> {
+    let stated = &project.stated;
+    if !options.on(Pass::NativeTypes) || !stated.touches(program) {
+        return None;
+    }
+    let name = |key: &FunctionKey| match names.function(*key) {
+        Some(name) => name.to_owned(),
+        None => format!("func_{:06X}", key.at()),
+    };
+    let mut places: Vec<String> = Vec::new();
+    for (key, cells) in stated
+        .cells
+        .iter()
+        .filter(|(key, _)| key.program() == program)
+    {
+        places.extend(cells.iter().map(|cell| format!("{} p{cell}", name(key))));
+    }
+    let results = stated.results.iter().filter(|key| key.program() == program);
+    places.extend(results.map(|key| format!("the result of {}", name(key))));
+    let slots = stated.slots.iter().filter(|key| key.program() == program);
+    places
+        .extend(slots.map(|key| format!("the result of a call through the slot of {}", name(key))));
+    (!places.is_empty()).then_some(places)
+}
+
+/// What a place the header names as stated by a natives list is, said once among the conventions.
+pub const STATED_SAID: &str = "a place the natives' line of a header names as stated by it, by the natives list \
+                               (func_X p1, the result of func_X), or counts so, is of the kind the list states \
+                               of a native's result some call hands it or some return hands back: the list's \
+                               word, which says nothing of the cell above 32 bits, and no proof; off with --no \
+                               native-types";
+
+/// Takes back what [`by_calls`] typed that `options` turn off: every plain kind and every widening it proved with `interproc` off, and every kind that rests on a natives list's word with `native-types` off; objects stay.
+// ⚠ A plain kind is given only to a cell, a result or a slot result of no kind before, so what
+// is taken back is `Unknown` again, as a project built with the pass off holds.
+pub fn switched(project: &mut Project, options: &Options) {
+    let plain = !options.on(Pass::Interproc);
+    if !plain && options.on(Pass::NativeTypes) {
+        return;
+    }
+    let stated = std::mem::take(&mut project.stated);
+    let mut handed = std::mem::take(&mut project.handed);
+    for (key, cells) in &mut handed {
+        let said = stated.cells.get(key);
+        let Some(held) = project.signatures.get_mut(key) else {
+            continue;
+        };
+        cells.retain(|cell| {
+            let param = param_at(held, *cell).and_then(|n| held.params.get_mut(n));
+            let Some(param) = param.filter(|param| arguments::Plain::of(&param.kind).is_some())
+            else {
+                return true;
+            };
+            let gone = plain || said.is_some_and(|said| said.contains(cell));
+            if gone {
+                param.kind = Kind::Unknown;
+            }
+            !gone
+        });
+    }
+    handed.retain(|_, cells| !cells.is_empty());
+    project.handed = handed;
+    let returned = std::mem::take(&mut project.returned);
+    for key in returned {
+        let held = project.signatures.get_mut(&key);
+        let Some(held) = held.filter(|held| arguments::Plain::of(&held.result).is_some()) else {
+            project.returned.insert(key);
+            continue;
+        };
+        match plain || stated.results.contains(&key) {
+            true => held.result = Kind::Unknown,
+            false => {
+                project.returned.insert(key);
+            }
+        }
+    }
+    if plain {
+        arguments::unwiden(project);
+    }
+    for function in std::mem::take(&mut project.slots_typed) {
+        match plain || stated.slots.contains(&function) {
+            true => {
+                project.slot_results.remove(&function);
+            }
+            false => {
+                project.slots_typed.insert(function);
+            }
+        }
+    }
 }
 
 /// Notes what code that no part reads may call or refer to: `named`, or, where its instructions were not read either, any function of `program` and of each program in `imports`.

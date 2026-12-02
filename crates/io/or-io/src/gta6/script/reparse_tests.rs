@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
-
 use super::*;
 use crate::gta6::script::ir::{Returns, TypeKey, VmType};
 use crate::gta6::script::listing::Listing;
 use crate::gta6::script::tree::{Arm, Catch, Group, Guard, Label, Sugar};
 use crate::gta6::script::{print, sample, Stats};
+use std::collections::BTreeMap;
 
 fn function(body: Vec<tree::Stmt>) -> tree::Function {
     let head = Head {
@@ -593,6 +592,57 @@ fn compound(part: Stmt) -> tree::Stmt {
 }
 
 #[test]
+fn a_form_not_read_back_yet_is_counted_by_name_and_not_compared() {
+    let one = || vec![simple(set(Var::Local(0), p(0)))];
+    let lambda = "    local_0 = (Cell p1) => DEMO.USE(p1);\n";
+    assert_eq!(
+        unread_of(one(), lambda).as_deref(),
+        Some("a lambda written where it is bound")
+    );
+    let block = "    local_0 = (Cell p1) =>\n    {\n        DEMO.USE(p1);\n    };\n";
+    assert_eq!(
+        unread_of(one(), block).as_deref(),
+        Some("a lambda written where it is bound")
+    );
+    // An initialiser of no fields by name, as a collection's is.
+    let made = "    local_0 = new type_0123456789ABCDEF { 1, 0.2f };\n";
+    assert_eq!(
+        unread_of(one(), made).as_deref(),
+        Some("an object written with its fields")
+    );
+    let cached = "    local_0 = Global_28 ??= Global_20.func_000100;\n";
+    assert_eq!(source_says(one(), cached), Ok(false));
+    let tested = "    local_0 = p0 is type_0123456789ABCDEF t;\n";
+    assert_eq!(unread_of(one(), tested).as_deref(), Some("is"));
+    // A label of a case by its text is the number the text stands for; one by its number is, and is no assignment.
+    let by_text = "    goto case Hash(\"x\");\n";
+    assert_eq!(unread_of(one(), by_text), None);
+    assert_eq!(source_says(one(), "    goto case 3;\n"), Ok(false));
+    // What the function holds of a form not held yet stops the comparison just as well.
+    let boxed_pair = || {
+        let boxed = |e: Expr| intrinsic("box<int>", vec![e]);
+        vec![used(builtin(
+            "System.Object.Equals",
+            vec![boxed(p(0)), boxed(p(1))],
+        ))]
+    };
+    let written = "    DEMO.USE(p0 == p1);\n";
+    assert_eq!(
+        unread_of(boxed_pair(), written).as_deref(),
+        Some("a boxed value compared or converted")
+    );
+    // A form read and a statement that differs before it is a difference, not a form unread.
+    let before = format!("    local_0 = p1;\n{lambda}");
+    let two = || {
+        vec![
+            simple(set(Var::Local(0), p(0))),
+            simple(set(Var::Local(0), p(0))),
+        ]
+    };
+    assert_eq!(source_says(two(), &before), Ok(false));
+}
+
+#[test]
 fn what_the_source_level_writes_of_a_compound_and_an_await_reads_back() {
     let body = vec![
         compound(set(Var::Local(1), op(BinOp::Add, local(1), p(0)))),
@@ -619,3 +669,27 @@ fn what_the_source_level_writes_of_a_compound_and_an_await_reads_back() {
 
 #[path = "reparse_source_tests.rs"]
 mod source;
+
+/// Whether text written by hand as the source level writes `body`, every pass on, says the same as `body`; a form not read back yet is the error it is.
+fn source_says(body: Vec<tree::Stmt>, lines: &str) -> Result<bool, ReparseError> {
+    method_says(body, lines, false)
+}
+
+/// [`source_says`], of the text of a method whose receiver is its first parameter where `receiver` says so.
+fn method_says(body: Vec<tree::Stmt>, lines: &str, receiver: bool) -> Result<bool, ReparseError> {
+    let text = text_of(lines).replace("var", "Cell");
+    match agrees_source(&function(body), &text, Options::default(), receiver) {
+        Ok(()) => Ok(true),
+        Err(ReparseError::Differs { .. }) => Ok(false),
+        Err(other) => Err(other),
+    }
+}
+
+/// The form `lines` holds that is not read back yet, where reading them back stopped at one.
+fn unread_of(body: Vec<tree::Stmt>, lines: &str) -> Option<String> {
+    match source_says(body, lines) {
+        Err(ReparseError::Unread { form, .. }) => Some(form),
+        Ok(_) => None,
+        Err(other) => panic!("{other}\nin:\n{lines}"),
+    }
+}

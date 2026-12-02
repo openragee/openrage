@@ -11,7 +11,7 @@ use or_io::meta::{MetaInstance, Value};
 /// Prints the lines of `instance`, read with `layout`; nothing for a form that is not GTA VI's.
 pub(crate) fn print_text_names(layout: &MetaLayout, instance: &MetaInstance) {
     let gta6 = match &layout.container {
-        ContainerLayout::Pso(p) => p.is_table_form() || p.is_gta6(),
+        ContainerLayout::Pso(p) => p.is_table_form() || p.is_gta_vi(),
         ContainerLayout::Rbm(r) => r.seal.is_none(),
         _ => false,
     };

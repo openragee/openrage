@@ -136,7 +136,7 @@ publication (R66g, R66h).
 | `crates/title/` | or-title |
 | `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-worlds |
 | `crates/runtime/` | or-anim, or-renderer, or-simulation |
-| `crates/tools/` | or-cli (`openrage-cli`), or-shader-front, or-shader-tool, xtask |
+| `crates/tools/` | or-cli (`openrage-cli`), or-loader (`openrage-loader`), or-shader-front, or-shader-tool, xtask |
 | `src/` | the `openrage` app, which also builds the `openrage-cli` binary |
 
 - **Dependencies run one way:** foundation → io → title → domain → runtime →
@@ -482,6 +482,11 @@ that belongs in the commit and the pull request.
 - Panels are a registry keyed by a string id (`src/ui/panel_registry.rs`,
   registered in `src/ui/panels/registry.rs`), and `src/ui/dock_layout.rs`
   persists a dock arrangement.
+- **A Shaded frame is drawn by the game's own programs (owner, 2026-11-30).** Never hand-write
+  shading, lighting, sky, water, shadow or post code for Shaded where a compiled program of the
+  game does it: translate it, run it, and feed it as the game does. The World screen opens in
+  Shaded. Overlays and the other modes are OpenRage's own
+  ([Shaded_World_Plan.md](docs/direction/Shaded_World_Plan.md)).
 - `src/ui/timeline/` is a format-agnostic widget (`TimelineSource`) shared by
   the particle and animation timelines.
 
@@ -537,6 +542,7 @@ The module table and the app's traps are in
 - [GTA_V_World_Viewer.md](docs/features/GTA_V_World_Viewer.md): the World screen over a GTA V install, the
   sections its panel shows by capability, and what the plain pass does not draw yet.
 - [Unified_World_Plan.md](docs/direction/Unified_World_Plan.md): one world core and an adapter crate for each game, and the rows of R71.
+- [Shaded_World_Plan.md](docs/direction/Shaded_World_Plan.md): the rule that Shaded runs the game's own programs, what hand-written render code goes, and the rows of R74.
 - [GTA_VI_Script_Decompiler.md](docs/features/GTA_VI_Script_Decompiler.md): what is read of
   a compiled GTA VI script, the levels, the passes, the names lists, and its commands.
 - [CLI_Server_Protocol.md](docs/reference/CLI_Server_Protocol.md), with

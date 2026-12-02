@@ -369,12 +369,12 @@ impl AppState {
     /// Harvest the names of the GTA VI folder open in a tab, the tab in front first; a toast
     /// where no tab holds one.
     pub fn harvest_names_of_the_open_gta6_folder(&mut self) {
-        let is_gta6 = |folder: &PathBuf| {
+        let is_gta_vi = |folder: &PathBuf| {
             let game = or_title::Game::detect_from_root(folder);
             folder.is_dir() && game.is_some_and(super::gta_vi::read_by_scan)
         };
         let tabs = (self.active_document().into_iter()).chain(self.documents.iter());
-        let root = tabs.filter_map(|doc| doc.path.clone()).find(is_gta6);
+        let root = tabs.filter_map(|doc| doc.path.clone()).find(is_gta_vi);
         match root {
             Some(root) => self.harvest_gta6_names(&root),
             None => self.show_info_toast(tr!(

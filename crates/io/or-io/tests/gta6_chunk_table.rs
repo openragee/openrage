@@ -14,7 +14,6 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use byteorder::{ByteOrder, LE};
 use or_io::container::rpf::gta6_chunk_table::{author, cell_offset, decode, Chunk};
 use or_io::container::rpf::{Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_test_support::skip_install;
@@ -137,14 +136,14 @@ fn check_row(mount: &Gta6Mount, index: usize, at: usize, t: &mut Tally) -> Optio
             return None;
         }
     };
-    let heap = at + LE::read_u32(&cell[0..]) as usize;
+    let heap = at + u32::from_le_bytes(cell[0..4].try_into().unwrap()) as usize;
     let stored_words: Vec<u64> = bytes[heap..heap + 8 * words.len()]
         .as_chunks::<8>()
         .0
         .iter()
         .map(|w| u64::from_le_bytes(*w))
         .collect();
-    if u1 != LE::read_u32(&cell[4..]) || words != stored_words {
+    if u1 != u32::from_le_bytes(cell[4..8].try_into().unwrap()) || words != stored_words {
         fail(
             t,
             "authored cell or heap differs from the stored bytes".into(),

@@ -5,7 +5,7 @@
 use super::*;
 
 #[test]
-fn the_reference_script_gives_the_suite_its_cameras_hours_modes_and_weathers() {
+fn the_reference_script_gives_the_suite_its_cameras_hours_and_modes() {
     let read = stops(
         "# a comment\nsize 1600 900\ngame gta6 ${BUILD}\nworkspace World\nworld clean on\n\n\
          world hour 9\nworld camera 1 2 3 45 -10 60\nworld settle 30\nworld converge\nshot a\n\
@@ -14,19 +14,12 @@ fn the_reference_script_gives_the_suite_its_cameras_hours_modes_and_weathers() {
     .expect("a script");
     let (base, story) = (Mode::Base.bit(), Mode::Story.bit());
     let seen: Vec<_> = (read.iter())
-        .map(|stop| (stop.name.as_str(), stop.hour, stop.modes, stop.weather))
+        .map(|stop| (stop.name.as_str(), stop.hour, stop.modes))
         .collect();
-    assert_eq!(
-        seen,
-        [
-            ("a", 9.0, base, WeatherState::Clear),
-            ("b", 21.5, base | story, WeatherState::Rain)
-        ]
-    );
+    assert_eq!(seen, [("a", 9.0, base), ("b", 21.5, base | story)]);
     assert_eq!(read[0].pose.position, Vec3::new(1.0, 2.0, 3.0));
     assert!(stops("shot a").is_err(), "a shot before any camera");
     assert!(stops("world modes all").is_err());
-    assert!(stops("world weather snow").is_err());
     // ⚠ A step that changes the world and that the digests do not follow is refused, not passed over.
     for unfollowed in [
         "world group 1A2B on",

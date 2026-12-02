@@ -308,6 +308,25 @@ fn function_head(head: &str) -> Option<&str> {
     (is_name(name) && !NOT_A_HEAD.contains(&name) && words.all(typed)).then_some(name)
 }
 
+/// The name of the property or indexer a line is the head of, where a comment notes the function it is an accessor of: words, then a name, or `this[..]` for an indexer.
+fn member_head(head: &str) -> Option<&str> {
+    if head.contains(['(', '=', ';', '{']) {
+        return None;
+    }
+    if head.ends_with(']') {
+        return head.contains(" this[").then_some("this");
+    }
+    let mut words = head.split_whitespace();
+    let name = words.next_back()?;
+    let typed = |word: &str| {
+        let plain = |c: char| c.is_alphanumeric() || "_<>[],.?*".contains(c);
+        word.chars().all(plain) && !NOT_A_HEAD.contains(&word)
+    };
+    let mut before = words.peekable();
+    let some = before.peek().is_some();
+    (is_name(name) && !NOT_A_HEAD.contains(&name) && some && before.all(typed)).then_some(name)
+}
+
 /// The name of the type a line is the head of.
 fn class_head(head: &str) -> Option<&str> {
     if head.contains(['(', '=', ';']) {
@@ -353,9 +372,12 @@ fn outline_of(text: &str, program: &Program) -> Vec<OutlineRow> {
     // The rows whose closing brace is still to come, each with the indent of its head.
     let mut open: Vec<(usize, usize)> = Vec::new();
     let mut lines = text.lines().enumerate().peekable();
+    // The offset a line of a slot name alone notes of the head right under it.
+    let mut above: Option<u32> = None;
     while let Some((n, line)) = lines.next() {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
         let body = line.trim_start();
+        let over = std::mem::take(&mut above);
         let indent = line.len() - body.len();
         let depth = u8::try_from(open.len()).unwrap_or(u8::MAX);
         if body == "}" {
@@ -365,6 +387,10 @@ fn outline_of(text: &str, program: &Program) -> Vec<OutlineRow> {
                     row.lines = n.saturating_sub(row.line) + 1;
                 }
             }
+            continue;
+        }
+        if let Some(at) = body.strip_prefix("// ").and_then(stated_offset) {
+            above = Some(at);
             continue;
         }
         if let Some((name, at)) = bodiless(body) {
@@ -380,13 +406,14 @@ fn outline_of(text: &str, program: &Program) -> Vec<OutlineRow> {
         }
         // A listing's own syntax ends a head with its offset as a comment, and the source level so
         // ends the head of a function whose name states no offset.
-        let (head, noted) = match body.split_once(" //") {
+        let (head, mut noted) = match body.split_once(" //") {
             Some((head, comment)) => (head.trim_end(), noted_offset(comment.trim())),
-            None => (body.trim_end(), None),
+            None => (body.trim_end(), over),
         };
+        let mut head = head.to_owned();
         // A class head too long for its line goes on over lines indented under it, each but the
         // last ending on a comma.
-        if head.ends_with(',') && class_head(head).is_some() {
+        if head.ends_with(',') && class_head(&head).is_some() {
             let deeper = |next: &str| {
                 let rest = next.strip_prefix(&line[..indent]);
                 rest.is_some_and(|rest| rest.starts_with(CONTINUED))
@@ -400,14 +427,51 @@ fn outline_of(text: &str, program: &Program) -> Vec<OutlineRow> {
                 }
             }
         }
+        // So does a function head, its brackets closed on its last line, which notes its offset.
+        let unclosed = |head: &str| head.matches('(').count() > head.matches(')').count();
+        if head.ends_with(',') && unclosed(&head) && class_head(&head).is_none() {
+            let deeper = |next: &str| {
+                let rest = next.strip_prefix(&line[..indent]);
+                rest.is_some_and(|rest| rest.starts_with(CONTINUED))
+            };
+            while unclosed(&head) && (lines.peek()).is_some_and(|(_, next)| deeper(next)) {
+                let Some((_, next)) = lines.next() else {
+                    break;
+                };
+                let (part, comment) = match next.trim().split_once(" //") {
+                    Some((part, comment)) => (part.trim_end(), noted_offset(comment.trim())),
+                    None => (next.trim_end().trim_start(), None),
+                };
+                head.push(' ');
+                head.push_str(part);
+                noted = comment.or(noted);
+            }
+        }
+        // A property written as one expression is a row of its one line, by the function its comment notes.
+        let bodied = head
+            .strip_suffix(';')
+            .and_then(|head| head.split_once(" => "));
+        if let (Some(at), Some(name)) = (noted, bodied.and_then(|(head, _)| member_head(head))) {
+            rows.push(OutlineRow {
+                name: name.to_owned(),
+                line: n,
+                lines: 1,
+                depth,
+                class: false,
+                at: Some(at),
+            });
+            continue;
+        }
         let opens =
             (lines.peek()).is_some_and(|(_, next)| next.strip_prefix(&line[..indent]) == Some("{"));
         if !opens {
             continue;
         }
-        let found = match class_head(head) {
+        let found = match class_head(&head) {
             Some(name) => Some((name, true)),
-            None => function_head(head).map(|name| (name, false)),
+            None => function_head(&head)
+                .or_else(|| noted.and_then(|_| member_head(&head)))
+                .map(|name| (name, false)),
         };
         if let Some((name, class)) = found {
             open.push((rows.len(), indent));

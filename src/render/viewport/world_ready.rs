@@ -10,15 +10,15 @@
 use std::collections::HashMap;
 
 use glam::Vec3;
+use or_world_gta6::index::ModelRef;
 
 use super::textures::{self, Texture};
-use super::{material, Slot, WorldGpu};
-use crate::state::gta6_world::worldview::index::ModelRef;
+use super::{Slot, WorldGpu};
 use crate::state::gta6_world::worldview::CpuModel;
 
 /// What a model read and not yet on the device will sample: the distance each of its levels ends
-/// at, and each map no model holds itself with its level, mesh density and whether it is read whole.
-pub(super) type Early = (Vec<f32>, Vec<(usize, u64, f32, bool)>);
+/// at, and each map with its level and mesh density.
+pub(super) type Early = (Vec<f32>, Vec<(usize, u64, f32)>);
 
 impl WorldGpu {
     /// Note what `read`, the model `model` read and not yet put on the device, will sample; whether it was not noted before.
@@ -26,21 +26,12 @@ impl WorldGpu {
         if self.early.contains_key(&model) {
             return false;
         }
-        let own = |key: &u64| read.palettes.iter().any(|(k, _)| k == key);
         let mut maps = Vec::new();
         for (level, lod) in read.lods.iter().enumerate() {
             for mesh in &lod.meshes {
                 let density = textures::density(&mesh.vertices, &mesh.indices);
-                for (at, key) in material::slots_of(&mesh.material).into_iter().enumerate() {
-                    let Some(key) = key.filter(|key| !own(key)) else {
-                        continue;
-                    };
-                    maps.push((
-                        level,
-                        key,
-                        density,
-                        material::read_whole(&mesh.material, at),
-                    ));
+                if let Some(key) = mesh.material.colour {
+                    maps.push((level, key, density));
                 }
             }
         }
@@ -63,8 +54,8 @@ impl WorldGpu {
             let Some((untils, maps)) = self.early.get(model) else {
                 continue;
             };
-            for (level, key, density, whole) in maps {
-                if self.textures.map.contains_key(key) || self.palettes.contains_key(key) {
+            for (level, key, density) in maps {
+                if self.textures.map.contains_key(key) {
                     continue;
                 }
                 let from = level
@@ -72,27 +63,22 @@ impl WorldGpu {
                     .and_then(|before| untils.get(before))
                     .map_or(0.0, |until| until * lod_scale);
                 let near = away.max(from);
-                let pixels = match whole {
-                    true => most_side,
-                    false => textures::pixels(*density, near, 1.0, per_metre, most_side),
-                };
+                let pixels = textures::pixels(*density, near, 1.0, per_metre, most_side);
                 asks.push((near, *key, pixels));
             }
         }
         asks
     }
 
-    /// The maps the meshes of `lods` sample that no model holds itself, with each one's level and mesh density, and whether it is read whole.
+    /// The maps the meshes of `lods` sample, with each one's level and mesh density.
     fn maps_of<'a>(
         &'a self,
         lods: &'a [super::Lod],
-    ) -> impl Iterator<Item = (usize, u64, f32, bool)> + 'a {
+    ) -> impl Iterator<Item = (usize, u64, f32)> + 'a {
         lods.iter().enumerate().flat_map(move |(level, lod)| {
-            lod.meshes.iter().flat_map(move |mesh| {
-                let material = &self.materials[mesh.material as usize];
-                (material.maps.iter().zip(material.whole))
-                    .filter_map(move |(key, whole)| Some((level, (*key)?, mesh.density, whole)))
-                    .filter(|(_, key, ..)| !self.palettes.contains_key(key))
+            lod.meshes.iter().filter_map(move |mesh| {
+                let key = self.materials[mesh.material as usize].colour?;
+                Some((level, key, mesh.density))
             })
         })
     }
@@ -163,7 +149,7 @@ impl WorldGpu {
                 continue;
             };
             let away = nearest.get(model).copied().unwrap_or(eye.distance(*at));
-            for (level, key, density, whole) in self.maps_of(lods) {
+            for (level, key, density) in self.maps_of(lods) {
                 // A level draws from where the one before it ends.
                 let from = level
                     .checked_sub(1)
@@ -173,10 +159,7 @@ impl WorldGpu {
                     Some(Texture::Ready(_)) => kept.push(key),
                     Some(Texture::Missing) => {}
                     None => {
-                        let pixels = match whole {
-                            true => most_side,
-                            false => textures::pixels(density, near, 1.0, per_metre, most_side),
-                        };
+                        let pixels = textures::pixels(density, near, 1.0, per_metre, most_side);
                         asks.push((near, key, pixels));
                     }
                 }

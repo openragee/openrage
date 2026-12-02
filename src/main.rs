@@ -61,6 +61,8 @@ fn main() {
         std::process::exit(photo_serve::run(&args));
     }
 
+    // ⚠ Before diagnostics or any panel asks for translated text, which fixes the languages for the process.
+    state::read_the_languages();
     diagnostics::install();
 
     if std::env::args().nth(1).as_deref() == Some("--photo") {

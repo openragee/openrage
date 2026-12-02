@@ -8,6 +8,8 @@
 use std::collections::BTreeMap;
 
 use or_io::Generation;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::contribution::is_type;
@@ -106,7 +108,8 @@ pub enum OutputKind {
 }
 
 /// The layout of resource a build ships, which the screen calls the edition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum Target {
     Legacy,
     Enhanced,
@@ -198,7 +201,34 @@ impl Module {
             extra,
         }
     }
+}
 
+/// Why a change to a project's container was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ContainerError {
+    #[error("content `{id}` is not the project's own Files content, so it states no file type")]
+    NotOwnFiles { id: String },
+    #[error("`{path}` is not a path inside the project: it needs `/` between names, and names every host can create")]
+    InvalidPath { path: String },
+    #[error("`{file_type}` is not a type the game knows by name: capitals, digits and underscores, such as HANDLING_FILE")]
+    InvalidFileType { file_type: String },
+    #[error("`{name}` cannot name a folder on every machine: it needs no slash, colon or other reserved character, no leading dot and no trailing dot or space")]
+    InvalidBuildName { name: String },
+    #[error("a build already writes a resource named `{name}`")]
+    DuplicateBuildName { name: String },
+    #[error("the project declares no build `{id}`")]
+    UnknownBuild { id: String },
+    #[error("the project holds no content `{id}`")]
+    UnknownContent { id: String },
+    #[error("build `{build}` takes `{content}` twice")]
+    DuplicateTake { build: String, content: String },
+    #[error(
+        "`{total}` is not the name of a figure: the build's ceiling on {total} is `max_{total}`"
+    )]
+    TotalUsedAsLimit { total: &'static str },
+}
+
+impl Module {
     /// Whether its folder is another project's, read here and written there ([`crate::links`]).
     pub fn is_link(&self) -> bool {
         self.extra.get(LINK_KEY) == Some(&Value::Bool(true))
@@ -215,17 +245,20 @@ impl Module {
     /// State the type the game is told for the file at `path` inside the project, or take the statement away.
     ///
     /// ⚠ Only the project's own Files content states one: a link's files are stated in the project that holds them.
-    pub fn set_file_type(&mut self, path: &str, file_type: Option<&str>) -> Result<(), String> {
+    pub fn set_file_type(
+        &mut self,
+        path: &str,
+        file_type: Option<&str>,
+    ) -> Result<(), ContainerError> {
         if self.kind != ModuleKind::Files || self.is_link() {
-            return Err(format!(
-                "content `{}` is not the project's own Files content, so it states no file type",
-                self.id
-            ));
+            return Err(ContainerError::NotOwnFiles {
+                id: self.id.clone(),
+            });
         }
         if !path.split('/').all(is_component) {
-            return Err(format!(
-                "`{path}` is not a path inside the project: it needs `/` between names, and names every host can create"
-            ));
+            return Err(ContainerError::InvalidPath {
+                path: path.to_string(),
+            });
         }
         let mut types = match self.extra.remove(FILE_TYPES_KEY) {
             Some(Value::Object(types)) => types,
@@ -242,9 +275,9 @@ impl Module {
             }
             Some(ty) => {
                 put_back(&mut self.extra, types);
-                return Err(format!(
-                    "`{ty}` is not a type the game knows by name: capitals, digits and underscores, such as HANDLING_FILE"
-                ));
+                return Err(ContainerError::InvalidFileType {
+                    file_type: ty.to_string(),
+                });
             }
             None => {
                 types.remove(path);
@@ -284,7 +317,7 @@ impl Container {
         name: &str,
         kind: OutputKind,
         target: Option<Target>,
-    ) -> Result<String, String> {
+    ) -> Result<String, ContainerError> {
         self.check_build_name(name, None)?;
         let id = unique_id(name, self.outputs.iter().map(|o| o.id.as_str()));
         let take: Vec<&str> = self.modules.iter().map(|m| m.id.as_str()).collect();
@@ -295,16 +328,18 @@ impl Container {
     }
 
     /// Why `name` cannot be the name of the build `build` (none for a new one), none when it can.
-    pub fn check_build_name(&self, name: &str, build: Option<&str>) -> Result<(), String> {
+    pub fn check_build_name(&self, name: &str, build: Option<&str>) -> Result<(), ContainerError> {
         if !is_name(name) {
-            return Err(format!(
-                "`{name}` cannot name a folder on every machine: it needs no slash, colon or other reserved character, no leading dot and no trailing dot or space"
-            ));
+            return Err(ContainerError::InvalidBuildName {
+                name: name.to_string(),
+            });
         }
         let taken = (self.outputs.iter())
             .any(|o| Some(o.id.as_str()) != build && o.name.eq_ignore_ascii_case(name));
         if taken {
-            return Err(format!("a build already writes a resource named `{name}`"));
+            return Err(ContainerError::DuplicateBuildName {
+                name: name.to_string(),
+            });
         }
         Ok(())
     }
@@ -340,34 +375,46 @@ impl Container {
     /// ⚠ What is kept is checked after the change: the name can name a folder and no other build writes it,
     /// every content it takes is the project's and is taken once, and a named limit is not one of the totals
     /// that `max_files` and `max_bytes` own. The id never changes.
-    pub fn edit_build(&mut self, id: &str, change: impl FnOnce(&mut Output)) -> Result<(), String> {
+    pub fn edit_build(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut Output),
+    ) -> Result<(), ContainerError> {
         let at = (self.outputs.iter().position(|o| o.id == id))
-            .ok_or_else(|| format!("the project declares no build `{id}`"))?;
+            .ok_or_else(|| ContainerError::UnknownBuild { id: id.to_string() })?;
         let mut edited = self.outputs[at].clone();
         change(&mut edited);
         edited.id = id.to_string();
         self.check_build_name(&edited.name, Some(id))?;
         for (n, taken) in edited.take.iter().enumerate() {
             if self.module(taken).is_none() {
-                return Err(format!("the project holds no content `{taken}`"));
+                return Err(ContainerError::UnknownContent { id: taken.clone() });
             }
             if edited.take[..n].contains(taken) {
-                return Err(format!("build `{id}` takes `{taken}` twice"));
+                return Err(ContainerError::DuplicateTake {
+                    build: id.to_string(),
+                    content: taken.clone(),
+                });
             }
         }
         if let Some(total) = TOTALS.iter().find(|t| edited.limits.contains_key(**t)) {
-            return Err(format!(
-                "`{total}` is not the name of a figure: the build's ceiling on {total} is `max_{total}`"
-            ));
+            return Err(ContainerError::TotalUsedAsLimit { total });
         }
         self.outputs[at] = edited;
         Ok(())
     }
 
     /// Make the build `build` take the content `content`, or leave it out, keeping the order of the content.
-    pub fn set_taken(&mut self, build: &str, content: &str, taken: bool) -> Result<(), String> {
+    pub fn set_taken(
+        &mut self,
+        build: &str,
+        content: &str,
+        taken: bool,
+    ) -> Result<(), ContainerError> {
         if self.module(content).is_none() {
-            return Err(format!("the project holds no content `{content}`"));
+            return Err(ContainerError::UnknownContent {
+                id: content.to_string(),
+            });
         }
         let order: Vec<String> = self.modules.iter().map(|m| m.id.clone()).collect();
         let place = move |id: &String| order.iter().position(|m| m == id).unwrap_or(usize::MAX);

@@ -235,15 +235,17 @@ pub fn inline(body: &tree::Function) -> Option<Inline<'_>> {
     }
 }
 
-/// The functions of its own program that `binder` binds as a lambda where the body may be written in place: at one place, to a holder in a global or to a closure object made outside every loop.
+/// The functions of its own program that `binder` binds as a lambda where the body may be written in place: at one place, to a holder in a global or to a closure object made outside every loop, or made by a statement of a loop's body that declares its variable.
 // ⚠ A closure object made in a loop is another object each round: a body written in place
-// would read the one variable that holds the last of them. A jump back may close a loop no
-// statement shows, so a function that holds one gives none.
+// reads the variable that holds it, which is one variable over the rounds unless it is declared
+// in the loop's body. A jump back may close a loop no statement shows, so a function that holds
+// one gives none.
 pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
     let program = binder.head.program;
     if !forward_only(&binder.body) {
         return BTreeSet::new();
     }
+    let rounds = per_round(binder);
     let mut looped: BTreeSet<Var> = BTreeSet::new();
     let mut work: Vec<(&[Stmt], bool)> = vec![(binder.body.as_slice(), false)];
     while let Some((list, within)) = work.pop() {
@@ -270,8 +272,9 @@ pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
             );
         }
     }
-    // Each body with the times it is bound and what it is bound to the last time.
-    let mut bound: BTreeMap<u32, (u32, Option<Var>)> = BTreeMap::new();
+    // Each body with the times it is bound and what it is bound to the last time: a variable,
+    // nothing, or something else.
+    let mut bound: BTreeMap<u32, (u32, Option<Option<Var>>)> = BTreeMap::new();
     tree::each_expr(&binder.body, &mut |top| {
         top.walk(&mut |e| {
             let Expr::Call { args, .. } = e else {
@@ -290,8 +293,10 @@ pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
             if *of != program {
                 return;
             }
+            // A body bound to nothing reads no object: what it was bound to was read away.
             let held = match bare(target) {
-                Expr::Var(var) => Some(*var),
+                Expr::Var(var) => Some(Some(*var)),
+                Expr::Const(zero) if zero.bits == 0 => Some(None),
                 _ => None,
             };
             let entry = bound.entry(*at).or_insert((0, held));
@@ -301,11 +306,61 @@ pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
     bound
         .into_iter()
         .filter(|(_, (times, held))| {
-            let steady =
-                held.is_some_and(|var| matches!(var, Var::Global { .. }) || !looped.contains(&var));
+            let steady = held.is_some_and(|held| {
+                held.is_none_or(|var| {
+                    matches!(var, Var::Global { .. })
+                        || !looped.contains(&var)
+                        || rounds.contains(&var)
+                })
+            });
             *times == 1 && steady
         })
         .map(|(at, _)| at)
+        .collect()
+}
+
+/// The variables of `binder` the source level declares anew each round of a loop: assigned once, by a statement of a loop's body that declares the variable, and so mentioned only in that body.
+// ⚠ Not by the head of a `for`, which declares one variable for every round.
+pub(crate) fn per_round(binder: &tree::Function) -> BTreeSet<Var> {
+    let mut assigned: BTreeMap<Var, u32> = BTreeMap::new();
+    tree::each_simple(&binder.body, &mut |s| {
+        for target in s.targets() {
+            *assigned.entry(*target).or_default() += 1;
+        }
+    });
+    let mut inside: BTreeMap<Var, *const ir::Stmt> = BTreeMap::new();
+    let mut work: Vec<(&[Stmt], bool)> = vec![(binder.body.as_slice(), false)];
+    while let Some((list, within)) = work.pop() {
+        for stmt in list {
+            let own: Vec<&ir::Stmt> = match stmt {
+                Stmt::Simple(s) => vec![s],
+                Stmt::Sugar(sugar) => match &**sugar {
+                    Sugar::Group { parts, .. } => parts.iter().collect(),
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            };
+            if within {
+                for s in own {
+                    for target in s.targets() {
+                        inside.insert(*target, std::ptr::from_ref(s));
+                    }
+                }
+            }
+            let loops = matches!(
+                stmt,
+                Stmt::For { .. } | Stmt::While { .. } | Stmt::DoWhile { .. }
+            ) || matches!(stmt, Stmt::Sugar(sugar) if matches!(**sugar, Sugar::Foreach { .. }));
+            work.extend(nested(stmt).into_iter().map(|body| (body, within || loops)));
+        }
+    }
+    if inside.is_empty() {
+        return BTreeSet::new();
+    }
+    let sites = print::declared_at(&binder.body, &binder.head);
+    (inside.into_iter())
+        .filter(|(var, at)| assigned.get(var) == Some(&1) && sites.contains(at))
+        .map(|(var, _)| var)
         .collect()
 }
 
@@ -314,6 +369,13 @@ pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
 // through the statements in the order they stand, skipping some at most. A jump to a label no
 // statement shows, such as an `await`'s, is no jump this can place.
 fn forward_only(body: &[Stmt]) -> bool {
+    // The labels the pass `inlined` hid: every jump to one is a way out of a call it made.
+    let mut ends: BTreeSet<tree::Label> = BTreeSet::new();
+    tree::each_sugar(body, &mut |sugar| {
+        if let Sugar::Inlined { end, .. } = sugar {
+            ends.insert(*end);
+        }
+    });
     let mut passed: BTreeSet<tree::Label> = BTreeSet::new();
     let mut ahead: BTreeSet<tree::Label> = BTreeSet::new();
     // An explicit stack of the lists still being read, in the order they stand.
@@ -346,12 +408,27 @@ fn forward_only(body: &[Stmt]) -> bool {
             Stmt::Switch { cases, .. } => {
                 work.extend(cases.iter().rev().map(|case| case.body.iter()));
             }
-            Stmt::Sugar(_) => {
-                let held = tree::counts(std::slice::from_ref(stmt));
-                if held.gotos != 0 || held.labels != 0 {
-                    return false;
-                }
+            // What a copy the compiler inlined is written as jumps forward, to a label after it.
+            Stmt::Sugar(sugar) if matches!(**sugar, Sugar::Inlined { stop: None, .. }) => {
+                work.extend(sugar.parts().bodies.into_iter().rev().map(|b| b.iter()));
             }
+            Stmt::Sugar(sugar) => match labelled(sugar, &ends) {
+                Some((labels, held)) => {
+                    for label in labels {
+                        if !passed.insert(label) {
+                            return false;
+                        }
+                        ahead.remove(&label);
+                    }
+                    work.push(held.iter());
+                }
+                None => {
+                    let held = tree::counts(std::slice::from_ref(stmt));
+                    if held.gotos != 0 || held.labels != 0 {
+                        return false;
+                    }
+                }
+            },
             Stmt::Simple(_)
             | Stmt::Break
             | Stmt::Continue
@@ -360,6 +437,24 @@ fn forward_only(body: &[Stmt]) -> bool {
         }
     }
     ahead.is_empty()
+}
+
+/// The labels a construct stands for in front of the statements it holds, and those statements, where it is code at a label written as a local function or labels of `ends` hidden.
+fn labelled<'s>(
+    sugar: &'s Sugar,
+    ends: &BTreeSet<tree::Label>,
+) -> Option<(Vec<tree::Label>, &'s [Stmt])> {
+    match sugar {
+        Sugar::Tail { end, tail, .. } => Some((vec![*end], tail)),
+        Sugar::Hidden(stmts) => {
+            let labels = stmts.iter().map(|s| match s {
+                Stmt::Label(label) if ends.contains(label) => Some(*label),
+                _ => None,
+            });
+            Some((labels.collect::<Option<_>>()?, &[]))
+        }
+        _ => None,
+    }
 }
 
 /// What the construct of a delegate kept in a global says in the source.
@@ -1266,8 +1361,7 @@ fn renames(unit: &Unit, cx: &Context<'_>) -> BTreeMap<u32, (Var, String)> {
     if made.is_empty() {
         return found;
     }
-    // How often the unit names each of its functions, and where a function that is no lambda
-    // binds one to an object.
+    // How often the unit names each of its functions, and where a function binds one to an object.
     let mut named: BTreeMap<u32, u32> = BTreeMap::new();
     let mut sites: BTreeMap<u32, Vec<(&tree::Function, Var)>> = BTreeMap::new();
     for method in all.iter().copied() {
@@ -1284,9 +1378,6 @@ fn renames(unit: &Unit, cx: &Context<'_>) -> BTreeMap<u32, (Var, String)> {
                 _ => {}
             });
         });
-        if method.role == Role::Lambda {
-            continue;
-        }
         tree::each_sugar(&f.body, &mut |sugar| {
             if let Sugar::Group {
                 kind: Group::Delegate,

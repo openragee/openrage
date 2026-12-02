@@ -388,23 +388,6 @@ impl Sky {
         }
     }
 
-    /// This sky with no colour of its own in its dome, which then draws only its clouds, stars, sun and moon over a sky drawn from a table.
-    pub fn without_atmosphere(self) -> Self {
-        Self {
-            east: Vec3::ZERO,
-            west: Vec3::ZERO,
-            transition: Vec3::ZERO,
-            zenith: Vec3::ZERO,
-            zenith_transition: Vec3::ZERO,
-            ..self
-        }
-    }
-
-    /// The colour of the sky towards `view` where the atmosphere there is `radiance` as drawn: what reflections read of a sky drawn from a table.
-    pub fn colour_over(&self, view: Vec3, radiance: Vec3) -> Vec3 {
-        self.colour_of(view, radiance * (self.hdr / self.drawn_hdr.max(1e-6)))
-    }
-
     /// The colour of the sky towards `view`, a unit vector with the third axis up: the atmosphere, the glow of the sun in it, and below the horizon the ground.
     pub fn colour(&self, view: Vec3) -> Vec3 {
         self.colour_of(view, self.atmosphere(view) * self.hdr)

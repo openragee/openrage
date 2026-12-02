@@ -3,23 +3,23 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use or_io::gta5::shaders::fxc::{DxbcBlob, GrcEffect, GrcProgramStage};
 use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
 use or_io::gta5::shaders::spirv_pack::{
     module_path, Binding, BindingClass, ConstantBuffer, Effect, Fidelity, NagaReach, Outcome, Pass,
-    Production, Program, Reach, Reflection, SpirvPack, Technique, Variable, MANIFEST_FILE,
-    PACK_VERSION,
+    Production, Program, Reach, Reflection, RenderState, SpirvPack, Technique, Variable,
+    MANIFEST_FILE, PACK_VERSION,
 };
 use or_shader_front::{BindingLayout, ResourceClass};
 use sha1::{Digest, Sha1};
 use thiserror::Error;
 
 use crate::bindings::class_of;
-use crate::inventory::{facts, InventoryError, Kind};
+use crate::inventory::{facts, read_effect_files, InventoryError, Kind};
 use crate::legalize::legalize;
-use crate::pass_check::{read_effect_files, stage_code};
+use crate::pass_check::stage_code;
 use crate::passes::program_index;
 use crate::signature::signatures;
 use crate::spirv_check::{check_legalized, fold, Reached};
@@ -429,7 +429,15 @@ pub fn bake_effects_with(
                     wanted.entry(key.clone()).or_insert((*stage, blob));
                     stages.insert(stage_kind(*stage), key);
                 }
-                passes.push(Pass { stages });
+                passes.push(Pass {
+                    stages,
+                    states: (pass.render_states.iter())
+                        .map(|(state, value)| RenderState {
+                            state: *state,
+                            value: *value,
+                        })
+                        .collect(),
+                });
             }
             techniques.push(Technique {
                 name: technique.name.clone(),
@@ -489,24 +497,26 @@ pub fn bake_effects_with(
                     let mut baked = translate_one(blob, *stage);
                     if let Some(module) = baked.module.take() {
                         if let Err(error) = write_atomically(&out.join(module_path(key)), &module) {
-                            if let Ok(mut slot) = failure.lock() {
-                                slot.get_or_insert(error);
-                            }
+                            failure
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .get_or_insert(error);
                             continue;
                         }
                     }
-                    if let Ok(mut all) = done.lock() {
-                        all.push(((*key).clone(), baked));
-                    }
+                    done.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(((*key).clone(), baked));
                     progress(finished.fetch_add(1, Ordering::Relaxed) + 1, total);
                 }
             });
         }
     });
-    if let Some(error) = failure.into_inner().ok().flatten() {
+    // A worker that panicked has panicked the scope, so no lock here is poisoned.
+    if let Some(error) = failure.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(error);
     }
-    for (key, baked) in done.into_inner().unwrap_or_default() {
+    for (key, baked) in done.into_inner().unwrap_or_else(PoisonError::into_inner) {
         report.baked += 1;
         pack.constant_buffers.extend(baked.buffers);
         pack.programs.insert(key, baked.program);

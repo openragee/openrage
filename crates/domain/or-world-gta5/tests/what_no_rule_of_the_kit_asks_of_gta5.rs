@@ -18,8 +18,8 @@ use or_world::contract::{Keys, Opening, Worker, WorldInstall, WorldSpec, WorldTi
 use or_world::driver::Driver;
 use or_world::kept;
 use or_world::model::{
-    interior_key, AssetKey, Element, ElementFormat, Feed, FeedName, Gate, Index, Model, Moment,
-    Semantic, SwitchId, Switched, EVERY_HOUR,
+    interior_key, AssetKey, Element, ElementFormat, Gate, Index, Model, Moment, Semantic, SwitchId,
+    Switched, EVERY_HOUR,
 };
 use or_world::streaming::{NodeState, ParentRef, View};
 use or_world_gta5::state::{flags, NOT_BY_DEFAULT};
@@ -400,61 +400,6 @@ fn a_pack_the_title_update_patches_links_from_its_sections_as_or_depends_indexes
         assert_eq!(boxes, or_world_gta5::world_forest::map_box(stated));
         assert!(boxes.is_some_and(|boxes| boxes.entities.0.x == 3000.0));
     }
-}
-
-/// A feed that keeps nothing.
-struct Unfed;
-
-impl Feed for Unfed {
-    fn set(&mut self, _: FeedName<'_>, _: &[f32]) {}
-}
-
-#[test]
-fn the_sun_rises_in_the_east_stands_in_the_south_at_noon_and_sets_in_the_west() {
-    let (_dir, world, _index, _scratch) = scene();
-    let install: &dyn WorldInstall = &*world;
-    let sun = |hour: f32| {
-        let at = Moment { hour, weather: 0 };
-        install.look().frame(&at, &mut Unfed).sun
-    };
-    // East is +X and up is +Z, as the game's maps are laid.
-    assert!((sun(6.0) - Vec3::X).length() < 1e-5, "{}", sun(6.0));
-    // At noon it leans south of overhead, so that a wall is lit as the ground is; it is a unit vector at every hour.
-    let noon = sun(12.0);
-    assert!(
-        noon.x.abs() < 1e-5 && noon.y < -0.4 && noon.z > 0.7,
-        "{noon}"
-    );
-    assert!((sun(18.0) - Vec3::NEG_X).length() < 1e-5, "{}", sun(18.0));
-    assert!(sun(9.0).x > 0.0 && sun(9.0).z > 0.0 && sun(0.0).z < -0.7);
-    for hour in [0.0, 3.5, 9.0, 12.0, 15.25, 21.0] {
-        assert!((sun(hour).length() - 1.0).abs() < 1e-5, "{hour}");
-    }
-}
-
-#[test]
-fn a_night_frame_keeps_a_floor_of_ambient_light_and_a_frame_is_cleared_to_its_skys_horizon() {
-    let (_dir, world, _index, _scratch) = scene();
-    let install: &dyn WorldInstall = &*world;
-    let at = |hour: f32| Moment { hour, weather: 0 };
-    let frame = |hour: f32| install.look().frame(&at(hour), &mut Unfed);
-    let sky = |hour: f32| install.look().sky(&at(hour)).expect("GTA V states a sky");
-    // The scene holds no time cycle: its sky is the plain one, darker at the zenith than at the horizon.
-    for hour in [0.0, 6.0, 12.0, 17.5, 21.0] {
-        let (frame, sky) = (frame(hour), sky(hour));
-        assert_eq!(frame.clear, sky.horizon, "{hour} h");
-        assert_ne!(sky.zenith, sky.horizon, "{hour} h");
-    }
-    assert_eq!((sky(0.0).night, sky(12.0).night), (1.0, 0.0));
-    // By night the sun lights nothing, and the ambient light is twice what the plain day's sinks to and more.
-    let (midnight, small_hours, noon) = (frame(0.0), frame(3.0), frame(12.0));
-    assert_eq!(midnight.key, [0.0; 3]);
-    let floor = midnight.ambient[0];
-    assert!((0.1..0.2).contains(&floor), "{floor}");
-    assert_eq!(small_hours.ambient, midnight.ambient);
-    // The noon of the plain day is as it was.
-    assert!((noon.ambient[0] - 0.3).abs() < 1e-6, "{:?}", noon.ambient);
-    assert!(noon.ambient[0] > 2.0 * floor);
 }
 
 /// The archetypes the driver draws from `eye` in the hour `hour`, every model ready, lowest name first.

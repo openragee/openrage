@@ -1,4 +1,5 @@
 use super::*;
+use crate::gta5::script::natives::{NativeDb, NativeName};
 use crate::gta6::script::ir::VarInfo;
 use crate::gta6::script::sample;
 use crate::gta6::script::tree::Label;
@@ -852,6 +853,108 @@ fn a_switch_on_hashes_is_written_in_32_unsigned_bits() {
 }
 
 #[test]
+fn a_hash_by_its_text_and_another_programs_global_by_its_name_read_back_with_the_lists() {
+    let mut names = Names::default();
+    let door = crate::hash::literal_string_hash(b"door_left");
+    names.texts.insert(door, "door_left".to_owned());
+    names
+        .read_list("programs", "0x0A0B0C0D shared\n")
+        .expect("a names list");
+    let global = Expr::Var(Var::Global {
+        program: 0x0A0B_0C0D,
+        offset: 0x30,
+        statics: false,
+    });
+    let case = |label: i64| tree::Case {
+        labels: vec![Some(label)],
+        body: vec![tree::Stmt::Break],
+    };
+    let body = vec![
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![constant_of(u64::from(door), Kind::Hash), global],
+        ))),
+        tree::Stmt::Switch {
+            value: param(0),
+            cases: vec![case(i64::from(door)), case(5)],
+        },
+    ];
+    let f = function_of(kinds(&[(Var::Param(0), Kind::Hash)]), body);
+    let options = Options::at(Level::Source);
+    let text = written_in(&f, &Context::new(&names, Project::empty(), options));
+    for line in [
+        "DEMO.USE(Hash(\"door_left\"), shared.Global_30);",
+        "case Hash(\"door_left\"):",
+    ] {
+        assert!(text.contains(line), "{line} in\n{text}");
+    }
+    let read = crate::gta6::script::reparse::agrees_source_named(
+        &f,
+        &text,
+        options,
+        Project::empty(),
+        &names,
+    );
+    assert_eq!(read, Ok(()), "{text}");
+    // Another text is another number.
+    let other = text.replace(
+        "Hash(\"door_left\"), shared",
+        "Hash(\"door_right\"), shared",
+    );
+    let read = crate::gta6::script::reparse::agrees_source_named(
+        &f,
+        &other,
+        options,
+        Project::empty(),
+        &names,
+    );
+    assert!(read.is_err(), "{other}");
+}
+
+#[test]
+fn a_call_through_a_slot_of_a_generic_types_instance_a_list_names_reads_back_with_its_arguments() {
+    use crate::gta6::script::project::TypeFacts;
+    const GENERIC: TypeKey = TypeKey(0x0000_0007_0000_0001);
+    const ARGUMENT: TypeKey = TypeKey(0x0000_0007_0000_0002);
+    const INSTANCE: TypeKey = TypeKey(0x0000_0007_0000_0003);
+    let mut names = Names::default();
+    let list = format!("0x{:016X} Pair\n0x{:016X} Part\n", GENERIC.0, ARGUMENT.0);
+    names.read_list("types", &list).expect("a names list");
+    let mut project = Project::default();
+    let facts = TypeFacts {
+        generic: Some((GENERIC, vec![ARGUMENT, ARGUMENT])),
+        ..TypeFacts::default()
+    };
+    project.types.insert(INSTANCE, facts);
+    let call = Expr::Call {
+        callee: Callee::Virtual {
+            class: INSTANCE.to_string(),
+            method: "Method_3".to_owned(),
+            ty: INSTANCE.to_string(),
+            slot: 3,
+        },
+        args: vec![param(0)],
+        returns: Some(0),
+    };
+    let f = function_of(head(), vec![simple(Stmt::Eval(call))]);
+    let options = Options::at(Level::Source);
+    let text = written_in(&f, &Context::new(&names, &project, options));
+    assert!(text.contains("Pair<Part, Part>.Method_3(p0);"), "{text}");
+    let read =
+        crate::gta6::script::reparse::agrees_source_named(&f, &text, options, &project, &names);
+    assert_eq!(read, Ok(()), "{text}");
+    // So does an instance a list names by the generic type and its arguments.
+    names
+        .types
+        .insert(INSTANCE.0, "Other<Part, Part>".to_owned());
+    let text = written_in(&f, &Context::new(&names, &project, options));
+    assert!(text.contains("Other<Part, Part>.Method_3(p0);"), "{text}");
+    let read =
+        crate::gta6::script::reparse::agrees_source_named(&f, &text, options, &project, &names);
+    assert_eq!(read, Ok(()), "{text}");
+}
+
+#[test]
 fn bits_read_as_a_float_are_never_written_as_a_cast() {
     let typed = kinds(&[(Var::Local(0), Kind::F32)]);
     let names = Names::default();
@@ -934,7 +1037,7 @@ fn equality_with_a_hex_constant_reads_the_other_side_unsigned() {
         // ⚠ Never for an order: which of two numbers is the greater asks their sign.
         (
             Expr::binary(BinOp::Lt, int_p0(), high()),
-            "(int)p0 < (int)0x9A3B5C7D",
+            "(int)p0 < unchecked((int)0x9A3B5C7D)",
         ),
         (
             Expr::binary(BinOp::Lt, unsigned, top),
@@ -992,6 +1095,636 @@ fn a_shift_of_64_bits_says_so_on_a_bare_number() {
 }
 
 #[test]
+fn a_function_goes_by_the_users_name_at_its_head_and_wherever_it_is_named() {
+    let mut names = Names::default();
+    names.programs.insert(0xAB, "shared".to_owned());
+    let own = FunctionKey::new(0x1122_3344, 0x40);
+    names.functions.insert(own, "DoThing".to_owned());
+    let other = FunctionKey::new(0xAB, 0xB0);
+    names.functions.insert(other, "Helper".to_owned());
+    let call = Expr::Call {
+        callee: Callee::Local {
+            at: 0x40,
+            name: "func_000040".to_owned(),
+        },
+        args: vec![],
+        returns: Some(0),
+    };
+    let import = Expr::Call {
+        callee: Callee::Import {
+            module: "module_0x00000000000000EE".to_owned(),
+            name: "func_0000B0".to_owned(),
+            program: 0xAB,
+            at: 0xB0,
+        },
+        args: vec![],
+        returns: Some(0),
+    };
+    let reference = Expr::FunctionRef {
+        program: 0x1122_3344,
+        at: 0x40,
+    };
+    let head = head();
+    let cx = at(&names, Level::Structured);
+    for (e, new, old) in [
+        (&call, "DoThing()", "func_000040()"),
+        (&import, "shared.Helper()", "shared.func_0000B0()"),
+        (&reference, "&DoThing", "&func_000040"),
+    ] {
+        assert_eq!(sharp_in(&head, &cx, e), new);
+        assert_eq!(text_in(&head, &names, e, false), old);
+    }
+
+    // A head whose name is not its offset says the offset after it, always.
+    let f = function_of(head.clone(), vec![tree::Stmt::Return(None)]);
+    let named = written_in(&f, &cx);
+    let first = "void DoThing(Cell p0) // func_000040\n";
+    assert!(named.starts_with(first), "{named}");
+    let mut entry = head.clone();
+    entry.name = "main".to_owned();
+    entry.at = 0x80;
+    let main = function_of(entry, vec![tree::Stmt::Return(None)]);
+    let entered = written_in(&main, &cx);
+    let first = "void main(Cell p0) // func_000080\n";
+    assert!(entered.starts_with(first), "{entered}");
+    // One that is its offset says nothing more, and the form of old never does.
+    let unnamed = written_sharp(&f);
+    let first = "void func_000040(Cell p0)\n";
+    assert!(unnamed.starts_with(first), "{unnamed}");
+    let old = written(&main, &names);
+    assert!(old.starts_with("void main(var p0)\n"), "{old}");
+
+    // A function with no body is a comment under its offset.
+    let mut unread = head;
+    unread.incomplete = Some("Widths are underdetermined.".to_owned());
+    assert_eq!(
+        written_sharp(&function_of(unread.clone(), Vec::new())),
+        "// func_000040: no body (Widths are underdetermined.)\n"
+    );
+    // A long reason goes on under the comment's first line, which names the function.
+    unread.incomplete = Some("more than one count of cells ".repeat(5));
+    let long = written_in(
+        &function_of(unread.clone(), Vec::new()),
+        &at(&names, Level::Source),
+    );
+    assert!(
+        long.starts_with("// func_000040: no body (more than one"),
+        "{long}"
+    );
+    assert!(long.contains("\n//   "), "{long}");
+    assert!(long.lines().all(|line| line.len() <= 120), "{long}");
+    // Off, `head-lay` writes the comment on its one line.
+    let off = Context {
+        options: Options::default().without(Pass::HeadLay),
+        ..at(&names, Level::Source)
+    };
+    let one = written_in(&function_of(unread, Vec::new()), &off);
+    assert_eq!(one.lines().count(), 1, "{one}");
+}
+
+#[test]
+fn a_listing_of_true_c_sharp_opens_with_one_fact_a_line() {
+    let (listing, functions) = read(sample::LISTING);
+    let stats = Stats {
+        functions: 5,
+        incomplete: 1,
+        gotos_in: 3,
+        gotos_out: 2,
+        ..Stats::default()
+    };
+    let source = |cx: &Context<'_>| {
+        let mut writer = SourceWriter::in_context(cx);
+        for f in &functions {
+            writer.function(f);
+        }
+        writer.finish(&listing, &stats)
+    };
+    let names = Names::default();
+    let text = source(&at(&names, Level::Structured));
+    let words = words(&Options::at(Level::Structured));
+    // The legend holds of the words those the text uses, and only those.
+    let legend = "// words: Cell is one 64-bit cell of no proved kind, Cells2 two of them;";
+    let head = "\
+// OpenRage: GTA VI script, program 0x11223344, read from a lifted listing
+// level: structured; passes off: none
+// lists: none; natives: 3 declared: 2 named by the program itself, 1 by hash
+// 5 function(s), 1 with no body, 2 goto(s) left
+// imports (2): 0x0A0B0C0D, 0x1A2B3C4D
+";
+    assert!(text.starts_with(&format!("{head}{legend}")), "{text}");
+    assert!(!text.contains("Handle is a value"), "{text}");
+    assert!(words.contains("Handle is a value"), "{words}");
+    let legend: Vec<&str> = text
+        .lines()
+        .skip(5)
+        .take_while(|line| line.starts_with("//"))
+        .collect();
+    let head = format!(
+        "{head}{}\n\nvoid func_000000(Cell p0, Cell p1)\n",
+        legend.join("\n")
+    );
+    assert!(text.starts_with(&head), "{text}");
+    let next = "}\n\nCell func_000100(Cell p0)\n{\n";
+    assert!(text.contains(next), "{text}");
+    let unread = "\n// func_000300: no body (Widths are underdetermined.)\n";
+    assert!(text.contains(unread), "{text}");
+    let again = source(&at(&names, Level::Structured));
+    assert_eq!(text, again, "the same bytes twice");
+    // No path, no date and no token that spans a line: every line of the header is a comment.
+    let top: Vec<&str> = text.lines().take_while(|line| !line.is_empty()).collect();
+    assert_eq!(top.len(), 5 + legend.len());
+    assert!(top.iter().all(|line| line.starts_with("// ")), "{text}");
+    assert!(top.iter().all(|line| line.chars().count() <= 120), "{text}");
+
+    // A pass switched off is named, in the order of `Pass::ALL`.
+    let off = Options::at(Level::Structured)
+        .without(Pass::RoleNames)
+        .without(Pass::Gotos);
+    let partly = source(&Context::new(&names, Project::empty(), off));
+    let said = "\n// level: structured; passes off: gotos, role-names\n";
+    assert!(partly.contains(said), "{partly}");
+
+    // The lists that named things are named by their labels.
+    let listed = NativeName {
+        namespace: Some("LISTED".to_owned()),
+        name: "NAMED_BY_THE_LIST".to_owned(),
+        ..NativeName::default()
+    };
+    let mut named = Names {
+        natives: Some(NativeDb::from_names("a test's", [(0xBB, listed)])),
+        ..Names::default()
+    };
+    let list = "0x11223344 demo.program\n0x0A0B0C0D shared\n";
+    named.read_list("names.txt", list).expect("the list reads");
+    let text = source(&at(&named, Level::Structured));
+    let head = "\
+// OpenRage: GTA VI script, program 0x11223344 (demo.program), read from a lifted listing
+// level: structured; passes off: none
+// lists: 1 of names, 1 of natives; natives: 3 declared: 1 named by a list, 2 by the program itself, 0 by hash
+// 5 function(s), 1 with no body, 2 goto(s) left
+// imports (2): shared, 0x1A2B3C4D
+";
+    assert!(text.starts_with(head), "{text}");
+    // What each list named is the conventions' to say, once for every file.
+    let said = conventions(&Options::at(Level::Structured), &named, &[]);
+    let lists = "- natives: named by `a test's`\n- names: programs from `names.txt` (0 proved by hash, 2 on trust)\n";
+    assert!(said.contains(lists), "{said}");
+}
+
+#[test]
+fn a_header_says_how_each_native_is_shown_what_the_lists_named_and_what_its_words_mean() {
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let stats = Stats::default();
+    let mut hashed = BTreeMap::new();
+    hashed.insert(0xA1u64, false);
+    // ⚠ A compiled program names no native: the ones no list reaches are known by an address alone.
+    let compiled = |natives: &BTreeMap<u64, bool>, by_address: usize| {
+        let read = Read {
+            front: Some(PROGRAM),
+            natives,
+            by_address,
+            counted: "called",
+        };
+        header(0x1122_3344, &[], &read, &cx, &stats)
+    };
+    let both =
+        "\n// lists: none; natives: 4 called: 1 by hash, 3 by the address of their handler\n";
+    let text = compiled(&hashed, 3);
+    assert!(text.contains(both), "{text}");
+    let addresses = "\n// lists: none; natives: 2 called: 2 by the address of their handler\n";
+    let text = compiled(&BTreeMap::new(), 2);
+    assert!(text.contains(addresses), "{text}");
+    assert!(
+        !text.contains("by hash") && !text.contains("itself"),
+        "{text}"
+    );
+    // At most six lines, each a fact and none a word's meaning: those are the legend's.
+    assert!(text.lines().count() <= 6, "{text}");
+    assert!(!text.contains("words:"), "{text}");
+
+    // What the passes on write, the words say: a pass off takes its sentence with it.
+    let all = conventions(&cx.options, &names, &[]);
+    assert!(all.contains("unchecked((int)0x89ABCDEF)"), "{all}");
+    assert!(all.contains("typeof(T).TypeHandle"), "{all}");
+    assert!(all.contains("derived"), "{all}");
+    let bare = Options::baseline().without(Pass::Names);
+    let said = words(&bare);
+    assert!(
+        said.starts_with("// words: Cell is one 64-bit cell"),
+        "{said}"
+    );
+    for gone in ["unchecked", "TypeHandle", "derived"] {
+        assert!(!said.contains(gone), "{said}");
+    }
+    // A text read alone says only the words it uses.
+    let used = legend(
+        &cx.options,
+        &names,
+        "",
+        "    int local_0 = unchecked((int)0x89ABCDEF);\n",
+    );
+    assert!(used.contains("unchecked((int)0x89ABCDEF)"), "{used}");
+    assert!(
+        !used.contains("TypeHandle") && !used.contains("Cell is one"),
+        "{used}"
+    );
+    assert!(!legend(&cx.options, &names, "", "    return;\n").contains("Handle"));
+
+    // Each kind of thing a list named is said, by the conventions, with every list.
+    let mut named = Names::default();
+    named.types.insert(1, "CThing".to_owned());
+    named.fields.insert((TypeKey(1), 8), "zq_held".to_owned());
+    named.texts.insert(5, "zq_made".to_owned());
+    named
+        .builtins
+        .insert((1, 2), "System.Object.ToString".to_owned());
+    named.lists.push("one.tsv".to_owned());
+    let read = Read {
+        front: None,
+        natives: &BTreeMap::new(),
+        by_address: 0,
+        counted: "called",
+    };
+    let said = conventions(&cx.options, &named, &[]);
+    let kinds =
+        "- names: types, fields, the texts of hashes and the runtime's methods from `one.tsv`\n";
+    assert!(said.contains(kinds), "{said}");
+    for n in 0..40 {
+        named.lists.push(format!("list_{n}.tsv"));
+    }
+    let cx = at(&named, Level::Source);
+    let text = header(0x1122_3344, &[], &read, &cx, &stats);
+    assert!(text.contains("\n// lists: 41 of names\n"), "{text}");
+    assert!(conventions(&cx.options, &named, &[]).contains("`list_39.tsv`"));
+    assert!(
+        text.lines().all(|line| line.chars().count() <= 120),
+        "{text}"
+    );
+    assert!(text.lines().all(|line| line.starts_with("// ")), "{text}");
+}
+
+#[test]
+fn an_int_alone_where_32_bits_are_taken_stands_without_its_cast() {
+    let names = Names::default();
+    let cx = at(&names, Level::Structured);
+    let head = kinds(&[(Var::Local(0), Kind::I32), (Var::Local(1), Kind::Unknown)]);
+    let stmt = |s: &Stmt| {
+        let mut out = String::new();
+        Writer::in_context(&mut out, &cx, &head).simple(s)
+    };
+    // An argument of a native, a variable of 32 bits and a store of four bytes.
+    let passed = Stmt::Eval(native("USE", vec![high(), param(0)]));
+    assert_eq!(stmt(&passed), "DEMO.USE(0x9A3B5C7D, p0)");
+    assert_eq!(stmt(&assign(Var::Local(0), high())), "local_0 = 0x9A3B5C7D");
+    let store = |kind, value: Expr| Stmt::Store {
+        kind,
+        addr: param(0),
+        offset: 0x10,
+        value,
+    };
+    assert_eq!(
+        stmt(&store(StoreKind::I32, high())),
+        "p0->f_10 = 0x9A3B5C7D"
+    );
+
+    // ⚠ A whole cell keeps the cast, which says what its upper half is.
+    assert_eq!(
+        stmt(&assign(Var::Local(1), high())),
+        "local_1 = unchecked((int)0x9A3B5C7D)"
+    );
+    assert_eq!(
+        stmt(&store(StoreKind::U64, high())),
+        "p0->f_10 = unchecked((int)0x9A3B5C7D)"
+    );
+    let widened = constant_of(0xFFFF_FFFF_9A3B_5C7D, Kind::I64);
+    let wide = Stmt::Eval(native("USE", vec![widened]));
+    assert_eq!(stmt(&wide), "DEMO.USE(unchecked((int)0x9A3B5C7D))");
+    // ⚠ So does an operand: C# would compare, or add, a `uint`.
+    let less = Expr::binary(BinOp::Lt, Expr::cast(Scalar::I32, param(0)), high());
+    let tested = Stmt::Eval(native("USE", vec![less]));
+    assert_eq!(
+        stmt(&tested),
+        "DEMO.USE((int)p0 < unchecked((int)0x9A3B5C7D))"
+    );
+    // A small number and a positive one are written as they always were.
+    let plain = Stmt::Eval(native("USE", vec![int(-1), int(0x1234_ABCD)]));
+    assert_eq!(stmt(&plain), "DEMO.USE(-1, 0x1234ABCD)");
+
+    // A float read as 32 bits is the float where exactly 32 bits are kept.
+    let bits = || Expr::cast(Scalar::I32, Expr::Const(Const::f32(-1.0)));
+    assert_eq!(stmt(&store(StoreKind::I32, bits())), "p0->f_10 = -1.0f");
+    assert_eq!(stmt(&assign(Var::Local(0), bits())), "local_0 = -1.0f");
+    let handed = Stmt::Eval(native("USE", vec![bits()]));
+    assert_eq!(stmt(&handed), "DEMO.USE(0xBF800000)");
+
+    // `signs` off writes the cast again, and the form of old never dropped it.
+    let off = Options::at(Level::Structured).without(Pass::Signs);
+    let cx = Context::new(&names, Project::empty(), off);
+    let mut out = String::new();
+    let cast = Writer::in_context(&mut out, &cx, &head).simple(&passed);
+    assert_eq!(cast, "DEMO.USE(unchecked((int)0x9A3B5C7D), p0)");
+}
+
+#[test]
+fn a_parameter_and_a_result_the_project_proves_32_bits_take_an_int_without_its_cast() {
+    use crate::gta6::script::project::{Param, Signature};
+    let names = Names::default();
+    let param_of = |kind: Kind| Param { kind, cells: 1 };
+    let mut project = Project::default();
+    let called = Signature {
+        params: vec![param_of(Kind::Unknown), param_of(Kind::I32)],
+        returns: 0,
+        result: Kind::Unknown,
+    };
+    let own = Signature {
+        params: vec![param_of(Kind::Unknown)],
+        returns: 1,
+        result: Kind::Hash,
+    };
+    project
+        .signatures
+        .insert(FunctionKey::new(0x1122_3344, 0x100), called);
+    project
+        .signatures
+        .insert(FunctionKey::new(0x1122_3344, 0x40), own);
+    let cx = Context::new(&names, &project, Options::at(Level::Structured));
+    let call = |args: Vec<Expr>| {
+        let callee = Callee::Local {
+            at: 0x100,
+            name: "func_000100".to_owned(),
+        };
+        simple(Stmt::Eval(Expr::Call {
+            callee,
+            args,
+            returns: Some(0),
+        }))
+    };
+    let mut head = head();
+    head.returns = Returns::Cell;
+    let body = vec![
+        call(vec![high(), high()]),
+        // ⚠ An argument of two cells where the signature has one: nothing after it answers a parameter.
+        call(vec![Expr::ZeroSlots(2), high()]),
+        tree::Stmt::Return(Some(high())),
+    ];
+    let f = function_of(head, body);
+    let text = written_in(&f, &cx);
+    let expected = "\
+Hash func_000040(Cell p0)
+{
+    func_000100(unchecked((int)0x9A3B5C7D), 0x9A3B5C7D);
+    func_000100(default(Cells2), unchecked((int)0x9A3B5C7D));
+    return 0x9A3B5C7D;
+}
+";
+    assert_eq!(text, expected);
+
+    // With no project nothing is proved of either: every cast stays.
+    let alone = written_in(&f, &at(&names, Level::Structured));
+    assert!(
+        alone
+            .contains("    func_000100(unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D));\n"),
+        "{alone}"
+    );
+    assert!(
+        alone.contains("    return unchecked((int)0x9A3B5C7D);\n"),
+        "{alone}"
+    );
+}
+
+#[test]
+fn values_of_one_type_boxed_to_be_compared_or_converted_read_as_the_operator_and_the_cast() {
+    let (small, wide) = (
+        TypeKey(0x0000_0001_0000_0E01),
+        TypeKey(0x0000_0001_0000_0E02),
+    );
+    let mut project = Project::default();
+    let enumeration =
+        |byte_size: u32, constants: Vec<i64>| crate::gta6::script::project::TypeFacts {
+            flags: 0x08,
+            byte_size,
+            constants,
+            ..Default::default()
+        };
+    project.types.insert(small, enumeration(2, vec![0, 1]));
+    project.types.insert(wide, enumeration(4, vec![0, 1]));
+    let boxed = |ty: TypeKey, v: Expr| intrinsic(&format!("box<{ty}>"), vec![v]);
+    let builtin = |path: &str, args: Vec<Expr>| Expr::Call {
+        callee: Callee::Builtin {
+            path: path.to_owned(),
+            ty: 0,
+            method: 0,
+        },
+        args,
+        returns: Some(1),
+    };
+    let equals = |a: TypeKey, b: TypeKey| {
+        let args = vec![boxed(a, local(0)), boxed(b, local(1))];
+        builtin("System.Object.Equals", args)
+    };
+    let converted = |ty: TypeKey| builtin("System.Convert.ToInt32", vec![boxed(ty, local(0))]);
+    let names = Names::default();
+    let written = |e: &Expr, options: Options, cond: bool| {
+        let cx = Context::new(&names, &project, options);
+        let head = head();
+        let mut out = String::new();
+        let mut writer = Writer::in_context(&mut out, &cx, &head);
+        match cond {
+            true => writer.cond(e, 0),
+            false => writer.expr(e, 0),
+        }
+    };
+    let on = Options::default();
+    let tested = Expr::binary(
+        BinOp::Ne,
+        Expr::cast(Scalar::U32, equals(small, small)),
+        int(0),
+    );
+    assert_eq!(written(&tested, on, true), "local_0 == local_1");
+    assert_eq!(written(&converted(small), on, false), "(int)local_0");
+    // A number boxed and converted back is the `int` it is written as.
+    let number = builtin("System.Convert.ToInt32", vec![boxed(small, int(7))]);
+    assert_eq!(written(&number, on, false), "7");
+    // Two types, an enum of four bytes that may hold a value past an `int`'s, and the name off.
+    let apart = equals(small, wide);
+    assert!(
+        written(&apart, on, false).contains("Equals("),
+        "{}",
+        written(&apart, on, false)
+    );
+    assert!(written(&converted(wide), on, false).contains("ToInt32("));
+    let off = on.without(Pass::Boxing);
+    assert!(written(&equals(small, small), off, false).contains("Equals("));
+}
+
+#[test]
+fn the_bits_of_a_round_float_in_a_constant_of_no_proved_kind_are_said_beside_it() {
+    assert_eq!(sharp(&int(0x3F80_0000)), "0x3F800000 /* 1.0f */");
+    assert_eq!(
+        sharp(&int(0xBF80_0000u32 as i32)),
+        "unchecked((int)0xBF800000) /* -1.0f */"
+    );
+    // Bits of no round float, a float, and a hash say nothing more.
+    assert_eq!(sharp(&high()), "unchecked((int)0x9A3B5C7D)");
+    assert!(!sharp(&constant_of(0x3F80_0000, Kind::F32)).contains("/*"));
+    assert!(!sharp(&constant_of(0x3F80_0000, Kind::Hash)).contains("/*"));
+}
+
+#[test]
+fn a_likely_text_is_written_only_where_the_likely_readings_are() {
+    let head = head();
+    let mut names = Names::default();
+    names
+        .likely_texts
+        .insert(0x5A5A_1234, Some("zqlikely".to_owned()));
+    let written = |cx: &Context<'_>, e: &Expr| {
+        let mut out = String::new();
+        Writer::in_context(&mut out, cx, &head).expr(e, 0)
+    };
+    let cx = at(&names, Level::Source);
+    assert_eq!(written(&cx, &int(0x5A5A_1234)), "Hash(\"zqlikely\")");
+    // A constant a native's parameter vouches for is written by a stated text alone.
+    let options = Options::at(Level::Source).without(Pass::HashValues);
+    let off = Context::new(&names, Project::empty(), options);
+    let vouched = constant_of(0x5A5A_1234, Kind::Hash);
+    assert!(
+        !written(&off, &vouched).contains("Hash("),
+        "{}",
+        written(&off, &vouched)
+    );
+    assert!(!written(&off, &int(0x5A5A_1234)).contains("Hash("));
+    let exact = Options::at(Level::Source).profiled(crate::gta6::script::options::Profile::Exact);
+    let exact = Context::new(&names, Project::empty(), exact);
+    assert!(!written(&exact, &vouched).contains("Hash("));
+    // A case of a switch on a hash, the same way.
+    let case = tree::Case {
+        labels: vec![Some(0x5A5A_1234)],
+        body: vec![tree::Stmt::Break],
+    };
+    let value = param(0);
+    let switch = vec![tree::Stmt::Switch {
+        value,
+        cases: vec![case],
+    }];
+    let f = function_of(kinds(&[(Var::Param(0), Kind::Hash)]), switch);
+    let labelled = written_in(&f, &cx);
+    assert!(labelled.contains("case Hash(\"zqlikely\"):"), "{labelled}");
+    let unlabelled = written_in(&f, &exact);
+    assert!(unlabelled.contains("case 0x5A5A1234:"), "{unlabelled}");
+    // A switch on hex labels, the same way.
+    let f = function_of(kinds(&[(Var::Param(0), Kind::U32)]), switch_of_param());
+    let labelled = written_in(&f, &cx);
+    assert!(labelled.contains("case Hash(\"zqlikely\"):"), "{labelled}");
+    let unlabelled = written_in(&f, &exact);
+    assert!(unlabelled.contains("case 0x5A5A1234:"), "{unlabelled}");
+}
+
+/// A switch on the first parameter with one label, 0x5A5A1234.
+fn switch_of_param() -> Vec<tree::Stmt> {
+    let case = tree::Case {
+        labels: vec![Some(0x5A5A_1234)],
+        body: vec![tree::Stmt::Break],
+    };
+    vec![tree::Stmt::Switch {
+        value: param(0),
+        cases: vec![case],
+    }]
+}
+
+#[test]
+fn a_header_names_the_places_a_natives_list_typed_on_its_one_line_of_natives() {
+    use crate::gta6::script::ir::FunctionKey;
+    let mut project = Project::default();
+    for at in 0..20u32 {
+        let key = FunctionKey::new(0x1122_3344, 0x1000 + at * 0x10);
+        project.stated.cells.insert(key, BTreeSet::from([0]));
+    }
+    let names = Names::default();
+    let read = Read {
+        front: None,
+        natives: &BTreeMap::new(),
+        by_address: 0,
+        counted: "called",
+    };
+    let stats = Stats::default();
+    let options = Options::at(Level::Source);
+    let cx = Context::new(&names, &project, options);
+    let head = header(0x1122_3344, &[0x0A0B_0C0D], &read, &cx, &stats);
+    let lines: Vec<&str> = head.lines().collect();
+    // The program, the level, the lists with the places, the functions, the imports: one line each.
+    assert_eq!(lines.len(), 5, "{head}");
+    assert!(
+        lines.iter().all(|line| line.chars().count() <= 120),
+        "{head}"
+    );
+    let line = lines[2];
+    assert!(
+        line.contains("; stated by it: func_001000 p0, func_001010 p0"),
+        "{line}"
+    );
+    assert!(line.ends_with(" more"), "{line}");
+    // Where not one place fits, the line counts them.
+    let mut long_names = Names::default();
+    let first = FunctionKey::new(0x1122_3344, 0x1000);
+    (long_names.functions).insert(
+        first,
+        "a_function_whose_name_is_too_long_for_the_line".repeat(2),
+    );
+    let long_cx = Context::new(&long_names, &project, options);
+    let long = header(0x1122_3344, &[], &read, &long_cx, &stats);
+    let line = long.lines().nth(2).unwrap_or_default();
+    assert!(line.ends_with("; 20 place(s) stated by it"), "{long}");
+    assert_eq!(long.lines().count(), 4, "{long}");
+    // What a place so named is is the conventions' to say, and a text read alone's legend says it.
+    let text = "void f()\n{\n}\n";
+    let said = |head: &str| legend(&options, &names, head, text).replace("\n//   ", " ");
+    assert!(said(&head).contains("as stated by it, by the natives list (func_X"));
+    assert!(said(&long).contains("as stated by it, by the natives list (func_X"));
+    let plain = header(0x1122_3344, &[], &read, &at(&names, Level::Source), &stats);
+    assert!(!plain.contains("stated"), "{plain}");
+    assert!(!legend(&options, &names, &plain, text).contains("stated by it"));
+    // With `native-types` off no place is named.
+    let off = Context::new(&names, &project, options.without(Pass::NativeTypes));
+    assert!(!header(0x1122_3344, &[], &read, &off, &stats).contains("stated"));
+}
+
+#[test]
+fn a_header_says_a_likely_list_holds_guesses_and_whether_it_writes_them() {
+    let one = crate::hash::literal_string_hash(b"zq_header_likely");
+    let mut names = Names::default();
+    let list = format!("hash32\ttext\tlikely\n0x{one:08X}\tzq_header_likely\n");
+    assert_eq!(names.read_list("likely.tsv", &list), Ok(1));
+    let stats = Stats::default();
+    let read = Read {
+        front: None,
+        natives: &BTreeMap::new(),
+        by_address: 0,
+        counted: "called",
+    };
+    let cx = at(&names, Level::Source);
+    // What each list named is said once, among the conventions, and never in a source's header.
+    let head = header(0x1122_3344, &[], &read, &cx, &stats);
+    assert!(!head.contains("likely.tsv"), "{head}");
+    let text = conventions(&cx.options, &names, &[]);
+    assert!(!text.contains("proved by hash"), "{text}");
+    let written = "`likely.tsv` (1 likely text(s), guesses a hash may meet by chance, written \
+                   where hash-values is on)";
+    assert!(text.contains(written), "{text}");
+    assert!(text.contains("names: the texts of hashes from"), "{text}");
+    let exact = Options::at(Level::Source).profiled(crate::gta6::script::options::Profile::Exact);
+    let text = conventions(&exact, &names, &[]);
+    let unwritten = "`likely.tsv` (1 likely text(s), guesses a hash may meet by chance, none \
+                     written: hash-values is off)";
+    assert!(text.contains(unwritten), "{text}");
+    assert!(!text.contains("the texts of hashes"), "{text}");
+    assert_eq!(
+        names.sources(),
+        ["`likely.tsv` (1 likely text(s), guesses a hash may meet by chance)"]
+    );
+}
+
+#[test]
 fn a_variable_used_apart_in_sibling_blocks_each_entered_at_its_assignment_is_declared_in_each() {
     let simple = |s: Stmt| tree::Stmt::Simple(s);
     let used = |n: u32| simple(Stmt::Eval(native("USE", vec![local(n)])));
@@ -1029,4 +1762,442 @@ void func_000040(var p0)
     // A block that reads the variable before it assigns it reads what the other left, or zero.
     let read_first = written_with(vec![used(0), simple(assign(Var::Local(0), int(2)))]);
     assert!(read_first.contains("    var local_0;\n"), "{read_first}");
+}
+
+#[test]
+fn an_int_constant_handed_to_a_slot_whose_every_function_takes_32_bits_stands_without_its_cast() {
+    let owner = TypeKey(0xA0A0_0010);
+    let held = FunctionKey::new(0x1122_3344, 0x200);
+    let mut project = Project::default();
+    let mut facts = TypeFacts::default();
+    facts.slots.insert(3, held);
+    project.types.insert(owner, facts);
+    let one = |kind: Kind| Param { kind, cells: 1 };
+    let params = vec![one(Kind::Unknown), one(Kind::I32), one(Kind::Unknown)];
+    project.slot_params.insert(held, params);
+    let call = Expr::Call {
+        callee: Callee::Virtual {
+            class: owner.to_string(),
+            method: "Method_3".to_owned(),
+            ty: owner.to_string(),
+            slot: 3,
+        },
+        args: vec![param(0), high(), high()],
+        returns: Some(0),
+    };
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::at(Level::Structured));
+    assert_eq!(
+        sharp_in(&head(), &cx, &call),
+        format!("{owner}.Method_3(p0, 0x9A3B5C7D, unchecked((int)0x9A3B5C7D))")
+    );
+    // ⚠ Of a slot no line states the parameters of, the cast says how the cell is filled.
+    assert_eq!(
+        sharp_in(&head(), &at(&names, Level::Structured), &call),
+        format!("{owner}.Method_3(p0, unchecked((int)0x9A3B5C7D), unchecked((int)0x9A3B5C7D))")
+    );
+}
+
+#[test]
+fn a_switch_on_a_field_of_an_enum_whose_every_value_a_list_names_is_labelled_by_its_members() {
+    use crate::gta6::script::project::FieldFacts;
+    let (owner, mode) = (TypeKey(0xAB), TypeKey(0xE1));
+    let mut project = Project::default();
+    let facts = TypeFacts {
+        byte_size: 4,
+        flags: 0x08,
+        constants: vec![1, 2, 3],
+        ..TypeFacts::default()
+    };
+    project.types.insert(mode, facts);
+    let field = FieldFacts {
+        offset: 0x10,
+        bytes: 4,
+        kind: Kind::Value {
+            ty: mode.to_string(),
+            cells: 1,
+        },
+    };
+    project.fields.insert(owner, vec![field]);
+    let mut names = Names::default();
+    names.types.insert(mode.0, "ZqMode".to_owned());
+    names.enum_members.insert((mode, 1), "zqFirst".to_owned());
+    names.enum_members.insert((mode, 2), "zqSecond".to_owned());
+    let read = Expr::cast(
+        Scalar::I32,
+        Expr::sugar(
+            ExprSugar::Field { owner },
+            load(Scalar::I32, param(0), 0x10),
+        ),
+    );
+    let case = |label: i64| tree::Case {
+        labels: vec![Some(label)],
+        body: vec![simple(Stmt::Eval(native("USE", vec![]))), tree::Stmt::Break],
+    };
+    let switch = |labels: &[i64]| {
+        let cases = labels.iter().map(|label| case(*label)).collect();
+        function_of(
+            head(),
+            vec![tree::Stmt::Switch {
+                value: read.clone(),
+                cases,
+            }],
+        )
+    };
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&switch(&[1, 2]), &cx);
+    assert!(text.contains("    switch (p0.f_10)\n"), "{text}");
+    assert!(text.contains("        case ZqMode.zqFirst:\n"), "{text}");
+    assert!(text.contains("        case ZqMode.zqSecond:\n"), "{text}");
+    // ⚠ With `enums` off one value no list names leaves every label the number it is.
+    let unnamed = Options::default().without(Pass::Enums);
+    let text = written_in(&switch(&[1, 3]), &Context::new(&names, &project, unnamed));
+    assert!(text.contains("        case 1:\n"), "{text}");
+    assert!(!text.contains("ZqMode."), "{text}");
+    // With `kinds` off the labels are numbers.
+    let off = Context::new(&names, &project, Options::default().without(Pass::Kinds));
+    let text = written_in(&switch(&[1, 2]), &off);
+    assert!(text.contains("        case 1:\n"), "{text}");
+    // ⚠ Of two values of one name the declaration writes the first a member, the second a number:
+    // so does every label.
+    let mut twice = names.clone();
+    twice.enum_members.insert((mode, 2), "zqFirst".to_owned());
+    let cx = Context::new(&twice, &project, unnamed);
+    let text = written_in(&switch(&[1, 2]), &cx);
+    assert!(text.contains("        case 2:\n"), "{text}");
+    assert_eq!(text.matches("case ZqMode.zqFirst:").count(), 0, "{text}");
+    // A value a list names but no constant of the type states is no member either.
+    let mut stated = project.clone();
+    if let Some(facts) = stated.types.get_mut(&mode) {
+        facts.constants = vec![1];
+    }
+    let cx = Context::new(&names, &stated, unnamed);
+    let text = written_in(&switch(&[1, 2]), &cx);
+    assert!(text.contains("        case 2:\n"), "{text}");
+}
+
+#[test]
+fn a_local_named_by_its_kind_is_said_apart_from_the_names_derived() {
+    let kinds = crate::gta6::script::passes::values::locals::KINDS_SAID;
+    let only = Options::at(Level::Source)
+        .without(Pass::Names)
+        .without(Pass::RoleNames)
+        .without(Pass::NativeParams);
+    let said = words(&only).replace("\n//   ", " ");
+    assert!(said.contains(kinds) && !said.contains(DERIVED), "{said}");
+}
+
+#[test]
+fn a_variable_no_text_names_is_declared_nowhere() {
+    // `local_1` is assigned only in what the compiler added, which the source level writes as nothing.
+    let set = |n: u32| simple(assign(Var::Local(n), int(1)));
+    let read = |n: u32| simple(Stmt::Eval(native("USE", vec![local(n)])));
+    let hidden = tree::Stmt::Sugar(Box::new(tree::Sugar::Hidden(vec![set(1)])));
+    let branch = tree::Stmt::If {
+        cond: param(0),
+        then: vec![set(0), set(1), hidden],
+        els: vec![set(0)],
+    };
+    let f = function_of(head(), vec![branch, read(0)]);
+    let names = Names::default();
+    let below = written_in(&f, &at(&names, Level::Structured));
+    let text = written_in(&f, &at(&names, Level::Source));
+    assert!(below.contains("local_1"), "{below}");
+    assert!(text.contains("local_1 = 1;"), "{text}");
+    // Assigned in the text once, it is declared where it is first assigned; only once hoisted does the rule speak.
+    let hoisted = function_of(
+        head(),
+        vec![
+            tree::Stmt::If {
+                cond: param(0),
+                then: vec![
+                    set(0),
+                    tree::Stmt::Sugar(Box::new(tree::Sugar::Hidden(vec![set(2)]))),
+                ],
+                els: vec![
+                    set(0),
+                    tree::Stmt::Sugar(Box::new(tree::Sugar::Hidden(vec![set(2)]))),
+                ],
+            },
+            read(0),
+            tree::Stmt::Sugar(Box::new(tree::Sugar::Hidden(vec![read(2)]))),
+        ],
+    );
+    let text = written_in(&hoisted, &at(&names, Level::Source));
+    assert!(!text.contains("local_2"), "{text}");
+    assert!(text.contains("local_0"), "{text}");
+    // Off, `declared-used` leaves the earlier form, which declares no variable only code kept out
+    // of sight names, and the rest it holds.
+    let off = Context {
+        options: Options::default().without(Pass::DeclaredUsed),
+        ..at(&names, Level::Source)
+    };
+    let text = written_in(&hoisted, &off);
+    assert!(
+        !text.contains("local_2") && text.contains("local_0"),
+        "{text}"
+    );
+    let below = written_in(&hoisted, &at(&names, Level::Structured));
+    assert!(below.contains("local_2"), "{below}");
+}
+
+#[test]
+fn a_variable_two_sections_of_a_switch_assign_is_declared_once() {
+    let set = |n: i32| simple(assign(Var::Local(4), int(n)));
+    let read = || simple(Stmt::Eval(native("USE", vec![local(4)])));
+    let case = |label: i64, n: i32| tree::Case {
+        labels: vec![Some(label)],
+        body: vec![set(n), read(), tree::Stmt::Break],
+    };
+    let f = function_of(
+        head(),
+        vec![tree::Stmt::Switch {
+            value: param(0),
+            cases: vec![case(1, 10), case(2, 20)],
+        }],
+    );
+    let names = Names::default();
+    let text = written_in(&f, &at(&names, Level::Source));
+    // C# holds the sections in one block, and each is entered at its label: neither assignment
+    // declares, as the other section never runs through it, and the name is declared once.
+    assert!(!text.contains("Cell local_4 = 10"), "{text}");
+    assert_eq!(text.matches("Cell local_4").count(), 1, "{text}");
+    assert!(text.contains("            local_4 = 10;\n"), "{text}");
+    assert!(text.contains("            local_4 = 20;\n"), "{text}");
+}
+
+#[test]
+fn a_section_that_reads_what_another_assigns_finds_no_declaration_there() {
+    let read = || simple(Stmt::Eval(native("USE", vec![local(4)])));
+    let switch = tree::Stmt::Switch {
+        value: param(0),
+        cases: vec![
+            tree::Case {
+                labels: vec![Some(1)],
+                body: vec![
+                    simple(assign(Var::Local(4), int(10))),
+                    read(),
+                    tree::Stmt::Break,
+                ],
+            },
+            tree::Case {
+                labels: vec![Some(2)],
+                body: vec![read(), tree::Stmt::Break],
+            },
+        ],
+    };
+    let names = Names::default();
+    let f = function_of(head(), vec![switch.clone()]);
+    let text = written_in(&f, &at(&names, Level::Source));
+    // `case 2:` is entered from the switch: the value it reads is the function's, never case 1's.
+    assert!(!text.contains("Cell local_4 = 10;"), "{text}");
+    assert!(text.contains("    Cell local_4 = 0;\n"), "{text}");
+    // One section alone holds every mention: it declares where it assigns first.
+    let alone = tree::Stmt::Switch {
+        value: param(0),
+        cases: vec![
+            tree::Case {
+                labels: vec![Some(1)],
+                body: vec![
+                    simple(assign(Var::Local(4), int(10))),
+                    read(),
+                    tree::Stmt::Break,
+                ],
+            },
+            tree::Case {
+                labels: vec![Some(2)],
+                body: vec![tree::Stmt::Break],
+            },
+        ],
+    };
+    let text = written_in(
+        &function_of(head(), vec![alone]),
+        &at(&names, Level::Source),
+    );
+    assert!(text.contains("Cell local_4 = 10;"), "{text}");
+    // Assigned before the switch, a variable every section reads is declared there.
+    let before = vec![simple(assign(Var::Local(4), int(3))), switch];
+    let text = written_in(&function_of(head(), before), &at(&names, Level::Source));
+    assert!(text.contains("    Cell local_4 = 3;\n"), "{text}");
+}
+
+#[test]
+fn a_legend_says_no_sentence_of_a_form_the_text_does_not_use_and_names_the_lists() {
+    let mut names = Names::default();
+    let options = Options::default();
+    let legend = |names: &Names, text: &str| legend(&options, names, "", text);
+    let plain = "static void f() { }\n";
+    for start in [
+        "int p where",
+        "E.Member is",
+        "switch ((E)x)",
+        "a name derived from a list's types",
+        "a local given once",
+        "ref x handed",
+        "a field of the state machine",
+    ] {
+        assert!(!legend(&names, plain).contains(start), "{start}");
+    }
+    let used = "async Task f(int p1) { F(ref local_1); Native.DEMO.USE(vehicle); }\n";
+    let said = legend(&names, used).replace("\n//   ", " ");
+    for start in [
+        "int p where",
+        "ref x handed",
+        "a field of the state machine",
+    ] {
+        assert!(said.contains(start), "{start} in {said}");
+    }
+    // A text read alone says what each list it was written with named, and how.
+    assert!(!said.contains("the lists:"), "{said}");
+    names
+        .read_list("demo.tsv", "0x0A0B0C0D shared\n")
+        .expect("a names list");
+    let said = legend(&names, plain).replace("\n//   ", " ");
+    assert!(
+        said.contains("the lists: names: ") && said.contains("`demo.tsv` ("),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_legend_says_a_local_starts_as_zero_where_any_declaration_gives_none() {
+    let names = Names::default();
+    let options = Options::default().without(Pass::ZeroInit);
+    let said = "a local declared without a value starts as zero";
+    let legend = |text: &str| legend(&options, &names, "", text).replace("\n//   ", " ");
+    for text in [
+        "    Cell local_1;\n",
+        "    Cell local_1, local_2;\n    local_2 = F(local_1);\n",
+        "    Dictionary<int, int> local_3;\n",
+    ] {
+        assert!(legend(text).contains(said), "{text}");
+    }
+    for text in [
+        "    Cell local_1 = 0;\n",
+        "    return local_1;\n",
+        "    F(a, b);\n",
+    ] {
+        assert!(!legend(text).contains(said), "{text}");
+    }
+}
+
+#[test]
+fn a_bitwise_operator_of_two_comparisons_is_a_truth_of_truths() {
+    use crate::gta6::script::reparse;
+    let cmp = |n: u32| Expr::binary(BinOp::Eq, param(n), int(0));
+    // The code works the operator on 32 bits, as the machine does: no truth by its own kind.
+    let worked = |op: BinOp, l: Expr, r: Expr| Expr::Binary {
+        op,
+        at: Kind::I32,
+        l: Box::new(l),
+        r: Box::new(r),
+    };
+    let tested = |op: BinOp, test: BinOp, other: Expr| tree::Stmt::If {
+        cond: Expr::binary(test, worked(op, cmp(0), other), int(0)),
+        then: vec![tree::Stmt::Return(None)],
+        els: Vec::new(),
+    };
+    let mut two = head();
+    two.params = 2;
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    for (op, test, said) in [
+        (BinOp::Or, BinOp::Ne, "if (p0 == 0 | p1 == 0)"),
+        (BinOp::And, BinOp::Eq, "if (!(p0 == 0 & p1 == 0))"),
+        (BinOp::Xor, BinOp::Ne, "if (p0 == 0 ^ p1 == 0)"),
+    ] {
+        let f = function_of(two.clone(), vec![tested(op, test, cmp(1))]);
+        let text = written_in(&f, &cx);
+        assert!(text.contains(said), "{text}");
+        reparse::agrees_source(&f, &text, cx.options, false).expect("the truth reads back");
+        // Off, the operator is compared with zero as it was.
+        let off = Context {
+            options: cx.options.without(Pass::TruthOps),
+            ..at(&names, Level::Source)
+        };
+        let text = written_in(&f, &off);
+        assert!(!text.contains(said), "{text}");
+    }
+    // A comparison and a value of no proved kind are no two truths.
+    let f = function_of(two, vec![tested(BinOp::And, BinOp::Ne, param(1))]);
+    let text = written_in(&f, &cx);
+    assert!(text.contains(") != 0)"), "{text}");
+}
+
+#[test]
+fn a_local_declared_at_the_top_is_given_its_zero_and_reads_back_as_no_statement() {
+    use crate::gta6::script::reparse;
+    let set = |n: u32, v: i32| simple(assign(Var::Local(n), int(v)));
+    let read = |n: u32| simple(Stmt::Eval(native("USE", vec![local(n)])));
+    // `local_1` is assigned only on one way to its read: declared at the top. `local_2` is
+    // assigned its zero first, where it is declared.
+    let body = vec![
+        set(2, 0),
+        tree::Stmt::If {
+            cond: param(0),
+            then: vec![set(1, 5)],
+            els: Vec::new(),
+        },
+        read(1),
+        read(2),
+    ];
+    let f = function_of(head(), body);
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let text = written_in(&f, &cx);
+    assert!(text.contains("    Cell local_1 = 0;\n"), "{text}");
+    assert!(text.contains("    Cell local_2 = 0;\n"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("the zero declares, and states nothing");
+    // The local declared where it is first assigned is that assignment: without it, another statement.
+    let dropped = text.replacen("    Cell local_2 = 0;\n", "", 1);
+    assert!(
+        reparse::agrees_source(&f, &dropped, cx.options, false).is_err(),
+        "{dropped}"
+    );
+    // A zero given where no zero is held is a statement the function does not hold.
+    let more = text.replacen(
+        "    DEMO.USE(local_1);\n",
+        "    local_1 = 0;\n    DEMO.USE(local_1);\n",
+        1,
+    );
+    assert!(
+        reparse::agrees_source(&f, &more, cx.options, false).is_err(),
+        "{more}"
+    );
+    // Off, the local is declared with no value, as it was.
+    let off = Context {
+        options: cx.options.without(Pass::ZeroInit),
+        ..at(&names, Level::Source)
+    };
+    let text = written_in(&f, &off);
+    assert!(text.contains("    Cell local_1;\n"), "{text}");
+    // The reader takes the zero of a variable declared at the top for no statement, whoever wrote it.
+    let zeroed = text.replacen("    Cell local_1;\n", "    Cell local_1 = default;\n", 1);
+    reparse::agrees_source(&f, &zeroed, cx.options, false)
+        .expect("a zero at the top states nothing");
+    // Several of a type on one line, each given the zero of its type.
+    for (ty, zero) in [
+        ("bool", "false"),
+        ("float", "0"),
+        ("Bytes4", "0"),
+        ("void*", "null"),
+        ("Cells3", "default"),
+        ("type_0123456789ABCDEF", "default"),
+    ] {
+        assert_eq!(zero_of(ty), zero, "{ty}");
+    }
+    let body = vec![
+        tree::Stmt::If {
+            cond: param(0),
+            then: vec![set(1, 5), set(5, 6)],
+            els: Vec::new(),
+        },
+        simple(Stmt::Eval(native("USE", vec![local(1), local(5)]))),
+    ];
+    let text = written_in(&function_of(head(), body), &cx);
+    assert!(
+        text.contains("    Cell local_1 = 0, local_5 = 0;\n"),
+        "{text}"
+    );
 }

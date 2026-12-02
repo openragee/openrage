@@ -18,6 +18,10 @@ use crate::gta6::script::ir::{
 use crate::gta6::script::opcode::Op;
 use crate::gta6::script::program::{FunctionRow, Program, SlotRow, TypeRow};
 
+#[path = "outside_async.rs"]
+mod asyncs;
+pub use asyncs::{AsyncMethod, Asyncs};
+
 /// The bit that marks a builtin type's id.
 const BUILTIN_ID: u32 = 0x8000_0000;
 /// The ancestors followed up from a type: no line is that long, and a ring of bases must end.
@@ -51,6 +55,8 @@ pub struct Outside {
     /// The programs, rising, whose globals or statics code of another program reads or writes.
     #[serde(default)]
     pub shared_cells: Vec<u32>,
+    #[serde(default)]
+    pub asyncs: Asyncs,
 }
 
 impl Outside {
@@ -96,6 +102,7 @@ impl Outside {
         self.unnamed.retain(|(key, _)| !twice.contains(key));
         self.shared_cells.sort_unstable();
         self.shared_cells.dedup();
+        self.asyncs.tidy();
     }
 
     /// What of this is of the programs `keep` takes: a function or a type of any other answers true.
@@ -108,6 +115,7 @@ impl Outside {
                 .filter(|(_, home)| keep(*home))
                 .collect(),
             shared_cells: self.shared_cells.clone(),
+            asyncs: self.asyncs.cut(&keep),
         }
     }
 }
@@ -706,11 +714,16 @@ pub(super) fn settle(project: &mut Project) {
             unnamed.remove(key);
         }
     }
+    let unseen = asyncs::unseen(&graph, &closed, &naming);
     project.outside = Outside {
         closed: closed.into_iter().collect(),
         reached: by_program,
         unnamed: unnamed.into_iter().collect(),
         shared_cells: naming.shared_cells.into_iter().collect(),
+        asyncs: Asyncs {
+            unseen,
+            ..Asyncs::default()
+        },
     };
     close(project);
 }
@@ -768,10 +781,16 @@ fn holds(project: &Project, closing: &mut Closing, key: TypeKey, by: Namer) {
 // never names may still be written there: as a parameter of a function called from outside, a
 // field of a type named there, a global another program reads.
 pub(super) fn close(project: &mut Project) {
-    if project.outside.unnamed.is_empty() {
-        return;
-    }
     let unnamed = std::mem::take(&mut project.outside.unnamed);
+    project.outside.unnamed = closed_over(project, unnamed);
+    asyncs::close(project);
+}
+
+/// [`close`] of one list of types still unnamed: what is left of it.
+fn closed_over(project: &Project, unnamed: Vec<(TypeKey, u32)>) -> Vec<(TypeKey, u32)> {
+    if unnamed.is_empty() {
+        return unnamed;
+    }
     let mut closing = Closing {
         unnamed: unnamed.into_iter().collect(),
         named: Vec::new(),
@@ -821,7 +840,7 @@ pub(super) fn close(project: &mut Project) {
     while let Some(key) = closing.named.pop() {
         holds(seen, &mut closing, key, None);
     }
-    project.outside.unnamed = closing.unnamed.into_iter().collect();
+    closing.unnamed.into_iter().collect()
 }
 
 #[cfg(test)]

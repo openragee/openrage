@@ -9,14 +9,14 @@
 use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 
-use byteorder::{ByteOrder, LE};
+use crate::bytes::le;
 
 use super::{bad, hash_name, name_hash, root_over, Input, Plan, Toc};
 use crate::container::rpf::crypto::{CryptoTarget, RpfCryptoProvider};
 use crate::container::rpf::entry::{Compressor, RpfBinaryEntry, RpfEntry, RpfResourceEntry};
 use crate::container::rpf::header::RpfHeader;
 use crate::container::rpf::version::{RpfVersion, RSC8_MAGIC};
-use crate::error::{IoError, Result};
+use crate::error::{Error, Result};
 use crate::hash::string_hash;
 
 const HEADER: usize = 16;
@@ -80,18 +80,18 @@ fn split(path: &str, platform: u8) -> (&str, u8) {
 pub(super) fn read(input: &Input) -> Result<Toc> {
     let head = input.bytes(4, (HEADER - 4) as u64)?;
     let (count, names_len) = (
-        u64::from(LE::read_u32(&head)),
-        u64::from(LE::read_u32(&head[4..])),
+        u64::from(le::read_u32(&head)),
+        u64::from(le::read_u32(&head[4..])),
     );
     let (tag, platform) = (
-        u32::from(LE::read_u16(&head[8..])),
-        LE::read_u16(&head[10..]),
+        u32::from(le::read_u16(&head[8..])),
+        le::read_u16(&head[10..]),
     );
 
     let mut rows = input.bytes((HEADER + SIGNATURE) as u64, count * ROW as u64)?;
     let after_rows = input.size - (HEADER + SIGNATURE) as u64 - rows.len() as u64;
     if names_len > after_rows {
-        return Err(IoError::RpfBadHeader {
+        return Err(Error::RpfBadHeader {
             message: format!("{names_len} bytes of names in the {after_rows} that follow the rows"),
         });
     }
@@ -104,7 +104,7 @@ pub(super) fn read(input: &Input) -> Result<Toc> {
     entries.push(root_over(rows.len() / ROW));
     for row in rows.as_chunks::<ROW>().0.iter() {
         let mut q = [0u64; 3];
-        LE::read_u64_into(row, &mut q);
+        le::read_u64_into(row, &mut q);
         hashes.push((q[0] as u32, (q[0] >> 48) as u8));
         entries.push(decode(q)?);
     }
@@ -283,7 +283,7 @@ pub(super) fn write<W: Write + Seek>(
         .zip(&plan.names[1..])
         .zip(rows.as_chunks_mut::<ROW>().0.iter_mut())
     {
-        LE::write_u64_into(&encode(entry, path)?, row);
+        le::write_u64_into(&encode(entry, path)?, row);
         if !path.starts_with("hash_") {
             names.extend_from_slice(path.as_bytes());
             names.push(0);
@@ -310,10 +310,10 @@ pub(super) fn write<W: Write + Seek>(
 
     let mut head = [0u8; HEADER];
     head[..4].copy_from_slice(&RpfVersion::Rpf8.magic().unwrap_or(0).to_le_bytes());
-    LE::write_u32(&mut head[4..], files as u32);
-    LE::write_u32(&mut head[8..], names_len);
-    LE::write_u16(&mut head[12..], tag as u16);
-    LE::write_u16(&mut head[14..], PC);
+    le::write_u32(&mut head[4..], files as u32);
+    le::write_u32(&mut head[8..], names_len);
+    le::write_u16(&mut head[12..], tag as u16);
+    le::write_u16(&mut head[14..], PC);
     w.seek(SeekFrom::Start(0))?;
     w.write_all(&head)?;
     w.write_all(&[0u8; SIGNATURE])?;
@@ -352,20 +352,20 @@ pub(in crate::container::rpf) fn resource_header(
         | ((key + 1) & 0xFF) << 16
         | config << 24;
     let mut head = [0u8; 16];
-    LE::write_u32(&mut head, RSC8_MAGIC);
-    LE::write_u32(&mut head[4..], flags);
-    LE::write_u32(&mut head[8..], entry.system_info);
-    LE::write_u32(&mut head[12..], entry.graphics_info);
+    le::write_u32(&mut head, RSC8_MAGIC);
+    le::write_u32(&mut head[4..], flags);
+    le::write_u32(&mut head[8..], entry.system_info);
+    le::write_u32(&mut head[12..], entry.graphics_info);
     head
 }
 
 /// A resource's row, from the sixteen bytes that lead its file; none if they are not RSC8's.
 pub(in crate::container::rpf) fn resource_from_file(file: &[u8]) -> Option<RpfResourceEntry> {
     let head = file.get(..16)?;
-    if LE::read_u32(head) != RSC8_MAGIC {
+    if le::read_u32(head) != RSC8_MAGIC {
         return None;
     }
-    let flags = LE::read_u32(&head[4..]);
+    let flags = le::read_u32(&head[4..]);
     let compressor = match flags >> 8 & 0x1F {
         0x1F => Compressor::None,
         0 => Compressor::Deflate,
@@ -377,8 +377,8 @@ pub(in crate::container::rpf) fn resource_from_file(file: &[u8]) -> Option<RpfRe
         name_offset: 0,
         consumed_size: u32::try_from(file.len()).ok()?,
         file_offset: 0,
-        system_info: LE::read_u32(&head[8..]),
-        graphics_info: LE::read_u32(&head[12..]),
+        system_info: le::read_u32(&head[8..]),
+        graphics_info: le::read_u32(&head[12..]),
         compressor,
         tag: key | (flags >> 24) << 8 | (flags >> 13 & 1) << 16,
     })

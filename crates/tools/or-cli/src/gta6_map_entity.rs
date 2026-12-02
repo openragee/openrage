@@ -127,7 +127,7 @@ pub(crate) fn cmd_map_entity(args: &[String]) -> Result<(), String> {
         }
         Request::Remove(k) => (Gta6EntityEdit::Remove(k), format!("entity {k} removed")),
     };
-    let done = gta6_entity_edit(&target, &others, &edit, &archetypes)?;
+    let done = gta6_entity_edit(&target, &others, &edit, &archetypes).map_err(|e| e.to_string())?;
     let added = match done.added.as_slice() {
         [] => String::new(),
         [k] => format!(" as entity {k}"),

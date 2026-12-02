@@ -33,7 +33,7 @@ use or_io::gta6::map::lights_index;
 
 pub use install::{Linked, RULES};
 pub use mount::keys;
-pub use open::{build, fresh_at, kept_at, open, Opened, GAME, TITLE};
+pub use open::{build, fresh_at, kept_at, open, IndexOpenError, Opened, GAME, TITLE};
 pub use types::ALL_HOURS;
 
 /// A map of the index.

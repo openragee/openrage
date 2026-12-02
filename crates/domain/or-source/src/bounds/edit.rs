@@ -150,9 +150,9 @@ fn walk(
 }
 
 /// The bounds of `bound` that are no composite, depth first with a null child passed over: a leaf's place in the list is the number a collider gives it.
-pub fn leaves(bound: &PhBoundAny) -> Result<Vec<Leaf>, String> {
+pub fn leaves(bound: &PhBoundAny) -> Result<Vec<Leaf>, Problem> {
     let mut out = Vec::new();
-    walk(bound, ROOT, &[], &mut out)?;
+    walk(bound, ROOT, &[], &mut out).map_err(Problem::new)?;
     Ok(out)
 }
 

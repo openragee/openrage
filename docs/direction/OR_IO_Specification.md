@@ -174,7 +174,7 @@ or_io
 ├── desc         the description model, type plans, records, the value tree, Image,
 │                export/
 ├── write        build (the canonical writer), patch, edit, compare, canvas
-├── decl         #[record]'s vocabulary: View, RecordMut, Owned, Ref, RefPath, Codec, File,
+├── decl         #[record]'s vocabulary: View, Owned, Ref, RefPath, Codec, File,
 │                Resource, Peek, describe, refusals
 ├── gta5         one module per format, shared, skeleton, drawable_codecs, formats,
 │                data, hdri, text, pose_db, shaders (shaders::fxc behind feature fxc),
@@ -361,8 +361,7 @@ The texture slot type `T` is a parameter, chosen by the drawable's owned migrati
 
 ### What a declaration generates
 
-- **Accessors on generated types.** `View<'a, T>` derefs to `T::Access<'a>`, which derefs to `T`, and `RecordMut<'r, T>` derefs to `T::Edit<'r>`. Inherent methods on `View` would compile only inside `or-io`, so a record a plugin or a test declares would get no accessors and the tested path would not be the shipped one. `View::get`, `View::offset` and `View::image` are associated functions, so a field named `offset` cannot shadow them. A `Ptr<Opaque>` field takes no accessor, because there is nothing described to follow.
-- **Edits through a copy.** `RecordMut` holds the record's `T` by value and writes it back when dropped, so a field assignment needs no aligned record storage; a structural edit goes through `write::edit`, which keeps a count in step with its run.
+- **Accessors on generated types.** `View<'a, T>` derefs to `T::Access<'a>`, which derefs to `T`. Inherent methods on `View` would compile only inside `or-io`, so a record a plugin or a test declares would get no accessors and the tested path would not be the shipped one. `View::get`, `View::offset` and `View::image` are associated functions, so a field named `offset` cannot shadow them. A `Ptr<Opaque>` field takes no accessor, because there is nothing described to follow.
 - **Padding.** `#[pad_after(N)]` generates a private field described as padding; a `_pad*` field a declaration names itself is private and left out of the description; a pad the engine names is an ordinary field. The canonical writer writes zero in padding either way. ⚠ A `#[pad_after]` is a claim that the file holds nothing there, and every save enforces it: measure what the bytes hold first, and declare a run that is not zero as a private field under the source's name, which `__carry` keeps and a save writes back.
 - **The built-in description** is the closure of what a root's fields name (`decl::describe`), built once on first ask with no registration. `gta5::formats` is the table of each extension's roots, targets, RSC7 versions, codecs and validation, and `Format::description`, `Format::read` and `Format::save` are the read and canonical save every declared format shares.
 

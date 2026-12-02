@@ -922,7 +922,7 @@ pub(super) fn change(
             let held = mlo.entities.len();
             let removed = (mlo.entities.get(*entity))
                 .ok_or_else(|| format!("entity {entity} is past the {held} the interior holds"))?;
-            let record = Record::entity(removed)?;
+            let record = Record::entity(removed).map_err(|e| e.to_string())?;
             no_lod_parent(mlo)?;
             let (_, attached) = take_out(mlo, *entity);
             let inverse = Operation::InsertInteriorEntity {
@@ -1022,7 +1022,7 @@ pub(super) fn change(
                 .map(|(location, entity)| {
                     Ok(SetEntity {
                         location: *location,
-                        record: Record::entity(entity)?,
+                        record: Record::entity(entity).map_err(|e| e.to_string())?,
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;

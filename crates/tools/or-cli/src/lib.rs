@@ -20,6 +20,7 @@ mod fixups;
 #[cfg(test)]
 #[path = "../../../domain/or-world-gta5/tests/forest_fixture/mod.rs"]
 mod forest_fixture;
+mod format_summary;
 mod formats;
 mod gfx;
 mod gta6_anim;
@@ -173,7 +174,8 @@ pub use gta6_frame_pass::{
 pub use gta6_import::geometry::{replace_gta6_geometry, GeometryReplace};
 pub use gta6_import::{replace_gta6_mesh, replace_gta6_mesh_with};
 pub use gta6_map_entity::place::{
-    gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6EntityEdited, Gta6Extents, Gta6Placement,
+    gta6_entity_edit, EditEntitiesError, Gta6Archetypes, Gta6EntityEdit, Gta6EntityEdited,
+    Gta6Extents, Gta6Placement,
 };
 pub use gta6_map_entity::{archetype_named as gta6_archetype_named, template as gta6_template};
 pub use gta6_model::{replace_gta6_model, ModelLods, ModelReplace};

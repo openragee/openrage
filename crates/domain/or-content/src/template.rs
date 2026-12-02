@@ -87,7 +87,7 @@ pub fn apply_template(
         if container.module(&module.id).is_some() {
             continue;
         }
-        crate::start_module(folder, module, &pack)?;
+        crate::start_module(folder, module, &pack).map_err(|e| e.to_string())?;
         contents.push(module.id.clone());
         container.modules.push(module.clone());
     }

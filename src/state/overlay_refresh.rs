@@ -146,12 +146,20 @@ impl AppState {
         let Some((records, crypto)) = self.base_tracking() else {
             return;
         };
-        let Some(record) = BaseRecord::read(&record_file(&records, copy)) else {
-            self.show_error_toast(tr!(
-                "Nothing records what `{copy}` was made from",
-                copy = copy.display()
-            ));
-            return;
+        let record = match BaseRecord::read(&record_file(&records, copy)) {
+            Ok(Some(record)) => record,
+            Ok(None) => {
+                self.show_error_toast(tr!(
+                    "Nothing records what `{copy}` was made from",
+                    copy = copy.display()
+                ));
+                return;
+            }
+            Err(err) => {
+                tracing::warn!(%err, copy = %copy.display(), "Failed to read overlay base record");
+                self.show_error_toast(err.to_string());
+                return;
+            }
         };
         let (cancel, (tx, rx)) = (Cancel::new(), channel());
         let (worker_cancel, worker_stale) = (cancel.clone(), stale.clone());
@@ -540,7 +548,9 @@ mod tests {
         let scene = scene();
         let (records, crypto) = scene.state.base_tracking().expect("a place to remember");
         scene.state.note_overlay_base(&scene.base, &scene.copy);
-        let record = BaseRecord::read(&record_file(&records, &scene.copy)).expect("a record");
+        let record = BaseRecord::read(&record_file(&records, &scene.copy))
+            .expect("read record")
+            .expect("a record");
         assert_eq!(record.verdict(&scene.base, &crypto), Staleness::Fresh);
         scene.patch();
         assert_eq!(record.verdict(&scene.base, &crypto), Staleness::Stale);

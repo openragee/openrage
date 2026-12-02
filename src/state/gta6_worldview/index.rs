@@ -5,7 +5,7 @@ use std::path::Path;
 
 use or_io::container::rpf::GtaViKeys;
 use or_job::{Cancel, Progress};
-use or_world_gta6::index::Opened;
+use or_world_gta6::index::{IndexOpenError, Opened};
 
 /// The key snapshot of this run, where one is found and reads.
 pub(crate) fn keys() -> Option<GtaViKeys> {
@@ -18,7 +18,7 @@ pub fn open(
     afresh: bool,
     cancel: &Cancel,
     progress: &Progress,
-) -> Result<Option<Opened>, String> {
+) -> Result<Option<Opened>, IndexOpenError> {
     let config = crate::state::prefs::config_root();
     let keys = keys();
     or_world_gta6::index::open(
@@ -38,7 +38,7 @@ pub fn build(
     fresh: Option<&Path>,
     cancel: &Cancel,
     progress: &Progress,
-) -> Result<Option<or_world_gta6::index::WorldIndex>, String> {
+) -> Result<Option<or_world_gta6::index::WorldIndex>, IndexOpenError> {
     or_world_gta6::index::build(root, fresh, keys().as_ref(), cancel, progress)
 }
 

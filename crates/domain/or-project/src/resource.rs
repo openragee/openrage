@@ -530,9 +530,10 @@ impl Report {
                 .map(|types| named.types.push((file.path.clone(), types)))
                 .map_err(|e| e.to_string()),
             _ => match crate::readers::reload(&file.name, &bytes) {
-                Some(read) => read.map(drop),
+                crate::readers::ReloadOutcome::Loaded(_) => Ok(()),
+                crate::readers::ReloadOutcome::Failed(why) => Err(why.to_string()),
                 // A type nothing here reads is streamed and not opened.
-                None => return,
+                crate::readers::ReloadOutcome::Unreadable => return,
             },
         };
         match opened {

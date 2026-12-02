@@ -384,12 +384,19 @@ pub struct InFile {
     pub listed: Listed,
 }
 
+/// Why a type file's interiors could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("does not read as a metadata document: {0}")]
+    Parse(#[from] or_io::meta::MetaError),
+    #[error("is no type file: its root is not a CMapTypes")]
+    NotMapTypes,
+}
+
 /// The interiors the type file `bytes` declares, in the order of its archetypes.
-pub fn interiors_of(bytes: &[u8], names: Names<'_>) -> Result<Vec<InFile>, String> {
-    let document = MetaDocument::parse(or_io::meta::default_library(), bytes.to_vec())
-        .map_err(|e| format!("does not read as a metadata document: {e}"))?;
-    let types = MapTypes::new(&document.instance)
-        .ok_or_else(|| "is no type file: its root is not a CMapTypes".to_string())?;
+pub fn interiors_of(bytes: &[u8], names: Names<'_>) -> Result<Vec<InFile>, Error> {
+    let document = MetaDocument::parse(or_io::meta::default_library(), bytes.to_vec())?;
+    let types = MapTypes::new(&document.instance).ok_or(Error::NotMapTypes)?;
     let interiors = types
         .archetypes()
         .enumerate()

@@ -42,9 +42,40 @@ const SCALE_Z: usize = 0x58;
 const LOD_DIST: usize = 0x60;
 const TINT: usize = 0x70;
 
-const NOT_DATA: &str = "the body is a CMapTypes, which places no entity";
-const NOT_FINITE: &str =
-    "a placement whose numbers are not all finite, or whose turn is no rotation, is not written";
+/// Why an edit of a GTA VI map's entities was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum EditEntitiesError {
+    #[error(transparent)]
+    Map(#[from] map::MapError),
+    #[error(transparent)]
+    Meta(#[from] or_io::meta::MetaError),
+    #[error(transparent)]
+    Grow(#[from] or_io::gta6::map::grow::MapGrowError),
+    #[error("the body is a CMapTypes, which places no entity")]
+    NotMapData,
+    #[error("no entity is chosen to copy")]
+    EmptyCopy,
+    #[error(
+        "a placement whose numbers are not all finite, or whose turn is no rotation, is not written"
+    )]
+    NotFinite,
+    #[error("entity {index} is past the map's {count}")]
+    EntityOutOfRange { index: usize, count: usize },
+    #[error("the archetype {name:#010X} is an interior's, which a CMloInstanceDef places with its entity sets and portals, and a CEntityDef copied in does not")]
+    InteriorArchetype { name: u32 },
+    #[error("an archetype's name is never 0")]
+    ZeroArchetypeName,
+    #[error("the edited map holds no entity {0}")]
+    MissingEditedEntity(usize),
+    #[error("the edited map does not read back as written")]
+    ReadbackMismatch,
+    #[error("the edited map does not read back: {0}")]
+    ReadbackFailed(#[source] Box<EditEntitiesError>),
+    #[error("entity {0}'s record is not where its pointer names")]
+    RecordPointer(usize),
+    #[error("block {block} holds no {len} bytes at {at:#X}")]
+    BlockOutOfBounds { block: u32, len: usize, at: usize },
+}
 
 /// The archetypes the map types bodies at hand state, by the word an entity names each by.
 pub type Gta6Archetypes = HashMap<u64, Archetype>;
@@ -112,13 +143,12 @@ pub fn gta6_entity_edit(
     others: &[Rpf9Sections],
     edit: &Gta6EntityEdit,
     archetypes: &Gta6Archetypes,
-) -> Result<Gta6EntityEdited, String> {
+) -> Result<Gta6EntityEdited, EditEntitiesError> {
     let first = read(map)?;
     let mut m = map.clone();
     let mut work = others.to_vec();
     let mut changed = BTreeSet::new();
     let mut added = Vec::new();
-    let grown = |e: or_io::gta6::map::grow::MapGrowError| e.to_string();
     match edit {
         Gta6EntityEdit::Copies {
             from,
@@ -126,25 +156,25 @@ pub fn gta6_entity_edit(
             offset,
         } => {
             if from.is_empty() {
-                return Err("no entity is chosen to copy".to_string());
+                return Err(EditEntitiesError::EmptyCopy);
             }
             if !offset.iter().all(|v| v.is_finite()) {
-                return Err(NOT_FINITE.to_string());
+                return Err(EditEntitiesError::NotFinite);
             }
             let mut seen = BTreeSet::new();
             for &k in from.iter().filter(|k| seen.insert(**k)) {
                 let count = first.entities.len();
                 let source = (first.entities.get(k))
-                    .ok_or_else(|| format!("entity {k} is past the map's {count}"))?;
+                    .ok_or(EditEntitiesError::EntityOutOfRange { index: k, count })?;
                 let alone = *orphan || !matches!(source.lod_level, HD | ORPHAN_HD);
                 let in_map = match alone {
                     true => None,
                     false => in_map_parent(&m, k)?,
                 };
-                let (at, by) = add_entity_across(&mut m, &mut work, k, alone).map_err(grown)?;
+                let (at, by) = add_entity_across(&mut m, &mut work, k, alone)?;
                 // A parent in the copy's own map counts it here; one in another map was counted there.
                 if let Some(p) = in_map {
-                    child_count_changed(&mut m, p, 1).map_err(grown)?;
+                    child_count_changed(&mut m, p, 1)?;
                 }
                 if *offset != [0.0; 3] {
                     let mut e = entity_of(&m, at)?;
@@ -165,10 +195,10 @@ pub fn gta6_entity_edit(
                 .get(word)
                 .is_some_and(|a| a.class == ArchetypeClass::Interior)
             {
-                return Err(format!("the archetype {name:#010X} is an interior's, which a CMloInstanceDef places with its entity sets and portals, and a CEntityDef copied in does not"));
+                return Err(EditEntitiesError::InteriorArchetype { name: *name });
             }
             if *name == 0 {
-                return Err("an archetype's name is never 0".to_string());
+                return Err(EditEntitiesError::ZeroArchetypeName);
             }
             let finite = (at.position.iter())
                 .chain(&at.rotation)
@@ -176,10 +206,10 @@ pub fn gta6_entity_edit(
                 .all(|v| v.is_finite());
             let turn = Quat::from_array(at.rotation);
             if !finite || turn.length() < 1e-6 {
-                return Err(NOT_FINITE.to_string());
+                return Err(EditEntitiesError::NotFinite);
             }
             let q = turn.normalize();
-            let (k, by) = add_entity_across(&mut m, &mut work, *template, true).map_err(grown)?;
+            let (k, by) = add_entity_across(&mut m, &mut work, *template, true)?;
             let mut e = entity_of(&m, k)?;
             // A `CEntityDef` stores the conjugate of the quaternion that turns its model.
             e.rotation = [-q.x, -q.y, -q.z, q.w];
@@ -193,7 +223,7 @@ pub fn gta6_entity_edit(
             added.push(k);
         }
         Gta6EntityEdit::Remove(index) => {
-            changed.extend(remove_entity_across(&mut m, &mut work, *index).map_err(grown)?);
+            changed.extend(remove_entity_across(&mut m, &mut work, *index)?);
         }
     }
     let extents = match edit {
@@ -217,26 +247,25 @@ fn length(s: &Rpf9Sections) -> usize {
     s.virtual_section.len() + s.physical.len()
 }
 
-fn read(s: &Rpf9Sections) -> Result<MapData, String> {
-    match map::open(&s.virtual_section, &s.physical) {
-        Ok(MapBody::Data(m)) => Ok(m),
-        Ok(MapBody::Types(_)) => Err(NOT_DATA.to_string()),
-        Err(e) => Err(e.to_string()),
+fn read(s: &Rpf9Sections) -> Result<MapData, EditEntitiesError> {
+    match map::open(&s.virtual_section, &s.physical)? {
+        MapBody::Data(m) => Ok(m),
+        MapBody::Types(_) => Err(EditEntitiesError::NotMapData),
     }
 }
 
-fn entity_of(s: &Rpf9Sections, k: usize) -> Result<Entity, String> {
-    (read(s)?.entities.get(k).cloned()).ok_or_else(|| format!("the edited map holds no entity {k}"))
+fn entity_of(s: &Rpf9Sections, k: usize) -> Result<Entity, EditEntitiesError> {
+    (read(s)?.entities.get(k).cloned()).ok_or(EditEntitiesError::MissingEditedEntity(k))
 }
 
 /// The `parentIndex` of entity `k` where it names an entity of its own map (selector −1).
-fn in_map_parent(s: &Rpf9Sections, k: usize) -> Result<Option<i16>, String> {
-    match links::open(&s.virtual_section, &s.physical) {
-        Ok((_, Ok(Links::Data(l)))) => Ok((l.entities.get(k))
+fn in_map_parent(s: &Rpf9Sections, k: usize) -> Result<Option<i16>, EditEntitiesError> {
+    match links::open(&s.virtual_section, &s.physical)? {
+        (_, Ok(Links::Data(l))) => Ok((l.entities.get(k))
             .filter(|link| link.map.is_none() && link.parent_index >= 0)
             .map(|link| link.parent_index)),
-        Ok((_, Ok(Links::Types(_)))) => Err(NOT_DATA.to_string()),
-        Ok((_, Err(e))) | Err(e) => Err(e.to_string()),
+        (_, Ok(Links::Types(_))) => Err(EditEntitiesError::NotMapData),
+        (_, Err(e)) => Err(e.into()),
     }
 }
 
@@ -282,7 +311,7 @@ fn grow(
     s: &mut Rpf9Sections,
     added: &[usize],
     archetypes: &Gta6Archetypes,
-) -> Result<Gta6Extents, String> {
+) -> Result<Gta6Extents, EditEntitiesError> {
     let m = read(s)?;
     let (mut entities, mut streaming) = (m.entities_extents, m.streaming_extents);
     let mut position_only = false;
@@ -334,7 +363,10 @@ fn grow(
 
 /// `entitiesExtents` recomputed as the union of the boxes left where every one is known; the
 /// streaming extents are kept, a box that still holds every entity left.
-fn recompute(s: &mut Rpf9Sections, archetypes: &Gta6Archetypes) -> Result<Gta6Extents, String> {
+fn recompute(
+    s: &mut Rpf9Sections,
+    archetypes: &Gta6Archetypes,
+) -> Result<Gta6Extents, EditEntitiesError> {
     let left = read(s)?;
     let empty =
         left.entities.is_empty() && left.prop_lists.is_empty() && left.grass_lists.is_empty();
@@ -343,7 +375,7 @@ fn recompute(s: &mut Rpf9Sections, archetypes: &Gta6Archetypes) -> Result<Gta6Ex
         None => Ok(Gta6Extents::BoxNotKnown),
         Some(union) if union == left.entities_extents => Ok(Gta6Extents::Kept),
         Some(union) => {
-            set_entities_extents(s, union).map_err(|e| e.to_string())?;
+            set_entities_extents(s, union)?;
             Ok(Gta6Extents::Recomputed)
         }
     }
@@ -353,17 +385,16 @@ fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn model_of(s: &Rpf9Sections) -> Result<RbmModel, String> {
-    read_model(&s.virtual_section, &s.physical).map_err(|e| e.to_string())
+fn model_of(s: &Rpf9Sections) -> Result<RbmModel, EditEntitiesError> {
+    Ok(read_model(&s.virtual_section, &s.physical)?)
 }
 
 /// Entity `k`'s record given `e`'s turn, archetype, position, scales, stream distance and tint,
 /// kept only once the map reads back as the one it read with entity `k` as `e`.
-fn write_entity(s: &mut Rpf9Sections, k: usize, e: &Entity) -> Result<(), String> {
+fn write_entity(s: &mut Rpf9Sections, k: usize, e: &Entity) -> Result<(), EditEntitiesError> {
     let model = model_of(s)?;
     let mut expected = read(s)?;
-    let slot = (expected.entities.get_mut(k))
-        .ok_or_else(|| format!("the edited map holds no entity {k}"))?;
+    let slot = (expected.entities.get_mut(k)).ok_or(EditEntitiesError::MissingEditedEntity(k))?;
     *slot = e.clone();
     let (block, at) = record(&model, k)?;
     let fields: [(usize, Vec<u8>); 8] = [
@@ -385,11 +416,11 @@ fn write_entity(s: &mut Rpf9Sections, k: usize, e: &Entity) -> Result<(), String
     Ok(())
 }
 
-fn held(s: &Rpf9Sections, expected: &MapData) -> Result<(), String> {
+fn held(s: &Rpf9Sections, expected: &MapData) -> Result<(), EditEntitiesError> {
     match read(s) {
         Ok(again) if again == *expected => Ok(()),
-        Ok(_) => Err("the edited map does not read back as written".to_string()),
-        Err(e) => Err(format!("the edited map does not read back: {e}")),
+        Ok(_) => Err(EditEntitiesError::ReadbackMismatch),
+        Err(e) => Err(EditEntitiesError::ReadbackFailed(Box::new(e))),
     }
 }
 
@@ -405,8 +436,8 @@ fn word(bytes: &[u8], at: usize) -> Option<u64> {
 }
 
 /// The block and offset of entity `k`'s record.
-fn record(model: &RbmModel, k: usize) -> Result<(u32, usize), String> {
-    let missing = || format!("entity {k}'s record is not where its pointer names");
+fn record(model: &RbmModel, k: usize) -> Result<(u32, usize), EditEntitiesError> {
+    let missing = || EditEntitiesError::RecordPointer(k);
     let root = data(model, model.root_block_id).ok_or_else(missing)?;
     let array = word(root, ENTITIES).ok_or_else(missing)?;
     let pointers = data(model, (array & 0xFFF) as u32).ok_or_else(missing)?;
@@ -425,8 +456,12 @@ fn put(
     block: u32,
     at: usize,
     bytes: &[u8],
-) -> Result<(), String> {
-    let outside = || format!("block {block} holds no {} bytes at {at:#X}", bytes.len());
+) -> Result<(), EditEntitiesError> {
+    let outside = || EditEntitiesError::BlockOutOfBounds {
+        block,
+        len: bytes.len(),
+        at,
+    };
     let b = (i32::try_from(block).ok())
         .and_then(|id| model.block(id))
         .ok_or_else(outside)?;

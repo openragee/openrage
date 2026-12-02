@@ -21,6 +21,31 @@ use crate::plan::{files_contributions_with, NoSuchOutput, Origin, Plan, Source};
 use crate::project::Project;
 use crate::split::plans_with;
 
+/// Why starting or recognising a kind of content failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ContentError {
+    #[error("{0}")]
+    Folder(#[from] folder::FolderError),
+    #[error("content `{id}` is of a kind ({kind}) this build has no folder to start for")]
+    UnknownKind { id: String, kind: String },
+    #[error("{0}")]
+    Message(String),
+    #[error("{0}")]
+    Source(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl ContentError {
+    /// Wrap a typed error from a content implementation.
+    pub fn new(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Source(Box::new(error))
+    }
+
+    /// Build a content error from an explanatory message.
+    pub fn message(text: impl Into<String>) -> Self {
+        Self::Message(text.into())
+    }
+}
+
 /// A kind of content with a folder of its own.
 pub trait Content: Recogniser {
     /// What `module`, whose folder is in or linked from `project_folder`, hands to a plan; a module whose folder cannot be read hands over the reason.
@@ -37,7 +62,8 @@ pub trait Content: Recogniser {
     }
 
     /// Make the folder of `module` ready to hold content called `name`, keeping what is there.
-    fn start(&self, project_folder: &Path, module: &Module, name: &str) -> Result<(), String>;
+    fn start(&self, project_folder: &Path, module: &Module, name: &str)
+        -> Result<(), ContentError>;
 }
 
 /// The kind in `kinds` that knows `module`.
@@ -220,13 +246,12 @@ pub fn start_module(
     project_folder: &Path,
     module: &Module,
     name: &str,
-) -> Result<(), String> {
+) -> Result<(), ContentError> {
     match knowing(kinds, module) {
         Some(kind) => kind.start(project_folder, module, name),
-        None => Err(format!(
-            "content `{}` is of a kind ({}) this build has no folder to start for",
-            module.id,
-            module.kind.label()
-        )),
+        None => Err(ContentError::UnknownKind {
+            id: module.id.clone(),
+            kind: module.kind.label().to_string(),
+        }),
     }
 }

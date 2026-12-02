@@ -39,7 +39,8 @@ use std::time::{Duration, SystemTime};
 use or_io::container::rpf::crypto::{NoOpCryptoProvider, RpfCryptoProvider};
 use or_io::container::rpf::RpfBuilder;
 use or_title::vfs::{
-    record_file, refresh_plan, stale_copies, BaseRecord, Change, Discard, StaleCopy, Staleness,
+    record_file, refresh_plan, stale_copies, BaseRecord, Change, Discard, OverlayBaseError,
+    StaleCopy, Staleness,
 };
 
 const RSC7: u32 = u32::from_le_bytes(*b"RSC7");
@@ -119,7 +120,9 @@ impl Scene {
     }
 
     fn record(&self) -> BaseRecord {
-        BaseRecord::read(&record_file(&self.records, &self.copy)).expect("a record was kept")
+        BaseRecord::read(&record_file(&self.records, &self.copy))
+            .expect("record reads")
+            .expect("a record was kept")
     }
 
     /// The title replaces the archive.
@@ -229,8 +232,14 @@ fn a_record_is_read_back_whole_and_a_damaged_one_is_no_record() {
         BaseRecord::of(&scene.base, &crypto()).expect("again")
     );
     std::fs::write(&file, b"{\"size\": 12, ").expect("a torn write");
-    assert_eq!(BaseRecord::read(&file), None);
-    assert_eq!(BaseRecord::read(&file.with_extension("missing")), None);
+    assert!(matches!(
+        BaseRecord::read(&file),
+        Err(OverlayBaseError::Json { .. })
+    ));
+    assert_eq!(
+        BaseRecord::read(&file.with_extension("missing")).unwrap(),
+        None
+    );
 }
 
 #[test]

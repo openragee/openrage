@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use or_project::adopt::{Recognised, Recogniser, Unplaced, Write};
 use or_project::content::folder::start_folder;
-use or_project::content::Content;
+use or_project::content::{Content, ContentError};
 use or_project::{Contribution, Module, ModuleKind, Origin, Output};
 
 use crate::facts::{inspect, Depth};
@@ -34,26 +34,30 @@ impl Recogniser for Clothing {
         folder.join(FILE).is_file()
     }
 
-    fn recognise(&self, folder: &Path, files: &[PathBuf]) -> Result<Option<Recognised>, String> {
+    fn recognise(
+        &self,
+        folder: &Path,
+        files: &[PathBuf],
+    ) -> Result<Option<Recognised>, ContentError> {
         let existing = self.holds(folder);
         let mut left_out = Vec::new();
         let mut stated = HashSet::new();
         let mut writes = Vec::new();
         let (wardrobe, summary) = if existing {
-            let wardrobe = Wardrobe::read(folder).map_err(|e| e.to_string())?;
+            let wardrobe = Wardrobe::read(folder).map_err(ContentError::new)?;
             let summary = format!("{} garment(s) in the pack there", wardrobe.garments.len());
             (wardrobe, summary)
         } else {
             let imported = match import::import(folder, &Options::default()) {
                 Ok(imported) => imported,
                 Err(import::Error::Nothing(_)) => return Ok(None),
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(ContentError::new(e)),
             };
             let pack = &imported.wardrobe.pack;
             if !names::is_identifier(pack) {
-                return Err(format!(
+                return Err(ContentError::message(format!(
                     "the pack is called {pack:?}, which is not a lower case name: `openrage-cli wardrobe import --pack <name>` takes one"
-                ));
+                )));
             }
             let report = &imported.report;
             // ⚠ Said only when there is one: "0 places held" is a figure nobody can decode.
@@ -181,14 +185,18 @@ fn relative_inside(folder: &Path, file: &Path) -> Option<String> {
 }
 
 /// Make the folder of the clothing content `module`: the folder, and an empty pack called `pack` in it unless it has a pack.
-pub fn start_module(project_folder: &Path, module: &Module, pack: &str) -> Result<(), String> {
+pub fn start_module(
+    project_folder: &Path,
+    module: &Module,
+    pack: &str,
+) -> Result<(), ContentError> {
     if !names::is_identifier(pack) {
-        return Err(format!(
+        return Err(ContentError::message(format!(
             "{pack:?} is not a name for a pack: it is lower case letters, digits and underscores, from a letter"
-        ));
+        )));
     }
     let empty = |folder: &Path| Wardrobe::new(pack).write(folder);
-    start_folder(project_folder, module, WHAT, FILE, empty)
+    start_folder(project_folder, module, WHAT, FILE, empty).map_err(ContentError::from)
 }
 
 impl Content for Clothing {
@@ -205,7 +213,12 @@ impl Content for Clothing {
         crate::plan::contribution_for(project_folder, module, output)
     }
 
-    fn start(&self, project_folder: &Path, module: &Module, name: &str) -> Result<(), String> {
+    fn start(
+        &self,
+        project_folder: &Path,
+        module: &Module,
+        name: &str,
+    ) -> Result<(), ContentError> {
         start_module(project_folder, module, name)
     }
 }

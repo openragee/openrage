@@ -158,7 +158,7 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
     let digest = (depth >= Depth::Digest)
         .then(|| or_source::game_import::tree_digest(&dir).ok())
         .flatten();
-    let inside = (depth >= Depth::Open).then(|| read_inside(&dir));
+    let inside = (depth >= Depth::Open).then(|| read_inside(&dir).map_err(|e| e.to_string()));
     Fact::Source(Box::new(SourceFact {
         kind: described.kind.as_str().to_string(),
         name: described.name,
@@ -183,12 +183,19 @@ fn text<'v>(v: &'v Value, key: &str) -> &'v str {
     v.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// Why the document of rules in a particles source could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("its rules cannot be read: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("its rules are not a document: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
 /// What the document of rules in `dir` states.
-pub fn read_inside(dir: &Path) -> Result<Inside, String> {
-    let bytes = std::fs::read(dir.join(or_source::particles::RULES))
-        .map_err(|e| format!("its rules cannot be read: {e}"))?;
-    let rules: Value =
-        serde_json::from_slice(&bytes).map_err(|e| format!("its rules are not a document: {e}"))?;
+pub fn read_inside(dir: &Path) -> Result<Inside, Error> {
+    let bytes = std::fs::read(dir.join(or_source::particles::RULES))?;
+    let rules: Value = serde_json::from_slice(&bytes)?;
     let names = |key: &str| -> BTreeSet<String> {
         objects(&rules, key)
             .map(|rule| text(rule, "name").to_ascii_lowercase())

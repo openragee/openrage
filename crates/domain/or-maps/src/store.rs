@@ -173,9 +173,13 @@ impl Project {
                 files.len()
             )));
         };
-        let project = or_project::Project::load(file).map_err(|source| EditError::Io {
-            what: file.display().to_string(),
-            source,
+        let project = or_project::Project::load(file).map_err(|err| match err {
+            or_project::ProjectError::Io(source)
+            | or_project::ProjectError::IoAt { source, .. } => EditError::Io {
+                what: file.display().to_string(),
+                source,
+            },
+            other => EditError::Refused(format!("{}: {other}", file.display())),
         })?;
         Self::of(file, project.container)
     }

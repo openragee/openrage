@@ -11,11 +11,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use or_renderer::{Frustum, WorldBucket, WorldInstance, WorldMesh};
-use or_world::model::{Alpha, AssetKey, Surface, Texture, TextureAsk, TextureFormat};
+use or_world::model::{Alpha, AssetKey, Instances, Surface, Texture, TextureAsk, TextureFormat};
 use or_world::streaming::{NodeId, NodeState};
 
 use super::budget::{may_take, taking, Budgets};
@@ -23,13 +23,14 @@ use super::host;
 use super::layout::level;
 use super::textures::upload;
 use super::{RenderBridge, WorldDrawn};
+use crate::render::viewport::world_lights;
 use crate::state::gta6_world::worldview::CpuTexture;
-use crate::state::world_session::{ArrivedModel, WorldFeed};
+use crate::state::world_session::{ArrivedModel, Selection, WorldFeed};
 use or_renderer::game_shaders::gta5::Shader;
 use or_renderer::game_shaders::store::{Store, Stored};
-use or_renderer::world::shadow::CasterTiles;
-use or_renderer::world::{FedEntity, FedMaterial};
+use or_renderer::world::{shadow::CasterTiles, FedEntity, FedMaterial, WorldBatch};
 use or_renderer::ShadingMode;
+use or_world_gta5::grass::{GrassList, RAW_INSTANCE};
 use or_world_gta5::lights::ModelLight;
 use or_world_gta5::profile::{self, EntityWord};
 
@@ -434,10 +435,41 @@ struct BatchRun {
 }
 
 /// The grass lists of a selection's bodies by their nodes, for a frame the game's programs draw.
-type GrassLists<'a> = HashMap<NodeId, &'a or_world_gta5::grass::GrassList>;
+type GrassLists<'a> = HashMap<NodeId, &'a GrassList>;
 
 /// The buffer of a batch's instances as the game's programs read them, how many it holds, and the layout that last drew it.
 type BatchBuffers = HashMap<u64, (wgpu::Buffer, u32, u64)>;
+
+/// Look up the ready LOD of `model` at `level` in `models` and mark it held in `frame`.
+fn hold_lod<'a>(
+    models: &'a mut HashMap<AssetKey, Slot>,
+    instances: &Instances,
+    (model, level, frame): (u32, u32, u64),
+) -> Option<&'a mut Lod> {
+    let named = instances.models.get(model as usize)?;
+    let Slot::Ready { lods, held, .. } = models.get_mut(named)? else {
+        return None;
+    };
+    *held = frame;
+    lods.get_mut(level as usize)
+}
+
+/// Build or reuse the drawn mesh for `mesh` when its material is ready, updating shader bindings if `shaded`.
+fn drawn_for(
+    mesh: &mut Mesh,
+    (store, materials, maps): (&Store, &[Material], &HashMap<MapKey, Map>),
+    shaded: bool,
+) -> Option<(Arc<WorldMesh>, WorldBucket, usize)> {
+    let material = &materials[mesh.material as usize];
+    let (made, _) = material.made.as_ref()?;
+    match shaded {
+        true => fed_again(mesh, maps),
+        false => mesh.fed = None,
+    }
+    let with = (made, material.making);
+    let drawn = host::drawn_mesh(store, &mesh.place, &mut mesh.drawn, with, &mesh.fed)?;
+    Some((drawn, material.bucket, made.key()))
+}
 
 impl RenderBridge {
     /// Draw the world `feed` hands this frame in the plain pass: put what arrived on the device, and lay out the instances of its last selection the camera sees.
@@ -448,9 +480,10 @@ impl RenderBridge {
         self.frame_world_shaded(shaded);
         // ⚠ Asked again: a frame that did not prepare is drawn in Material.
         let shaded = self.world_shaded();
-        self.mode = match shaded {
-            true => ShadingMode::Shaded,
-            false => self.world_plain_mode(),
+        self.mode = if shaded {
+            ShadingMode::Shaded
+        } else {
+            self.world_plain_mode()
         };
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = self.world_budgets();
@@ -458,13 +491,81 @@ impl RenderBridge {
         let plain = &mut self.world.plain;
         plain.shown = true;
         plain.frame += 1;
-        let frame = plain.frame;
         let now = Instant::now();
         let (time, more) = taking(plain.was.map(|then| now.duration_since(then)));
         plain.was = Some(now);
 
         // The textures first, for half the time: one completes a model already drawn.
         let taken = Instant::now();
+        self.upload_arrived_textures(feed, (&budgets, bc), (taken, time, more));
+        self.upload_arrived_models(feed, &budgets, (taken, time, more));
+
+        let camera = feed.camera();
+        let (width, height) = self.desired_size;
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let view_proj = camera.view_proj(aspect);
+        // What is picked is laid out again with its tint, as anything that changed on the device is.
+        let (picked, shift) = (feed.picked_node(), feed.picked_shift());
+        let plain = &mut self.world.plain;
+        if (plain.picked, plain.shift) != (picked, shift) {
+            (plain.picked, plain.shift) = (picked, shift);
+            plain.changes += 1;
+        }
+        let Some(selection) = feed.selection() else {
+            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
+            self.renderer.set_world_batches(Vec::new());
+            self.renderer.set_world_lights(Default::default());
+            self.world.plain.laid_for = None;
+            self.world.drawn = WorldDrawn::default();
+            return;
+        };
+        // A Shaded frame is handed what casts the sun's shadow into its view from out of sight as well.
+        let casters = shaded
+            .then(|| self.renderer.world_caster_tiles(&camera.as_orbit()))
+            .flatten();
+        // Nothing moved, arrived or left: the device holds this frame's instances already.
+        let key = (
+            feed.id(),
+            selection.version,
+            view_proj.to_cols_array().map(f32::to_bits),
+            self.world.plain.changes,
+            height,
+            shaded.then(|| {
+                let lit = self.world.lit_by.map_or(0, |lit_by| lit_by.stamp());
+                casters.as_ref().map_or(0, CasterTiles::stamp) ^ lit
+            }),
+        );
+        if self.world.plain.laid_for == Some(key) {
+            self.world.cost.refresh = started.elapsed();
+            return;
+        }
+        self.world.plain.laid_for = Some(key);
+
+        let instances = &selection.instances;
+        let seen = (view_proj, camera.position);
+        let grass = self.gather_grass_and_lights(&selection, shaded, seen);
+        let runs = (self.world.plain).lay(instances, seen, casters.as_ref(), (shaded, &grass));
+        self.schedule_texture_asks(feed, instances, &runs, (&budgets, bc));
+        let gathered = (self.world.plain).gather_draws(instances, &runs, shaded);
+        self.emit_batches(instances, &runs, &grass);
+
+        let on = (&mut self.renderer, &*self.device, &*self.queue);
+        let draws = gathered.hand(on, &self.world.plain.laid, &self.world.plain.picked_laid);
+        // What the cascades of the sun's shadow cull an entity by, and what the game sets for a draw of each.
+        self.renderer.set_world_spheres(&self.world.plain.spheres);
+        self.renderer.set_world_entities(&self.world.plain.entities);
+        self.record_and_evict_idle(feed, instances, (runs.seen, draws), &budgets);
+        self.world.cost.refresh = started.elapsed();
+    }
+
+    /// Put arrived textures onto the device within this frame's time and byte budget.
+    fn upload_arrived_textures(
+        &mut self,
+        feed: &mut dyn WorldFeed,
+        (budgets, bc): (&Budgets, bool),
+        (taken, time, more): (Instant, Duration, u64),
+    ) {
+        let plain = &mut self.world.plain;
         let mut uploaded = 0u64;
         while uploaded < budgets.textures_a_frame * more && may_take(taken, uploaded, time / 2) {
             let Some((ask, read)) = feed.take_texture() else {
@@ -478,6 +579,16 @@ impl RenderBridge {
             uploaded += plain.took_map(&ask, made);
             plain.changes += 1;
         }
+    }
+
+    /// Put arrived models into the store within this frame's time and byte budget.
+    fn upload_arrived_models(
+        &mut self,
+        feed: &mut dyn WorldFeed,
+        budgets: &Budgets,
+        (taken, time, more): (Instant, Duration, u64),
+    ) {
+        let plain = &mut self.world.plain;
         let mut uploaded = 0u64;
         while uploaded < budgets.models_a_frame * more && may_take(taken, uploaded, time) {
             let Some((model, read)) = feed.take_model() else {
@@ -485,63 +596,23 @@ impl RenderBridge {
             };
             plain.free(model);
             let before = plain.model_bytes;
-            let slot = read
-                .as_ref()
-                .and_then(|read| plain.put(&self.device, &self.queue, &budgets, read));
+            let put = |r| plain.put(&self.device, &self.queue, budgets, r);
+            let slot = read.as_ref().and_then(put);
             uploaded += plain.model_bytes - before;
-            feed.tell(
-                model,
-                match slot {
-                    Some(_) => NodeState::Ready,
-                    None => NodeState::Absent,
-                },
-            );
+            let state = slot.is_some().then_some(NodeState::Ready);
+            feed.tell(model, state.unwrap_or(NodeState::Absent));
             plain.models.insert(model, slot.unwrap_or(Slot::Missing));
             plain.changes += 1;
         }
+    }
 
-        let camera = feed.camera();
-        let (width, height) = self.desired_size;
-        let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let view_proj = camera.view_proj(aspect);
-        // What is picked is laid out again with its tint, as anything that changed on the device is.
-        let (picked, shift) = (feed.picked_node(), feed.picked_shift());
-        if (plain.picked, plain.shift) != (picked, shift) {
-            (plain.picked, plain.shift) = (picked, shift);
-            plain.changes += 1;
-        }
-        let Some(selection) = feed.selection() else {
-            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
-            self.renderer.set_world_batches(Vec::new());
-            self.renderer.set_world_lights(Default::default());
-            plain.laid_for = None;
-            self.world.drawn = WorldDrawn::default();
-            return;
-        };
-        // A Shaded frame is handed what casts the sun's shadow into its view from out of sight as well.
-        let casters = match shaded {
-            true => self.renderer.world_caster_tiles(&camera.as_orbit()),
-            false => None,
-        };
-        // Nothing moved, arrived or left: the device holds this frame's instances already.
-        let key = (
-            feed.id(),
-            selection.version,
-            view_proj.to_cols_array().map(f32::to_bits),
-            plain.changes,
-            height,
-            shaded.then(|| {
-                let lit = self.world.lit_by.map_or(0, |lit_by| lit_by.stamp());
-                casters.as_ref().map_or(0, CasterTiles::stamp) ^ lit
-            }),
-        );
-        if plain.laid_for == Some(key) {
-            self.world.cost.refresh = started.elapsed();
-            return;
-        }
-        plain.laid_for = Some(key);
-        let instances = &selection.instances;
-        let seen_by = (view_proj, camera.position);
+    /// Collect a Shaded frame's grass lists and world lights from `selection`.
+    fn gather_grass_and_lights<'a>(
+        &mut self,
+        selection: &'a Selection,
+        shaded: bool,
+        (view_proj, eye): (Mat4, Vec3),
+    ) -> GrassLists<'a> {
         // A Shaded frame draws a grass list of a GTA V body as the game does, every instance by one draw.
         let mut grass = GrassLists::new();
         let keyed = selection.body_keys.iter().zip(&selection.bodies);
@@ -550,14 +621,13 @@ impl RenderBridge {
                 continue;
             };
             let (first, lists) = body.grass();
-            grass.extend(
-                (first..)
-                    .zip(lists)
-                    .map(|(node, list)| ((*key, node), list)),
-            );
+            for (node, list) in (first..).zip(lists) {
+                grass.insert((*key, node), list);
+            }
         }
-        let runs = plain.lay(instances, seen_by, casters.as_ref(), (shaded, &grass));
         // The lights of the models on the device and of the maps the selection stands on, where the game's programs draw the frame under a day.
+        let plain = &self.world.plain;
+        let instances = &selection.instances;
         let (lights, lit) = match self.world.lit_by.filter(|_| shaded) {
             Some(lit_by) => {
                 let carried =
@@ -568,22 +638,29 @@ impl RenderBridge {
                         Slot::Missing => None,
                     };
                 let mut far = selection.bodies.iter().map(|body| body.lights());
-                let seen = (&Frustum::of(view_proj), camera.position);
-                crate::render::viewport::world_lights::gathered(
-                    instances, &carried, &mut far, &lit_by, seen,
-                )
+                let seen = (&Frustum::of(view_proj), eye);
+                world_lights::gathered(instances, &carried, &mut far, &lit_by, seen)
             }
             None => Default::default(),
         };
         self.renderer.set_world_lights(lights);
         self.world.lights_drawn = lit;
+        grass
+    }
 
+    /// Touch materials for `runs`, rebuild changed surfaces, and send wanted texture asks to `feed`.
+    fn schedule_texture_asks(
+        &mut self,
+        feed: &mut dyn WorldFeed,
+        instances: &Instances,
+        runs: &Runs,
+        (budgets, bc): (&Budgets, bool),
+    ) {
+        let plain = &mut self.world.plain;
+        let frame = plain.frame;
         // Each material a run draws with, with how near it is seen; and, where the budgets say every map is taken, each map a mesh of a run binds.
         let mut bound_near: HashMap<MapKey, f32> = HashMap::new();
-        let of_runs = runs
-            .runs
-            .iter()
-            .map(|(model, level, _, away)| (model, level, away));
+        let of_runs = (runs.runs.iter()).map(|(model, level, _, away)| (model, level, away));
         let of_batches = (runs.batches.iter()).map(|run| (&run.model, &run.level, &run.away));
         for (model, level, away) in of_runs.chain(of_batches) {
             let Some(Slot::Ready { lods, .. }) =
@@ -595,12 +672,11 @@ impl RenderBridge {
                 continue;
             };
             for mesh in &lod.meshes {
-                let material = &mut plain.materials[mesh.material as usize];
-                if material.touched != frame {
-                    (material.touched, material.away) = (frame, *away);
-                } else {
-                    material.away = material.away.min(*away);
+                let m = &mut plain.materials[mesh.material as usize];
+                if m.touched != frame {
+                    m.away = *away;
                 }
+                (m.touched, m.away) = (frame, m.away.min(*away));
                 if budgets.every_map {
                     for (_, key) in mesh.bound.iter() {
                         let near = bound_near.entry(*key).or_insert(*away);
@@ -609,6 +685,7 @@ impl RenderBridge {
                 }
             }
         }
+        // ⚠ Made once: a device that takes no texture of one pixel draws what has no map as white.
         let grey = plain
             .grey
             .get_or_insert_with(|| {
@@ -618,13 +695,24 @@ impl RenderBridge {
                     format: wgpu::TextureFormat::Rgba8UnormSrgb,
                     levels: vec![vec![128, 128, 128, 255]],
                 };
-                upload(&self.device, &self.queue, &grey, bc, budgets.most_side)
-                    .map(|(view, _)| view)
+                upload(&self.device, &self.queue, &grey, bc, budgets.most_side).map(|(v, _)| v)
             })
             .clone();
-        // ⚠ Made once: a device that takes no texture of one pixel draws what has no map as white.
         let mut wanted: Vec<(f32, TextureAsk)> = Vec::new();
         let mut asked_now: HashSet<MapKey> = HashSet::new();
+        let asked = &plain.asked;
+        let mut want = |key: MapKey, away: f32, pixels: u32| {
+            // ⚠ Held to the size it is waited for at: an ask that grew with every step of the camera would be read once a step.
+            let pixels = asked.get(&key).copied().unwrap_or(pixels);
+            if asked_now.insert(key) {
+                let ask = TextureAsk {
+                    scope: key.0,
+                    name: key.1,
+                    pixels,
+                };
+                wanted.push((away, ask));
+            }
+        };
         for material in &mut plain.materials {
             if material.touched != frame {
                 continue;
@@ -632,36 +720,19 @@ impl RenderBridge {
             let pixels = pixels_at(material.away);
             let (mut stamp, mut view) = (0, None);
             if let Some(key) = material.colour {
-                let mut ask = |pixels: u32| {
-                    // ⚠ Held to the size it is waited for at: an ask that grew with every step of the camera would be read once a step.
-                    let pixels = plain.asked.get(&key).copied().unwrap_or(pixels);
-                    if asked_now.insert(key) {
-                        wanted.push((
-                            material.away,
-                            TextureAsk {
-                                scope: key.0,
-                                name: key.1,
-                                pixels,
-                            },
-                        ));
-                    }
-                };
                 match plain.maps.get_mut(&key) {
                     Some(map) => {
                         map.used = frame;
                         (stamp, view) = (map.stamp, map.view.clone());
                         if map.view.is_some() && !map.top && pixels > map.got {
-                            ask(pixels);
+                            want(key, material.away, pixels);
                         }
                     }
-                    None => ask(pixels),
+                    None => want(key, material.away, pixels),
                 }
             }
             // A colour map that is not on the device is a mid grey, never the white of no map.
-            let colour = match material.colour {
-                Some(_) => view.as_ref().or(grey.as_ref()),
-                None => None,
-            };
+            let colour = material.colour.and(view.as_ref().or(grey.as_ref()));
             host::make_again(
                 (&self.renderer, &*self.device),
                 (&mut material.made, &mut material.making),
@@ -678,119 +749,59 @@ impl RenderBridge {
                 map.view.is_none() || map.top || pixels <= map.got
             });
             // Asked for where it is not on the device, or is there smaller than it is seen at.
-            if held != Some(true) && asked_now.insert(key) {
-                let pixels = plain.asked.get(&key).copied().unwrap_or(pixels);
-                wanted.push((
-                    away,
-                    TextureAsk {
-                        scope: key.0,
-                        name: key.1,
-                        pixels,
-                    },
-                ));
+            if held != Some(true) {
+                want(key, away, pixels);
             }
         }
         plain.asked = (wanted.iter())
-            .map(|(_, ask)| ((ask.scope, ask.name), ask.pixels))
+            .map(|(_, a)| ((a.scope, a.name), a.pixels))
             .collect();
         feed.want_textures(wanted);
+    }
 
-        // A draw for each mesh of each run.
-        let mut gathered = host::Gathered::with_room(runs.runs.len());
-        for (model, level, range, away) in &runs.runs {
-            let Some(named) = instances.models.get(*model as usize) else {
-                continue;
-            };
-            let Some(Slot::Ready { lods, held, .. }) = plain.models.get_mut(named) else {
-                continue;
-            };
-            *held = frame;
-            let Some(lod) = lods.get_mut(*level as usize) else {
-                continue;
-            };
-            for mesh in &mut lod.meshes {
-                let material = &plain.materials[mesh.material as usize];
-                let Some((made, _)) = &material.made else {
-                    continue;
-                };
-                let with = (made, material.making);
-                match shaded {
-                    true => fed_again(mesh, &plain.maps),
-                    false => mesh.fed = None,
-                }
-                let Some(drawn) =
-                    host::drawn_mesh(&plain.store, &mesh.place, &mut mesh.drawn, with, &mesh.fed)
-                else {
-                    continue;
-                };
-                gathered.draw(
-                    drawn,
-                    (material.bucket, made.key()),
-                    &mesh.place,
-                    (range.clone(), *away),
-                    &plain.picked_laid,
-                );
-            }
-        }
-        // A batch for each grass list: the meshes of its model, and its instances as the game's programs read them.
+    /// Build instanced grass batches for `runs` and hand them to the renderer.
+    fn emit_batches(&mut self, instances: &Instances, runs: &Runs, grass: &GrassLists<'_>) {
+        let plain = &mut self.world.plain;
         plain.layouts += 1;
         let mut batches = Vec::with_capacity(runs.batches.len());
         for run in &runs.batches {
-            let (Some(named), Some(list)) = (
-                instances.models.get(run.model as usize),
-                grass.get(&run.node),
-            ) else {
+            let Some(list) = grass.get(&run.node) else {
                 continue;
             };
-            let Some(Slot::Ready { lods, held, .. }) = plain.models.get_mut(named) else {
+            let key = (run.model, run.level, plain.frame);
+            let Some(lod) = hold_lod(&mut plain.models, instances, key) else {
                 continue;
             };
-            *held = frame;
-            let Some(lod) = lods.get_mut(run.level as usize) else {
-                continue;
-            };
-            let mut meshes = Vec::with_capacity(lod.meshes.len());
-            for mesh in &mut lod.meshes {
-                let material = &plain.materials[mesh.material as usize];
-                let Some((made, _)) = &material.made else {
-                    continue;
-                };
-                fed_again(mesh, &plain.maps);
-                let with = (made, material.making);
-                let drawn =
-                    host::drawn_mesh(&plain.store, &mesh.place, &mut mesh.drawn, with, &mesh.fed);
-                meshes.extend(drawn);
-            }
+            let ctx = (&plain.store, plain.materials.as_slice(), &plain.maps);
+            let meshes = (lod.meshes.iter_mut())
+                .filter_map(|mesh| drawn_for(mesh, ctx, true).map(|(drawn, _, _)| drawn))
+                .collect();
             // ⚠ By where the list's records lie and what it states of itself: a body read again lays them elsewhere, and its buffer is then made again.
             let id = {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                let at = std::ptr::from_ref::<or_world_gta5::grass::GrassList>(list) as usize;
+                let at = std::ptr::from_ref::<GrassList>(list) as usize;
                 (at, run.node, list.archetype, list.instances.len()).hash(&mut hasher);
                 list.min.to_array().map(f32::to_bits).hash(&mut hasher);
                 hasher.finish()
             };
             let (buffer, count, used) = plain.batch_buffers.entry(id).or_insert_with(|| {
                 let raw = list.raw_instances();
-                let buffer = wgpu::util::DeviceExt::create_buffer_init(
-                    &*self.device,
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("world-grass-batch"),
-                        // A list of no instance still binds a record.
-                        contents: match raw.is_empty() {
-                            true => &[0; or_world_gta5::grass::RAW_INSTANCE],
-                            false => &raw,
-                        },
-                        usage: wgpu::BufferUsages::STORAGE,
-                    },
-                );
+                let contents = (!raw.is_empty()).then_some(raw.as_slice());
+                let desc = wgpu::util::BufferInitDescriptor {
+                    label: Some("world-grass-batch"),
+                    // A list of no instance still binds a record.
+                    contents: contents.unwrap_or(&[0; RAW_INSTANCE]),
+                    usage: wgpu::BufferUsages::STORAGE,
+                };
+                let buffer = wgpu::util::DeviceExt::create_buffer_init(&*self.device, &desc);
                 (buffer, list.instances.len() as u32, 0)
             });
             *used = plain.layouts;
             let centre = (list.min + list.max) / 2.0;
             let radius = (list.max - list.min).length() / 2.0;
             let values = profile::draw_values(EntityWord::UNSTATED, run.fade);
-            batches.push(or_renderer::world::WorldBatch {
+            batches.push(WorldBatch {
                 id,
                 meshes,
                 raw: buffer.clone(),
@@ -803,27 +814,31 @@ impl RenderBridge {
             });
         }
         let layouts = plain.layouts;
-        plain
-            .batch_buffers
-            .retain(|_, (_, _, used)| *used == layouts);
+        (plain.batch_buffers).retain(|_, (_, _, used)| *used == layouts);
         self.renderer.set_world_batches(batches);
-        let on = (&mut self.renderer, &*self.device, &*self.queue);
-        let draws = gathered.hand(on, &plain.laid, &plain.picked_laid);
-        // What the cascades of the sun's shadow cull an entity by, and what the game sets for a draw of each.
-        self.renderer.set_world_spheres(&plain.spheres);
-        self.renderer.set_world_entities(&plain.entities);
+    }
+
+    /// Hold models named by `instances`, record drawn counts, and evict idle models and maps past `budgets`.
+    fn record_and_evict_idle(
+        &mut self,
+        feed: &mut dyn WorldFeed,
+        instances: &Instances,
+        (seen, draws): (usize, usize),
+        budgets: &Budgets,
+    ) {
+        let plain = &mut self.world.plain;
+        let frame = plain.frame;
         // A model the selection names is held though the camera looks away from it.
         for named in &instances.models {
             if let Some(Slot::Ready { held, .. }) = plain.models.get_mut(named) {
                 *held = frame;
             }
         }
-
         let (pages, page_bytes) = plain.store.held();
         let on_device = plain.maps.values().filter(|map| map.view.is_some()).count();
         self.world.drawn = WorldDrawn {
             selected: instances.len(),
-            seen: runs.seen,
+            seen,
             draws,
             models: plain.models.len(),
             textures: on_device,
@@ -838,7 +853,6 @@ impl RenderBridge {
         if plain.evict_maps(budgets.textures_kept) > 0 {
             plain.changes += 1;
         }
-        self.world.cost.refresh = started.elapsed();
     }
 
     /// How many of the entities the last Shaded frame was handed ask the time cycle for their ambient scales, a rule that is not read: they are drawn at one.
@@ -866,10 +880,35 @@ pub(super) fn shifted_rows(shift: Mat4, rows: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
 }
 
 impl Plain {
+    /// Gather one draw for each mesh of each visible run in `runs`.
+    fn gather_draws(&mut self, instances: &Instances, runs: &Runs, shaded: bool) -> host::Gathered {
+        let mut gathered = host::Gathered::with_room(runs.runs.len());
+        let ctx = (&self.store, self.materials.as_slice(), &self.maps);
+        for (model, level, range, away) in &runs.runs {
+            let Some(lod) = hold_lod(&mut self.models, instances, (*model, *level, self.frame))
+            else {
+                continue;
+            };
+            for mesh in &mut lod.meshes {
+                let Some((drawn, bucket, key)) = drawn_for(mesh, ctx, shaded) else {
+                    continue;
+                };
+                gathered.draw(
+                    drawn,
+                    (bucket, key),
+                    &mesh.place,
+                    (range.clone(), *away),
+                    &self.picked_laid,
+                );
+            }
+        }
+        gathered
+    }
+
     /// Cull `instances` to what `view_proj` sees from `eye` and what casts into `casters` from out of its sight, each at the level its distance draws, laid a run a model and level.
     fn lay(
         &mut self,
-        instances: &or_world::model::Instances,
+        instances: &Instances,
         (view_proj, eye): (Mat4, Vec3),
         casters: Option<&CasterTiles>,
         (shaded, grass): (bool, &GrassLists<'_>),

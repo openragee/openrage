@@ -174,7 +174,10 @@ impl AppState {
         base_id: &str,
         model_file: &str,
         make_module: impl FnOnce(&str) -> or_project::Module,
-        start_module: impl FnOnce(&Path, &or_project::Module) -> Result<(), String>,
+        start_module: impl FnOnce(
+            &Path,
+            &or_project::Module,
+        ) -> Result<(), or_project::content::folder::FolderError>,
         select_module: impl FnOnce(&mut Self, String),
         step_label: impl FnOnce(&str) -> String,
         workspace: crate::ui::Workspace,
@@ -203,7 +206,7 @@ impl AppState {
             return;
         }
         if let Err(why) = start_module(&project_root, &module) {
-            self.show_error_toast(why);
+            self.show_error_toast(why.to_string());
             return;
         }
         let container = &mut self.project_carried.container;

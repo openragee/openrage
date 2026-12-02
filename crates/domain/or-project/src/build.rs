@@ -1058,13 +1058,13 @@ pub(crate) fn check_file(
         found.memory.bytes += u64::from(seal.total_size());
     }
     match readers::reload(&file.path, written) {
-        None => {}
-        Some(Ok(reload)) => found.reloaded.push(Reloaded {
+        readers::ReloadOutcome::Unreadable => {}
+        readers::ReloadOutcome::Loaded(reload) => found.reloaded.push(Reloaded {
             path: file.path.clone(),
             reader: reload.reader,
             entries: reload.entries,
         }),
-        Some(Err(why)) => found
+        readers::ReloadOutcome::Failed(why) => found
             .problems
             .push(format!("`{}` does not reload: {why}", file.path)),
     }

@@ -175,9 +175,25 @@ impl BaseRecord {
         })
     }
 
-    /// `None` for a file that is missing or damaged, which is no record.
-    pub fn read(file: &Path) -> Option<Self> {
-        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    /// `Ok(None)` when the record file does not exist; `Err` when reading or parsing it fails.
+    pub fn read(file: &Path) -> Result<Option<Self>, OverlayBaseError> {
+        let bytes = match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(OverlayBaseError::Io {
+                    op: "Read",
+                    path: file.to_path_buf(),
+                    source,
+                });
+            }
+        };
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|source| OverlayBaseError::Json {
+                path: file.to_path_buf(),
+                source,
+            })
     }
 
     pub fn write(&self, file: &Path) -> Result<(), OverlayBaseError> {
@@ -246,9 +262,11 @@ pub fn stale_copies(
             }
             let is_archive = (path.extension()).is_some_and(|e| e.eq_ignore_ascii_case("rpf"));
             let base = install_path_for(install_root, &path).filter(|_| is_archive);
-            let record = base
-                .as_ref()
-                .and_then(|_| BaseRecord::read(&record_file(records_dir, &path)));
+            let record = base.as_ref().and_then(|_| {
+                BaseRecord::read(&record_file(records_dir, &path))
+                    .ok()
+                    .flatten()
+            });
             if let (Some(base), Some(record)) = (base, record) {
                 if record.verdict(&base, crypto) == Staleness::Stale {
                     stale.push(StaleCopy { copy: path, base });

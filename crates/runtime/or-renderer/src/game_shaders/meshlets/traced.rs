@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 use or_io::gta6::accel::Triangle;
 
 use super::{light_bytes, sun_shadow, Lighting, MeshletScene, Sky, RESOLVE};
-use crate::game_shaders::trace::{Frame, TracedMask, View};
+use crate::game_shaders::trace::{Frame, PassError, TracedMask, View};
 
 /// The program that lights the frame, whose light, depth, normal and ground the traced rays read.
 pub(crate) fn resolve_program() -> &'static str {
@@ -32,7 +32,7 @@ pub enum TracedState {
     Unset,
     Building,
     Ready,
-    Failed(String),
+    Failed(PassError),
 }
 
 impl MeshletScene {
@@ -54,7 +54,7 @@ impl MeshletScene {
             Some(t) => match t.state() {
                 None => TracedState::Building,
                 Some(Ok(())) => TracedState::Ready,
-                Some(Err(e)) => TracedState::Failed(e.to_string()),
+                Some(Err(e)) => TracedState::Failed(e),
             },
         }
     }
@@ -72,9 +72,7 @@ impl MeshletScene {
     /// The traced writer's arena rewritten for `posed`, the model's triangles where a pose puts them.
     pub fn refit_traced(&self, posed: &[Triangle]) -> Result<(), super::MeshletError> {
         match self.traced.borrow_mut().as_mut() {
-            Some(traced) => traced
-                .refit(posed)
-                .map_err(|e| super::MeshletError::Other(e.to_string())),
+            Some(traced) => traced.refit(posed).map_err(super::MeshletError::from),
             None => Err(super::MeshletError::Other(
                 "no traced writer is set".to_owned(),
             )),

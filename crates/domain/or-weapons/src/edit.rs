@@ -30,14 +30,39 @@ impl Edited {
     }
 }
 
-fn write(file: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Why editing a weapon metadata source failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    Metadata(#[from] or_io::Error),
+    #[error("the document defines no weapon called `{name}`")]
+    WeaponNotFound { name: String },
+    #[error("the document defines no component called `{name}`")]
+    ComponentNotFound { name: String },
+    #[error("the document already defines a weapon called `{name}`")]
+    DuplicateWeapon { name: String },
+}
+
+fn write(file: &Path, bytes: &[u8]) -> Result<(), Error> {
     let temp = file.with_extension("xml.new");
-    std::fs::write(&temp, bytes).map_err(|e| format!("{}: {e}", temp.display()))?;
-    std::fs::rename(&temp, file).map_err(|e| format!("{}: {e}", file.display()))
+    std::fs::write(&temp, bytes).map_err(|source| Error::Io {
+        path: temp.clone(),
+        source,
+    })?;
+    std::fs::rename(&temp, file).map_err(|source| Error::Io {
+        path: file.to_path_buf(),
+        source,
+    })
 }
 
 /// Put `bytes` back as the XML of the metadata source `source`: an Undo, or a Redo.
-pub fn restore(source: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn restore(source: &Path, bytes: &[u8]) -> Result<(), Error> {
     write(&xml_of(source), bytes)
 }
 
@@ -48,10 +73,13 @@ pub fn edit_weapon(
     source: &Path,
     name: &str,
     change: impl FnOnce(&mut CWeaponInfo),
-) -> Result<Edited, String> {
+) -> Result<Edited, Error> {
     let file = xml_of(source);
-    let before = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let mut blob = CWeaponInfoBlob::from_bytes(&before).map_err(|e| e.to_string())?;
+    let before = std::fs::read(&file).map_err(|source| Error::Io {
+        path: file.clone(),
+        source,
+    })?;
+    let mut blob = CWeaponInfoBlob::from_bytes(&before)?;
     let weapon = blob
         .infos
         .iter_mut()
@@ -60,13 +88,13 @@ pub fn edit_weapon(
             InfoAny::CWeaponInfo(weapon) if weapon.name.eq_ignore_ascii_case(name) => Some(weapon),
             _ => None,
         })
-        .ok_or_else(|| format!("the document defines no weapon called `{name}`"))?;
+        .ok_or_else(|| Error::WeaponNotFound {
+            name: name.to_string(),
+        })?;
     change(weapon);
-    let after = blob.to_bytes().map_err(|e| e.to_string())?;
+    let after = blob.to_bytes()?;
     // ⚠ The text the document is in before the first edit is the game's, and the first save is the canonical form of it: only a real change writes.
-    let untouched = CWeaponInfoBlob::from_bytes(&before)
-        .and_then(|blob| blob.to_bytes())
-        .map_err(|e| e.to_string())?;
+    let untouched = CWeaponInfoBlob::from_bytes(&before).and_then(|blob| blob.to_bytes())?;
     if after == untouched {
         return Ok(Edited {
             file,
@@ -87,20 +115,24 @@ pub fn edit_component(
     source: &Path,
     name: &str,
     change: impl FnOnce(&mut ComponentInfoAny),
-) -> Result<Edited, String> {
+) -> Result<Edited, Error> {
     let file = xml_of(source);
-    let before = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let mut blob = CWeaponComponentInfoBlob::from_bytes(&before).map_err(|e| e.to_string())?;
+    let before = std::fs::read(&file).map_err(|source| Error::Io {
+        path: file.clone(),
+        source,
+    })?;
+    let mut blob = CWeaponComponentInfoBlob::from_bytes(&before)?;
     let component = blob
         .infos
         .iter_mut()
         .find(|c| component_name(c).eq_ignore_ascii_case(name))
-        .ok_or_else(|| format!("the document defines no component called `{name}`"))?;
+        .ok_or_else(|| Error::ComponentNotFound {
+            name: name.to_string(),
+        })?;
     change(component);
-    let after = blob.to_bytes().map_err(|e| e.to_string())?;
-    let untouched = CWeaponComponentInfoBlob::from_bytes(&before)
-        .and_then(|blob| blob.to_bytes())
-        .map_err(|e| e.to_string())?;
+    let after = blob.to_bytes()?;
+    let untouched =
+        CWeaponComponentInfoBlob::from_bytes(&before).and_then(|blob| blob.to_bytes())?;
     if after == untouched {
         return Ok(Edited {
             file,
@@ -129,18 +161,21 @@ pub fn component_name(component: &ComponentInfoAny) -> &str {
 }
 
 /// A new weapon called `name` in the metadata source `source`, a `CWeaponInfo` with every member its declaration names and its own model name `model`.
-pub fn add_weapon(source: &Path, name: &str, model: &str) -> Result<Edited, String> {
+pub fn add_weapon(source: &Path, name: &str, model: &str) -> Result<Edited, Error> {
     let file = xml_of(source);
-    let before = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let mut blob = CWeaponInfoBlob::from_bytes(&before).map_err(|e| e.to_string())?;
+    let before = std::fs::read(&file).map_err(|source| Error::Io {
+        path: file.clone(),
+        source,
+    })?;
+    let mut blob = CWeaponInfoBlob::from_bytes(&before)?;
     let exists =
         blob.infos.iter().flat_map(|g| &g.infos).any(
             |info| matches!(info, InfoAny::CWeaponInfo(w) if w.name.eq_ignore_ascii_case(name)),
         );
     if exists {
-        return Err(format!(
-            "the document already defines a weapon called `{name}`"
-        ));
+        return Err(Error::DuplicateWeapon {
+            name: name.to_string(),
+        });
     }
     let mut weapon = CWeaponInfo::default();
     weapon.name = name.to_string();
@@ -153,7 +188,7 @@ pub fn add_weapon(source: &Path, name: &str, model: &str) -> Result<Edited, Stri
             blob.infos.push(group);
         }
     }
-    let after = blob.to_bytes().map_err(|e| e.to_string())?;
+    let after = blob.to_bytes()?;
     write(&file, &after)?;
     Ok(Edited {
         file,

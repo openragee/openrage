@@ -43,7 +43,7 @@ pub enum Error {
     #[error("{0}")]
     Model(#[from] crate::model::Error),
     #[error("an empty list cannot be written: {0}")]
-    Serialize(String),
+    Serialize(#[from] or_io::Error),
     #[error("{0}")]
     Refused(String),
 }
@@ -97,7 +97,7 @@ pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, Erro
                 }
                 added.made.push(dir);
             }
-            Err(why) => added.refused.push((file.name.to_string(), why)),
+            Err(why) => added.refused.push((file.name.to_string(), why.to_string())),
         }
     }
     if !added.made.is_empty() {
@@ -109,9 +109,7 @@ pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, Erro
 /// Make an empty list called `name` a source in `folder` and an asset of the pack; the folder of the source.
 pub fn new_asset(folder: &Path, name: &str) -> Result<PathBuf, Error> {
     let list = PtxFxList::<Gen8>::default();
-    let bytes = list
-        .to_bytes()
-        .map_err(|e| Error::Serialize(e.to_string()))?;
+    let bytes = list.to_bytes()?;
     let file = format!("{name}.ypt");
     let added = add_files(
         folder,

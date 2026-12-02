@@ -247,9 +247,11 @@ impl Glue {
             ),
             or_renderer::game_shaders::meshlets::TracedState::Failed(why) if queried => {
                 scene.trace_with(None);
-                self.fall_back(why)
+                self.fall_back(why.to_string())
             }
-            or_renderer::game_shaders::meshlets::TracedState::Failed(why) => shadow_map(&why),
+            or_renderer::game_shaders::meshlets::TracedState::Failed(why) => {
+                shadow_map(&why.to_string())
+            }
             or_renderer::game_shaders::meshlets::TracedState::Unset
             | or_renderer::game_shaders::meshlets::TracedState::Building => building(),
         }

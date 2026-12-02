@@ -68,16 +68,25 @@ impl Defined {
     }
 }
 
+/// Why a weapon metadata document could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("it is not an XML document")]
+    NotXml,
+    #[error("{0}")]
+    Metadata(#[from] or_io::Error),
+}
+
 /// Read the metadata document `bytes`, or say why it cannot be.
-pub fn read(bytes: &[u8]) -> Result<Defined, String> {
-    let root = root_of(bytes).ok_or("it is not an XML document")?;
+pub fn read(bytes: &[u8]) -> Result<Defined, Error> {
+    let root = root_of(bytes).ok_or(Error::NotXml)?;
     let mut defined = Defined {
         root: root.clone(),
         ..Defined::default()
     };
     match data_file_type(&root) {
         Some("WEAPONINFO_FILE") => {
-            let blob = CWeaponInfoBlob::from_bytes(bytes).map_err(|e| e.to_string())?;
+            let blob = CWeaponInfoBlob::from_bytes(bytes)?;
             for info in blob.infos.iter().flat_map(|group| &group.infos) {
                 match info {
                     InfoAny::CWeaponInfo(weapon) => defined.weapons.push(DefinedWeapon {
@@ -107,7 +116,7 @@ pub fn read(bytes: &[u8]) -> Result<Defined, String> {
             }
         }
         Some("WEAPONCOMPONENTSINFO_FILE") => {
-            let blob = CWeaponComponentInfoBlob::from_bytes(bytes).map_err(|e| e.to_string())?;
+            let blob = CWeaponComponentInfoBlob::from_bytes(bytes)?;
             for info in &blob.infos {
                 let (kind, name, model, attach_bone) = match info {
                     ComponentInfoAny::CWeaponComponentInfo(c) => {
@@ -153,8 +162,7 @@ pub fn read(bytes: &[u8]) -> Result<Defined, String> {
             }
         }
         Some("WEAPON_METADATA_FILE") => {
-            let list =
-                CWeaponModelInfoInitDataList::from_bytes(bytes).map_err(|e| e.to_string())?;
+            let list = CWeaponModelInfoInitDataList::from_bytes(bytes)?;
             defined.archetypes = list
                 .init_datas
                 .iter()

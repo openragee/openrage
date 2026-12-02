@@ -18,8 +18,10 @@ use or_io::gta5::{
     PhBound, PhBoundAny, PhBoundComposite, PtxFxList, RmcDrawable,
 };
 
-use crate::convert::{
+pub(crate) use crate::format_summary::bound_header;
+use crate::format_summary::{
     active_lods, animation_count, cloth_report, entries_of, fragment_bones, has_models,
+    truncate_name,
 };
 use crate::texture::Listing;
 
@@ -41,14 +43,6 @@ fn get_files_by_ext(dir: &Path, ext: &str) -> Vec<std::path::PathBuf> {
 
 fn has_ext(path: &Path, ext: &str) -> bool {
     path.extension().and_then(OsStr::to_str) == Some(ext)
-}
-
-pub(crate) fn truncate_name(name: &str, max_len: usize) -> String {
-    if name.chars().count() <= max_len {
-        return name.to_string();
-    }
-    let keep: String = name.chars().take(max_len.saturating_sub(3)).collect();
-    format!("{keep}...")
 }
 
 fn yes_no(value: bool) -> &'static str {
@@ -808,22 +802,6 @@ where
     }
 
     Ok(Some(all_drawables))
-}
-
-/// The header every bound starts with.
-pub(crate) fn bound_header(bound: &PhBoundAny) -> &PhBound {
-    match bound {
-        PhBoundAny::PhBoundSphere(b) => &b.base,
-        PhBoundAny::PhBoundCapsule(b) => &b.base,
-        PhBoundAny::PhBoundBox(b) => &b.base,
-        PhBoundAny::PhBoundGeometry(b) => &b.base,
-        PhBoundAny::PhBoundBVH(b) => &b.base.base,
-        PhBoundAny::PhBoundComposite(b) => &b.base,
-        PhBoundAny::PhBoundDisc(b) => &b.base,
-        PhBoundAny::PhBoundCylinder(b) => &b.base,
-        PhBoundAny::PhBoundPlane(b) => &b.base,
-        PhBoundAny::Base(b) => b,
-    }
 }
 
 /// A bound's type, extent and polygon counts, and a composite's children, indented.

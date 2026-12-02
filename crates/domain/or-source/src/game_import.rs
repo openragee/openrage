@@ -336,10 +336,13 @@ pub fn decompile(
     name: &str,
     parent: &Path,
     facts: &Facts,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, Problem> {
     let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
-    let row = kind_of(extension)
-        .ok_or_else(|| format!("a .{extension} file has no source form to decompile into"))?;
+    let row = kind_of(extension).ok_or_else(|| {
+        Problem::new(format!(
+            "a .{extension} file has no source form to decompile into"
+        ))
+    })?;
     decompile_with(row, stem, bytes, parent, facts)
 }
 
@@ -349,13 +352,21 @@ fn decompile_with(
     bytes: &[u8],
     parent: &Path,
     facts: &Facts,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, Problem> {
     let said = |problems: Vec<Problem>| {
         problems
             .iter()
             .map(Problem::to_string)
             .collect::<Vec<_>>()
             .join("; ")
+    };
+    let as_problem = |mut problems: Vec<Problem>| {
+        if problems.len() == 1 {
+            if let Some(problem) = problems.pop() {
+                return problem;
+            }
+        }
+        Problem::new(said(problems))
     };
     // A skeleton the skin cannot be bound to is no reason to refuse the file: it comes in as it did, and its source says why.
     let skeletal = takes_a_skeleton(row.kind) && facts.skeleton.bones().is_some();
@@ -374,12 +385,12 @@ fn decompile_with(
             };
             match (row.extract)(bytes, stem, parent, &plain) {
                 Ok(folder) => (folder, Some(format!("not embedded: {}", said(first)))),
-                Err(_) => return Err(said(first)),
+                Err(_) => return Err(as_problem(first)),
             }
         }
-        Err(problems) => return Err(said(problems)),
+        Err(problems) => return Err(as_problem(problems)),
     };
-    let mut source = Source::open(&extracted).map_err(|p| p.to_string())?;
+    let mut source = Source::open(&extracted)?;
     if let Some(skeleton) = skeleton {
         source
             .manifest
@@ -393,14 +404,14 @@ fn decompile_with(
         How::Imported
     };
     source.manifest.origin.game_build = facts.game_build.clone();
-    source.write_manifest().map_err(|p| p.to_string())?;
+    source.write_manifest()?;
     // ⚠ A cook writes OpenRage's form of the game's file, not its bytes, so a build can tell
     // the file is still the game's only by the hash of this first cook. One that fails records
     // nothing and fails again, with its reason, when a build cooks the source.
     if facts.from_game {
         if let Ok(cooked) = cook::cooked_sha256(&extracted) {
             source.manifest.origin.cooked_sha256 = Some(cooked);
-            source.write_manifest().map_err(|p| p.to_string())?;
+            source.write_manifest()?;
         }
     }
     Ok(extracted)
@@ -903,7 +914,8 @@ impl Run<'_> {
         facts: &Facts,
         sha: &str,
     ) -> Result<PathBuf, String> {
-        let extracted = decompile_with(row, stem, bytes, stage, facts)?;
+        let extracted =
+            decompile_with(row, stem, bytes, stage, facts).map_err(|p| p.to_string())?;
         let dest = self.index.free(&self.sources, stem, row.kind);
         if dest.exists() {
             return Err(format!(

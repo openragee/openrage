@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use or_project::adopt::{claimed, Recognised, Recogniser};
-use or_project::content::folder::start_folder;
-use or_project::content::Content;
+use or_project::content::folder::{start_folder, FolderError};
+use or_project::content::{Content, ContentError};
 use or_project::{Contribution, Module, ModuleKind};
 
 use crate::model::{Weapons, FILE};
@@ -25,8 +25,13 @@ impl Content for WeaponPack {
         contribution(project_folder, module)
     }
 
-    fn start(&self, project_folder: &Path, module: &Module, _name: &str) -> Result<(), String> {
-        start_module(project_folder, module)
+    fn start(
+        &self,
+        project_folder: &Path,
+        module: &Module,
+        _name: &str,
+    ) -> Result<(), ContentError> {
+        start_module(project_folder, module).map_err(ContentError::from)
     }
 }
 
@@ -39,11 +44,15 @@ impl Recogniser for WeaponPack {
         folder.join(FILE).is_file()
     }
 
-    fn recognise(&self, folder: &Path, files: &[PathBuf]) -> Result<Option<Recognised>, String> {
+    fn recognise(
+        &self,
+        folder: &Path,
+        files: &[PathBuf],
+    ) -> Result<Option<Recognised>, ContentError> {
         if !self.holds(folder) {
             return Ok(None);
         }
-        let model = Weapons::read(folder).map_err(|e| e.to_string())?;
+        let model = Weapons::read(folder).map_err(ContentError::new)?;
         let sources = model.weapons.iter().flat_map(|w| &w.sources);
         let claimed = claimed(folder, FILE, sources.map(String::as_str), files);
         let names: Vec<&str> = model.weapons.iter().map(|w| w.name.as_str()).collect();
@@ -59,7 +68,7 @@ impl Recogniser for WeaponPack {
 }
 
 /// Make the folder of the weapons module `module`: the folder, and an empty `weapons.json` in it unless it has one.
-pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
+pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), FolderError> {
     let empty = |folder: &Path| Weapons::new().write(folder);
     start_folder(project_folder, module, WHAT, FILE, empty)
 }

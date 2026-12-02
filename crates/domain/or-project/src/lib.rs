@@ -49,7 +49,7 @@ pub use build::{
 };
 pub use built::{built_files, BuiltFiles, Folder};
 pub use container::{Container, ContainerError, Module, ModuleKind, Output, OutputKind, Target};
-pub use content::PlanInputs;
+pub use content::{ContentError, PlanInputs};
 pub use contribution::{
     ArchiveContents, Claim, Contribution, Cooks, Figure, Item, ManifestEntry, SourceFolder,
 };
@@ -64,6 +64,6 @@ pub use plan::{
     plan_with, Budget, Limits, NameCheck, NoSuchOutput, Origin, Plan, PlannedFile, Presence,
     Registration, Source, Totals,
 };
-pub use project::{replace_file, Member, Project, SCHEMA};
+pub use project::{replace_file, Member, Project, ProjectError, SCHEMA};
 pub use split::{plans, plans_with};
 pub use watch::{Cancel, Progress, Watch};

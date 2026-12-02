@@ -144,7 +144,7 @@ pub fn author_textures(parent: &Path, name: &str, files: &[Named]) -> Result<Cre
         }
         // A picture of 16 bits a channel compiles only with a rule that brings it down, so it is given its whole range, stated.
         let names: Vec<String> = files.iter().map(|(_, file)| file.clone()).collect();
-        textures::state_depth_rules(&folder, &names)?;
+        textures::state_depth_rules(&folder, &names).map_err(|p| p.to_string())?;
         Ok(())
     })();
     match written.and_then(|()| tree_digest(&folder).map_err(|e| e.to_string())) {

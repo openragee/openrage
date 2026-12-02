@@ -72,7 +72,7 @@ fn through(logical: &str, bytes: &[u8]) -> Outcome {
     let first_dir = tempfile::tempdir().unwrap();
     let first = match decompile(bytes, name, first_dir.path(), &facts) {
         Ok(folder) => folder,
-        Err(why) => return Outcome::Refused(why),
+        Err(why) => return Outcome::Refused(why.to_string()),
     };
     let source = Source::open(&first).unwrap();
     let target = source.manifest.target.slug().to_string();

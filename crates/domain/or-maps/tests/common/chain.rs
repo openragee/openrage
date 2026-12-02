@@ -687,7 +687,7 @@ impl Pack {
             .and_then(|mut flagged| {
                 // The lowest bit, which says nothing of where the LOD parent is.
                 flagged.flags ^= 1;
-                Record::entity(&flagged)
+                Record::entity(&flagged).map_err(|e| e.to_string())
             });
         let stated = flagged.and_then(|record| {
             let stated = Operation::ReplaceEntity {

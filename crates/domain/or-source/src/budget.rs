@@ -542,6 +542,15 @@ pub fn picture(
     ladder: &Ladder,
     rung: usize,
     longest: u32,
+) -> Result<RgbaImage, Problem> {
+    picture_rgba(dir, ladder, rung, longest).map_err(Problem::new)
+}
+
+fn picture_rgba(
+    dir: &Path,
+    ladder: &Ladder,
+    rung: usize,
+    longest: u32,
 ) -> Result<RgbaImage, String> {
     let file = ladder.file.as_str();
     let bytes =

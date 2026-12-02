@@ -8,13 +8,33 @@
 //! ⚠ What the scale does in the game is not measured: the layout of `CharacterClothController` states one
 //! `m_WindScale` and its default is 1.0, and nothing here says more.
 
+use std::path::PathBuf;
+
 use or_io::decl::File;
 use or_io::gta5::cloth_dict::CharacterCloth;
 use or_io::gta5::shared::PgDictionary;
 
-use crate::edit::Error;
 use crate::model::Garment;
 use crate::names::Slot;
+
+/// Why reading or writing the wind scale of a cloth dictionary failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Cloth(#[from] or_io::Error),
+    #[error("it holds no cloth with a controller to state a wind in")]
+    NoController,
+    #[error("{0} is only an id, and the file is in no project")]
+    UnresolvedId(String),
+    #[error("{0}")]
+    Unresolved(String),
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+}
 
 /// The wind scale a controller states when nobody changed it: the default the layout of the controller documents.
 pub const DEFAULT: f32 = 1.0;
@@ -32,8 +52,8 @@ pub const SHIPPED_MOST: f32 = 1.0;
 type Dictionary = PgDictionary<CharacterCloth>;
 
 /// The wind scale of each cloth of the dictionary in `bytes` that has a controller, in the order of its entries.
-pub fn stated(bytes: &[u8]) -> Result<Vec<f32>, String> {
-    let dictionary = Dictionary::from_bytes(bytes).map_err(|e| e.to_string())?;
+pub fn stated(bytes: &[u8]) -> Result<Vec<f32>, Error> {
+    let dictionary = Dictionary::from_bytes(bytes)?;
     Ok(dictionary
         .entries
         .iter()
@@ -44,8 +64,8 @@ pub fn stated(bytes: &[u8]) -> Result<Vec<f32>, String> {
 }
 
 /// `bytes` with `scale` stated as the wind scale of every cloth that has a controller.
-pub fn with_scale(bytes: &[u8], scale: f32) -> Result<Vec<u8>, String> {
-    let mut dictionary = Dictionary::from_bytes(bytes).map_err(|e| e.to_string())?;
+pub fn with_scale(bytes: &[u8], scale: f32) -> Result<Vec<u8>, Error> {
+    let mut dictionary = Dictionary::from_bytes(bytes)?;
     let mut held = 0usize;
     for cloth in dictionary.entries.iter_mut().flatten() {
         if let Some(controller) = cloth.cloth_controller.as_mut() {
@@ -54,28 +74,28 @@ pub fn with_scale(bytes: &[u8], scale: f32) -> Result<Vec<u8>, String> {
         }
     }
     if held == 0 {
-        return Err("it holds no cloth with a controller to state a wind in".into());
+        return Err(Error::NoController);
     }
-    dictionary.to_bytes().map_err(|e| e.to_string())
+    Ok(dictionary.to_bytes()?)
 }
 
 /// State `scale` as the wind scale of the cloth of `garment`, or take the statement back with none so that the cloth ships as its file is.
 ///
 /// Refused for a number that is not a scale, and for a garment that has no cloth to state it in; nothing changes then.
-pub fn set(garment: &mut Garment, scale: Option<f32>) -> Result<(), Error> {
+pub fn set(garment: &mut Garment, scale: Option<f32>) -> Result<(), crate::edit::Error> {
     if let Some(scale) = scale {
         if !scale.is_finite() || scale.abs() > LARGEST {
-            return Err(Error::Refused(format!(
+            return Err(crate::edit::Error::Refused(format!(
                 "a wind scale is a number from -{LARGEST} to {LARGEST}, and {scale} is not"
             )));
         }
         if garment.slot.is_some_and(Slot::is_prop) {
-            return Err(Error::Refused(
+            return Err(crate::edit::Error::Refused(
                 "a prop owns no cloth to state a wind in".into(),
             ));
         }
         if garment.cloth.is_none() {
-            return Err(Error::Refused(
+            return Err(crate::edit::Error::Refused(
                 "the garment has no cloth linked, so there is nothing to state a wind in".into(),
             ));
         }
@@ -85,14 +105,14 @@ pub fn set(garment: &mut Garment, scale: Option<f32>) -> Result<(), Error> {
 }
 
 /// The wind scale each cloth states of the file `cloth`, a path inside the pack in `folder`, which a reference leads away from; why not where the file is not here or does not read.
-pub fn stated_by(folder: &std::path::Path, cloth: &str) -> Result<Vec<f32>, String> {
+pub fn stated_by(folder: &std::path::Path, cloth: &str) -> Result<Vec<f32>, Error> {
     use crate::follow::{follow, Led};
     let path = match follow(folder, cloth) {
         Led::Own => folder.join(cloth.replace('/', std::path::MAIN_SEPARATOR_STR)),
         Led::To { at, .. } => at,
-        Led::Id(id) => return Err(format!("{id} is only an id, and the file is in no project")),
-        Led::Nowhere { why, .. } => return Err(why),
+        Led::Id(id) => return Err(Error::UnresolvedId(id)),
+        Led::Nowhere { why, .. } => return Err(Error::Unresolved(why)),
     };
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = std::fs::read(&path).map_err(|source| Error::Io { path, source })?;
     stated(&bytes)
 }

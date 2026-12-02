@@ -23,6 +23,8 @@ pub enum MeshletError {
     Pipeline(#[from] PipelineError),
     #[error(transparent)]
     Bindings(#[from] BindingError),
+    #[error(transparent)]
+    Trace(#[from] super::trace::PassError),
     #[error("{0}")]
     DeviceValidation(String),
     #[error("{0}")]

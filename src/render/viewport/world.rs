@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use or_renderer::{Frustum, ShadingMode, WorldBucket, WorldMesh};
@@ -22,8 +22,8 @@ use or_world_gta6::index::ModelRef;
 
 use super::RenderBridge;
 use crate::state::gta6_world::worldview::stream::pick::Tinted;
-use crate::state::gta6_world::worldview::stream::{Instance, Rows};
-use crate::state::gta6_world::worldview::{Bucket, CpuMaterial};
+use crate::state::gta6_world::worldview::stream::{Instance, Rows, Selected};
+use crate::state::gta6_world::worldview::{Bucket, CpuMaterial, Viewer};
 
 #[path = "world_budget.rs"]
 mod budget;
@@ -365,25 +365,111 @@ impl RenderBridge {
     fn lay_world(&mut self) {
         self.world.shown = true;
         self.world.frame += 1;
-        let frame = self.world.frame;
         // No program of GTA VI draws its world yet.
         self.frame_world_shaded(false);
         self.mode = self.world_plain_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = self.world_budgets();
-        let world = &mut self.world;
         let mut viewer = crate::state::gta6_world::worldview::viewer();
         let eye = viewer.camera.position;
         let now = Instant::now();
-        let lead = world.was.map_or(eye, |(then, was)| {
+        let lead = self.world.was.map_or(eye, |(then, was)| {
             ahead(eye, was, now.duration_since(then).as_secs_f32())
         });
-        let (time, more) = budget::taking(world.was.map(|(then, _)| now.duration_since(then)));
-        world.was = Some((now, eye));
+        let (time, more) = budget::taking(self.world.was.map(|(then, _)| now.duration_since(then)));
+        self.world.was = Some((now, eye));
 
         viewer.order_reads();
         // The textures first, for half the time: one completes a model already on the device, where a model asks for more.
         let taking = Instant::now();
+        self.upload_world_textures(&mut viewer, (&budgets, bc), (taking, time, more), eye);
+        self.upload_world_models(&mut viewer, &budgets, (taking, time, more), eye);
+        // ⚠ What a model will sample is asked for as its read ends, not once a frame has room to put it on the device: a frame lays out again to ask.
+        let mut noted = false;
+        viewer.each_read(|model, read| noted |= self.world.note_read(*model, read));
+        self.world.changes += u64::from(noted);
+        self.world.release_whole(viewer.reads_textures());
+        self.world.cost.taking = taking.elapsed();
+
+        let (width, height) = self.desired_size;
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        viewer.aspect = aspect;
+        let selected = viewer.selected(&mut self.world.told);
+        let (picked, shift) = (viewer.picked, viewer.picked_shift);
+        let view_proj = viewer.camera.view_proj(aspect);
+        let (lod_scale, fov_y) = (viewer.lod_scale, viewer.camera.fov_y);
+        drop(viewer);
+        let Some(selected) = selected else {
+            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
+            self.world.laid_for = None;
+            self.world.drawn = WorldDrawn::default();
+            return;
+        };
+        // ⚠ What is picked is marked from the layout: a pick made or let go lays the frame out again.
+        // ⚠ So is the shift of a drag: each step of the drag lays what is picked out again.
+        if (self.world.picked, self.world.shift) != (picked, shift) {
+            (self.world.picked, self.world.shift) = (picked, shift);
+            self.world.changes += 1;
+        }
+        // A swap opens the frame its last model is ready in: a model on the device and told, or one that never comes.
+        let ready = |model: &ModelRef| match self.world.models.get(model) {
+            Some(Slot::Ready { .. }) => !self.world.pending.contains_key(model),
+            Some(Slot::Missing) => true,
+            None => false,
+        };
+        let open: Vec<bool> = (selected.swaps.iter())
+            .map(|swap| swap.waits.iter().all(ready))
+            .collect();
+        // Nothing moved, arrived or left: the device holds this frame's instances already.
+        let key = (
+            selected.version,
+            view_proj.to_cols_array().map(f32::to_bits),
+            self.world.changes,
+            lod_scale.to_bits(),
+            height,
+            open.iter().filter(|open| **open).count(),
+        );
+        if self.world.laid_for == Some(key) {
+            return;
+        }
+        self.world.laid_for = Some(key);
+        let laying = Instant::now();
+
+        let view = View {
+            frustum: Frustum::of(view_proj),
+            view_proj,
+            eye,
+            lod_scale,
+        };
+        let (occluded, culled) = self
+            .world
+            .cull_and_place(&selected, open, &view, (picked, shift));
+        let per_metre = textures::per_metre(height, fov_y);
+        let (runs, touched) = self.world.collect_runs_and_touch_materials(
+            &selected,
+            (eye, lead),
+            (per_metre, budgets.most_side),
+        );
+        self.schedule_world_textures(
+            &selected,
+            touched,
+            (view_proj, eye, lod_scale),
+            (per_metre, &budgets),
+        );
+        let draws = self.emit_world_draws(&selected, &runs);
+        self.finish_world_layout(&selected, draws, &budgets, eye, (occluded, culled, laying));
+    }
+
+    /// Put arrived textures from `viewer` onto the device within this frame's time and byte budget.
+    fn upload_world_textures(
+        &mut self,
+        viewer: &mut Viewer,
+        (budgets, bc): (&Budgets, bool),
+        (taking, time, more): (Instant, Duration, u64),
+        eye: Vec3,
+    ) {
+        let world = &mut self.world;
+        let frame = world.frame;
         let mut uploaded = 0u64;
         while uploaded < budgets.textures_a_frame * more && may_take(taking, uploaded, time / 2) {
             let Some((key, pixels, read)) = viewer.take_texture() else {
@@ -401,6 +487,18 @@ impl RenderBridge {
             world.changes += 1;
         }
         world.cost.uploaded.1 = uploaded;
+    }
+
+    /// Put arrived models from `viewer` into the store within this frame's time and byte budget.
+    fn upload_world_models(
+        &mut self,
+        viewer: &mut Viewer,
+        budgets: &Budgets,
+        (taking, time, more): (Instant, Duration, u64),
+        eye: Vec3,
+    ) {
+        let world = &mut self.world;
+        let frame = world.frame;
         let mut uploaded = 0u64;
         while uploaded < budgets.models_a_frame * more && may_take(taking, uploaded, time) {
             let Some((model, read)) = viewer.take_model() else {
@@ -412,7 +510,7 @@ impl RenderBridge {
             let slot = match read {
                 Some(read) => {
                     let before = world.model_bytes;
-                    let slot = world.put(&self.device, &self.queue, &budgets, &read, (frame, eye));
+                    let slot = world.put(&self.device, &self.queue, budgets, &read, (frame, eye));
                     uploaded += world.model_bytes - before;
                     world.pending.insert(model, Instant::now());
                     viewer.on_device(model);
@@ -428,165 +526,18 @@ impl RenderBridge {
             world.models.insert(model, slot);
         }
         world.cost.uploaded.0 = uploaded;
-        // ⚠ What a model will sample is asked for as its read ends, not once a frame has room to put it on the device: a frame lays out again to ask.
-        let mut noted = false;
-        viewer.each_read(|model, read| noted |= world.note_read(*model, read));
-        world.changes += u64::from(noted);
-        world.release_whole(viewer.reads_textures());
-        world.cost.taking = taking.elapsed();
+    }
 
-        let (width, height) = self.desired_size;
-        let aspect = width.max(1) as f32 / height.max(1) as f32;
-        viewer.aspect = aspect;
-        let selected = viewer.selected(&mut world.told);
-        let (picked, shift) = (viewer.picked, viewer.picked_shift);
-        let view_proj = viewer.camera.view_proj(aspect);
-        let (lod_scale, fov_y) = (viewer.lod_scale, viewer.camera.fov_y);
-        drop(viewer);
-        let Some(selected) = selected else {
-            host::hand_nothing((&mut self.renderer, &*self.device, &*self.queue));
-            world.laid_for = None;
-            world.drawn = WorldDrawn::default();
-            return;
-        };
-        // ⚠ What is picked is marked from the layout: a pick made or let go lays the frame out again.
-        // ⚠ So is the shift of a drag: each step of the drag lays what is picked out again.
-        if (world.picked, world.shift) != (picked, shift) {
-            (world.picked, world.shift) = (picked, shift);
-            world.changes += 1;
-        }
-        // A swap opens the frame its last model is ready in: a model on the device and told, or one that never comes.
-        let ready = |model: &ModelRef| match world.models.get(model) {
-            Some(Slot::Ready { .. }) => !world.pending.contains_key(model),
-            Some(Slot::Missing) => true,
-            None => false,
-        };
-        let open: Vec<bool> = (selected.swaps.iter())
-            .map(|swap| swap.waits.iter().all(ready))
-            .collect();
-        // Nothing moved, arrived or left: the device holds this frame's instances already.
-        let key = (
-            selected.version,
-            view_proj.to_cols_array().map(f32::to_bits),
-            world.changes,
-            lod_scale.to_bits(),
-            height,
-            open.iter().filter(|open| **open).count(),
-        );
-        if world.laid_for == Some(key) {
-            return;
-        }
-        world.laid_for = Some(key);
-        let laying = Instant::now();
-
-        // A slot for each level of each model of the selection that is on the device.
-        let instances = &selected.instances;
-        world.layout.clear();
-        for model in &selected.models {
-            match world.models.get_mut(model) {
-                Some(Slot::Ready { lods, held, .. }) => {
-                    *held = frame;
-                    world.layout.model(lods.iter().map(|lod| lod.until));
-                }
-                _ => world.layout.model(std::iter::empty()),
-            }
-        }
-        let view = View {
-            frustum: Frustum::of(view_proj),
-            view_proj,
-            eye,
-            lod_scale,
-        };
-        let occluding = Instant::now();
-        world.layout.occlude(&selected.occluders, &view);
-        let occluded = occluding.elapsed();
-        world
-            .layout
-            .cull((&selected.chunks, &open), instances, &view);
-        world.open = (selected.version, open);
-        world.layout.picked.clear();
-        if let Some(picked) = picked {
-            let model_of = |i: &Instance| selected.models.get(i.model as usize).copied();
-            let held = |i: &Instance| model_of(i).is_some_and(|model| picked.holds(i, model));
-            let places = (0..instances.len() as u32).filter(|at| held(&instances[*at as usize]));
-            world.layout.picked.extend(places);
-        }
-        world.layout.shifted.clear();
-        world.layout.shift = None;
-        if let Some((picked, (from, shift))) = picked.zip(shift) {
-            // ⚠ By the rows the drag began over: once the edit is applied and the selection places them anew, nothing is moved twice.
-            let moved = |i: &Instance| i.node == picked.node && i.rows == from && !picked.whole;
-            let places = (0..instances.len() as u32).filter(|at| moved(&instances[*at as usize]));
-            world.layout.shifted.extend(places);
-            world.layout.shift = Some(shift);
-            // What a drag moves is what was picked, marked as such until the selection says so itself.
-            let moved = world.layout.shifted.clone();
-            world.layout.picked.extend(moved);
-            world.layout.picked.sort_unstable();
-            world.layout.picked.dedup();
-        }
-        world.layout.place(instances);
-        let culled = occluding.elapsed() - occluded;
-
-        // The runs that draw, and for each material they name how large and how soon its maps are needed.
-        let per_metre = textures::per_metre(height, fov_y);
-        let (mut runs, mut touched) = (Vec::new(), Vec::new());
-        for (model, named) in selected.models.iter().enumerate() {
-            let Some(Slot::Ready {
-                lods, drawn, at, ..
-            }) = world.models.get_mut(named)
-            else {
-                continue;
-            };
-            let mut nearest = f32::INFINITY;
-            for (level, slot) in world.layout.slots(model).enumerate() {
-                let Some(lod) = lods.get(level) else {
-                    continue;
-                };
-                if world.layout.run(slot).is_empty() {
-                    continue;
-                }
-                let (away, which) = world.layout.nearest[slot as usize];
-                *drawn = frame;
-                let instance = &instances[which as usize];
-                if away < nearest {
-                    (nearest, *at) = (away, instance.centre);
-                }
-                let rows = &instance.rows;
-                let scale = Vec3::new(rows[0][0], rows[1][0], rows[2][0]).length();
-                // What is nearest where the camera will shortly be is asked for first.
-                let priority = lead.distance(instance.centre);
-                let mut blends = false;
-                for mesh in &lod.meshes {
-                    let material = &mut world.materials[mesh.material as usize];
-                    blends |= material.bucket == WorldBucket::Blend;
-                    let needed =
-                        textures::pixels(mesh.density, away, scale, per_metre, budgets.most_side);
-                    if material.touched != frame {
-                        touched.push(mesh.material);
-                        material.touched = frame;
-                        (material.pixels, material.priority) = (needed, priority);
-                        material.at = instance.centre;
-                    } else {
-                        material.pixels = material.pixels.max(needed);
-                        if priority < material.priority {
-                            (material.priority, material.at) = (priority, instance.centre);
-                        }
-                    }
-                }
-                // ⚠ What blends is drawn far to near, the instances of one run too: a pane seen through another is drawn first.
-                if blends {
-                    world.layout.far_first(slot, eye);
-                }
-                runs.push(Run {
-                    model,
-                    level,
-                    slot,
-                    away,
-                });
-            }
-        }
-
+    /// Rebuild touched materials with their current colour maps and report wanted models and textures to the viewer.
+    fn schedule_world_textures(
+        &mut self,
+        selected: &Selected,
+        touched: Vec<u32>,
+        (view_proj, eye, lod_scale): (glam::Mat4, Vec3, f32),
+        (per_metre, budgets): (f32, &Budgets),
+    ) {
+        let world = &mut self.world;
+        let frame = world.frame;
         // Each of those materials with its colour map as the device holds it now, or waited for.
         let grey = world.textures.grey(&self.device, &self.queue);
         let room = world.textures.bytes < budgets.textures_kept;
@@ -657,11 +608,13 @@ impl RenderBridge {
         let mut viewer = crate::state::gta6_world::worldview::viewer();
         viewer.see_models(in_view);
         viewer.want_textures(wanted);
-        drop(viewer);
+    }
 
-        // A draw for each mesh of each run.
+    /// Gather one draw for each mesh of each visible run and hand them to the renderer.
+    fn emit_world_draws(&mut self, selected: &Selected, runs: &[Run]) -> usize {
+        let world = &mut self.world;
         let mut gathered = host::Gathered::with_room(runs.len());
-        for run in &runs {
+        for run in runs {
             let Some(Slot::Ready { lods, .. }) = world.models.get_mut(&selected.models[run.model])
             else {
                 continue;
@@ -690,12 +643,24 @@ impl RenderBridge {
             }
         }
         let on = (&mut self.renderer, &*self.device, &*self.queue);
-        let draws = gathered.hand(on, &world.layout.laid, &world.layout.picked_laid);
+        gathered.hand(on, &world.layout.laid, &world.layout.picked_laid)
+    }
 
+    /// Record drawn counts, evict idle models and textures past `budgets`, compact pages, and record layout timing.
+    fn finish_world_layout(
+        &mut self,
+        selected: &Selected,
+        draws: usize,
+        budgets: &Budgets,
+        eye: Vec3,
+        (occluded, culled, laying): (Duration, Duration, Instant),
+    ) {
+        let world = &mut self.world;
+        let frame = world.frame;
         let (pages, page_bytes) = world.store.held();
         let (textures, textures_unread) = world.textures.counts();
         world.drawn = WorldDrawn {
-            selected: instances.len(),
+            selected: selected.instances.len(),
             seen: world.layout.seen.len(),
             draws,
             models: world.models.len(),
@@ -704,8 +669,8 @@ impl RenderBridge {
             bytes: page_bytes + world.textures.bytes,
             pages,
         };
-        world.evict(&budgets, frame, eye);
-        world.compact((&self.device, &self.queue), &budgets);
+        world.evict(budgets, frame, eye);
+        world.compact((&self.device, &self.queue), budgets);
         let layout = &world.layout;
         world.cost = WorldCost {
             laid: true,
@@ -730,5 +695,125 @@ impl RenderBridge {
             self.world.laid_for = None;
             self.world.plain.forget_layout();
         }
+    }
+}
+
+impl WorldGpu {
+    /// Register active models into the layout, occlude and cull `selected`, mark picked/shifted instances, and place them.
+    fn cull_and_place(
+        &mut self,
+        selected: &Selected,
+        open: Vec<bool>,
+        view: &View,
+        (picked, shift): (Option<Tinted>, Option<(Rows, glam::Mat4)>),
+    ) -> (Duration, Duration) {
+        // A slot for each level of each model of the selection that is on the device.
+        let instances = &selected.instances;
+        self.layout.clear();
+        for model in &selected.models {
+            match self.models.get_mut(model) {
+                Some(Slot::Ready { lods, held, .. }) => {
+                    *held = self.frame;
+                    self.layout.model(lods.iter().map(|lod| lod.until));
+                }
+                _ => self.layout.model(std::iter::empty()),
+            }
+        }
+        let occluding = Instant::now();
+        self.layout.occlude(&selected.occluders, view);
+        let occluded = occluding.elapsed();
+        self.layout.cull((&selected.chunks, &open), instances, view);
+        self.open = (selected.version, open);
+        self.layout.picked.clear();
+        if let Some(picked) = picked {
+            let model_of = |i: &Instance| selected.models.get(i.model as usize).copied();
+            let held = |i: &Instance| model_of(i).is_some_and(|model| picked.holds(i, model));
+            let places = (0..instances.len() as u32).filter(|at| held(&instances[*at as usize]));
+            self.layout.picked.extend(places);
+        }
+        self.layout.shifted.clear();
+        self.layout.shift = None;
+        if let Some((picked, (from, shift))) = picked.zip(shift) {
+            // ⚠ By the rows the drag began over: once the edit is applied and the selection places them anew, nothing is moved twice.
+            let moved = |i: &Instance| i.node == picked.node && i.rows == from && !picked.whole;
+            let places = (0..instances.len() as u32).filter(|at| moved(&instances[*at as usize]));
+            self.layout.shifted.extend(places);
+            self.layout.shift = Some(shift);
+            // What a drag moves is what was picked, marked as such until the selection says so itself.
+            let moved = self.layout.shifted.clone();
+            self.layout.picked.extend(moved);
+            self.layout.picked.sort_unstable();
+            self.layout.picked.dedup();
+        }
+        self.layout.place(instances);
+        let culled = occluding.elapsed() - occluded;
+        (occluded, culled)
+    }
+
+    /// Collect visible model/LOD runs from the layout and record how large and how soon each touched material needs its maps.
+    fn collect_runs_and_touch_materials(
+        &mut self,
+        selected: &Selected,
+        (eye, lead): (Vec3, Vec3),
+        (per_metre, most_side): (f32, u32),
+    ) -> (Vec<Run>, Vec<u32>) {
+        let instances = &selected.instances;
+        let frame = self.frame;
+        let (mut runs, mut touched) = (Vec::new(), Vec::new());
+        for (model, named) in selected.models.iter().enumerate() {
+            let Some(Slot::Ready {
+                lods, drawn, at, ..
+            }) = self.models.get_mut(named)
+            else {
+                continue;
+            };
+            let mut nearest = f32::INFINITY;
+            for (level, slot) in self.layout.slots(model).enumerate() {
+                let Some(lod) = lods.get(level) else {
+                    continue;
+                };
+                if self.layout.run(slot).is_empty() {
+                    continue;
+                }
+                let (away, which) = self.layout.nearest[slot as usize];
+                *drawn = frame;
+                let instance = &instances[which as usize];
+                if away < nearest {
+                    (nearest, *at) = (away, instance.centre);
+                }
+                let rows = &instance.rows;
+                let scale = Vec3::new(rows[0][0], rows[1][0], rows[2][0]).length();
+                // What is nearest where the camera will shortly be is asked for first.
+                let priority = lead.distance(instance.centre);
+                let mut blends = false;
+                for mesh in &lod.meshes {
+                    let material = &mut self.materials[mesh.material as usize];
+                    blends |= material.bucket == WorldBucket::Blend;
+                    let needed = textures::pixels(mesh.density, away, scale, per_metre, most_side);
+                    if material.touched != frame {
+                        touched.push(mesh.material);
+                        material.touched = frame;
+                        (material.pixels, material.priority) = (needed, priority);
+                        material.at = instance.centre;
+                    } else {
+                        material.pixels = material.pixels.max(needed);
+                        if priority < material.priority {
+                            (material.priority, material.at) = (priority, instance.centre);
+                        }
+                    }
+                }
+                // ⚠ What blends is drawn far to near, the instances of one run too: a pane seen through another is drawn first.
+                if blends {
+                    self.layout.far_first(slot, eye);
+                }
+                runs.push(Run {
+                    model,
+                    level,
+                    slot,
+                    away,
+                });
+            }
+        }
+        (runs, touched)
     }
 }

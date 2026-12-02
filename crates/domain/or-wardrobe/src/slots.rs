@@ -271,7 +271,8 @@ pub fn deliver(pack: &Path, binding: &Binding, file: &Path) -> Result<Delivered,
 
 /// A map the source does not hold yet is stated linear, and a picture of 16 bits a channel is given its window.
 fn state_rules(dir: &Path, texture: &str, file: &str, slot: MapSlot) -> Result<(), Error> {
-    let said = textures::state_depth_rules(dir, &[file.to_string()]).map_err(Error::Refused)?;
+    let said = textures::state_depth_rules(dir, &[file.to_string()])
+        .map_err(|p| Error::Refused(p.to_string()))?;
     let _ = said;
     if slot == MapSlot::Diffuse {
         return Ok(());

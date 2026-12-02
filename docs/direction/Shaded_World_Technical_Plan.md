@@ -74,7 +74,7 @@ The verb is `or-shader-tool census`, and [the pipeline's design](Shader_Pipeline
 
 ```rust
 pub struct Pass {
-    pub stages: BTreeMap<ShaderStageKind, String>,
+    pub stages: BTreeMap<ShaderStage, String>,
     /// The states the effect sets for this pass, as it states them; empty where it sets none.
     pub states: Vec<RenderState>,
 }

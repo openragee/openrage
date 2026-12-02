@@ -292,12 +292,12 @@ fn project_menu(state: &mut AppState, frames: usize, kept: &Path, gone: &Path) -
         ],
     );
     state.project_path = Some(kept.to_path_buf());
-    state.panels.get::<ProjectMenu>().open = false;
+    state.panels.get_or_default_mut::<ProjectMenu>().open = false;
     let without = draw_unit(state, None, frames, |_| {});
     let drawn = draw_unit(state, None, frames, |state| {
-        state.panels.get::<ProjectMenu>().open = true;
+        state.panels.get_or_default_mut::<ProjectMenu>().open = true;
     });
-    state.panels.get::<ProjectMenu>().open = false;
+    state.panels.get_or_default_mut::<ProjectMenu>().open = false;
     state.project_path = None;
     state.prefs.recent_projects = recents;
     beats(drawn, &without?, "the menu")

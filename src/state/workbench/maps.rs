@@ -180,6 +180,25 @@ impl Default for PlanView {
     }
 }
 
+/// GTA VI scanned-map viewing and world-removal state kept alongside the Map workspace.
+#[derive(Default)]
+pub struct Gta6MapState {
+    /// The scanned GTA VI map body the active document is, which the screen shows read-only in place of a set.
+    pub scanned: Option<crate::state::gta6_map::ScannedMap>,
+    /// Whether the scanned map's models are drawn in place round the entity selected, and those read.
+    pub in_place: crate::state::gta6_map::links::InPlace,
+    /// The scanned map body another screen asked to be shown, and the place in it to select once it is.
+    pub wanted: Option<(PathBuf, usize)>,
+    /// The GTA VI map document the World screen last changed, by its path: the one its Undo and Redo step.
+    pub world_document: Option<PathBuf>,
+    /// The removal of a GTA VI entity the World screen started, while the maps it renumbers are read.
+    pub(crate) world_removal: Option<crate::state::gta6_map::WorldRemoval>,
+    /// The steps a removal of the World screen made as one, each by its document and its step there: one stepped back or forth takes the others with it.
+    pub world_groups: Vec<Vec<(crate::state::DocumentId, u64)>>,
+    /// Whether the GTA VI map document the World screen last changed still fits its place in its archive.
+    pub(crate) world_fits: crate::state::WorldFits,
+}
+
 /// The Map workspace's own state, reset with the project.
 #[derive(Default)]
 pub struct MapsWork {
@@ -226,20 +245,8 @@ pub struct MapsWork {
     pub show_lod: bool,
     /// The names being typed into the selection's fields, kept until the field is left.
     pub typing: Option<(String, String)>,
-    /// The scanned GTA VI map body the active document is, which the screen shows read-only in place of a set.
-    pub scanned: Option<crate::state::gta6_map::ScannedMap>,
-    /// Whether the scanned map's models are drawn in place round the entity selected, and those read.
-    pub in_place: crate::state::gta6_map::links::InPlace,
-    /// The scanned map body another screen asked to be shown, and the place in it to select once it is.
-    pub wanted: Option<(PathBuf, usize)>,
-    /// The GTA VI map document the World screen last changed, by its path: the one its Undo and Redo step.
-    pub world_document: Option<PathBuf>,
-    /// The removal of a GTA VI entity the World screen started, while the maps it renumbers are read.
-    pub(crate) world_removal: Option<crate::state::gta6_map::WorldRemoval>,
-    /// The steps a removal of the World screen made as one, each by its document and its step there: one stepped back or forth takes the others with it.
-    pub world_groups: Vec<Vec<(crate::state::DocumentId, u64)>>,
-    /// Whether the GTA VI map document the World screen last changed still fits its place in its archive.
-    pub(crate) world_fits: crate::state::WorldFits,
+    /// GTA VI scanned-map viewing and world-removal state.
+    pub gta6: Gta6MapState,
 }
 
 impl Workbench {
@@ -249,38 +256,7 @@ impl Workbench {
     }
 }
 
-/// The files under `paths`: a folder is walked for the files in it, a bounded way down.
-fn files_under(paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    const DEPTH: usize = 8;
-    const FILES: usize = 2000;
-    fn walk(path: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        if out.len() >= FILES {
-            return;
-        }
-        if path.is_dir() {
-            if depth == 0 {
-                return;
-            }
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .collect();
-            entries.sort();
-            for entry in entries {
-                walk(&entry, depth - 1, out);
-            }
-        } else {
-            out.push(path.to_path_buf());
-        }
-    }
-    let mut out = Vec::new();
-    for path in paths {
-        walk(&path, DEPTH, &mut out);
-    }
-    out
-}
+use super::pack_import::files_under;
 
 impl AppState {
     /// Whether the project holds maps content.
@@ -316,7 +292,7 @@ impl AppState {
 
     /// What the shown set places, or the scanned GTA VI map when one is shown.
     pub fn shown_scene(&self) -> Option<&Scene> {
-        if let Some(scanned) = &self.workbench.maps.scanned {
+        if let Some(scanned) = &self.workbench.maps.gta6.scanned {
             return Some(&scanned.scene);
         }
         let (pack, set) = self.shown_set()?;
@@ -349,12 +325,12 @@ impl AppState {
 
     /// Whether the Map screen has anything to show: maps content, or a scanned GTA VI map.
     pub fn shows_maps(&self) -> bool {
-        self.has_maps() || self.workbench.maps.scanned.is_some()
+        self.has_maps() || self.workbench.maps.gta6.scanned.is_some()
     }
 
     /// Select `pick` in what the screen shows: the scanned GTA VI map, else the set `set` of the content `module`.
     pub fn pick_shown(&mut self, module: Option<String>, set: Option<String>, pick: Option<Pick>) {
-        if self.workbench.maps.scanned.is_some() {
+        if self.workbench.maps.gta6.scanned.is_some() {
             self.workbench.maps.selected = pick;
         } else if let (Some(module), Some(set)) = (module, set) {
             self.select_in_maps(&module, &set, pick);
@@ -375,81 +351,31 @@ impl AppState {
 
     /// Make the project hold maps: a `maps` folder with an empty model, a content for it, and a place for it in every build.
     pub fn add_map_content(&mut self) {
-        if self.refused_as_read_only() {
-            return;
-        }
-        let Some(project) = self.project_path.clone() else {
-            return;
-        };
-        let taken: Vec<&str> = (self.project_carried.container.modules.iter())
-            .map(|m| m.id.as_str())
-            .collect();
-        let id = super::commands::unique("maps", taken.into_iter());
-        let module = Module::maps(&id, &id);
-        let folder = or_project::project_folder(&project).join(&id);
-        let refused = or_project::links::refuse_write(
-            &self.project_carried.container,
-            &project,
-            &folder.join(or_maps::FILE),
+        self.add_workbench_module(
+            "maps",
+            or_maps::FILE,
+            |id| Module::maps(id, id),
+            or_maps::adopt::start_module,
+            |s, id| s.workbench.maps.module = Some(id),
+            |id| tr!("Added the maps content {id}", id = id),
+            Workspace::Map,
+            tr!("Maps added: drop .ymap and .ytyp files on the Map screen to fill it").to_string(),
         );
-        if let Err(why) = refused {
-            self.show_error_toast(why.to_string());
-            return;
-        }
-        if let Err(why) =
-            or_maps::adopt::start_module(&or_project::project_folder(&project), &module)
-        {
-            self.show_error_toast(why);
-            return;
-        }
-        let container = &mut self.project_carried.container;
-        container.modules.push(module);
-        for output in &mut container.outputs {
-            output.take.push(id.clone());
-        }
-        self.workbench.want_scan();
-        self.workbench.maps.module = Some(id.clone());
-        self.record_step(tr!("Added the maps content {id}", id = id));
-        self.active_workspace = Workspace::Map;
-        self.show_toast(tr!(
-            "Maps added: drop .ymap and .ytyp files on the Map screen to fill it"
-        ));
     }
 
     /// The folder of the maps content to write, none having said why when the window only reads the project or the content is linked.
     pub(super) fn maps_folder_to_write(&mut self) -> Option<(String, PathBuf)> {
-        if self.refused_as_read_only() || self.workbench.maps.scanned.is_some() {
+        if self.workbench.maps.gta6.scanned.is_some() {
             return None;
         }
-        // ⚠ The content as the project file states it, not as the scan read it: a pack just made has not been scanned yet.
-        let chosen = self.workbench.maps.module.as_deref();
-        let modules = &self.project_carried.container.modules;
-        let module = chosen
-            .and_then(|id| {
-                modules
-                    .iter()
-                    .find(|m| m.id == id && m.kind == ModuleKind::Maps)
-            })
-            .or_else(|| modules.iter().find(|m| m.kind == ModuleKind::Maps));
-        let (Some(module), Some(project)) = (module, self.project_path.as_ref()) else {
-            self.show_warning_toast(tr!(
-                "The project holds no maps: Project ▸ Add a map pack… adds some"
-            ));
-            return None;
-        };
-        if module.is_link() {
-            let why = tr!("These maps are linked from another project, which alone edits them: open that project to change them");
-            self.show_warning_toast(why);
-            return None;
-        }
-        let folder = or_maps::module_folder(&or_project::project_folder(project), module);
-        match folder {
-            Ok(folder) => Some((module.id.clone(), folder)),
-            Err(why) => {
-                self.show_error_toast(why.to_string());
-                None
-            }
-        }
+        let chosen = self.workbench.maps.module.clone();
+        self.workbench_folder_to_write(
+            ModuleKind::Maps,
+            chosen,
+            tr!("The project holds no maps: Project ▸ Add a map pack… adds some").to_string(),
+            tr!("These maps are linked from another project, which alone edits them: open that project to change them").to_string(),
+            or_maps::module_folder,
+        )
     }
 
     /// Add the game files `paths` (and the files in the folders among them) to the maps: each becomes a source, and the sources join the set shown, made by the import job.

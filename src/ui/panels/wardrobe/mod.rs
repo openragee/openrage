@@ -42,7 +42,6 @@ pub use preview::draw as draw_preview;
 pub use words::{ped_words, slot_words};
 
 use crate::state::AppState;
-use crate::ui::commands::{self, Action};
 use crate::ui::panel_state::PanelState;
 
 /// The chip that narrows the list to some of its garments.
@@ -116,17 +115,13 @@ impl PanelState for WardrobeUi {
 
 /// The Wardrobe panel's rectangle as drawn this frame, none when it was not drawn.
 pub fn drop_rect(state: &AppState) -> Option<egui::Rect> {
-    state
-        .panels
-        .peek::<WardrobeUi>()?
-        .drop
-        .map(|(rect, _)| rect)
+    state.panels.get::<WardrobeUi>()?.drop.map(|(rect, _)| rect)
 }
 
 /// Whether a drop at `at` lands on the Wardrobe panel or the dressed ped, as drawn in this pass.
 pub fn accepts_drop_at(ctx: &egui::Context, state: &AppState, at: egui::Pos2) -> bool {
     let pass = ctx.cumulative_pass_nr();
-    state.panels.peek::<WardrobeUi>().is_some_and(|ui| {
+    state.panels.get::<WardrobeUi>().is_some_and(|ui| {
         [ui.drop, ui.drop_preview]
             .into_iter()
             .flatten()
@@ -140,7 +135,7 @@ pub fn variant_at(
     state: &AppState,
     at: egui::Pos2,
 ) -> Option<(String, usize)> {
-    let shown = state.panels.peek::<WardrobeUi>()?;
+    let shown = state.panels.get::<WardrobeUi>()?;
     let (pass, tiles) = &shown.variants;
     if *pass != ctx.cumulative_pass_nr() {
         return None;
@@ -152,34 +147,10 @@ pub fn variant_at(
 
 /// The rectangle of the tile `garment` and `variation` were last drawn in.
 pub fn variant_rect(state: &AppState, garment: &str, variation: usize) -> Option<egui::Rect> {
-    let shown = state.panels.peek::<WardrobeUi>()?;
+    let shown = state.panels.get::<WardrobeUi>()?;
     (shown.variants.1.iter())
         .find(|(_, g, v)| g == garment && *v == variation)
         .map(|(rect, ..)| *rect)
 }
 
-/// `action` as a button: its label, greyed with the reason when it cannot run; true once it ran.
-pub(super) fn action_button(
-    ui: &mut egui::Ui,
-    state: &mut AppState,
-    action: Action,
-    label: Option<String>,
-    filled: bool,
-) -> bool {
-    let Some(command) = commands::of(state, action) else {
-        return false;
-    };
-    let text = label.unwrap_or_else(|| command.label.clone());
-    let button = if filled {
-        egui::Button::new(egui::RichText::new(text).color(crate::ui::theme::ON_ACCENT.get()))
-            .fill(crate::ui::theme::ACCENT.get())
-    } else {
-        egui::Button::new(text)
-    };
-    let response = ui.add_enabled(command.enabled.is_ok(), button);
-    if commands::hints(response, &command).clicked() {
-        commands::run(state, ui.ctx(), &command);
-        return true;
-    }
-    false
-}
+pub(super) use super::action_button_labeled as action_button;

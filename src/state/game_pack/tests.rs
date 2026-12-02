@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{
     Fidelity, NagaReach, Outcome, Production, Program, Reach, Reflection, PACK_VERSION,
 };
@@ -17,7 +17,7 @@ fn identity() -> Identity {
 
 fn program(outcome: Outcome) -> Program {
     Program {
-        stage: ShaderStageKind::Vertex,
+        stage: ShaderStage::Vertex,
         source_bytes: 1,
         outcome,
         reflection: Reflection::default(),

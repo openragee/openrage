@@ -52,7 +52,7 @@ or-particle.workspace = true
 # The scene a drawable extracts to, which `game_shaders::drawable` turns into the surfaces the game's passes draw.
 or-interchange.workspace = true
 # A texture of a scene is a PNG.
-image.workspace = true
+image = { workspace = true, features = ["png"] }
 # The shader pack manifest schema and the shader-name lookups, and
 # `half_to_f32` for the tests that read back half-float render targets; GTA VI's arena of a
 # model's triangles, which the traced sun's mask walks.

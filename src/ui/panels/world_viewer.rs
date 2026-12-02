@@ -194,7 +194,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         });
         return;
     };
-    let held = state.panels.get::<Capture>();
+    let held = state.panels.get_or_default_mut::<Capture>();
     let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
     if held.clean && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -421,7 +421,7 @@ pub(super) fn whole_window(ctx: &egui::Context) -> (egui::Rect, egui::Response) 
 
 /// Give a newly opened install the controls kept from the last run, and keep them again once changed.
 fn remember(ui: &egui::Ui, state: &mut AppState, viewer: &mut Viewer, root: &Path) {
-    let held = state.panels.get::<Capture>();
+    let held = state.panels.get_or_default_mut::<Capture>();
     if held.kept_for.as_deref() != Some(root) {
         held.kept_for = Some(root.to_path_buf());
         let kept = state.prefs.world_viewer.clone();

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use or_io::gta5::shaders::fxc::{DxbcBlob, GrcEffect, GrcProgramStage};
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{
     module_path, Binding, BindingClass, ConstantBuffer, Effect, Fidelity, NagaReach, Outcome, Pass,
     Production, Program, Reach, Reflection, RenderState, SpirvPack, Technique, Variable,
@@ -104,14 +104,14 @@ fn sha1_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn stage_kind(stage: GrcProgramStage) -> ShaderStageKind {
+fn stage_kind(stage: GrcProgramStage) -> ShaderStage {
     match stage {
-        GrcProgramStage::Vertex => ShaderStageKind::Vertex,
-        GrcProgramStage::Pixel => ShaderStageKind::Pixel,
-        GrcProgramStage::Compute => ShaderStageKind::Compute,
-        GrcProgramStage::Domain => ShaderStageKind::Domain,
-        GrcProgramStage::Geometry => ShaderStageKind::Geometry,
-        GrcProgramStage::Hull => ShaderStageKind::Hull,
+        GrcProgramStage::Vertex => ShaderStage::Vertex,
+        GrcProgramStage::Pixel => ShaderStage::Pixel,
+        GrcProgramStage::Compute => ShaderStage::Compute,
+        GrcProgramStage::Domain => ShaderStage::Domain,
+        GrcProgramStage::Geometry => ShaderStage::Geometry,
+        GrcProgramStage::Hull => ShaderStage::Hull,
     }
 }
 

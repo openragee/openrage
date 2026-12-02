@@ -443,28 +443,17 @@ impl App {
             }
             WindowEvent::RedrawRequested => {
                 let started = Instant::now();
-                self.app_state.poll_load_result();
-                self.app_state.poll_save_result();
-                self.app_state
-                    .drive_close(crate::ui::panels::menu::save_dialog_for);
-                self.app_state.poll_key_extraction();
-                self.app_state.poll_material_palette_load();
-                self.app_state.poll_clip_regions_load();
-                self.app_state.poll_shader_definitions();
-                self.app_state.poll_game_discovery();
-                self.app_state.poll_expansions();
-                self.app_state.tick_navigation();
-                self.app_state.poll_extract_job();
-                self.app_state.poll_jobs();
-                let game_pack = self
-                    .app_state
-                    .maybe_auto_bake_game_pack()
-                    .or_else(|| self.app_state.poll_game_pack());
+                let game_pack = self.app_state.tick_frame(
+                    crate::state::jobs::FrameTickOptions {
+                        poll_jobs: true,
+                        auto_bake_game_pack: true,
+                        load_plugins: true,
+                    },
+                    crate::ui::panels::menu::save_dialog_for,
+                );
                 if let (Some(root), Some(editor)) = (game_pack, self.editor.as_mut()) {
                     editor.bridge.set_game_pack_path(&root);
                 }
-                self.app_state.load_plugin_surfaces();
-                self.app_state.update_toasts();
                 self.app_state
                     .frame_stats
                     .record(FramePhase::Updates, started.elapsed());

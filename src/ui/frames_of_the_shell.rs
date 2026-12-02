@@ -329,7 +329,7 @@ impl Shell {
         crate::ui::panels::settings::reset_settings_transient(&self.ctx);
         self.state
             .panels
-            .get::<crate::ui::panels::settings::SettingsUiState>()
+            .get_or_default_mut::<crate::ui::panels::settings::SettingsUiState>()
             .category = category;
         let mut shapes = Vec::new();
         for _ in 0..3 {

@@ -26,7 +26,7 @@ impl PanelState for ParticlesUi {
 pub fn drop_rect(state: &AppState) -> Option<egui::Rect> {
     state
         .panels
-        .peek::<ParticlesUi>()?
+        .get::<ParticlesUi>()?
         .drop
         .map(|(rect, _)| rect)
 }
@@ -36,7 +36,7 @@ pub fn accepts_drop_at(ctx: &egui::Context, state: &AppState, at: egui::Pos2) ->
     let pass = ctx.cumulative_pass_nr();
     state
         .panels
-        .peek::<ParticlesUi>()
+        .get::<ParticlesUi>()
         .and_then(|ui| ui.drop)
         .is_some_and(|(rect, drawn)| drawn == pass && rect.contains(at))
 }

@@ -444,3 +444,48 @@ fn find_unquoted_close(s: &str) -> Option<usize> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_xml_folds_finds_nested_ranges_and_carries_collapsed_state() {
+        let xml =
+            "<root>\n  <child>\n    <leaf>1</leaf>\n    <leaf>2</leaf>\n  </child>\n</root>\n";
+        let rope = Rope::from_str(xml);
+        let cancel = AtomicBool::new(false);
+        let (ranges, tags, pool) = compute_xml_folds(&rope, &cancel, &mut |_| {});
+        assert_eq!(ranges.len(), 2);
+        assert_eq!(
+            ranges[0],
+            FoldRange {
+                start_line: 0,
+                end_line: 5
+            }
+        );
+        assert_eq!(
+            ranges[1],
+            FoldRange {
+                start_line: 1,
+                end_line: 4
+            }
+        );
+
+        let mut tree = FoldTree::new(1, ranges, tags, pool);
+        assert_eq!(tree.innermost_at(2), Some(1));
+        assert_eq!(tree.innermost_at(0), Some(0));
+        tree.toggle(1);
+        assert!(tree.collapsed[1]);
+
+        // Shift lines down by 1 and ensure collapsed state carries across revision.
+        let shifted =
+            "\n<root>\n  <child>\n    <leaf>1</leaf>\n    <leaf>2</leaf>\n  </child>\n</root>\n";
+        let (ranges2, tags2, pool2) =
+            compute_xml_folds(&Rope::from_str(shifted), &cancel, &mut |_| {});
+        let mut tree2 = FoldTree::new(2, ranges2, tags2, pool2);
+        tree2.carry_collapsed_state(&tree);
+        assert!(!tree2.collapsed[0]);
+        assert!(tree2.collapsed[1]);
+    }
+}

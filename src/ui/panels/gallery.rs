@@ -44,7 +44,7 @@ impl crate::ui::panel_state::PanelState for Tiles {
 
 /// Whether a texture tile drawn this pass is under `p`; the tile is remembered as the one a drop replaces.
 pub fn aim_at_tile(ctx: &egui::Context, state: &mut AppState, p: egui::Pos2) -> bool {
-    let tiles = state.panels.get::<Tiles>();
+    let tiles = state.panels.get_or_default_mut::<Tiles>();
     let under = (tiles.pass == ctx.cumulative_pass_nr())
         .then(|| {
             tiles
@@ -60,23 +60,26 @@ pub fn aim_at_tile(ctx: &egui::Context, state: &mut AppState, p: egui::Pos2) -> 
 
 /// The rectangle of the tile an image is held over.
 pub fn aimed_tile_rect(state: &mut AppState) -> Option<egui::Rect> {
-    (state.panels.get::<Tiles>().aimed.as_ref()).map(|(rect, ..)| *rect)
+    (state.panels.get_or_default_mut::<Tiles>().aimed.as_ref()).map(|(rect, ..)| *rect)
 }
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState, mut bridge: Option<&mut RenderBridge>) {
     // An image dropped on a tile replaces that tile's texture, as the tile's own menu does from a file the person picks.
-    if let Some(image) = (state.panels)
-        .get::<crate::state::os_drop::DroppedOnATile>()
+    if let Some(image) = state
+        .panels
+        .get_or_default_mut::<crate::state::os_drop::DroppedOnATile>()
         .0
         .take()
     {
-        if let Some((_, doc, name, source)) = state.panels.get::<Tiles>().aimed.take() {
+        if let Some((_, doc, name, source)) =
+            state.panels.get_or_default_mut::<Tiles>().aimed.take()
+        {
             super::texture_preview::replace_from_image(state, doc, source, &name, Some(image));
         }
     }
     {
         let pass = ui.ctx().cumulative_pass_nr();
-        let tiles = state.panels.get::<Tiles>();
+        let tiles = state.panels.get_or_default_mut::<Tiles>();
         if tiles.pass != pass {
             tiles.pass = pass;
             tiles.drawn.clear();
@@ -250,12 +253,13 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, mut bridge: Option<&mut Ren
                                                 tile_size,
                                                 state,
                                             );
-                                            (state.panels.get::<Tiles>().drawn).push((
-                                                response.rect,
-                                                doc_id,
-                                                tex.name.clone(),
-                                                *source,
-                                            ));
+                                            (state.panels.get_or_default_mut::<Tiles>().drawn)
+                                                .push((
+                                                    response.rect,
+                                                    doc_id,
+                                                    tex.name.clone(),
+                                                    *source,
+                                                ));
                                             if response.double_clicked() {
                                                 interaction.open_in_preview = Some(id);
                                             } else if response.clicked()

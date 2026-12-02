@@ -467,8 +467,14 @@ fn a_save_that_changes_nothing_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, file) = a_project(dir.path());
     saved(&mut state, &file);
+    let backdated = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(backdated)
+        .unwrap();
     let then = std::fs::metadata(&file).unwrap().modified().unwrap();
-    std::thread::sleep(Duration::from_millis(30));
     saved(&mut state, &file);
     assert_eq!(
         std::fs::metadata(&file).unwrap().modified().unwrap(),

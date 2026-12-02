@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{
     Effect, Fidelity, NagaReach, Outcome, Pass, Production, Program, Reach, Reflection, Technique,
 };
@@ -17,7 +17,7 @@ fn manifest() -> SpirvPack {
     pack.programs.insert(
         KEY.into(),
         Program {
-            stage: ShaderStageKind::Pixel,
+            stage: ShaderStage::Pixel,
             source_bytes: 10,
             outcome: Outcome::Translated {
                 spirv_bytes: 0,
@@ -39,7 +39,7 @@ fn manifest() -> SpirvPack {
         techniques: vec![Technique {
             name: "draw".into(),
             passes: vec![Pass {
-                stages: BTreeMap::from([(ShaderStageKind::Pixel, KEY.to_string())]),
+                stages: BTreeMap::from([(ShaderStage::Pixel, KEY.to_string())]),
                 states: Vec::new(),
             }],
         }],

@@ -178,14 +178,17 @@ impl TexturePack {
     }
 
     /// Of a replaced texture the file stores through the BCPack coder: its mode where a save writes each such row through the coder again, else why one is a zlib stream; `None` for any other texture.
-    pub fn recoded(&self, index: usize) -> Option<Result<u8, String>> {
+    pub fn recoded(&self, index: usize) -> Option<Result<u8, crate::Error>> {
         let coded = self.replaced.1.get(&index)?;
         let why = match self.moved {
             Some(_) => Some(recode::MOVED.to_string()),
             None => coded.why.clone(),
         };
         Some(match why {
-            Some(why) => Err(why),
+            Some(why) => Err(crate::Error::Invalid {
+                what: "BCPack recode".into(),
+                why,
+            }),
             None => Ok(coded.kind),
         })
     }

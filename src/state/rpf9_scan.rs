@@ -177,22 +177,32 @@ impl Rpf9ScanDocument {
         let (path, start, file_len) = (self.path.clone(), self.start, self.file_len);
         let kept = self.kept.clone();
         std::thread::spawn(move || {
-            let reading_kept = lock(&found).reading_kept;
-            if reading_kept {
-                if let Some(read) = kept.as_ref().and_then(Kept::read) {
-                    *lock(&found) = read;
-                    return;
+            let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let reading_kept = lock(&found).reading_kept;
+                if reading_kept {
+                    if let Some(read) = kept.as_ref().and_then(Kept::read) {
+                        *lock(&found) = read;
+                        return None;
+                    }
+                    lock(&found).reading_kept = false;
                 }
-                lock(&found).reading_kept = false;
-            }
-            let ended = counted_scan(&path, start, file_len, &found, &cancel, &progress)
-                .unwrap_or_else(Ended::Failed);
-            if let (Ended::Whole, Some(kept)) = (&ended, &kept) {
-                if let Err(error) = kept.keep(&found) {
-                    tracing::warn!(%error, path = %path.display(), "the scan was not kept");
+                let ended = counted_scan(&path, start, file_len, &found, &cancel, &progress)
+                    .unwrap_or_else(Ended::Failed);
+                if let (Ended::Whole, Some(kept)) = (&ended, &kept) {
+                    if let Err(error) = kept.keep(&found) {
+                        tracing::warn!(%error, path = %path.display(), "the scan was not kept");
+                    }
                 }
+                Some(ended)
+            }))
+            .unwrap_or_else(|_| {
+                Some(Ended::Failed(
+                    "The archive scan stopped unexpectedly".into(),
+                ))
+            });
+            if let Some(ended) = ended {
+                lock(&found).ended = Some(ended);
             }
-            lock(&found).ended = Some(ended);
         });
     }
 

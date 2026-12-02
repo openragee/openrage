@@ -53,7 +53,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         let refresh = ui.button(tr!("{icon} Refresh", icon = ph::ARROW_CLOCKWISE));
         asked.refresh = refresh.clicked();
     });
-    if let Some(mods) = state.panels.peek::<Gta6Mods>() {
+    if let Some(mods) = state.panels.get::<Gta6Mods>() {
         list(ui, mods, &mut asked);
         changes(ui, mods, &mut asked);
     }
@@ -288,10 +288,10 @@ pub fn draw_questions(ctx: &egui::Context, state: &mut AppState) {
 }
 
 fn draw_about(ctx: &egui::Context, state: &mut AppState) {
-    let Some(rows) = state.panels.peek::<Gta6Mods>().and_then(|m| m.asking) else {
+    let Some(rows) = state.panels.get::<Gta6Mods>().and_then(|m| m.asking) else {
         return;
     };
-    let mut about = state.panels.get::<Gta6Mods>().about.clone();
+    let mut about = state.panels.get_or_default_mut::<Gta6Mods>().about.clone();
     let mut answer = None;
     super::question_titled(ctx, ABOUT, tr!("Make a mod package"), 480.0, |ui| {
         ui.label(tr_n!(
@@ -332,10 +332,10 @@ fn draw_about(ctx: &egui::Context, state: &mut AppState) {
     if super::question_escaped(ctx, ABOUT) {
         answer = Some(false);
     }
-    state.panels.get::<Gta6Mods>().about = about.clone();
+    state.panels.get_or_default_mut::<Gta6Mods>().about = about.clone();
     match answer {
         Some(true) => state.make_gta6_package(about),
-        Some(false) => state.panels.get::<Gta6Mods>().asking = None,
+        Some(false) => state.panels.get_or_default_mut::<Gta6Mods>().asking = None,
         None => {}
     }
 }

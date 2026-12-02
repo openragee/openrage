@@ -130,7 +130,7 @@ fn name_of(state: &AppState, doc: DocumentId, id: RpfNodeId) -> String {
 pub(super) fn listed(state: &AppState, doc: DocumentId) -> Vec<String> {
     state
         .panels
-        .peek::<FilesViewUi>()
+        .get::<FilesViewUi>()
         .map(|view| {
             view.listed
                 .iter()

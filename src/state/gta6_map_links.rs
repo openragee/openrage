@@ -479,31 +479,36 @@ impl ModelsRead {
             Arc::clone(&read.ended),
         );
         std::thread::spawn(move || {
-            let outcome = match File::open(&archive) {
-                Err(e) => ModelsEnded::Failed(format!("{}: {e}", archive.display())),
-                Ok(file) => {
-                    let mut parts = Vec::new();
-                    for (k, t) in targets.iter().enumerate() {
-                        if cancel.is_set() {
-                            break;
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                match File::open(&archive) {
+                    Err(e) => ModelsEnded::Failed(format!("{}: {e}", archive.display())),
+                    Ok(file) => {
+                        let mut parts = Vec::new();
+                        for (k, t) in targets.iter().enumerate() {
+                            if cancel.is_set() {
+                                break;
+                            }
+                            progress.reached(k as u64, targets.len() as u64);
+                            if let Some(geometry) = model_in_place(&file, t) {
+                                parts.push(ScenePart {
+                                    geometry: Arc::new(geometry),
+                                    diffuse: None,
+                                    tint: [1.0; 3],
+                                    lift: 0.0,
+                                    garment: None,
+                                });
+                            }
                         }
-                        progress.reached(k as u64, targets.len() as u64);
-                        if let Some(geometry) = model_in_place(&file, t) {
-                            parts.push(ScenePart {
-                                geometry: Arc::new(geometry),
-                                diffuse: None,
-                                tint: [1.0; 3],
-                                lift: 0.0,
-                                garment: None,
-                            });
+                        match cancel.is_set() {
+                            true => ModelsEnded::Stopped,
+                            false => ModelsEnded::Read(parts, targets.len()),
                         }
-                    }
-                    match cancel.is_set() {
-                        true => ModelsEnded::Stopped,
-                        false => ModelsEnded::Read(parts, targets.len()),
                     }
                 }
-            };
+            }))
+            .unwrap_or_else(|_| {
+                ModelsEnded::Failed("The map models read stopped unexpectedly".into())
+            });
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         read
@@ -528,7 +533,7 @@ impl AppState {
             _ => None,
         };
         let maps = &mut self.workbench.maps;
-        let (scanned, place) = (&maps.scanned, &mut maps.in_place);
+        let (scanned, place) = (&maps.gta6.scanned, &mut maps.gta6.in_place);
         let now = match (scanned, place.on, selected) {
             (Some(s), true, Some(i)) => Some((&s.path, s.key, i, place.radius.to_bits())),
             _ => None,
@@ -579,7 +584,7 @@ impl AppState {
 
     /// The read of the models to draw in place, while it runs, as the job list draws it.
     pub(super) fn models_in_place_job(&self) -> Option<RunningJob> {
-        let job = self.workbench.maps.in_place.job.as_ref()?;
+        let job = self.workbench.maps.gta6.in_place.job.as_ref()?;
         Some(RunningJob {
             kind: JobKind::ArchetypeSearch,
             doing: job.doing.clone(),
@@ -590,14 +595,14 @@ impl AppState {
     }
 
     pub(super) fn stop_models_in_place(&self) {
-        if let Some(job) = &self.workbench.maps.in_place.job {
+        if let Some(job) = &self.workbench.maps.gta6.in_place.job {
             job.cancel.set();
         }
     }
 
     /// The models the scene draws in place, none while there are none to draw.
     pub(crate) fn models_in_place(&self) -> Option<&DressedScene> {
-        let place = &self.workbench.maps.in_place;
+        let place = &self.workbench.maps.gta6.in_place;
         place
             .scene
             .as_deref()

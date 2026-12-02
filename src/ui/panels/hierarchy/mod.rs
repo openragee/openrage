@@ -98,11 +98,11 @@ use crate::ui::theme;
 use egui_phosphor::regular as ph;
 
 pub(crate) fn ui_state(state: &mut AppState) -> &mut HierarchyUiState {
-    state.panels.get::<HierarchyUiState>()
+    state.panels.get_or_default_mut::<HierarchyUiState>()
 }
 
 pub(crate) fn ui_state_ref(state: &AppState) -> Option<&HierarchyUiState> {
-    state.panels.peek::<HierarchyUiState>()
+    state.panels.get::<HierarchyUiState>()
 }
 
 #[derive(Debug, Clone, Default)]

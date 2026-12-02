@@ -1,6 +1,6 @@
 //! A pack on disk of a few synthetic effects, and the surfaces and materials that draw with it, for tests that draw meshes.
 
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{BindingClass, Reflection, SignatureElement};
 
 use super::mesh::{Coverage, Image, Material, Surface};
@@ -143,7 +143,7 @@ fn placed(builder: PackBuilder) -> PackBuilder {
         )
         .program(
             "vs_placed",
-            ShaderStageKind::Vertex,
+            ShaderStage::Vertex,
             PLACED_VERTEX,
             Reflection {
                 bindings: vec![binding("rage_matrices", "cbuffer", BindingClass::Cbv, 0, 1)],
@@ -154,7 +154,7 @@ fn placed(builder: PackBuilder) -> PackBuilder {
         )
         .program(
             "ps_placed",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             PLACED_PIXEL,
             Reflection {
                 bindings: vec![
@@ -175,8 +175,8 @@ fn placed(builder: PackBuilder) -> PackBuilder {
             "placed",
             "deferred_draw",
             &[
-                (ShaderStageKind::Vertex, "vs_placed"),
-                (ShaderStageKind::Pixel, "ps_placed"),
+                (ShaderStage::Vertex, "vs_placed"),
+                (ShaderStage::Pixel, "ps_placed"),
             ],
         )
 }
@@ -187,8 +187,8 @@ pub(crate) fn with_default(builder: PackBuilder) -> PackBuilder {
         "default",
         "deferred_draw",
         &[
-            (ShaderStageKind::Vertex, "vs_placed"),
-            (ShaderStageKind::Pixel, "ps_placed"),
+            (ShaderStage::Vertex, "vs_placed"),
+            (ShaderStage::Pixel, "ps_placed"),
         ],
     )
 }
@@ -210,7 +210,7 @@ pub(crate) fn pack_builder() -> PackBuilder {
         )
         .program(
             "vs",
-            ShaderStageKind::Vertex,
+            ShaderStage::Vertex,
             VERTEX,
             Reflection {
                 bindings: vec![binding("rage_matrices", "cbuffer", BindingClass::Cbv, 0, 1)],
@@ -225,7 +225,7 @@ pub(crate) fn pack_builder() -> PackBuilder {
         )
         .program(
             "ps",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             PIXEL,
             Reflection {
                 bindings: vec![
@@ -246,7 +246,7 @@ pub(crate) fn pack_builder() -> PackBuilder {
         )
         .program(
             "ps_sun",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             SUN_PIXEL,
             Reflection {
                 bindings: vec![binding(
@@ -263,7 +263,7 @@ pub(crate) fn pack_builder() -> PackBuilder {
         )
         .program(
             "ps_lod",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             LOD_PIXEL,
             Reflection {
                 bindings: vec![
@@ -278,14 +278,11 @@ pub(crate) fn pack_builder() -> PackBuilder {
         .effect(
             "coarse",
             "lightweight0_draw",
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps_lod"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps_lod")],
         )
         .program(
             "ps_two",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             TWO_PIXEL,
             Reflection {
                 bindings: Vec::new(),
@@ -297,14 +294,11 @@ pub(crate) fn pack_builder() -> PackBuilder {
         .effect(
             "two",
             "lightweight0_draw",
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps_two"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps_two")],
         )
         .program(
             "ps_water",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             WATER_PIXEL,
             Reflection {
                 bindings: Vec::new(),
@@ -317,25 +311,19 @@ pub(crate) fn pack_builder() -> PackBuilder {
             "water_test",
             "alt4_draw",
             &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps_water"),
+                (ShaderStage::Vertex, "vs"),
+                (ShaderStage::Pixel, "ps_water"),
             ],
         )
         .effect(
             "synthetic",
             "lightweight0_draw",
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps")],
         )
         .effect(
             "sunlit",
             "lightweight0_draw",
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps_sun"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps_sun")],
         )
 }
 
@@ -464,7 +452,7 @@ pub(crate) fn sprite_pack(technique: &str, extra_input: Option<(&str, u32)>) -> 
         )
         .program(
             "vs",
-            ShaderStageKind::Vertex,
+            ShaderStage::Vertex,
             SPRITE_VERTEX,
             Reflection {
                 bindings: vec![binding("rage_matrices", "cbuffer", BindingClass::Cbv, 0, 1)],
@@ -475,7 +463,7 @@ pub(crate) fn sprite_pack(technique: &str, extra_input: Option<(&str, u32)>) -> 
         )
         .program(
             "ps",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             SPRITE_PIXEL,
             Reflection {
                 bindings: vec![
@@ -491,10 +479,7 @@ pub(crate) fn sprite_pack(technique: &str, extra_input: Option<(&str, u32)>) -> 
         .effect(
             super::sprite::EFFECT,
             technique,
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps")],
         )
         .default_of(super::sprite::EFFECT, "gSuperAlpha", &[1.0f32.to_bits(); 4])
         .write()
@@ -538,7 +523,7 @@ pub(crate) fn trail_pack(technique: &str) -> tempfile::TempDir {
         )
         .program(
             "vs",
-            ShaderStageKind::Vertex,
+            ShaderStage::Vertex,
             TRAIL_VERTEX,
             Reflection {
                 bindings: vec![binding("rage_matrices", "cbuffer", BindingClass::Cbv, 0, 1)],
@@ -553,7 +538,7 @@ pub(crate) fn trail_pack(technique: &str) -> tempfile::TempDir {
         )
         .program(
             "ps",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             TRAIL_PIXEL,
             Reflection {
                 bindings: vec![
@@ -568,10 +553,7 @@ pub(crate) fn trail_pack(technique: &str) -> tempfile::TempDir {
         .effect(
             super::trail::EFFECT,
             technique,
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps")],
         )
         .write()
 }
@@ -624,7 +606,7 @@ pub(crate) fn model_pack(technique: &str, extra_input: Option<(&str, u32)>) -> t
         )
         .program(
             "vs",
-            ShaderStageKind::Vertex,
+            ShaderStage::Vertex,
             MODEL_VERTEX,
             Reflection {
                 bindings: vec![binding("rage_matrices", "cbuffer", BindingClass::Cbv, 0, 1)],
@@ -635,7 +617,7 @@ pub(crate) fn model_pack(technique: &str, extra_input: Option<(&str, u32)>) -> t
         )
         .program(
             "ps",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             MODEL_PIXEL,
             Reflection {
                 bindings: vec![
@@ -650,10 +632,7 @@ pub(crate) fn model_pack(technique: &str, extra_input: Option<(&str, u32)>) -> t
         .effect(
             super::model::EFFECT,
             technique,
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps")],
         )
         .write()
 }

@@ -17,7 +17,14 @@ pub struct RenderContext<'window> {
 }
 
 impl<'window> RenderContext<'window> {
-    pub async fn new<W>(window: W, width: u32, height: u32) -> Result<Self, RenderError>
+    pub fn new<W>(window: W, width: u32, height: u32) -> Result<Self, RenderError>
+    where
+        W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'window,
+    {
+        pollster::block_on(Self::new_async(window, width, height))
+    }
+
+    async fn new_async<W>(window: W, width: u32, height: u32) -> Result<Self, RenderError>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'window,
     {
@@ -75,7 +82,17 @@ impl<'window> RenderContext<'window> {
             .iter()
             .find(|f| f.is_srgb())
             .copied()
-            .unwrap_or(surface_caps.formats[0]);
+            .or_else(|| surface_caps.formats.first().copied())
+            .ok_or_else(|| {
+                RenderError::SurfaceUnavailable(
+                    "adapter reported no supported surface texture formats".into(),
+                )
+            })?;
+        let alpha_mode = surface_caps.alpha_modes.first().copied().ok_or_else(|| {
+            RenderError::SurfaceUnavailable(
+                "adapter reported no supported surface alpha modes".into(),
+            )
+        })?;
 
         debug!("Selected surface format: {:?}", surface_format);
 
@@ -85,7 +102,7 @@ impl<'window> RenderContext<'window> {
             width,
             height,
             present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: surface_caps.alpha_modes[0],
+            alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };

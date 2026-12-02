@@ -38,7 +38,7 @@ fn pack_on_disk(matrices: &str, position: &str) -> tempfile::TempDir {
         )
         .program(
             "vs",
-            ShaderStageKind::Vertex,
+            ShaderStage::Vertex,
             VERTEX,
             Reflection {
                 bindings: vec![binding(matrices, "cbuffer", BindingClass::Cbv, 0, 1)],
@@ -49,7 +49,7 @@ fn pack_on_disk(matrices: &str, position: &str) -> tempfile::TempDir {
         )
         .program(
             "ps",
-            ShaderStageKind::Pixel,
+            ShaderStage::Pixel,
             PIXEL,
             Reflection {
                 bindings: vec![
@@ -65,10 +65,7 @@ fn pack_on_disk(matrices: &str, position: &str) -> tempfile::TempDir {
         .effect(
             "e",
             "draw",
-            &[
-                (ShaderStageKind::Vertex, "vs"),
-                (ShaderStageKind::Pixel, "ps"),
-            ],
+            &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps")],
         )
         .write()
 }

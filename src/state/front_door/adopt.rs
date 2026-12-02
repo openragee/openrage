@@ -193,11 +193,18 @@ impl Previews {
     /// The preview of `folder` once it has been read; a read starts when it is not the folder last asked for.
     pub fn of(&mut self, folder: &Path) -> Option<&Preview> {
         if let Some((asked, receiver)) = &self.reading {
-            if let Ok(preview) = receiver.try_recv() {
-                if preview.folder == *asked {
-                    self.ready = Some(preview);
+            match receiver.try_recv() {
+                Ok(preview) => {
+                    if preview.folder == *asked {
+                        self.ready = Some(preview);
+                    }
+                    self.reading = None;
                 }
-                self.reading = None;
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    tracing::warn!("Adopt preview worker disconnected before sending");
+                    self.reading = None;
+                }
             }
         }
         let ready_for = self.ready.as_ref().map(|p| p.folder.as_path());

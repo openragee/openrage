@@ -326,16 +326,20 @@ pub struct Mp3Stream {
 /// The encoder's information frame and its priming frame are dropped, as the shipped streams' priming
 /// frames are (their decode runs 47 samples ahead of the same stream's ADPCM), and the audio begins
 /// [`MP3_START`] samples in.
-pub fn encode_mp3(pcm: &[u8], rate: u32, kbps: f32) -> Result<Mp3Stream, String> {
+pub fn encode_mp3(pcm: &[u8], rate: u32, kbps: f32) -> Result<Mp3Stream, crate::Error> {
+    let invalid = |why: String| crate::Error::Invalid {
+        what: "MP3 encode".into(),
+        why,
+    };
     let samples = pcm.len() / 2;
     if samples == 0 {
-        return Err("the WAV holds no samples".to_string());
+        return Err(invalid("the WAV holds no samples".to_string()));
     }
     if !matches!(rate, 32000 | 48000) {
-        return Err(format!(
+        return Err(invalid(format!(
             "this MP3 stream is {rate} Hz, and OpenRage encodes MP3 only at 32000 or 48000 Hz, \
              the rates every shipped stream's frames are at"
-        ));
+        )));
     }
     let stated = samples + MP3_START;
     let kept = stated.div_ceil(MP3_FRAME_SAMPLES);
@@ -349,18 +353,18 @@ pub fn encode_mp3(pcm: &[u8], rate: u32, kbps: f32) -> Result<Mp3Stream, String>
     });
     encoder
         .push_pcm_s16le(&input, 1, rate)
-        .map_err(|e| format!("the MP3 encoder refused the samples: {e:?}"))?;
+        .map_err(|e| invalid(format!("the MP3 encoder refused the samples: {e:?}")))?;
     encoder.finish();
     let mut packets = Vec::new();
     while let Ok(packet) = encoder.next_packet() {
         packets.push(packet);
     }
     if packets.len() != kept + 2 {
-        return Err(format!(
+        return Err(invalid(format!(
             "the MP3 encoder wrote {} frames where {} were expected",
             packets.len(),
             kept + 2
-        ));
+        )));
     }
 
     let (mut data, mut frame_sizes) = (Vec::new(), Vec::with_capacity(kept));
@@ -378,11 +382,11 @@ pub fn encode_mp3(pcm: &[u8], rate: u32, kbps: f32) -> Result<Mp3Stream, String>
             h[0] == 0xFF && h[1] == 0xFB && (h[2] >> 1) & 1 == 0 && h[3] >> 6 == 3
         });
         if !shipped || reservoir != Some(0) || whole != Some(frame.len()) {
-            return Err(
+            return Err(invalid(
                 "the MP3 encoder wrote a frame the shipped streams have none like: one that is \
                  not mono MPEG-1, or is padded, or borrows bytes from the frame before it"
                     .to_string(),
-            );
+            ));
         }
         frame_sizes.push(frame.len() as u16);
         data.extend_from_slice(frame);

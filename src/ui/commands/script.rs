@@ -30,7 +30,7 @@ pub(super) const GO_TO_DEFINITION: Spec = Spec {
     hover: tr_key!("Move the caret to where this script defines the name under it"),
     enabled: a_script_in_front,
     place: Place::TextEditor,
-    run: |state, _| state.panels.get::<ScriptAsk>().definition = true,
+    run: |state, _| state.panels.get_or_default_mut::<ScriptAsk>().definition = true,
     ..BASE
 };
 
@@ -43,6 +43,6 @@ pub(super) const FIND_REFERENCES: Spec = Spec {
     hover: tr_key!("Find every place of this script that spells the name under the caret"),
     enabled: a_script_in_front,
     place: Place::TextEditor,
-    run: |state, _| state.panels.get::<ScriptAsk>().references = true,
+    run: |state, _| state.panels.get_or_default_mut::<ScriptAsk>().references = true,
     ..BASE
 };

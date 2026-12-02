@@ -167,37 +167,42 @@ impl ModelFinding {
             Arc::clone(&finding.ended),
         );
         std::thread::spawn(move || {
-            let (looked_for, total) = (wanted.len(), bodies.len() as u64);
-            let mut stopped = false;
-            let mut open: Option<(PathBuf, File)> = None;
-            for (done, path) in bodies.iter().enumerate() {
-                if cancel.is_set() {
-                    stopped = true;
-                    break;
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let (looked_for, total) = (wanted.len(), bodies.len() as u64);
+                let mut stopped = false;
+                let mut open: Option<(PathBuf, File)> = None;
+                for (done, path) in bodies.iter().enumerate() {
+                    if cancel.is_set() {
+                        stopped = true;
+                        break;
+                    }
+                    if wanted.is_empty() {
+                        break;
+                    }
+                    progress.reached(done as u64, total);
+                    let Some((archive, offset)) = scanned_body(path) else {
+                        continue;
+                    };
+                    if open.as_ref().is_none_or(|(at, _)| at.as_path() != archive) {
+                        let file = File::open(archive).ok();
+                        open = file.map(|file| (archive.to_path_buf(), file));
+                    }
+                    let Some((_, file)) = open.as_ref() else {
+                        continue;
+                    };
+                    for (code, drawable) in drawables_at(file, offset, &wanted) {
+                        wanted.remove(&code);
+                        lock(&FOUND).insert(code, Arc::new(drawable));
+                    }
                 }
-                if wanted.is_empty() {
-                    break;
+                match stopped {
+                    true => FindEnded::Stopped,
+                    false => FindEnded::Found(looked_for - wanted.len(), looked_for),
                 }
-                progress.reached(done as u64, total);
-                let Some((archive, offset)) = scanned_body(path) else {
-                    continue;
-                };
-                if open.as_ref().is_none_or(|(at, _)| at.as_path() != archive) {
-                    let file = File::open(archive).ok();
-                    open = file.map(|file| (archive.to_path_buf(), file));
-                }
-                let Some((_, file)) = open.as_ref() else {
-                    continue;
-                };
-                for (code, drawable) in drawables_at(file, offset, &wanted) {
-                    wanted.remove(&code);
-                    lock(&FOUND).insert(code, Arc::new(drawable));
-                }
-            }
-            let outcome = match stopped {
-                true => FindEnded::Stopped,
-                false => FindEnded::Found(looked_for - wanted.len(), looked_for),
-            };
+            }))
+            .unwrap_or_else(|_| {
+                FindEnded::Failed("The particle model search stopped unexpectedly".into())
+            });
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         finding

@@ -100,12 +100,12 @@ impl DatResourceFileHeader {
 
     pub fn virtual_page_size(&self) -> u32 {
         let sizes = DatResourceSizes::from_flags(self.info.r#virtual);
-        sizes.get_size(RSC_VIRTUAL_LEAF_SIZE)
+        sizes.size(RSC_VIRTUAL_LEAF_SIZE)
     }
 
     pub fn physical_page_size(&self) -> u32 {
         let sizes = DatResourceSizes::from_flags(self.info.physical);
-        sizes.get_size(RSC_PHYSICAL_LEAF_SIZE)
+        sizes.size(RSC_PHYSICAL_LEAF_SIZE)
     }
 
     pub fn total_size(&self) -> u32 {
@@ -239,6 +239,22 @@ impl DatResourceFileType {
     }
 }
 
+/// Options describing how to author an RSC7 header and payload with explicit size info.
+pub(super) struct ResourceWriteOptions<'a> {
+    pub file_type: DatResourceFileType,
+    pub generation: Generation,
+    pub virtual_size_info: &'a DatResourceSizeInfo,
+    pub physical_size_info: Option<&'a DatResourceSizeInfo>,
+    pub compression: Compression,
+}
+
+fn checked_u32_len(len: usize) -> Result<u32> {
+    u32::try_from(len).map_err(|_| Error::DataTooLarge {
+        size: len,
+        max: u32::MAX as usize,
+    })
+}
+
 pub(super) struct DatResourceWriter;
 
 impl DatResourceWriter {
@@ -251,13 +267,13 @@ impl DatResourceWriter {
         let mut virtual_data = virtual_data;
         let mut physical_data = physical_data;
 
-        let virtual_flags = dat_encode_resource_flags(virtual_data.len() as u32)?;
-        let physical_flags = dat_encode_physical_flags(physical_data.len() as u32)?;
+        let virtual_flags = dat_encode_resource_flags(checked_u32_len(virtual_data.len())?)?;
+        let physical_flags = dat_encode_physical_flags(checked_u32_len(physical_data.len())?)?;
 
         let virtual_sizes = DatResourceSizes::from_flags(virtual_flags);
         let physical_sizes = DatResourceSizes::from_flags(physical_flags);
-        let virtual_page_size = virtual_sizes.get_size(RSC_VIRTUAL_LEAF_SIZE) as usize;
-        let physical_page_size = physical_sizes.get_size(RSC_PHYSICAL_LEAF_SIZE) as usize;
+        let virtual_page_size = virtual_sizes.size(RSC_VIRTUAL_LEAF_SIZE) as usize;
+        let physical_page_size = physical_sizes.size(RSC_PHYSICAL_LEAF_SIZE) as usize;
 
         if virtual_data.len() < virtual_page_size {
             virtual_data.resize(virtual_page_size, 0);
@@ -297,16 +313,18 @@ impl DatResourceWriter {
         Ok(output)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn write_with_size_info_for(
-        file_type: DatResourceFileType,
-        generation: Generation,
+        options: ResourceWriteOptions<'_>,
         virtual_data: Vec<u8>,
         physical_data: Vec<u8>,
-        virtual_size_info: &DatResourceSizeInfo,
-        physical_size_info: Option<&DatResourceSizeInfo>,
-        compression: Compression,
     ) -> Result<Vec<u8>> {
+        let ResourceWriteOptions {
+            file_type,
+            generation,
+            virtual_size_info,
+            physical_size_info,
+            compression,
+        } = options;
         let mut virtual_data = virtual_data;
         let mut physical_data = physical_data;
         let file_version = file_type.effective_version_for(generation);
@@ -315,11 +333,10 @@ impl DatResourceWriter {
 
         let virtual_sizes_from_info =
             DatResourceSizes::from_size_info(virtual_size_info, virtual_version);
-        let virtual_page_from_info =
-            virtual_sizes_from_info.get_size(RSC_VIRTUAL_LEAF_SIZE) as usize;
+        let virtual_page_from_info = virtual_sizes_from_info.size(RSC_VIRTUAL_LEAF_SIZE) as usize;
 
         let (virtual_sizes, virtual_flags) = if virtual_page_from_info >= virtual_data.len() {
-            let flags = virtual_sizes_from_info.to_flags();
+            let flags = virtual_sizes_from_info.to_flags()?;
             (virtual_sizes_from_info, flags)
         } else {
             tracing::warn!(
@@ -328,7 +345,7 @@ impl DatResourceWriter {
                 "Bucket-based virtual page size too small, falling back to heuristic encoding"
             );
             let flags = dat_encode_flags(
-                virtual_data.len() as u32,
+                checked_u32_len(virtual_data.len())?,
                 RSC_VIRTUAL_LEAF_SIZE,
                 virtual_version,
             )?;
@@ -337,9 +354,9 @@ impl DatResourceWriter {
 
         let (physical_sizes, physical_flags) = if let Some(phys_info) = physical_size_info {
             let sizes = DatResourceSizes::from_size_info(phys_info, physical_version);
-            let page_size = sizes.get_size(RSC_PHYSICAL_LEAF_SIZE) as usize;
+            let page_size = sizes.size(RSC_PHYSICAL_LEAF_SIZE) as usize;
             if page_size >= physical_data.len() {
-                let flags = sizes.to_flags();
+                let flags = sizes.to_flags()?;
                 (sizes, flags)
             } else {
                 tracing::warn!(
@@ -348,7 +365,7 @@ impl DatResourceWriter {
                     "Bucket-based physical page size too small, falling back to heuristic encoding"
                 );
                 let flags = dat_encode_flags(
-                    physical_data.len() as u32,
+                    checked_u32_len(physical_data.len())?,
                     RSC_PHYSICAL_LEAF_SIZE,
                     physical_version,
                 )?;
@@ -358,15 +375,15 @@ impl DatResourceWriter {
             (DatResourceSizes::default(), 0u32)
         } else {
             let flags = dat_encode_flags(
-                physical_data.len() as u32,
+                checked_u32_len(physical_data.len())?,
                 RSC_PHYSICAL_LEAF_SIZE,
                 physical_version,
             )?;
             (DatResourceSizes::from_flags(flags), flags)
         };
 
-        let virtual_page_size = virtual_sizes.get_size(RSC_VIRTUAL_LEAF_SIZE) as usize;
-        let physical_page_size = physical_sizes.get_size(RSC_PHYSICAL_LEAF_SIZE) as usize;
+        let virtual_page_size = virtual_sizes.size(RSC_VIRTUAL_LEAF_SIZE) as usize;
+        let physical_page_size = physical_sizes.size(RSC_PHYSICAL_LEAF_SIZE) as usize;
 
         if virtual_data.len() < virtual_page_size {
             virtual_data.resize(virtual_page_size, 0);
@@ -506,13 +523,15 @@ mod tests {
         let size_info = DatResourceSizeInfo::default();
         for &(file_type, virt, phys) in SURVEYED_NIBBLES {
             let bytes = DatResourceWriter::write_with_size_info_for(
-                file_type,
-                Generation::Gen8,
+                super::ResourceWriteOptions {
+                    file_type,
+                    generation: Generation::Gen8,
+                    virtual_size_info: &size_info,
+                    physical_size_info: None,
+                    compression: Compression::fast(),
+                },
                 vec![0u8; 16],
                 vec![0u8; 16],
-                &size_info,
-                None,
-                Compression::fast(),
             )
             .expect("write header");
             let header = DatResourceFileHeader::parse(&bytes).expect("parse header");

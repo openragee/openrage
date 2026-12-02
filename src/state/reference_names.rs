@@ -316,10 +316,19 @@ impl<T: ReadFromInstall> InstallRead<T> {
     }
 
     /// What is read so far: nothing until the walk finishes.
-    pub fn get(&mut self) -> Arc<T> {
-        if let Some(read) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.read = Arc::new(read);
-            self.rx = None;
+    pub fn poll_current(&mut self) -> Arc<T> {
+        if let Some(rx) = self.rx.as_ref() {
+            match rx.try_recv() {
+                Ok(read) => {
+                    self.read = Arc::new(read);
+                    self.rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    tracing::warn!("install reference-names worker disconnected before sending");
+                    self.rx = None;
+                }
+            }
         }
         Arc::clone(&self.read)
     }

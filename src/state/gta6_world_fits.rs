@@ -80,13 +80,13 @@ pub struct WorldFits {
 impl AppState {
     /// Ask whether the map document at `path` still fits its place, as it stands now: a worker plans its save and [`Self::world_fit`] says the answer.
     pub(in crate::state) fn world_fit_is_asked(&mut self, path: &Path) {
-        let keys = self.workbench.maps.world_fits.keys;
+        let keys = self.workbench.maps.gta6.world_fits.keys;
         self.world_fit_is_asked_with(path, keys.unwrap_or(super::rpf9_scan::rpf9_table::keys));
     }
 
     /// [`Self::world_fit_is_asked`], the plan and every later one finding its keys through `keys`.
     pub(crate) fn world_fit_is_asked_with(&mut self, path: &Path, keys: Keys) {
-        self.workbench.maps.world_fits.keys = Some(keys);
+        self.workbench.maps.gta6.world_fits.keys = Some(keys);
         let Some(doc) = self.meta_document_at(path) else {
             return;
         };
@@ -100,7 +100,7 @@ impl AppState {
             true => Err(String::new()),
             false => self.archive_copy_plan(doc),
         };
-        let fits = &mut self.workbench.maps.world_fits;
+        let fits = &mut self.workbench.maps.gta6.world_fits;
         if let Some(stop) = fits.stop.take() {
             stop.set();
         }
@@ -138,13 +138,13 @@ impl AppState {
 
     /// What is known of whether the map document the World screen last changed fits its place, as that document stands now; asked again where it changed since. `None` where the screen changed no document that is still open.
     pub fn world_fit(&mut self) -> Option<Fit> {
-        let path = self.workbench.maps.world_document.clone()?;
+        let path = self.workbench.maps.gta6.world_document.clone()?;
         let doc = self.meta_document_at(&path)?;
         let revision = match self.document(doc).map(|d| &d.payload) {
             Some(DocPayload::Meta(meta)) => meta.revision(),
             _ => return None,
         };
-        let fits = &mut self.workbench.maps.world_fits;
+        let fits = &mut self.workbench.maps.gta6.world_fits;
         let answer = (fits.answer.lock().unwrap_or_else(|p| p.into_inner())).take();
         let of = |held: &Held| held.0 == path && held.1 == revision;
         if let Some(answer) = answer.filter(|answer| {
@@ -157,7 +157,7 @@ impl AppState {
         if !fits.held.as_ref().is_some_and(of) {
             self.world_fit_is_asked(&path);
         }
-        let held = self.workbench.maps.world_fits.held.as_ref();
+        let held = self.workbench.maps.gta6.world_fits.held.as_ref();
         held.filter(|held| of(held)).map(|held| held.2.clone())
     }
 }

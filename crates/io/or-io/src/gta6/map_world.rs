@@ -155,10 +155,13 @@ impl Census {
         &mut self,
         virtual_section: &[u8],
         physical: &[u8],
-    ) -> Option<std::result::Result<Counted, String>> {
+    ) -> Option<std::result::Result<Counted, crate::Error>> {
         let kind = WorldKind::of_root(super::root_type(virtual_section)?)?;
         let read = crate::meta::binary::rbm::gta6::read_model(virtual_section, physical)
-            .map_err(|e| e.to_string())
+            .map_err(|e| crate::Error::Invalid {
+                what: "GTA VI world body".into(),
+                why: e.to_string(),
+            })
             .and_then(|model| self.add_model(kind, &model));
         if read.is_err() {
             self.unread += 1;
@@ -171,10 +174,14 @@ impl Census {
         &mut self,
         kind: WorldKind,
         model: &RbmModel,
-    ) -> std::result::Result<Counted, String> {
+    ) -> std::result::Result<Counted, crate::Error> {
+        let invalid = |e: &dyn std::fmt::Display| crate::Error::Invalid {
+            what: "GTA VI world model".into(),
+            why: e.to_string(),
+        };
         match kind {
             WorldKind::MapData | WorldKind::MapTypes => {
-                let body = super::read(model).map_err(|e| e.to_string())?;
+                let body = super::read(model).map_err(|e| invalid(&e))?;
                 self.add_map(&body);
                 match lights::read(model) {
                     Ok(found) => self.add_lights(&found),
@@ -183,13 +190,13 @@ impl Census {
                 Ok(Counted::Map(body))
             }
             WorldKind::EntityGroup => {
-                let group = read_group(model).map_err(|e| e.to_string())?;
+                let group = read_group(model).map_err(|e| invalid(&e))?;
                 self.entity_groups += 1;
                 self.group_entities += group.entities as u64;
                 Ok(Counted::Group(group))
             }
             WorldKind::LaneNodes | WorldKind::LaneLinks | WorldKind::LaneJunctions => {
-                let body = lanes::read(model).map_err(|e| e.to_string())?;
+                let body = lanes::read(model).map_err(|e| invalid(&e))?;
                 match &body {
                     LaneBody::Nodes(n) => self.lane_nodes += n.len() as u64,
                     LaneBody::Links(l) => self.lane_links += l.len() as u64,

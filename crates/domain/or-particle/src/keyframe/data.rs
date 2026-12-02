@@ -204,3 +204,65 @@ pub fn constant([x, y, z, w]: [f32; 4]) -> ptx::PtxKeyframeProp {
     k.keyframe.entries.push(e);
     k
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpolation_id_roundtrips_and_defaults_unknown_to_linear() {
+        for (id, kind) in [
+            (0, Interpolation::Step),
+            (1, Interpolation::Linear),
+            (2, Interpolation::Smooth),
+            (3, Interpolation::Bezier),
+        ] {
+            assert_eq!(Interpolation::from_id(id), kind);
+            assert_eq!(kind.to_id(), id);
+        }
+        assert_eq!(Interpolation::from_id(99), Interpolation::Linear);
+    }
+
+    #[test]
+    fn keyframe_evaluate_handles_empty_constant_linear_step_smooth_and_looping() {
+        assert_eq!(KeyframeData::new().evaluate(0.5), 0.0);
+        assert_eq!(KeyframeData::constant(3.5).evaluate(0.75), 3.5);
+
+        let linear = KeyframeData {
+            keyframes: vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 10.0)],
+            ..Default::default()
+        };
+        assert!((linear.evaluate(-0.5) - 0.0).abs() < 1e-5);
+        assert!((linear.evaluate(0.25) - 2.5).abs() < 1e-5);
+        assert!((linear.evaluate(1.5) - 10.0).abs() < 1e-5);
+
+        let mut step = linear.clone();
+        step.keyframes[0].interpolation = Interpolation::Step;
+        assert_eq!(step.evaluate(0.9), 0.0);
+
+        let mut smooth = linear.clone();
+        smooth.keyframes[0].interpolation = Interpolation::Smooth;
+        assert!((smooth.evaluate(0.5) - 5.0).abs() < 1e-5);
+        assert!(smooth.evaluate(0.25) < 2.5);
+
+        let mut looped = linear;
+        looped.looping = true;
+        assert!((looped.evaluate(1.25) - 2.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn constant_prop_roundtrips_through_keyframe_prop_data() {
+        let prop = constant([1.0, 2.0, 3.0, 4.0]);
+        let extracted = KeyframePropData::of(&prop).expect("non-empty prop");
+        assert_eq!(extracted.entries.len(), 1);
+        assert_eq!(extracted.entries[0].value, [1.0, 2.0, 3.0, 4.0]);
+
+        let mut empty = ptx::PtxKeyframeProp::default();
+        assert!(KeyframePropData::of(&empty).is_none());
+        set_entries(&mut empty.keyframe, &extracted.entries);
+        assert_eq!(
+            KeyframePropData::of(&empty).unwrap().entries[0].value,
+            [1.0, 2.0, 3.0, 4.0]
+        );
+    }
+}

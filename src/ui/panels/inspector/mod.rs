@@ -118,10 +118,14 @@ impl crate::ui::panel_state::PanelState for InspectorUiState {
 }
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
-    let filter = state.panels.get::<InspectorUiState>().filter.clone();
+    let filter = state
+        .panels
+        .get_or_default_mut::<InspectorUiState>()
+        .filter
+        .clone();
     write_filter_to_ctx(ui.ctx(), &filter);
 
-    let pinned = state.panels.get::<InspectorUiState>().pinned;
+    let pinned = state.panels.get_or_default_mut::<InspectorUiState>().pinned;
     if pinned.is_none() && super::empty_state::has_nothing_to_show(state) {
         if super::empty_state::drawn_by_the_document_panel(state) {
             empty(ui, super::empty_state::heading(state.active_workspace));
@@ -661,7 +665,7 @@ fn draw_header(ui: &mut egui::Ui, state: &mut AppState) {
             state.set_show_internals(internals);
         }
 
-        let pinned = state.panels.get::<InspectorUiState>().pinned;
+        let pinned = state.panels.get_or_default_mut::<InspectorUiState>().pinned;
         let pin_text = if pinned.is_some() {
             tr!("📌 Unpin")
         } else {
@@ -673,9 +677,9 @@ fn draw_header(ui: &mut egui::Ui, state: &mut AppState) {
             .clicked()
         {
             if pinned.is_some() {
-                state.panels.get::<InspectorUiState>().pinned = None;
+                state.panels.get_or_default_mut::<InspectorUiState>().pinned = None;
             } else if let Some(pin) = pin_target(state) {
-                state.panels.get::<InspectorUiState>().pinned = Some(pin);
+                state.panels.get_or_default_mut::<InspectorUiState>().pinned = Some(pin);
             }
         }
 
@@ -700,7 +704,7 @@ fn draw_header(ui: &mut egui::Ui, state: &mut AppState) {
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let edit =
-                egui::TextEdit::singleline(&mut state.panels.get::<InspectorUiState>().filter)
+                egui::TextEdit::singleline(&mut state.panels.get_or_default_mut::<InspectorUiState>().filter)
                     .id_salt("inspector_property_filter_input")
                     .hint_text(tr!("Filter properties…"))
                     .desired_width(160.0);
@@ -722,7 +726,7 @@ fn pin_target(state: &AppState) -> Option<(DocumentId, u64)> {
 fn focus_target_for_header(state: &AppState) -> Option<(DocumentId, u64)> {
     if let Some((doc_id, sel)) = state
         .panels
-        .peek::<InspectorUiState>()
+        .get::<InspectorUiState>()
         .and_then(|s| s.pinned)
     {
         if state.document(doc_id).is_some() {

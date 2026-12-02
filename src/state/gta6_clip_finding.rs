@@ -61,36 +61,40 @@ impl ClipFinding {
             Arc::clone(&finding.ended),
         );
         std::thread::spawn(move || {
-            let looked_for = wanted.len();
-            let total: usize = bodies.iter().map(|(_, offsets)| offsets.len()).sum();
-            let mut done = 0usize;
-            let mut outcome = None;
-            'archives: for (archive, offsets) in &bodies {
-                let file = match File::open(archive) {
-                    Ok(file) => file,
-                    Err(e) => {
-                        outcome = Some(FindEnded::Failed(format!("{}: {e}", archive.display())));
-                        break;
-                    }
-                };
-                for offset in offsets {
-                    if cancel.is_set() {
-                        outcome = Some(FindEnded::Stopped);
-                        break 'archives;
-                    }
-                    if wanted.is_empty() {
-                        break 'archives;
-                    }
-                    progress.reached(done as u64, total as u64);
-                    done += 1;
-                    for (key, clip) in clips_at(&file, archive, *offset, &wanted) {
-                        wanted.remove(&key);
-                        found().insert(key, clip);
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let looked_for = wanted.len();
+                let total: usize = bodies.iter().map(|(_, offsets)| offsets.len()).sum();
+                let mut done = 0usize;
+                let mut outcome = None;
+                'archives: for (archive, offsets) in &bodies {
+                    let file = match File::open(archive) {
+                        Ok(file) => file,
+                        Err(e) => {
+                            outcome =
+                                Some(FindEnded::Failed(format!("{}: {e}", archive.display())));
+                            break;
+                        }
+                    };
+                    for offset in offsets {
+                        if cancel.is_set() {
+                            outcome = Some(FindEnded::Stopped);
+                            break 'archives;
+                        }
+                        if wanted.is_empty() {
+                            break 'archives;
+                        }
+                        progress.reached(done as u64, total as u64);
+                        done += 1;
+                        for (key, clip) in clips_at(&file, archive, *offset, &wanted) {
+                            wanted.remove(&key);
+                            found().insert(key, clip);
+                        }
                     }
                 }
-            }
-            let got = looked_for - wanted.len();
-            let outcome = outcome.unwrap_or(FindEnded::Found(got, looked_for));
+                let got = looked_for - wanted.len();
+                outcome.unwrap_or(FindEnded::Found(got, looked_for))
+            }))
+            .unwrap_or_else(|_| FindEnded::Failed("The clip search stopped unexpectedly".into()));
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         finding

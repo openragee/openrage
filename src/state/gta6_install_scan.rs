@@ -90,7 +90,10 @@ pub(crate) fn start(root: &Path) {
         Arc::clone(&scan.found),
     );
     std::thread::spawn(move || {
-        let ended = scan_every_archive(&root, &found, &cancel, &progress);
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scan_every_archive(&root, &found, &cancel, &progress)
+        }))
+        .unwrap_or_else(|_| Ended::Failed("The install scan stopped unexpectedly".into()));
         lock(&found).ended = Some(ended);
     });
     *install() = Some(scan);

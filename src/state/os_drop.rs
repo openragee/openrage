@@ -253,7 +253,7 @@ impl AppState {
                 DropAction::ImportIntoProject(paths) => self.drop_into_project(paths),
                 DropAction::ReplaceTexture(image) => self.replace_dropped_image(image),
                 DropAction::ReplaceTile(image) => {
-                    self.panels.get::<DroppedOnATile>().0 = Some(image);
+                    self.panels.get_or_default_mut::<DroppedOnATile>().0 = Some(image);
                 }
                 DropAction::Import { doc, folder, paths } => {
                     self.import_paths_into_folder(doc, folder, paths)

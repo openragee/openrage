@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn a_page_the_search_misses_is_in_italics_as_well_as_dim() {
         let mut state = AppState::default();
-        let page = state.panels.get::<SettingsUiState>();
+        let page = state.panels.get_or_default_mut::<SettingsUiState>();
         page.category = SettingsCategory::Viewport;
         page.query = "world axes".to_string();
         let ctx = egui::Context::default();

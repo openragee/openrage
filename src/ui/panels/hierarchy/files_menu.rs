@@ -119,10 +119,7 @@ pub(crate) fn new_folder(
 
 /// The properties of the row picked from a menu, at the top of Details: its columns and its path.
 pub(crate) fn draw_properties(ui: &mut egui::Ui, state: &mut AppState) {
-    let Some((doc_id, node_id)) = state
-        .panels
-        .peek::<FilesViewUi>()
-        .and_then(|v| v.properties)
+    let Some((doc_id, node_id)) = state.panels.get::<FilesViewUi>().and_then(|v| v.properties)
     else {
         return;
     };
@@ -142,7 +139,7 @@ pub(crate) fn draw_properties(ui: &mut egui::Ui, state: &mut AppState) {
         _ => None,
     });
     let Some((name, facts, path, hash)) = shown else {
-        state.panels.get::<FilesViewUi>().properties = None;
+        state.panels.get_or_default_mut::<FilesViewUi>().properties = None;
         return;
     };
     let mut open = true;
@@ -168,7 +165,7 @@ pub(crate) fn draw_properties(ui: &mut egui::Ui, state: &mut AppState) {
         });
     ui.separator();
     if !open {
-        state.panels.get::<FilesViewUi>().properties = None;
+        state.panels.get_or_default_mut::<FilesViewUi>().properties = None;
     }
 }
 

@@ -45,7 +45,7 @@ pub const SCHEMA: u32 = 1;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0} is not a list of road operations: {1}")]
-    Json(String, serde_json::Error),
+    Json(String, #[source] serde_json::Error),
     #[error("{0} is not a list of road operations: its format is `{1}`, not `{FORMAT}`")]
     Format(String, String),
     #[error(
@@ -66,7 +66,7 @@ pub enum Error {
         why: String,
     },
     /// The set does not hold the documents an operation states, said as [`crate::operation::Error::Stale`] says it of a source.
-    #[error("{}", stale(.name, .at, .expects, .found))]
+    #[error("{}", crate::envelope::format_stale(.name, .at, .expects, .found))]
     Stale {
         name: &'static str,
         /// The folder that holds the set.
@@ -80,20 +80,11 @@ pub enum Error {
         /// Counted from one.
         number: usize,
         of: usize,
+        #[source]
         refused: Box<Error>,
     },
     #[error("{0}")]
     Write(String),
-}
-
-/// A refusal for a set that is not as an operation expects it, in the words a map operation is refused with.
-fn stale(name: &'static str, at: &str, expects: &str, found: &str) -> crate::operation::Error {
-    crate::operation::Error::Stale {
-        name,
-        at: at.to_string(),
-        expects: expects.to_string(),
-        found: found.to_string(),
-    }
 }
 
 /// What a node states of itself, as a document states it.
@@ -390,25 +381,16 @@ impl Operations {
 
     /// The list as JSON with a two-space indent and LF.
     pub fn to_json(&self) -> Result<String, Error> {
-        let mut text = serde_json::to_string_pretty(self)
-            .map_err(|e| Error::Json("the list".to_string(), e))?;
-        text.push('\n');
-        Ok(text)
+        crate::envelope::write_envelope(self).map_err(|e| Error::Json("the list".to_string(), e))
     }
 
     /// The list `bytes` hold; `shown` names them in an error. A format that is not [`FORMAT`] and a schema that is not [`SCHEMA`] are refused before an operation is read.
     pub fn from_json(bytes: &[u8], shown: &str) -> Result<Self, Error> {
-        let json = |e| Error::Json(shown.to_string(), e);
-        let top: serde_json::Value = serde_json::from_slice(bytes).map_err(json)?;
-        let format = top.get("format").and_then(|f| f.as_str()).unwrap_or("");
-        if format != FORMAT {
-            return Err(Error::Format(shown.to_string(), format.to_string()));
-        }
-        let schema = top.get("schema").and_then(serde_json::Value::as_u64);
-        if schema != Some(u64::from(SCHEMA)) {
-            return Err(Error::Schema(shown.to_string(), schema.unwrap_or(0)));
-        }
-        serde_json::from_value(top).map_err(json)
+        crate::envelope::parse_envelope(bytes, shown, FORMAT, SCHEMA).map_err(|e| match e {
+            crate::envelope::EnvelopeError::Json(s, err) => Error::Json(s, err),
+            crate::envelope::EnvelopeError::Format(s, f) => Error::Format(s, f),
+            crate::envelope::EnvelopeError::Schema(s, v) => Error::Schema(s, v),
+        })
     }
 }
 

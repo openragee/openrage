@@ -50,7 +50,7 @@ pub fn go_to_file(state: &mut AppState) {
 }
 
 fn open_with(state: &mut AppState, query: &'static str) {
-    let palette = state.panels.get::<CommandPalette>();
+    let palette = state.panels.get_or_default_mut::<CommandPalette>();
     palette.open = true;
     palette.opening = Some(query);
     palette.highlighted = 0;
@@ -59,17 +59,22 @@ fn open_with(state: &mut AppState, query: &'static str) {
 
 pub fn draw(ctx: &egui::Context, state: &mut AppState) {
     let query_id = egui::Id::new(QUERY_KEY);
-    if !state.panels.get::<CommandPalette>().open {
+    if !state.panels.get::<CommandPalette>().is_some_and(|m| m.open) {
         ctx.data_mut(|d| d.remove::<String>(query_id));
         return;
     }
 
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        state.panels.get::<CommandPalette>().open = false;
+        state.panels.get_or_default_mut::<CommandPalette>().open = false;
         return;
     }
 
-    if let Some(query) = state.panels.get::<CommandPalette>().opening.take() {
+    if let Some(query) = state
+        .panels
+        .get_or_default_mut::<CommandPalette>()
+        .opening
+        .take()
+    {
         ctx.data_mut(|d| d.insert_temp(query_id, query.to_string()));
         let input = egui::Id::new(INPUT_ID);
         let mut edit =
@@ -96,7 +101,7 @@ pub fn draw(ctx: &egui::Context, state: &mut AppState) {
         .open(&mut keep_open)
         .show(ctx, |ui| draw_body(ui, state));
     if !keep_open {
-        state.panels.get::<CommandPalette>().open = false;
+        state.panels.get_or_default_mut::<CommandPalette>().open = false;
     }
 }
 
@@ -118,7 +123,10 @@ fn draw_body(ui: &mut egui::Ui, state: &mut AppState) {
     }
     ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
     if response.changed() {
-        state.panels.get::<CommandPalette>().highlighted = 0;
+        state
+            .panels
+            .get_or_default_mut::<CommandPalette>()
+            .highlighted = 0;
     }
 
     match query.strip_prefix(COMMANDS) {
@@ -148,7 +156,7 @@ fn highlight(
             i.modifiers.shift,
         )
     });
-    let palette = state.panels.get::<CommandPalette>();
+    let palette = state.panels.get_or_default_mut::<CommandPalette>();
     if down {
         palette.highlighted += 1;
     }
@@ -164,7 +172,11 @@ fn draw_commands(ui: &mut egui::Ui, state: &mut AppState, query: &str) {
 
     // The first call reads the plugins directory.
     state.installed_plugins();
-    let recent = state.panels.get::<CommandPalette>().recent.clone();
+    let recent = state
+        .panels
+        .get_or_default_mut::<CommandPalette>()
+        .recent
+        .clone();
     let rows = ranked(commands::all(state), query, &recent);
     if rows.is_empty() {
         ui.label(
@@ -199,7 +211,7 @@ fn draw_commands(ui: &mut egui::Ui, state: &mut AppState, query: &str) {
     }
 
     if let Some(command) = to_run.map(|i| &rows[i]) {
-        let palette = state.panels.get::<CommandPalette>();
+        let palette = state.panels.get_or_default_mut::<CommandPalette>();
         palette.open = false;
         palette.recent.retain(|id| *id != command.id);
         palette.recent.insert(0, command.id.clone());
@@ -221,7 +233,7 @@ fn draw_files(
 ) -> (bool, bool) {
     let mut scoped = false;
     ui.horizontal(|ui| {
-        let palette = state.panels.get::<CommandPalette>();
+        let palette = state.panels.get_or_default_mut::<CommandPalette>();
         for scope in Scope::ALL {
             let chosen = ui
                 .selectable_label(palette.scope == scope, scope.label())
@@ -377,7 +389,7 @@ fn offers(
     seeker: Seeker,
     query: &str,
 ) -> (Search, bool) {
-    let palette = state.panels.get::<CommandPalette>();
+    let palette = state.panels.get_or_default_mut::<CommandPalette>();
     let install = state.prefs.active_game_root().map(|root| root.as_path());
     let recent = &palette.recent_files;
     let found = (state.file_index).find(seeker, query, palette.scope, install, recent, SHOWN);
@@ -407,7 +419,7 @@ fn file_row(ui: &mut egui::Ui, offer: &Offer, highlighted: bool) -> egui::Respon
 
 /// Open `offer` as a double click on its row in Files does, or reveal it there.
 fn go(state: &mut AppState, offer: Offer, reveal: bool) {
-    let palette = state.panels.get::<CommandPalette>();
+    let palette = state.panels.get_or_default_mut::<CommandPalette>();
     palette.open = false;
     palette.recent_files.retain(|known| *known != offer);
     palette.recent_files.insert(0, offer.clone());
@@ -435,13 +447,19 @@ pub(crate) struct Found {
 
 /// Go to File starts over under the field of Files: nothing highlighted but the first row, and the files looked for again.
 pub(crate) fn begin_finding(state: &mut AppState) {
-    state.panels.get::<CommandPalette>().highlighted = 0;
+    state
+        .panels
+        .get_or_default_mut::<CommandPalette>()
+        .highlighted = 0;
     state.file_index.forget_search();
 }
 
 /// The first row is the highlighted one again, which a change of the words asks for.
 pub(crate) fn first_row(state: &mut AppState) {
-    state.panels.get::<CommandPalette>().highlighted = 0;
+    state
+        .panels
+        .get_or_default_mut::<CommandPalette>()
+        .highlighted = 0;
 }
 
 /// The files `query` names anywhere Go to File looks, under the field of the Files panel.
@@ -477,7 +495,7 @@ pub(crate) fn draw_matches_of(
     state.tick_file_index();
     let (found, _) = offers(ui.ctx(), state, Seeker::Files, query);
     let offers = found.offers;
-    let scope = state.panels.get::<CommandPalette>().scope;
+    let scope = state.panels.get_or_default_mut::<CommandPalette>().scope;
     // ⚠ A scope that finds nothing keeps its list, or the chip that widens it again would go with the rows.
     if offers.is_empty() && scope == Scope::All {
         return Found::default();
@@ -512,7 +530,7 @@ pub(crate) fn draw_matches_of(
                 });
         });
     if let Some(scope) = picked {
-        state.panels.get::<CommandPalette>().scope = scope;
+        state.panels.get_or_default_mut::<CommandPalette>().scope = scope;
     }
     if let Some((offer, reveal)) = chosen {
         go(state, offer, reveal);

@@ -5,48 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use super::render_state::RenderState;
-
-/// The stage a shader program runs at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ShaderStageKind {
-    Vertex,
-    Pixel,
-    Geometry,
-    Hull,
-    Domain,
-    Compute,
-    Unknown,
-}
-
-#[cfg(feature = "fxc")]
-impl From<super::fxc::ShaderStage> for ShaderStageKind {
-    fn from(s: super::fxc::ShaderStage) -> Self {
-        match s {
-            super::fxc::ShaderStage::Vertex => Self::Vertex,
-            super::fxc::ShaderStage::Pixel => Self::Pixel,
-            super::fxc::ShaderStage::Geometry => Self::Geometry,
-            super::fxc::ShaderStage::Hull => Self::Hull,
-            super::fxc::ShaderStage::Domain => Self::Domain,
-            super::fxc::ShaderStage::Compute => Self::Compute,
-            super::fxc::ShaderStage::Unknown => Self::Unknown,
-        }
-    }
-}
-
-impl ShaderStageKind {
-    pub fn short_code(self) -> &'static str {
-        match self {
-            Self::Vertex => "vs",
-            Self::Pixel => "ps",
-            Self::Geometry => "gs",
-            Self::Hull => "hs",
-            Self::Domain => "ds",
-            Self::Compute => "cs",
-            Self::Unknown => "xx",
-        }
-    }
-}
+pub use super::ShaderStage;
 
 pub const PACK_VERSION: u32 = 5;
 
@@ -94,7 +53,7 @@ impl SpirvPack {
     }
 
     /// The program a pass runs at `stage`, if the pass binds one.
-    pub fn program_of(&self, pass: &Pass, stage: ShaderStageKind) -> Option<&Program> {
+    pub fn program_of(&self, pass: &Pass, stage: ShaderStage) -> Option<&Program> {
         self.programs.get(pass.stages.get(&stage)?)
     }
 
@@ -136,7 +95,7 @@ pub struct Technique {
 /// The programs one pass runs, as keys of [`SpirvPack::programs`], and the render states it sets.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pass {
-    pub stages: BTreeMap<ShaderStageKind, String>,
+    pub stages: BTreeMap<ShaderStage, String>,
     /// The states the effect sets for this pass, as it states them; empty where it sets none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<RenderState>,
@@ -144,7 +103,7 @@ pub struct Pass {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {
-    pub stage: ShaderStageKind,
+    pub stage: ShaderStage,
     pub source_bytes: u32,
     pub outcome: Outcome,
     /// What the source container's own reflection says, copied unchanged.

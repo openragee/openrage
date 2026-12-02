@@ -50,6 +50,7 @@ pub fn reload(name: &str, bytes: &[u8]) -> Option<Result<Reload, String>> {
                     reader: format!("{root} (XML)"),
                     entries: Some(entries),
                 })
+                .map_err(|e| e.to_string())
             })
         }
         // The world roots are read as the typed values the editor edits, which refuse a member of the wrong shape as the game would.

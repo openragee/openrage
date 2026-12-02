@@ -191,7 +191,10 @@ impl AppState {
             Arc::clone(&calibration.ended),
         );
         std::thread::spawn(move || {
-            let outcome = work(&folder, &cancel, &progress);
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                work(&folder, &cancel, &progress)
+            }))
+            .unwrap_or_else(|_| Ended::NotKept("Calibration stopped unexpectedly".into()));
             *said.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         *held = Some(calibration);

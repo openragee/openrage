@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{Outcome, Pass, SpirvPack};
 use or_renderer::game_shaders::link::match_interpolation;
 use or_renderer::game_shaders::pack::GamePack;
@@ -38,12 +38,12 @@ fn fold(text: &str) -> String {
 
 /// The programs of a pass when it binds a vertex stage and at most a pixel stage.
 fn pair_of(pass: &Pass) -> Option<(&String, Option<&String>)> {
-    let vertex = pass.stages.get(&ShaderStageKind::Vertex)?;
+    let vertex = pass.stages.get(&ShaderStage::Vertex)?;
     let others = pass
         .stages
         .keys()
-        .any(|s| !matches!(s, ShaderStageKind::Vertex | ShaderStageKind::Pixel));
-    (!others).then(|| (vertex, pass.stages.get(&ShaderStageKind::Pixel)))
+        .any(|s| !matches!(s, ShaderStage::Vertex | ShaderStage::Pixel));
+    (!others).then(|| (vertex, pass.stages.get(&ShaderStage::Pixel)))
 }
 
 fn translated(pack: &SpirvPack, key: &str) -> bool {

@@ -136,31 +136,7 @@ impl<'a> DxbcPart<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShaderStage {
-    Vertex,
-    Pixel,
-    Geometry,
-    Hull,
-    Domain,
-    Compute,
-    Unknown,
-}
-
-impl ShaderStage {
-    #[must_use]
-    pub fn short_code(self) -> &'static str {
-        match self {
-            ShaderStage::Vertex => "VS",
-            ShaderStage::Pixel => "PS",
-            ShaderStage::Geometry => "GS",
-            ShaderStage::Hull => "HS",
-            ShaderStage::Domain => "DS",
-            ShaderStage::Compute => "CS",
-            ShaderStage::Unknown => "??",
-        }
-    }
-}
+pub use super::ShaderStage;
 
 #[derive(Debug, Clone, Default)]
 pub struct FxcArchive {

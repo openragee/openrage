@@ -92,6 +92,7 @@ const DELETED_IN_R66F: &[&str] = &[
     "no_shared_type_diverges_in_offsets_alone",
     "physical_size_and_template",
     "read_raw_bound",
+    "scripts/lint_provenance.ps1",
     "scripts/or_io_crates.txt",
     "the_gap_is_named_and_still_open",
     "what_a_behaviour_record_looks_like",

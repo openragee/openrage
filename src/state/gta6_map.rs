@@ -254,7 +254,7 @@ struct Placing {
 impl AppState {
     /// The scanned GTA VI map body the active document is, as the Map screen shows it.
     pub fn scanned_map(&self) -> Option<&ScannedMap> {
-        self.workbench.maps.scanned.as_ref()
+        self.workbench.maps.gta6.scanned.as_ref()
     }
 
     /// `each` given every archetype an open map types body holds or a search of the shown map's
@@ -285,7 +285,7 @@ impl AppState {
                 _ => None,
             });
         let Some((path, body)) = shown else {
-            if self.workbench.maps.scanned.take().is_some()
+            if self.workbench.maps.gta6.scanned.take().is_some()
                 && self.active_workspace == Workspace::Map
                 && !self.has_maps()
             {
@@ -307,7 +307,7 @@ impl AppState {
             open.len(),
         );
         let same = |s: &ScannedMap| s.path == path && s.key == key;
-        if self.workbench.maps.scanned.as_ref().is_some_and(same) {
+        if self.workbench.maps.gta6.scanned.as_ref().is_some_and(same) {
             return;
         }
         let edited = match (&*body, tree) {
@@ -343,13 +343,13 @@ impl AppState {
         links::dictionary_models(archive.as_deref(), &placed.archetypes, &mut models);
         let links = Arc::new(links::shown(&path, m));
         let work = &mut self.workbench.maps;
-        if work.scanned.as_ref().is_none_or(|s| s.path != path) {
+        if work.gta6.scanned.as_ref().is_none_or(|s| s.path != path) {
             work.selected = None;
             work.preview = None;
             work.needs_frame = true;
             work.plan.fitted = false;
         }
-        work.scanned = Some(ScannedMap {
+        work.gta6.scanned = Some(ScannedMap {
             path,
             map: Arc::clone(&body),
             scene: placed.scene,
@@ -461,7 +461,7 @@ impl AppState {
             .chain(self.models_in_place_job())
             .chain(super::gta6_world::fill::job())
             .chain(entity::job())
-            .chain((self.workbench.maps.world_removal.as_ref()).and_then(WorldRemoval::job))
+            .chain((self.workbench.maps.gta6.world_removal.as_ref()).and_then(WorldRemoval::job))
             .chain(super::gta6_world::worldview::viewer().job())
     }
 
@@ -471,7 +471,7 @@ impl AppState {
         self.stop_models_in_place();
         super::gta6_world::fill::stop();
         entity::stop();
-        if let Some(removal) = &self.workbench.maps.world_removal {
+        if let Some(removal) = &self.workbench.maps.gta6.world_removal {
             removal.stop();
         }
     }
@@ -540,24 +540,24 @@ impl AppState {
         let Some((path, place)) = document else {
             return;
         };
-        self.workbench.maps.wanted = Some((path.clone(), place));
+        self.workbench.maps.gta6.wanted = Some((path.clone(), place));
         self.open_scanned_path(path, false);
     }
 
     /// Select what another screen asked to be shown, once the Map screen shows its map, and show that screen.
     fn select_what_was_wanted_on_the_map(&mut self) {
         // ⚠ A body that did not open is let go: it would select itself the day a person opens that map.
-        if let Some((path, _)) = &self.workbench.maps.wanted {
+        if let Some((path, _)) = &self.workbench.maps.gta6.wanted {
             let loading = self.load_receiver.as_ref().map(|(loading, _)| loading);
             if !self.pending_loads.contains(path)
                 && loading != Some(path)
                 && self.document_holding(path, None).is_none()
             {
-                self.workbench.maps.wanted = None;
+                self.workbench.maps.gta6.wanted = None;
             }
         }
         let work = &mut self.workbench.maps;
-        let (Some((path, place)), Some(scanned)) = (&work.wanted, &work.scanned) else {
+        let (Some((path, place)), Some(scanned)) = (&work.gta6.wanted, &work.gta6.scanned) else {
             return;
         };
         if scanned.path != *path {
@@ -567,7 +567,7 @@ impl AppState {
             source: path.display().to_string(),
             kind: PickKind::Entity(*place),
         };
-        (work.selected, work.wanted) = (Some(pick), None);
+        (work.selected, work.gta6.wanted) = (Some(pick), None);
         (work.preview, work.needs_frame) = (None, true);
         self.active_workspace = Workspace::Map;
     }

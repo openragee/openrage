@@ -30,6 +30,6 @@ getrandom.workspace = true
 or-test-support.workspace = true
 tempfile.workspace = true
 # The images the tests write; `or-io`'s `authoring` turns on every decoder, and this the encoders.
-image = { workspace = true, features = ["tga", "tiff", "exr", "hdr"] }
+image = { workspace = true, features = ["png", "jpeg", "bmp", "tga", "tiff", "exr", "hdr"] }
 # Writes the one FBX the import suite reads.
 fbxcel = { workspace = true, features = ["writer"] }

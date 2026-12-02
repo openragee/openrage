@@ -5,7 +5,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
 use naga::valid::{Capabilities, ValidationFlags, Validator};
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{module_path, Outcome, SpirvPack, MANIFEST_FILE};
 use serde_json::{json, Value};
 
@@ -255,12 +255,12 @@ pub struct BackendTally {
     pub causes: BTreeMap<(Backend, String), usize>,
 }
 
-fn stage_name(stage: ShaderStageKind) -> String {
+fn stage_name(stage: ShaderStage) -> String {
     format!("{stage:?}")
 }
 
 impl BackendTally {
-    pub fn add(&mut self, stage: ShaderStageKind, results: &BTreeMap<Backend, Result<(), String>>) {
+    pub fn add(&mut self, stage: ShaderStage, results: &BTreeMap<Backend, Result<(), String>>) {
         let stage = stage_name(stage);
         *self.modules.entry(stage.clone()).or_default() += 1;
         for (backend, result) in results {
@@ -358,7 +358,7 @@ pub fn check_pack_with(root: &Path, validator: Option<&SpirvVal>) -> Result<Back
         &std::fs::read(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?,
     )
     .map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let translated: Vec<(&String, ShaderStageKind)> = pack
+    let translated: Vec<(&String, ShaderStage)> = pack
         .programs
         .iter()
         .filter(|(_, p)| matches!(p.outcome, Outcome::Translated { .. }))

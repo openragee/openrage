@@ -395,11 +395,14 @@ mod tests {
     #[test]
     fn items_run_side_by_side_on_no_more_workers_than_asked_and_come_back_in_order() {
         let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let barrier = std::sync::Barrier::new(2);
         let items: Vec<u32> = (0..24).collect();
         let doubled = side_by_side(&items, 3, &Cancel::new(), |n| {
             let now = running.fetch_add(1, Ordering::SeqCst) + 1;
             most.fetch_max(now, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(5));
+            if *n < 2 {
+                barrier.wait();
+            }
             running.fetch_sub(1, Ordering::SeqCst);
             2 * n
         });
@@ -409,6 +412,53 @@ mod tests {
         assert!((2..=3).contains(&most), "{most} ran at once of 3 asked");
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         assert!(workers() >= 1 && (cores < 3 || workers() + 2 <= cores));
+    }
+
+    #[test]
+    fn pool_respects_concurrency_limit_recovers_from_panics_and_fires_idle() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let pool = Pool::new(2, 2 * 1024 * 1024, move || {
+            let _ = tx.send(());
+        });
+
+        for i in 0..6 {
+            let (active, peak, done, barrier) = (
+                Arc::clone(&active),
+                Arc::clone(&peak),
+                Arc::clone(&done),
+                Arc::clone(&barrier),
+            );
+            pool.run(move || {
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                if i < 2 {
+                    barrier.wait();
+                }
+                active.fetch_sub(1, Ordering::SeqCst);
+                if i == 2 {
+                    panic!("simulated worker panic");
+                }
+                done.fetch_add(1, Ordering::SeqCst);
+            })
+            .expect("pool accepts task");
+        }
+
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("idle callback fires once all tasks finish");
+        assert_eq!(
+            done.load(Ordering::SeqCst),
+            5,
+            "all non-panicking tasks ran"
+        );
+        assert!(
+            peak.load(Ordering::SeqCst) <= 2,
+            "peak concurrency {} exceeded pool limit 2",
+            peak.load(Ordering::SeqCst)
+        );
     }
 
     #[test]

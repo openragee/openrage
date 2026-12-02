@@ -129,7 +129,8 @@ impl AppState {
                 )
             })?;
         let said = tr!("Copied {name}", name = name);
-        self.panels.get::<Clipboard>().held = Some(Held::Field(FieldValue { name, parts }));
+        self.panels.get_or_default_mut::<Clipboard>().held =
+            Some(Held::Field(FieldValue { name, parts }));
         Ok(said)
     }
 

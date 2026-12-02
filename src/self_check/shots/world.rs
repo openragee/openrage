@@ -520,7 +520,7 @@ impl Shell {
                 // ⚠ A day that runs would move the hour under a run.
                 (day.playing, day.days) = (false, 0.0);
             }
-            WorldStep::Clean(on) => state.panels.get::<Capture>().clean = *on,
+            WorldStep::Clean(on) => state.panels.get_or_default_mut::<Capture>().clean = *on,
             // A wait that runs out fails the run at its end, as a comparison does, so that every camera after it is still judged.
             WorldStep::Settle(deadline) | WorldStep::Converge(deadline) => {
                 if let Err(why) = self.settle(state, *deadline) {

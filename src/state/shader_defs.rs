@@ -129,7 +129,13 @@ impl ShaderDefsController {
 
     /// Install what a finished load produced, and report what it was.
     pub fn poll(&mut self) -> Option<ShaderDefsStatus> {
-        let message = self.rx.as_ref()?.try_recv().ok()?;
+        let message = match self.rx.as_ref()?.try_recv() {
+            Ok(message) => message,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Loaded::Err("Shader definitions loader stopped unexpectedly".into())
+            }
+        };
         self.rx = None;
         let source = match &self.status {
             ShaderDefsStatus::Loading { source } => source.clone(),

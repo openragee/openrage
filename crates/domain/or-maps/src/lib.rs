@@ -43,6 +43,7 @@ pub mod delete;
 pub mod door_text;
 pub mod doors;
 pub mod edit;
+pub(crate) mod envelope;
 pub mod facts;
 pub mod first_edit;
 pub mod import;

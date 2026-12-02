@@ -193,13 +193,15 @@ impl Rsc7 {
     ) -> Result<Vec<u8>> {
         match spec.virtual_sizes {
             Some(virtual_sizes) => super::header::DatResourceWriter::write_with_size_info_for(
-                spec.file_type,
-                spec.generation,
+                super::header::ResourceWriteOptions {
+                    file_type: spec.file_type,
+                    generation: spec.generation,
+                    virtual_size_info: virtual_sizes,
+                    physical_size_info: spec.physical_sizes,
+                    compression: spec.compression,
+                },
                 virtual_data,
                 physical_data,
-                virtual_sizes,
-                spec.physical_sizes,
-                spec.compression,
             ),
             None => super::header::DatResourceWriter::write(
                 spec.file_type,
@@ -252,7 +254,7 @@ impl Rsc7 {
             what: "Invalid data".into(),
             why: format!("no single virtual chunk is large enough for {len} bytes"),
         })?;
-        // A page count of zero that still carries the nibble; `get_size` of
+        // A page count of zero that still carries the nibble; `size` of
         // this is zero, which is what makes the physical half absent.
         let physical_sizes = super::builder::DatResourceSizes {
             version: physical_nibble,
@@ -260,8 +262,8 @@ impl Rsc7 {
         };
         Ok(Rsc7Seal(DatResourceFileHeader::new(
             version,
-            virtual_sizes.to_flags(),
-            physical_sizes.to_flags(),
+            virtual_sizes.to_flags()?,
+            physical_sizes.to_flags()?,
         )))
     }
 

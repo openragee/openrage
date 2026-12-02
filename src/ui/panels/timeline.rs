@@ -227,13 +227,21 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
 
         if !source.curves().is_empty() {
             ui.horizontal(|ui| {
-                let mut show = state.panels.get::<ParticleTimelineState>().0.show_curves;
+                let mut show = state
+                    .panels
+                    .get_or_default_mut::<ParticleTimelineState>()
+                    .0
+                    .show_curves;
                 if ui
                     .checkbox(&mut show, tr!("Curves"))
                     .on_hover_text(tr!("Show the behaviour keyframe editor"))
                     .changed()
                 {
-                    state.panels.get::<ParticleTimelineState>().0.show_curves = show;
+                    state
+                        .panels
+                        .get_or_default_mut::<ParticleTimelineState>()
+                        .0
+                        .show_curves = show;
                 }
                 ui.label(
                     egui::RichText::new(tr!("{count} curves", count = source.curves().len()))

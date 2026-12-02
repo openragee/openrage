@@ -137,13 +137,14 @@ fn the_reachable_page_sizes_are_the_multiples_of_one_leaf() {
             sizes.validate_tail_chunks(),
             "leaf_shift {shift} allows all four tails"
         );
-        if u64::from(sizes.get_size(RSC_VIRTUAL_LEAF_SIZE)) != want {
-            unreachable.push((n, want, u64::from(sizes.get_size(RSC_VIRTUAL_LEAF_SIZE))));
+        if u64::from(sizes.size(RSC_VIRTUAL_LEAF_SIZE)) != want {
+            unreachable.push((n, want, u64::from(sizes.size(RSC_VIRTUAL_LEAF_SIZE))));
             continue;
         }
         assert_eq!(
             u64::from(
-                DatResourceSizes::from_flags(sizes.to_flags()).get_size(RSC_VIRTUAL_LEAF_SIZE)
+                DatResourceSizes::from_flags(sizes.to_flags().expect("valid flags"))
+                    .size(RSC_VIRTUAL_LEAF_SIZE)
             ),
             want,
             "{want} does not survive the round trip through a flag word"
@@ -201,8 +202,8 @@ fn a_one_chunk_page_is_a_power_of_two_leaves() {
                 ..Default::default()
             },
         ] {
-            assert_eq!(sizes.get_chunk_count(), 1);
-            let size = sizes.get_size(RSC_VIRTUAL_LEAF_SIZE);
+            assert_eq!(sizes.chunk_count(), 1);
+            let size = sizes.size(RSC_VIRTUAL_LEAF_SIZE);
             // ⚠ `get_size` clamps to `u32::MAX`, so a shape past that reports
             // a size no page has. The clamp is the ceiling, not a rounding.
             if size != 0 && size != u32::MAX {
@@ -343,7 +344,7 @@ fn the_block_map_is_the_page_counts_the_flag_words_already_state() {
         };
         examined += 1;
 
-        let want = DatResourceSizes::from_flags(vflags).get_chunk_count();
+        let want = DatResourceSizes::from_flags(vflags).chunk_count();
         if u32::from(record[0x08]) != want {
             disagreed.push(format!(
                 "{}: block map says {} virtual chunks, the flag word says {want}",
@@ -421,7 +422,7 @@ fn nothing_between_two_leaves_is_a_page_size() {
             if !sizes.validate_tail_chunks() {
                 continue;
             }
-            let size = sizes.get_size(RSC_VIRTUAL_LEAF_SIZE);
+            let size = sizes.size(RSC_VIRTUAL_LEAF_SIZE);
             if size != 0 {
                 expressible.insert(size);
             }
@@ -477,7 +478,7 @@ fn what_shipped_rbm_pages_are_shaped_like() {
         *physical_nibbles
             .entry(((pflags >> 28) & 0xF) as u8)
             .or_default() += 1;
-        if DatResourceSizes::from_flags(pflags).get_size(RSC_VIRTUAL_LEAF_SIZE) != 0 {
+        if DatResourceSizes::from_flags(pflags).size(RSC_VIRTUAL_LEAF_SIZE) != 0 {
             with_physical += 1;
         }
 
@@ -551,7 +552,7 @@ fn what_shipped_rbm_pages_are_shaped_like() {
         }
 
         // What a one-chunk page would have cost this document.
-        let actual = u64::from(sizes.get_size(RSC_VIRTUAL_LEAF_SIZE));
+        let actual = u64::from(sizes.size(RSC_VIRTUAL_LEAF_SIZE));
         let leaves = actual.div_ceil(u64::from(RSC_VIRTUAL_LEAF_SIZE)).max(1);
         let rounded = leaves.next_power_of_two() * u64::from(RSC_VIRTUAL_LEAF_SIZE);
         shipped_bytes += actual;

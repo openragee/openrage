@@ -317,6 +317,7 @@ fn a_stage_with_more_constant_buffers_than_a_default_device_gives_draws_once_the
         let mut surface = surface();
         surface.fragment = Arc::new(pixel_with(more, bound));
         let mut pipelines = MeshletPipelines::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             let size = (SIZE, SIZE);
             match MeshletScene::prepare(
@@ -327,7 +328,13 @@ fn a_stage_with_more_constant_buffers_than_a_default_device_gives_draws_once_the
                 size,
                 &frame,
             ) {
-                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                Ok(None) => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out waiting for MeshletScene::prepare"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
                 Ok(Some(scene)) => break Ok(scene.drawn()),
                 Err(why) => break Err(why),
             }

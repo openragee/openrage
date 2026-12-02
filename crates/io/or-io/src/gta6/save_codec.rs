@@ -26,7 +26,7 @@ use crate::gta6::save_stats::{Stats, STATS_BLOCK};
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CodecError {
     #[error("the story save's header: {0}")]
-    Header(SaveError),
+    Header(#[source] SaveError),
     #[error("the ASAV header states kind {kind}, not the 1 of a story save")]
     NotStory { kind: u32 },
     #[error(

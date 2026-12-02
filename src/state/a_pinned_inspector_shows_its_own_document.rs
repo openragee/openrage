@@ -138,7 +138,7 @@ fn drawn_while_pinned(files: &[PathBuf]) -> Option<Vec<String>> {
         (!theirs.is_empty()).then_some((active, theirs))
     })?;
     state.set_active_document(active);
-    state.panels.get::<InspectorUiState>().pinned = Some((pinned, DOC_ROOT_SEL));
+    state.panels.get_or_default_mut::<InspectorUiState>().pinned = Some((pinned, DOC_ROOT_SEL));
     let shown = painted(&mut state, inspector::draw);
 
     let what = |doc: DocumentId| {
@@ -231,7 +231,7 @@ fn edited_while_pinned(ext: &str, gestures: &[Gesture]) -> Option<Vec<String>> {
     for &gesture in gestures {
         let doc = state.document(pinned).expect("open");
         let (selection, text) = gesture.on(doc).expect("chosen for it");
-        state.panels.get::<InspectorUiState>().pinned = Some((pinned, selection));
+        state.panels.get_or_default_mut::<InspectorUiState>().pinned = Some((pinned, selection));
         let before = (held(&state, pinned).0, held(&state, active));
         let mut inspector = Inspector::default();
         let shapes = inspector.frame(&mut state, Vec::new());

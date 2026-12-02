@@ -83,7 +83,7 @@ impl SearchRequest {
         Ok(match self.mode {
             SearchMode::Text => Needle::text(&self.pattern, self.case_sensitive),
             SearchMode::Utf16 => Needle::utf16(&self.pattern, self.case_sensitive),
-            SearchMode::Hex => Needle::hex(&self.pattern)?,
+            SearchMode::Hex => Needle::hex(&self.pattern).map_err(|e| e.to_string())?,
         })
     }
 

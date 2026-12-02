@@ -110,9 +110,19 @@ impl Glance {
             return Glimpse::Nothing;
         };
         if let Some((asked, receiver)) = &self.reading {
-            if let Ok(result) = receiver.try_recv() {
-                self.got = Some((asked.clone(), result.map(Arc::new)));
-                self.reading = None;
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.got = Some((asked.clone(), result.map(Arc::new)));
+                    self.reading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.got = Some((
+                        asked.clone(),
+                        Err("Preview worker stopped unexpectedly".into()),
+                    ));
+                    self.reading = None;
+                }
             }
         }
         if self.got.as_ref().is_some_and(|(held, _)| *held == want) {

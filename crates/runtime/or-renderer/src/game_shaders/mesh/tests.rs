@@ -627,7 +627,7 @@ fn the_record_of_a_frame_names_the_effect_and_the_technique_each_surface_was_dra
 
 mod stated {
     use or_io::gta5::shaders::render_state as rs;
-    use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+    use or_io::gta5::shaders::spirv_pack::ShaderStage;
 
     use super::super::super::frame::Frame;
     use super::super::super::states::Taken;
@@ -641,10 +641,7 @@ mod stated {
             .effect_stating(
                 "stating",
                 "lightweight0_draw",
-                &[
-                    (ShaderStageKind::Vertex, "vs"),
-                    (ShaderStageKind::Pixel, "ps"),
-                ],
+                &[(ShaderStage::Vertex, "vs"), (ShaderStage::Pixel, "ps")],
                 states,
             )
             .write()

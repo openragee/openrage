@@ -36,7 +36,7 @@ or-renderer = { workspace = true, optional = true }
 or-cli = { workspace = true, optional = true }
 or-interchange = { workspace = true, optional = true }
 # A texture's PNG back to pixels, and the picture written.
-image = { workspace = true, optional = true }
+image = { workspace = true, features = ["png"], optional = true }
 wgpu = { workspace = true, features = ["naga-ir"], optional = true }
 pollster = { workspace = true, optional = true }
 # It finds `.fxc` archives inside a game install.

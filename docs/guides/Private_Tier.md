@@ -83,7 +83,7 @@ A configuration that cannot be honest fails instead of skipping: an
   rule stops working when a crate moves; an extension does not.
 - Git descends into a Windows junction as though it were a directory, so a
   corpus junctioned into the checkout stays out only because a rule names it.
-- `scripts/lint_provenance.ps1` fails on committed game content with no
+- `cargo xtask lint-provenance` fails on committed game content with no
   exceptions ([what enforces it](Licence_And_Provenance_Policy.md#what-enforces-it)),
   and `the_key_snapshot_is_in_the_tree_once` on any key snapshot, by name,
   content or embed, other than the one `or-io` bundles (D18).

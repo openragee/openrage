@@ -34,7 +34,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
         );
         return;
     };
-    let restored = state.panels.get::<ModeRestored>();
+    let restored = state.panels.get_or_default_mut::<ModeRestored>();
     if !restored.0 {
         restored.0 = true;
         bridge.set_mode(restored_mode(
@@ -92,7 +92,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
         }
         select_on_click(&response, state, bridge.camera(), (px_w, px_h));
     }
-    let mut framing = state.panels.get::<FramingRequest>().0.take();
+    let mut framing = state.panels.get_or_default_mut::<FramingRequest>().0.take();
     if response.hovered() && !pointer_in_gizmo {
         let scroll = ui.input(|i| i.smooth_scroll_delta);
         if scroll.y != 0.0 {
@@ -288,7 +288,7 @@ impl crate::ui::panel_state::PanelState for FramingRequest {
 }
 
 pub fn request_framing(state: &mut AppState, action: Action) {
-    state.panels.get::<FramingRequest>().0 = Some(action);
+    state.panels.get_or_default_mut::<FramingRequest>().0 = Some(action);
 }
 
 /// The framing keys as the user bound them, for the overlay.

@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use or_io::gta5::shaders::sgd5::{Sgd5Resource, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::constant_buffers;
 use or_io::gta5::shaders::spirv_pack::{
-    Binding, BindingClass, ConstantBuffer, Fidelity, Reflection, ShaderStageKind, SignatureElement,
+    Binding, BindingClass, ConstantBuffer, Fidelity, Reflection, ShaderStage, SignatureElement,
 };
 use or_io::gta5::shaders::xdat;
 
@@ -473,7 +473,7 @@ pub fn bind_lowered(
     let kind = native.program.kind;
     // A mesh program is lowered to a vertex module: three corners a thread, an instance a group.
     let stage = match kind {
-        ShaderKind::Mesh => ShaderStageKind::Vertex,
+        ShaderKind::Mesh => ShaderStage::Vertex,
         _ => kind.stage().ok_or(Unbound::Stage(kind))?,
     };
     // An element with no system value is a vertex attribute.

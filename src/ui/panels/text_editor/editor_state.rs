@@ -452,3 +452,59 @@ pub fn load_state(ctx: &egui::Context, doc_id: crate::state::DocumentId) -> Edit
     ctx.memory_mut(|m| m.data.insert_temp(id, handle.clone()));
     handle
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_coalesces_adjacent_inserts_and_undoes_redoes_edits_and_snapshots() {
+        let mut rope = Rope::from_str("hello");
+        let mut history = EditorHistory::default();
+        let now = Instant::now();
+
+        rope.insert(5, " ");
+        history.push_edit(Edit {
+            char_pos: 5,
+            removed: String::new(),
+            inserted: " ".into(),
+            cursor_before: 5,
+            cursor_after: 6,
+            timestamp: now,
+            coalescable: true,
+        });
+        rope.insert(6, "world");
+        history.push_edit(Edit {
+            char_pos: 6,
+            removed: String::new(),
+            inserted: "world".into(),
+            cursor_before: 6,
+            cursor_after: 11,
+            timestamp: now,
+            coalescable: true,
+        });
+        assert_eq!(
+            history.undo.len(),
+            1,
+            "adjacent typing coalesced into one edit"
+        );
+
+        let (cursor, snap) = history.undo(&mut rope).expect("undo edit");
+        assert!(snap.is_none());
+        assert_eq!(cursor, 5);
+        assert_eq!(rope.to_string(), "hello");
+
+        let (cursor, _) = history.redo(&mut rope).expect("redo edit");
+        assert_eq!(cursor, 11);
+        assert_eq!(rope.to_string(), "hello world");
+
+        let before = Arc::new(rope.clone());
+        let after = Arc::new(Rope::from_str("REPLACED"));
+        history.push_snapshot(before, Arc::clone(&after), 11, 8);
+        rope = (*after).clone();
+
+        let (cursor, restored) = history.undo(&mut rope).expect("undo snapshot");
+        assert_eq!(cursor, 11);
+        assert_eq!(restored.unwrap().to_string(), "hello world");
+    }
+}

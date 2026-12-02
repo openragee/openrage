@@ -260,7 +260,7 @@ fn in_place(ui: &mut egui::Ui, state: &mut AppState, shown: &Shown) {
             ),
         );
     }
-    let place = &mut state.workbench.maps.in_place;
+    let place = &mut state.workbench.maps.gta6.in_place;
     ui.horizontal_wrapped(|ui| {
         let on = ui.checkbox(&mut place.on, tr!("Draw models in place"));
         named(

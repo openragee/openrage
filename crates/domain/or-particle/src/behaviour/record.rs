@@ -909,3 +909,45 @@ pub(crate) fn hash_of(b: &PtxBehaviourAny) -> u32 {
         B::Base(x) => x.hash_name,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn behaviour_of_decodes_known_records_and_preserves_fields() {
+        assert!(matches!(
+            Behaviour::of(&PtxBehaviourAny::PtxuAge(Default::default())),
+            Behaviour::Age(_)
+        ));
+        assert!(matches!(
+            Behaviour::of(&PtxBehaviourAny::PtxuVelocity(Default::default())),
+            Behaviour::Velocity(_)
+        ));
+        let river = ptx::PtxuRiver {
+            velocity_mult: 2.5,
+            influence: 0.75,
+            ..Default::default()
+        };
+        let decoded = Behaviour::of(&PtxBehaviourAny::PtxuRiver(river));
+        match decoded {
+            Behaviour::River(r) => {
+                assert_eq!(r.velocity_mult, 2.5);
+                assert_eq!(r.influence, 0.75);
+            }
+            other => panic!("expected River behaviour, got {other:?}"),
+        }
+        let draw_model = ptx::PtxdModel {
+            camera_shrink: 1.25,
+            disable_draw: Bool8::new(true),
+            ..Default::default()
+        };
+        match Behaviour::of(&PtxBehaviourAny::PtxdModel(draw_model)) {
+            Behaviour::DrawModel(m) => {
+                assert_eq!(m.camera_shrink, 1.25);
+                assert!(m.disable_draw);
+            }
+            other => panic!("expected DrawModel behaviour, got {other:?}"),
+        }
+    }
+}

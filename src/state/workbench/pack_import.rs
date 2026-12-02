@@ -133,7 +133,126 @@ pub(super) fn pack_sources<'p>(
         .collect()
 }
 
+/// The files under `paths`: a folder is walked for the files in it, a bounded way down.
+pub(super) fn files_under(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    const DEPTH: usize = 8;
+    const FILES: usize = 2000;
+    fn walk(path: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        if out.len() >= FILES {
+            return;
+        }
+        if path.is_dir() {
+            if depth == 0 {
+                return;
+            }
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .collect();
+            entries.sort();
+            for entry in entries {
+                walk(&entry, depth - 1, out);
+            }
+        } else {
+            out.push(path.to_path_buf());
+        }
+    }
+    let mut out = Vec::new();
+    for path in paths {
+        walk(&path, DEPTH, &mut out);
+    }
+    out
+}
+
 impl AppState {
+    /// Shared scaffolding for adding a maps/weapons/particles content module to the open project.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_workbench_module(
+        &mut self,
+        base_id: &str,
+        model_file: &str,
+        make_module: impl FnOnce(&str) -> or_project::Module,
+        start_module: impl FnOnce(&Path, &or_project::Module) -> Result<(), String>,
+        select_module: impl FnOnce(&mut Self, String),
+        step_label: impl FnOnce(&str) -> String,
+        workspace: crate::ui::Workspace,
+        toast: String,
+    ) {
+        if self.refused_as_read_only() {
+            return;
+        }
+        let Some(project) = self.project_path.clone() else {
+            return;
+        };
+        let taken: Vec<&str> = (self.project_carried.container.modules.iter())
+            .map(|m| m.id.as_str())
+            .collect();
+        let id = super::commands::unique(base_id, taken.into_iter());
+        let module = make_module(&id);
+        let project_root = or_project::project_folder(&project);
+        let folder = project_root.join(&id);
+        let refused = or_project::links::refuse_write(
+            &self.project_carried.container,
+            &project,
+            &folder.join(model_file),
+        );
+        if let Err(why) = refused {
+            self.show_error_toast(why.to_string());
+            return;
+        }
+        if let Err(why) = start_module(&project_root, &module) {
+            self.show_error_toast(why);
+            return;
+        }
+        let container = &mut self.project_carried.container;
+        container.modules.push(module);
+        for output in &mut container.outputs {
+            output.take.push(id.clone());
+        }
+        self.workbench.want_scan();
+        select_module(self, id.clone());
+        self.record_step(step_label(&id));
+        self.active_workspace = workspace;
+        self.show_toast(toast);
+    }
+
+    /// Resolve the writable module folder for a content kind (`Maps`, `Weapons`, or `Particles`).
+    pub(super) fn workbench_folder_to_write<E: std::fmt::Display>(
+        &mut self,
+        kind: or_project::ModuleKind,
+        chosen: Option<String>,
+        missing_warning: String,
+        linked_warning: String,
+        resolve_folder: impl FnOnce(&Path, &or_project::Module) -> Result<PathBuf, E>,
+    ) -> Option<(String, PathBuf)> {
+        if self.refused_as_read_only() {
+            return None;
+        }
+        // ⚠ The content as the project file states it, not as the scan read it: a pack just made has not been scanned yet.
+        let modules = &self.project_carried.container.modules;
+        let module = chosen
+            .as_deref()
+            .and_then(|id| modules.iter().find(|m| m.id == id && m.kind == kind))
+            .or_else(|| modules.iter().find(|m| m.kind == kind));
+        let (Some(module), Some(project)) = (module, self.project_path.as_ref()) else {
+            self.show_warning_toast(missing_warning);
+            return None;
+        };
+        if module.is_link() {
+            self.show_warning_toast(linked_warning);
+            return None;
+        }
+        match resolve_folder(&or_project::project_folder(project), module) {
+            Ok(folder) => Some((module.id.clone(), folder)),
+            Err(why) => {
+                self.show_error_toast(why.to_string());
+                None
+            }
+        }
+    }
+
     /// A source folder that Undo took away is no source of the pack that named it: each pack goes back to what it held before.
     pub(super) fn forget_removed_pack_sources(&mut self, created: &[Created]) {
         self.forget_removed_particle_sources(created);

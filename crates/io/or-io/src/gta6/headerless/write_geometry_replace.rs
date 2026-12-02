@@ -38,7 +38,7 @@ pub enum GeometryReplaceError {
     )]
     OldTable(u8),
     #[error("the drawable's per-geometry table places no row for the geometry: {0}")]
-    Unplaced(HeaderlessError),
+    Unplaced(#[source] HeaderlessError),
     #[error(
         "the geometry's first row 4 element would hold 0xFF at +0x0C, which takes the geometry \
          out of texture streaming"

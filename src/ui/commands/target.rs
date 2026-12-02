@@ -167,7 +167,7 @@ pub fn focused_document(state: &AppState) -> Option<DocumentId> {
         Some(ids::HISTORY) => docks.focused_before(ws),
         panel => panel,
     };
-    let pinned = (state.panels.peek::<InspectorUiState>()).and_then(|inspector| inspector.pinned);
+    let pinned = (state.panels.get::<InspectorUiState>()).and_then(|inspector| inspector.pinned);
     match (panel, pinned) {
         (Some(ids::DETAILS), Some((doc, _)))
             if state.document(doc).is_some() && details_are_the_files_fields(state) =>

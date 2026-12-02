@@ -649,21 +649,24 @@ pub(super) fn start(archive: &Path, offsets: Option<Vec<u64>>, region: Option<Re
         Arc::clone(&fill.ended),
     );
     std::thread::spawn(move || {
-        let outcome = match read(&archive, offsets, region, &cancel, &progress) {
-            Ok(Some(filled)) => {
-                let read = Ended::Read {
-                    maps: filled.index.maps.len(),
-                    entities: filled.index.rows.len(),
-                    lights: filled.lights.len(),
-                };
-                // The grids are built here, off the UI thread.
-                let area = Arc::new(Area::new(archive, filled));
-                super::world().area = Some(area);
-                read
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            match read(&archive, offsets, region, &cancel, &progress) {
+                Ok(Some(filled)) => {
+                    let read = Ended::Read {
+                        maps: filled.index.maps.len(),
+                        entities: filled.index.rows.len(),
+                        lights: filled.lights.len(),
+                    };
+                    // The grids are built here, off the UI thread.
+                    let area = Arc::new(Area::new(archive, filled));
+                    super::world().area = Some(area);
+                    read
+                }
+                Ok(None) => Ended::Stopped,
+                Err(why) => Ended::Failed(why),
             }
-            Ok(None) => Ended::Stopped,
-            Err(why) => Ended::Failed(why),
-        };
+        }))
+        .unwrap_or_else(|_| Ended::Failed("The world fill stopped unexpectedly".into()));
         *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
     });
     *held() = Some(fill);

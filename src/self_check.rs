@@ -467,7 +467,7 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
     for category in crate::ui::panels::settings::SettingsCategory::ALL {
         state
             .panels
-            .get::<crate::ui::panels::settings::SettingsUiState>()
+            .get_or_default_mut::<crate::ui::panels::settings::SettingsUiState>()
             .category = category;
         report.record(
             format!("settings window: {}", category.label()),
@@ -775,9 +775,9 @@ fn draw_game_switcher(state: &mut AppState, frames: usize) -> Outcome {
 
     let shut = draw_unit(state, None, frames, |_| {})?;
     let open = draw_unit(state, None, frames, |state| {
-        state.panels.get::<GameSwitcher>().open = true;
+        state.panels.get_or_default_mut::<GameSwitcher>().open = true;
     });
-    state.panels.get::<GameSwitcher>().open = false;
+    state.panels.get_or_default_mut::<GameSwitcher>().open = false;
     let open = open?;
     if open.vertices > shut.vertices {
         Ok(open)

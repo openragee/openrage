@@ -76,14 +76,14 @@ fn draw_game_switcher(ui: &mut egui::Ui, state: &mut AppState) {
     let response = ui
         .add(egui::Button::new(egui::RichText::new(text).small()).frame(false))
         .on_hover_text(hover);
-    let mut open = state.panels.get::<GameSwitcher>().open;
+    let mut open = state.panels.get_or_default_mut::<GameSwitcher>().open;
     if response.clicked() {
         open = !open;
     }
     egui::Popup::menu(&response)
         .open_bool(&mut open)
         .show(|ui| draw_installs_found(ui, state));
-    state.panels.get::<GameSwitcher>().open = open;
+    state.panels.get_or_default_mut::<GameSwitcher>().open = open;
     ui.separator();
 }
 
@@ -256,14 +256,14 @@ fn draw_project(ui: &mut egui::Ui, state: &mut AppState) {
                 .project_path
                 .as_ref()
                 .map_or_else(String::new, |p| p.display().to_string())));
-    let mut open = state.panels.get::<ProjectMenu>().open;
+    let mut open = state.panels.get_or_default_mut::<ProjectMenu>().open;
     if named.clicked() {
         open = !open;
     }
     egui::Popup::menu(&named)
         .open_bool(&mut open)
         .show(|ui| draw_project_menu(ui, state));
-    state.panels.get::<ProjectMenu>().open = open;
+    state.panels.get_or_default_mut::<ProjectMenu>().open = open;
     ui.separator();
 }
 

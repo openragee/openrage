@@ -236,7 +236,7 @@ starts the editor take the focus of the owner's desktop. Do not run them.
 ## Build and test
 
 Prerequisites: `just`, and `cargo install cargo-nextest --locked`. The
-nextest recipes refuse to start without it (`scripts/require_nextest.ps1`)
+nextest recipes refuse to start without it (`cargo xtask require-nextest`)
 rather than fall back to a different selection. `just --list` shows every
 recipe.
 

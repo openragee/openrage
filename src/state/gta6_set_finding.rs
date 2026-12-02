@@ -60,29 +60,34 @@ impl SetFinding {
             Arc::clone(&finding.ended),
         );
         std::thread::spawn(move || {
-            let looked_for = wanted.len();
-            let outcome = match File::open(&archive) {
-                Err(e) => FindEnded::Failed(format!("{}: {e}", archive.display())),
-                Ok(file) => {
-                    let mut outcome = None;
-                    for (done, offset) in offsets.iter().enumerate() {
-                        if cancel.is_set() {
-                            outcome = Some(FindEnded::Stopped);
-                            break;
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let looked_for = wanted.len();
+                match File::open(&archive) {
+                    Err(e) => FindEnded::Failed(format!("{}: {e}", archive.display())),
+                    Ok(file) => {
+                        let mut outcome = None;
+                        for (done, offset) in offsets.iter().enumerate() {
+                            if cancel.is_set() {
+                                outcome = Some(FindEnded::Stopped);
+                                break;
+                            }
+                            if wanted.is_empty() {
+                                break;
+                            }
+                            progress.reached(done as u64, offsets.len() as u64);
+                            if let Some(set) = set_at(&file, *offset, &wanted) {
+                                wanted.remove(&set.key);
+                                (found().entry(archive.clone()).or_default())
+                                    .insert(set.key, Arc::new(set));
+                            }
                         }
-                        if wanted.is_empty() {
-                            break;
-                        }
-                        progress.reached(done as u64, offsets.len() as u64);
-                        if let Some(set) = set_at(&file, *offset, &wanted) {
-                            wanted.remove(&set.key);
-                            (found().entry(archive.clone()).or_default())
-                                .insert(set.key, Arc::new(set));
-                        }
+                        outcome.unwrap_or(FindEnded::Found(looked_for - wanted.len(), looked_for))
                     }
-                    outcome.unwrap_or(FindEnded::Found(looked_for - wanted.len(), looked_for))
                 }
-            };
+            }))
+            .unwrap_or_else(|_| {
+                FindEnded::Failed("The entity set search stopped unexpectedly".into())
+            });
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         finding

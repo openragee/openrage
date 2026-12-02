@@ -89,7 +89,7 @@ fn replace(args: &[String]) -> Result<(), String> {
 }
 
 /// Said after a texture the file stored through the BCPack coder's mode `kind` is replaced, `recoded` being [`TexturePack::recoded`] of it.
-pub(crate) fn coded_note(kind: u8, recoded: Option<Result<u8, String>>) -> String {
+pub(crate) fn coded_note(kind: u8, recoded: Option<Result<u8, or_io::Error>>) -> String {
     const ARCHIVE: &str = "Put back into its archive, the pack is a patched copy where rpf9 fits \
                            says each changed chunk still fits, else only a rebuilt archive holds \
                            it, which the game refuses at mount by its table signature; no run of \

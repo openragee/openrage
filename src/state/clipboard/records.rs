@@ -43,7 +43,7 @@ impl AppState {
             .cloned()
             .collect();
         let said = tr!("Copied {count} record(s)", count = items.len());
-        self.panels.get::<Clipboard>().held = Some(Held::Records(Records { items }));
+        self.panels.get_or_default_mut::<Clipboard>().held = Some(Held::Records(Records { items }));
         Ok(said)
     }
 

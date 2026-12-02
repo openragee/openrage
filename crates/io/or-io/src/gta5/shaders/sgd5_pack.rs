@@ -149,7 +149,7 @@ mod tests {
     fn an_effect_draws_with_its_first_plain_pass_and_skins_with_its_first_skinned_one() {
         let pass_of = |key: &str| Pass {
             stages: [(
-                crate::gta5::shaders::spirv_pack::ShaderStageKind::Vertex,
+                crate::gta5::shaders::spirv_pack::ShaderStage::Vertex,
                 key.to_string(),
             )]
             .into(),

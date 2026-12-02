@@ -744,7 +744,7 @@ fn saves_the_project(state: &AppState) -> bool {
     use crate::ui::dock::Workspace;
     // The World screen's edits are held in the maps' sessions too.
     let map_edits = matches!(state.active_workspace, Workspace::Map | Workspace::World)
-        && state.workbench.maps.scanned.is_none()
+        && state.workbench.maps.gta6.scanned.is_none()
         && state.map_edits_unwritten();
     state.active_document.is_none() || map_edits
 }

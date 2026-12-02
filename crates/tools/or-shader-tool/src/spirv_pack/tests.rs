@@ -93,7 +93,7 @@ fn a_pixel_shader_is_translated_described_and_kept_as_a_module() {
         module,
         buffers,
     } = translate_one(&textured(), GrcProgramStage::Pixel);
-    assert_eq!(program.stage, ShaderStageKind::Pixel);
+    assert_eq!(program.stage, ShaderStage::Pixel);
     let Outcome::Translated {
         spirv_bytes,
         fidelity,

@@ -212,11 +212,9 @@ pub fn root_of(bytes: &[u8]) -> Option<String> {
 
 /// A text document of the family read as its root: the root's name and how many elements its lists hold, or why it does not open;
 /// none for a document of another root, which this family has no reader for.
-pub fn reload(bytes: &[u8]) -> Option<Result<(&'static str, usize), String>> {
+pub fn reload(bytes: &[u8]) -> Option<Result<(&'static str, usize), Error>> {
     let root = root_of(bytes)?;
-    let read = |name, count: Result<usize, Error>| {
-        Some(count.map(|count| (name, count)).map_err(|e| e.to_string()))
-    };
+    let read = |name, count: Result<usize, Error>| Some(count.map(|count| (name, count)));
     if is_named(&root, "CWeaponInfoBlob") {
         return read(
             "CWeaponInfoBlob",

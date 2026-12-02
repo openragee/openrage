@@ -36,11 +36,18 @@ pub struct CrossDocResult {
 }
 
 pub fn draw(ctx: &egui::Context, app_state: &mut AppState) -> bool {
-    if !app_state.panels.get::<CrossDocFindState>().visible {
+    if !app_state
+        .panels
+        .get::<CrossDocFindState>()
+        .is_some_and(|s| s.visible)
+    {
         return false;
     }
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        app_state.panels.get::<CrossDocFindState>().visible = false;
+        app_state
+            .panels
+            .get_or_default_mut::<CrossDocFindState>()
+            .visible = false;
         return false;
     }
 

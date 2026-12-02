@@ -670,3 +670,64 @@ fn classify_log_token(tok: &str) -> Color32 {
     }
     theme::TEXT_PRIMARY.get()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_detection_and_log_timestamps_classify_correctly() {
+        assert_eq!(
+            Language::from_path(Some(Path::new("a.ymap"))),
+            Language::Xml
+        );
+        assert_eq!(
+            Language::from_path(Some(Path::new("a.json"))),
+            Language::Json
+        );
+        assert_eq!(Language::from_path(Some(Path::new("a.sps"))), Language::Ini);
+        assert_eq!(
+            Language::from_path(Some(Path::new("a.ipl"))),
+            Language::IdeIpl
+        );
+        assert_eq!(Language::from_path(None), Language::Plain);
+
+        assert!(looks_like_timestamp_prefix("2026-12-02 14:00:00 INFO ok"));
+        assert!(looks_like_timestamp_prefix("[12:34:56] WARN slow"));
+        assert!(!looks_like_timestamp_prefix("plain text line"));
+        assert!(detect_log(&Rope::from_str(
+            "\n2026-12-02T14:00:00 ERROR boom\n"
+        )));
+        assert!(!detect_log(&Rope::from_str("<root/>\n")));
+    }
+
+    #[test]
+    fn highlight_line_preserves_exact_source_text_across_all_languages() {
+        let cases = [
+            (Language::Plain, "hello world"),
+            (
+                Language::Xml,
+                r#"  <Item name="prop_box" value="42" /> <!-- note -->"#,
+            ),
+            (
+                Language::Json,
+                r#"  {"key": "value", "count": 123, "ok": true}"#,
+            ),
+            (Language::Ini, "key = value ; comment"),
+            (Language::IdeIpl, "123, prop_chair, 0.0, 1.0, 2.0"),
+            (
+                Language::Log,
+                "2026-12-02 14:00:00 ERROR failed after 5 retries",
+            ),
+            (
+                Language::CSharp,
+                r#"public static int Main(string arg) { return 42; // ok }"#,
+            ),
+        ];
+        for (lang, line) in cases {
+            let tokens = highlight_line(lang, line);
+            let joined: String = tokens.iter().map(|t| t.text).collect();
+            assert_eq!(joined, line, "lossless highlighting for {lang:?}");
+        }
+    }
+}

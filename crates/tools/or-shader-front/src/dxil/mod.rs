@@ -13,7 +13,7 @@ pub mod to_naga;
 
 use std::collections::{BTreeMap, HashMap};
 
-use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Fidelity, Reflection, ShaderStageKind};
+use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Fidelity, Reflection, ShaderStage};
 
 pub use crate::layout::ResourceClass;
 
@@ -53,14 +53,14 @@ impl ShaderKind {
     }
 
     /// The pack's stage, `None` for a stage the pack has no word for (mesh, amplification, library).
-    pub fn stage(self) -> Option<ShaderStageKind> {
+    pub fn stage(self) -> Option<ShaderStage> {
         match self {
-            Self::Pixel => Some(ShaderStageKind::Pixel),
-            Self::Vertex => Some(ShaderStageKind::Vertex),
-            Self::Geometry => Some(ShaderStageKind::Geometry),
-            Self::Hull => Some(ShaderStageKind::Hull),
-            Self::Domain => Some(ShaderStageKind::Domain),
-            Self::Compute => Some(ShaderStageKind::Compute),
+            Self::Pixel => Some(ShaderStage::Pixel),
+            Self::Vertex => Some(ShaderStage::Vertex),
+            Self::Geometry => Some(ShaderStage::Geometry),
+            Self::Hull => Some(ShaderStage::Hull),
+            Self::Domain => Some(ShaderStage::Domain),
+            Self::Compute => Some(ShaderStage::Compute),
             Self::Library | Self::Mesh | Self::Amplification | Self::Other(_) => None,
         }
     }
@@ -94,7 +94,7 @@ pub struct Naming {
 /// A program translated: the module, what it binds and reads, and how faithful it is.
 #[derive(Debug, Clone)]
 pub struct Translated {
-    pub stage: ShaderStageKind,
+    pub stage: ShaderStage,
     pub module: naga::Module,
     /// `constant_buffers` holds keys the caller assigns: [`Translated::constant_buffers`] in order.
     pub reflection: Reflection,

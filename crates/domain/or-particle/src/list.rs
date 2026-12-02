@@ -609,3 +609,67 @@ where
         ..Default::default()
     }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_io::decl::Gen8;
+
+    #[test]
+    fn adding_duplicating_and_canonicalizing_rules_maintains_sorted_keyed_links() {
+        let mut list = PtxFxList::<Gen8>::default();
+        assert!(add_effect(&mut list, "fx_fire"));
+        assert!(
+            !add_effect(&mut list, "fx_fire"),
+            "duplicate effect rejected"
+        );
+        assert!(add_emitter_rule(&mut list, "em_sparks"));
+        assert!(add_particle_rule(&mut list, "pt_ember"));
+        assert!(duplicate_effect(&mut list, "fx_fire", "fx_fire_copy"));
+        assert!(duplicate_emitter_rule(
+            &mut list,
+            "em_sparks",
+            "em_sparks_copy"
+        ));
+        assert!(duplicate_particle_rule(
+            &mut list,
+            "pt_ember",
+            "pt_ember_copy"
+        ));
+
+        // Attach an inline emitter event to fx_fire and canonicalize.
+        let ev = PtxEventEmitter::<Gen8> {
+            emitter_rule_name: "em_sparks".to_string(),
+            particle_rule_name: "pt_ember".to_string(),
+            emitter_rule: OwnedOrKeyed::Own(Some(Box::new(PtxEmitterRule {
+                name: "em_orphan".to_string(),
+                ..Default::default()
+            }))),
+            ..Default::default()
+        };
+        let effect = effect_rules_mut(&mut list)
+            .find(|r| r.name == "fx_fire")
+            .unwrap();
+        effect.timeline.events = vec![Some(Box::new(ev))];
+
+        assert_eq!(emitter_references(&list, "em_sparks"), 1);
+        assert_eq!(particle_references(&list, "pt_ember"), 1);
+        assert_eq!(emitter_references(&list, ""), 0);
+
+        canonical(&mut list);
+
+        // Orphan rule promoted into dictionary; event pointers resolved by key.
+        assert!(emitter_rule(&list, "em_orphan").is_some());
+        let fx = effect_rule(&list, "fx_fire").unwrap();
+        let evs: Vec<_> = events(fx).collect();
+        assert_eq!(evs.len(), 1);
+        assert!(matches!(evs[0].emitter_rule, OwnedOrKeyed::Key(c) if c == code("em_sparks")));
+        assert!(matches!(evs[0].particle_rule, OwnedOrKeyed::Key(c) if c == code("pt_ember")));
+
+        let codes = &list.emitter_rule_dict.as_ref().unwrap().codes;
+        assert!(
+            codes.windows(2).all(|w| w[0] < w[1]),
+            "codes stay strictly ascending"
+        );
+    }
+}

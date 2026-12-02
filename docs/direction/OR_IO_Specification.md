@@ -630,7 +630,7 @@ Hosted CI has no corpus and never will. `crates/io/or-io/tests/synthetic/mod.rs`
 
 ### Lints
 
-`scripts/lint_provenance.ps1` fails on tracked game content and on leaked-source path shapes and source-file-and-line citations, in every tracked file, because the whole repository is published with the crate (D8). Engine names are not a pattern (D15): the lint has no engine-name rule and there is no denylist. How figures in these documents are written, and the gates that read them, is [Documentation_Standard.md](../guides/Documentation_Standard.md).
+`cargo xtask lint-provenance` fails on tracked game content and on leaked-source path shapes and source-file-and-line citations, in every tracked file, because the whole repository is published with the crate (D8). Engine names are not a pattern (D15): the lint has no engine-name rule and there is no denylist. How figures in these documents are written, and the gates that read them, is [Documentation_Standard.md](../guides/Documentation_Standard.md).
 
 <a id="84-keys-d4"></a>
 
@@ -765,7 +765,7 @@ The patterns behind the first two rows name the leaked tree, so they are in [the
 
 ### Verification
 
-`scripts/lint_provenance.ps1` has a history mode that reads every commit message and every blob reachable from every ref of a given repository, and runs with the private expressions file.
+`cargo xtask lint-provenance` has a history mode that reads every commit message and every blob reachable from every ref of a given repository, and runs with the private expressions file.
 
 1. **Falsify first.** In a throwaway copy of the rewritten mirror, add one commit carrying a planted leak citation in a comment and one in its commit message. The scan must fail and name each plant by commit, path and line; a scan that has not failed on this copy is not trusted.
 2. **Scan the rewritten mirror.** The pattern lint and the private expressions find nothing in any blob or message.

@@ -18,7 +18,7 @@ use or_io::container::rpf::{read_rpf9_body, rpf9_platform_of, Rpf9BodyKind, Rpf9
 use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5File, Sgd5Program, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::{pack_effect, vertex_pixel_passes};
 use or_io::gta5::shaders::spirv_pack::{
-    Effect, NagaReach, Outcome, Pass, Production, Program, Reach, Reflection, ShaderStageKind,
+    Effect, NagaReach, Outcome, Pass, Production, Program, Reach, Reflection, ShaderStage,
     SpirvPack,
 };
 use or_io::gta6::hash::name_hash32;
@@ -107,7 +107,7 @@ fn digest(module: &wgpu::naga::Module) -> [u64; 2] {
 
 /// A program translated or refused, with the stage its pass runs it at.
 struct Done {
-    stage: ShaderStageKind,
+    stage: ShaderStage,
     program: Gta6Program,
 }
 
@@ -523,10 +523,7 @@ fn work_with(
         for (_, vertex, pixel) in pairs {
             let mut pass = Pass::default();
             let mut skinned = false;
-            for (program, stage) in [
-                (vertex, ShaderStageKind::Vertex),
-                (pixel, ShaderStageKind::Pixel),
-            ] {
+            for (program, stage) in [(vertex, ShaderStage::Vertex), (pixel, ShaderStage::Pixel)] {
                 if cancel.is_set() {
                     return Err(stopped());
                 }
@@ -555,7 +552,7 @@ fn work_with(
                         }
                     },
                 };
-                if stage == ShaderStageKind::Vertex {
+                if stage == ShaderStage::Vertex {
                     skinned = keyed.1;
                 }
                 pass.stages.insert(stage, keyed.0);

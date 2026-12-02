@@ -91,7 +91,11 @@ pub(crate) struct DecodedTextures {
 
 impl DecodedTextures {
     /// The texture of `key`, decoded by `decode` at its first ask; one that will not decode is not tried again.
-    fn get(&mut self, key: DecodeKey, decode: impl FnOnce() -> Option<Image>) -> Option<Image> {
+    fn get_or_decode(
+        &mut self,
+        key: DecodeKey,
+        decode: impl FnOnce() -> Option<Image>,
+    ) -> Option<Image> {
         let (image, used) = self.made.entry(key).or_insert_with(|| (decode(), true));
         *used = true;
         image.clone()
@@ -178,7 +182,7 @@ fn surfaces_with_wheels(
         let source = resolved.origin.document;
         let epoch = state.document(source).map_or(0, |d| d.payload_epoch());
         let key = (source, epoch, selection, state.recooked, name.clone());
-        if let Some(image) = decoded.get(key, || first_level(&resolved.texture)) {
+        if let Some(image) = decoded.get_or_decode(key, || first_level(&resolved.texture)) {
             found.insert(name, image);
         }
     }

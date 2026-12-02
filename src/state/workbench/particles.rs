@@ -139,38 +139,7 @@ pub fn on_disk(project: &Path, module: &Module) -> Option<usize> {
         .map(|model| model.assets.len())
 }
 
-/// The files under `paths`: a folder is walked for the files in it, a bounded way down.
-fn files_under(paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    const DEPTH: usize = 8;
-    const FILES: usize = 2000;
-    fn walk(path: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        if out.len() >= FILES {
-            return;
-        }
-        if path.is_dir() {
-            if depth == 0 {
-                return;
-            }
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .collect();
-            entries.sort();
-            for entry in entries {
-                walk(&entry, depth - 1, out);
-            }
-        } else {
-            out.push(path.to_path_buf());
-        }
-    }
-    let mut out = Vec::new();
-    for path in paths {
-        walk(&path, DEPTH, &mut out);
-    }
-    out
-}
+use super::pack_import::files_under;
 
 impl AppState {
     /// Whether the project holds particles content.
@@ -204,81 +173,31 @@ impl AppState {
 
     /// Make the project hold particles: a `particles` folder with an empty model, a content for it, and a place for it in every build.
     pub fn add_particle_content(&mut self) {
-        if self.refused_as_read_only() {
-            return;
-        }
-        let Some(project) = self.project_path.clone() else {
-            return;
-        };
-        let taken: Vec<&str> = (self.project_carried.container.modules.iter())
-            .map(|m| m.id.as_str())
-            .collect();
-        let id = super::commands::unique("particles", taken.into_iter());
-        let module = Module::particles(&id, &id);
-        let folder = or_project::project_folder(&project).join(&id);
-        let refused = or_project::links::refuse_write(
-            &self.project_carried.container,
-            &project,
-            &folder.join(or_particles::FILE),
+        self.add_workbench_module(
+            "particles",
+            or_particles::FILE,
+            |id| Module::particles(id, id),
+            or_particles::adopt::start_module,
+            |s, id| s.workbench.particles.module = Some(id),
+            |id| tr!("Added the particles content {id}", id = id),
+            Workspace::Particle,
+            tr!("Particles added: drop .ypt files on the Particle screen to fill it, or make a new list")
+                .to_string(),
         );
-        if let Err(why) = refused {
-            self.show_error_toast(why.to_string());
-            return;
-        }
-        if let Err(why) =
-            or_particles::adopt::start_module(&or_project::project_folder(&project), &module)
-        {
-            self.show_error_toast(why);
-            return;
-        }
-        let container = &mut self.project_carried.container;
-        container.modules.push(module);
-        for output in &mut container.outputs {
-            output.take.push(id.clone());
-        }
-        self.workbench.want_scan();
-        self.workbench.particles.module = Some(id.clone());
-        self.record_step(tr!("Added the particles content {id}", id = id));
-        self.active_workspace = Workspace::Particle;
-        self.show_toast(tr!(
-            "Particles added: drop .ypt files on the Particle screen to fill it, or make a new list"
-        ));
     }
 
     /// The folder of the particles content to write, none having said why when the window only reads the project or the content is linked.
     fn particles_folder_to_write(&mut self) -> Option<(String, PathBuf)> {
-        if self.refused_as_read_only() {
-            return None;
-        }
-        // ⚠ The content as the project file states it, not as the scan read it: a pack just made has not been scanned yet.
-        let chosen = self.workbench.particles.module.as_deref();
-        let modules = &self.project_carried.container.modules;
-        let module = chosen
-            .and_then(|id| {
-                modules
-                    .iter()
-                    .find(|m| m.id == id && m.kind == ModuleKind::Particles)
-            })
-            .or_else(|| modules.iter().find(|m| m.kind == ModuleKind::Particles));
-        let (Some(module), Some(project)) = (module, self.project_path.as_ref()) else {
-            self.show_warning_toast(tr!(
-                "The project holds no particles: Project ▸ Add a particle pack… adds some"
-            ));
-            return None;
-        };
-        if module.is_link() {
-            let why = tr!("These particles are linked from another project, which alone edits them: open that project to change them");
-            self.show_warning_toast(why);
-            return None;
-        }
-        let folder = or_particles::module_folder(&or_project::project_folder(project), module);
-        match folder {
-            Ok(folder) => Some((module.id.clone(), folder)),
-            Err(why) => {
-                self.show_error_toast(why.to_string());
-                None
-            }
-        }
+        let chosen = self.workbench.particles.module.clone();
+        self.workbench_folder_to_write(
+            ModuleKind::Particles,
+            chosen,
+            tr!("The project holds no particles: Project ▸ Add a particle pack… adds some")
+                .to_string(),
+            tr!("These particles are linked from another project, which alone edits them: open that project to change them")
+                .to_string(),
+            or_particles::module_folder,
+        )
     }
 
     /// Add the `.ypt` files `paths` (and the files in the folders among them) to the particles: each becomes a source of the pack, made by the import job.

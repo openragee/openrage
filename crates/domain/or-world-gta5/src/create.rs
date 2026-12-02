@@ -50,7 +50,7 @@ pub enum CreateError {
     #[error(transparent)]
     Derive(#[from] WriteError),
     #[error("the file made does not read back: {0}")]
-    ReadBack(or_io::meta::MetaError),
+    ReadBack(#[source] or_io::meta::MetaError),
 }
 
 /// What a person chooses of a new entity: what it places, where it stands and how far it is drawn.

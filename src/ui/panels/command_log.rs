@@ -40,7 +40,7 @@ pub fn note(state: &mut AppState, command: &Command) {
         return;
     }
     let on = state.active_document().map(|doc| state.tab_title(doc));
-    let log = state.panels.get::<CommandLog>();
+    let log = state.panels.get_or_default_mut::<CommandLog>();
     if log.ran.len() >= KEPT {
         log.ran.remove(0);
     }
@@ -60,7 +60,7 @@ pub fn reveal(state: &mut AppState) {
 }
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
-    let ran = state.panels.get::<CommandLog>().ran.clone();
+    let ran = state.panels.get_or_default_mut::<CommandLog>().ran.clone();
     if ran.is_empty() {
         ui.add(
             egui::Label::new(

@@ -22,13 +22,14 @@ const WIDE_HASH: u8 = 0x4F;
 #[derive(Debug, thiserror::Error)]
 pub enum OtherShapeError {
     #[error("the body's type table and blocks do not read: {0}")]
-    Model(MetaError),
+    Model(#[source] MetaError),
     #[error("block {block} does not hold pairs of a key and a structure: {why}")]
     NotAPair { block: usize, why: &'static str },
     #[error("the element at {at:#X} of block {block} does not read: {error}")]
     Element {
         block: usize,
         at: usize,
+        #[source]
         error: MetaError,
     },
 }

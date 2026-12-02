@@ -471,6 +471,54 @@ impl AppState {
         }
         Ok(())
     }
+}
+
+/// Options controlling [`AppState::tick_frame`].
+#[derive(Debug, Clone, Copy)]
+pub struct FrameTickOptions {
+    /// Whether to poll background workbench/GTA VI jobs (`false` when a screenshot script holds jobs).
+    pub poll_jobs: bool,
+    /// Whether to trigger automatic game shader pack baking and return any ready pack root.
+    pub auto_bake_game_pack: bool,
+    /// Whether to load plugin UI surfaces on this frame.
+    pub load_plugins: bool,
+}
+
+impl AppState {
+    /// The per-frame update choreography shared by the live editor window and headless shot scripts.
+    ///
+    /// Returns the newly ready game shader pack root when `options.auto_bake_game_pack` is set.
+    pub fn tick_frame(
+        &mut self,
+        options: FrameTickOptions,
+        save_dialog: impl FnOnce(&Self, super::DocumentId) -> Option<std::path::PathBuf>,
+    ) -> Option<std::path::PathBuf> {
+        self.poll_load_result();
+        self.poll_save_result();
+        self.drive_close(save_dialog);
+        self.poll_key_extraction();
+        self.poll_material_palette_load();
+        self.poll_clip_regions_load();
+        self.poll_shader_definitions();
+        self.poll_game_discovery();
+        self.poll_expansions();
+        self.tick_navigation();
+        self.poll_extract_job();
+        if options.poll_jobs {
+            self.poll_jobs();
+        }
+        let game_pack = if options.auto_bake_game_pack {
+            self.maybe_auto_bake_game_pack()
+                .or_else(|| self.poll_game_pack())
+        } else {
+            None
+        };
+        if options.load_plugins {
+            self.load_plugin_surfaces();
+        }
+        self.update_toasts();
+        game_pack
+    }
 
     /// The per-frame tick of the jobs whose panels may not be drawn.
     pub fn poll_jobs(&mut self) {

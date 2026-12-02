@@ -96,7 +96,7 @@ fn ended(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         state.poll_mod_packages();
-        if (state.panels.peek::<Gta6Mods>()).is_none_or(|m| m.running.is_none()) {
+        if (state.panels.get::<Gta6Mods>()).is_none_or(|m| m.running.is_none()) {
             return;
         }
         assert!(Instant::now() < deadline, "the package job never ended");
@@ -156,7 +156,7 @@ fn a_mod_package_job_is_listed_and_the_list_stops_it() {
     state.documents.clear();
     let job = Running::new("Making the mod package Test".to_owned());
     job.progress.reached(5, 10);
-    state.panels.get::<Gta6Mods>().running = Some(Arc::clone(&job));
+    state.panels.get_or_default_mut::<Gta6Mods>().running = Some(Arc::clone(&job));
 
     let listed = state.running_jobs();
     let shown = (listed.iter()).find(|j| j.kind == JobKind::ModPackage);

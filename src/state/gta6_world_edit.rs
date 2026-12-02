@@ -66,7 +66,7 @@ impl AppState {
     /// The map document the World screen last changed, which its Undo and Redo step; `None` on any other screen and once it is closed.
     pub fn world_edited_document(&self) -> Option<DocumentId> {
         let on_screen = self.active_workspace == crate::ui::dock::Workspace::World;
-        let path = self.workbench.maps.world_document.as_deref()?;
+        let path = self.workbench.maps.gta6.world_document.as_deref()?;
         (on_screen && self.world_is_of_documents())
             .then(|| self.meta_document_at(path))
             .flatten()
@@ -213,7 +213,7 @@ impl AppState {
             document.history.seal();
         }
         self.world_fit_is_asked(&path);
-        self.workbench.maps.world_document = Some(path);
+        self.workbench.maps.gta6.world_document = Some(path);
         if position_only {
             self.show_warning_toast(tr!(
                 "The box or stream distance of entity {index}'s archetype is not known, so the map's extents were grown to hold its position only.",
@@ -235,7 +235,7 @@ impl AppState {
         };
         let laid = session.laid_documents();
         let mut watched = laid.clone();
-        let edited = self.workbench.maps.world_document.clone();
+        let edited = self.workbench.maps.gta6.world_document.clone();
         if let Some(path) = edited.filter(|path| !laid.iter().any(|(drawn, _)| drawn == path)) {
             watched.push((path, 0));
         }

@@ -72,7 +72,7 @@ impl AppState {
         let scratch = crate::ui::os_drop::staging_dir("openrage-clipboard");
         let files = files_of_rows(session, &rows, &scratch)?;
         let offered = clipboard::offer_files(&files);
-        self.panels.get::<Clipboard>().held = Some(Held::Rows(Rows {
+        self.panels.get_or_default_mut::<Clipboard>().held = Some(Held::Rows(Rows {
             files,
             cut: cut.then(|| (doc, rows.clone())),
         }));
@@ -178,7 +178,7 @@ impl AppState {
                 .end_batch(tr!("Paste {landed} item(s)", landed = landed));
         }
         if let Some((from, _)) = held.cut {
-            self.panels.get::<Clipboard>().held = (!left.is_empty()).then(|| {
+            self.panels.get_or_default_mut::<Clipboard>().held = (!left.is_empty()).then(|| {
                 Held::Rows(Rows {
                     files: left.iter().map(|(file, _)| file.clone()).collect(),
                     cut: Some((from, left.iter().filter_map(|(_, row)| *row).collect())),
@@ -255,7 +255,7 @@ impl AppState {
     }
 
     fn held(&self) -> Option<&Held> {
-        self.panels.peek::<Clipboard>()?.held.as_ref()
+        self.panels.get::<Clipboard>()?.held.as_ref()
     }
 
     fn held_rows(&self) -> Option<Rows> {

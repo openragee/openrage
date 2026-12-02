@@ -32,6 +32,7 @@ pub(super) enum NamingEnded {
         keys: usize,
     },
     Stopped,
+    Failed(&'static str),
 }
 
 pub(super) struct TextureNaming {
@@ -75,7 +76,11 @@ impl TextureNaming {
             Arc::clone(&naming.ended),
         );
         std::thread::spawn(move || {
-            let outcome = work(&cancel, &progress);
+            let outcome =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&cancel, &progress)))
+                    .unwrap_or(NamingEnded::Failed(
+                        "The texture naming job stopped unexpectedly",
+                    ));
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         naming
@@ -198,6 +203,7 @@ impl AppState {
                     Outcome::Stopped(Then::Nothing),
                     tr!("Stopped before it finished").to_string(),
                 ),
+                NamingEnded::Failed(why) => (Outcome::Failed, why.to_string()),
             };
             self.jobs.record(JobKind::TextureNames, outcome, said);
         }

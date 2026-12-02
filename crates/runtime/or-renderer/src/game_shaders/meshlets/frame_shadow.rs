@@ -334,7 +334,12 @@ impl Cast {
             _ => None,
         };
         let groups = steps.cascades.bind(device, queue, &kept, made)?;
-        let (copies, copied) = copies(device, &scene.shadow_map, &scene.mask.roots);
+        let (copies, copied) = copies(
+            device,
+            &steps.shadow_copies,
+            &scene.shadow_map,
+            &scene.mask.roots,
+        );
         Ok(Self {
             steps: Arc::clone(steps),
             groups,
@@ -405,33 +410,80 @@ impl Cast {
     }
 }
 
+/// The layout and copy pipelines of [`COPIES`], built once per device on [`FrameTone`].
+pub(super) struct ShadowCopyPipelines {
+    layout: wgpu::BindGroupLayout,
+    pipelines: [wgpu::RenderPipeline; 2],
+}
+
+impl ShadowCopyPipelines {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        let texture =
+            |binding: u32, sample_type: wgpu::TextureSampleType| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("frame-shadow-copy"),
+            entries: &[
+                texture(0, wgpu::TextureSampleType::Depth),
+                texture(1, wgpu::TextureSampleType::Float { filterable: false }),
+            ],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("frame-shadow-copy"),
+            source: wgpu::ShaderSource::Wgsl(COPIES.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("frame-shadow-copy"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |entry: &str, format: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("frame-shadow-copy"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("at_corner"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipelines = [pipeline("depths", DEPTHS), pipeline("roots", LIT)];
+        Self { layout, pipelines }
+    }
+}
+
 /// The two passes of [`COPIES`], the map's and the traced mask's, and the group both read.
 fn copies(
     device: &wgpu::Device,
+    built: &ShadowCopyPipelines,
     map: &wgpu::TextureView,
     traced: &wgpu::TextureView,
 ) -> ([wgpu::RenderPipeline; 2], wgpu::BindGroup) {
-    let texture = |binding: u32, sample_type: wgpu::TextureSampleType| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    };
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("frame-shadow-copy"),
-        entries: &[
-            texture(0, wgpu::TextureSampleType::Depth),
-            texture(1, wgpu::TextureSampleType::Float { filterable: false }),
-        ],
-    });
     let view = wgpu::BindingResource::TextureView;
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame-shadow-copy"),
-        layout: &layout,
+        layout: &built.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -443,39 +495,7 @@ fn copies(
             },
         ],
     });
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("frame-shadow-copy"),
-        source: wgpu::ShaderSource::Wgsl(COPIES.into()),
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("frame-shadow-copy"),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
-    let pipeline = |entry: &str, format: wgpu::TextureFormat| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("frame-shadow-copy"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("at_corner"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    ([pipeline("depths", DEPTHS), pipeline("roots", LIT)], group)
+    (built.pipelines.clone(), group)
 }
 
 #[cfg(test)]

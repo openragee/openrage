@@ -457,6 +457,15 @@ impl RenderBridge {
                 tracing::info!(elapsed = ?since.elapsed(), "a GTA VI drawable's last surface by its own programs");
             }
         }
+        // When a brand-new scene was just prepared and `light_every_kind` is on, bind the cached
+        // lighting passes immediately on the same tick without waiting for another frame.
+        if self.renderer.gta6_scene().is_some_and(|s| !s.lit_by_game()) {
+            let _ = crate::render::gta6_frame_light::refresh(
+                (&*self.device, &*self.queue),
+                self.renderer.gta6_scene(),
+                install,
+            );
+        }
         let said = crate::render::gta6_shaded::said(
             &gta6_shaders::status(hashes),
             drawn,

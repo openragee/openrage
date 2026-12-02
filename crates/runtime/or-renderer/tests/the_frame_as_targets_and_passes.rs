@@ -57,11 +57,12 @@ const SITES: [(&str, Draws, [usize; 3]); 21] = [
         Draws::Model,
         [0, 1, 0],
     ),
-    // The tables GTA VI's lighting programs read, each baked once a device.
+    // The tables GTA VI's lighting programs read, each baked once a device, and the compute pass
+    // that counts material kinds in the colour target into 32 bins on the GPU.
     (
         "game_shaders/meshlets/frame_light.rs",
         Draws::Apart,
-        [1, 0, 1],
+        [1, 1, 1],
     ),
     // The copy of the shadow's map the game's resolve of it samples, or of the traced rays'
     // mask into the mask the lighting reads.

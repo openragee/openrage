@@ -730,6 +730,27 @@ impl ViewportRenderer {
         self.gpu_timer.as_ref().map_or_else(Vec::new, |t| t.last())
     }
 
+    /// Render only the GTA VI G-buffer targets (skipping shadow map, lighting, and viewport pass)
+    /// so `MeshletScene::kinds_held` can inspect material kinds without paying for a full frame.
+    pub fn render_gta6_targets_only(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        camera: &OrbitCamera,
+    ) {
+        let Some(scene) = &self.gta6_scene else {
+            return;
+        };
+        let aspect = self.width as f32 / self.height as f32;
+        let lighting = crate::game_shaders::meshlets::Lighting {
+            view_proj: camera.view_proj(aspect),
+            sky: self.gta6_sky,
+            camera: camera.eye(),
+        };
+        scene.update(queue, &lighting);
+        scene.record_surfaces_only(encoder);
+    }
+
     pub fn render(
         &self,
         encoder: &mut wgpu::CommandEncoder,

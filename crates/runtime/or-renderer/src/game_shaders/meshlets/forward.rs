@@ -338,18 +338,37 @@ pub(super) struct Layouts<'l> {
     pub toned: &'l wgpu::BindGroupLayout,
 }
 
-impl Over {
-    /// What draws `surfaces`, each the one at its place by its pass, over a lit frame of `size`
-    /// toned onto a frame of `frame`'s formats.
-    pub(super) fn new(
+type OverKey = (
+    wgpu::TextureFormat,
+    wgpu::TextureFormat,
+    wgpu::CompareFunction,
+);
+
+/// The pipelines shared by [`Over`] across scenes on one [`super::MeshletPipelines`].
+pub(super) struct OverPipelines {
+    key: OverKey,
+    lit_layout: wgpu::BindGroupLayout,
+    raws: wgpu::RenderPipeline,
+    shows: wgpu::RenderPipeline,
+    lets_through: wgpu::RenderPipeline,
+}
+
+impl OverPipelines {
+    pub(super) fn get_or_build<'a>(
+        slot: &'a mut Option<Self>,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
         layouts: Layouts<'_>,
         frame: &Target,
-        size: (u32, u32),
-        surfaces: &[(usize, &MeshletSurface, Arc<Built>)],
-        made: &mut Made,
-    ) -> Result<Self, super::MeshletError> {
+    ) -> &'a Self {
+        let key = (frame.colour, frame.depth, frame.depth_compare);
+        let matches = slot.as_ref().is_some_and(|held| held.key == key);
+        if !matches {
+            *slot = Some(Self::build(device, layouts, frame, key));
+        }
+        slot.as_ref().expect("populated above")
+    }
+
+    fn build(device: &wgpu::Device, layouts: Layouts<'_>, frame: &Target, key: OverKey) -> Self {
         let source = format!("{}{LIT_FRAME}", super::resolve::RESOLVE);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("meshlet-lit"),
@@ -400,7 +419,6 @@ impl Over {
                 cache: None,
             })
         };
-        // Drawn in the lit frame's pass, whose depth target is read and not written.
         let raws = pipeline(
             "meshlet-lit-raw",
             &[Some(layouts.resolve)],
@@ -423,8 +441,6 @@ impl Over {
                 Some(&lit_layout),
             ],
             "shown_frame",
-            // `through_frame` already scaled the background by zero (opaque) or `let_through`
-            // (forward-only), so colour adds while alpha composites cleanly over opaque or clear targets.
             wgpu::ColorTargetState {
                 format: frame.colour,
                 blend: Some(wgpu::BlendState {
@@ -479,6 +495,31 @@ impl Over {
                 bias: Default::default(),
             }),
         );
+        Self {
+            key,
+            lit_layout,
+            raws,
+            shows,
+            lets_through,
+        }
+    }
+}
+
+impl Over {
+    /// What draws `surfaces`, each the one at its place by its pass, over a lit frame of `size`
+    /// toned onto a frame of `pipelines`'s formats.
+    pub(super) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &OverPipelines,
+        size: (u32, u32),
+        surfaces: &[(usize, &MeshletSurface, Arc<Built>)],
+        made: &mut Made,
+    ) -> Result<Self, super::MeshletError> {
+        let lit_layout = pipelines.lit_layout.clone();
+        let raws = pipelines.raws.clone();
+        let shows = pipelines.shows.clone();
+        let lets_through = pipelines.lets_through.clone();
         let lit = lit_of(device, size);
         let lit_group = lit_group_of(device, &lit_layout, &lit);
         let through = lit_of(device, size);

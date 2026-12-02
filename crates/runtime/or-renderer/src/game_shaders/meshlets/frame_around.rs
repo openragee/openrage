@@ -60,43 +60,49 @@ pub(super) struct Around {
     pub(super) targets: [wgpu::TextureView; 3],
 }
 
+pub(super) fn build_pipeline(
+    device: &wgpu::Device,
+    resolve: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("frame-around"),
+        source: wgpu::ShaderSource::Wgsl(format!("{RESOLVE}{AROUND}").into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("frame-around"),
+        bind_group_layouts: &[Some(resolve)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("frame-around"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("at_corner"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("around_light"),
+            compilation_options: Default::default(),
+            targets: &[Some(LIT.into()), Some(LIT.into()), Some(LIT.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl Around {
-    /// The targets for a frame of `size`, written from a group of the layout `resolve`.
+    /// The targets for a frame of `size`, written by `pipeline`.
     pub(super) fn new(
         device: &wgpu::Device,
-        resolve: &wgpu::BindGroupLayout,
+        pipeline: wgpu::RenderPipeline,
         size: (u32, u32),
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("frame-around"),
-            source: wgpu::ShaderSource::Wgsl(format!("{RESOLVE}{AROUND}").into()),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("frame-around"),
-            bind_group_layouts: &[Some(resolve)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("frame-around"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("at_corner"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("around_light"),
-                compilation_options: Default::default(),
-                targets: &[Some(LIT.into()), Some(LIT.into()), Some(LIT.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
         let target = || {
             render_target(
                 device,

@@ -393,25 +393,30 @@ fn advance(
     let Some(scene) = scene.filter(|s| !s.lit_by_game() && glue.given_up.is_none()) else {
         return;
     };
-    let kinds = match glue.held {
-        Some((number, kinds)) if number == scene.number() => kinds,
-        _ => {
-            let Some(kinds) = scene.kinds_held(device, queue) else {
-                return;
-            };
-            let said: Vec<String> = (kinds.iter().enumerate())
-                .filter(|(_, pixels)| **pixels > 0)
-                .map(|(kind, pixels)| format!("{kind}: {pixels}"))
-                .collect();
-            tracing::info!(kinds = %said.join(", "), "the pixels of each kind of material a GTA VI frame holds, the background among kind 0's");
-            glue.held = Some((scene.number(), kinds));
-            kinds
+    // The standard program always: it lights every kind that has no program of its own.
+    // When binding every kind (`lit=all`), skip `kinds_held`; otherwise reduce kinds on the GPU.
+    let every = meshlets::lit_every_kind_aid();
+    let kinds = if every {
+        None
+    } else {
+        match glue.held {
+            Some((number, kinds)) if number == scene.number() => Some(kinds),
+            _ => {
+                let Some(kinds) = scene.kinds_held(device, queue) else {
+                    return;
+                };
+                let said: Vec<String> = (kinds.iter().enumerate())
+                    .filter(|(_, pixels)| **pixels > 0)
+                    .map(|(kind, pixels)| format!("{kind}: {pixels}"))
+                    .collect();
+                tracing::info!(kinds = %said.join(", "), "the pixels of each kind of material a GTA VI frame holds, the background among kind 0's");
+                glue.held = Some((scene.number(), kinds));
+                Some(kinds)
+            }
         }
     };
-    // The standard program always: it lights every kind that has no program of its own.
-    let every = meshlets::lit_every_kind_aid();
-    let wanted =
-        (LIT_KINDS.iter().copied()).filter(|kind| every || *kind == 0 || kinds[*kind as usize] > 0);
+    let wanted = (LIT_KINDS.iter().copied())
+        .filter(|kind| every || *kind == 0 || kinds.is_some_and(|k| k[*kind as usize] > 0));
     let mut built = Vec::new();
     let mut waiting = peek(&tables).is_none() || peek(&tone).is_none();
     // A kind whose pass is not built has nothing to light its pixels: no pass is then handed.

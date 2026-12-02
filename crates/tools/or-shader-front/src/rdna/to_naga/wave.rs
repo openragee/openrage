@@ -453,104 +453,50 @@ impl Cx<'_> {
     /// floats is rounded in. A lane the group has no thread for joins nothing.
     fn wave_fold(&mut self, name: &str, base: Handle<E>) -> Option<Handle<E>> {
         let (_, _, half) = fold_of(name)?;
-        let (threads, lanes) = (self.shared_wave.threads?, width(self.program));
+        let threads = self.shared_wave.threads?;
         let wide = match half {
             true => name.replace("_f16", "_f32"),
             false => name.to_owned(),
         };
         self.wave_call(format!("wave_fold_{name}"), vec![base], |cx, f, taken| {
-            let word = cx.ty(TypeInner::Scalar(Scalar::U32));
-            let size = NonZeroU32::new(lanes).unwrap_or(NonZeroU32::MIN);
-            let ty = cx.ty(TypeInner::Array {
-                base: word,
-                size: naga::ArraySize::Constant(size),
-                stride: 4,
-            });
-            let held = naga::LocalVariable {
-                name: Some("held".to_owned()),
-                ty,
-                init: None,
-            };
-            let held = f.fun.local_variables.append(held, Span::UNDEFINED);
-            let held = f.emit(E::LocalVariable(held));
-            let (lane, apart) = (
-                local(f, &mut cx.module, "lane"),
-                local(f, &mut cx.module, "apart"),
-            );
-            let (zero, one, count, all) = (f.u32(0), f.u32(1), f.u32(threads), f.u32(lanes));
-            f.push(Statement::Store {
-                pointer: lane,
-                value: zero,
-            });
-            let ended = |f: &mut Builder, at| f.bin(Bo::GreaterEqual, at, count);
-            let next = |f: &mut Builder, at| f.bin(Bo::Add, at, one);
-            let mut copy = |f: &mut Builder, at| {
-                let place = f.bin(Bo::Add, taken[0], at);
-                let from = cx.wave_word(f, 0, place);
-                let value = f.load(from);
-                let pointer = f.emit(E::Access {
-                    base: held,
-                    index: at,
-                });
-                f.push(Statement::Store { pointer, value });
-            };
-            repeat(f, lane, ended, &mut copy, next);
-            f.push(Statement::Store {
-                pointer: apart,
-                value: one,
-            });
-            // Each round joins a run of lanes with the run after it; a run with no thread ends the round.
-            let mut joined = true;
-            let rounds = |f: &mut Builder, apart_now: Handle<E>| {
-                f.push(Statement::Store {
-                    pointer: lane,
-                    value: zero,
-                });
-                let ended = |f: &mut Builder, at| {
-                    let other = f.bin(Bo::Add, at, apart_now);
-                    f.bin(Bo::GreaterEqual, other, count)
-                };
-                let join = |f: &mut Builder, at| {
-                    let other = f.bin(Bo::Add, at, apart_now);
-                    let (a, b) = (
-                        f.emit(E::Access {
-                            base: held,
-                            index: at,
-                        }),
-                        f.emit(E::Access {
-                            base: held,
-                            index: other,
-                        }),
-                    );
-                    let (mut x, mut y) = (f.load(a), f.load(b));
-                    if half {
-                        (x, y) = (f.float_of_half(x), f.float_of_half(y));
-                    }
-                    let value = match f.alu(&wide, &[x, y]) {
-                        Some(value) if half => f.half_of(value, Rounding::Nearest),
-                        Some(value) => value,
-                        None => {
-                            joined = false;
-                            x
+            // Unrolled pairwise binary tree directly over `wave_values[base + 0..threads]`:
+            // preserves the exact pairwise reduction order (including float rounding) without a
+            // stack-spilled `array<u32, 64>` or nested watchdog loops.
+            let mut level: Vec<Handle<E>> = (0..threads)
+                .map(|lane| {
+                    let place = match lane {
+                        0 => taken[0],
+                        n => {
+                            let offset = f.u32(n);
+                            f.bin(Bo::Add, taken[0], offset)
                         }
                     };
-                    f.push(Statement::Store { pointer: a, value });
-                };
-                let step = |f: &mut Builder, at| {
-                    let twice = f.bin(Bo::Add, apart_now, apart_now);
-                    f.bin(Bo::Add, at, twice)
-                };
-                repeat(f, lane, ended, join, step);
-            };
-            let ended = |f: &mut Builder, at| f.bin(Bo::GreaterEqual, at, all);
-            let twice = |f: &mut Builder, at| f.bin(Bo::Add, at, at);
-            repeat(f, apart, ended, rounds, twice);
-            let first = f.emit(E::AccessIndex {
-                base: held,
-                index: 0,
-            });
-            let value = f.load(first);
-            joined.then_some(value)
+                    let from = cx.wave_word(f, 0, place);
+                    f.load(from)
+                })
+                .collect();
+            while level.len() > 1 {
+                let mut next = Vec::with_capacity(level.len().div_ceil(2));
+                let mut iter = level.into_iter();
+                while let Some(a) = iter.next() {
+                    let Some(b) = iter.next() else {
+                        next.push(a);
+                        break;
+                    };
+                    let (x, y) = match half {
+                        true => (f.float_of_half(a), f.float_of_half(b)),
+                        false => (a, b),
+                    };
+                    let joined = f.alu(&wide, &[x, y])?;
+                    let value = match half {
+                        true => f.half_of(joined, Rounding::Nearest),
+                        false => joined,
+                    };
+                    next.push(value);
+                }
+                level = next;
+            }
+            level.pop()
         })
     }
 
@@ -1265,39 +1211,26 @@ impl Cx<'_> {
     fn wave_next(&mut self, group: Handle<E>) -> Option<Handle<E>> {
         let (lanes, waves) = (width(self.program), self.shared_wave.waves);
         self.wave_call("wave_next".to_owned(), vec![group], |cx, f, taken| {
-            let (wave, least, waiting) = (
-                local(f, &mut cx.module, "wave"),
-                local(f, &mut cx.module, "least"),
-                local(f, &mut cx.module, "waiting"),
-            );
-            let (zero, one, count) = (f.u32(0), f.u32(1), f.u32(waves));
-            let (ended, bit, lanes) = (f.u32(ENDED), f.u32(WAITING), f.u32(lanes));
-            for (pointer, value) in [(wave, zero), (least, ended), (waiting, zero)] {
-                f.push(Statement::Store { pointer, value });
-            }
-            let last = |f: &mut Builder, at| f.bin(Bo::GreaterEqual, at, count);
-            let look = |f: &mut Builder, at| {
-                let first = f.bin(Bo::Multiply, at, lanes);
-                let place = f.bin(Bo::Add, taken[0], first);
+            let (ended, bit) = (f.u32(ENDED), f.u32(WAITING));
+            let mut least = ended;
+            let mut waiting = f.u32(0);
+            for w in 0..waves {
+                let place = match w {
+                    0 => taken[0],
+                    n => {
+                        let offset = f.u32(n * lanes);
+                        f.bin(Bo::Add, taken[0], offset)
+                    }
+                };
                 let from = cx.wave_word(f, 0, place);
-                let (stands, so_far, held) = (f.load(from), f.load(least), f.load(waiting));
+                let stands = f.load(from);
                 let waits = f.bin(Bo::And, stands, bit);
                 let waits = f.ne0(waits);
-                let less = f.math(naga::MathFunction::Min, &[so_far, stands]);
-                let value = f.select(waits, so_far, less);
-                f.push(Statement::Store {
-                    pointer: least,
-                    value,
-                });
+                let less = f.math(naga::MathFunction::Min, &[least, stands]);
+                least = f.select(waits, least, less);
                 let flag = f.flag(waits);
-                let value = f.bin(Bo::InclusiveOr, held, flag);
-                f.push(Statement::Store {
-                    pointer: waiting,
-                    value,
-                });
-            };
-            repeat(f, wave, last, look, |f, at| f.bin(Bo::Add, at, one));
-            let (least, waiting) = (f.load(least), f.load(waiting));
+                waiting = f.bin(Bo::InclusiveOr, waiting, flag);
+            }
             let none = f.bin(Bo::Equal, least, ended);
             let any = f.ne0(waiting);
             let release = f.u32(RELEASE);
@@ -1369,12 +1302,13 @@ impl Cx<'_> {
             value: here,
         });
         self.shared_wave.guarding = true;
-        // Each block under an `if` of its own, one after another, and no `switch`: a block
-        // holds the barriers of its exchanges, and Direct3D 12's software adapter ends its
+        // Balanced binary search tree of `if (chosen < mid) { ... } else { ... }`, and no `switch`:
+        // a block holds the barriers of its exchanges, and Direct3D 12's software adapter ends its
         // process on a barrier in an arm of a switch of three ways or more, taken or not.
+        // A binary tree cuts dispatch comparisons from O(N) to O(log N) per turn while keeping
+        // every condition workgroup-uniform and avoiding `switch`.
+        let mut lowered = Vec::with_capacity(blocks.len());
         for (index, statements) in blocks.into_iter().enumerate() {
-            let number = self.b.u32(index as u32);
-            let this = self.b.bin(Bo::Equal, chosen, number);
             self.b.open();
             self.b.push(Statement::Block(statements));
             match ends.get(index) {
@@ -1402,13 +1336,40 @@ impl Cx<'_> {
                 let value = self.b.select(here, one, old);
                 self.b.push(Statement::Store { pointer, value });
             }
-            let accept = self.b.close();
-            self.b.push(Statement::If {
-                condition: this,
+            lowered.push(self.b.close());
+        }
+        fn emit_tree(b: &mut Builder, chosen: Handle<E>, start: usize, mut blocks: Vec<Block>) {
+            if blocks.is_empty() {
+                return;
+            }
+            if blocks.len() == 1 {
+                let number = b.u32(start as u32);
+                let this = b.bin(Bo::Equal, chosen, number);
+                b.push(Statement::If {
+                    condition: this,
+                    accept: blocks.pop().unwrap(),
+                    reject: Block::new(),
+                });
+                return;
+            }
+            let half = blocks.len() / 2;
+            let right = blocks.split_off(half);
+            let mid = start + half;
+            let mid_lit = b.u32(mid as u32);
+            let less = b.bin(Bo::Less, chosen, mid_lit);
+            b.open();
+            emit_tree(b, chosen, start, blocks);
+            let accept = b.close();
+            b.open();
+            emit_tree(b, chosen, mid, right);
+            let reject = b.close();
+            b.push(Statement::If {
+                condition: less,
                 accept,
-                reject: Block::new(),
+                reject,
             });
         }
+        emit_tree(&mut self.b, chosen, 0, lowered);
         self.shared_wave.guarding = false;
         let body = self.b.close();
         self.b.push(Statement::Loop {

@@ -117,8 +117,27 @@ pub(super) struct Hair {
     vertex_count: u32,
 }
 
-impl Hair {
-    pub(super) fn new(device: &wgpu::Device, formats: &[Option<wgpu::TextureFormat>]) -> Self {
+/// The layout and pipeline shared by [`Hair`] across scenes on one [`super::MeshletPipelines`].
+pub(super) struct HairPipelines {
+    formats: Vec<Option<wgpu::TextureFormat>>,
+    bound: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl HairPipelines {
+    pub(super) fn get_or_build<'a>(
+        slot: &'a mut Option<Self>,
+        device: &wgpu::Device,
+        formats: &[Option<wgpu::TextureFormat>],
+    ) -> &'a Self {
+        let matches = slot.as_ref().is_some_and(|held| held.formats == formats);
+        if !matches {
+            *slot = Some(Self::build(device, formats));
+        }
+        slot.as_ref().expect("populated above")
+    }
+
+    fn build(device: &wgpu::Device, formats: &[Option<wgpu::TextureFormat>]) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("meshlet-hair"),
             source: wgpu::ShaderSource::Wgsl(HAIR.into()),
@@ -207,6 +226,16 @@ impl Hair {
             multiview_mask: None,
             cache: None,
         });
+        Self {
+            formats: formats.to_vec(),
+            bound,
+            pipeline,
+        }
+    }
+}
+
+impl Hair {
+    pub(super) fn new(device: &wgpu::Device, pipelines: &HairPipelines) -> Self {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("meshlet-hair-uniform"),
             size: UNIFORM_BYTES as u64,
@@ -215,14 +244,14 @@ impl Hair {
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meshlet-hair"),
-            layout: &bound,
+            layout: &pipelines.bound,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
             }],
         });
         Self {
-            pipeline,
+            pipeline: pipelines.pipeline.clone(),
             group,
             uniform,
             vertices: None,

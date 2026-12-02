@@ -56,34 +56,105 @@ pub(super) fn add_light(mut key: image::RgbaImage, fill: image::RgbaImage) -> im
     key
 }
 
+/// Cached sRGB-to-linear lookup table for undoing the colour target's second sRGB encoding.
+fn srgb_decode_lut() -> &'static [u8; 256] {
+    static LUT: std::sync::OnceLock<[u8; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        std::array::from_fn(|byte| {
+            let c = byte as f32 / 255.0;
+            let linear = match c <= 0.04045 {
+                true => c / 12.92,
+                false => ((c + 0.055) / 1.055).powf(2.4),
+            };
+            (255.0 * linear).round() as u8
+        })
+    })
+}
+
+fn decode_srgb_inplace(image: &mut image::RgbaImage) {
+    let lut = srgb_decode_lut();
+    for px in image.as_mut().as_chunks_mut::<4>().0 {
+        px[0] = lut[usize::from(px[0])];
+        px[1] = lut[usize::from(px[1])];
+        px[2] = lut[usize::from(px[2])];
+    }
+}
+
+/// Without a ground plane, Shaded clears the background to transparent black and discards
+/// uncovered pixels, so the frame carries the exact silhouette of posed meshes, cutouts, strand
+/// hair, and forward-only surfaces (un-premultiplied from `let_through` alpha to straight RGBA).
+fn unpremultiply_gta6_alpha(picture: &mut image::RgbaImage) {
+    for px in picture.as_mut().as_chunks_mut::<4>().0 {
+        let a = px[3];
+        if a > 0 && a < 255 {
+            let scale = 255.0 / f32::from(a);
+            px[0] = (f32::from(px[0]) * scale).round().min(255.0) as u8;
+            px[1] = (f32::from(px[1]) * scale).round().min(255.0) as u8;
+            px[2] = (f32::from(px[2]) * scale).round().min(255.0) as u8;
+        } else if a == 0 && (px[0] > 0 || px[1] > 0 || px[2] > 0) {
+            px[3] = 255;
+        }
+    }
+}
+
 /// Lay into `picture`, a model on a clear frame, the shadow it casts on the ground `whole`
 /// shows under it: black, as opaque as the ground there is darker than the ground in the open,
 /// so that a page under the picture is darkened by the share the ground was.
 pub(crate) fn lay_shadow(picture: &mut image::RgbaImage, whole: &image::RgbaImage) {
-    let light = |pixel: &image::Rgba<u8>| pixel.0[..3].iter().map(|c| u32::from(*c)).sum::<u32>();
+    let light = |px: &[u8; 4]| u32::from(px[0]) + u32::from(px[1]) + u32::from(px[2]);
     // The ground in the open is the middle of what the frame shows of it, and how far its
     // brighter half lies over that is how much it varies with no shadow on it: the brightest
     // place is no measure, since a pixel at the model's edge holds some of the model.
-    let pairs = picture.pixels().zip(whole.pixels());
-    let mut ground: Vec<u32> = (pairs.filter(|(pixel, _)| pixel.0[3] == 0))
-        .map(|(_, ground)| light(ground))
-        .filter(|light| *light > 0)
-        .collect();
-    ground.sort_unstable();
-    let (Some(&open), Some(&bright)) = (
-        ground.get(ground.len() / 2),
-        ground.get(ground.len() * 9 / 10),
-    ) else {
+    // `light` is an integer in 0..=765, so a fixed histogram gives exact median & p90 in O(N).
+    let mut counts = [0u32; 766];
+    let mut total = 0usize;
+    let pic_px = picture.as_raw().as_chunks::<4>().0;
+    let whole_px = whole.as_raw().as_chunks::<4>().0;
+    for (pixel, ground) in pic_px.iter().zip(whole_px) {
+        if pixel[3] == 0 {
+            let l = light(ground);
+            if l > 0 {
+                counts[l as usize] += 1;
+                total += 1;
+            }
+        }
+    }
+    if total == 0 {
         return;
+    }
+    let nth = |target: usize| -> u32 {
+        let mut seen = 0usize;
+        for (val, &c) in counts.iter().enumerate() {
+            seen += c as usize;
+            if seen > target {
+                return val as u32;
+            }
+        }
+        765
     };
+    let open = nth(total / 2);
+    let bright = nth(total * 9 / 10);
     let varies = (bright - open) as f32 / open as f32;
-    for (pixel, ground) in picture.pixels_mut().zip(whole.pixels()) {
+    let inv_open = 1.0 / open as f32;
+    let inv_span = 1.0 / (1.0 - varies).max(1e-3);
+    for (pixel, ground) in picture
+        .as_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(whole_px)
+    {
         // Where no ground is laid the frame is clear and stays so, and the ground in the open
         // is no shadow: a faint one over all of it would be a square in the picture.
-        let dark = 1.0 - light(ground) as f32 / open as f32;
-        let dark = ((dark - varies) / (1.0 - varies).max(1e-3)).clamp(0.0, 1.0);
-        if pixel.0[3] == 0 && light(ground) > 0 && dark > 0.0 {
-            *pixel = image::Rgba([0, 0, 0, (255.0 * dark).round() as u8]);
+        if pixel[3] == 0 {
+            let l = light(ground);
+            if l > 0 {
+                let dark = 1.0 - l as f32 * inv_open;
+                let dark = ((dark - varies) * inv_span).clamp(0.0, 1.0);
+                if dark > 0.0 {
+                    *pixel = [0, 0, 0, (255.0 * dark).round() as u8];
+                }
+            }
         }
     }
 }
@@ -190,27 +261,36 @@ impl RenderBridge {
         }
     }
 
-    /// One frame of the active GTA VI drawable as the viewport draws it in Shaded, `px` square,
-    /// by the game's own programs: whether none of them is still translated, built or decoded.
-    ///
-    /// ⚠ For a bridge that has no viewport to show, as [`Self::photograph`] is. It is the viewport's
-    /// own frame, so the day, the key light and the game's frame are prepared as it prepares them.
-    pub fn frame_gta6(&mut self, state: &mut AppState, px: u32) -> bool {
-        self.begin_frame();
+    /// Prepare the active GTA VI drawable's Shaded scene (shaders, textures, lighting passes) at
+    /// `px` square without submitting a GPU render pass. Returns whether all shaders, passes and
+    /// maps for the drawable are ready.
+    pub fn prepare_gta6(&mut self, state: &mut AppState, px: u32) -> bool {
         self.set_desired_size(px, px);
+        self.renderer.resize(&self.device, px, px);
         self.mode = ShadingMode::Shaded;
-        self.refresh_meshes(state);
-        self.refresh_skinning(state);
         self.refresh_game_scene(state);
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.end_frame(&mut encoder, state);
-        self.queue.submit(std::iter::once(encoder.finish()));
         let report = self.game_scene_report.as_ref();
         let translated = matches!(report.and_then(|r| r.gta6.as_ref()), Some((false, _)));
         translated
             && self.gta6_building.is_none()
             && !self.gta6_decoding
             && self.gta6_fallback.is_empty()
+    }
+
+    /// Render only the active GTA VI scene's deferred G-buffer targets (skipping shadow map,
+    /// lighting, and viewport passes) so `kinds_held` can inspect material kinds cheaply.
+    pub fn render_gta6_targets_only(&mut self, state: &mut AppState, px: u32) {
+        self.begin_frame();
+        self.set_desired_size(px, px);
+        self.mode = ShadingMode::Shaded;
+        self.camera = state.step_viewport_camera(self.inputs).clone();
+        self.renderer.resize(&self.device, px, px);
+        self.refresh_day(state);
+        self.refresh_key_light(state);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.renderer
+            .render_gta6_targets_only(&mut encoder, &self.queue, &self.camera);
+        self.queue.submit(std::iter::once(encoder.finish()));
     }
 
     /// Drop the active GTA VI scene's lighting passes so its material kinds are read back again
@@ -229,75 +309,210 @@ impl RenderBridge {
             .is_some_and(|scene| scene.has_forward())
     }
 
-    /// Redraw the already-prepared GTA VI scene once with `ground` off, without invalidating the
-    /// scene cache, so forward translucent surfaces composite over transparent background rather
-    /// than the shadow ground plane.
-    pub fn redraw_gta6_without_ground(&mut self, state: &mut AppState, px: u32) {
-        let was = state.drivers.world_background.ground;
-        state.drivers.world_background.ground = false;
+    /// Whether the active GTA VI scene is lit by the game's lighting passes.
+    pub fn gta6_lit(&self) -> bool {
+        self.renderer
+            .gta6_scene()
+            .is_none_or(|scene| scene.lit_by_game())
+    }
+
+    /// Whether the active GTA VI scene has fallback Material surfaces (or no meshlet scene) that
+    /// need textured `cached_mesh_draws`.
+    pub fn gta6_needs_material_meshes(&self) -> bool {
+        self.renderer
+            .gta6_scene()
+            .is_none_or(|scene| !scene.rest.is_empty())
+    }
+
+    /// Whether Material fallback textures are still decoding in `material_maps`.
+    pub fn material_maps_waiting(&self) -> bool {
+        !self.maps_waiting.is_empty()
+    }
+
+    fn ensure_photo_readback(&mut self, px: u32) -> &(u32, wgpu::Buffer, wgpu::Buffer) {
+        let needs = !matches!(self.photo_readback, Some((held, _, _)) if held == px);
+        if needs {
+            let a = crate::render::read_back::staging_buffer(&self.device, px, px);
+            let b = crate::render::read_back::staging_buffer(&self.device, px, px);
+            self.photo_readback = Some((px, a, b));
+        }
+        self.photo_readback.as_ref().unwrap()
+    }
+
+    /// Render the prepared GTA VI Shaded scene and read back `(picture, whole)` in the minimum
+    /// number of GPU submissions and a single `device.poll(Wait)`.
+    pub fn capture_gta6_frame(
+        &mut self,
+        state: &mut AppState,
+        px: u32,
+        ground: bool,
+    ) -> Result<(image::RgbaImage, image::RgbaImage), String> {
+        let forward_pair = ground && self.gta6_has_forward();
+        crate::photo_timing::time("12a cap: meshes", || {
+            if self.gta6_needs_material_meshes() {
+                self.refresh_meshes(state);
+                self.refresh_skinning(state);
+            } else if ground && !forward_pair {
+                // Only `ShadingMode::Solid` uses `cached_mesh_draws` here; skip Material texture decode.
+                self.refresh_meshes_untextured(state);
+                self.refresh_skinning(state);
+            } else {
+                self.cached_mesh_draws.clear();
+                self.cached_mesh_uploads.clear();
+            }
+        });
+
+        let refused = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let _ = self.ensure_photo_readback(px);
+
+        if forward_pair {
+            // Submission 1: lit scene with ground shadow -> buf_whole.
+            self.begin_frame();
+            self.set_desired_size(px, px);
+            self.mode = ShadingMode::Shaded;
+            let mut enc_whole = self.device.create_command_encoder(&Default::default());
+            crate::photo_timing::time("12b cap: end_frame", || {
+                self.end_frame(&mut enc_whole, state);
+            });
+            {
+                let (_, buf_whole, _) = self.photo_readback.as_ref().unwrap();
+                crate::render::read_back::encode_copy(
+                    &mut enc_whole,
+                    self.renderer.colour_texture(),
+                    buf_whole,
+                    px,
+                    px,
+                );
+            }
+            crate::photo_timing::time("12c cap: submit", || {
+                self.queue.submit(std::iter::once(enc_whole.finish()));
+            });
+
+            // Submission 2: groundless redraw for translucent glass alpha -> buf_pic.
+            let was = state.drivers.world_background.ground;
+            state.drivers.world_background.ground = false;
+            self.begin_frame();
+            self.set_desired_size(px, px);
+            self.mode = ShadingMode::Shaded;
+            let mut enc_pic = self.device.create_command_encoder(&Default::default());
+            crate::photo_timing::time("12b cap: end_frame", || {
+                self.end_frame(&mut enc_pic, state);
+            });
+            state.drivers.world_background.ground = was;
+            {
+                let (_, _, buf_pic) = self.photo_readback.as_ref().unwrap();
+                crate::render::read_back::encode_copy(
+                    &mut enc_pic,
+                    self.renderer.colour_texture(),
+                    buf_pic,
+                    px,
+                    px,
+                );
+            }
+            crate::photo_timing::time("12c cap: submit", || {
+                self.queue.submit(std::iter::once(enc_pic.finish()));
+            });
+
+            if let Some(error) = crate::photo_timing::time("12d cap: refused_pop", || {
+                pollster::block_on(refused.pop())
+            }) {
+                return Err(format!("the readback was refused: {error}"));
+            }
+            let (_, buf_whole, buf_pic) = self.photo_readback.as_ref().unwrap();
+            let mut imgs = crate::photo_timing::time("12e cap: map_and_read", || {
+                crate::render::read_back::map_and_read(
+                    &self.device,
+                    &[(buf_whole, px, px), (buf_pic, px, px)],
+                )
+            })?;
+            let mut picture = imgs.pop().unwrap();
+            let mut whole = imgs.pop().unwrap();
+            crate::photo_timing::time("12f cap: srgb_alpha", || {
+                decode_srgb_inplace(&mut whole);
+                decode_srgb_inplace(&mut picture);
+                unpremultiply_gta6_alpha(&mut picture);
+            });
+            return Ok((picture, whole));
+        }
+
+        // Single submission: lit scene -> buf_whole, and optional Solid silhouette -> buf_solid.
         self.begin_frame();
         self.set_desired_size(px, px);
         self.mode = ShadingMode::Shaded;
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.end_frame(&mut encoder, state);
-        self.queue.submit(std::iter::once(encoder.finish()));
-        state.drivers.world_background.ground = was;
-    }
-
-    /// The frame [`Self::frame_gta6`] drew last, read back, clear where no mesh of the drawable
-    /// is, and the same frame whole: what stands behind the model, and under it.
-    pub fn read_gta6_frame(
-        &mut self,
-        px: u32,
-        ground: bool,
-    ) -> Result<(image::RgbaImage, image::RgbaImage), String> {
-        let colour = self.renderer.colour_texture();
-        let mut whole = crate::render::read_back::rgba(&self.device, &self.queue, colour, px, px)?;
+        crate::photo_timing::time("12b cap: end_frame", || {
+            self.end_frame(&mut encoder, state);
+        });
+        {
+            let (_, buf_whole, _) = self.photo_readback.as_ref().unwrap();
+            crate::render::read_back::encode_copy(
+                &mut encoder,
+                self.renderer.colour_texture(),
+                buf_whole,
+                px,
+                px,
+            );
+        }
+        if ground {
+            let camera = self.camera.clone();
+            self.renderer
+                .render(&mut encoder, &self.queue, &camera, ShadingMode::Solid);
+            let (_, _, buf_solid) = self.photo_readback.as_ref().unwrap();
+            crate::render::read_back::encode_copy(
+                &mut encoder,
+                self.renderer.colour_texture(),
+                buf_solid,
+                px,
+                px,
+            );
+        }
+        crate::photo_timing::time("12c cap: submit", || {
+            self.queue.submit(std::iter::once(encoder.finish()));
+        });
+        if let Some(error) =
+            crate::photo_timing::time("12d cap: refused_pop", || pollster::block_on(refused.pop()))
+        {
+            return Err(format!("the readback was refused: {error}"));
+        }
+        let (_, buf_whole, buf_solid) = self.photo_readback.as_ref().unwrap();
+        let (mut whole, covered) =
+            crate::photo_timing::time("12e cap: map_and_read", || -> Result<_, String> {
+                if ground {
+                    let mut imgs = crate::render::read_back::map_and_read(
+                        &self.device,
+                        &[(buf_whole, px, px), (buf_solid, px, px)],
+                    )?;
+                    let covered = imgs.pop().unwrap();
+                    let whole = imgs.pop().unwrap();
+                    Ok((whole, Some(covered)))
+                } else {
+                    let mut imgs = crate::render::read_back::map_and_read(
+                        &self.device,
+                        &[(buf_whole, px, px)],
+                    )?;
+                    Ok((imgs.remove(0), None))
+                }
+            })?;
         // The frame's texture encodes what is written to it, and the game's tone curve has encoded
         // it already: the second encoding is taken off, or every picture is pale.
-        let decoded: Vec<u8> = (0..=255u8)
-            .map(|byte| {
-                let c = f32::from(byte) / 255.0;
-                let linear = match c <= 0.04045 {
-                    true => c / 12.92,
-                    false => ((c + 0.055) / 1.055).powf(2.4),
-                };
-                (255.0 * linear).round() as u8
-            })
-            .collect();
-        for pixel in whole.pixels_mut() {
-            for channel in &mut pixel.0[..3] {
-                *channel = decoded[usize::from(*channel)];
-            }
-        }
-        let mut picture = whole.clone();
-        if ground {
-            // With a ground plane laid under the model, Solid separates the model from the ground.
-            let camera = self.camera.clone();
-            let covered = self.render_pass(&camera, ShadingMode::Solid, px)?;
-            for (pixel, cover) in picture.pixels_mut().zip(covered.pixels()) {
-                pixel.0[3] = cover.0[3];
-            }
-        } else {
-            // Without a ground plane, Shaded clears the background to transparent black and
-            // discards uncovered pixels, so the frame itself carries the exact silhouette of
-            // posed meshes, cutouts, strand hair, and forward-only surfaces (with their real
-            // translucent alpha from `let_through` un-premultiplied to straight RGBA).
-            for pixel in picture.pixels_mut() {
-                let a = pixel.0[3];
-                if a > 0 && a < 255 {
-                    let scale = 255.0 / f32::from(a);
-                    for c in &mut pixel.0[..3] {
-                        *c = (f32::from(*c) * scale).round().min(255.0) as u8;
-                    }
-                } else if a == 0 {
-                    let lit = pixel.0[0] > 0 || pixel.0[1] > 0 || pixel.0[2] > 0;
-                    if lit {
-                        pixel.0[3] = 255;
-                    }
+        let picture = crate::photo_timing::time("12f cap: srgb_alpha", || {
+            decode_srgb_inplace(&mut whole);
+            let mut picture = whole.clone();
+            if let Some(covered) = covered {
+                for (pixel, cover) in picture
+                    .as_mut()
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(covered.as_raw().as_chunks::<4>().0)
+                {
+                    pixel[3] = cover[3];
                 }
+            } else {
+                unpremultiply_gta6_alpha(&mut picture);
             }
-        }
+            picture
+        });
         Ok((picture, whole))
     }
 
@@ -517,5 +732,56 @@ mod tests {
             }
         }
         assert!(worst <= 1, "the table is {worst} levels from the formula");
+    }
+
+    #[test]
+    fn histogram_lay_shadow_matches_sort_reference() {
+        let mut pic_fast = image::RgbaImage::new(32, 32);
+        let mut whole = image::RgbaImage::new(32, 32);
+        for (i, (p, g)) in pic_fast.pixels_mut().zip(whole.pixels_mut()).enumerate() {
+            // Mix opaque model pixels, translucent glass pixels, shadowed ground, and lit ground.
+            if i % 7 == 0 {
+                *p = image::Rgba([200, 100, 50, 255]);
+            } else if i % 11 == 0 {
+                *p = image::Rgba([80, 140, 200, 128]);
+            } else {
+                *p = image::Rgba([0, 0, 0, 0]);
+            }
+            let v = match i % 5 {
+                0 => 0,
+                1 => ((i * 13) % 90 + 30) as u8,
+                _ => (180 + (i % 15)) as u8,
+            };
+            *g = image::Rgba([v, v.saturating_sub(3), v.saturating_add(2), 255]);
+        }
+        let mut pic_ref = pic_fast.clone();
+        // Sort-based reference implementation.
+        let light =
+            |px: image::Rgba<u8>| u32::from(px.0[0]) + u32::from(px.0[1]) + u32::from(px.0[2]);
+        let mut ground: Vec<u32> = pic_ref
+            .pixels()
+            .zip(whole.pixels())
+            .filter(|(p, _)| p.0[3] == 0)
+            .map(|(_, g)| light(*g))
+            .filter(|&l| l > 0)
+            .collect();
+        ground.sort_unstable();
+        let open = ground[ground.len() / 2];
+        let bright = ground[ground.len() * 9 / 10];
+        let varies = (bright - open) as f32 / open as f32;
+        for (p, g) in pic_ref.pixels_mut().zip(whole.pixels()) {
+            if p.0[3] == 0 {
+                let l = light(*g);
+                if l > 0 {
+                    let dark = 1.0 - l as f32 / open as f32;
+                    let dark = ((dark - varies) / (1.0 - varies).max(1e-3)).clamp(0.0, 1.0);
+                    if dark > 0.0 {
+                        *p = image::Rgba([0, 0, 0, (255.0 * dark).round() as u8]);
+                    }
+                }
+            }
+        }
+        lay_shadow(&mut pic_fast, &whole);
+        assert_eq!(pic_fast.as_raw(), pic_ref.as_raw());
     }
 }

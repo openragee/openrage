@@ -984,6 +984,7 @@ pub(crate) fn under_skin(material: &mut GameMaterial) {
 }
 
 mod gta6;
+mod gta6_shaded;
 
 #[cfg(test)]
 mod tests {

@@ -80,9 +80,28 @@ pub(super) struct Ground {
     stated: std::cell::Cell<[f32; 8]>,
 }
 
-impl Ground {
-    /// The pass for targets of `formats`, the first four of which it writes.
-    pub(super) fn new(device: &wgpu::Device, formats: &[Option<wgpu::TextureFormat>]) -> Self {
+/// The layout and pipelines shared by [`Ground`] across scenes on one [`super::MeshletPipelines`].
+pub(super) struct GroundPipelines {
+    formats: Vec<Option<wgpu::TextureFormat>>,
+    bound: wgpu::BindGroupLayout,
+    colours: wgpu::RenderPipeline,
+    depth: wgpu::RenderPipeline,
+}
+
+impl GroundPipelines {
+    pub(super) fn get_or_build<'a>(
+        slot: &'a mut Option<Self>,
+        device: &wgpu::Device,
+        formats: &[Option<wgpu::TextureFormat>],
+    ) -> &'a Self {
+        let matches = slot.as_ref().is_some_and(|held| held.formats == formats);
+        if !matches {
+            *slot = Some(Self::build(device, formats));
+        }
+        slot.as_ref().expect("populated above")
+    }
+
+    fn build(device: &wgpu::Device, formats: &[Option<wgpu::TextureFormat>]) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("meshlet-ground"),
             source: wgpu::ShaderSource::Wgsl(GROUND.into()),
@@ -158,6 +177,18 @@ impl Ground {
         };
         let colours = pipeline("at_farthest", &targets, false);
         let depth = pipeline("at", &unwritten, true);
+        Self {
+            formats: formats.to_vec(),
+            bound,
+            colours,
+            depth,
+        }
+    }
+}
+
+impl Ground {
+    /// The pass for targets of `pipelines`'s formats, the first four of which it writes.
+    pub(super) fn new(device: &wgpu::Device, pipelines: &GroundPipelines) -> Self {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("meshlet-ground"),
             size: BYTES as u64,
@@ -166,15 +197,15 @@ impl Ground {
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meshlet-ground"),
-            layout: &bound,
+            layout: &pipelines.bound,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: buffer.as_entire_binding(),
             }],
         });
         Self {
-            colours,
-            depth,
+            colours: pipelines.colours.clone(),
+            depth: pipelines.depth.clone(),
             group,
             buffer,
             laid: Default::default(),

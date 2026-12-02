@@ -10,9 +10,8 @@ use super::the_viewport_picks_what_it_draws::{
     click_on_the_bone, previewing, previewing_a_triangle, ray, Holder,
 };
 use super::viewport_basics_for_inspecting_assets::the_outline_shows;
-use super::{AppState, DocumentId, Workspace};
+use super::{AppState, DocumentId, SelectionKey, Workspace};
 use crate::render::viewport::pick::{select_model_under, select_under};
-use crate::ui::panels::selection_ids::dict_entry_id;
 use crate::ui::panels::viewport::draw_viewport_overlay;
 use crate::ui::panels::viewport_layout::column;
 
@@ -115,7 +114,13 @@ fn painted_row(shape: &egui::Shape, start: &str) -> Option<egui::Rect> {
 }
 
 /// The picked document is open, at the picked row, with the Outline showing it.
-fn assert_opened_at(state: &mut AppState, document: DocumentId, row: u64, label: &str, what: &str) {
+fn assert_opened_at(
+    state: &mut AppState,
+    document: DocumentId,
+    row: SelectionKey,
+    label: &str,
+    what: &str,
+) {
     assert_eq!(
         state.active_document,
         Some(document),
@@ -146,7 +151,7 @@ fn assert_opened_at(state: &mut AppState, document: DocumentId, row: u64, label:
 
 #[test]
 fn a_double_click_on_the_picked_mesh_opens_its_document_at_the_geometry() {
-    let clip_row = dict_entry_id(CLIP);
+    let clip_row = SelectionKey::dict_entry(CLIP);
     for holder in Holder::ALL {
         let (mut state, mesh, clips) = previewing_a_triangle(holder, None);
         state.selection.select(clips, clip_row);
@@ -234,7 +239,9 @@ fn a_double_click_on_the_picked_bone_opens_its_rig_at_the_bone() {
 fn enter_on_the_focused_picked_line_opens_the_pick_as_a_double_click_does() {
     for holder in Holder::ALL {
         let (mut state, mesh, clips) = previewing_a_triangle(holder, None);
-        state.selection.select(clips, dict_entry_id(CLIP));
+        state
+            .selection
+            .select(clips, SelectionKey::dict_entry(CLIP));
         select_under(
             &mut state,
             &ray(Vec3::new(0.25, 0.0, 0.25), -Vec3::Y, 3.0, egui::Vec2::ZERO),

@@ -359,11 +359,12 @@ impl Screen {
             &format!("Files never drew {path}"),
             |state, drawn| {
                 let files = leaf_of(state, ids::FILES);
-                row_at(state, doc, path)
-                    .is_some_and(|row| state.selection.selected(doc) == Some(row.raw()))
-                    && drawn
-                        .iter()
-                        .any(|d| named(&d.label, leaf) && files.contains(d.at))
+                row_at(state, doc, path).is_some_and(|row| {
+                    state.selection.selected(doc)
+                        == Some(crate::state::SelectionKey::ArchiveNode(row))
+                }) && drawn
+                    .iter()
+                    .any(|d| named(&d.label, leaf) && files.contains(d.at))
             },
         );
         // ⚠ The lowest: a breadcrumb above the tree names the row too.

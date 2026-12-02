@@ -6,9 +6,9 @@ pub(super) fn draw_ybn(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
-    let child_sel = selection.filter(|&s| s != DOC_ROOT_SEL && s != root_selection_id());
+    let child_sel = selection.and_then(SelectionKey::row).filter(|&s| s != 0);
 
     if !matches!(
         state.document(doc_id).map(|d| &d.payload),

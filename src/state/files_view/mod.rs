@@ -21,8 +21,8 @@ use super::explorer::{ColumnValue, SortKey};
 use super::navigation::{resolve_path, Location, Resolved};
 use super::rpf_node::{ArchiveSource, RpfNodeBacking, RpfSessionNode};
 use super::rpf_session::RpfEditSession;
+use super::selection::SelectionKey;
 use super::{AppState, DocPayload, DocumentKind};
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 
 /// One row's Details columns; `None` is a cell that does not apply.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -486,8 +486,9 @@ impl AppState {
             .current()
             .filter(|at| at.doc == doc)
             .and_then(|at| match at.node {
-                DOC_ROOT_SEL => Some(session.root_id()),
-                node => folder_of(RpfNodeId(node)),
+                SelectionKey::DocRoot => Some(session.root_id()),
+                SelectionKey::ArchiveNode(node) => folder_of(node),
+                _ => None,
             });
         here.or_else(|| kept.filter(|&k| session.node(k).is_some_and(|n| n.is_dir())))
             .or(Some(session.root_id()))
@@ -507,9 +508,9 @@ impl AppState {
         match resolve_path(&rpf.session, &inner) {
             Resolved::Found(node) => {
                 let node = if inner.is_empty() {
-                    DOC_ROOT_SEL
+                    SelectionKey::DocRoot
                 } else {
-                    node.raw()
+                    SelectionKey::ArchiveNode(node)
                 };
                 self.navigate_to(Location { doc, node });
                 Ok(())

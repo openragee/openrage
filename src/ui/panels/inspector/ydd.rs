@@ -5,9 +5,9 @@ pub(super) fn draw_ydd(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
-    let Some(sel) = selection.filter(|&s| s != DOC_ROOT_SEL) else {
+    let Some(sel) = selection.filter(|&s| s != SelectionKey::DocRoot) else {
         let Some(DocPayload::Resource(or_io::Asset::DrawableDict(dict))) =
             state.document(doc_id).map(|d| &d.payload)
         else {
@@ -53,7 +53,9 @@ pub(super) fn draw_ydd(
     let Some(drawable) = dict.entries.get(idx).and_then(|d| d.as_deref()) else {
         return;
     };
-    let (_, kind, sub) = dict_entry_unpack_part(sel);
+    let SelectionKey::DictEntry { part, .. } = sel else {
+        return;
+    };
 
     ui.heading("Drawable");
     ui.separator();
@@ -76,29 +78,32 @@ pub(super) fn draw_ydd(
     ));
     draw_facts_grid(ui, "ydd_entry", &facts);
 
-    match kind {
-        YPT_MODEL_KIND_LOD => {
-            let (lod, model, geom) = unpack_lod_sub_index(sub);
-            let sel = pack_selection(lod, model as u16, geom.map(u32::from));
-            draw_ydr_lod_geom(ui, drawable, sel, internals);
+    match part {
+        DictPart::Lod { lod, model, geom } => {
+            draw_ydr_lod_geom(
+                ui,
+                drawable,
+                lod,
+                model as u16,
+                geom.map(u32::from),
+                internals,
+            );
         }
-        YPT_MODEL_KIND_SHADER => {
+        DictPart::Shader(sub) => {
             // The entry index is the material's owner: two dictionary entries'
             // first materials are different materials.
             super::material::draw_material(ui, state, doc_id, idx, sub as usize);
         }
-        YPT_MODEL_KIND_BONE => {
+        DictPart::Bone(sub) => {
             let at = BoneAddress {
                 owner: idx as u32,
                 bone: sub as usize,
             };
             draw_bone(ui, state, doc_id, at);
         }
-        YPT_MODEL_KIND_LIGHT => draw_ydr_light(ui, &drawable.lights, sub as usize),
-        YPT_MODEL_KIND_BOUND => {
-            draw_ydr_bound(ui, drawable.bound.as_deref(), SECT_BOUND | sub as u64)
-        }
-        YPT_MODEL_KIND_TEXTURE => {
+        DictPart::Light(sub) => draw_ydr_light(ui, &drawable.lights, sub as usize),
+        DictPart::Bound(sub) => draw_ydr_bound(ui, drawable.bound.as_deref(), sub),
+        DictPart::Texture(sub) => {
             let texture = crate::state::textures::drawable_textures(drawable)
                 .and_then(|td| td.entries.iter().flatten().nth(sub as usize));
             match texture {
@@ -106,7 +111,7 @@ pub(super) fn draw_ydd(
                 None => empty(ui, "Selection is no longer valid"),
             }
         }
-        _ => {}
+        DictPart::Whole | DictPart::TexturesSection => {}
     }
 }
 

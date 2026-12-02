@@ -212,30 +212,15 @@ impl SimSession {
         self.pin_offsets.get(key).copied().unwrap_or(0.0)
     }
 
-    pub fn target_from_selection(selection: Option<u64>) -> SerialisableTarget {
-        use crate::ui::panels::selection_ids::{
-            ypt_tag_of, ypt_unpack_effect, ypt_unpack_emitter, ypt_unpack_emitter_lib,
-            ypt_unpack_particle, ypt_unpack_particle_lib, YPT_EFFECT, YPT_EMITTER, YPT_EMITTER_LIB,
-            YPT_PARTICLE, YPT_PARTICLE_LIB,
-        };
-        let Some(id) = selection else {
-            return SerialisableTarget::None;
-        };
-        match ypt_tag_of(id) {
-            YPT_EFFECT => SerialisableTarget::Effect(ypt_unpack_effect(id)),
-            YPT_EMITTER => {
-                let (effect, event) = ypt_unpack_emitter(id);
-                SerialisableTarget::Emitter { effect, event }
-            }
-            YPT_PARTICLE => {
-                let (effect, event) = ypt_unpack_particle(id);
-                SerialisableTarget::Emitter { effect, event }
-            }
-            YPT_EMITTER_LIB => {
-                let _ = ypt_unpack_emitter_lib(id);
-                SerialisableTarget::None
-            }
-            YPT_PARTICLE_LIB => SerialisableTarget::Particle(ypt_unpack_particle_lib(id)),
+    pub fn target_from_selection(selection: Option<super::SelectionKey>) -> SerialisableTarget {
+        use super::SelectionKey;
+        match selection {
+            Some(SelectionKey::YptEffect(idx)) => SerialisableTarget::Effect(idx),
+            Some(SelectionKey::YptEmitter { effect, emitter }) => SerialisableTarget::Emitter {
+                effect,
+                event: emitter,
+            },
+            Some(SelectionKey::YptParticleLib(idx)) => SerialisableTarget::Particle(idx),
             _ => SerialisableTarget::None,
         }
     }

@@ -19,21 +19,21 @@ pub(crate) const CAPABILITIES: FormatCapabilities = FormatCapabilities {
 };
 
 /// The selection of group `group` of [`ExpressionGroup::ALL`], or of its track `track`.
-fn row_id(group: usize, track: Option<usize>) -> u64 {
-    let low = track.map_or(u64::from(u32::MAX), |t| t as u64);
-    ((group as u64) << 32) | low
+fn row_id(group: usize, track: Option<usize>) -> SelectionKey {
+    SelectionKey::ExpressionTrack { group, track }
 }
 
 /// The group a selection picks, and the track where it is a track's row.
-fn row_of(sel: u64) -> Option<(ExpressionGroup, Option<usize>)> {
-    let group = *ExpressionGroup::ALL.get(usize::try_from(sel >> 32).ok()?)?;
-    let track = sel & u64::from(u32::MAX);
-    let track = (track != u64::from(u32::MAX)).then_some(track as usize);
+fn row_of(sel: SelectionKey) -> Option<(ExpressionGroup, Option<usize>)> {
+    let SelectionKey::ExpressionTrack { group, track } = sel else {
+        return None;
+    };
+    let group = *ExpressionGroup::ALL.get(group)?;
     Some((group, track))
 }
 
 /// What the row `sel` picks states: a group's count of tracks, or a track's id, word and detail.
-fn picked(set: &Expressions, sel: u64) -> Option<String> {
+fn picked(set: &Expressions, sel: SelectionKey) -> Option<String> {
     let (group, track) = row_of(sel)?;
     let tracks = &group.of(set)?.tracks;
     let label = group_label(group);
@@ -74,7 +74,7 @@ fn whole(set: &Expressions) -> String {
 }
 
 /// The status line of the row picked, else the set's key and counts.
-fn summary(payload: &DocPayload, sel: u64) -> String {
+fn summary(payload: &DocPayload, sel: SelectionKey) -> String {
     let DocPayload::Gta6Expressions(set) = payload else {
         return String::new();
     };
@@ -132,7 +132,12 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
 }
 
 /// The set's facts in the centre, under the status line of the row picked.
-fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selection: Option<u64>) {
+fn draw_facts(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    selection: Option<SelectionKey>,
+) {
     let Some(DocPayload::Gta6Expressions(set)) = state.document(doc_id).map(|d| &d.payload) else {
         return;
     };
@@ -158,7 +163,7 @@ fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selec
 fn draw_id(
     ui: &mut egui::Ui,
     state: &mut AppState,
-    (doc_id, sel): (DocumentId, u64),
+    (doc_id, sel): (DocumentId, SelectionKey),
     set: &Expressions,
     group: ExpressionGroup,
     track: usize,
@@ -194,7 +199,7 @@ fn draw_id(
 fn draw_add_remove(
     ui: &mut egui::Ui,
     state: &mut AppState,
-    (doc_id, sel): (DocumentId, u64),
+    (doc_id, sel): (DocumentId, SelectionKey),
     group: ExpressionGroup,
     track: usize,
 ) {

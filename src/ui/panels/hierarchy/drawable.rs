@@ -1,6 +1,5 @@
 use super::*;
 use crate::ui::panels::inspector::plural;
-use crate::ui::panels::selection_ids::{payload_index, section_of};
 use or_io::decl::{Gen8, Gen9};
 use or_io::gta5::{gen8, gen9, DrawableTarget, RmcDrawable};
 
@@ -42,9 +41,10 @@ impl BoundRow {
 
 /// Whether the Outline is revealing one of the `count` bound nodes numbered from `first`.
 fn bound_revealed(state: &AppState, doc_id: DocumentId, first: u64, count: u64) -> bool {
-    revealing(state, doc_id)
-        .filter(|row| section_of(*row) == SECT_BOUND)
-        .is_some_and(|row| (first..first + count).contains(&u64::from(payload_index(row))))
+    match revealing(state, doc_id) {
+        Some(SelectionKey::Bound(node)) => (first..first + count).contains(&u64::from(node)),
+        _ => false,
+    }
 }
 
 /// What a drawable's outline shows, gathered from either target's drawable.
@@ -117,11 +117,12 @@ pub(super) fn section_drawable_textures(
     id_root: egui::Id,
 ) {
     use crate::ui::dock::Workspace;
-    use crate::ui::panels::selection_ids::{SECT_TEXTURE, YDR_TEXTURE_DICT};
 
     let filter_active = !super::ui_state(state).filter.is_empty();
     let filter_lc = super::ui_state(state).filter.to_ascii_lowercase();
-    let header_selected = state.selection.is_selected(doc_id, YDR_TEXTURE_DICT);
+    let header_selected = state
+        .selection
+        .is_selected(doc_id, SelectionKey::DrawableTextureDict);
     let header_color = if header_selected {
         theme::ACCENT_TEXT
     } else {
@@ -144,8 +145,7 @@ pub(super) fn section_drawable_textures(
                 if filter_active && !name.to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
-                let sel =
-                    SECT_TEXTURE | (name_hash(name) & !crate::ui::panels::selection_ids::SECT_MASK);
+                let sel = SelectionKey::DrawableTexture(name_hash(name));
                 let selected = state.selection.is_selected(doc_id, sel);
                 let label_color = if selected {
                     theme::ACCENT_TEXT
@@ -171,7 +171,9 @@ pub(super) fn section_drawable_textures(
         },
     );
     if header_resp.clicked() {
-        state.selection.select(doc_id, YDR_TEXTURE_DICT);
+        state
+            .selection
+            .select(doc_id, SelectionKey::DrawableTextureDict);
         state.active_workspace = Workspace::Texture;
     }
 }
@@ -214,12 +216,10 @@ pub(super) fn section_lods(
     lods: &LodCounts,
     id_root: egui::Id,
 ) {
-    use crate::ui::panels::selection_ids::{section_of, unpack_selection, SECT_LOD};
     let total_models: usize = lods.iter().flatten().map(Vec::len).sum();
-    if let Some(row) = revealing(state, doc_id).filter(|row| section_of(*row) == SECT_LOD) {
+    if let Some(SelectionKey::Lod { lod, .. }) = revealing(state, doc_id) {
         force_open_collapsing(ui.ctx(), id_root.with("lods"));
-        let lod = usize::from(unpack_selection(row).0);
-        force_open_collapsing(ui.ctx(), id_root.with(("lod", lod)));
+        force_open_collapsing(ui.ctx(), id_root.with(("lod", usize::from(lod))));
     }
     collapsing_row(
         ui,
@@ -269,7 +269,11 @@ pub(super) fn section_lods(
                     },
                     |ui| {
                         for (m_idx, model) in models.iter().enumerate() {
-                            let model_sel = pack_selection(lod_idx as u8, m_idx as u16, None);
+                            let model_sel = SelectionKey::Lod {
+                                lod: lod_idx as u8,
+                                model: m_idx as u16,
+                                geom: None,
+                            };
                             let model_selected = state.selection.is_selected(doc_id, model_sel);
                             let total_verts: u32 = model.iter().map(|(v, _)| v).sum();
                             let label_color = if model_selected {
@@ -293,8 +297,11 @@ pub(super) fn section_lods(
                                 state.selection.select(doc_id, model_sel);
                             }
                             for (g_idx, (verts, indices)) in model.iter().enumerate() {
-                                let g_sel =
-                                    pack_selection(lod_idx as u8, m_idx as u16, Some(g_idx as u32));
+                                let g_sel = SelectionKey::Lod {
+                                    lod: lod_idx as u8,
+                                    model: m_idx as u16,
+                                    geom: Some(g_idx as u32),
+                                };
                                 let g_selected = state.selection.is_selected(doc_id, g_sel);
                                 let label_color = if g_selected {
                                     theme::ACCENT_TEXT
@@ -348,7 +355,7 @@ pub(super) fn section_shaders(
         },
         |ui| {
             for (i, effect_hash) in effects.iter().enumerate() {
-                let sel = pack_index(SECT_SHADER, i as u32);
+                let sel = SelectionKey::Shader(i as u32);
                 let selected = state.selection.is_selected(doc_id, sel);
                 let resolved = crate::ui::panels::effect_name(*effect_hash);
                 let display_name = if resolved.is_empty() {
@@ -381,7 +388,7 @@ pub(super) fn section_skeleton(
     bones: &[&str],
     id_root: egui::Id,
 ) {
-    if revealing(state, doc_id).is_some_and(|row| section_of(row) == SECT_SKEL) {
+    if matches!(revealing(state, doc_id), Some(SelectionKey::Skeleton(_))) {
         force_open_collapsing(ui.ctx(), id_root.with("skeleton"));
     }
     collapsing_row(
@@ -402,7 +409,7 @@ pub(super) fn section_skeleton(
         },
         |ui| {
             for (i, name) in bones.iter().enumerate() {
-                let sel = pack_index(SECT_SKEL, i as u32);
+                let sel = SelectionKey::Skeleton(i as u32);
                 let selected = state.selection.is_selected(doc_id, sel);
                 let display_name = if name.is_empty() {
                     format!("Bone {}", i)
@@ -454,7 +461,7 @@ pub(super) fn section_lights(
         },
         |ui| {
             for (i, light_type) in lights.iter().enumerate() {
-                let sel = pack_index(SECT_LIGHT, i as u32);
+                let sel = SelectionKey::Light(i as u32);
                 let selected = state.selection.is_selected(doc_id, sel);
                 let kind = light_type_name(*light_type);
                 let label_color = if selected {
@@ -523,7 +530,7 @@ pub(super) fn section_bound(
             );
         },
     );
-    let root_sel = SECT_BOUND | root_selection_id();
+    let root_sel = SelectionKey::Bound(0);
     if header_resp.clicked() {
         state.selection.select(doc_id, root_sel);
     }
@@ -544,7 +551,7 @@ fn draw_bound_node(
 ) {
     let id = *next_id;
     *next_id += 1;
-    let sel = SECT_BOUND | id;
+    let sel = SelectionKey::Bound(id as u32);
 
     let header_text = format!("{} ({})", label_prefix, bound.label);
 
@@ -672,20 +679,19 @@ pub(super) fn ypt_model_section_lods(
     lods: &LodCounts,
     id_root: egui::Id,
 ) {
-    use crate::ui::panels::selection_ids::{dict_entry_unpack_part, unpack_lod_sub_index};
     let total_models: usize = lods.iter().flatten().map(Vec::len).sum();
     if total_models == 0 {
         return;
     }
-    let revealed = revealing(state, doc_id)
-        .filter(|row| is_dict_entry_selection(*row))
-        .map(dict_entry_unpack_part);
-    if let Some((_, _, sub)) =
-        revealed.filter(|(hash, kind, _)| (*hash, *kind) == (model_hash, YPT_MODEL_KIND_LOD))
+    if let Some(SelectionKey::DictEntry {
+        hash,
+        part: DictPart::Lod { lod, .. },
+    }) = revealing(state, doc_id)
     {
-        force_open_collapsing(ui.ctx(), id_root.with("ypt_model_lods"));
-        let lod = usize::from(unpack_lod_sub_index(sub).0);
-        force_open_collapsing(ui.ctx(), id_root.with(("ypt_model_lod", lod)));
+        if hash == model_hash {
+            force_open_collapsing(ui.ctx(), id_root.with("ypt_model_lods"));
+            force_open_collapsing(ui.ctx(), id_root.with(("ypt_model_lod", usize::from(lod))));
+        }
     }
     collapsing_row(
         ui,
@@ -735,8 +741,14 @@ pub(super) fn ypt_model_section_lods(
                     },
                     |ui| {
                         for (m_idx, model) in models.iter().enumerate() {
-                            let sub = pack_lod_sub_index(lod_idx as u8, m_idx as u8, None);
-                            let model_sel = ypt_model_part_id(model_hash, YPT_MODEL_KIND_LOD, sub);
+                            let model_sel = SelectionKey::dict_part(
+                                model_hash,
+                                DictPart::Lod {
+                                    lod: lod_idx as u8,
+                                    model: m_idx as u8,
+                                    geom: None,
+                                },
+                            );
                             let model_selected = state.selection.is_selected(doc_id, model_sel);
                             let total_verts: u32 = model.iter().map(|(v, _)| v).sum();
                             let label_color = if model_selected {
@@ -760,12 +772,14 @@ pub(super) fn ypt_model_section_lods(
                                 state.selection.select(doc_id, model_sel);
                             }
                             for (g_idx, (verts, indices)) in model.iter().enumerate() {
-                                let sub = pack_lod_sub_index(
-                                    lod_idx as u8,
-                                    m_idx as u8,
-                                    Some(g_idx as u16),
+                                let g_sel = SelectionKey::dict_part(
+                                    model_hash,
+                                    DictPart::Lod {
+                                        lod: lod_idx as u8,
+                                        model: m_idx as u8,
+                                        geom: Some(g_idx as u16),
+                                    },
                                 );
-                                let g_sel = ypt_model_part_id(model_hash, YPT_MODEL_KIND_LOD, sub);
                                 let g_selected = state.selection.is_selected(doc_id, g_sel);
                                 let label_color = if g_selected {
                                     theme::ACCENT_TEXT
@@ -824,7 +838,7 @@ pub(super) fn ypt_model_section_shaders(
         },
         |ui| {
             for (i, effect_hash) in shaders.iter().enumerate() {
-                let sel = ypt_model_part_id(model_hash, YPT_MODEL_KIND_SHADER, i as u32);
+                let sel = SelectionKey::dict_part(model_hash, DictPart::Shader(i as u32));
                 let selected = state.selection.is_selected(doc_id, sel);
                 let resolved = crate::ui::panels::effect_name(*effect_hash);
                 let display_name = if resolved.is_empty() {
@@ -861,10 +875,13 @@ pub(super) fn ypt_model_section_skeleton(
     if bones.is_empty() {
         return;
     }
-    let revealed = revealing(state, doc_id)
-        .filter(|row| is_dict_entry_selection(*row))
-        .map(crate::ui::panels::selection_ids::dict_entry_unpack_part);
-    if revealed.is_some_and(|(hash, kind, _)| (hash, kind) == (model_hash, YPT_MODEL_KIND_BONE)) {
+    if matches!(
+        revealing(state, doc_id),
+        Some(SelectionKey::DictEntry {
+            hash,
+            part: DictPart::Bone(_),
+        }) if hash == model_hash
+    ) {
         force_open_collapsing(ui.ctx(), id_root.with("ypt_model_skeleton"));
     }
     collapsing_row(
@@ -885,7 +902,7 @@ pub(super) fn ypt_model_section_skeleton(
         },
         |ui| {
             for (i, name) in bones.iter().enumerate() {
-                let sel = ypt_model_part_id(model_hash, YPT_MODEL_KIND_BONE, i as u32);
+                let sel = SelectionKey::dict_part(model_hash, DictPart::Bone(i as u32));
                 let selected = state.selection.is_selected(doc_id, sel);
                 let display_name = if name.is_empty() {
                     format!("Bone {}", i)

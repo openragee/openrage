@@ -11,8 +11,8 @@ use or_io::gta6::script::lift::Progress;
 use super::build::{self, Building};
 use super::{names_dir, set_level, Ask, Gta6ScriptDocument};
 use crate::state::panel_state::PanelState;
+use crate::state::SelectionKey;
 use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, RpfEntryBinding};
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 use crate::ui::panels::text_editor::script_view::ScriptAsk;
 
 /// What a decompile comes to.
@@ -307,7 +307,7 @@ impl AppState {
             .map_or(0, |row| row.line);
         // The rows of the new source are other rows.
         if self.selection.selected(doc).is_some() {
-            let selected = row.map_or(DOC_ROOT_SEL, |row| row as u64);
+            let selected = row.map_or(SelectionKey::DocRoot, |row| SelectionKey::Row(row as u64));
             self.selection.select(doc, selected);
         }
         self.replace_gta6_script(doc, DocPayload::Gta6Script(Arc::new(script)));

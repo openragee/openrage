@@ -22,7 +22,7 @@ pub(super) fn draw_gta6_bound(ui: &mut egui::Ui, state: &mut AppState, doc_id: D
             theme::TEXT_PRIMARY
         }
     };
-    let selected = state.selection.is_selected(doc_id, 0);
+    let selected = state.selection.is_selected(doc_id, SelectionKey::Root);
     let icon = icons::bound_icon(true, false);
     let root = icons::icon_label(
         &icon,
@@ -39,7 +39,7 @@ pub(super) fn draw_gta6_bound(ui: &mut egui::Ui, state: &mut AppState, doc_id: D
         r
     });
     if response.clicked() {
-        clicked = Some(0);
+        clicked = Some(SelectionKey::Root);
     }
     let row_height = ui.spacing().interact_size.y;
     ui.scope(|ui| {

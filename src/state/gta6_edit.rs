@@ -49,14 +49,13 @@ pub(crate) fn named_word(key: u64) -> Option<u32> {
 
 /// The drawable `selection` shows of `resource`, by the code a save finds it under: `None` for its
 /// own or its fragment's, a dictionary entry's code; `None` outright where it shows none.
-pub(crate) fn drawable_code(resource: &Resource, selection: Option<u64>) -> Option<Option<u32>> {
-    use crate::ui::panels::selection_ids::{dict_entry_unpack_part, is_dict_entry_selection};
+pub(crate) fn drawable_code(
+    resource: &Resource,
+    selection: Option<super::SelectionKey>,
+) -> Option<Option<u32>> {
     match resource {
         Resource::Drawable(_) | Resource::DrawableWithBound(_) => Some(None),
-        Resource::Dictionary(_) => {
-            let id = selection.filter(|s| is_dict_entry_selection(*s))?;
-            Some(Some(dict_entry_unpack_part(id).0))
-        }
+        Resource::Dictionary(_) => Some(Some(selection?.dict_hash()?)),
         _ => None,
     }
 }

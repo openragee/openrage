@@ -53,7 +53,7 @@ impl ShaderRows for Gen9 {
 pub(super) fn draw_ypt_texture<T: ParticleTarget>(
     ui: &mut egui::Ui,
     payload: &DocPayload,
-    sel: u64,
+    sel: SelectionKey,
     internals: bool,
 ) {
     let Some(asset) = T::list(payload) else {
@@ -160,14 +160,15 @@ pub(super) fn draw_ypt_model_lod<T: ParticleTarget>(
     ui: &mut egui::Ui,
     asset: &PtxFxList<T>,
     hash: u32,
-    sub: u32,
+    lod_idx: u8,
+    model_idx: u8,
+    geom_idx: Option<u16>,
     internals: bool,
 ) {
     let Some(mesh) = list::model(asset, hash) else {
         empty(ui, tr!("Selection is no longer valid"));
         return;
     };
-    let (lod_idx, model_idx, geom_idx) = unpack_lod_sub_index(sub);
     let lod_group = &mesh.lod_group;
     let Some(lod) = lod_group.lods.get(lod_idx as usize) else {
         empty(ui, tr!("Selection is no longer valid"));
@@ -303,11 +304,9 @@ pub(super) fn draw_ypt_model_texture<T: ParticleTarget>(
     ui: &mut egui::Ui,
     payload: &DocPayload,
     hash: u32,
-    sel: u64,
+    sel: SelectionKey,
     internals: bool,
 ) {
-    use crate::ui::panels::selection_ids::ypt_model_texture_lookup;
-
     let Some(asset) = T::list(payload) else {
         return;
     };

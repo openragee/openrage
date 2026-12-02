@@ -179,7 +179,9 @@ pub(super) fn draw_listing(
     view_ui(state).scroll_to_focus = false;
 
     if background.clicked() {
-        state.selection.select(doc, listing.folder.raw());
+        state
+            .selection
+            .select(doc, SelectionKey::ArchiveNode(listing.folder));
     }
     super::files_menu::background_menu(&background, state, doc, listing.folder, &mut asked);
 
@@ -265,7 +267,9 @@ fn interact(
 ) {
     let id = row.node.id;
     note_row(state, doc, id, resp.rect);
-    if view_ui(state).scroll_to_focus && state.selection.selected(doc) == Some(id.raw()) {
+    if view_ui(state).scroll_to_focus
+        && state.selection.selected(doc) == Some(SelectionKey::ArchiveNode(id))
+    {
         resp.scroll_to_me(None);
     }
     if resp.double_clicked() {
@@ -373,12 +377,8 @@ fn details_table(
         .scroll_to_focus
         .then(|| state.selection.selected(doc))
         .flatten()
-        .and_then(|focus| {
-            listing
-                .lines
-                .iter()
-                .position(|l| *l == Line::Entry(RpfNodeId(focus)))
-        });
+        .and_then(SelectionKey::archive_node)
+        .and_then(|focus| listing.lines.iter().position(|l| *l == Line::Entry(focus)));
     let mut table = TableBuilder::new(ui)
         .id_salt(("files_view_details", doc))
         .striped(true)
@@ -414,7 +414,11 @@ fn details_table(
                 let Some(row) = row_of(state, doc, id) else {
                     return;
                 };
-                table_row.set_selected(state.selection.is_selected(doc, id.raw()));
+                table_row.set_selected(
+                    state
+                        .selection
+                        .is_selected(doc, SelectionKey::ArchiveNode(id)),
+                );
                 // ⚠ A cell is a Tab stop, and an empty one has no text to be called by, so each says its column.
                 let (_, name_cell) = table_row.col(|ui| {
                     if !rename_editor(ui, state, doc, &row) {
@@ -566,7 +570,9 @@ fn icons(
                                 top + egui::vec2(column as f32 * (TILE.x + GAP), 0.0),
                                 TILE,
                             );
-                            if view_ui(state).scroll_to_focus && focus == Some(id.raw()) {
+                            if view_ui(state).scroll_to_focus
+                                && focus == Some(SelectionKey::ArchiveNode(id))
+                            {
                                 ui.scroll_to_rect(rect, None);
                             }
                             if shown {
@@ -600,7 +606,9 @@ fn tile(
             egui::Sense::click_and_drag(),
         )
         .on_hover_ui(|ui| hover(ui, &row));
-    let selected = state.selection.is_selected(doc, id.raw());
+    let selected = state
+        .selection
+        .is_selected(doc, SelectionKey::ArchiveNode(id));
     let painter = ui.painter_at(rect);
     if selected {
         painter.rect(

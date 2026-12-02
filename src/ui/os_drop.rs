@@ -392,9 +392,9 @@ fn drag_out(ctx: &egui::Context, state: &mut AppState) {
 
     let nodes: Vec<RpfNodeId> = state
         .selection
-        .dragged(doc, node.raw())
+        .dragged(doc, crate::state::SelectionKey::ArchiveNode(node))
         .into_iter()
-        .map(RpfNodeId)
+        .filter_map(crate::state::SelectionKey::archive_node)
         .collect();
     let staging = staging_dir("openrage-drag");
     match state.stage_drag_out(doc, &nodes, &staging) {

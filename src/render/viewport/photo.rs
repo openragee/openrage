@@ -188,7 +188,7 @@ impl RenderBridge {
         &self,
         state: &AppState,
         doc: &crate::state::Document,
-        selection: u64,
+        selection: crate::state::SelectionKey,
     ) -> crate::render::thumbnails::ThumbKey {
         crate::render::thumbnails::ThumbKey::of(doc, selection).drawn_by(state, self.mode)
     }
@@ -523,7 +523,7 @@ impl RenderBridge {
         &mut self,
         state: &AppState,
         uploads: &[MeshUpload],
-        selection: u64,
+        selection: crate::state::SelectionKey,
         camera: &OrbitCamera,
         px: u32,
         game: Option<&[(Surface, GameMaterial)]>,

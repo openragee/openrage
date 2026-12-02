@@ -1,7 +1,10 @@
 use glam::Vec3;
 use or_io::gta5::{DrawableTarget, FragType, GtaDrawable, PgDictionary, PhBound, RmcDrawable};
 
-use crate::state::{AppState, DocPayload};
+use crate::state::selection_lookup::{
+    ydd_selected_entry_index, yld_selected_cloth, ypt_drawable_for_selection,
+};
+use crate::state::{AppState, DictPart, DocPayload, SelectionKey};
 
 pub fn compute_active_doc_bounds(state: &AppState) -> Option<(Vec3, f32)> {
     let doc = state.active_document()?;
@@ -22,10 +25,6 @@ pub fn compute_selection_bounds(state: &AppState) -> Option<(Vec3, f32)> {
 
 /// The model or geometry the active selection names, by the box its model ships for it.
 fn selected_part_sphere(state: &AppState) -> Option<(Vec3, f32)> {
-    use crate::ui::panels::selection_ids::{
-        dict_entry_unpack_part, is_dict_entry_selection, section_of, unpack_lod_sub_index,
-        unpack_selection, ypt_drawable_for_selection, SECT_LOD, YPT_MODEL_KIND_LOD,
-    };
     let doc = state.active_document()?;
     let sel = state.selection.selected(doc.id)?;
     let DocPayload::Resource(asset) = &doc.payload else {
@@ -33,21 +32,22 @@ fn selected_part_sphere(state: &AppState) -> Option<(Vec3, f32)> {
     };
     // A drawable's own tree names a part by its section; a dictionary's, a
     // fragment's and a particle list's name it under an entry's hash.
-    if section_of(sel) == SECT_LOD {
-        let (lod, model, geometry) = unpack_selection(sel);
-        let part = (lod.into(), model.into(), geometry.map(|g| g as usize));
+    if let SelectionKey::Lod { lod, model, geom } = sel {
+        let part = (lod.into(), model.into(), geom.map(|g| g as usize));
         return match asset {
             or_io::Asset::Drawable(d) => part_sphere(&d.base, part),
             or_io::Asset::DrawableGen9(d) => part_sphere(&d.base, part),
             _ => None,
         };
     }
-    let (hash, kind, sub) = dict_entry_unpack_part(sel);
-    if !is_dict_entry_selection(sel) || kind != YPT_MODEL_KIND_LOD {
+    let SelectionKey::DictEntry {
+        hash,
+        part: DictPart::Lod { lod, model, geom },
+    } = sel
+    else {
         return None;
-    }
-    let (lod, model, geometry) = unpack_lod_sub_index(sub);
-    let part = (lod.into(), model.into(), geometry.map(usize::from));
+    };
+    let part = (lod.into(), model.into(), geom.map(usize::from));
     match asset {
         or_io::Asset::DrawableDict(dict) => part_sphere(&entry(dict, hash)?.base, part),
         or_io::Asset::DrawableDictGen9(dict) => part_sphere(&entry(dict, hash)?.base, part),
@@ -105,8 +105,6 @@ pub(crate) mod bound_rows {
     }
 
     pub(crate) fn ydd(req: &GeometryRequest<'_>) -> Option<(Vec3, f32)> {
-        use crate::ui::panels::selection_ids::ydd_selected_entry_index;
-
         fn entry<T: DrawableTarget + crate::render::meshes::Material>(
             dict: &PgDictionary<GtaDrawable<T>>,
             index: usize,
@@ -161,8 +159,6 @@ pub(crate) mod bound_rows {
     }
 
     pub(crate) fn yld(req: &GeometryRequest<'_>) -> Option<(Vec3, f32)> {
-        use crate::ui::panels::selection_ids::yld_selected_cloth;
-
         req.selection
             .and_then(|sel| yld_selected_cloth(&req.doc.payload, sel))
             .and_then(cloth_world_sphere)
@@ -212,14 +208,11 @@ fn cloth_world_sphere(cloth: &or_io::gta5::CharacterCloth) -> Option<(Vec3, f32)
 
 fn ypt_world_sphere(
     payload: &DocPayload,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     lod: usize,
 ) -> Option<(Vec3, f32)> {
-    use crate::ui::panels::selection_ids::{ypt_drawable_for_selection, ypt_tag_of, YPT_MODEL};
     let sel = selection?;
-    if ypt_tag_of(sel) != YPT_MODEL {
-        return None;
-    }
+    sel.dict_hash()?;
     match payload {
         DocPayload::Resource(or_io::Asset::Particles(list)) => {
             model_sphere(ypt_drawable_for_selection(list, sel)?, lod)

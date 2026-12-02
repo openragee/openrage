@@ -1,10 +1,10 @@
 use or_io::codec::texture::{Channel, ChannelView};
 
 use crate::state::textures::TextureSource;
+use crate::state::SelectionKey;
 use crate::state::{textures, AppState, CachedTexture, DocPayload, TextureResolution};
 use crate::ui::accessible_name::named;
 use crate::ui::dock::Workspace;
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 use crate::ui::theme;
 
 mod edit;
@@ -125,7 +125,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     let selection_id = state
         .selection
         .selected(doc_id)
-        .filter(|&s| s != DOC_ROOT_SEL);
+        .filter(|&s| s != SelectionKey::DocRoot);
 
     let (texture_name, source) = {
         let Some(doc) = state.document(doc_id) else {

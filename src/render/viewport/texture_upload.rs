@@ -3,7 +3,7 @@ use or_io::codec::texture::{decode_level, ChannelView, GrcTextureFormat};
 use crate::render::gpu_budget::TextureStamp;
 use crate::state::texture_resolution;
 use crate::state::textures::Texture;
-use crate::state::{AppState, MeshSource};
+use crate::state::{AppState, MeshSource, SelectionKey};
 
 /// The texture bound as `name` for thumbnail `entry`, else for the active selection, with its stamp.
 ///
@@ -11,7 +11,7 @@ use crate::state::{AppState, MeshSource};
 pub(crate) fn bound_texture<'a>(
     state: &'a AppState,
     from: Option<MeshSource>,
-    entry: Option<u64>,
+    entry: Option<SelectionKey>,
     name: &str,
 ) -> Option<(Texture<'a>, TextureStamp)> {
     let selection = entry.or_else(|| state.selection.selected(state.active_document()?.id));
@@ -23,7 +23,7 @@ pub(crate) fn bound_texture<'a>(
 fn find_texture_for_selection<'a>(
     state: &'a AppState,
     from: Option<MeshSource>,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     name: &str,
 ) -> Option<Texture<'a>> {
     let found = texture_resolution::resolve(state, from, selection, name)?;

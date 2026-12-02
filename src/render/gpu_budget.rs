@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 use or_io::codec::texture::TextureSource;
 
 /// `None` is the active selection's texture, `Some(entry)` a thumbnail entry's.
-pub type GpuTextureKey = (Option<u64>, String);
+pub type GpuTextureKey = (Option<crate::state::SelectionKey>, String);
 
 /// What an upload is made from: a texture's format, size and levels, and every byte it stores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

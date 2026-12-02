@@ -39,12 +39,13 @@ fn whole(doc: &Gta6ScriptDocument) -> String {
 }
 
 /// The status line of the row picked, else how many functions the source lists.
-fn summary(payload: &DocPayload, sel: u64) -> String {
+fn summary(payload: &DocPayload, sel: SelectionKey) -> String {
     let DocPayload::Gta6Script(doc) = payload else {
         return String::new();
     };
-    let picked = usize::try_from(sel)
-        .ok()
+    let picked = sel
+        .row()
+        .and_then(|row| usize::try_from(row).ok())
         .and_then(|row| doc.outline.get(row));
     match picked {
         Some(row) => tr_n!(
@@ -134,7 +135,9 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
             let Some(row) = doc.outline.get(index) else {
                 continue;
             };
-            let selected = state.selection.is_selected(doc_id, index as u64);
+            let selected = state
+                .selection
+                .is_selected(doc_id, SelectionKey::Row(index as u64));
             ui.horizontal(|ui| {
                 ui.set_height(row_height);
                 ui.add_space(f32::from(row.depth) * ui.spacing().indent);
@@ -164,7 +167,9 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     }
     ui.data_mut(|d| d.insert_temp(id, held));
     if let Some(index) = clicked {
-        state.selection.select(doc_id, index as u64);
+        state
+            .selection
+            .select(doc_id, SelectionKey::Row(index as u64));
         if let Some(row) = doc.outline.get(index) {
             script_view::go_to_line(ui.ctx(), doc_id, &doc.source, row.line);
             // A function the source of a large program leaves out is decompiled by the click that picks it.
@@ -198,9 +203,10 @@ fn draw_listing(
     ui: &mut egui::Ui,
     doc_id: DocumentId,
     doc: &Gta6ScriptDocument,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let picked = selection
+        .and_then(SelectionKey::row)
         .and_then(|sel| usize::try_from(sel).ok())
         .and_then(|row| doc.outline.get(row));
     let function = picked
@@ -475,7 +481,12 @@ fn draw_labels(
 }
 
 /// The program's facts, the lists that named things, the level, then the instructions of the function picked.
-fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selection: Option<u64>) {
+fn draw_facts(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    selection: Option<SelectionKey>,
+) {
     let Some(DocPayload::Gta6Script(doc)) = state.document(doc_id).map(|d| &d.payload) else {
         return;
     };

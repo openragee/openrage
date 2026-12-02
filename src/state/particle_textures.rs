@@ -3,18 +3,18 @@
 use or_io::codec::texture::GrcTextureFormat;
 
 use super::particle_target::ParticleTarget;
+use super::selection::{DictPart, SelectionKey};
+use super::selection_lookup::{
+    name_hash, ypt_active_model_for_textures, ypt_model_texture_lookup, ypt_model_texture_names,
+};
 use super::textures::rows::row;
 use super::textures::{DocumentTexture, Texture, TextureListing, TextureSource, NO_DICTIONARY};
 use super::DocPayload;
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, ypt_active_model_for_textures, ypt_model_texture_lookup,
-    ypt_model_texture_names, ypt_texture_id, YPT_MODEL_KIND_TEXTURE,
-};
 
 /// The textures of the model `selection` names where it names one, else the list's own.
 pub(super) fn list<T: ParticleTarget>(
     payload: &DocPayload,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) -> TextureListing {
     let Some(asset) = T::list(payload) else {
         return TextureListing::Nothing(NO_DICTIONARY);
@@ -35,10 +35,9 @@ pub(super) fn list<T: ParticleTarget>(
                     width,
                     height,
                     format,
-                    selection_id: dict_entry_part_id(
+                    selection_id: SelectionKey::dict_part(
                         model_hash,
-                        YPT_MODEL_KIND_TEXTURE,
-                        index as u32,
+                        DictPart::Texture(index as u32),
                     ),
                 }
             })
@@ -51,7 +50,7 @@ pub(super) fn list<T: ParticleTarget>(
     match asset.texture_dict.as_deref() {
         Some(dict) => TextureListing::Textures {
             textures: (dict.entries.iter().flatten())
-                .map(|t| row::<T>(t, ypt_texture_id(T::texture_name(t))))
+                .map(|t| row::<T>(t, SelectionKey::YptTexture(name_hash(T::texture_name(t)))))
                 .collect(),
             source: TextureSource::Document,
         },

@@ -75,25 +75,14 @@ use or_particle::domain::PtxDomainShape;
 use crate::platform::file_dialogs;
 use crate::state::explorer::{self, SortKey, SortOrder};
 use crate::state::navigation::Location;
+use crate::state::selection_lookup::name_hash;
 use crate::state::{
-    capabilities, AppState, DocPayload, Document, DocumentId, DocumentKind, RpfNodeBacking,
-    RpfNodeId, RpfSessionNode,
+    capabilities, AppState, DictPart, DocPayload, Document, DocumentId, DocumentKind,
+    RpfNodeBacking, RpfNodeId, RpfSessionNode, SelectionKey, YptDomainKind,
 };
 use crate::ui::commands::{self, Action, Command, Target};
 use crate::ui::dock::Workspace;
 use crate::ui::icons::{self, YdrSection, YptItem};
-use crate::ui::panels::selection_ids::{
-    dict_entry_id, dict_entry_part_id, is_dict_entry_selection, name_hash, pack_index,
-    pack_lod_sub_index, pack_selection, root_selection_id, ypt_behaviour_id, ypt_domain_id,
-    ypt_effect_id, ypt_emitter_id, ypt_emitter_lib_id, ypt_model_id, ypt_model_part_id,
-    ypt_particle_lib_id, ypt_tag_of, ypt_texture_id, ypt_unpack_behaviour, ypt_unpack_domain,
-    ypt_unpack_effect, ypt_unpack_emitter, ypt_unpack_model_hash, DOC_ROOT_SEL, SECT_BOUND,
-    SECT_LIGHT, SECT_SHADER, SECT_SKEL, YPT_BEHAVIOUR, YPT_DOMAIN, YPT_DOMAIN_ATTRACTOR,
-    YPT_DOMAIN_CREATION, YPT_DOMAIN_TARGET, YPT_EFFECT, YPT_EMITTER, YPT_EMITTER_LIB, YPT_MODEL,
-    YPT_MODEL_DICT, YPT_MODEL_KIND_BONE, YPT_MODEL_KIND_BOUND, YPT_MODEL_KIND_LIGHT,
-    YPT_MODEL_KIND_LOD, YPT_MODEL_KIND_SHADER, YPT_MODEL_KIND_TEXTURE, YPT_PARTICLE_LIB,
-    YPT_TEXTURE, YPT_TEXTURE_DICT,
-};
 use crate::ui::theme;
 use egui_phosphor::regular as ph;
 
@@ -122,9 +111,9 @@ pub struct HierarchyUiState {
     pub pending_rename: Option<PendingRename>,
     pub multi_click_throttle: Option<MultiClickThrottle>,
     pub last_click: Option<LastClick>,
-    pub scroll_to: Option<(DocumentId, u64)>,
+    pub scroll_to: Option<(DocumentId, SelectionKey)>,
     /// The row the Outline has kept `scroll_to` on, and for how many frames.
-    pub outline_reveal: Option<((DocumentId, u64), u32)>,
+    pub outline_reveal: Option<((DocumentId, SelectionKey), u32)>,
     /// Archive rows in the order this frame drew them: what a shift-click
     /// spans, since a range is a stretch of the screen and not of ids.
     pub visible_rows: std::collections::HashMap<DocumentId, Vec<RpfNodeId>>,
@@ -163,14 +152,14 @@ const REVEAL_PATIENCE: u32 = 30;
 #[derive(Debug, Clone, Copy)]
 pub struct LastClick {
     pub doc_id: DocumentId,
-    pub key: u64,
+    pub key: SelectionKey,
     pub at: f64,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct MultiClickThrottle {
     pub doc_id: DocumentId,
-    pub key: u64,
+    pub key: SelectionKey,
     pub at: f64,
 }
 
@@ -255,14 +244,14 @@ impl HierarchyUiState {
         self.pending_rename = None;
     }
 
-    pub fn allow_multi_click(&self, doc_id: DocumentId, key: u64, now: f64) -> bool {
+    pub fn allow_multi_click(&self, doc_id: DocumentId, key: SelectionKey, now: f64) -> bool {
         match self.multi_click_throttle {
             Some(t) if t.doc_id == doc_id && t.key == key => now - t.at >= MULTI_CLICK_THROTTLE,
             _ => true,
         }
     }
 
-    pub fn note_multi_click(&mut self, doc_id: DocumentId, key: u64, now: f64) {
+    pub fn note_multi_click(&mut self, doc_id: DocumentId, key: SelectionKey, now: f64) {
         self.multi_click_throttle = Some(MultiClickThrottle {
             doc_id,
             key,
@@ -270,14 +259,14 @@ impl HierarchyUiState {
         });
     }
 
-    pub fn previous_click_was_on(&self, doc_id: DocumentId, key: u64, now: f64) -> bool {
+    pub fn previous_click_was_on(&self, doc_id: DocumentId, key: SelectionKey, now: f64) -> bool {
         match self.last_click {
             Some(c) if c.doc_id == doc_id && c.key == key => now - c.at < MULTI_CLICK_THROTTLE,
             _ => false,
         }
     }
 
-    pub fn note_click(&mut self, doc_id: DocumentId, key: u64, now: f64) {
+    pub fn note_click(&mut self, doc_id: DocumentId, key: SelectionKey, now: f64) {
         self.last_click = Some(LastClick {
             doc_id,
             key,
@@ -347,7 +336,7 @@ fn document_row(
     let icon = icons::doc_kind_icon(kind, dirty);
     let icon_tooltip = icon.tooltip();
     let header_job = icons::icon_label(&icon, &title, header_color.into());
-    let selected = state.selection.is_selected(doc_id, DOC_ROOT_SEL);
+    let selected = state.selection.is_selected(doc_id, SelectionKey::DocRoot);
 
     let is_leaf = !doc_has_outline_children(state, doc_id);
     let header_id = ui.make_persistent_id(("hierarchy_doc", doc_id));
@@ -370,18 +359,18 @@ fn document_row(
         )
     };
 
-    if reveal_here.is_some_and(|l| l.node == DOC_ROOT_SEL) {
+    if reveal_here.is_some_and(|l| l.node == SelectionKey::DocRoot) {
         header_resp.scroll_to_me(Some(egui::Align::Center));
         state.navigation.reveal = None;
     }
     if header_resp.clicked() {
         let now = ui.ctx().input(|i| i.time);
         let real_multi = is_multi_click(&header_resp)
-            && ui_state(state).previous_click_was_on(doc_id, DOC_ROOT_SEL, now);
+            && ui_state(state).previous_click_was_on(doc_id, SelectionKey::DocRoot, now);
         if real_multi {
-            if ui_state(state).allow_multi_click(doc_id, DOC_ROOT_SEL, now) {
-                ui_state(state).note_multi_click(doc_id, DOC_ROOT_SEL, now);
-                state.selection.select(doc_id, DOC_ROOT_SEL);
+            if ui_state(state).allow_multi_click(doc_id, SelectionKey::DocRoot, now) {
+                ui_state(state).note_multi_click(doc_id, SelectionKey::DocRoot, now);
+                state.selection.select(doc_id, SelectionKey::DocRoot);
                 if !is_active {
                     outcome.clicked = Some(doc_id);
                 }
@@ -390,13 +379,13 @@ fn document_row(
                 }
             }
         } else {
-            state.selection.select(doc_id, DOC_ROOT_SEL);
+            state.selection.select(doc_id, SelectionKey::DocRoot);
             if !is_active {
                 outcome.clicked = Some(doc_id);
             }
         }
         state.navigation.visit(Location::document(doc_id));
-        ui_state(state).note_click(doc_id, DOC_ROOT_SEL, now);
+        ui_state(state).note_click(doc_id, SelectionKey::DocRoot, now);
     }
     header_resp.context_menu(|ui| {
         crate::ui::popup_of_a_document(ui.ctx(), doc_id);
@@ -577,7 +566,7 @@ fn draw_described_node(
 }
 
 /// The row the Outline is revealing in `doc_id`.
-fn revealing(state: &AppState, doc_id: DocumentId) -> Option<u64> {
+fn revealing(state: &AppState, doc_id: DocumentId) -> Option<SelectionKey> {
     let (doc, row) = ui_state_ref(state)?.scroll_to?;
     (doc == doc_id).then_some(row)
 }
@@ -586,15 +575,14 @@ fn revealing(state: &AppState, doc_id: DocumentId) -> Option<u64> {
 fn consume_scroll_to(
     state: &AppState,
     doc_id: DocumentId,
-    target_sel: u64,
+    target_sel: SelectionKey,
     ctx: &egui::Context,
     row_id: egui::Id,
 ) {
     let Some(k) = revealing(state, doc_id) else {
         return;
     };
-    let entry = |id: u64| is_dict_entry_selection(id).then(|| ypt_unpack_model_hash(id));
-    if k != target_sel && (entry(k).is_none() || entry(k) != entry(target_sel)) {
+    if k != target_sel && (k.dict_hash().is_none() || k.dict_hash() != target_sel.dict_hash()) {
         return;
     }
     force_open_collapsing(ctx, row_id);
@@ -612,7 +600,7 @@ const REVEALED_KEY: &str = "hierarchy_reveal_reached";
 fn pulse_scroll_into_view(
     state: &AppState,
     doc_id: DocumentId,
-    target_sel: u64,
+    target_sel: SelectionKey,
     resp: &egui::Response,
 ) {
     if revealing(state, doc_id) == Some(target_sel) {
@@ -634,39 +622,37 @@ fn pulse_open_for_target(
     if d != doc_id {
         return;
     }
-    match ypt_tag_of(k) {
-        YPT_EFFECT => {
-            force_open_collapsing(ctx, id_root.with("effects_section"));
-            let eff_idx = ypt_unpack_effect(k);
-            force_open_collapsing(ctx, id_root.with(("effect", eff_idx)));
-        }
-        YPT_EMITTER => {
-            let (eff_idx, _em_idx) = ypt_unpack_emitter(k);
+    match k {
+        SelectionKey::YptEffect(eff_idx) => {
             force_open_collapsing(ctx, id_root.with("effects_section"));
             force_open_collapsing(ctx, id_root.with(("effect", eff_idx)));
         }
-        YPT_DOMAIN => {
-            let (eff_idx, em_idx, _kind) = ypt_unpack_domain(k);
+        SelectionKey::YptEmitter { effect, .. } => {
             force_open_collapsing(ctx, id_root.with("effects_section"));
-            let effect_id = id_root.with(("effect", eff_idx));
+            force_open_collapsing(ctx, id_root.with(("effect", effect)));
+        }
+        SelectionKey::YptDomain {
+            effect, emitter, ..
+        } => {
+            force_open_collapsing(ctx, id_root.with("effects_section"));
+            let effect_id = id_root.with(("effect", effect));
             force_open_collapsing(ctx, effect_id);
-            force_open_collapsing(ctx, effect_id.with(("emitter", em_idx)));
+            force_open_collapsing(ctx, effect_id.with(("emitter", emitter)));
         }
-        YPT_EMITTER_LIB => {
+        SelectionKey::YptEmitterLib(_) => {
             force_open_collapsing(ctx, id_root.with("emitter_rules_section"));
         }
-        YPT_PARTICLE_LIB => {
+        SelectionKey::YptParticleLib(_) => {
             force_open_collapsing(ctx, id_root.with("particle_rules_section"));
         }
-        YPT_BEHAVIOUR => {
+        SelectionKey::YptBehaviour { particle, .. } => {
             force_open_collapsing(ctx, id_root.with("particle_rules_section"));
-            let (rule_idx, _b_idx) = ypt_unpack_behaviour(k);
-            force_open_collapsing(ctx, id_root.with(("part_rule", rule_idx)));
+            force_open_collapsing(ctx, id_root.with(("part_rule", particle)));
         }
-        YPT_TEXTURE => {
+        SelectionKey::YptTexture(_) => {
             force_open_collapsing(ctx, id_root.with("textures_section"));
         }
-        YPT_MODEL => {
+        SelectionKey::DictEntry { .. } => {
             force_open_collapsing(ctx, id_root.with("models_section"));
         }
         _ => {}
@@ -679,7 +665,7 @@ fn handle_select_click(
     ctx: &egui::Context,
     resp: &egui::Response,
     doc_id: DocumentId,
-    sel: u64,
+    sel: SelectionKey,
     row_id: egui::Id,
     default_open: bool,
 ) {
@@ -689,11 +675,10 @@ fn handle_select_click(
     let modifiers = ctx.input(|i| i.modifiers);
     let multi_pin_modifier = modifiers.command || modifiers.ctrl;
     if multi_pin_modifier {
-        use crate::ui::panels::selection_ids::{ypt_tag_of, ypt_unpack_effect, YPT_EFFECT};
-        if ypt_tag_of(sel) == YPT_EFFECT {
+        if let SelectionKey::YptEffect(effect_idx) = sel {
             let key = crate::state::sim::SimBuildKey {
                 doc_id,
-                target: crate::state::sim::SerialisableTarget::Effect(ypt_unpack_effect(sel)),
+                target: crate::state::sim::SerialisableTarget::Effect(effect_idx),
             };
             state.sim.toggle_pin(key);
             return;

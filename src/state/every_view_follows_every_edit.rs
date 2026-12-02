@@ -17,8 +17,7 @@ use crate::render::gpu_budget::{GpuTextureKey, GpuTextures};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::thumbnails::ThumbKey;
 use crate::render::viewport::{bound_texture, MeshCacheKey};
-use crate::state::Workspace;
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
+use crate::state::{SelectionKey, Workspace};
 
 /// A staged Legacy drawable or fragment, open and active, whose meshes bind a texture it embeds beside another.
 struct Embedding {
@@ -85,7 +84,7 @@ impl Embedding {
     fn copies(name: &str) -> [GpuTextureKey; 2] {
         [
             (None, name.to_string()),
-            (Some(DOC_ROOT_SEL), name.to_string()),
+            (Some(SelectionKey::DocRoot), name.to_string()),
         ]
     }
 
@@ -94,7 +93,7 @@ impl Embedding {
         let document = self.state.document(self.doc).expect("open");
         (
             MeshCacheKey::of(&self.state, self.doc, 0),
-            ThumbKey::of(document, DOC_ROOT_SEL),
+            ThumbKey::of(document, SelectionKey::DocRoot),
         )
     }
 

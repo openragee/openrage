@@ -5,7 +5,7 @@ pub(super) fn draw_ttpf(
     ui: &mut egui::Ui,
     state: &AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let Some(DocPayload::Ttpf(ttpf)) = state.document(doc_id).map(|d| &d.payload) else {
         return;
@@ -36,6 +36,7 @@ pub(super) fn draw_ttpf(
     });
 
     let Some(index) = selection
+        .and_then(SelectionKey::row)
         .map(|s| s as usize)
         .filter(|&i| i < pack.entries.len())
     else {

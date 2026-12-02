@@ -55,9 +55,15 @@ fn three_rows_selected_and_one_dragged_onto_a_folder_all_move_and_undo_together(
         let root = node(&state, doc, "");
         let [textures, big, notes] =
             ["textures", "big.bin", "notes.txt"].map(|n| node(&state, doc, n));
-        state.selection.select(doc, textures.raw());
-        state.selection.toggle(doc, big.raw());
-        state.selection.toggle(doc, notes.raw());
+        state
+            .selection
+            .select(doc, crate::state::SelectionKey::ArchiveNode(textures));
+        state
+            .selection
+            .toggle(doc, crate::state::SelectionKey::ArchiveNode(big));
+        state
+            .selection
+            .toggle(doc, crate::state::SelectionKey::ArchiveNode(notes));
         let ctx = accessible();
         frame_with(&ctx, &mut state, egui::RawInput::default());
         let shown = frame_with(&ctx, &mut state, egui::RawInput::default());

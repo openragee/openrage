@@ -10,6 +10,7 @@ use or_anim::{BoundClip, ClipPlayer, Pose, Skeleton};
 use or_io::gta5::CrSkeletonData;
 
 use super::document::{DocPayload, DocumentId};
+use super::selection::SelectionKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SkeletonSource {
@@ -59,7 +60,7 @@ pub struct Picked {
     pub document: DocumentId,
     pub label: String,
     /// The Outline row of `document` that names it.
-    pub row: u64,
+    pub row: SelectionKey,
 }
 
 #[derive(Debug, Clone)]

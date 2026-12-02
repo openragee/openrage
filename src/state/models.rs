@@ -1,12 +1,12 @@
 use super::capabilities;
 use super::document::DocPayload;
-use crate::ui::panels::selection_ids::{dict_entry_id, DOC_ROOT_SEL};
+use super::selection::SelectionKey;
 
 #[derive(Debug, Clone)]
 pub struct DocumentModel {
     pub name: String,
 
-    pub selection_id: u64,
+    pub selection_id: SelectionKey,
 }
 
 pub enum ModelListing {
@@ -42,7 +42,7 @@ pub(crate) mod rows {
             (dict.codes.iter().zip(dict.entries.iter()))
                 .map(|(&hash, entry)| DocumentModel {
                     name: entry_label(entry.as_deref().map_or("", |d| d.name.as_str()), hash),
-                    selection_id: dict_entry_id(hash),
+                    selection_id: SelectionKey::dict_entry(hash),
                 })
                 .collect()
         }
@@ -69,7 +69,7 @@ pub(crate) mod rows {
                         .unwrap_or_else(|| format!("#{hash:08X}"));
                     DocumentModel {
                         name,
-                        selection_id: dict_entry_id(hash),
+                        selection_id: SelectionKey::dict_entry(hash),
                     }
                 })
                 .collect()
@@ -97,7 +97,7 @@ pub(crate) mod rows {
             } else {
                 name
             },
-            selection_id: DOC_ROOT_SEL,
+            selection_id: SelectionKey::DocRoot,
         }])
     }
 
@@ -120,7 +120,7 @@ pub(crate) mod rows {
             } else {
                 name.clone()
             },
-            selection_id: DOC_ROOT_SEL,
+            selection_id: SelectionKey::DocRoot,
         }])
     }
 
@@ -141,21 +141,21 @@ pub(crate) mod rows {
                     true => "(unnamed drawable)".to_string(),
                     false => name.clone(),
                 },
-                selection_id: DOC_ROOT_SEL,
+                selection_id: SelectionKey::DocRoot,
             }]);
         }
         // No field of a cloth names it, and the archive's names are encrypted.
         if let Resource::Cloth(_) = &**resource {
             return ModelListing::Models(vec![DocumentModel {
                 name: tr!("GTA VI Cloth").to_string(),
-                selection_id: DOC_ROOT_SEL,
+                selection_id: SelectionKey::DocRoot,
             }]);
         }
         let models: Vec<DocumentModel> =
             crate::state::gta6_resource::dictionary_drawables(resource)
                 .map(|(code, d)| DocumentModel {
                     name: entry_label(&d.name, code),
-                    selection_id: dict_entry_id(code),
+                    selection_id: SelectionKey::dict_entry(code),
                 })
                 .collect();
         if models.is_empty() {
@@ -179,7 +179,7 @@ pub(crate) mod rows {
                         .map_or("", crate::state::cloth_helpers::cloth_name),
                     hash,
                 ),
-                selection_id: dict_entry_id(hash),
+                selection_id: SelectionKey::dict_entry(hash),
             })
             .collect();
         if models.is_empty() {

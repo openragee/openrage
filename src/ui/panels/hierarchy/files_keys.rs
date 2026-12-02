@@ -88,7 +88,8 @@ pub(super) fn handle(ui: &egui::Ui, state: &mut AppState, listing: &Listing, per
     let focus = state
         .selection
         .selected(doc)
-        .and_then(|f| order.iter().position(|&id| id.raw() == f));
+        .and_then(SelectionKey::archive_node)
+        .and_then(|f| order.iter().position(|&id| id == f));
 
     let target = if keys.home {
         Some(0)
@@ -106,10 +107,18 @@ pub(super) fn handle(ui: &egui::Ui, state: &mut AppState, listing: &Listing, per
     } else {
         None
     };
-    let raw_order = || order.iter().map(|id| id.raw()).collect::<Vec<_>>();
+    let key_order = || {
+        order
+            .iter()
+            .copied()
+            .map(SelectionKey::ArchiveNode)
+            .collect::<Vec<_>>()
+    };
     if let Some(&to) = target.and_then(|at| order.get(at)) {
         if keys.extend && focus.is_some() {
-            state.selection.select_range(doc, to.raw(), &raw_order());
+            state
+                .selection
+                .select_range(doc, SelectionKey::ArchiveNode(to), &key_order());
         } else {
             select_row(state, doc, to);
         }
@@ -118,8 +127,12 @@ pub(super) fn handle(ui: &egui::Ui, state: &mut AppState, listing: &Listing, per
 
     if keys.all {
         if let (Some(&first), Some(&last)) = (order.first(), order.last()) {
-            state.selection.select(doc, first.raw());
-            state.selection.select_range(doc, last.raw(), &raw_order());
+            state
+                .selection
+                .select(doc, SelectionKey::ArchiveNode(first));
+            state
+                .selection
+                .select_range(doc, SelectionKey::ArchiveNode(last), &key_order());
         }
     }
     if keys.preview {
@@ -133,7 +146,7 @@ pub(super) fn handle(ui: &egui::Ui, state: &mut AppState, listing: &Listing, per
     let Some(focused) = state
         .selection
         .selected(doc)
-        .map(RpfNodeId)
+        .and_then(SelectionKey::archive_node)
         .filter(|f| order.contains(f))
     else {
         return;
@@ -166,7 +179,8 @@ fn type_ahead(now: f64, state: &mut AppState, listing: &Listing, typed: &str) {
     let focus = state
         .selection
         .selected(doc)
-        .and_then(|f| names.iter().position(|(id, _)| id.raw() == f));
+        .and_then(SelectionKey::archive_node)
+        .and_then(|f| names.iter().position(|(id, _)| *id == f));
     let whole = names.iter().position(|(_, name)| name.starts_with(&wanted));
     let one_letter = wanted
         .chars()

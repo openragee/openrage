@@ -9,21 +9,28 @@ use super::document::{DocumentId, RpfNodeId};
 use super::explorer::Place;
 use super::extract_job::TypeFilter;
 use super::rpf_session::RpfEditSession;
+use super::selection::SelectionKey;
 use super::{AppState, DocPayload, LoadingState};
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 
 /// A row in one document: an archive entry, or the document itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location {
     pub doc: DocumentId,
-    pub node: u64,
+    pub node: SelectionKey,
 }
 
 impl Location {
     pub fn document(doc: DocumentId) -> Self {
         Self {
             doc,
-            node: DOC_ROOT_SEL,
+            node: SelectionKey::DocRoot,
+        }
+    }
+
+    pub fn archive_node(doc: DocumentId, node: RpfNodeId) -> Self {
+        Self {
+            doc,
+            node: SelectionKey::ArchiveNode(node),
         }
     }
 }
@@ -53,7 +60,7 @@ pub enum Arrival {
 /// Places in one source a walk is on its way to, each with the row it reached.
 #[derive(Debug)]
 struct Walk {
-    to: Vec<(Place, Option<RpfNodeId>)>,
+    to: Vec<(Place, Option<SelectionKey>)>,
     then: Arrival,
 }
 
@@ -67,7 +74,7 @@ pub struct Navigation {
     pub reveal: Option<Location>,
     /// A row the Outline should open its way down to and scroll to on the next
     /// frame it draws.
-    pub pending_outline_reveal: Option<(DocumentId, u64)>,
+    pub pending_outline_reveal: Option<(DocumentId, SelectionKey)>,
     /// Places whose document is still loading, or whose path runs through an
     /// archive nobody has expanded yet.
     pending: Option<Walk>,
@@ -215,11 +222,12 @@ impl AppState {
         let Some(doc) = self.document(at.doc) else {
             return false;
         };
-        if at.node == DOC_ROOT_SEL {
+        if at.node == SelectionKey::DocRoot {
             return true;
         }
-        match &doc.payload {
-            DocPayload::Rpf(rpf) => rpf.session.node(RpfNodeId(at.node)).is_some(),
+        match (&doc.payload, at.node) {
+            (DocPayload::Rpf(rpf), SelectionKey::ArchiveNode(id)) => rpf.session.node(id).is_some(),
+            (DocPayload::Rpf(_), _) => false,
             _ => true,
         }
     }
@@ -232,10 +240,14 @@ impl AppState {
         if !self.location_exists(at) {
             return false;
         }
-        let bound = self.document(at.doc).and_then(|d| match &d.payload {
-            DocPayload::Rpf(rpf) => rpf.entry_documents.get(&RpfNodeId(at.node)).copied(),
-            _ => None,
-        });
+        let bound = self
+            .document(at.doc)
+            .and_then(|d| match (&d.payload, at.node) {
+                (DocPayload::Rpf(rpf), SelectionKey::ArchiveNode(id)) => {
+                    rpf.entry_documents.get(&id).copied()
+                }
+                _ => None,
+            });
         self.activate_if_shown(at.doc);
         if let Some(bound) = bound {
             self.activate_if_shown(bound);
@@ -244,8 +256,8 @@ impl AppState {
         self.navigation.reveal = Some(at);
         // A row of a scan's list shows its body, as a click on it does: its archive's own tab
         // is of a workspace the body's is not, so the row alone would change nothing on screen.
-        if at.node != DOC_ROOT_SEL {
-            self.show_scanned_row(at.doc, at.node);
+        if let SelectionKey::Row(offset) = at.node {
+            self.show_scanned_row(at.doc, offset);
         }
         true
     }
@@ -275,7 +287,12 @@ impl AppState {
         };
         let (doc, node) = match active.rpf_entry_binding {
             Some(binding) => (binding.parent_doc_id, Some(binding.entry_id)),
-            None => (active.id, self.selection.selected(active.id).map(RpfNodeId)),
+            None => (
+                active.id,
+                self.selection
+                    .selected(active.id)
+                    .and_then(SelectionKey::archive_node),
+            ),
         };
         let Some(document) = self.document(doc) else {
             return Vec::new();
@@ -297,10 +314,7 @@ impl AppState {
             };
             steps.push(Crumb {
                 label: n.name.clone(),
-                to: Location {
-                    doc,
-                    node: at.raw(),
-                },
+                to: Location::archive_node(doc, at),
             });
             at = parent;
         }
@@ -315,15 +329,15 @@ impl AppState {
         let tree_row = (doc.path.as_deref())
             .and_then(|path| super::rpf_archive_open::tree_open::row_of(self, path));
         if let Some(binding) = doc.rpf_entry_binding.or(tree_row) {
-            return self.place_of(Location {
-                doc: binding.parent_doc_id,
-                node: binding.entry_id.raw(),
-            });
+            return self.place_of(Location::archive_node(
+                binding.parent_doc_id,
+                binding.entry_id,
+            ));
         }
         let source = doc.path.as_deref()?;
         let inner = match (&doc.payload, at.node) {
-            (_, DOC_ROOT_SEL) => String::new(),
-            (DocPayload::Rpf(rpf), node) => rpf.session.path_of(RpfNodeId(node))?,
+            (_, SelectionKey::DocRoot) => String::new(),
+            (DocPayload::Rpf(rpf), SelectionKey::ArchiveNode(node)) => rpf.session.path_of(node)?,
             _ => String::new(),
         };
         Place::new(source, &inner)
@@ -354,7 +368,7 @@ impl AppState {
 
     /// Go to `inners` in `source`, opening it and every archive on the way as the tree does, then do what `then` says.
     pub fn walk_to(&mut self, source: &Path, inners: Vec<String>, then: Arrival) {
-        let to: Vec<(Place, Option<RpfNodeId>)> = inners
+        let to: Vec<(Place, Option<SelectionKey>)> = inners
             .iter()
             .filter_map(|inner| Place::new(source, inner))
             .map(|place| (place, None))
@@ -405,18 +419,21 @@ impl AppState {
             if reached.is_some() {
                 return true;
             }
+            if place.inner.is_empty() {
+                if self.document(doc_id).is_some() {
+                    *reached = Some(SelectionKey::DocRoot);
+                    return true;
+                }
+                self.show_warning_toast(format!("{} no longer exists", place.label()));
+                return false;
+            }
             let resolved = match self.document(doc_id).map(|d| &d.payload) {
                 Some(DocPayload::Rpf(rpf)) => resolve_path(&rpf.session, &place.inner),
-                Some(_) if place.inner.is_empty() => Resolved::Found(RpfNodeId(DOC_ROOT_SEL)),
                 _ => Resolved::Missing,
             };
             match resolved {
                 Resolved::Found(node) => {
-                    *reached = Some(if place.inner.is_empty() {
-                        RpfNodeId(DOC_ROOT_SEL)
-                    } else {
-                        node
-                    });
+                    *reached = Some(SelectionKey::ArchiveNode(node));
                     true
                 }
                 Resolved::Unloaded(node) => {
@@ -440,36 +457,30 @@ impl AppState {
             self.navigation.pending = Some(walk);
             return;
         }
-        let rows: Vec<RpfNodeId> = walk.to.iter().filter_map(|(_, row)| *row).collect();
+        let reached: Vec<SelectionKey> = walk.to.iter().filter_map(|(_, row)| *row).collect();
         match walk.then {
             Arrival::Reveal => {
-                let node = rows.first().copied().unwrap_or(RpfNodeId(DOC_ROOT_SEL));
+                let node = reached.first().copied().unwrap_or(SelectionKey::DocRoot);
                 let archive = matches!(
                     self.document(doc_id).map(|d| &d.payload),
                     Some(DocPayload::Rpf(_))
                 );
                 // ⚠ A file of its own has no row in Files, so revealing it shows it.
-                if node.raw() == DOC_ROOT_SEL && !archive {
+                if node == SelectionKey::DocRoot && !archive {
                     self.set_active_document(doc_id);
                 }
-                self.navigate_to(Location {
-                    doc: doc_id,
-                    node: node.raw(),
-                });
+                self.navigate_to(Location { doc: doc_id, node });
             }
             Arrival::Open => {
-                let Some(&node) = rows.first() else {
+                let Some(&key) = reached.first() else {
                     return;
                 };
                 // ⚠ The source itself, such as a closed tab reopened, has no row to open.
-                if node.raw() == DOC_ROOT_SEL {
+                let SelectionKey::ArchiveNode(node) = key else {
                     self.set_active_document(doc_id);
                     return;
-                }
-                let at = Location {
-                    doc: doc_id,
-                    node: node.raw(),
                 };
+                let at = Location::archive_node(doc_id, node);
                 let folder = match self.document(doc_id).map(|d| &d.payload) {
                     Some(DocPayload::Rpf(rpf)) => {
                         rpf.session.node(node).is_some_and(|n| n.is_dir())
@@ -481,17 +492,22 @@ impl AppState {
                 } else {
                     // ⚠ As the tree's double click does, and not `navigate_to`: making the
                     // archive active first switches the workspace away and back while the file loads.
-                    self.selection.select(doc_id, node.raw());
+                    self.selection
+                        .select(doc_id, SelectionKey::ArchiveNode(node));
                     self.navigation.visit(at);
                     self.open_rpf_entry(doc_id, node);
                 }
             }
             Arrival::Extract { dest, form, filter } => {
+                let rows: Vec<RpfNodeId> =
+                    reached.iter().filter_map(|&k| k.archive_node()).collect();
                 if !rows.is_empty() {
                     self.extract_rpf_nodes(doc_id, rows, dest, form, filter);
                 }
             }
             Arrival::Batch { kind, folder } => {
+                let rows: Vec<RpfNodeId> =
+                    reached.iter().filter_map(|&k| k.archive_node()).collect();
                 if !rows.is_empty() {
                     self.batch_export(doc_id, &rows, kind, folder);
                 }
@@ -529,19 +545,19 @@ mod tests {
     use super::*;
     use crate::state::DocumentKind;
 
-    fn at(doc: DocumentId, node: u64) -> Location {
-        Location { doc, node }
+    fn at(doc: DocumentId, node: RpfNodeId) -> Location {
+        Location::archive_node(doc, node)
     }
 
     #[test]
     fn closing_a_document_forgets_every_location_in_it() {
         let mut nav = Navigation::default();
-        nav.visit(at(DocumentId(1), 10));
-        nav.visit(at(DocumentId(2), 20));
-        nav.visit(at(DocumentId(1), 30));
+        nav.visit(at(DocumentId(1), RpfNodeId(10)));
+        nav.visit(at(DocumentId(2), RpfNodeId(20)));
+        nav.visit(at(DocumentId(1), RpfNodeId(30)));
         nav.forget(DocumentId(1));
         assert_eq!(nav.current(), None);
-        assert_eq!(nav.back(|_| true), Some(at(DocumentId(2), 20)));
+        assert_eq!(nav.back(|_| true), Some(at(DocumentId(2), RpfNodeId(20))));
         assert_eq!(nav.back(|_| true), None);
     }
 
@@ -572,8 +588,8 @@ mod tests {
     fn back_in_files_keeps_the_workspace() {
         use crate::state::Workspace;
         let (mut state, doc, gta5, file) = state_with_archive();
-        state.navigate_to(at(doc, gta5.raw()));
-        state.navigate_to(at(doc, file.raw()));
+        state.navigate_to(at(doc, gta5));
+        state.navigate_to(at(doc, file));
         let model = state.new_empty_document(DocumentKind::Ydr);
         assert_eq!(state.active_workspace, Workspace::Model);
 
@@ -583,8 +599,11 @@ mod tests {
             (Workspace::Model, Some(model)),
             "Back took the model off screen"
         );
-        assert_eq!(state.selection.selected(doc), Some(gta5.raw()));
-        assert_eq!(state.navigation.reveal, Some(at(doc, gta5.raw())));
+        assert_eq!(
+            state.selection.selected(doc),
+            Some(SelectionKey::ArchiveNode(gta5))
+        );
+        assert_eq!(state.navigation.reveal, Some(at(doc, gta5)));
 
         state.navigate_to(Location::document(doc));
         assert_eq!(
@@ -629,12 +648,13 @@ mod tests {
         let row = state
             .selection
             .selected(doc)
+            .and_then(SelectionKey::archive_node)
             .expect("the copy's row is selected");
         let Some(DocPayload::Rpf(rpf)) = state.document(doc).map(|d| &d.payload) else {
             panic!("a folder opens as a tree");
         };
         assert_eq!(
-            rpf.session.path_of(RpfNodeId(row)).as_deref(),
+            rpf.session.path_of(row).as_deref(),
             Some("mods/update/update.rpf")
         );
         assert_eq!(state.navigation.reveal, Some(at(doc, row)));

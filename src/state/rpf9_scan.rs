@@ -641,7 +641,10 @@ impl super::AppState {
     pub fn scan_row_on_screen(&self, scan: super::DocumentId) -> Option<u64> {
         let active = self.active_document()?;
         if active.id == scan {
-            return self.selection.selected(scan);
+            return self
+                .selection
+                .selected(scan)
+                .and_then(super::SelectionKey::row);
         }
         let stem = active.path.as_deref()?.file_stem()?.to_str()?;
         u64::from_str_radix(stem.strip_prefix("0x")?, 16).ok()
@@ -707,10 +710,11 @@ impl super::AppState {
                 // A step of history to its row shows the body again.
                 let row = super::navigation::Location {
                     doc,
-                    node: find.offset,
+                    node: super::SelectionKey::Row(find.offset),
                 };
                 self.navigation.visit(row);
-                self.selection.select(doc, find.offset);
+                self.selection
+                    .select(doc, super::SelectionKey::Row(find.offset));
                 self.open_scanned_path(path, preview);
             }
             Err(why) => self.show_info_toast(why),

@@ -86,7 +86,7 @@ fn ydd_draw_entry_row(
     hash: u32,
     label: &str,
 ) {
-    let sel = dict_entry_id(hash);
+    let sel = SelectionKey::dict_entry(hash);
     let row_id = id_root.with(("ydd_entry", idx, hash));
     consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
     let selected = state.selection.is_selected(doc_id, sel);
@@ -174,7 +174,7 @@ pub(super) fn ydd_entry_section_textures(
         },
         |ui| {
             for (i, (name, width, height, _)) in rows.iter().enumerate() {
-                let sel = dict_entry_part_id(entry_hash, YPT_MODEL_KIND_TEXTURE, i as u32);
+                let sel = SelectionKey::dict_part(entry_hash, DictPart::Texture(i as u32));
                 let selected = state.selection.is_selected(doc_id, sel);
                 let color = if selected {
                     theme::ACCENT_TEXT
@@ -221,7 +221,7 @@ fn ydd_entry_section_lights(
         },
         |ui| {
             for (i, light_type) in lights.iter().enumerate() {
-                let sel = dict_entry_part_id(entry_hash, YPT_MODEL_KIND_LIGHT, i as u32);
+                let sel = SelectionKey::dict_part(entry_hash, DictPart::Light(i as u32));
                 let selected = state.selection.is_selected(doc_id, sel);
                 let color = if selected {
                     theme::ACCENT_TEXT
@@ -257,7 +257,7 @@ pub(super) fn ydd_entry_bound_row(
     bound_type: &str,
     _id_root: egui::Id,
 ) {
-    let sel = dict_entry_part_id(entry_hash, YPT_MODEL_KIND_BOUND, 0);
+    let sel = SelectionKey::dict_part(entry_hash, DictPart::Bound(0));
     let selected = state.selection.is_selected(doc_id, sel);
     let color = if selected {
         theme::ACCENT_TEXT

@@ -8,7 +8,6 @@ use or_io::gta5::Vec4V;
 
 use super::*;
 use crate::state::bone_numbers::{euler_degrees, BoneEdit};
-use crate::ui::panels::selection_ids::{payload_index, section_of, SECT_SKEL};
 
 /// A bone's name, position, rotation in degrees and scale, as the fields show them.
 type Shown = Arc<(String, [f32; 3], [f32; 3], [f32; 3])>;
@@ -17,11 +16,13 @@ pub(super) fn draw(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     use crate::state::gta6_entry_skeletons::{entry_bone_of, entry_of, shown as shown_skeleton};
-    let own =
-        (selection.filter(|s| section_of(*s) == SECT_SKEL)).map(|s| payload_index(s) as usize);
+    let own = match selection {
+        Some(SelectionKey::Skeleton(i)) => Some(i as usize),
+        _ => None,
+    };
     let entry = selection.and_then(entry_bone_of).map(|(_, bone)| bone);
     let Some(bone) = own.or(entry) else {
         return;

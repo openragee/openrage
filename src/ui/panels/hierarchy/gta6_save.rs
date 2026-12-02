@@ -274,7 +274,9 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
         if !all && !tree.holds(&row.value) {
             continue;
         }
-        let selected = state.selection.is_selected(doc_id, k as u64);
+        let selected = state
+            .selection
+            .is_selected(doc_id, SelectionKey::Row(k as u64));
         let id = id_root.with(k);
         let response = collapsing_row(
             ui,
@@ -284,7 +286,7 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
             |ui| tree.members(ui, id, k, &mut Vec::new(), &row.value, all),
         );
         if response.clicked() {
-            clicked = Some(k as u64);
+            clicked = Some(SelectionKey::Row(k as u64));
         }
         tree.menu(&response, k, &[], &row.value, false);
     }
@@ -303,7 +305,12 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
 }
 
 /// The save's facts in the centre, under the status line of the row picked.
-fn draw_facts(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, selection: Option<u64>) {
+fn draw_facts(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc_id: DocumentId,
+    selection: Option<SelectionKey>,
+) {
     let Some(DocPayload::Gta6Save(doc)) = state.document(doc_id).map(|d| &d.payload) else {
         return;
     };

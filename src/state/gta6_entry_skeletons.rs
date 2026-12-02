@@ -6,10 +6,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use or_io::gta6::headerless::{read_dictionary_skeletons, Resource, Skeleton};
 
+use super::selection::{DictPart, SelectionKey};
 use super::{DocPayload, Document};
-use crate::ui::panels::selection_ids::{
-    dict_entry_unpack_part, is_dict_entry_selection, YPT_MODEL_KIND_BONE,
-};
 
 type Held = BTreeMap<PathBuf, Vec<(u32, Skeleton)>>;
 
@@ -61,29 +59,30 @@ pub(super) fn swap(path: &Path, code: u32, skeleton: &mut Skeleton) -> bool {
 }
 
 /// The code of the dictionary entry `selection` is in, where `doc` is a scanned dictionary.
-pub(crate) fn entry_of(doc: &Document, selection: Option<u64>) -> Option<u32> {
+pub(crate) fn entry_of(doc: &Document, selection: Option<SelectionKey>) -> Option<u32> {
     let DocPayload::Gta6Drawable(resource) = &doc.payload else {
         return None;
     };
     if !matches!(**resource, Resource::Dictionary(_)) {
         return None;
     }
-    let selection = selection.filter(|s| is_dict_entry_selection(*s))?;
-    Some(dict_entry_unpack_part(selection).0)
+    selection?.dict_hash()
 }
 
 /// The entry code and the bone `selection` names in a dictionary's Outline, where it names a bone.
-pub(crate) fn entry_bone_of(selection: u64) -> Option<(u32, usize)> {
-    if !is_dict_entry_selection(selection) {
-        return None;
+pub(crate) fn entry_bone_of(selection: SelectionKey) -> Option<(u32, usize)> {
+    match selection {
+        SelectionKey::DictEntry {
+            hash,
+            part: DictPart::Bone(bone),
+        } => Some((hash, bone as usize)),
+        _ => None,
     }
-    let (code, kind, bone) = dict_entry_unpack_part(selection);
-    (kind == YPT_MODEL_KIND_BONE).then_some((code, bone as usize))
 }
 
 /// The skeleton `doc` shows for `selection`: its own, the selected dictionary entry's, or for an
 /// unselected dictionary its first entry's skeleton.
-pub(crate) fn shown(doc: &Document, selection: Option<u64>) -> Option<Skeleton> {
+pub(crate) fn shown(doc: &Document, selection: Option<SelectionKey>) -> Option<Skeleton> {
     let path = doc.path.as_deref()?;
     match entry_of(doc, selection) {
         Some(code) => of(path, code),

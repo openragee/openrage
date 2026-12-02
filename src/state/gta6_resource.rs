@@ -215,13 +215,15 @@ fn fragment_lines(r: &DrawableWithBound, shaders: bool, lines: &mut Vec<String>)
 }
 
 /// The drawable a scanned body shows: its own, its fragment's, or the dictionary entry `selection` names.
-pub(crate) fn drawable_of(resource: &Resource, selection: Option<u64>) -> Option<&Drawable> {
-    use crate::ui::panels::selection_ids::{dict_entry_unpack_part, is_dict_entry_selection};
+pub(crate) fn drawable_of(
+    resource: &Resource,
+    selection: Option<super::SelectionKey>,
+) -> Option<&Drawable> {
     match resource {
         Resource::Drawable(d) => Some(d),
         Resource::DrawableWithBound(r) => Some(&r.drawable),
         Resource::Dictionary(dict) => {
-            let code = dict_entry_unpack_part(selection.filter(|s| is_dict_entry_selection(*s))?).0;
+            let code = selection?.dict_hash()?;
             (dict.entries.iter()).find_map(|(c, e)| match e {
                 Ok(Entry::Drawable(d)) if *c == code => Some(&**d),
                 _ => None,
@@ -247,7 +249,10 @@ pub(crate) fn dictionary_drawables(
 
 /// What the inspector says of a scanned body the model view draws, and of the drawable `selection`
 /// shows, whose shaders it lists as [`material_rows`].
-pub(crate) fn body_lines(resource: &Resource, selection: Option<u64>) -> Vec<String> {
+pub(crate) fn body_lines(
+    resource: &Resource,
+    selection: Option<super::SelectionKey>,
+) -> Vec<String> {
     let mut lines = Vec::new();
     match resource {
         Resource::Bound(b) => bound_lines(b, true, &mut lines),

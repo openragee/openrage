@@ -690,7 +690,7 @@ pub(super) fn draw_ypt_domain_mut<T: ParticleTarget>(
     doc_id: DocumentId,
     eff_idx: usize,
     em_idx: usize,
-    kind: u64,
+    kind: YptDomainKind,
 ) {
     let mut dirty = false;
     let before;
@@ -716,19 +716,14 @@ pub(super) fn draw_ypt_domain_mut<T: ParticleTarget>(
         };
         before = rule.clone();
         let domain_label = match kind {
-            YPT_DOMAIN_CREATION => "Creation Domain",
-            YPT_DOMAIN_TARGET => "Target / Velocity Domain",
-            YPT_DOMAIN_ATTRACTOR => "Attractor Domain",
-            _ => "Domain",
+            YptDomainKind::Creation => "Creation Domain",
+            YptDomainKind::Target => "Target / Velocity Domain",
+            YptDomainKind::Attractor => "Attractor Domain",
         };
         let obj = match kind {
-            YPT_DOMAIN_CREATION => &mut rule.creation_domain_obj,
-            YPT_DOMAIN_TARGET => &mut rule.target_domain_obj,
-            YPT_DOMAIN_ATTRACTOR => &mut rule.attractor_domain_obj,
-            _ => {
-                empty(ui, tr!("Selection is no longer valid"));
-                return;
-            }
+            YptDomainKind::Creation => &mut rule.creation_domain_obj,
+            YptDomainKind::Target => &mut rule.target_domain_obj,
+            YptDomainKind::Attractor => &mut rule.attractor_domain_obj,
         };
         let Some(domain) = obj.domain.as_deref_mut() else {
             empty(ui, tr!("This emitter rule has no such domain"));

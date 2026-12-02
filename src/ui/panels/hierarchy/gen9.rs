@@ -46,7 +46,7 @@ pub(super) fn draw_ytd_gen9(ui: &mut egui::Ui, state: &mut AppState, doc_id: Doc
         if filter_active && !name.to_ascii_lowercase().contains(&filter_lc) {
             continue;
         }
-        let sel_id = name_hash(name);
+        let sel_id = SelectionKey::YtdTexture(name_hash(name));
         let selected = state.selection.is_selected(doc_id, sel_id);
         let label_color = if selected {
             theme::ACCENT_TEXT

@@ -4,7 +4,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use or_renderer::{MeshDraw, OrbitCamera, ShadingMode, ViewportRenderer};
 
 use crate::render::meshes::{MeshUpload, TileJob};
-use crate::state::DocumentId;
+use crate::state::{DocumentId, SelectionKey};
 
 pub const TILE_PX: u32 = 256;
 
@@ -22,7 +22,7 @@ pub const TILE_YAW: f32 = -std::f32::consts::FRAC_PI_3;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ThumbKey {
     pub doc: DocumentId,
-    pub selection: u64,
+    pub selection: SelectionKey,
     pub payload_epoch: u64,
     /// ⚠ The look as well as the contents: a tile is drawn in the viewport's mode, with its
     /// channel and its level of detail, and is kept until its key changes.
@@ -33,7 +33,7 @@ pub struct ThumbKey {
 
 impl ThumbKey {
     /// The tile of `selection` in `doc` as it stands.
-    pub fn of(doc: &crate::state::Document, selection: u64) -> Self {
+    pub fn of(doc: &crate::state::Document, selection: SelectionKey) -> Self {
         Self {
             doc: doc.id,
             selection,
@@ -341,7 +341,7 @@ fn tile_camera(centre: glam::Vec3, radius: f32) -> OrbitCamera {
 pub fn geometry_for(
     state: &crate::state::AppState,
     doc: &crate::state::Document,
-    selection: u64,
+    selection: crate::state::SelectionKey,
 ) -> Vec<MeshUpload> {
     use crate::state::capabilities::{self, GeometryRequest};
 
@@ -379,7 +379,7 @@ mod tests {
         let mut thumbs = ThumbnailRenderer::new(wgpu::TextureFormat::Rgba8UnormSrgb);
         let key = |selection| ThumbKey {
             doc: crate::state::DocumentId(1),
-            selection,
+            selection: SelectionKey::Row(selection),
             payload_epoch: 0,
             ..ThumbKey::default()
         };
@@ -389,14 +389,19 @@ mod tests {
         let (go, wait) = channel::<()>();
         let mut wait = Some(wait);
         let mut job = |key: &ThumbKey| -> Option<TileJob> {
-            let wait = wait.take().filter(|_| key.selection == 0)?;
+            let wait = wait
+                .take()
+                .filter(|_| key.selection == SelectionKey::Row(0))?;
             Some(Box::new(move || {
                 let _ = wait.recv();
                 Vec::new()
             }))
         };
         let (drawn, meshes) = thumbs.next_to_draw(&mut job).expect("the tile behind it");
-        assert_eq!((drawn.selection, meshes.is_none()), (1, true));
+        assert_eq!(
+            (drawn.selection, meshes.is_none()),
+            (SelectionKey::Row(1), true)
+        );
         assert!(
             thumbs.next_to_draw(&mut job).is_none(),
             "its meshes are not here yet"
@@ -414,7 +419,10 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         };
-        assert_eq!((drawn.selection, meshes.is_some()), (0, true));
+        assert_eq!(
+            (drawn.selection, meshes.is_some()),
+            (SelectionKey::Row(0), true)
+        );
         assert!(!thumbs.has_pending());
     }
 }

@@ -81,7 +81,10 @@ pub(super) fn draw_rpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
     let rows = list_rows(ui.ctx(), state, doc_id, id_root);
     let reveal = (state.navigation.reveal)
         .filter(|at| at.doc == doc_id)
-        .and_then(|at| (rows.iter()).position(|row| !row.pending && row.node.raw() == at.node));
+        .and_then(|at| {
+            rows.iter()
+                .position(|row| !row.pending && SelectionKey::ArchiveNode(row.node) == at.node)
+        });
     if reveal.is_some() {
         state.navigation.reveal = None;
     }
@@ -286,7 +289,7 @@ pub(super) fn rpf_context_menu(
         .selection
         .selected_ids(doc_id)
         .into_iter()
-        .map(RpfNodeId)
+        .filter_map(SelectionKey::archive_node)
         .collect();
     let acts_on_selection = selection.len() > 1 && selection.contains(&node_id);
     response.context_menu(|ui| {
@@ -477,10 +480,7 @@ pub(super) fn rpf_context_menu(
                 commands::offer(ui, state, action, &target, asked);
             }
         });
-        let at = Location {
-            doc: doc_id,
-            node: node_id.raw(),
-        };
+        let at = Location::archive_node(doc_id, node_id);
         let favourite = super::files_menu::favourite_action(state, at);
         commands::offer(ui, state, favourite, &target, asked);
         ui.separator();

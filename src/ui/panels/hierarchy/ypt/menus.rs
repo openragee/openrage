@@ -85,7 +85,7 @@ pub(super) fn add_menu_for_effect(
         ops.push(YptDeferredOp::DuplicateEffect(effect_idx));
         ui.close_kind(egui::UiKind::Menu);
     }
-    delete_item(ui, state, doc_id, ypt_effect_id(effect_idx), ops);
+    delete_item(ui, state, doc_id, SelectionKey::YptEffect(effect_idx), ops);
 }
 
 /// Whether the list `doc` holds saves in place, so no rule is made in it from nothing.
@@ -98,7 +98,7 @@ fn delete_item(
     ui: &mut egui::Ui,
     state: &AppState,
     doc: DocumentId,
-    id: u64,
+    id: SelectionKey,
     ops: &mut Vec<YptDeferredOp>,
 ) {
     use crate::ui::commands::{self, Action, Target};
@@ -192,7 +192,7 @@ pub(super) fn add_menu_for_lib_emitter_rule(
         )));
         ui.close_kind(egui::UiKind::Menu);
     }
-    delete_item(ui, state, doc_id, ypt_emitter_lib_id(idx), ops);
+    delete_item(ui, state, doc_id, SelectionKey::YptEmitterLib(idx), ops);
 }
 
 pub(super) fn add_menu_for_lib_particle_rule(
@@ -217,7 +217,7 @@ pub(super) fn add_menu_for_lib_particle_rule(
         )));
         ui.close_kind(egui::UiKind::Menu);
     }
-    delete_item(ui, state, doc_id, ypt_particle_lib_id(idx), ops);
+    delete_item(ui, state, doc_id, SelectionKey::YptParticleLib(idx), ops);
 }
 
 /// A behaviour row's menu: a copy of it given to a rule that lists none of its class.

@@ -119,7 +119,7 @@ fn register_synthetic_format() -> FormatId {
     id
 }
 
-fn synthetic_summary(payload: &DocPayload, _selection: u64) -> String {
+fn synthetic_summary(payload: &DocPayload, _selection: crate::state::SelectionKey) -> String {
     let DocPayload::Registered { data, .. } = payload else {
         return String::new();
     };

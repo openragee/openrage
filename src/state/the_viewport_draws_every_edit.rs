@@ -8,10 +8,9 @@ use super::an_edit_stays_where_it_was_made::{
     drawable_with_a_material, edit_a_material, grid_row, open,
 };
 use super::document_io::empty_file_bytes_for_kind;
-use super::{AppState, DocPayload, DocumentId, DocumentKind};
+use super::{AppState, DocPayload, DocumentId, DocumentKind, SelectionKey};
 use crate::render::thumbnails::ThumbKey;
 use crate::render::viewport::{LinesCacheKey, MeshCacheKey};
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 
 type Keys = (MeshCacheKey, LinesCacheKey, ThumbKey);
 
@@ -21,7 +20,7 @@ fn keys(state: &AppState, doc: DocumentId) -> Keys {
     (
         MeshCacheKey::of(state, doc, 0),
         LinesCacheKey::of(state, doc),
-        ThumbKey::of(document, DOC_ROOT_SEL),
+        ThumbKey::of(document, SelectionKey::DocRoot),
     )
 }
 

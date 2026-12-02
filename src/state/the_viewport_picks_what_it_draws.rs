@@ -16,14 +16,10 @@ use super::prefs::Prefs;
 use super::textures::FRAGMENT_ENTRY_HASH;
 use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
 use super::viewport_basics_for_inspecting_assets::the_outline_shows;
-use super::{AppState, DocPayload, DocumentId, MeshSource, SkeletonSource};
+use super::{AppState, DictPart, DocPayload, DocumentId, MeshSource, SelectionKey, SkeletonSource};
 use crate::render::bound_meshes::shapes::{box_bound, composite, sphere};
 use crate::render::viewport::pick::{select_under, Ray};
 use crate::state::Workspace;
-use crate::ui::panels::selection_ids::{
-    dict_entry_id, dict_entry_part_id, pack_index, pack_lod_sub_index, pack_selection, SECT_BOUND,
-    SECT_SKEL, YPT_MODEL_KIND_BONE, YPT_MODEL_KIND_BOUND, YPT_MODEL_KIND_LOD,
-};
 
 /// The hash a dictionary here holds its one entry under.
 pub(super) const HASH: u32 = 0x1234_5678;
@@ -120,39 +116,56 @@ impl Holder {
     }
 
     /// The row the Outline gives bone `bone`.
-    pub(super) fn bone(self, bone: u32) -> u64 {
+    pub(super) fn bone(self, bone: u32) -> SelectionKey {
         match self.hash() {
-            None => pack_index(SECT_SKEL, bone),
-            Some(hash) => dict_entry_part_id(hash, YPT_MODEL_KIND_BONE, bone),
+            None => SelectionKey::Skeleton(bone),
+            Some(hash) => SelectionKey::dict_part(hash, DictPart::Bone(bone)),
         }
     }
 
     /// The row the Outline gives the geometry `geometry` of the first model of the first level.
-    pub(super) fn geometry(self, geometry: u32) -> u64 {
+    pub(super) fn geometry(self, geometry: u32) -> SelectionKey {
         match self.hash() {
-            None => pack_selection(0, 0, Some(geometry)),
-            Some(hash) => {
-                let sub = pack_lod_sub_index(0, 0, Some(geometry as u16));
-                dict_entry_part_id(hash, YPT_MODEL_KIND_LOD, sub)
-            }
+            None => SelectionKey::Lod {
+                lod: 0,
+                model: 0,
+                geom: Some(geometry),
+            },
+            Some(hash) => SelectionKey::dict_part(
+                hash,
+                DictPart::Lod {
+                    lod: 0,
+                    model: 0,
+                    geom: Some(geometry as u16),
+                },
+            ),
         }
     }
 
     /// The row the Outline gives the first model of the first level.
-    pub(super) fn model(self) -> u64 {
+    pub(super) fn model(self) -> SelectionKey {
         match self.hash() {
-            None => pack_selection(0, 0, None),
-            Some(hash) => {
-                dict_entry_part_id(hash, YPT_MODEL_KIND_LOD, pack_lod_sub_index(0, 0, None))
-            }
+            None => SelectionKey::Lod {
+                lod: 0,
+                model: 0,
+                geom: None,
+            },
+            Some(hash) => SelectionKey::dict_part(
+                hash,
+                DictPart::Lod {
+                    lod: 0,
+                    model: 0,
+                    geom: None,
+                },
+            ),
         }
     }
 
     /// The row the Outline gives the bound's node `node`: an entry has the one.
-    pub(super) fn bound(self, node: u32) -> u64 {
+    pub(super) fn bound(self, node: u32) -> SelectionKey {
         match self.hash() {
-            None => pack_index(SECT_BOUND, node),
-            Some(hash) => dict_entry_part_id(hash, YPT_MODEL_KIND_BOUND, 0),
+            None => SelectionKey::Bound(node),
+            Some(hash) => SelectionKey::dict_part(hash, DictPart::Bound(0)),
         }
     }
 
@@ -455,7 +468,7 @@ fn a_click_reaches_a_mesh_source_drawn_beside_a_clip_dictionary() {
     for holder in Holder::ALL {
         let (mut state, mesh, clips) = previewing_a_triangle(holder, None);
         assert_eq!(state.active_document, Some(clips), "{holder:?}: the focus");
-        let clip_row = dict_entry_id(CLIP);
+        let clip_row = SelectionKey::dict_entry(CLIP);
         state.selection.select(clips, clip_row);
         let on_it = || ray(Vec3::new(0.25, 0.0, 0.25), -Vec3::Y, 3.0, egui::Vec2::ZERO);
 
@@ -504,7 +517,7 @@ pub(super) fn click_on_the_bone() -> Ray {
 #[test]
 fn a_pick_in_the_animation_workspace_leaves_the_clip_selected_and_the_box_names_it() {
     use crate::ui::panels::viewport_layout::overlay_text;
-    let clip_row = dict_entry_id(CLIP);
+    let clip_row = SelectionKey::dict_entry(CLIP);
     for holder in Holder::ALL {
         let (mut state, mesh, clips) = previewing_a_triangle(holder, None);
         state.selection.select(clips, clip_row);

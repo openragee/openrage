@@ -128,11 +128,17 @@ fn delete_pressed_with_several_rows_selected_says_why_nothing_was_deleted() {
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::FILES);
     state.selection.select(
         doc,
-        super::the_files_view_in_the_centre::node(&state, doc, "notes.txt").raw(),
+        crate::state::SelectionKey::ArchiveNode(super::the_files_view_in_the_centre::node(
+            &state,
+            doc,
+            "notes.txt",
+        )),
     );
     state.selection.toggle(
         doc,
-        super::the_files_view_in_the_centre::node(&state, doc, "big.bin").raw(),
+        crate::state::SelectionKey::ArchiveNode(super::the_files_view_in_the_centre::node(
+            &state, doc, "big.bin",
+        )),
     );
     assert!(
         state.toasts.iter().next().is_none(),
@@ -358,9 +364,7 @@ fn a_drawable_of_one_model_says_1_model_in_its_outline_and_its_gallery() {
 // The struct update the lint asks for does not compile: the list holds private fields.
 #[allow(clippy::field_reassign_with_default)]
 fn a_particle_models_geometry_selected(state: &mut AppState) -> DocumentId {
-    use crate::ui::panels::selection_ids::{
-        pack_lod_sub_index, ypt_model_part_id, YPT_MODEL_KIND_LOD,
-    };
+    use crate::state::{DictPart, SelectionKey};
     use or_io::decl::Gen8;
     use or_io::gta5::{GrmModel, PgDictionary, PtxFxList, RmcDrawable};
 
@@ -383,10 +387,17 @@ fn a_particle_models_geometry_selected(state: &mut AppState) -> DocumentId {
         None,
         None,
     );
-    let geometry = pack_lod_sub_index(0, 0, Some(0));
-    state
-        .selection
-        .select(doc, ypt_model_part_id(MODEL, YPT_MODEL_KIND_LOD, geometry));
+    state.selection.select(
+        doc,
+        SelectionKey::dict_part(
+            MODEL,
+            DictPart::Lod {
+                lod: 0,
+                model: 0,
+                geom: Some(0),
+            },
+        ),
+    );
     doc
 }
 
@@ -463,7 +474,9 @@ fn a_dictionary_of_one_texture_says_1_texture_in_its_outline_and_its_summary() {
         .collect();
         let summary = super::capabilities::for_payload(&payload)
             .and_then(|row| row.selection_summary)
-            .map_or_else(String::new, |summary| summary(&payload, 0));
+            .map_or_else(String::new, |summary| {
+                summary(&payload, crate::state::SelectionKey::DocRoot)
+            });
         for (view, texts) in [("outline", outline), ("summary", vec![summary])] {
             assert!(
                 texts.iter().any(|text| text.contains("1 texture")),

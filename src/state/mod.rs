@@ -334,6 +334,7 @@ mod scaleform;
 mod search_results_that_open;
 pub mod search_session;
 mod selection;
+pub mod selection_lookup;
 #[cfg(test)]
 mod settings_recents_and_small_editor_fixes;
 mod shader_defs;
@@ -1141,15 +1142,14 @@ impl AppState {
             self.file_watcher.watch(path.clone());
         }
         // A dictionary opens on its first entry: the viewport draws an entry only while it is selected.
-        let first_entry = crate::ui::panels::selection_ids::ydd_first_entry_hash(&doc.payload);
+        let first_entry = selection_lookup::ydd_first_entry_hash(&doc.payload);
         self.documents.push(doc);
         gta6_head::trim(&self.documents);
         self.remember_where_the_front_document_is_seen(id);
         self.active_document = Some(id);
         self.hide_start_page();
         if let Some(hash) = first_entry {
-            let entry = crate::ui::panels::selection_ids::dict_entry_id(hash);
-            self.selection.select(id, entry);
+            self.selection.select(id, SelectionKey::dict_entry(hash));
         }
         if !self.active_workspace.handles_kind(kind) {
             self.active_workspace = Workspace::for_kind(kind);

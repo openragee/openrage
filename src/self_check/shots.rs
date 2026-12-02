@@ -145,7 +145,7 @@ impl Shell {
                     .selection
                     .selected_ids(doc)
                     .into_iter()
-                    .map(crate::state::RpfNodeId)
+                    .filter_map(crate::state::SelectionKey::archive_node)
                     .collect();
                 if rows.is_empty() {
                     return Err("no row is selected to extract".into());

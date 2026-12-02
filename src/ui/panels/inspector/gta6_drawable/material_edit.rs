@@ -42,7 +42,7 @@ pub(super) fn draw(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let Some(DocPayload::Gta6Drawable(resource)) = state.document(doc_id).map(|d| &d.payload)
     else {
@@ -62,7 +62,7 @@ pub(super) fn draw(
         selection,
     );
     let id = egui::Id::new(("gta6_material_rows", doc_id));
-    let cached = ui.data(|d| d.get_temp::<((u64, usize, Option<u64>), Rows)>(id));
+    let cached = ui.data(|d| d.get_temp::<((u64, usize, Option<SelectionKey>), Rows)>(id));
     let rows = match cached.filter(|(s, _)| *s == stamp) {
         Some((_, rows)) => rows,
         None => {

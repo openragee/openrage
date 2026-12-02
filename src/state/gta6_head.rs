@@ -92,7 +92,7 @@ pub(crate) fn head_of(path: &Path) -> Option<Head> {
 /// shader group embeds.
 pub(super) fn texture_named<'p>(
     payload: &'p DocPayload,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
     name: &str,
 ) -> Option<Texture<'p>> {
     let DocPayload::Gta6Drawable(resource) = payload else {

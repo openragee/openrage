@@ -15,7 +15,7 @@ use crate::state::{AppState, DocumentId};
 type Slot<T> = Arc<Mutex<Option<Result<Arc<T>, String>>>>;
 /// What an arena is of: the document, what it held when it was read, the drawable picked in it
 /// and the level drawn.
-type Of = (DocumentId, u64, Option<u64>, usize);
+type Of = (DocumentId, u64, Option<crate::state::SelectionKey>, usize);
 
 /// What the traced writer is made of so far, across frames.
 #[derive(Default)]

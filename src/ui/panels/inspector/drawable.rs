@@ -18,7 +18,7 @@ pub(super) fn draw_drawable_texture(ui: &mut egui::Ui, tex: &GrcTexture, interna
 pub(super) fn draw_ydr_drawable_texture(
     ui: &mut egui::Ui,
     drawable: &RmcDrawable<Gen8>,
-    sel: u64,
+    target: u64,
     internals: bool,
 ) {
     let Some(group) = drawable.shader_group.as_deref() else {
@@ -29,12 +29,7 @@ pub(super) fn draw_ydr_drawable_texture(
         empty(ui, "(shader group has no texture dictionary)");
         return;
     };
-    let target = sel & !crate::ui::panels::selection_ids::SECT_MASK;
-    let found = (td.entries.iter().flatten()).find(|t| {
-        (crate::ui::panels::selection_ids::name_hash(&t.name)
-            & !crate::ui::panels::selection_ids::SECT_MASK)
-            == target
-    });
+    let found = (td.entries.iter().flatten()).find(|t| name_hash(&t.name) == target);
     match found {
         Some(tex) => draw_drawable_texture(ui, tex, internals),
         None => empty(ui, "Selection is no longer valid"),
@@ -44,12 +39,13 @@ pub(super) fn draw_ydr_drawable_texture(
 pub(super) fn draw_ydr_lod_geom(
     ui: &mut egui::Ui,
     drawable: &RmcDrawable<Gen8>,
-    sel: u64,
+    lod_idx: u8,
+    model_idx: u16,
+    geom_idx: Option<u32>,
     internals: bool,
 ) {
     use or_io::codec::mesh::VertexSource;
 
-    let (lod_idx, model_idx, geom_idx) = unpack_selection(sel);
     let Some(lod) = drawable.lod_group.lods.get(lod_idx as usize) else {
         return;
     };
@@ -174,12 +170,12 @@ pub(super) fn draw_ydr_light(ui: &mut egui::Ui, lights: &[CLightAttr], idx: usiz
     });
 }
 
-pub(super) fn draw_ydr_bound(ui: &mut egui::Ui, bound: Option<&PhBoundAny>, sel: u64) {
+pub(super) fn draw_ydr_bound(ui: &mut egui::Ui, bound: Option<&PhBoundAny>, target_idx: u32) {
     let Some(root) = bound else {
         return;
     };
-    let target_idx = payload_index(sel) as u64;
-    let target = if target_idx == root_selection_id() {
+    let target_idx = u64::from(target_idx);
+    let target = if target_idx == 0 {
         root
     } else {
         let mut idx = 0u64;

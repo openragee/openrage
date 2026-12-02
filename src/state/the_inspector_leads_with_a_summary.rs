@@ -205,10 +205,10 @@ mod no_vtable_word_count_or_pointer_shows_in_the_default_inspector_of_any_corpus
 }
 
 /// The key a dictionary's first entry is selected by, or a drawable's first shader's effect.
-fn a_hash_in(payload: &super::DocPayload) -> Option<(Option<u64>, u32)> {
-    use crate::ui::panels::selection_ids::dict_entry_id;
+fn a_hash_in(payload: &super::DocPayload) -> Option<(Option<crate::state::SelectionKey>, u32)> {
+    use crate::state::SelectionKey;
     use or_io::Asset;
-    let entry = |key: u32| (Some(dict_entry_id(key)), key);
+    let entry = |key: u32| (Some(SelectionKey::dict_entry(key)), key);
     match payload {
         super::DocPayload::Resource(Asset::DrawableDict(d)) => d.codes.first().copied().map(entry),
         super::DocPayload::Resource(Asset::ClothDict(d)) => d.codes.first().copied().map(entry),

@@ -20,14 +20,11 @@ use super::the_viewport_picks_what_it_draws::{picked, ray, Held, Holder, MIDDLE_
 use super::viewport_basics_for_inspecting_assets::{
     click_in_the_row, opened, the_outline_shows, the_row_shows,
 };
-use super::{AppState, DocPayload, DocumentId};
+use super::{AppState, DictPart, DocPayload, DocumentId, SelectionKey};
 use crate::render::skeleton_lines::{BONE, SELECTED};
 use crate::render::viewport::bones;
 use crate::render::viewport::pick::select_under;
 use crate::state::Workspace;
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, ypt_model_id, DOC_ROOT_SEL, YPT_MODEL_KIND_BONE,
-};
 use crate::ui::panels::viewport_layout::overlay_text;
 
 /// How far, in metres, a line's end may be from the rest pose a file states.
@@ -227,7 +224,7 @@ fn the_bone_selected_in_the_outline_is_drawn_in_the_highlight_colour() {
             "{label}: the bones not selected are not left as they were"
         );
 
-        rig.state.selection.select(rig.doc, DOC_ROOT_SEL);
+        rig.state.selection.select(rig.doc, SelectionKey::DocRoot);
         assert!(
             drawn_in(&bones::lines(&rig.state), SELECTED).is_empty(),
             "{label}: a row that is not a bone's highlights one"
@@ -572,7 +569,7 @@ fn a_particle_model_with_a_rig<T: Held + Fixture>() -> (AppState, DocumentId) {
     let mut state = AppState::from_prefs(Prefs::default());
     let doc = state.insert_document("C:/mods/held.ypt".into(), T::particles(list), None, None);
     state.active_workspace = Workspace::Model;
-    state.selection.select(doc, ypt_model_id(MODEL));
+    state.selection.select(doc, SelectionKey::dict_entry(MODEL));
     (state, doc)
 }
 
@@ -595,7 +592,7 @@ fn bones_of_a_particle_model<T: Held + Fixture>() {
         "the model's bones are not drawn from its rig"
     );
 
-    let row = dict_entry_part_id(MODEL, YPT_MODEL_KIND_BONE, 1);
+    let row = SelectionKey::dict_part(MODEL, DictPart::Bone(1));
     select_under(
         &mut state,
         &ray(MIDDLE_OF_THE_BONE, Vec3::X, 2.0, egui::Vec2::ZERO),
@@ -677,7 +674,7 @@ fn editing_the_bone_of_a_particle_model<T: Held + Fixture>() {
     let (mut state, doc) = a_particle_model_with_a_rig::<T>();
     state.preview_scene.show_rest_bones = true;
     let at = BoneAddress { owner: 0, bone: 1 };
-    let row = dict_entry_part_id(MODEL, YPT_MODEL_KIND_BONE, 1);
+    let row = SelectionKey::dict_part(MODEL, DictPart::Bone(1));
     let payload = &state.document(doc).expect("open").payload;
     assert_eq!(
         super::bone_numbers::bone_selected(payload, row),

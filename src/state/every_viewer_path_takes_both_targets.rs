@@ -18,11 +18,10 @@ use super::preview_scene::{
 };
 use super::texture_resolution::{report, resolve, ResolutionRule};
 use super::textures::{textures_in, TextureListing};
-use super::{AppState, DocPayload, Document, DocumentId};
+use super::{AppState, DocPayload, Document, DocumentId, SelectionKey};
 use crate::render::lines::build_lines_for_active_document;
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::compute_active_doc_bounds;
-use crate::ui::panels::selection_ids::{dict_entry_id, DOC_ROOT_SEL};
 
 /// The code a test dictionary keys its one entry by.
 const ENTRY: u32 = 0x5EED_0001;
@@ -57,7 +56,7 @@ fn containers<T: DrawableTarget + Clone>(
 }
 
 /// A drawable `asset` in each of the four files, at its own target, with the selection that names it.
-fn in_every_file(asset: or_io::Asset) -> Vec<(&'static str, DocPayload, Option<u64>)> {
+fn in_every_file(asset: or_io::Asset) -> Vec<(&'static str, DocPayload, Option<SelectionKey>)> {
     use or_io::Asset::{
         Drawable, DrawableDict, DrawableDictGen9, DrawableGen9, Fragment, FragmentGen9, Particles,
         ParticlesGen9,
@@ -83,7 +82,7 @@ fn in_every_file(asset: or_io::Asset) -> Vec<(&'static str, DocPayload, Option<u
         }
         other => panic!("not a drawable: {}", other.ext()),
     };
-    let entry = Some(dict_entry_id(ENTRY));
+    let entry = Some(SelectionKey::dict_entry(ENTRY));
     vec![
         (".ydr", DocPayload::Resource(ydr), None),
         (".ydd", DocPayload::Resource(ydd), entry),
@@ -93,7 +92,7 @@ fn in_every_file(asset: or_io::Asset) -> Vec<(&'static str, DocPayload, Option<u
 }
 
 /// A state with `payload` as its active document and `selection` selected in it.
-fn showing(payload: DocPayload, selection: Option<u64>) -> (AppState, DocumentId) {
+fn showing(payload: DocPayload, selection: Option<SelectionKey>) -> (AppState, DocumentId) {
     let mut state = AppState::new();
     let doc = Document::new(crate::state::DocumentId(0), None, payload);
     let id = doc.id;
@@ -106,7 +105,7 @@ fn showing(payload: DocPayload, selection: Option<u64>) -> (AppState, DocumentId
 }
 
 /// The texture names a document's meshes ask for that its own listing holds and the preview decodes.
-fn embedded_and_asked_for(state: &AppState, selection: Option<u64>) -> BTreeSet<String> {
+fn embedded_and_asked_for(state: &AppState, selection: Option<SelectionKey>) -> BTreeSet<String> {
     let asked: BTreeSet<String> = build_meshes_for_active_document(state)
         .iter()
         .filter_map(|upload| upload.texture_name.clone())
@@ -253,7 +252,7 @@ fn the_animation_workspace_offers_an_enhanced_drawable_and_skeleton_as_a_legacy_
 
 #[test]
 fn the_gallery_lists_an_enhanced_files_models_as_a_legacy_ones() {
-    let listed = |asset: or_io::Asset| -> Vec<(&str, Vec<u64>)> {
+    let listed = |asset: or_io::Asset| -> Vec<(&str, Vec<SelectionKey>)> {
         in_every_file(asset)
             .into_iter()
             .map(|(file, payload, _)| match models_in(&payload) {
@@ -269,10 +268,10 @@ fn the_gallery_lists_an_enhanced_files_models_as_a_legacy_ones() {
     assert_eq!(
         legacy,
         [
-            (".ydr", vec![DOC_ROOT_SEL]),
-            (".ydd", vec![dict_entry_id(ENTRY)]),
-            (".yft", vec![DOC_ROOT_SEL]),
-            (".ypt", vec![dict_entry_id(ENTRY)]),
+            (".ydr", vec![SelectionKey::DocRoot]),
+            (".ydd", vec![SelectionKey::dict_entry(ENTRY)]),
+            (".yft", vec![SelectionKey::DocRoot]),
+            (".ypt", vec![SelectionKey::dict_entry(ENTRY)]),
         ],
         "the tiles a Legacy file lists"
     );
@@ -317,7 +316,7 @@ fn a_model_selected_in_an_enhanced_particle_list_draws_and_frames_as_a_legacy_on
             continue;
         };
         let payload = DocPayload::Resource(asset);
-        let tile = dict_entry_id(code);
+        let tile = SelectionKey::dict_entry(code);
         assert!(
             matches!(models_in(&payload), ModelListing::Models(m) if m.iter().any(|t| t.selection_id == tile)),
             "{}: the gallery lists no tile for model #{code:08X}",
@@ -351,6 +350,7 @@ const VIEWER: &[&str] = &[
     "src/state/models.rs",
     "src/state/particle_textures.rs",
     "src/state/preview_scene.rs",
+    "src/state/selection_lookup.rs",
     "src/state/texture_resolution.rs",
     "src/state/textures.rs",
     "src/ui/panels/gallery.rs",
@@ -361,7 +361,6 @@ const VIEWER: &[&str] = &[
     "src/ui/panels/inspector/ypt_selected.rs",
     "src/ui/panels/inspector/ypt_steps.rs",
     "src/ui/panels/preview_settings.rs",
-    "src/ui/panels/selection_ids.rs",
     "src/ui/panels/timeline.rs",
     "src/ui/panels/viewport.rs",
 ];

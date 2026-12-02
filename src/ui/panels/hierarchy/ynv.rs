@@ -2,8 +2,6 @@ use super::*;
 
 use or_io::gta5::CNavMeshQuadTree;
 
-use crate::ui::panels::selection_ids::{nav_polygon_id, nav_polygon_of};
-
 /// What the polygon menu asked for, applied once the rows are drawn.
 enum PolygonEdit {
     Disable(usize),
@@ -40,7 +38,10 @@ pub(super) fn draw_ynv(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
     let cell = (state.document(doc_id).and_then(|d| d.path.as_deref()))
         .and_then(crate::state::gta6_navmesh::scanned_cell);
     // A pick in the viewport opens the section its row is in
-    if revealing(state, doc_id).and_then(nav_polygon_of).is_some() {
+    if revealing(state, doc_id)
+        .and_then(SelectionKey::nav_polygon)
+        .is_some()
+    {
         force_open_collapsing(ui.ctx(), id_root.with("polygons"));
     }
     collapsing_row(
@@ -66,7 +67,7 @@ pub(super) fn draw_ynv(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
                     special,
                     if off { " · disabled" } else { "" }
                 );
-                let row = nav_polygon_id(i);
+                let row = SelectionKey::NavPolygon(i);
                 let selected = state.selection.is_selected(doc_id, row);
                 leaf_row(ui, |ui| {
                     let label = ui.selectable_label(selected, format!("Polygon {i}"));

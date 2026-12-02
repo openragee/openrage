@@ -151,7 +151,7 @@ pub(super) fn draw_scan_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
     // A step of history that leads to a row scrolls the list to it.
     let revealed = (state.navigation.reveal)
         .filter(|at| at.doc == doc_id)
-        .map(|at| at.node);
+        .and_then(|at| at.node.row());
     if revealed.is_some() {
         state.navigation.reveal = None;
     }

@@ -40,7 +40,6 @@ pub mod registry;
 pub mod reopen_report;
 pub mod save_destination;
 pub mod search;
-pub mod selection_ids;
 pub mod settings;
 pub mod settings_appearance;
 pub mod settings_associations;

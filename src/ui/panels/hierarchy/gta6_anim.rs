@@ -31,7 +31,9 @@ pub(super) fn draw_gta6_anim(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
             let Some((label, seconds)) = gta6_choice_label(&resource, index) else {
                 continue;
             };
-            let selected = state.selection.is_selected(doc_id, index as u64);
+            let selected = state
+                .selection
+                .is_selected(doc_id, SelectionKey::Row(index as u64));
             let response = ui
                 .horizontal(|ui| {
                     ui.set_height(row_height);
@@ -47,6 +49,8 @@ pub(super) fn draw_gta6_anim(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
         ui.add_space((count - end) as f32 * row_height);
     });
     if let Some(index) = clicked {
-        state.selection.select(doc_id, index as u64);
+        state
+            .selection
+            .select(doc_id, SelectionKey::Row(index as u64));
     }
 }

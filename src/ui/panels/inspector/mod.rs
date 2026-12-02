@@ -1,19 +1,13 @@
 use egui_phosphor::regular as ph;
 
 use crate::state::particle_target::{on_particle_target, ParticleTarget};
-use crate::state::{capabilities, AppState, DocPayload, DocumentId, DocumentKind};
-use crate::ui::panels::selection_ids::{
-    dict_entry_unpack_part, pack_selection, payload_index, root_selection_id, section_of,
-    texture_name_for_selection, unpack_lod_sub_index, unpack_selection, ydd_selected_entry_index,
-    yld_selected_entry_index, ypt_model_texture_name_for_selection, ypt_tag_of,
-    ypt_texture_name_for_selection, ypt_unpack_behaviour, ypt_unpack_domain, ypt_unpack_effect,
-    ypt_unpack_emitter, ypt_unpack_emitter_lib, ypt_unpack_model_part, ypt_unpack_particle,
-    ypt_unpack_particle_lib, DOC_ROOT_SEL, SECT_BOUND, SECT_LIGHT, SECT_LOD, SECT_SHADER,
-    SECT_TEXTURE, YPT_BEHAVIOUR, YPT_DOMAIN, YPT_DOMAIN_ATTRACTOR, YPT_DOMAIN_CREATION,
-    YPT_DOMAIN_TARGET, YPT_EFFECT, YPT_EMITTER, YPT_EMITTER_LIB, YPT_MODEL, YPT_MODEL_DICT,
-    YPT_MODEL_KIND_BONE, YPT_MODEL_KIND_BOUND, YPT_MODEL_KIND_LIGHT, YPT_MODEL_KIND_LOD,
-    YPT_MODEL_KIND_MODEL, YPT_MODEL_KIND_SHADER, YPT_MODEL_KIND_TEXTURE, YPT_PARTICLE,
-    YPT_PARTICLE_LIB, YPT_TEXTURE,
+use crate::state::selection_lookup::{
+    name_hash, texture_name_for_selection, ydd_selected_entry_index, yld_selected_entry_index,
+    ypt_model_texture_lookup, ypt_model_texture_name_for_selection, ypt_texture_name_for_selection,
+};
+use crate::state::{
+    capabilities, AppState, DictPart, DocPayload, DocumentId, DocumentKind, SelectionKey,
+    YptDomainKind,
 };
 mod awc;
 mod bik;
@@ -108,7 +102,7 @@ pub(crate) use summary::plural;
 
 #[derive(Debug, Clone, Default)]
 pub struct InspectorUiState {
-    pub pinned: Option<(DocumentId, u64)>,
+    pub pinned: Option<(DocumentId, SelectionKey)>,
     pub filter: String,
 }
 
@@ -191,7 +185,7 @@ fn draw_document_body(
     state: &mut AppState,
     doc_id: DocumentId,
     body: Option<capabilities::InspectorFn>,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     match body {
         Some(draw) => draw(ui, state, doc_id, selection),
@@ -317,12 +311,12 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ypt(ui, state, doc_id, selection);
-        if let Some(sel) = selection {
+        if let Some(SelectionKey::YptEffect(_)) = selection {
             // ⚠ The live sliders drive the preview, which plays the active document's effect.
-            if ypt_tag_of(sel) == YPT_EFFECT && state.active_document == Some(doc_id) {
+            if state.active_document == Some(doc_id) {
                 draw_ypt_evolution_sliders(ui, state);
             }
         }
@@ -333,7 +327,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ytd(ui, state, doc_id, selection);
     }
@@ -342,7 +336,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ydr(ui, state, doc_id, selection);
     }
@@ -351,7 +345,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ydd(ui, state, doc_id, selection);
     }
@@ -360,7 +354,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_yft(ui, state, doc_id, selection);
     }
@@ -369,7 +363,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ybn(ui, state, doc_id, selection);
     }
@@ -378,7 +372,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_yld(ui, state, doc_id, selection);
     }
@@ -387,7 +381,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ypdb(ui, state, doc_id, selection);
     }
@@ -396,7 +390,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_fxc(ui, state, doc_id, selection);
     }
@@ -405,7 +399,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_ysc(ui, state, doc_id);
     }
@@ -414,7 +408,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ycd(ui, state, doc_id, selection);
     }
@@ -423,7 +417,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_rpf(ui, state, doc_id, selection);
         super::gta6_refs::draw(ui, state, doc_id, selection);
@@ -433,7 +427,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_bik(ui, state, doc_id);
     }
@@ -442,7 +436,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_awc(ui, state, doc_id);
     }
@@ -451,7 +445,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_height_map(ui, state, doc_id);
         super::height_map_cell::draw(ui, state, doc_id);
@@ -461,7 +455,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_distant_lights(ui, state, doc_id);
     }
@@ -470,7 +464,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_water_map(ui, state, doc_id);
     }
@@ -479,7 +473,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_world_blanket(ui, state, doc_id);
     }
@@ -488,7 +482,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_nav_precalc(ui, state, doc_id);
     }
@@ -497,7 +491,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_dat_table(ui, state, doc_id);
     }
@@ -506,7 +500,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_rel(ui, state, doc_id);
     }
@@ -515,7 +509,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_gfx(ui, state, doc_id);
     }
@@ -524,7 +518,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_move_network(ui, state, doc_id);
     }
@@ -533,7 +527,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_dds(ui, state, doc_id);
     }
@@ -542,7 +536,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_ttpf(ui, state, doc_id, selection);
     }
@@ -551,7 +545,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_rpf9(ui, state, doc_id);
     }
@@ -560,7 +554,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         super::gta6_anim::draw_gta6_anim(ui, state, doc_id);
     }
@@ -569,7 +563,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         super::gta6_drawable::draw_gta6_drawable(ui, state, doc_id, selection);
     }
@@ -579,7 +573,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         let cell = super::gta6_drawable::draw_gta6_cell(ui, state, doc_id, selection);
         // A cell's model is GTA V's, built from it: its root holds a GTA V edition and a header the
@@ -594,7 +588,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_hex(ui, state, doc_id);
     }
@@ -603,7 +597,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_gxt2(ui, state, doc_id);
     }
@@ -612,7 +606,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         super::gta6_text::draw_text_table(ui, state, doc_id);
     }
@@ -621,7 +615,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         super::gta6_text::draw_audio_data(ui, state, doc_id);
     }
@@ -630,7 +624,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_text(ui, state, doc_id);
     }
@@ -639,7 +633,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        _selection: Option<u64>,
+        _selection: Option<SelectionKey>,
     ) {
         draw_name_table(ui, state, doc_id);
     }
@@ -648,7 +642,7 @@ pub(crate) mod rows {
         ui: &mut egui::Ui,
         state: &mut AppState,
         doc_id: crate::state::DocumentId,
-        selection: Option<u64>,
+        selection: Option<SelectionKey>,
     ) {
         draw_meta(ui, state, doc_id, selection);
     }
@@ -715,14 +709,14 @@ fn draw_header(ui: &mut egui::Ui, state: &mut AppState) {
 
 /// What Pin holds: the active document's selection, or a GTA VI animation whole, which has nothing
 /// to select and is pinned so its pose plays on a model in the Model view.
-fn pin_target(state: &AppState) -> Option<(DocumentId, u64)> {
+fn pin_target(state: &AppState) -> Option<(DocumentId, SelectionKey)> {
     let doc = state.active_document()?;
-    let whole = (doc.kind() == DocumentKind::Gta6Anim).then_some(DOC_ROOT_SEL);
+    let whole = (doc.kind() == DocumentKind::Gta6Anim).then_some(SelectionKey::DocRoot);
     let sel = state.selection.selected(doc.id).or(whole)?;
     Some((doc.id, sel))
 }
 
-fn focus_target_for_header(state: &AppState) -> Option<(DocumentId, u64)> {
+fn focus_target_for_header(state: &AppState) -> Option<(DocumentId, SelectionKey)> {
     if let Some((doc_id, sel)) = state
         .panels
         .get::<InspectorUiState>()

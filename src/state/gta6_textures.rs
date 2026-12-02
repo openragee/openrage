@@ -10,19 +10,17 @@ use or_io::codec::texture::GrcTextureFormat;
 
 use super::document::DocPayload;
 use super::gta6_resource::{drawable_of, texture_name};
+use super::selection::{DictPart, SelectionKey};
+use super::selection_lookup::name_hash;
 use super::textures::{DocumentTexture, Texture, TextureListing, TextureResolution, TextureSource};
 use super::toasts::ToastAction;
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, dict_entry_unpack_part, is_dict_entry_selection, name_hash, SECT_MASK,
-    SECT_TEXTURE, YPT_MODEL_KIND_TEXTURE,
-};
 
 /// What a selection that is no texture of the drawable says.
 const PICK_A_TEXTURE: &str = "Select one of its textures, under Textures";
 
 /// The textures the drawable's shaders bind, by the names their keys are known by; the size and
 /// format only of one its own dictionary holds.
-pub(crate) fn list(payload: &DocPayload, selection: Option<u64>) -> TextureListing {
+pub(crate) fn list(payload: &DocPayload, selection: Option<SelectionKey>) -> TextureListing {
     use or_io::gta6::headerless::{Entry, Resource};
     let DocPayload::Gta6Drawable(resource) = payload else {
         return TextureListing::Nothing("Active document has no texture dictionary");
@@ -40,8 +38,7 @@ pub(crate) fn list(payload: &DocPayload, selection: Option<u64>) -> TextureListi
     let Some(drawable) = drawable_of(resource, selection) else {
         return TextureListing::Nothing("Select one of its drawables");
     };
-    let entry =
-        (selection.filter(|s| is_dict_entry_selection(*s))).map(|s| dict_entry_unpack_part(s).0);
+    let entry = selection.and_then(SelectionKey::dict_hash);
     let mut names: Vec<String> = Vec::new();
     for key in (drawable.shaders.iter()).flat_map(|s| s.texture_keys.iter().flatten()) {
         let name = texture_name(*key);
@@ -54,8 +51,8 @@ pub(crate) fn list(payload: &DocPayload, selection: Option<u64>) -> TextureListi
             let held = held(&name);
             DocumentTexture {
                 selection_id: match entry {
-                    Some(hash) => dict_entry_part_id(hash, YPT_MODEL_KIND_TEXTURE, i as u32),
-                    None => SECT_TEXTURE | (name_hash(&name) & !SECT_MASK),
+                    Some(hash) => SelectionKey::dict_part(hash, DictPart::Texture(i as u32)),
+                    None => SelectionKey::DrawableTexture(name_hash(&name)),
                 },
                 name,
                 width: held.map_or(0, |t| t.width),
@@ -138,7 +135,7 @@ pub fn open_pack_entry(state: &super::AppState, name: &str) -> Option<or_io::gta
 }
 
 /// The row of [`list`] the selection is.
-pub(crate) fn selected(payload: &DocPayload, selection: u64) -> TextureResolution {
+pub(crate) fn selected(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
     let TextureListing::Textures { textures, source } = list(payload, Some(selection)) else {
         return TextureResolution::NotATexture(PICK_A_TEXTURE);
     };
@@ -176,7 +173,7 @@ pub(crate) fn at<'p>(payload: &'p DocPayload, _: TextureSource, name: &str) -> O
 pub fn resolved_for_gta6(
     state: &super::AppState,
     doc: super::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     name: &str,
 ) -> Option<Texture<'static>> {
     if !matches!(state.document(doc)?.payload, DocPayload::Gta6Drawable(_)) {

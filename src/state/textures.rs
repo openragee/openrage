@@ -6,6 +6,7 @@ use or_io::gta5::{gen8, gen9, PgDictionary, RmcDrawable};
 
 use super::capabilities;
 use super::document::DocPayload;
+use super::selection::{DictPart, SelectionKey};
 
 /// A texture the preview, the cache and the viewport read: a Legacy or an Enhanced owned entry.
 // One lookup's answer, borrowed but for that view or a preview's copy, so the
@@ -125,7 +126,7 @@ pub struct DocumentTexture {
     pub height: u32,
     pub format: GrcTextureFormat,
 
-    pub selection_id: u64,
+    pub selection_id: SelectionKey,
 }
 
 #[derive(Debug)]
@@ -157,14 +158,14 @@ const PICK_UNDER_A_DRAWABLE: &str = "Select one of its textures, under Drawable 
 
 pub const FRAGMENT_ENTRY_HASH: u32 = 0;
 
-pub fn textures_in(payload: &DocPayload, selection: Option<u64>) -> TextureListing {
+pub fn textures_in(payload: &DocPayload, selection: Option<SelectionKey>) -> TextureListing {
     match capabilities::for_payload(payload).and_then(|row| row.textures) {
         Some(list) => list(payload, selection),
         None => TextureListing::Nothing(NO_DICTIONARY),
     }
 }
 
-pub fn texture_for_selection(payload: &DocPayload, selection: u64) -> TextureResolution {
+pub fn texture_for_selection(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
     match capabilities::for_payload(payload).and_then(|row| row.texture_for_selection) {
         Some(resolve) => resolve(payload, selection),
         None => TextureResolution::NotATexture(NO_TEXTURES),
@@ -181,7 +182,7 @@ pub fn texture_at<'p>(
 
 pub fn texture_named<'p>(
     payload: &'p DocPayload,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     name: &str,
 ) -> Option<Texture<'p>> {
     (capabilities::for_payload(payload)?.texture_named?)(payload, selection, name)
@@ -433,14 +434,11 @@ pub fn decodes_g9(texture: &gen9::GrcTextureG9) -> bool {
 pub(crate) mod rows {
     use super::*;
 
-    pub(super) fn selected_entry_index(hashes: &[u32], selection: Option<u64>) -> Option<usize> {
-        use crate::ui::panels::selection_ids::{dict_entry_unpack_part, is_dict_entry_selection};
-
-        let selection = selection?;
-        if !is_dict_entry_selection(selection) {
-            return None;
-        }
-        let (hash, _, _) = dict_entry_unpack_part(selection);
+    pub(super) fn selected_entry_index(
+        hashes: &[u32],
+        selection: Option<SelectionKey>,
+    ) -> Option<usize> {
+        let hash = selection?.dict_hash()?;
         hashes.iter().position(|h| *h == hash)
     }
 
@@ -451,7 +449,10 @@ pub(crate) mod rows {
     }
 
     /// The row the browser lists for `texture`, whichever target it is of.
-    pub(crate) fn row<T: Lookup>(texture: &T::Texture, selection_id: u64) -> DocumentTexture {
+    pub(crate) fn row<T: Lookup>(
+        texture: &T::Texture,
+        selection_id: SelectionKey,
+    ) -> DocumentTexture {
         let texture = T::wrap(texture);
         DocumentTexture {
             name: texture.name().to_string(),
@@ -475,19 +476,20 @@ pub(crate) mod rows {
         use super::*;
         use crate::state::particle_target::on_particle_target;
         use crate::state::particle_textures;
-        use crate::ui::panels::selection_ids::{
-            dict_entry_part_id, name_hash, SECT_MASK, SECT_TEXTURE, YPT_MODEL_KIND_TEXTURE,
-        };
+        use crate::state::selection_lookup::name_hash;
 
-        pub(crate) fn ytd(payload: &DocPayload, _selection: Option<u64>) -> TextureListing {
+        pub(crate) fn ytd(
+            payload: &DocPayload,
+            _selection: Option<SelectionKey>,
+        ) -> TextureListing {
             let textures: Vec<DocumentTexture> = match payload {
                 DocPayload::Resource(or_io::Asset::TextureDict(dict)) => (dict.entries.iter())
                     .flatten()
-                    .map(|t| row::<Gen8>(t, name_hash(&t.name)))
+                    .map(|t| row::<Gen8>(t, SelectionKey::YtdTexture(name_hash(&t.name))))
                     .collect(),
                 DocPayload::Resource(or_io::Asset::TextureDictGen9(dict)) => (dict.entries.iter())
                     .flatten()
-                    .map(|t| row::<Gen9>(t, name_hash(&t.name)))
+                    .map(|t| row::<Gen9>(t, SelectionKey::YtdTexture(name_hash(&t.name))))
                     .collect(),
                 _ => return TextureListing::Nothing(NO_DICTIONARY),
             };
@@ -497,13 +499,16 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn ypt(payload: &DocPayload, selection: Option<u64>) -> TextureListing {
+        pub(crate) fn ypt(payload: &DocPayload, selection: Option<SelectionKey>) -> TextureListing {
             on_particle_target!(payload, T => particle_textures::list::<T>(payload, selection),
                 else TextureListing::Nothing(NO_DICTIONARY))
         }
 
-        pub(crate) fn ydr(payload: &DocPayload, _selection: Option<u64>) -> TextureListing {
-            let id = |name: &str| SECT_TEXTURE | (name_hash(name) & !SECT_MASK);
+        pub(crate) fn ydr(
+            payload: &DocPayload,
+            _selection: Option<SelectionKey>,
+        ) -> TextureListing {
+            let id = |name: &str| SelectionKey::DrawableTexture(name_hash(name));
             let textures: Vec<DocumentTexture> = match payload {
                 DocPayload::Resource(or_io::Asset::Drawable(drawable)) => {
                     let Some(dict) = drawable_textures(drawable) else {
@@ -529,9 +534,9 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn ydd(payload: &DocPayload, selection: Option<u64>) -> TextureListing {
+        pub(crate) fn ydd(payload: &DocPayload, selection: Option<SelectionKey>) -> TextureListing {
             let part =
-                |hash: u32, i: usize| dict_entry_part_id(hash, YPT_MODEL_KIND_TEXTURE, i as u32);
+                |hash: u32, i: usize| SelectionKey::dict_part(hash, DictPart::Texture(i as u32));
 
             let (hash, textures): (u32, Vec<DocumentTexture>) = match payload {
                 DocPayload::Resource(or_io::Asset::DrawableDict(dict)) => {
@@ -581,7 +586,10 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn yft(payload: &DocPayload, _selection: Option<u64>) -> TextureListing {
+        pub(crate) fn yft(
+            payload: &DocPayload,
+            _selection: Option<SelectionKey>,
+        ) -> TextureListing {
             match payload {
                 DocPayload::Resource(or_io::Asset::Fragment(frag)) => fragment_rows(frag),
                 DocPayload::Resource(or_io::Asset::FragmentGen9(frag)) => fragment_rows(frag),
@@ -594,7 +602,7 @@ pub(crate) mod rows {
                 return TextureListing::Nothing("This fragment has no embedded textures");
             };
             let id = |i: usize| {
-                dict_entry_part_id(FRAGMENT_ENTRY_HASH, YPT_MODEL_KIND_TEXTURE, i as u32)
+                SelectionKey::dict_part(FRAGMENT_ENTRY_HASH, DictPart::Texture(i as u32))
             };
             TextureListing::Textures {
                 textures: (textures.entries.iter().flatten())
@@ -607,18 +615,27 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn dds(payload: &DocPayload, _selection: Option<u64>) -> TextureListing {
+        pub(crate) fn dds(
+            payload: &DocPayload,
+            _selection: Option<SelectionKey>,
+        ) -> TextureListing {
             let DocPayload::Dds(texture) = payload else {
                 return TextureListing::Nothing(NO_DICTIONARY);
             };
             TextureListing::Textures {
-                textures: vec![row::<Gen8>(texture, name_hash(&texture.name))],
+                textures: vec![row::<Gen8>(
+                    texture,
+                    SelectionKey::YtdTexture(name_hash(&texture.name)),
+                )],
                 source: TextureSource::Document,
             }
         }
 
         /// A texture pack's rows, from its directory alone; the selection is the index.
-        pub(crate) fn ttpf(payload: &DocPayload, _selection: Option<u64>) -> TextureListing {
+        pub(crate) fn ttpf(
+            payload: &DocPayload,
+            _selection: Option<SelectionKey>,
+        ) -> TextureListing {
             let DocPayload::Ttpf(ttpf) = payload else {
                 return TextureListing::Nothing(NO_DICTIONARY);
             };
@@ -630,7 +647,7 @@ pub(crate) mod rows {
                     format: entry
                         .format()
                         .map_or(GrcTextureFormat::None, |f| f.format()),
-                    selection_id: index as u64,
+                    selection_id: SelectionKey::Row(index as u64),
                 })
                 .collect();
             TextureListing::Textures {
@@ -642,23 +659,24 @@ pub(crate) mod rows {
 
     pub(crate) mod selected {
         use super::*;
-        use crate::ui::panels::selection_ids::{
-            dict_entry_unpack_part, name_hash, section_of, texture_name_for_selection,
-            ydr_drawable_texture_name_for_selection, ypt_model_texture_name_for_selection,
-            ypt_tag_of, ypt_texture_name_for_selection, ypt_unpack_model_part, SECT_TEXTURE,
-            YPT_MODEL, YPT_MODEL_KIND_TEXTURE, YPT_TEXTURE,
+        use crate::state::selection_lookup::{
+            name_hash, texture_name_for_selection, ydr_drawable_texture_name_for_selection,
+            ypt_model_texture_name_for_selection, ypt_texture_name_for_selection,
         };
 
         fn found(name: String, source: TextureSource) -> TextureResolution {
             TextureResolution::Found { name, source }
         }
 
-        pub(crate) fn ytd(payload: &DocPayload, selection: u64) -> TextureResolution {
+        pub(crate) fn ytd(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
             let name = match payload {
-                DocPayload::Resource(or_io::Asset::TextureDictGen9(dict)) => (dict.entries.iter())
-                    .flatten()
-                    .find(|t| name_hash(&t.name) == selection)
-                    .map(|t| t.name.clone()),
+                DocPayload::Resource(or_io::Asset::TextureDictGen9(dict)) => match selection {
+                    SelectionKey::YtdTexture(target) => (dict.entries.iter())
+                        .flatten()
+                        .find(|t| name_hash(&t.name) == target)
+                        .map(|t| t.name.clone()),
+                    _ => None,
+                },
                 _ => texture_name_for_selection(payload, selection),
             };
             match name {
@@ -667,28 +685,27 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn ypt(payload: &DocPayload, selection: u64) -> TextureResolution {
-            match ypt_tag_of(selection) {
-                YPT_TEXTURE => match ypt_texture_name_for_selection(payload, selection) {
-                    Some(name) => found(name, TextureSource::Document),
-                    None => TextureResolution::Missing,
-                },
-                YPT_MODEL => {
-                    let (model_hash, kind, _index) = ypt_unpack_model_part(selection);
-                    if kind != YPT_MODEL_KIND_TEXTURE {
-                        return TextureResolution::NotATexture(PICK_IN_TEXTURES_SECTION);
-                    }
-                    match ypt_model_texture_name_for_selection(payload, selection) {
-                        Some(name) => found(name, TextureSource::Entry { hash: model_hash }),
+        pub(crate) fn ypt(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
+            match selection {
+                SelectionKey::YptTexture(_) => {
+                    match ypt_texture_name_for_selection(payload, selection) {
+                        Some(name) => found(name, TextureSource::Document),
                         None => TextureResolution::Missing,
                     }
                 }
+                SelectionKey::DictEntry {
+                    hash: model_hash,
+                    part: DictPart::Texture(_),
+                } => match ypt_model_texture_name_for_selection(payload, selection) {
+                    Some(name) => found(name, TextureSource::Entry { hash: model_hash }),
+                    None => TextureResolution::Missing,
+                },
                 _ => TextureResolution::NotATexture(PICK_IN_TEXTURES_SECTION),
             }
         }
 
-        pub(crate) fn ydr(payload: &DocPayload, selection: u64) -> TextureResolution {
-            if section_of(selection) != SECT_TEXTURE {
+        pub(crate) fn ydr(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
+            if !matches!(selection, SelectionKey::DrawableTexture(_)) {
                 return TextureResolution::NotATexture(PICK_UNDER_A_DRAWABLE);
             }
             match ydr_drawable_texture_name_for_selection(payload, selection) {
@@ -697,11 +714,14 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn ydd(payload: &DocPayload, selection: u64) -> TextureResolution {
-            let (hash, kind, index) = dict_entry_unpack_part(selection);
-            if kind != YPT_MODEL_KIND_TEXTURE {
+        pub(crate) fn ydd(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
+            let SelectionKey::DictEntry {
+                hash,
+                part: DictPart::Texture(index),
+            } = selection
+            else {
                 return TextureResolution::NotATexture(PICK_UNDER_A_DRAWABLE);
-            }
+            };
             let name = match payload {
                 DocPayload::Resource(or_io::Asset::DrawableDict(dict)) => entry(dict, hash)
                     .and_then(|d| drawable_textures(d))
@@ -719,22 +739,25 @@ pub(crate) mod rows {
             }
         }
 
-        pub(crate) fn yft(payload: &DocPayload, selection: u64) -> TextureResolution {
+        pub(crate) fn yft(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
             fn name_in<T: Lookup>(frag: &or_io::gta5::FragType<T>, index: u32) -> Option<String> {
                 let texture = fragment_textures(frag)?.entries.iter().flatten();
                 texture
                     .map(|t| T::texture_name(t).to_string())
                     .nth(index as usize)
             }
-            let (hash, kind, index) = dict_entry_unpack_part(selection);
+            let SelectionKey::DictEntry {
+                hash,
+                part: DictPart::Texture(index),
+            } = selection
+            else {
+                return TextureResolution::NotATexture(PICK_UNDER_A_DRAWABLE);
+            };
             let name = match payload {
                 DocPayload::Resource(or_io::Asset::Fragment(frag)) => name_in(frag, index),
                 DocPayload::Resource(or_io::Asset::FragmentGen9(frag)) => name_in(frag, index),
                 _ => return TextureResolution::Missing,
             };
-            if kind != YPT_MODEL_KIND_TEXTURE {
-                return TextureResolution::NotATexture(PICK_UNDER_A_DRAWABLE);
-            }
             if hash != FRAGMENT_ENTRY_HASH {
                 return TextureResolution::Missing;
             }
@@ -745,17 +768,19 @@ pub(crate) mod rows {
         }
 
         /// A `.dds` is one texture, whatever row is selected.
-        pub(crate) fn dds(payload: &DocPayload, _selection: u64) -> TextureResolution {
+        pub(crate) fn dds(payload: &DocPayload, _selection: SelectionKey) -> TextureResolution {
             match sole_texture(payload) {
                 Some(name) => found(name, TextureSource::Document),
                 None => TextureResolution::Missing,
             }
         }
 
-        pub(crate) fn ttpf(payload: &DocPayload, selection: u64) -> TextureResolution {
-            match payload {
-                DocPayload::Ttpf(ttpf) if (selection as usize) < ttpf.pack.entries.len() => {
-                    found(ttpf.name(selection as usize), TextureSource::Document)
+        pub(crate) fn ttpf(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
+            match (payload, selection) {
+                (DocPayload::Ttpf(ttpf), SelectionKey::Row(index))
+                    if (index as usize) < ttpf.pack.entries.len() =>
+                {
+                    found(ttpf.name(index as usize), TextureSource::Document)
                 }
                 _ => TextureResolution::Missing,
             }
@@ -909,9 +934,7 @@ pub(crate) mod rows {
 
     pub(crate) mod named {
         use super::*;
-        use crate::ui::panels::selection_ids::{
-            ydd_selected_entry_hash, ypt_tag_of, ypt_unpack_model_hash, YPT_MODEL,
-        };
+        use crate::state::selection_lookup::ydd_selected_entry_hash;
 
         fn embedded<'p, T: Lookup>(
             drawable: &'p RmcDrawable<T>,
@@ -922,7 +945,7 @@ pub(crate) mod rows {
 
         pub(crate) fn ydr<'p>(
             payload: &'p DocPayload,
-            _selection: Option<u64>,
+            _selection: Option<SelectionKey>,
             name: &str,
         ) -> Option<Texture<'p>> {
             match payload {
@@ -934,7 +957,7 @@ pub(crate) mod rows {
 
         pub(crate) fn ydd<'p>(
             payload: &'p DocPayload,
-            selection: Option<u64>,
+            selection: Option<SelectionKey>,
             name: &str,
         ) -> Option<Texture<'p>> {
             let hash = ydd_selected_entry_hash(payload, selection?)?;
@@ -951,7 +974,7 @@ pub(crate) mod rows {
 
         pub(crate) fn yft<'p>(
             payload: &'p DocPayload,
-            _selection: Option<u64>,
+            _selection: Option<SelectionKey>,
             name: &str,
         ) -> Option<Texture<'p>> {
             match payload {
@@ -967,7 +990,7 @@ pub(crate) mod rows {
 
         pub(crate) fn ypt<'p>(
             payload: &'p DocPayload,
-            selection: Option<u64>,
+            selection: Option<SelectionKey>,
             name: &str,
         ) -> Option<Texture<'p>> {
             /// The selected model's dictionary first, then every other model's, then the list's own.
@@ -989,9 +1012,7 @@ pub(crate) mod rows {
                     .flatten()
                     .find_map(|dict| T::named(dict, name))
             }
-            let selected = selection
-                .filter(|sel| ypt_tag_of(*sel) == YPT_MODEL)
-                .map(ypt_unpack_model_hash);
+            let selected = selection.and_then(SelectionKey::dict_hash);
             match payload {
                 DocPayload::Resource(or_io::Asset::Particles(asset)) => {
                     in_list(asset, selected, name)

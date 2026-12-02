@@ -78,7 +78,12 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
 }
 
 /// What the inspector says of a comparison the centre draws.
-pub fn facts(ui: &mut egui::Ui, state: &mut AppState, doc: DocumentId, _selection: Option<u64>) {
+pub fn facts(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    doc: DocumentId,
+    _selection: Option<crate::state::SelectionKey>,
+) {
     let Some(DocPayload::Compare(compared)) = state.document(doc).map(|d| &d.payload) else {
         return;
     };

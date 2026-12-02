@@ -367,7 +367,10 @@ pub(crate) fn drawn_geometries(
 
 /// The skeleton of a scanned drawable or fragment, or of the dictionary entry `selection` is in,
 /// read when it opened.
-fn own_skeleton(doc: &crate::state::Document, selection: Option<u64>) -> Option<Skeleton> {
+fn own_skeleton(
+    doc: &crate::state::Document,
+    selection: Option<crate::state::SelectionKey>,
+) -> Option<Skeleton> {
     crate::state::gta6_entry_skeletons::shown(doc, selection)
 }
 
@@ -428,7 +431,7 @@ pub(crate) fn meshes_at(
 /// Each geometry of the drawn level of `doc` that does not join `skeleton`: its model, its index and why.
 pub(crate) fn unjoined(
     doc: &crate::state::Document,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
     lod: usize,
     skeleton: &Skeleton,
 ) -> Vec<(usize, usize, or_anim::gta6::Unjoined)> {

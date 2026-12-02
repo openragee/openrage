@@ -386,31 +386,18 @@ pub(crate) struct KfpEdit {
 
 fn collect_curve_series_for_selection<T: ParticleTarget>(
     asset: &or_io::gta5::PtxFxList<T>,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
 ) -> Vec<CurveSeries> {
-    use crate::ui::panels::selection_ids::{
-        ypt_tag_of, ypt_unpack_emitter, ypt_unpack_particle, ypt_unpack_particle_lib, YPT_EMITTER,
-        YPT_PARTICLE, YPT_PARTICLE_LIB,
-    };
+    use crate::state::SelectionKey;
     use or_particle::list;
-    let particle_rule_name = match selection.map(ypt_tag_of) {
-        Some(YPT_EMITTER) => {
-            let (eff, ev) = ypt_unpack_emitter(selection.unwrap());
-            list::effect_rules(asset)
-                .nth(eff)
-                .and_then(|e| list::events(e).nth(ev))
-                .map(|evt| evt.particle_rule_name.clone())
+    let particle_rule_name = match selection {
+        Some(SelectionKey::YptEmitter { effect, emitter }) => list::effect_rules(asset)
+            .nth(effect)
+            .and_then(|e| list::events(e).nth(emitter))
+            .map(|evt| evt.particle_rule_name.clone()),
+        Some(SelectionKey::YptParticleLib(idx)) => {
+            list::particle_rules(asset).nth(idx).map(|p| p.name.clone())
         }
-        Some(YPT_PARTICLE) => {
-            let (eff, ev) = ypt_unpack_particle(selection.unwrap());
-            list::effect_rules(asset)
-                .nth(eff)
-                .and_then(|e| list::events(e).nth(ev))
-                .map(|evt| evt.particle_rule_name.clone())
-        }
-        Some(YPT_PARTICLE_LIB) => list::particle_rules(asset)
-            .nth(ypt_unpack_particle_lib(selection.unwrap()))
-            .map(|p| p.name.clone()),
         _ => None,
     };
     let particle = particle_rule_name
@@ -655,17 +642,13 @@ fn sample_curve(
 /// How long the effect `selection` is in lasts, else the longest of `asset`: the ratios of an event are of its effect's duration.
 fn authored_seconds<T: ParticleTarget>(
     asset: &or_io::gta5::PtxFxList<T>,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
 ) -> f32 {
-    use crate::ui::panels::selection_ids::{
-        ypt_tag_of, ypt_unpack_domain, ypt_unpack_effect, ypt_unpack_emitter, ypt_unpack_particle,
-        YPT_DOMAIN, YPT_EFFECT, YPT_EMITTER, YPT_PARTICLE,
-    };
-    let effect = selection.and_then(|id| match ypt_tag_of(id) {
-        YPT_EFFECT => Some(ypt_unpack_effect(id)),
-        YPT_EMITTER => Some(ypt_unpack_emitter(id).0),
-        YPT_PARTICLE => Some(ypt_unpack_particle(id).0),
-        YPT_DOMAIN => Some(ypt_unpack_domain(id).0),
+    use crate::state::SelectionKey;
+    let effect = selection.and_then(|id| match id {
+        SelectionKey::YptEffect(idx) => Some(idx),
+        SelectionKey::YptEmitter { effect, .. } => Some(effect),
+        SelectionKey::YptDomain { effect, .. } => Some(effect),
         _ => None,
     });
     let all: Vec<f32> = (or_particle::list::effect_rules(asset))
@@ -684,64 +667,59 @@ fn authored_seconds<T: ParticleTarget>(
 
 fn collect_track_rows<T: ParticleTarget>(
     asset: &or_io::gta5::PtxFxList<T>,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
 ) -> Vec<TrackRow> {
-    use crate::ui::panels::selection_ids::{
-        ypt_tag_of, ypt_unpack_behaviour, ypt_unpack_domain, ypt_unpack_effect, ypt_unpack_emitter,
-        ypt_unpack_emitter_lib, ypt_unpack_particle, ypt_unpack_particle_lib, YPT_BEHAVIOUR,
-        YPT_DOMAIN, YPT_EFFECT, YPT_EMITTER, YPT_EMITTER_LIB, YPT_PARTICLE, YPT_PARTICLE_LIB,
-    };
+    use crate::state::SelectionKey;
     use or_particle::list;
 
-    let tag = selection.map(ypt_tag_of);
-    let emitter_lib_name = match (tag, selection) {
-        (Some(YPT_EMITTER_LIB), Some(id)) => list::emitter_rules(asset)
-            .nth(ypt_unpack_emitter_lib(id))
-            .map(|r| r.name.clone()),
-        _ => None,
-    };
-    let particle_lib_name = match (tag, selection) {
-        (Some(YPT_PARTICLE_LIB), Some(id)) => list::particle_rules(asset)
-            .nth(ypt_unpack_particle_lib(id))
-            .map(|r| r.name.clone()),
-        (Some(YPT_BEHAVIOUR), Some(id)) => {
-            let (lib_idx, _) = ypt_unpack_behaviour(id);
-            list::particle_rules(asset)
-                .nth(lib_idx)
-                .map(|r| r.name.clone())
+    let emitter_lib_name = match selection {
+        Some(SelectionKey::YptEmitterLib(id)) => {
+            list::emitter_rules(asset).nth(id).map(|r| r.name.clone())
         }
         _ => None,
     };
+    let particle_lib_name = match selection {
+        Some(SelectionKey::YptParticleLib(id)) => {
+            list::particle_rules(asset).nth(id).map(|r| r.name.clone())
+        }
+        Some(SelectionKey::YptBehaviour { particle, .. }) => list::particle_rules(asset)
+            .nth(particle)
+            .map(|r| r.name.clone()),
+        _ => None,
+    };
     let narrowed = matches!(
-        tag,
-        Some(YPT_EFFECT)
-            | Some(YPT_EMITTER)
-            | Some(YPT_PARTICLE)
-            | Some(YPT_DOMAIN)
-            | Some(YPT_EMITTER_LIB)
-            | Some(YPT_PARTICLE_LIB)
-            | Some(YPT_BEHAVIOUR)
+        selection,
+        Some(
+            SelectionKey::YptEffect(_)
+                | SelectionKey::YptEmitter { .. }
+                | SelectionKey::YptDomain { .. }
+                | SelectionKey::YptEmitterLib(_)
+                | SelectionKey::YptParticleLib(_)
+                | SelectionKey::YptBehaviour { .. }
+        )
     );
 
     let mut rows = Vec::new();
     for (eff_idx, eff) in list::effect_rules(asset).enumerate() {
         for (i, evt) in list::events(eff).enumerate() {
-            let include = match (tag, selection) {
-                (Some(YPT_EFFECT), Some(s)) => ypt_unpack_effect(s) == eff_idx,
-                (Some(YPT_EMITTER), Some(s)) => ypt_unpack_emitter(s) == (eff_idx, i),
-                (Some(YPT_PARTICLE), Some(s)) => ypt_unpack_particle(s) == (eff_idx, i),
-                (Some(YPT_DOMAIN), Some(s)) => {
-                    let (e, em, _k) = ypt_unpack_domain(s);
-                    e == eff_idx && em == i
+            let include = match selection {
+                Some(SelectionKey::YptEffect(idx)) => idx == eff_idx,
+                Some(SelectionKey::YptEmitter { effect, emitter }) => {
+                    effect == eff_idx && emitter == i
                 }
-                (Some(YPT_EMITTER_LIB), _) => emitter_lib_name
+                Some(SelectionKey::YptDomain {
+                    effect, emitter, ..
+                }) => effect == eff_idx && emitter == i,
+                Some(SelectionKey::YptEmitterLib(_)) => emitter_lib_name
                     .as_deref()
                     .map(|n| !n.is_empty() && evt.emitter_rule_name == n)
                     .unwrap_or(false),
-                (Some(YPT_PARTICLE_LIB), _) | (Some(YPT_BEHAVIOUR), _) => particle_lib_name
-                    .as_deref()
-                    .map(|n| !n.is_empty() && evt.particle_rule_name == n)
-                    .unwrap_or(false),
+                Some(SelectionKey::YptParticleLib(_) | SelectionKey::YptBehaviour { .. }) => {
+                    particle_lib_name
+                        .as_deref()
+                        .map(|n| !n.is_empty() && evt.particle_rule_name == n)
+                        .unwrap_or(false)
+                }
                 _ => true,
             };
             if !include {
@@ -1011,7 +989,7 @@ mod tests {
 
     #[test]
     fn a_list_nothing_simulates_is_scaled_to_the_effect_it_selects_else_the_longest() {
-        use crate::ui::panels::selection_ids::{ypt_effect_id, ypt_emitter_id};
+        use crate::state::SelectionKey;
         use or_particle::list;
 
         // The seconds taken with nothing selected, with the short effect and with an event of the long one.
@@ -1027,8 +1005,14 @@ mod tests {
             let (short, long) = (at("short").expect("short"), at("long").expect("long"));
             [
                 authored_seconds(&fx, None),
-                authored_seconds(&fx, Some(ypt_effect_id(short))),
-                authored_seconds(&fx, Some(ypt_emitter_id(long, 0))),
+                authored_seconds(&fx, Some(SelectionKey::YptEffect(short))),
+                authored_seconds(
+                    &fx,
+                    Some(SelectionKey::YptEmitter {
+                        effect: long,
+                        emitter: 0,
+                    }),
+                ),
             ]
         }
         assert_eq!(authored::<or_io::decl::Gen8>(), [3.5, 1.0, 3.5]);

@@ -14,7 +14,9 @@ pub(super) fn ypt_section_models<T: ParticleTarget>(
     let filter_active = !super::super::ui_state(state).filter.is_empty();
     let filter_lc = super::super::ui_state(state).filter.to_ascii_lowercase();
 
-    let header_selected = state.selection.is_selected(doc_id, YPT_MODEL_DICT);
+    let header_selected = state
+        .selection
+        .is_selected(doc_id, SelectionKey::YptModelDict);
     let header_color = if header_selected {
         theme::ACCENT_TEXT
     } else {
@@ -57,7 +59,7 @@ pub(super) fn ypt_section_models<T: ParticleTarget>(
         },
     );
     if header_resp.clicked() {
-        state.selection.select(doc_id, YPT_MODEL_DICT);
+        state.selection.select(doc_id, SelectionKey::YptModelDict);
     }
 }
 
@@ -73,7 +75,7 @@ fn ypt_draw_model_row<T: ParticleTarget>(
     (mesh, info): (&RmcDrawable<T>, Option<&PtxDrawable<T>>),
     display_name: &str,
 ) {
-    let sel = ypt_model_id(hash);
+    let sel = SelectionKey::dict_entry(hash);
     let row_id = id_root.with(("model", idx, hash));
     consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
     let selected = state.selection.is_selected(doc_id, sel);
@@ -150,10 +152,8 @@ fn ypt_model_section_textures<T: ParticleTarget>(
     model_hash: u32,
     id_root: egui::Id,
 ) {
+    use crate::state::selection_lookup::{ypt_model_texture_lookup, ypt_model_texture_names};
     use crate::ui::dock::Workspace;
-    use crate::ui::panels::selection_ids::{
-        ypt_model_texture_lookup, ypt_model_texture_names, ypt_model_textures_section_id,
-    };
 
     let names = ypt_model_texture_names(asset, model_hash);
     if names.is_empty() {
@@ -161,7 +161,7 @@ fn ypt_model_section_textures<T: ParticleTarget>(
     }
     let filter_active = !super::super::ui_state(state).filter.is_empty();
     let filter_lc = super::super::ui_state(state).filter.to_ascii_lowercase();
-    let header_sel = ypt_model_textures_section_id(model_hash);
+    let header_sel = SelectionKey::dict_part(model_hash, DictPart::TexturesSection);
     let header_selected = state.selection.is_selected(doc_id, header_sel);
     let header_color = if header_selected {
         theme::ACCENT_TEXT
@@ -185,7 +185,7 @@ fn ypt_model_section_textures<T: ParticleTarget>(
                 if filter_active && !name.to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
-                let sel = ypt_model_part_id(model_hash, YPT_MODEL_KIND_TEXTURE, idx as u32);
+                let sel = SelectionKey::dict_part(model_hash, DictPart::Texture(idx as u32));
                 let selected = state.selection.is_selected(doc_id, sel);
                 let label_color = if selected {
                     theme::ACCENT_TEXT

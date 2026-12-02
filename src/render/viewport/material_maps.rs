@@ -54,7 +54,7 @@ impl PackMap {
 pub(super) fn in_pack(
     state: &AppState,
     from: Option<MeshSource>,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
     name: &str,
 ) -> Option<PackMap> {
     let found = crate::state::texture_resolution::probe(state, from, selection, name).found?;

@@ -10,13 +10,10 @@ use or_renderer::{LineVertex, OrbitCamera};
 use super::pick_lines::{bone_under, bound_mesh_under, bound_under, navmesh_under};
 use crate::render::meshes::{drawable_parts, level_drawn, Material, MeshUpload};
 use crate::state::preview_scene::Picked;
-use crate::state::{AppState, DocPayload, DocumentId, Workspace};
-use crate::ui::panels::selection_ids::{
-    dict_entry_id, dict_entry_part_id, pack_index, pack_lod_sub_index, pack_selection,
-    ydd_selected_entry_hash, ydd_selected_entry_index, ypt_drawable_for_selection, ypt_tag_of,
-    ypt_unpack_model_hash, SECT_BOUND, SECT_SKEL, YPT_MODEL, YPT_MODEL_KIND_BONE,
-    YPT_MODEL_KIND_BOUND, YPT_MODEL_KIND_LOD,
+use crate::state::selection_lookup::{
+    ydd_selected_entry_hash, ydd_selected_entry_index, ypt_drawable_for_selection,
 };
+use crate::state::{AppState, DictPart, DocPayload, DocumentId, SelectionKey, Workspace};
 
 /// A ray from the near plane through one point of the viewport.
 pub struct Ray {
@@ -141,38 +138,54 @@ pub(super) enum Named {
 }
 
 impl Named {
-    fn geometry(self, lod: usize, model: usize, geometry: usize) -> u64 {
+    fn geometry(self, lod: usize, model: usize, geometry: usize) -> SelectionKey {
         match self {
-            Self::Drawable => pack_selection(lod as u8, model as u16, Some(geometry as u32)),
-            Self::Entry(hash) => {
-                let sub = pack_lod_sub_index(lod as u8, model as u8, Some(geometry as u16));
-                dict_entry_part_id(hash, YPT_MODEL_KIND_LOD, sub)
-            }
+            Self::Drawable => SelectionKey::Lod {
+                lod: lod as u8,
+                model: model as u16,
+                geom: Some(geometry as u32),
+            },
+            Self::Entry(hash) => SelectionKey::dict_part(
+                hash,
+                DictPart::Lod {
+                    lod: lod as u8,
+                    model: model as u8,
+                    geom: Some(geometry as u16),
+                },
+            ),
         }
     }
 
-    fn model(self, lod: usize, model: usize) -> u64 {
+    fn model(self, lod: usize, model: usize) -> SelectionKey {
         match self {
-            Self::Drawable => pack_selection(lod as u8, model as u16, None),
-            Self::Entry(hash) => {
-                let sub = pack_lod_sub_index(lod as u8, model as u8, None);
-                dict_entry_part_id(hash, YPT_MODEL_KIND_LOD, sub)
-            }
+            Self::Drawable => SelectionKey::Lod {
+                lod: lod as u8,
+                model: model as u16,
+                geom: None,
+            },
+            Self::Entry(hash) => SelectionKey::dict_part(
+                hash,
+                DictPart::Lod {
+                    lod: lod as u8,
+                    model: model as u8,
+                    geom: None,
+                },
+            ),
         }
     }
 
-    pub(super) fn bone(self, index: u16) -> u64 {
+    pub(super) fn bone(self, index: u16) -> SelectionKey {
         match self {
-            Self::Drawable => pack_index(SECT_SKEL, index.into()),
-            Self::Entry(hash) => dict_entry_part_id(hash, YPT_MODEL_KIND_BONE, index.into()),
+            Self::Drawable => SelectionKey::Skeleton(index.into()),
+            Self::Entry(hash) => SelectionKey::dict_part(hash, DictPart::Bone(index.into())),
         }
     }
 
     /// The row of the bound's `node`th node, where the Outline gives each one; an entry has the one row.
-    pub(super) fn bound(self, node: u64) -> u64 {
+    pub(super) fn bound(self, node: u64) -> SelectionKey {
         match self {
-            Self::Drawable => pack_index(SECT_BOUND, node as u32),
-            Self::Entry(hash) => dict_entry_part_id(hash, YPT_MODEL_KIND_BOUND, 0),
+            Self::Drawable => SelectionKey::Bound(node as u32),
+            Self::Entry(hash) => SelectionKey::dict_part(hash, DictPart::Bound(0)),
         }
     }
 }
@@ -181,11 +194,11 @@ impl Named {
 pub(super) struct Hit {
     pub t: f32,
     pub doc: DocumentId,
-    pub row: u64,
+    pub row: SelectionKey,
     /// What the Animation preview's box says was picked.
     pub label: String,
     /// The row, and the label, of the model a geometry belongs to.
-    pub model: Option<(u64, String)>,
+    pub model: Option<(SelectionKey, String)>,
 }
 
 /// The drawables the viewport draws for `doc`, as the Outline names their parts.
@@ -221,9 +234,10 @@ fn drawn(state: &AppState, doc: DocumentId) -> Vec<(Drawn<'_>, Named)> {
         drawn.then(|| Named::Entry(codes[index]))
     };
     let fragment = Named::Entry(crate::state::textures::FRAGMENT_ENTRY_HASH);
-    let model = selected
-        .filter(|sel| !animation && ypt_tag_of(*sel) == YPT_MODEL)
-        .map(|sel| (sel, Named::Entry(ypt_unpack_model_hash(sel))));
+    let model = selected.and_then(|sel| {
+        (!animation).then_some(())?;
+        Some((sel, Named::Entry(sel.dict_hash()?)))
+    });
     let mut out = Vec::new();
     match asset {
         A::Drawable(d) if !shown.is_empty() => out.push((Drawn::Gen8(&d.base), Named::Drawable)),
@@ -342,11 +356,14 @@ fn nearest_part<T: Material>(
 /// The geometry of `doc`'s GTA VI drawable nearest along `ray` of the level the model view draws,
 /// at bind, named as the Outline names it.
 fn gta6_part(state: &AppState, doc: DocumentId, ray: &Ray) -> Option<Hit> {
-    use crate::ui::panels::selection_ids::{dict_entry_unpack_part, is_dict_entry_selection};
     let (lod, parts) = crate::render::gta6_drawable::drawn_geometries(state, doc)?;
-    let named = match state.selection.selected(doc) {
-        Some(sel) if is_dict_entry_selection(sel) => Named::Entry(dict_entry_unpack_part(sel).0),
-        _ => Named::Drawable,
+    let named = match state
+        .selection
+        .selected(doc)
+        .and_then(SelectionKey::dict_hash)
+    {
+        Some(hash) => Named::Entry(hash),
+        None => Named::Drawable,
     };
     let mut nearest: Option<(f32, (usize, usize))> = None;
     for (model, geometry, upload) in &parts {
@@ -545,7 +562,7 @@ fn pick(state: &mut AppState, ray: &Ray, whole_model: bool) {
 }
 
 /// Select `row` of the active document `doc`, and have the Outline scroll to it.
-fn reveal(state: &mut AppState, doc: DocumentId, row: u64) {
+fn reveal(state: &mut AppState, doc: DocumentId, row: SelectionKey) {
     state.selection.select(doc, row);
     state.navigation.pending_outline_reveal = Some((doc, row));
 }
@@ -568,7 +585,7 @@ pub fn open_picked(state: &mut AppState) {
 }
 
 /// The dictionary entry or particle model the viewport draws only because it is selected.
-fn drawn_because_selected(state: &AppState, doc: DocumentId) -> Option<u64> {
+fn drawn_because_selected(state: &AppState, doc: DocumentId) -> Option<SelectionKey> {
     use or_io::Asset as A;
     if state.active_workspace == Workspace::Animation {
         return None;
@@ -579,12 +596,10 @@ fn drawn_because_selected(state: &AppState, doc: DocumentId) -> Option<u64> {
         DocPayload::Resource(A::DrawableDict(_) | A::DrawableDictGen9(_)) => {
             ydd_selected_entry_hash(payload, sel)?
         }
-        DocPayload::Resource(A::Particles(_) | A::ParticlesGen9(_)) => {
-            (ypt_tag_of(sel) == YPT_MODEL).then(|| ypt_unpack_model_hash(sel))?
-        }
+        DocPayload::Resource(A::Particles(_) | A::ParticlesGen9(_)) => sel.dict_hash()?,
         _ => return None,
     };
-    Some(dict_entry_id(hash))
+    Some(SelectionKey::dict_entry(hash))
 }
 
 #[cfg(test)]

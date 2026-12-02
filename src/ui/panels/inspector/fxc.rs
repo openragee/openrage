@@ -4,7 +4,7 @@ pub(super) fn draw_fxc(
     ui: &mut egui::Ui,
     state: &AppState,
     doc_id: crate::state::DocumentId,
-    _selection: Option<u64>,
+    _selection: Option<SelectionKey>,
 ) {
     let Some(DocPayload::Fxc(doc)) = state.document(doc_id).map(|d| &d.payload) else {
         return;

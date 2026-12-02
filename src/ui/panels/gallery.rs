@@ -387,9 +387,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, mut bridge: Option<&mut Ren
 
 #[derive(Default)]
 struct TileInteraction {
-    select: Option<u64>,
-    open_in_preview: Option<u64>,
-    open_in_geometry: Option<u64>,
+    select: Option<crate::state::SelectionKey>,
+    open_in_preview: Option<crate::state::SelectionKey>,
+    open_in_geometry: Option<crate::state::SelectionKey>,
     dress: Option<RpfNodeId>,
     /// The command a tile's menu asked for, run once the tiles are drawn.
     command: Option<commands::Command>,
@@ -615,10 +615,13 @@ fn draw_tile(
     // A GTA VI pack's texture read through fitted tables is an estimate, which its tile says; one
     // with no name is captioned by the model that uses it.
     let (estimate, used) = match state.document(doc_id).map(|d| &d.payload) {
-        Some(DocPayload::Ttpf(ttpf)) => {
-            let index = tex.selection_id as usize;
-            (ttpf.estimate_label(index), ttpf.use_label(index))
-        }
+        Some(DocPayload::Ttpf(ttpf)) => match tex.selection_id.row() {
+            Some(index) => {
+                let index = index as usize;
+                (ttpf.estimate_label(index), ttpf.use_label(index))
+            }
+            None => (None, None),
+        },
         _ => (None, None),
     };
     let dim_text = match &estimate {

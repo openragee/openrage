@@ -386,8 +386,8 @@ impl Gta6SaveDocument {
     }
 
     /// The status line of the row `sel` picks.
-    pub(crate) fn picked(&self, sel: u64) -> Option<String> {
-        let (label, bytes) = self.row(usize::try_from(sel).ok()?)?;
+    pub(crate) fn picked(&self, sel: super::SelectionKey) -> Option<String> {
+        let (label, bytes) = self.row(usize::try_from(sel.row()?).ok()?)?;
         Some(tr_n!(
             "{row}: {count} byte of JSON",
             "{row}: {count} bytes of JSON",
@@ -544,7 +544,7 @@ impl AppState {
 }
 
 /// The status line of the row picked, else what the save is.
-pub(crate) fn summary(payload: &DocPayload, sel: u64) -> String {
+pub(crate) fn summary(payload: &DocPayload, sel: super::SelectionKey) -> String {
     let DocPayload::Gta6Save(doc) = payload else {
         return String::new();
     };
@@ -662,8 +662,14 @@ mod tests {
             doc.row(1).map(|r| r.0)
         );
         assert_eq!(doc.row(2), None);
-        assert_eq!(summary(&payload, 9), doc.whole());
-        assert_ne!(summary(&payload, 1), doc.whole());
+        assert_eq!(
+            summary(&payload, crate::state::SelectionKey::Row(9)),
+            doc.whole()
+        );
+        assert_ne!(
+            summary(&payload, crate::state::SelectionKey::Row(1)),
+            doc.whole()
+        );
         assert_eq!(doc.to_bytes().as_deref(), Ok(bytes.as_slice()));
     }
 

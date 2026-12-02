@@ -4,22 +4,23 @@ use or_renderer::LineVertex;
 use super::document::{DocPayload, Document, DocumentId, DocumentKind};
 use super::format_handlers::{Live, Tier, Tiered};
 use super::models::ModelListing;
+use super::selection::SelectionKey;
 use super::textures::{TextureListing, TextureResolution, TextureSource};
 use super::AppState;
 use crate::render::meshes::MeshUpload;
 
-pub type SelectionSummaryFn = fn(&DocPayload, u64) -> String;
+pub type SelectionSummaryFn = fn(&DocPayload, SelectionKey) -> String;
 
 pub struct GeometryRequest<'a> {
     pub state: &'a AppState,
     pub doc: &'a Document,
 
-    pub selection: Option<u64>,
+    pub selection: Option<SelectionKey>,
 
     pub entry: Option<usize>,
 }
 
-pub type InspectorFn = fn(&mut egui::Ui, &mut AppState, DocumentId, Option<u64>);
+pub type InspectorFn = fn(&mut egui::Ui, &mut AppState, DocumentId, Option<SelectionKey>);
 
 pub type OutlineFn = fn(&mut egui::Ui, &mut AppState, DocumentId);
 
@@ -29,17 +30,17 @@ pub type MeshesFn = fn(&GeometryRequest<'_>) -> Vec<MeshUpload>;
 pub type LinesFn = fn(&GeometryRequest<'_>) -> Vec<LineVertex>;
 pub type BoundsFn = fn(&GeometryRequest<'_>) -> Option<(Vec3, f32)>;
 
-pub type TextureListFn = fn(&DocPayload, Option<u64>) -> TextureListing;
+pub type TextureListFn = fn(&DocPayload, Option<SelectionKey>) -> TextureListing;
 
 pub type ModelListFn = fn(&DocPayload) -> ModelListing;
 
-pub type TextureForSelectionFn = fn(&DocPayload, u64) -> TextureResolution;
+pub type TextureForSelectionFn = fn(&DocPayload, SelectionKey) -> TextureResolution;
 
 pub type TextureAtFn =
     for<'p> fn(&'p DocPayload, TextureSource, &str) -> Option<super::textures::Texture<'p>>;
 
 pub type TextureNamedFn =
-    for<'p> fn(&'p DocPayload, Option<u64>, &str) -> Option<super::textures::Texture<'p>>;
+    for<'p> fn(&'p DocPayload, Option<SelectionKey>, &str) -> Option<super::textures::Texture<'p>>;
 
 pub type MeshSourcesFn =
     fn(DocumentId, &DocPayload, &str) -> Vec<super::preview_scene::MeshCandidate>;
@@ -613,7 +614,7 @@ use crate::ui::panels::inspector::rows as inspector;
 // rather than `unreachable!()`: a panic in a per-frame draw is a worse answer
 // to a lookup bug than an empty status line.
 
-fn ypt_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ypt_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     fn effects<T: or_io::gta5::DrawableTarget>(list: &or_io::gta5::PtxFxList<T>) -> String {
         format!("{} effects", or_particle::list::effect_rules(list).count())
     }
@@ -626,7 +627,7 @@ fn ypt_summary(payload: &DocPayload, _sel: u64) -> String {
     }
 }
 
-fn ytd_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ytd_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Resource(or_io::Asset::TextureDict(td)) => {
             plural(td.entries.iter().flatten().count(), "texture")
@@ -641,7 +642,7 @@ fn ytd_summary(payload: &DocPayload, _sel: u64) -> String {
     }
 }
 
-fn ydr_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ydr_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Resource(or_io::Asset::Drawable(d)) => tr!("Drawable: {name}", name = d.name),
         DocPayload::Resource(or_io::Asset::DrawableGen9(d)) => {
@@ -651,8 +652,8 @@ fn ydr_summary(payload: &DocPayload, _sel: u64) -> String {
     }
 }
 
-fn ydd_summary(payload: &DocPayload, sel: u64) -> String {
-    use crate::ui::panels::selection_ids::ydd_selected_entry_index;
+fn ydd_summary(payload: &DocPayload, sel: SelectionKey) -> String {
+    use super::selection_lookup::ydd_selected_entry_index;
 
     fn entry_or_count<T: or_io::gta5::DrawableTarget>(
         dict: &or_io::gta5::PgDictionary<or_io::gta5::GtaDrawable<T>>,
@@ -686,7 +687,7 @@ fn ydd_summary(payload: &DocPayload, sel: u64) -> String {
     }
 }
 
-fn yft_summary(payload: &DocPayload, _sel: u64) -> String {
+fn yft_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Resource(or_io::Asset::Fragment(frag)) => fragment_summary(frag),
         DocPayload::Resource(or_io::Asset::FragmentGen9(frag)) => {
@@ -713,15 +714,15 @@ fn fragment_summary<T: or_io::gta5::DrawableTarget>(frag: &or_io::gta5::FragType
     )
 }
 
-fn ybn_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ybn_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Resource(or_io::Asset::Bounds(_)) => tr!("Bound selected").to_string(),
         _ => String::new(),
     }
 }
 
-fn yld_summary(payload: &DocPayload, sel: u64) -> String {
-    use crate::ui::panels::selection_ids::yld_selected_entry_index;
+fn yld_summary(payload: &DocPayload, sel: SelectionKey) -> String {
+    use super::selection_lookup::yld_selected_entry_index;
 
     let DocPayload::Resource(or_io::Asset::ClothDict(dict)) = payload else {
         return String::new();
@@ -747,17 +748,13 @@ fn yld_summary(payload: &DocPayload, sel: u64) -> String {
     }
 }
 
-fn yed_summary(payload: &DocPayload, sel: u64) -> String {
-    use crate::ui::panels::selection_ids::dict_entry_unpack_part;
-
+fn yed_summary(payload: &DocPayload, sel: SelectionKey) -> String {
     let DocPayload::Resource(or_io::Asset::ExpressionDict(dict)) = payload else {
         return String::new();
     };
-    let (hash, _, _) = dict_entry_unpack_part(sel);
-    let selected = dict
-        .codes
-        .iter()
-        .position(|h| *h == hash)
+    let selected = sel
+        .dict_hash()
+        .and_then(|hash| dict.codes.iter().position(|h| *h == hash))
         .and_then(|i| dict.entries.get(i))
         .and_then(|e| e.as_deref());
     match selected {
@@ -771,17 +768,13 @@ fn yed_summary(payload: &DocPayload, sel: u64) -> String {
     }
 }
 
-fn yfd_summary(payload: &DocPayload, sel: u64) -> String {
-    use crate::ui::panels::selection_ids::dict_entry_unpack_part;
-
+fn yfd_summary(payload: &DocPayload, sel: SelectionKey) -> String {
     let DocPayload::Resource(or_io::Asset::FrameFilterDict(dict)) = payload else {
         return String::new();
     };
-    let (hash, _, _) = dict_entry_unpack_part(sel);
-    let selected = dict
-        .codes
-        .iter()
-        .position(|h| *h == hash)
+    let selected = sel
+        .dict_hash()
+        .and_then(|hash| dict.codes.iter().position(|h| *h == hash))
         .and_then(|i| dict.entries.get(i))
         .and_then(|e| e.as_deref())
         .and_then(|f| f.as_multi_weight());
@@ -795,7 +788,7 @@ fn yfd_summary(payload: &DocPayload, sel: u64) -> String {
     }
 }
 
-fn ynd_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ynd_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     let DocPayload::Resource(or_io::Asset::PathRegion(region)) = payload else {
         return String::new();
     };
@@ -807,7 +800,7 @@ fn ynd_summary(payload: &DocPayload, _sel: u64) -> String {
     )
 }
 
-fn ynv_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ynv_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     let DocPayload::Resource(or_io::Asset::NavMesh(mesh)) = payload else {
         return String::new();
     };
@@ -818,7 +811,7 @@ fn ynv_summary(payload: &DocPayload, _sel: u64) -> String {
     )
 }
 
-fn ypdb_summary(payload: &DocPayload, _sel: u64) -> String {
+fn ypdb_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     let DocPayload::Ypdb(db) = payload else {
         return String::new();
     };
@@ -830,7 +823,7 @@ fn ypdb_summary(payload: &DocPayload, _sel: u64) -> String {
     )
 }
 
-fn fxc_summary(payload: &DocPayload, _sel: u64) -> String {
+fn fxc_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     let DocPayload::Fxc(doc) = payload else {
         return String::new();
     };
@@ -842,8 +835,8 @@ fn fxc_summary(payload: &DocPayload, _sel: u64) -> String {
     )
 }
 
-fn ycd_summary(payload: &DocPayload, sel: u64) -> String {
-    use crate::ui::panels::selection_ids::ycd_selected_clip_key;
+fn ycd_summary(payload: &DocPayload, sel: SelectionKey) -> String {
+    use super::selection_lookup::ycd_selected_clip_key;
 
     let DocPayload::Resource(or_io::Asset::Clips(dict)) = payload else {
         return String::new();
@@ -877,14 +870,14 @@ fn ycd_summary(payload: &DocPayload, sel: u64) -> String {
     }
 }
 
-fn gxt2_summary(payload: &DocPayload, _sel: u64) -> String {
+fn gxt2_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Gxt2(t) => tr!("{count} text entries", count = t.len()),
         _ => String::new(),
     }
 }
 
-fn rpf_summary(payload: &DocPayload, _sel: u64) -> String {
+fn rpf_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Rpf(rpf) => tr!(
             "{file_count} files in archive",
@@ -894,7 +887,7 @@ fn rpf_summary(payload: &DocPayload, _sel: u64) -> String {
     }
 }
 
-fn text_summary(payload: &DocPayload, _sel: u64) -> String {
+fn text_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     match payload {
         DocPayload::Text(t) => tr!(
             "{encoding} • {line_ending} • {len_lines} lines",
@@ -906,7 +899,7 @@ fn text_summary(payload: &DocPayload, _sel: u64) -> String {
     }
 }
 
-fn meta_summary(payload: &DocPayload, _sel: u64) -> String {
+fn meta_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     let DocPayload::Meta(m) = payload else {
         return String::new();
     };
@@ -1058,7 +1051,7 @@ mod tests {
         let summary = |payload: &DocPayload| {
             let row = builtins.get(payload.kind()).expect("a row");
             let f = row.selection_summary.expect("a summary");
-            f(payload, 0)
+            f(payload, SelectionKey::DocRoot)
         };
 
         assert_eq!(
@@ -1089,10 +1082,10 @@ mod tests {
 
     #[test]
     fn a_preferred_row_beats_a_standard_one_registered_after_it() {
-        fn preferred(_: &DocPayload, _: u64) -> String {
+        fn preferred(_: &DocPayload, _: SelectionKey) -> String {
             "preferred".to_string()
         }
-        fn standard(_: &DocPayload, _: u64) -> String {
+        fn standard(_: &DocPayload, _: SelectionKey) -> String {
             "standard".to_string()
         }
 
@@ -1115,7 +1108,7 @@ mod tests {
         let row = registry.get(DocumentKind::Gxt2).expect("a row");
         let f = row.selection_summary.expect("a summary");
         assert_eq!(
-            f(&DocPayload::Gxt2(Default::default()), 0),
+            f(&DocPayload::Gxt2(Default::default()), SelectionKey::DocRoot),
             "preferred",
             "tier precedence, not registration order, decides"
         );
@@ -1399,7 +1392,7 @@ mod tests {
 
     #[test]
     fn a_model_tile_resolves_back_to_its_own_entry() {
-        use crate::ui::panels::selection_ids::ydd_selected_entry_index;
+        use crate::state::selection_lookup::ydd_selected_entry_index;
 
         let mut first = or_io::gta5::GtaDrawable::default();
         first.base.name = "first".to_string();
@@ -1429,8 +1422,6 @@ mod tests {
 
     #[test]
     fn the_summary_names_the_entry_selected_in_a_dictionary_of_either_target() {
-        use crate::ui::panels::selection_ids::dict_entry_id;
-
         let mut legacy = or_io::gta5::GtaDrawable::default();
         legacy.base.name = "first".to_string();
         let mut enhanced = or_io::gta5::GtaDrawable::<or_io::decl::Gen9>::default();
@@ -1452,9 +1443,9 @@ mod tests {
         let row = builtins().get(DocumentKind::Ydd).expect("a row");
         let summary = row.selection_summary.expect("a summary");
         for payload in payloads.map(DocPayload::Resource) {
-            let first = summary(&payload, dict_entry_id(0x1111_1111));
+            let first = summary(&payload, SelectionKey::dict_entry(0x1111_1111));
             assert!(first.starts_with("Drawable: first (1 of 2)"), "{first}");
-            let second = summary(&payload, dict_entry_id(0x2222_2222));
+            let second = summary(&payload, SelectionKey::dict_entry(0x2222_2222));
             assert!(
                 second.starts_with("Drawable: #22222222 (2 of 2)"),
                 "{second}"
@@ -1501,7 +1492,6 @@ mod tests {
 
     #[test]
     fn a_fragments_tile_is_addressed_the_way_its_outline_row_is() {
-        use crate::ui::panels::selection_ids::is_dict_entry_selection;
         let mut dictionary = or_io::gta5::PgDictionary::default();
         dictionary.insert(or_io::gta5::gen8::GrcTexture {
             name: "frag_diffuse".to_string(),
@@ -1527,7 +1517,7 @@ mod tests {
         };
         assert_eq!(textures.len(), 1);
         assert!(
-            is_dict_entry_selection(textures[0].selection_id),
+            textures[0].selection_id.dict_hash().is_some(),
             "a fragment's tile must carry the hash-keyed entry tag the outline uses, \
              not the drawable section tag"
         );
@@ -1671,7 +1661,7 @@ mod tests {
 
     #[test]
     fn a_later_registration_replaces_an_earlier_one_in_the_same_tier() {
-        fn second(_: &DocPayload, _: u64) -> String {
+        fn second(_: &DocPayload, _: SelectionKey) -> String {
             "second".to_string()
         }
 
@@ -1683,7 +1673,10 @@ mod tests {
 
         let row = registry.get(DocumentKind::Gxt2).expect("a row");
         let f = row.selection_summary.expect("a summary");
-        assert_eq!(f(&DocPayload::Gxt2(Default::default()), 0), "second");
+        assert_eq!(
+            f(&DocPayload::Gxt2(Default::default()), SelectionKey::DocRoot),
+            "second"
+        );
     }
 
     /// The payload the loader makes of `bytes` saved as `synthetic.{ext}`.

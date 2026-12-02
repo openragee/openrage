@@ -14,10 +14,10 @@ use crate::render::bound_meshes::{
     header_centroid,
 };
 use crate::state::capabilities::{self, GeometryRequest};
-use crate::state::{AppState, DocPayload};
-use crate::ui::panels::selection_ids::{
-    ydd_selected_entry_index, yld_selected_cloth, ypt_drawable_for_selection, ypt_tag_of, YPT_MODEL,
+use crate::state::selection_lookup::{
+    ydd_selected_entry_index, yld_selected_cloth, ypt_drawable_for_selection,
 };
+use crate::state::{AppState, DocPayload, SelectionKey};
 
 const AXIS_X: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
 const AXIS_Y: [f32; 4] = [0.30, 0.85, 0.30, 1.0];
@@ -255,10 +255,7 @@ pub(crate) mod rows {
             }
         }
         // The polygon the Outline has selected, over its own outline
-        if let Some(index) = req
-            .selection
-            .and_then(crate::ui::panels::selection_ids::nav_polygon_of)
-        {
+        if let Some(index) = req.selection.and_then(SelectionKey::nav_polygon) {
             let corners = crate::render::navmesh::polygons(mesh)
                 .into_iter()
                 .nth(index)
@@ -335,11 +332,15 @@ fn extend_cloth_verlet_lines(out: &mut Vec<LineVertex>, verlet: &or_io::gta5::Ph
     }
 }
 
-fn build_ypt_lines(payload: &DocPayload, selection: Option<u64>, lod: usize) -> Vec<LineVertex> {
+fn build_ypt_lines(
+    payload: &DocPayload,
+    selection: Option<SelectionKey>,
+    lod: usize,
+) -> Vec<LineVertex> {
     let Some(sel) = selection else {
         return Vec::new();
     };
-    if ypt_tag_of(sel) != YPT_MODEL {
+    if sel.dict_hash().is_none() {
         return Vec::new();
     }
     match payload {

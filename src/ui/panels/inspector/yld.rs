@@ -6,7 +6,7 @@ pub(super) fn draw_yld(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let facts: Facts = {
         let Some(DocPayload::Resource(or_io::Asset::ClothDict(dict))) =
@@ -43,7 +43,7 @@ pub(super) fn draw_yld(
         ]
     };
 
-    let Some(sel) = selection.filter(|&s| s != DOC_ROOT_SEL) else {
+    let Some(sel) = selection.filter(|&s| s != SelectionKey::DocRoot) else {
         draw_root_summary(ui, state, doc_id, "yld_root", facts);
         ui.add_space(crate::ui::theme::SPACING_DEFAULT);
         select_in(ui, state, doc_id, tr_key!("a cloth entry"));

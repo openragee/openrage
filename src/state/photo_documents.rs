@@ -237,11 +237,11 @@ impl AppState {
             return Err("holds no model".into());
         }
         // A ped's part is a dictionary of one drawable, drawn only while it is selected.
-        let entry = crate::ui::panels::selection_ids::ydd_first_entry_hash(&payload);
+        let entry = super::selection_lookup::ydd_first_entry_hash(&payload);
         let id = self.alloc_doc_id();
         self.documents.push(Document::new(id, Some(path), payload));
         if let Some(hash) = entry {
-            (self.selection).select(id, crate::ui::panels::selection_ids::dict_entry_id(hash));
+            (self.selection).select(id, super::SelectionKey::dict_entry(hash));
         }
         self.serve_textures_from(id, root);
         Ok(id)

@@ -19,7 +19,9 @@ pub(super) fn draw_ttpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Documen
     );
     if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !typed.is_empty() {
         match ttpf.learn(&typed) {
-            Some(index) => state.selection.select(doc_id, index as u64),
+            Some(index) => state
+                .selection
+                .select(doc_id, SelectionKey::Row(index as u64)),
             None => state.show_info_toast(tr!(
                 "No texture of this pack is keyed by the hash of {name}",
                 name = typed
@@ -114,7 +116,9 @@ pub(super) fn draw_ttpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Documen
             let status = (ttpf.refusal(index))
                 .or_else(|| ttpf.decode_label(index))
                 .unwrap_or_else(|| tr!("readable").to_string());
-            let selected = state.selection.is_selected(doc_id, index as u64);
+            let selected = state
+                .selection
+                .is_selected(doc_id, SelectionKey::Row(index as u64));
             let response = ui
                 .horizontal(|ui| {
                     ui.set_height(row_height);
@@ -144,7 +148,9 @@ pub(super) fn draw_ttpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Documen
         ui.add_space((count - end) as f32 * row_height);
     });
     if let Some(index) = clicked {
-        state.selection.select(doc_id, index as u64);
+        state
+            .selection
+            .select(doc_id, SelectionKey::Row(index as u64));
         state.active_workspace = crate::ui::dock::Workspace::Texture;
     }
 }

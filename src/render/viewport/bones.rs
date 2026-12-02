@@ -14,7 +14,7 @@ use super::pick::{skeletons, Named};
 use super::pick_lines::skeleton_owner;
 use crate::render::skeleton_lines::build_pose_comparison;
 use crate::state::preview_scene::skeleton_data_from;
-use crate::state::{AppState, DocumentId, Workspace};
+use crate::state::{AppState, DocumentId, SelectionKey, Workspace};
 
 /// A skeleton the viewport draws bones of: the session's own while a clip poses it, else one built from the document's data.
 pub(super) enum Rest<'a> {
@@ -51,7 +51,7 @@ impl Shown<'_> {
 
     /// The bone whose Outline row is the one selected in its document, else the one a click picked in the Animation preview, which keeps its pick apart from the selection.
     fn selected(&self, state: &AppState) -> Option<u16> {
-        let bone_of = |row: u64| {
+        let bone_of = |row: SelectionKey| {
             (self.skeleton.bones.iter())
                 .map(|bone| bone.index)
                 .find(|index| self.named.bone(*index) == row)

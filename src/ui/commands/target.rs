@@ -23,8 +23,11 @@ pub enum Target {
     Hits { list: Hits, rows: Vec<usize> },
     /// A document, by its tab or its row in Files.
     Document(DocumentId),
-    /// A row of a particle file's outline, by its selection id.
-    Particle { doc: DocumentId, id: u64 },
+    /// A row of a particle file's outline, by its selection key.
+    Particle {
+        doc: DocumentId,
+        id: crate::state::SelectionKey,
+    },
     /// The garments picked in the Wardrobe's list, by id.
     Garments(Vec<String>),
     /// A texture a document's Textures list names, which may lie in another document.
@@ -91,7 +94,7 @@ pub fn selection(state: &AppState) -> Result<Target, &'static str> {
                 .selection
                 .selected_ids(doc)
                 .into_iter()
-                .map(RpfNodeId)
+                .filter_map(crate::state::SelectionKey::archive_node)
                 .collect();
             rows.retain(|&row| row != into);
             Ok(Target::Rows {
@@ -207,16 +210,15 @@ fn in_files(state: &AppState) -> Result<Target, &'static str> {
             (state.document(doc)).is_some_and(|d| matches!(d.payload, DocPayload::Rpf(_)))
         })
         .ok_or(unselected)?;
-    let into = state
-        .drop_folder_for(doc, RpfNodeId(focus))
-        .ok_or(unselected)?;
+    let focus_node = focus.archive_node().ok_or(unselected)?;
+    let into = state.drop_folder_for(doc, focus_node).ok_or(unselected)?;
     Ok(Target::Rows {
         doc,
         rows: state
             .selection
             .selected_ids(doc)
             .into_iter()
-            .map(RpfNodeId)
+            .filter_map(crate::state::SelectionKey::archive_node)
             .collect(),
         into,
         centre: false,
@@ -233,6 +235,7 @@ fn searched_inside(state: &AppState, doc: DocumentId) -> bool {
 
 fn hits(selection: &crate::state::Selection, list: Hits) -> Result<Target, &'static str> {
     let rows: Vec<usize> = (selection.selected_ids(RESULTS).into_iter())
+        .filter_map(crate::state::SelectionKey::row)
         .map(|row| row as usize)
         .collect();
     if rows.is_empty() {

@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn frame_selection_frames_the_selected_geometry_or_model_and_otherwise_everything() {
-        use crate::ui::panels::selection_ids::pack_selection;
+        use crate::state::SelectionKey;
 
         let mut state = fresh_state();
         let doc = state.insert_document(
@@ -321,9 +321,23 @@ mod tests {
             ..CameraInputs::default()
         };
 
-        state.selection.select(doc, pack_selection(0, 0, Some(1)));
+        state.selection.select(
+            doc,
+            SelectionKey::Lod {
+                lod: 0,
+                model: 0,
+                geom: Some(1),
+            },
+        );
         assert_eq!(frame(&mut state, selection).target, centre(SECOND));
-        state.selection.select(doc, pack_selection(0, 0, None));
+        state.selection.select(
+            doc,
+            SelectionKey::Lod {
+                lod: 0,
+                model: 0,
+                geom: None,
+            },
+        );
         assert_eq!(frame(&mut state, selection).target, centre(both()));
         assert_eq!(
             frame(&mut state, all).target,
@@ -340,9 +354,7 @@ mod tests {
 
     #[test]
     fn frame_selection_frames_a_geometry_inside_a_dictionary_entry() {
-        use crate::ui::panels::selection_ids::{
-            dict_entry_id, dict_entry_part_id, pack_lod_sub_index, YPT_MODEL_KIND_LOD,
-        };
+        use crate::state::{DictPart, SelectionKey};
         const KEY: u32 = 0x00C0_FFEE;
 
         let mut state = fresh_state();
@@ -357,10 +369,17 @@ mod tests {
             None,
             None,
         );
-        state.selection.select(doc, dict_entry_id(KEY));
+        state.selection.select(doc, SelectionKey::dict_entry(KEY));
         assert_eq!(idle(&mut state).target, WHOLE.0, "an entry frames whole");
 
-        let first = dict_entry_part_id(KEY, YPT_MODEL_KIND_LOD, pack_lod_sub_index(0, 0, Some(0)));
+        let first = SelectionKey::dict_part(
+            KEY,
+            DictPart::Lod {
+                lod: 0,
+                model: 0,
+                geom: Some(0),
+            },
+        );
         state.selection.select(doc, first);
         let selection = CameraInputs {
             frame_selection: true,

@@ -41,7 +41,7 @@ pub(super) fn draw_ytd(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
         .collect();
     crate::ui::virtual_rows::show(ui, ("ytd", doc_id), shown.len(), None, |ui, row| {
         let (name, width, height, format) = shown[row];
-        let sel_id = name_hash(name);
+        let sel_id = SelectionKey::YtdTexture(name_hash(name));
         let selected = state.selection.is_selected(doc_id, sel_id);
         let label_color = if selected {
             theme::ACCENT_TEXT
@@ -117,7 +117,9 @@ pub(super) fn draw_import_button(ui: &mut egui::Ui, state: &mut AppState, doc_id
         });
     match outcome {
         Ok(edit) => {
-            state.selection.select(doc_id, name_hash(&name));
+            state
+                .selection
+                .select(doc_id, SelectionKey::YtdTexture(name_hash(&name)));
             state.show_toast(edit.describe());
         }
         Err(message) => state.show_error_toast(message),

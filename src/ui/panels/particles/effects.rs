@@ -5,10 +5,9 @@ use or_particles::Severity;
 use super::ParticlesUi;
 use crate::state::front_door::counted;
 use crate::state::workbench::EffectRow;
-use crate::state::AppState;
+use crate::state::{AppState, SelectionKey};
 use crate::ui::accessible_name::named;
 use crate::ui::commands::{self, Action};
-use crate::ui::panels::selection_ids::ypt_effect_id;
 use crate::ui::theme;
 
 /// The worst thing wrong with the file `source` that has not been set aside, with the first sentence that says it.
@@ -166,7 +165,7 @@ fn body(ui: &mut egui::Ui, state: &mut AppState, rows: &[EffectRow]) {
                             );
                         }
                         for row in held {
-                            let on = shown == Some(ypt_effect_id(row.place));
+                            let on = shown == Some(SelectionKey::YptEffect(row.place));
                             let response = ui.selectable_label(on, &row.effect);
                             let response = named(response, &row.effect);
                             if response.clicked() {

@@ -9,11 +9,10 @@ use or_test_support::{skip_corpus, Corpus, TARGET_GEN8};
 use winit::keyboard::{Key, KeyCode, PhysicalKey};
 
 use super::an_edit_stays_where_it_was_made::{open, texts, Inspector};
-use super::{AppState, DocPayload, DocumentId, DocumentKind};
+use super::{AppState, DocPayload, DocumentId, DocumentKind, SelectionKey};
 use crate::state::panel_ids as ids;
 use crate::ui::commands;
 use crate::ui::panels::inspector::{self, ypt_steps, InspectorUiState};
-use crate::ui::panels::selection_ids::ypt_effect_id;
 use crate::ui::shortcuts;
 
 /// A new particle file holding an effect for each of `names`.
@@ -35,7 +34,8 @@ fn pinned_and_focused() -> (AppState, DocumentId, DocumentId) {
     let pinned = particles(&mut state, &["pinned"]);
     let active = particles(&mut state, &["active"]);
     state.set_active_document(active);
-    state.panels.get_or_default_mut::<InspectorUiState>().pinned = Some((pinned, ypt_effect_id(0)));
+    state.panels.get_or_default_mut::<InspectorUiState>().pinned =
+        Some((pinned, SelectionKey::YptEffect(0)));
     let ws = state.active_workspace;
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::DETAILS);
     (state, pinned, active)
@@ -157,10 +157,12 @@ fn the_live_evolution_sliders_are_named_for_the_effect_the_preview_plays() {
 
     state.set_active_document(doc);
     // The preview plays what the Outline selects.
-    state.selection.select(doc, ypt_effect_id(playing));
+    state
+        .selection
+        .select(doc, SelectionKey::YptEffect(playing));
     state.tick_sim();
     state.panels.get_or_default_mut::<InspectorUiState>().pinned =
-        Some((doc, ypt_effect_id(pinned)));
+        Some((doc, SelectionKey::YptEffect(pinned)));
     let painted: Vec<String> = (texts(&Inspector::default().frame(&mut state, Vec::new())))
         .into_iter()
         .map(|(text, _)| text)

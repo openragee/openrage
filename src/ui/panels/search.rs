@@ -202,6 +202,7 @@ fn draw_results(ui: &mut egui::Ui, state: &mut AppState) {
         .search
         .selection
         .selected(RESULTS)
+        .and_then(crate::state::SelectionKey::row)
         .and_then(|i| state.search.hits.get(i as usize))
     else {
         return;
@@ -228,12 +229,14 @@ pub(crate) fn result_row(
     rows: usize,
     text: egui::RichText,
 ) -> egui::Response {
-    let id = row as u64;
+    let id = crate::state::SelectionKey::Row(row as u64);
     let resp = ui.selectable_label(selection.is_selected(RESULTS, id), text);
     if resp.clicked() {
         let modifiers = ui.input(|i| i.modifiers);
         if modifiers.shift {
-            let order: Vec<u64> = (0..rows as u64).collect();
+            let order: Vec<crate::state::SelectionKey> = (0..rows as u64)
+                .map(crate::state::SelectionKey::Row)
+                .collect();
             selection.select_range(RESULTS, id, &order);
         } else if modifiers.command || modifiers.ctrl {
             selection.toggle(RESULTS, id);
@@ -268,14 +271,16 @@ pub(crate) fn hits_menu(
         };
         let picked = selection.selected_ids(RESULTS);
         let mut rows = vec![row];
-        if picked.len() > 1 && picked.contains(&(row as u64)) {
+        if picked.len() > 1 && picked.contains(&crate::state::SelectionKey::Row(row as u64)) {
             ui.label(
                 egui::RichText::new(format!("{} selected", picked.len()))
                     .small()
                     .color(theme::TEXT_SECONDARY),
             );
             ui.separator();
-            rows.extend((picked.iter().map(|&r| r as usize)).filter(|&r| r != row));
+            rows.extend(
+                (picked.iter().filter_map(|&r| r.row()).map(|r| r as usize)).filter(|&r| r != row),
+            );
         }
         let target = Target::Hits { list, rows };
         for action in [Action::OpenSelection, Action::RevealInTree, Action::Extract] {

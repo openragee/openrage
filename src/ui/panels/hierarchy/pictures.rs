@@ -173,7 +173,11 @@ fn render_model(
     if uploads.is_empty() {
         return None;
     }
-    let key = bridge.thumbnail_key(state, state.document(doc)?, node.raw());
+    let key = bridge.thumbnail_key(
+        state,
+        state.document(doc)?,
+        crate::state::SelectionKey::ArchiveNode(node),
+    );
     bridge.request_thumbnail_with(key, uploads);
     Some(key)
 }

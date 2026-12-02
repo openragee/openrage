@@ -17,15 +17,20 @@ const IDENTITY: [[f32; 4]; 4] = [
 fn holding(resource: Resource, path: &str) -> AppState {
     let mut state = AppState::new();
     let payload = DocPayload::Gta6Drawable(Arc::new(resource));
-    state
-        .documents
-        .push(Document::new(1, Some(PathBuf::from(path)), payload));
-    state.active_document = Some(1);
+    state.documents.push(Document::new(
+        crate::state::DocumentId(1),
+        Some(PathBuf::from(path)),
+        payload,
+    ));
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 
 fn resource(state: &AppState) -> &Resource {
-    match state.document(1).map(|d| &d.payload) {
+    match state
+        .document(crate::state::DocumentId(1))
+        .map(|d| &d.payload)
+    {
         Some(DocPayload::Gta6Drawable(r)) => r,
         _ => panic!("a GTA VI body"),
     }
@@ -105,7 +110,7 @@ fn a_rewired_triangle_links_across_its_new_edge_and_undoes_whole() {
         vertices: [1, 0, 3],
     };
     state
-        .edit_gta6_collision(1, rewire)
+        .edit_gta6_collision(crate::state::DocumentId(1), rewire)
         .expect("a triangle of a geometry with a BVH");
     let now = primitives(&state);
     assert!(
@@ -135,7 +140,9 @@ fn a_rewired_triangle_links_across_its_new_edge_and_undoes_whole() {
         vertices: [1, 1, 3],
     };
     assert!(
-        state.edit_gta6_collision(1, twice).is_err(),
+        state
+            .edit_gta6_collision(crate::state::DocumentId(1), twice)
+            .is_err(),
         "a vertex twice"
     );
     assert_eq!(state.undo().as_deref(), Some("Rewired a triangle"));
@@ -145,7 +152,9 @@ fn a_rewired_triangle_links_across_its_new_edge_and_undoes_whole() {
 
     let mut plain = holding(two_triangles(false), "0x1010.bound");
     assert!(
-        plain.edit_gta6_collision(1, rewire).is_err(),
+        plain
+            .edit_gta6_collision(crate::state::DocumentId(1), rewire)
+            .is_err(),
         "no BVH: shrunk vertices"
     );
     assert!(plain.undo().is_none(), "a refused edit made no step");

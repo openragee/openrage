@@ -108,8 +108,8 @@ fn questions() -> Vec<(&'static str, Ask)> {
             "a delete",
             Box::new(|state: &mut AppState| {
                 state.pending_delete = Some(PendingDelete {
-                    doc_id: 0,
-                    node_id: 0,
+                    doc_id: crate::state::DocumentId(0),
+                    node_id: crate::state::RpfNodeId(0),
                     name: "old.ydr".into(),
                     files: 1,
                     folders: 0,
@@ -122,7 +122,7 @@ fn questions() -> Vec<(&'static str, Ask)> {
             "an extraction's clash",
             Box::new(|state: &mut AppState| {
                 state.extract_jobs.clash = Some(ExtractClash {
-                    doc_id: 0,
+                    doc_id: crate::state::DocumentId(0),
                     nodes: Vec::new(),
                     dest: "out".into(),
                     form: or_io::container::rpf::BodyForm::Decoded,
@@ -138,7 +138,9 @@ fn questions() -> Vec<(&'static str, Ask)> {
             "a base-game write",
             Box::new(|state: &mut AppState| {
                 state.pending_retail_edit = Some(PendingRetailEditPrompt {
-                    action: PendingRetailEdit::SaveLooseFile { doc_id: 0 },
+                    action: PendingRetailEdit::SaveLooseFile {
+                        doc_id: crate::state::DocumentId(0),
+                    },
                     target_path: "x64a.rpf".into(),
                     verb: "save",
                 })
@@ -229,7 +231,7 @@ fn an_install_with_unsaved_work(dir: &Path) -> (AppState, DocumentId, DocumentId
     let install = state
         .documents
         .iter()
-        .find(|d| d.kind == DocumentKind::GameRoot)
+        .find(|d| d.kind() == DocumentKind::GameRoot)
         .expect("the Legacy install is open")
         .id;
     let file = state.insert_document(
@@ -237,7 +239,7 @@ fn an_install_with_unsaved_work(dir: &Path) -> (AppState, DocumentId, DocumentId
         DocPayload::Text(TextDocument::decode(b"-windowed")),
         Some(RpfEntryBinding {
             parent_doc_id: install,
-            entry_id: 1,
+            entry_id: crate::state::RpfNodeId(1),
         }),
         None,
     );
@@ -269,7 +271,7 @@ fn clearing_the_active_games_folder_closes_its_install_once_its_unsaved_work_is_
         !state
             .documents
             .iter()
-            .any(|d| d.kind == DocumentKind::GameRoot),
+            .any(|d| d.kind() == DocumentKind::GameRoot),
         "the cleared folder's install is still open"
     );
     assert!(state.prefs.game_paths.get(Game::GtaVLegacy).is_none());

@@ -163,11 +163,11 @@ fn holding_paint() -> AppState {
     let mut state = AppState::from_prefs(Prefs::default());
     state.documents.clear();
     state.documents.push(Document::new(
-        1,
+        crate::state::DocumentId(1),
         Some(PathBuf::from("paint.ytd")),
         DocPayload::Resource(or_io::Asset::TextureDict(a_ytd_holding("paint"))),
     ));
-    state.active_document = Some(1);
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 

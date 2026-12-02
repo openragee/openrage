@@ -51,7 +51,7 @@ impl AppState {
         let in_tabs = self
             .documents
             .iter()
-            .filter(|d| !is_a_place(d.kind) && d.rpf_entry_binding.is_none())
+            .filter(|d| !is_a_place(d.kind()) && d.rpf_entry_binding.is_none())
             .filter_map(|d| d.path.clone());
         let mut seen = HashSet::new();
         carried
@@ -65,7 +65,7 @@ impl AppState {
         self.project_path.is_some()
             && doc.rpf_entry_binding.is_none()
             && !matches!(
-                doc.kind,
+                doc.kind(),
                 DocumentKind::GameRoot
                     | DocumentKind::Rpf
                     | DocumentKind::Folder

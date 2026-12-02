@@ -30,7 +30,13 @@ fn every_openable_title_has_a_version_table() {
     // A supported title opens its archives; only a title with a version table decodes its resources.
     assert_eq!(
         supported,
-        BTreeSet::from(["gta-v-enhanced", "gta-v-legacy", "rdr2"]),
+        BTreeSet::from([
+            "gta-v-enhanced",
+            "gta-v-legacy",
+            "gta-vi",
+            "gta-vi-ps5",
+            "rdr2",
+        ]),
     );
     assert!(
         !tables.contains("rdr2"),

@@ -303,7 +303,7 @@ fn load(folder: &Path, rel: &str) -> Result<Loaded, String> {
     let at = folder.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     if at.is_dir() {
         let source = Source::open(&at).map_err(|p| p.to_string())?;
-        if source.manifest.kind != models::DRAWABLES {
+        if source.manifest.kind != or_source::SourceKind::Drawables {
             return Err(format!(
                 "it is a {} source, and the doctor works on a drawables source",
                 source.manifest.kind

@@ -12778,9 +12778,6 @@ msgstr[2] "Заголовок сообщает: {count} записей, огла
 msgid "The table's parts start at 0x40, {part_b} and {part_c}, and its index at {index}; its layout byte is {layout} and its index kind {kind}. Kind 1 indexes the entry rows alone; what the layout byte and the other kinds select is not known."
 msgstr "Части таблицы начинаются с 0x40, {part_b} и {part_c}, а её индекс — с {index}; байт раскладки равен {layout}, а вид индекса — {kind}. Вид 1 индексирует только строки записей; что выбирают байт раскладки и другие виды, неизвестно."
 
-msgid "its archives are RPF9, whose tables of contents are encrypted with a key OpenRage does not have, so none of them can be listed"
-msgstr "его архивы — RPF9, оглавления которых зашифрованы ключом, которого у OpenRage нет, поэтому ни один из них нельзя перечислить"
-
 msgid "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}."
 msgstr "{folder} — это {title}; эту игру OpenRage пока не поддерживает, поэтому папка не открыта как установка: {why}."
 

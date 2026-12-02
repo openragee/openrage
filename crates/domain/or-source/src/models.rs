@@ -196,10 +196,10 @@ pub(crate) fn problem(why: impl Into<String>, file: impl Into<String>) -> Proble
 }
 
 /// The file a source of `kind` keeps its base in, or `None` for a kind that is not a model's.
-fn base_file(kind: &str) -> Option<&'static str> {
+fn base_file(kind: &crate::SourceKind) -> Option<&'static str> {
     match kind {
-        DRAWABLE => Some("base.ydr"),
-        DRAWABLES => Some("base.ydd"),
+        crate::SourceKind::Drawable => Some("base.ydr"),
+        crate::SourceKind::Drawables => Some("base.ydd"),
         _ => None,
     }
 }
@@ -644,14 +644,14 @@ impl Inputs {
         let compile = compile_of(&manifest).map_err(|p| vec![p])?;
         let Some(base_name) = base_file(&manifest.kind) else {
             return Err(vec![problem(
-                format!("{:?} is not a model source", manifest.kind),
+                format!("{:?} is not a model source", manifest.kind.as_str()),
                 MANIFEST,
             )]);
         };
         let base = std::fs::read(source.dir.join(base_name))
             .map_err(|e| vec![problem(format!("cannot read: {e}"), base_name)])?;
 
-        let parts = if manifest.kind == DRAWABLE {
+        let parts = if manifest.kind == crate::SourceKind::Drawable {
             Parts::One(Box::new(read_model(&source.dir, "")?))
         } else {
             Parts::Many(read_entries(&source.dir)?)
@@ -986,9 +986,9 @@ fn read_entries(dir: &Path) -> Result<Vec<(EntryRef, Model)>, Vec<Problem>> {
 
 /// The name of the file a source compiles to: a `.ydd` for a dictionary, a `.yft` for a fragment and a `.ydr` for the rest.
 pub fn output_name(manifest: &AssetManifest) -> String {
-    let extension = match manifest.kind.as_str() {
-        DRAWABLES => "ydd",
-        crate::fragment::KIND => "yft",
+    let extension = match manifest.kind {
+        crate::SourceKind::Drawables => "ydd",
+        crate::SourceKind::Fragment => "yft",
         _ => "ydr",
     };
     format!("{}.{extension}", manifest.name)
@@ -1037,7 +1037,7 @@ impl Imported {
 
 /// The folders an import into `source` can name: a dictionary's drawables, and none for a drawable.
 pub fn entries(source: &Source) -> Result<Vec<String>, Problem> {
-    if source.manifest.kind != DRAWABLES {
+    if source.manifest.kind != crate::SourceKind::Drawables {
         return Ok(Vec::new());
     }
     let text = std::fs::read_to_string(source.dir.join(DICTIONARY))

@@ -101,7 +101,7 @@ pub(crate) fn new_folder(
     let name = free_folder_name(state, doc_id, parent);
     match state.rpf_add_folder(doc_id, parent, &name) {
         Ok(id) => {
-            state.selection.select(doc_id, id);
+            state.selection.select(doc_id, id.raw());
             let ui = ui_state(state);
             if centre {
                 ui.start_rename_in_centre(doc_id, id, &name);
@@ -109,7 +109,7 @@ pub(crate) fn new_folder(
                 ui.start_rename_rpf(doc_id, id, &name);
                 state.navigation.reveal = Some(Location {
                     doc: doc_id,
-                    node: id,
+                    node: id.raw(),
                 });
             }
         }

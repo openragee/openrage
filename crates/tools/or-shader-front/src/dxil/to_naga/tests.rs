@@ -3,12 +3,12 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 use super::*;
 use crate::dxil::ir::{BasicBlock, Body, Inst, Module, Type, Value};
 
-const VOID: TypeId = 0;
-const FLOAT: TypeId = 1;
-const I32: TypeId = 2;
-const I8: TypeId = 3;
-const ARRAY: TypeId = 10;
-const ARRAY_PTR: TypeId = 11;
+const VOID: TypeId = TypeId(0);
+const FLOAT: TypeId = TypeId(1);
+const I32: TypeId = TypeId(2);
+const I8: TypeId = TypeId(3);
+const ARRAY: TypeId = TypeId(10);
+const ARRAY_PTR: TypeId = TypeId(11);
 
 fn module() -> Module {
     let record = |name: &str, fields: Vec<TypeId>| Type::Struct {
@@ -64,7 +64,7 @@ impl Program {
             kind: ValueKind::Constant(constant),
             name: None,
         });
-        self.values.len() as ValueId - 1
+        ValueId(self.values.len() as u32 - 1)
     }
 
     fn int(&mut self, ty: TypeId, value: i64) -> ValueId {
@@ -76,14 +76,14 @@ impl Program {
     }
 
     fn inst(&mut self, block: BlockId, ty: TypeId, op: Op) -> ValueId {
-        let id = self.values.len() as ValueId;
-        let index = self.blocks[block as usize].insts.len() as u32;
+        let id = ValueId(self.values.len() as u32);
+        let index = self.blocks[block.index()].insts.len() as u32;
         self.values.push(Value {
             ty,
             kind: ValueKind::Inst { block, index },
             name: None,
         });
-        self.blocks[block as usize].insts.push(Inst {
+        self.blocks[block.index()].insts.push(Inst {
             result: Some(id),
             ty,
             op,
@@ -92,7 +92,7 @@ impl Program {
     }
 
     fn effect(&mut self, block: BlockId, op: Op) {
-        self.blocks[block as usize].insts.push(Inst {
+        self.blocks[block.index()].insts.push(Inst {
             result: None,
             ty: VOID,
             op,
@@ -249,11 +249,12 @@ fn argument_bindings(lowered: &Lowered) -> Vec<Option<naga::Binding>> {
 fn a_vertex_program_binds_its_location_and_writes_the_position() {
     let mut p = Program::new(1);
     let two = p.float(2.0);
+    let b0 = BlockId(0);
     for column in 0..4 {
-        let x = p.load_input(0, FLOAT, 0, column);
+        let x = p.load_input(b0, FLOAT, 0, column);
         let y = match column {
             0 => p.inst(
-                0,
+                b0,
                 FLOAT,
                 Op::Binary {
                     op: BinOp::FMul,
@@ -263,9 +264,9 @@ fn a_vertex_program_binds_its_location_and_writes_the_position() {
             ),
             _ => x,
         };
-        p.store_output(0, FLOAT, 0, column, y);
+        p.store_output(b0, FLOAT, 0, column, y);
     }
-    p.effect(0, Op::Ret { value: None });
+    p.effect(b0, Op::Ret { value: None });
     let inputs = vec![sig("POSITION", 0, 0, 3, 0, 0xF)];
     let outputs = vec![sig("SV_Position", 0, 1, 3, 0, 0xF)];
     let lowered = lower(
@@ -273,7 +274,7 @@ fn a_vertex_program_binds_its_location_and_writes_the_position() {
         inputs,
         outputs,
         p,
-        &[Node::Code(0), Node::Return(None)],
+        &[Node::Code(b0), Node::Return(None)],
     );
 
     assert_eq!(
@@ -292,8 +293,9 @@ fn a_long_chain_of_getelementptr_is_refused_and_never_takes_the_stack() {
     let mut p = Program::new(1);
     let one = p.int(I32, 1);
     let zero = p.int(I32, 0);
+    let b0 = BlockId(0);
     let mut pointer = p.inst(
-        0,
+        b0,
         ARRAY_PTR,
         Op::Alloca {
             ty: ARRAY,
@@ -302,7 +304,7 @@ fn a_long_chain_of_getelementptr_is_refused_and_never_takes_the_stack() {
     );
     for _ in 0..100_000 {
         pointer = p.inst(
-            0,
+            b0,
             ARRAY_PTR,
             Op::Gep {
                 inbounds: true,
@@ -311,10 +313,10 @@ fn a_long_chain_of_getelementptr_is_refused_and_never_takes_the_stack() {
             },
         );
     }
-    let read = p.inst(0, FLOAT, Op::Load { ptr: pointer });
-    p.store_output(0, FLOAT, 0, 0, read);
-    p.effect(0, Op::Ret { value: None });
-    let nodes = [Node::Code(0), Node::Return(None)];
+    let read = p.inst(b0, FLOAT, Op::Load { ptr: pointer });
+    p.store_output(b0, FLOAT, 0, 0, read);
+    p.effect(b0, Op::Ret { value: None });
+    let nodes = [Node::Code(b0), Node::Return(None)];
     let refused = lower_in(
         &module(),
         ShaderKind::Pixel,

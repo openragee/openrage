@@ -104,7 +104,7 @@ pub(crate) fn open(bytes: &[u8]) -> Result<DocPayload, String> {
     // A console story save opens as its story where the executable set deciphers it and its tag
     // holds; any other record of that kind opens as the record it is.
     let sealed = (save::AsavHeader::read(bytes).ok())
-        .filter(|header| header.kind == 1)
+        .filter(|header| header.kind == save::AsavKind::StorySave)
         .and_then(|_| story_cipher())
         .and_then(|cipher| Some((StorySave::open(bytes, &cipher).ok()?, cipher)));
     if let Some((story, cipher)) = sealed {
@@ -451,10 +451,12 @@ impl Gta6SaveDocument {
             Save::Record(record) => {
                 let h = &record.header;
                 let kind = match h.kind {
-                    1 => tr!("a packed story save").to_string(),
-                    2 => tr!("settings").to_string(),
-                    3 => tr!("a profile record").to_string(),
-                    other => tr!("kind {kind}, which was not measured", kind = other),
+                    save::AsavKind::StorySave => tr!("a packed story save").to_string(),
+                    save::AsavKind::Settings => tr!("settings").to_string(),
+                    save::AsavKind::Profile => tr!("a profile record").to_string(),
+                    save::AsavKind::Other(other) => {
+                        tr!("kind {kind}, which was not measured", kind = other)
+                    }
                 };
                 lines.push(tr!("Kind: {kind}", kind = kind));
                 lines.push(tr!(
@@ -466,7 +468,7 @@ impl Gta6SaveDocument {
                     "Payload: {count} bytes",
                     record.payload.len()
                 ));
-                if self.rows.is_empty() && h.kind == 1 {
+                if self.rows.is_empty() && h.kind == save::AsavKind::StorySave {
                     lines.push(
                         tr!("An enciphered story save: set the GTA VI install folder in Settings, then open it again to edit it")
                             .to_string(),
@@ -936,7 +938,7 @@ mod tests {
     /// checksum so the strict reader accepts it.
     fn record(payload: &str) -> Vec<u8> {
         let header = save::AsavHeader {
-            kind: 2,
+            kind: save::AsavKind::Settings,
             word_0c: 1,
             word_10: 0,
             payload_offset: save::ASAV_HEADER as u32,
@@ -1071,23 +1073,51 @@ mod tests {
         let mut state = AppState::new();
         let payload = open(&bytes).expect("a save");
         let file = Some(PathBuf::from("SAVE01"));
-        state.documents.push(Document::new(1, file, payload));
-        state.active_document = Some(1);
+        state
+            .documents
+            .push(Document::new(crate::state::DocumentId(1), file, payload));
+        state.active_document = Some(crate::state::DocumentId(1));
         let x = path(&["$x"]);
-        let text = |state: &AppState| match state.document(1).map(|d| &d.payload) {
+        let text = |state: &AppState| match state
+            .document(crate::state::DocumentId(1))
+            .map(|d| &d.payload)
+        {
             Some(DocPayload::Gta6Save(doc)) => doc.text_at(0, &x).map(str::to_owned),
             _ => None,
         };
-        let dirty = |state: &AppState| state.document(1).is_some_and(|d| d.dirty);
-        (state.edit_gta6_save(1, 0, &x, &SaveEdit::Set("7".into()))).expect("an edit");
+        let dirty = |state: &AppState| {
+            state
+                .document(crate::state::DocumentId(1))
+                .is_some_and(|d| d.dirty)
+        };
+        (state.edit_gta6_save(
+            crate::state::DocumentId(1),
+            0,
+            &x,
+            &SaveEdit::Set("7".into()),
+        ))
+        .expect("an edit");
         assert_eq!(text(&state).as_deref(), Some("7"));
         assert!(dirty(&state));
         // An edit that changes nothing is no step, and a refused one says why.
-        (state.edit_gta6_save(1, 0, &x, &SaveEdit::Set("7".into()))).expect("no edit");
+        (state.edit_gta6_save(
+            crate::state::DocumentId(1),
+            0,
+            &x,
+            &SaveEdit::Set("7".into()),
+        ))
+        .expect("no edit");
         assert!(state
-            .edit_gta6_save(1, 0, &path(&["$nope"]), &SaveEdit::Remove)
+            .edit_gta6_save(
+                crate::state::DocumentId(1),
+                0,
+                &path(&["$nope"]),
+                &SaveEdit::Remove
+            )
             .is_err());
-        assert!(state.edit_gta6_save(2, 0, &x, &SaveEdit::Remove).is_err());
+        assert!(state
+            .edit_gta6_save(crate::state::DocumentId(2), 0, &x, &SaveEdit::Remove)
+            .is_err());
         assert!(state.undo().is_some());
         assert_eq!(text(&state).as_deref(), Some("1.500000"));
         assert!(!dirty(&state));

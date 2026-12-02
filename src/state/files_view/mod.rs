@@ -487,7 +487,7 @@ impl AppState {
             .filter(|at| at.doc == doc)
             .and_then(|at| match at.node {
                 DOC_ROOT_SEL => Some(session.root_id()),
-                node => folder_of(node),
+                node => folder_of(RpfNodeId(node)),
             });
         here.or_else(|| kept.filter(|&k| session.node(k).is_some_and(|n| n.is_dir())))
             .or(Some(session.root_id()))
@@ -506,7 +506,11 @@ impl AppState {
         let inner = inner_of_address(root.as_deref(), typed)?;
         match resolve_path(&rpf.session, &inner) {
             Resolved::Found(node) => {
-                let node = if inner.is_empty() { DOC_ROOT_SEL } else { node };
+                let node = if inner.is_empty() {
+                    DOC_ROOT_SEL
+                } else {
+                    node.raw()
+                };
                 self.navigate_to(Location { doc, node });
                 Ok(())
             }

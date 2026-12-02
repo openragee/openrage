@@ -44,7 +44,7 @@ mod rows;
 
 const WHAT: &str = "every kind the app edits saved through its tree row of the build";
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
-const DOC: DocumentId = 9_700;
+const DOC: DocumentId = crate::state::DocumentId(9_700);
 /// No row is opened past this: an attempt starts only while its load's wait ends by then.
 const BUDGET: Duration = Duration::from_secs(200);
 /// No copy is written, or read back, to end past this; nextest terminates an app test at 300 s.

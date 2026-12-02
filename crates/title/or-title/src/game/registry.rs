@@ -120,4 +120,14 @@ mod tests {
         assert!(supported().any(|p| p.id() == "rdr2"));
         assert!(all().iter().any(|p| p.id() == "rdr2"));
     }
+
+    #[test]
+    fn gta6_profiles_are_supported_and_ps5_names_its_executable() {
+        let xbox = by_id("gta-vi").expect("gta-vi");
+        let ps5 = by_id("gta-vi-ps5").expect("gta-vi-ps5");
+        assert!(xbox.is_supported());
+        assert!(ps5.is_supported());
+        assert_eq!(xbox.executable_name(), "game_scarlett_master.exe");
+        assert_eq!(ps5.executable_name(), "eboot.bin");
+    }
 }

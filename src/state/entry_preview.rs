@@ -213,7 +213,7 @@ pub fn preview(
                 read = Some(Box::new(move || {
                     (item.read(BodyForm::Decoded))
                         .map_err(
-                            |e| tracing::warn!(node_id = id, error = %e, "preview read failed"),
+                            |e| tracing::warn!(node_id = %id, error = %e, "preview read failed"),
                         )
                         .ok()
                 }));
@@ -285,7 +285,7 @@ impl AppState {
             (_, Some(binding)) => binding.parent_doc_id,
             _ => return None,
         };
-        let node = self.selection.selected(archive)?;
+        let node = RpfNodeId(self.selection.selected(archive)?);
         match &self.document(archive)?.payload {
             DocPayload::Rpf(rpf) if rpf.session.node(node).is_some() => Some((archive, node)),
             _ => None,
@@ -329,7 +329,10 @@ pub(crate) mod tests {
         };
         state.set_active_document(doc);
 
-        state.navigate_to(Location { doc, node: ydr });
+        state.navigate_to(Location {
+            doc,
+            node: ydr.raw(),
+        });
 
         assert_eq!(state.preview_target(), Some((doc, ydr)));
         let Some(DocPayload::Rpf(rpf)) = state.document(doc).map(|d| &d.payload) else {

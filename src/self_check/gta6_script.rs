@@ -41,7 +41,6 @@ pub(super) fn units(
     let mut drawn = |state: &mut AppState, full: bool, panel: &'static str| {
         if let Some(d) = state.document_mut(doc) {
             d.payload = DocPayload::Gta6Script(Arc::new(script(full)));
-            d.kind = DocumentKind::Gta6Script;
         }
         draw_unit(state, bridge.as_deref_mut(), frames, |state| {
             state.set_active_document(doc);

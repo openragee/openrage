@@ -172,7 +172,7 @@ pub(super) fn resource_image_for(
 /// The built-in description of a document's declared format at the target its RSC7 version names, and that target's root type.
 pub fn described_root(doc: &super::Document) -> Option<(Arc<or_io::desc::Pack>, String)> {
     // ⚠ The format first: a kind with none (a folder, a game root) never has an image to ask for.
-    let format = or_io::gta5::formats::format(doc.kind.extension())?;
+    let format = or_io::gta5::formats::format(doc.kind().extension())?;
     let Some(image) = doc.resource.as_ref() else {
         doc.ask_for_image();
         return None;
@@ -625,7 +625,11 @@ fn empty_non_resource_payload(kind: DocumentKind) -> Option<DocPayload> {
                     s
                 },
                 focused_node: None,
-                is_game_root: matches!(kind, DocumentKind::GameRoot),
+                tree_kind: match kind {
+                    DocumentKind::GameRoot => super::rpf_session::RpfTreeKind::GameRoot,
+                    DocumentKind::Folder => super::rpf_session::RpfTreeKind::Folder,
+                    _ => super::rpf_session::RpfTreeKind::Archive,
+                },
                 entry_documents: std::collections::HashMap::new(),
             })
         }

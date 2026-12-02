@@ -127,18 +127,18 @@ pub struct HierarchyUiState {
     pub outline_reveal: Option<((DocumentId, u64), u32)>,
     /// Archive rows in the order this frame drew them: what a shift-click
     /// spans, since a range is a stretch of the screen and not of ids.
-    pub visible_rows: std::collections::HashMap<DocumentId, Vec<u64>>,
+    pub visible_rows: std::collections::HashMap<DocumentId, Vec<RpfNodeId>>,
     /// A shift-click waiting for the frame's rows to be known.
-    pub pending_range: Option<(DocumentId, u64)>,
+    pub pending_range: Option<(DocumentId, RpfNodeId)>,
     /// Folders to open this frame on the way down to a revealed row.
-    pub reveal_ancestors: std::collections::HashSet<u64>,
+    pub reveal_ancestors: std::collections::HashSet<RpfNodeId>,
     /// Frames a reveal has waited for its row to be drawn.
     pub reveal_frames: u32,
     pub filter_counts: Option<FilterCounts>,
     /// The folder a Details or Icons view shows, per archive.
-    pub open_folder: std::collections::HashMap<DocumentId, u64>,
+    pub open_folder: std::collections::HashMap<DocumentId, RpfNodeId>,
     /// Where each archive row landed this frame.
-    pub row_rects: Vec<(DocumentId, u64, egui::Rect)>,
+    pub row_rects: Vec<(DocumentId, RpfNodeId, egui::Rect)>,
     /// The pass `row_rects` was drawn in.
     pub rows_pass: u64,
 }
@@ -332,7 +332,7 @@ fn document_row(
     let (title, kind, is_active, dirty) = match state.document(doc_id) {
         Some(d) => (
             d.title(),
-            d.kind,
+            d.kind(),
             state.active_document == Some(d.id),
             d.dirty,
         ),
@@ -1034,8 +1034,7 @@ pub(crate) mod described_tests {
             format: crate::state::format_handlers::FormatId::new(resource, or_io::Generation::Gen8),
             data: Arc::new(()),
         };
-        let mut doc = Document::new(1, None, payload);
-        doc.kind = kind;
+        let mut doc = Document::new(crate::state::DocumentId(1), None, payload);
         let virtual_size = 0x4000;
         doc.resource = Some(Arc::new(ResourceImage {
             data: vec![0; virtual_size * 2],

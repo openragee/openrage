@@ -58,7 +58,7 @@ fn a_data_file_that_is_missing_a_folder_outside_the_module_or_not_text_refuses_t
         assert!(!plan.is_buildable());
         let root = dir.path().join("build");
         assert!(
-            build(&plan, &root).is_err(),
+            build(&plan, &root, &or_project::BuildOptions::default()).is_err(),
             "{code}: a refused plan is not built"
         );
         assert!(

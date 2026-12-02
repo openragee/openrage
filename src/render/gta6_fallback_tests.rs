@@ -63,8 +63,12 @@ fn opened() -> AppState {
     };
     let mut state = AppState::from_prefs(Prefs::default());
     let payload = DocPayload::Gta6Drawable(std::sync::Arc::new(Resource::Drawable(drawable)));
-    (state.documents).push(Document::new(1, Some("0x10.drawable".into()), payload));
-    state.active_document = Some(1);
+    (state.documents).push(Document::new(
+        crate::state::DocumentId(1),
+        Some("0x10.drawable".into()),
+        payload,
+    ));
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 

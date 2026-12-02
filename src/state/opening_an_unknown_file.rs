@@ -28,7 +28,7 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
 }
 
 fn hex(state: &AppState, doc: DocumentId) -> &HexDocument {
-    match state.document(doc).map(|d| (d.kind, &d.payload)) {
+    match state.document(doc).map(|d| (d.kind(), &d.payload)) {
         Some((DocumentKind::Hex, DocPayload::Hex(hex))) => hex,
         other => panic!("opened as {:?}", other.map(|(kind, _)| kind)),
     }
@@ -109,7 +109,7 @@ fn a_file_a_reader_opens_does_not_open_as_hex() {
     let mut state = AppState::new();
     let doc = open(&mut state, path);
     assert_eq!(
-        state.document(doc).map(|d| d.kind),
+        state.document(doc).map(|d| d.kind()),
         Some(DocumentKind::Text)
     );
 }
@@ -123,7 +123,7 @@ fn an_unknown_extension_holding_text_opens_as_editable_text() {
     let mut state = AppState::new();
     let doc = open(&mut state, path);
     assert_eq!(
-        state.document(doc).map(|d| d.kind),
+        state.document(doc).map(|d| d.kind()),
         Some(DocumentKind::Text)
     );
     let saved = dir.path().join("saved.zzlist");

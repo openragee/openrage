@@ -15,8 +15,9 @@ use or_io::gta5::shaders::shader_defs::ParamRemap;
 use or_job::Snapshot;
 use or_project::acceptance::{kinds_in, Sheet};
 use or_project::{
-    build_all_watched, check_reproducible, BuildError, BuildStep, Container, Cooked, Diff, Loss,
-    Memory, MetadataCount, ModuleKind, NameCheck, Plan, Reproducible, Target, Watch,
+    build_all, check_reproducible, BatchBuilt, BuildError, BuildOptions, BuildStep, Container,
+    Cooked, Diff, Loss, Memory, MetadataCount, ModuleKind, NameCheck, Plan, Reproducible, Target,
+    Watch,
 };
 use or_wardrobe::sizes::Sizes;
 use or_wardrobe::verify::Check;
@@ -481,13 +482,17 @@ fn one(job: &Job, id: &str, (step, watch): (&AtomicU8, &Watch)) -> LastBuild {
         .collect();
     // ⚠ The build's steps follow the plan, so each is one more than its place in `or_project`'s list.
     let entered = |entered: BuildStep| step.store(entered as u8 + 1, Ordering::Relaxed);
-    let (mut built, stopped) = build_all_watched(
+    let BatchBuilt {
+        mut built,
+        error: stopped,
+    } = build_all(
         &planned,
         &job.root,
-        &job.remap,
-        Some(&build_cook),
-        &entered,
-        watch,
+        &BuildOptions::default()
+            .with_remap(&job.remap)
+            .with_cook(&build_cook)
+            .with_observe(&entered)
+            .with_watch(watch),
     );
     if let Some(why) = stopped {
         let mut reasons = match why {

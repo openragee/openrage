@@ -94,7 +94,8 @@ fn a_pack_save_stopped_before_its_rename_leaves_the_file_as_it_was() {
     let ttpf = super::ttpf_document::TtpfDocument::open(&source).expect("opens");
     let cancel = or_job::Cancel::new();
     cancel.set();
-    let stopped = super::ttpf_document::saved(&ttpf, &source, &cancel, 0, 0);
+    let stopped =
+        super::ttpf_document::saved(&ttpf, &source, &cancel, crate::state::DocumentId(0), 0);
     assert!(matches!(stopped, super::SaveResult::Stopped));
     assert!(std::fs::read(&source).expect("read") == pack(0xF800));
     assert!(!dir.path().join("textures.ttpf.tmp").exists());

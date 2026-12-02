@@ -136,7 +136,7 @@ impl Cooker {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Described {
     /// The word that chooses the compiler, such as `textures`.
-    pub kind: String,
+    pub kind: crate::asset::SourceKind,
     /// The asset's own name, which names the cooked file.
     pub name: String,
     /// The game extension of the cooked file, such as `ytd`.
@@ -149,17 +149,18 @@ pub struct Described {
 
 /// What the source in `dir` cooks to, or the problem that says why this build cannot cook it.
 pub fn describe(dir: &Path) -> Result<Described, Problem> {
+    use crate::asset::SourceKind;
     let source = Source::open(dir)?;
     let manifest = &source.manifest;
-    let output = match manifest.kind.as_str() {
-        textures::KIND => textures::output_name(manifest),
-        fragment::KIND => fragment::output_name(manifest),
-        metadata::KIND => metadata::cooked_name(manifest)?,
-        particles::KIND => particles::output_name(manifest),
-        bounds::KIND => bounds::output_name(manifest),
-        paths::KIND => paths::output_name(manifest),
-        models::DRAWABLE | models::DRAWABLES => models::output_name(manifest),
-        kind => return Err(refused_kind(kind)),
+    let output = match &manifest.kind {
+        SourceKind::Textures => textures::output_name(manifest),
+        SourceKind::Fragment => fragment::output_name(manifest),
+        SourceKind::Metadata => metadata::cooked_name(manifest)?,
+        SourceKind::Particles => particles::output_name(manifest),
+        SourceKind::Bounds => bounds::output_name(manifest),
+        SourceKind::Paths => paths::output_name(manifest),
+        SourceKind::Drawable | SourceKind::Drawables => models::output_name(manifest),
+        SourceKind::Unknown(kind) => return Err(refused_kind(kind)),
     };
     let extension = Path::new(&output)
         .extension()
@@ -254,19 +255,22 @@ enum Read {
 
 impl Read {
     fn of(source: &Source) -> Result<Self, Vec<Problem>> {
-        match source.manifest.kind.as_str() {
-            textures::KIND => Inputs::read(source).map(Self::Textures),
-            fragment::KIND => fragment::Inputs::read(source).map(|i| Self::Fragment(Box::new(i))),
-            metadata::KIND => metadata::Inputs::read(source).map(Self::Metadata),
-            particles::KIND => {
+        use crate::asset::SourceKind;
+        match &source.manifest.kind {
+            SourceKind::Textures => Inputs::read(source).map(Self::Textures),
+            SourceKind::Fragment => {
+                fragment::Inputs::read(source).map(|i| Self::Fragment(Box::new(i)))
+            }
+            SourceKind::Metadata => metadata::Inputs::read(source).map(Self::Metadata),
+            SourceKind::Particles => {
                 particles::Inputs::read(source).map(|inputs| Self::Particles(Box::new(inputs)))
             }
-            bounds::KIND => bounds::Inputs::read(source).map(|i| Self::Bounds(Box::new(i))),
-            paths::KIND => paths::Inputs::read(source).map(|i| Self::Paths(Box::new(i))),
-            models::DRAWABLE | models::DRAWABLES => {
+            SourceKind::Bounds => bounds::Inputs::read(source).map(|i| Self::Bounds(Box::new(i))),
+            SourceKind::Paths => paths::Inputs::read(source).map(|i| Self::Paths(Box::new(i))),
+            SourceKind::Drawable | SourceKind::Drawables => {
                 models::Inputs::read(source).map(|i| Self::Models(Box::new(i)))
             }
-            kind => Err(vec![refused_kind(kind)]),
+            SourceKind::Unknown(kind) => Err(vec![refused_kind(kind)]),
         }
     }
 

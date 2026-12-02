@@ -62,7 +62,10 @@ mod tests {
     use crate::state::Document;
 
     fn vertices(state: &AppState) -> Vec<[f32; 3]> {
-        let Some(DocPayload::Gta6Drawable(r)) = state.document(1).map(|d| &d.payload) else {
+        let Some(DocPayload::Gta6Drawable(r)) = state
+            .document(crate::state::DocumentId(1))
+            .map(|d| &d.payload)
+        else {
             panic!("a GTA VI body");
         };
         let Resource::Bound(b) = &**r else {
@@ -115,8 +118,10 @@ mod tests {
         let mut state = AppState::new();
         let payload = DocPayload::Gta6Drawable(Arc::new(wrap(bound)));
         let path = Some(PathBuf::from("0x1010.bound"));
-        state.documents.push(Document::new(1, path, payload));
-        state.active_document = Some(1);
+        state
+            .documents
+            .push(Document::new(crate::state::DocumentId(1), path, payload));
+        state.active_document = Some(crate::state::DocumentId(1));
         state
     }
 
@@ -125,17 +130,23 @@ mod tests {
         let mut state = opened();
         let read = vertices(&state);
         state
-            .move_gta6_bound_vertex(1, 0, 1, [1.5, -0.25, 0.5])
+            .move_gta6_bound_vertex(crate::state::DocumentId(1), 0, 1, [1.5, -0.25, 0.5])
             .expect("inside the box");
         assert_eq!(vertices(&state)[1], [1.5, -0.25, 0.5]);
         state
-            .move_gta6_bound_vertex(1, 0, 2, [0.0, 2.5, 0.0])
+            .move_gta6_bound_vertex(crate::state::DocumentId(1), 0, 2, [0.0, 2.5, 0.0])
             .expect("past the box, which the save grows");
         assert_eq!(vertices(&state)[2], [0.0, 2.5, 0.0]);
-        assert!(state.move_gta6_bound_vertex(1, 0, 3, [0.0; 3]).is_err());
-        assert!(state.move_gta6_bound_vertex(1, 1, 0, [0.0; 3]).is_err());
+        assert!(state
+            .move_gta6_bound_vertex(crate::state::DocumentId(1), 0, 3, [0.0; 3])
+            .is_err());
+        assert!(state
+            .move_gta6_bound_vertex(crate::state::DocumentId(1), 1, 0, [0.0; 3])
+            .is_err());
         let nan = [f32::NAN, 0.0, 0.0];
-        assert!(state.move_gta6_bound_vertex(1, 0, 1, nan).is_err());
+        assert!(state
+            .move_gta6_bound_vertex(crate::state::DocumentId(1), 0, 1, nan)
+            .is_err());
         assert_eq!(state.undo().as_deref(), Some("Move a vertex"));
         assert_eq!(vertices(&state)[2], read[2]);
         assert_eq!(state.undo().as_deref(), Some("Move a vertex"));

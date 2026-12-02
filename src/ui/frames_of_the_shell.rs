@@ -127,10 +127,12 @@ impl Shell {
         let source = b"<?xml version=\"1.0\"?>\n<!-- a comment -->\n<Item name=\"adder\" price=\"1000\">\n  <Flags>Fast, Quiet</Flags>\n</Item>\n";
         let payload = DocPayload::Text(crate::state::TextDocument::decode(source));
         state.documents.clear();
-        state
-            .documents
-            .push(Document::new(1, Some("probe.xml".into()), payload));
-        state.set_active_document(1);
+        state.documents.push(Document::new(
+            crate::state::DocumentId(1),
+            Some("probe.xml".into()),
+            payload,
+        ));
+        state.set_active_document(crate::state::DocumentId(1));
         Self {
             ctx,
             state,

@@ -82,18 +82,33 @@ pub fn contributions_to(
         .collect()
 }
 
-/// The plans of `output` of a project given as its parts: the Files modules' contributions, the
-/// contributions in `made` (which a screen that planned a module already has), and those of every other module a kind in `kinds` knows.
-/// `folders` are the `.src` folders of the project, which the first Files module holds and a build cooks.
+/// The parts of a project handed to [`plans_given`]: its container, target output, folder, held
+/// sources, cookable `.src` folders, and any contributions already planned by a screen.
+pub struct PlanInputs<'a> {
+    pub container: &'a Container,
+    pub output: &'a str,
+    pub folder: &'a Path,
+    pub held: &'a [Source],
+    pub folders: &'a [SourceFolder],
+    pub made: Vec<Contribution>,
+}
+
+/// The plans of `inputs.output` of a project given as its parts: the Files modules' contributions,
+/// the contributions in `inputs.made` (which a screen that planned a module already has), and those
+/// of every other module a kind in `kinds` knows. `inputs.folders` are the `.src` folders of the
+/// project, which the first Files module holds and a build cooks.
 pub fn plans_given(
     kinds: &[&dyn Content],
-    container: &Container,
-    output: &str,
-    folder: &Path,
-    held: &[Source],
-    folders: &[SourceFolder],
-    made: Vec<Contribution>,
+    inputs: PlanInputs<'_>,
 ) -> Result<Vec<Plan>, NoSuchOutput> {
+    let PlanInputs {
+        container,
+        output,
+        folder,
+        held,
+        folders,
+        made,
+    } = inputs;
     let kept: Vec<SourceFolder> = folders
         .iter()
         .filter(|f| content_owning(container, folder, &f.folder).is_none())
@@ -169,7 +184,17 @@ pub fn plans_from(
     held: &[Source],
     folders: &[SourceFolder],
 ) -> Result<Vec<Plan>, NoSuchOutput> {
-    plans_given(kinds, container, output, folder, held, folders, Vec::new())
+    plans_given(
+        kinds,
+        PlanInputs {
+            container,
+            output,
+            folder,
+            held,
+            folders,
+            made: Vec::new(),
+        },
+    )
 }
 
 /// The plans of `output` of `project`.

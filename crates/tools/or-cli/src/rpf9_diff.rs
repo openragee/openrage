@@ -1,6 +1,6 @@
-//! `rpf9-diff`: what one GTA VI (RPF9) archive changes against another, entry by entry.
+//! `rpf9 diff`: what one GTA VI (RPF9) archive changes against another, entry by entry.
 //!
-//!   `rpf9-diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--json]`
+//!   `rpf9 diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--json]`
 //!
 //! Entries are paired through the decrypted tables by their name64 hash, never by position. An entry
 //! only in B is added, one only in A removed, and an unpaired pair holding the same stored bytes or
@@ -36,7 +36,7 @@ const SHOWN: usize = 12;
 
 const USAGE: &str = "\
 usage:
-  openrage-cli rpf9-diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--json]
+  openrage-cli rpf9 diff <a.rpf> <b.rpf> [--names <dir>] [--keys <snapshot>] [--exe <exe>] [--json]
   openrage-cli rpf9 diff --installed <install> [--keys <snapshot>] [--exe <exe>] [--names <dir>] [--archive NAME] [--rows] [<package folder>...]";
 
 /// An entry's stored and inflated sizes, as its row states them.

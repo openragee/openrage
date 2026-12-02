@@ -590,7 +590,7 @@ impl RenderBridge {
         let wireframe = matches!(self.mode, ShadingMode::Wireframe)
             || state
                 .active_document()
-                .is_some_and(|d| d.kind == crate::state::DocumentKind::Ynv)
+                .is_some_and(|d| d.kind() == crate::state::DocumentKind::Ynv)
             || state
                 .active_document()
                 .is_some_and(|d| crate::render::gta6_cloth::is_cloth(&d.payload));
@@ -1049,7 +1049,11 @@ mod tests {
             let Ok(asset) = or_io::open(&path) else {
                 continue;
             };
-            let doc = Document::new(0, Some(path.clone()), DocPayload::Resource(asset));
+            let doc = Document::new(
+                crate::state::DocumentId(0),
+                Some(path.clone()),
+                DocPayload::Resource(asset),
+            );
             state.active_document = Some(doc.id);
             state.documents = vec![doc];
             let Some(surfaces) = crate::render::game_scene::surfaces_of_active_document(&state)
@@ -1137,7 +1141,11 @@ mod tests {
                 continue;
             };
             // A document of its own number, so that the bridge makes its scene and keeps none of the last
-            let doc = Document::new(id, Some(path.clone()), DocPayload::Resource(asset));
+            let doc = Document::new(
+                crate::state::DocumentId(id),
+                Some(path.clone()),
+                DocPayload::Resource(asset),
+            );
             state.active_document = Some(doc.id);
             state.documents = vec![doc];
             // What the viewport shows of it, which is what the scene is made of
@@ -1257,7 +1265,11 @@ mod tests {
             let Ok(asset) = or_io::open(&path) else {
                 continue;
             };
-            let doc = Document::new(0, Some(path.clone()), DocPayload::Resource(asset));
+            let doc = Document::new(
+                crate::state::DocumentId(0),
+                Some(path.clone()),
+                DocPayload::Resource(asset),
+            );
             state.active_document = Some(doc.id);
             state.documents = vec![doc];
             let Some(surfaces) = crate::render::game_scene::surfaces_of_active_document(&state)
@@ -1332,7 +1344,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let mut state = AppState::new();
         let doc = Document::new(
-            0,
+            crate::state::DocumentId(0),
             Some(path.clone()),
             DocPayload::Resource(or_io::Asset::NavMesh(mesh)),
         );
@@ -1400,7 +1412,11 @@ mod tests {
                 continue;
             };
             let mut state = AppState::new();
-            let doc = Document::new(0, Some(path.clone()), DocPayload::Resource(asset));
+            let doc = Document::new(
+                crate::state::DocumentId(0),
+                Some(path.clone()),
+                DocPayload::Resource(asset),
+            );
             let id = doc.id;
             state.documents.push(doc);
             state.active_document = Some(id);
@@ -1442,7 +1458,11 @@ mod tests {
             let Ok(asset) = or_io::open(path) else {
                 return false;
             };
-            let doc = Document::new(0, Some(path.clone()), DocPayload::Resource(asset));
+            let doc = Document::new(
+                crate::state::DocumentId(0),
+                Some(path.clone()),
+                DocPayload::Resource(asset),
+            );
             state.active_document = Some(doc.id);
             state.documents = vec![doc];
             build_meshes_for_active_document(&state)

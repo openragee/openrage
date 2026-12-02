@@ -21,7 +21,7 @@ use crate::state::rpf_session::{RpfDocument, RpfEditSession};
 use crate::state::{AppState, DocPayload, Document, RpfNodeBacking, ToastType};
 
 const KEY_ID: u32 = 0xDEAD_BEEF;
-const DOC: DocumentId = 9_700;
+const DOC: DocumentId = crate::state::DocumentId(9_700);
 const NOTES: &str = "data/notes.txt";
 
 /// A text body whose first letter an edit lowers, so the edited body deflates no longer.

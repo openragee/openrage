@@ -13,7 +13,7 @@ use or_particles::import::{add_files, Incoming};
 use or_particles::model::Particles;
 use or_particles::verify::verify;
 use or_particles::{contributions, inspect, Depth};
-use or_project::{build_with, Container, Module, Origin, Output, OutputKind, Plan};
+use or_project::{build, BuildOptions, Container, Module, Origin, Output, OutputKind, Plan};
 
 /// The module folder `dir/fx` holding two sources, `fx_a.particles.src` and `fx_b.particles.src`.
 fn module(dir: &Path) -> PathBuf {
@@ -76,7 +76,7 @@ fn a_pack_of_sources_plans_to_the_stream_folder_builds_and_reads_back() {
     assert_eq!(planned.items.len(), 2);
 
     let root = dir.path().join("build");
-    let built = build_with(&planned, &root, &Default::default(), Some(&cooker))
+    let built = build(&planned, &root, &BuildOptions::default().with_cook(&cooker))
         .expect("the build cooks, writes and reads back");
     assert_eq!(built.verification.problems, Vec::<String>::new());
     assert!(
@@ -95,11 +95,10 @@ fn a_pack_of_sources_plans_to_the_stream_folder_builds_and_reads_back() {
     assert_eq!(found.checks.len(), 2);
 
     // A second build of the same sources is the same build.
-    let again = build_with(
+    let again = build(
         &plan(&container, dir.path()),
         &root,
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the second build");
     for file in ["stream/fx_a.ypt", "stream/fx_b.ypt"] {

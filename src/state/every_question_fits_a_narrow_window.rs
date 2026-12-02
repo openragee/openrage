@@ -70,7 +70,7 @@ fn questions() -> Vec<(&'static str, AppState)> {
     let mut state = AppState::from_prefs(Prefs::default());
     let payload = DocPayload::Resource(or_io::Asset::Drawable(Default::default()));
     state.gltf.asked = Some(Asked::Import(Import {
-        doc: 1,
+        doc: crate::state::DocumentId(1),
         name: "prop.ydr".into(),
         mesh: PathBuf::from("prop.glb"),
         bytes: Arc::new(Vec::new()),
@@ -85,8 +85,8 @@ fn questions() -> Vec<(&'static str, AppState)> {
 
     let mut state = AppState::from_prefs(Prefs::default());
     state.pending_delete = Some(PendingDelete {
-        doc_id: 1,
-        node_id: 1,
+        doc_id: crate::state::DocumentId(1),
+        node_id: crate::state::RpfNodeId(1),
         name: "a_file_with_a_name.ytd".into(),
         files: 3,
         folders: 1,
@@ -97,8 +97,8 @@ fn questions() -> Vec<(&'static str, AppState)> {
 
     let mut state = AppState::from_prefs(Prefs::default());
     state.extract_jobs.clash = Some(ExtractClash {
-        doc_id: 1,
-        nodes: vec![1],
+        doc_id: crate::state::DocumentId(1),
+        nodes: vec![crate::state::RpfNodeId(1)],
         dest: PathBuf::from("C:/somewhere/out"),
         form: or_io::container::rpf::BodyForm::Decoded,
         filter: super::extract_job::TypeFilter::All,

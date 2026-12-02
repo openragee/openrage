@@ -113,7 +113,14 @@ fn read(archive: &RpfArchive, path: &str) -> Vec<u8> {
 }
 
 fn built(plan: &Plan, out: &Path) -> or_project::Built {
-    let (mut built, stopped) = build_all(std::slice::from_ref(plan), out);
+    let or_project::BatchBuilt {
+        mut built,
+        error: stopped,
+    } = build_all(
+        std::slice::from_ref(plan),
+        out,
+        &or_project::BuildOptions::default(),
+    );
     assert!(stopped.is_none(), "{stopped:?}");
     built.remove(0)
 }

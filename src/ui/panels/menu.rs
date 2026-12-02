@@ -672,13 +672,13 @@ pub(crate) fn save_dialog_for(state: &AppState, id: DocumentId) -> Option<std::p
         return None;
     }
     let doc = state.document(id)?;
-    file_dialogs::save_any_file(doc.kind, Some(&save_as_name(doc)))
+    file_dialogs::save_any_file(doc.kind(), Some(&save_as_name(doc)))
 }
 
 /// The name Save As proposes for `doc`: its file's, with the extension it was opened with.
 fn save_as_name(doc: &crate::state::Document) -> String {
     let name = doc.file_name();
-    let extension = doc.kind.extension();
+    let extension = doc.kind().extension();
     if extension.is_empty() || std::path::Path::new(&name).extension().is_some() {
         name
     } else {
@@ -888,7 +888,7 @@ mod tests {
                 "{action:?} is offered with nothing to act on"
             );
         }
-        state.selection.select(doc, file);
+        state.selection.select(doc, file.raw());
         for action in [Action::Cut, Action::Copy, Action::Delete] {
             assert_eq!(enabled(&state, action), Some(Ok(())), "{action:?}");
         }

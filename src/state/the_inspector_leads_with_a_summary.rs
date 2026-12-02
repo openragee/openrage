@@ -65,7 +65,7 @@ fn internal_names(state: &AppState, doc: DocumentId) -> BTreeSet<String> {
     let Some(image) = doc.resource.as_ref() else {
         return BTreeSet::new();
     };
-    let Some(format) = or_io::gta5::formats::format(doc.kind.extension()) else {
+    let Some(format) = or_io::gta5::formats::format(doc.kind().extension()) else {
         return BTreeSet::new();
     };
     let Ok(reach) = format
@@ -126,7 +126,7 @@ fn internals_shown(state: &mut AppState, path: &Path) -> Result<Vec<String>, Str
     state.clear_error();
     state.load_file(path.to_path_buf());
     let id = finish_load(state)?;
-    let kind = state.document(id).map(|d| d.kind).ok_or("no document")?;
+    let kind = state.document(id).map(|d| d.kind()).ok_or("no document")?;
     let kept = internal_names(state, id);
 
     // Each text once, with the first selection that showed it.

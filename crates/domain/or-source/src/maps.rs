@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::asset::Source;
 use crate::json::canonical;
 use crate::textures::{
-    inputs_of, is_texture_file, ColourSpace, Encode, Entry, Inputs, Rules, DIR, KIND, RULES,
+    inputs_of, is_texture_file, ColourSpace, Encode, Entry, Inputs, Rules, DIR, RULES,
 };
 use crate::Problem;
 
@@ -152,7 +152,7 @@ fn is_diffuse(name: &str) -> bool {
 /// The textures of the source at `dir` that maps are made of, and the maps that would be made; nothing is written.
 pub fn plan(dir: &Path, options: &Options) -> Result<Plan, Vec<Problem>> {
     let source = Source::open(dir).map_err(|p| vec![p])?;
-    if source.manifest.kind != KIND {
+    if source.manifest.kind != crate::SourceKind::Textures {
         return Err(vec![Problem::new(format!(
             "this is a {} source, and maps are made in a textures source",
             source.manifest.kind

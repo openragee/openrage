@@ -47,8 +47,12 @@ fn edited(mut meta: MetaDocument, value: u64) -> DocPayload {
 fn showing(path: PathBuf, payload: DocPayload) -> AppState {
     let mut state = AppState::new();
     let id = 9_000;
-    state.documents.push(Document::new(id, Some(path), payload));
-    state.active_document = Some(id);
+    state.documents.push(Document::new(
+        crate::state::DocumentId(id),
+        Some(path),
+        payload,
+    ));
+    state.active_document = Some(crate::state::DocumentId(id));
     state.toasts.clear();
     state
 }
@@ -183,7 +187,11 @@ fn a_row_saved_on_its_own_is_a_listed_job_whose_stop_leaves_no_file_and_logs_not
         body_path(&source, start, View::Bytes),
         DocPayload::Meta(meta),
     );
-    ended().push((9_000, out.clone(), Err(Unplanned::Stopped)));
+    ended().push((
+        crate::state::DocumentId(9_000),
+        out.clone(),
+        Err(Unplanned::Stopped),
+    ));
     state.poll_archive_saves();
     let logged = (state.jobs.ended().first()).map(|e| (e.kind, e.outcome.clone()));
     assert_eq!(

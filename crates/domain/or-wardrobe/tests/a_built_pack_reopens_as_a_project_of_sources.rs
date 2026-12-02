@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use common::{garment, put_bytes, ydd, ytd, FEET, JBIB, LOWR, P_HEAD};
-use or_io::gta5::shaders::shader_defs::ParamRemap;
 use or_project::{
-    build_all, build_all_with, Container, Cook, Module, ModuleKind, Output, OutputKind, Project,
+    build_all, BatchBuilt, BuildOptions, Container, Cook, Module, ModuleKind, Output, OutputKind,
+    Project,
 };
 use or_wardrobe::reopen::{reopen, Options};
 use or_wardrobe::{plans, Expression, Ped, Wardrobe};
@@ -97,7 +97,10 @@ fn project(dir: &Path, kind: OutputKind) -> Project {
 fn built(project: &Project, out: &Path) -> PathBuf {
     let plans = plans(project, "out").unwrap();
     assert!(plans[0].is_buildable(), "{:?}", plans[0].problems);
-    let (built, stopped) = build_all(&plans, out);
+    let BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(&plans, out, &BuildOptions::default());
     assert!(stopped.is_none(), "{stopped:?}");
     built[0].folder.clone()
 }
@@ -247,11 +250,13 @@ fn a_reopened_dlc_builds_the_pack_it_was_and_every_file_reloads() {
     let cook = |source: &Path, scratch: &Path| {
         or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
     };
-    let (made, stopped) = build_all_with(
+    let BatchBuilt {
+        built: made,
+        error: stopped,
+    } = build_all(
         &planned,
         root.path(),
-        &ParamRemap::default(),
-        Some(&cook as &Cook),
+        &BuildOptions::default().with_cook(&cook as &Cook),
     );
     assert!(stopped.is_none(), "{stopped:?}");
     assert!(

@@ -234,7 +234,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) 
     // An edit of the tree keeps the view; another document or scene starts it afresh.
     panel
         .rows
-        .ensure_subject(doc_id ^ ((panel.scene as u64) << 40));
+        .ensure_subject(doc_id.raw() ^ ((panel.scene as u64) << 40));
     let size = egui::vec2(
         ui.available_width(),
         HEIGHT.min(ui.available_height() * 0.5),

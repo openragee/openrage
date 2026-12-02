@@ -7,8 +7,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{drawables_source, garment, project, put, put_bytes, JBIB};
-use or_io::gta5::shaders::shader_defs::ParamRemap;
-use or_project::{build_all_with, Cook, Origin};
+use or_project::{build_all, BatchBuilt, BuildOptions, Cook, Origin};
 use or_wardrobe::{allocate, check, inspect, plan, plans, Depth, Fact, Ped, Wardrobe};
 
 const WHAT: &str = "a_garment_that_names_a_source_folder_ships_the_cooked_file";
@@ -185,11 +184,13 @@ fn a_build_ships_the_cooked_file_where_the_game_names_it_and_never_the_folder() 
 
     let cook = cooker(ydds[0].clone());
     let root = tempfile::tempdir().unwrap();
-    let (built, stopped) = build_all_with(
+    let BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
         &plans,
         root.path(),
-        &ParamRemap::default(),
-        Some(&cook as &Cook),
+        &BuildOptions::default().with_cook(&cook as &Cook),
     );
     assert!(stopped.is_none(), "{stopped:?}");
 

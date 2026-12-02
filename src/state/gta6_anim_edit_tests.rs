@@ -199,7 +199,7 @@ fn a_gta_vi_animation_s_key_and_clip_window_edit_undo_and_save_as_a_loose_resour
         .active_document
         .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
     assert_eq!(
-        state.document(doc).map(|d| d.kind),
+        state.document(doc).map(|d| d.kind()),
         Some(DocumentKind::Gta6Anim)
     );
     assert!(held(&state, doc).sections.is_some() && !held(&state, doc).edited);

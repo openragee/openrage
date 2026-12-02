@@ -378,7 +378,7 @@ impl RenderBridge {
         };
         gta6_shaders::request(&crate::render::gta6_meshlets::worn(state), install);
         if self.gta6_since.is_none_or(|(of, ..)| of != doc) {
-            tracing::info!(doc, "Shaded was asked for a GTA VI drawable");
+            tracing::info!(%doc, "Shaded was asked for a GTA VI drawable");
             self.gta6_since = Some((doc, std::time::Instant::now(), false, false));
             self.gta6_maps = Default::default();
             crate::render::gta6_meshlets::start_decoding(state);

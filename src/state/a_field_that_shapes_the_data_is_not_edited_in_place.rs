@@ -77,7 +77,7 @@ fn walked(doc: &Document, path: &Path) -> Option<Walked> {
     let (pack, _) = super::described_root(doc)?;
     let image = doc.resource.as_ref()?;
     let outline = crate::ui::panels::hierarchy::described_outline(doc)?;
-    let format = or_io::gta5::formats::format(doc.kind.extension())?;
+    let format = or_io::gta5::formats::format(doc.kind().extension())?;
     let target = format.target_of_version(image.seal.version()).ok()?.slug();
     let mut nodes = Vec::new();
     typed(&outline.root, &mut nodes);
@@ -261,18 +261,21 @@ fn holding_paint() -> AppState {
     let mut state = AppState::new();
     state.documents.clear();
     state.documents.push(Document::new(
-        1,
+        crate::state::DocumentId(1),
         Some("C:/a/paint.ytd".into()),
         DocPayload::Resource(or_io::Asset::TextureDict(dictionary)),
     ));
-    state.active_document = Some(1);
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 
 /// `paint` as a save of document 1 writes it, read back.
 fn saved_paint(state: &AppState) -> GrcTexture {
     let bytes = super::document_io::serialize_payload(
-        &state.document(1).expect("open").payload,
+        &state
+            .document(crate::state::DocumentId(1))
+            .expect("open")
+            .payload,
         super::prefs::RpfOutputMode::Open,
         std::sync::Arc::new(or_io::container::NoOpCryptoProvider::new()),
     )
@@ -292,7 +295,13 @@ fn the_texture_views_own_reencode_still_changes_a_textures_format_and_size() {
 
     let dxt1 = FormatChoice::Fixed(GrcTextureFormat::DXT1);
     state
-        .reencode_texture_in_place(1, TextureSource::Document, "paint", dxt1, &options)
+        .reencode_texture_in_place(
+            crate::state::DocumentId(1),
+            TextureSource::Document,
+            "paint",
+            dxt1,
+            &options,
+        )
         .expect("a 64-by-64 texture re-encodes");
     let reencoded = saved_paint(&state);
     assert_eq!(
@@ -308,7 +317,14 @@ fn the_texture_views_own_reencode_still_changes_a_textures_format_and_size() {
 
     let image = RgbaImage::new(32, 16);
     state
-        .import_texture_over(1, TextureSource::Document, "paint", &image, dxt1, &options)
+        .import_texture_over(
+            crate::state::DocumentId(1),
+            TextureSource::Document,
+            "paint",
+            &image,
+            dxt1,
+            &options,
+        )
         .expect("a 32-by-16 image imports over it");
     let imported = saved_paint(&state);
     assert_eq!((imported.width, imported.height), (32, 16));

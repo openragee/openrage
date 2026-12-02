@@ -26,7 +26,7 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
 /// The document's lines, or a panic naming what it opened as instead.
 fn lines(state: &AppState, doc: DocumentId) -> Vec<String> {
     let doc = state.document(doc).expect("the document");
-    assert_eq!(doc.kind, DocumentKind::NameTable);
+    assert_eq!(doc.kind(), DocumentKind::NameTable);
     let DocPayload::NameTable(text) = &doc.payload else {
         panic!("opened as {:?}", doc.payload.kind());
     };

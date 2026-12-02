@@ -484,7 +484,7 @@ fn a_clip_dictionary_states_its_clip_its_set_and_the_animation_they_play() {
             Some("facialTranslation")
         ]
     );
-    assert_eq!(animation.dofs[1].kind, 2);
+    assert_eq!(animation.dofs[1].kind, DofKind::Vector3);
     assert_eq!(animation.blocks[0].sections[DELTA_SECTION], 1);
     let built = build(&Spec::default());
     let at = built.block + offset_of!(Raw<CrBlockStream>, data_size);
@@ -753,7 +753,7 @@ fn a_motion_dictionary_states_its_motions_the_clips_they_draw_on_and_their_curve
     assert_eq!(read.dictionaries, [hash(CLIP_DICTIONARY)]);
     assert!(read.sets.is_empty() && read.clips.is_empty());
     let mut motions = read.motions.clone();
-    motions.sort_by_key(|m| m.kind);
+    motions.sort_by_key(|m| m.kind.raw());
     let [idle, walk] = &motions[..] else {
         panic!("{motions:?}");
     };
@@ -781,7 +781,7 @@ fn a_motion_dictionary_states_its_motions_the_clips_they_draw_on_and_their_curve
     };
     assert_eq!((lo, hi), (-1.5, 1.5));
 
-    assert_eq!(walk.kind, 2);
+    assert_eq!(walk.kind, MotionKind::Grouped);
     let group = &walk.groups[0];
     assert_eq!(
         (group.first_clip, group.clips, group.weight_lists),
@@ -789,7 +789,11 @@ fn a_motion_dictionary_states_its_motions_the_clips_they_draw_on_and_their_curve
     );
     assert_eq!(group.curve, Typed::Constants(vec![1.0, 2.0]));
     assert_eq!(group.range, Typed::Rows(the_database()));
-    let kinds: Vec<u32> = walk.parameter_objects.iter().map(|o| o.kind).collect();
+    let kinds: Vec<u32> = walk
+        .parameter_objects
+        .iter()
+        .map(|o| o.kind.raw())
+        .collect();
     assert_eq!(kinds, [4]);
 }
 

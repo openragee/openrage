@@ -97,7 +97,7 @@ mod tests {
     use crate::state::rpf_session::{RpfDocument, RpfEditSession};
     use crate::state::{AppState, DocPayload, Document, RpfNodeBacking, ToastType};
 
-    const DOC: DocumentId = 9_700;
+    const DOC: DocumentId = crate::state::DocumentId(9_700);
     const AUDIO: &str = "data/voice.awc";
     const DATA: AwcChunkKind = AwcChunkKind::Data;
 

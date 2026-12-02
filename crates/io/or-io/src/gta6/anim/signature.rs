@@ -48,7 +48,7 @@ pub fn dof_signature(dofs: &[Dof]) -> u32 {
     let (mut s1, mut s2) = (0xFFFFu32, 0xFFFFu32);
     for run in dofs.chunks(RUN) {
         for dof in run {
-            for word in [dof.track << 8 | dof.kind | 0x80, dof.id] {
+            for word in [dof.track << 8 | dof.kind.raw() | 0x80, dof.id] {
                 s1 = s1.wrapping_add(word);
                 s2 = s2.wrapping_add(s1);
             }
@@ -177,7 +177,11 @@ mod tests {
     use super::*;
 
     fn dof(id: u32, track: u32, kind: u32) -> Dof {
-        Dof { id, track, kind }
+        Dof {
+            id,
+            track,
+            kind: super::super::DofKind::from_raw(kind),
+        }
     }
 
     /// The CRC-32 bit by bit from `state`, with no table.

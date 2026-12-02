@@ -12,10 +12,10 @@ use or_project::links::{
 use or_project::project::{add_files, edit_container};
 use or_project::template::{self, resource_name_for, Template};
 use or_project::{
-    build_all_watched, build_root, built_resources, check_reproducible, clean, find_sources,
-    since_last_build, verify, BuildError, Built, Container, Cooks, Diff, Module, ModuleKind,
-    Origin, Output, OutputKind, Plan, Project, Reproducible, SourceFolder, Target, Verification,
-    PROJECT_EXTENSION,
+    build_all, build_root, built_resources, check_reproducible, clean, find_sources,
+    since_last_build, verify, BatchBuilt, BuildError, BuildOptions, Built, Container, Cooks, Diff,
+    Module, ModuleKind, Origin, Output, OutputKind, Plan, Project, Reproducible, SourceFolder,
+    Target, Verification, PROJECT_EXTENSION,
 };
 use or_source::cook::{cook_source, describe, sentences};
 use serde_json::Value;
@@ -1359,7 +1359,7 @@ fn cookable(project: &Project) -> Result<Vec<SourceFolder>, Failure> {
         .map(|folder| SourceFolder {
             cooks: describe(&folder)
                 .map(|said| Cooks {
-                    kind: said.kind,
+                    kind: said.kind.as_str().to_string(),
                     name: said.name,
                     extension: said.extension,
                     bytes: said.bytes,
@@ -1502,13 +1502,16 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
     // Every resource of a split output is checked before the first is written; one that fails
     // while it is being written leaves the resources before it built.
     let watch = crate::jobs::BuildWatch::start();
-    let (mut built, stopped) = build_all_watched(
+    let BatchBuilt {
+        mut built,
+        error: stopped,
+    } = build_all(
         &plans,
         &root,
-        &remap,
-        Some(&build_cook),
-        &|_| {},
-        &watch.watch,
+        &BuildOptions::default()
+            .with_remap(&remap)
+            .with_cook(&build_cook)
+            .with_watch(&watch.watch),
     );
     watch.finish();
     let mut identical = true;

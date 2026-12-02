@@ -114,7 +114,10 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     let doc = state
         .active_document
         .expect("the .rel opened as a document");
-    assert_eq!(state.document(doc).map(|d| d.kind), Some(DocumentKind::Rel));
+    assert_eq!(
+        state.document(doc).map(|d| d.kind()),
+        Some(DocumentKind::Rel)
+    );
     doc
 }
 

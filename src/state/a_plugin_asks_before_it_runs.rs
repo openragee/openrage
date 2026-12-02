@@ -96,14 +96,14 @@ fn state_with(plugin: &InstalledPlugin, path: PathBuf) -> AppState {
         .expect("a payload handler");
     let payload = (handler.empty)();
     let bytes = handler.save(&payload).expect("a blank serializes");
-    let mut doc = Document::new(1, Some(path), payload);
+    let mut doc = Document::new(crate::state::DocumentId(1), Some(path), payload);
     doc.set_resource(super::document_io::resource_image_for(KIND, &bytes));
     assert!(
         super::described_root(&doc).is_some(),
         "the sample reads a described root"
     );
     state.documents.push(doc);
-    state.active_document = Some(1);
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 
@@ -171,7 +171,7 @@ pub(super) fn first_distance(doc: &Document) -> f32 {
     else {
         panic!(
             "a .ydd holds a drawable dictionary, and this holds {:?}",
-            doc.kind
+            doc.kind()
         );
     };
     dictionary.entries[0]
@@ -208,13 +208,13 @@ pub(super) fn state_with_ydd(plugin: &InstalledPlugin, path: PathBuf) -> AppStat
     let payload = handler
         .open(&path, &bytes)
         .expect("the authored .ydd reads");
-    let mut doc = Document::new(1, Some(path), payload);
+    let mut doc = Document::new(crate::state::DocumentId(1), Some(path), payload);
     doc.set_resource(super::document_io::resource_image_for(
         DocumentKind::Ydd,
         &bytes,
     ));
     state.documents.push(doc);
-    state.active_document = Some(1);
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 

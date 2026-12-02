@@ -33,9 +33,11 @@ pub mod sample;
 pub mod schemas;
 pub mod textures;
 
+pub use asset::SourceKind;
+
 /// Whether a source of `kind` cooks to a model: a drawable, a set of them or a fragment.
 pub fn is_model_kind(kind: &str) -> bool {
-    matches!(kind, models::DRAWABLE | models::DRAWABLES | fragment::KIND)
+    SourceKind::from_word(kind).is_model()
 }
 
 /// Why something in a source could not be read, cooked or written, as data a panel can list.

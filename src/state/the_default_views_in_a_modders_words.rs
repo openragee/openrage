@@ -135,7 +135,7 @@ impl Declared {
         let Some(image) = doc.resource.as_ref() else {
             return out;
         };
-        let Some(format) = or_io::gta5::formats::format(doc.kind.extension()) else {
+        let Some(format) = or_io::gta5::formats::format(doc.kind().extension()) else {
             return out;
         };
         let Ok(reach) = format
@@ -227,7 +227,7 @@ fn found_in(state: &mut AppState, path: &Path) -> Result<Vec<String>, String> {
     state.clear_error();
     state.load_file(path.to_path_buf());
     let id = finish_load(state)?;
-    let kind = state.document(id).map(|d| d.kind).ok_or("no document")?;
+    let kind = state.document(id).map(|d| d.kind()).ok_or("no document")?;
     let declared = Declared::of(state, id);
     let schema_path = match state.document(id).map(|d| &d.payload) {
         Some(super::DocPayload::Meta(meta)) => crate::state::meta_schema()
@@ -475,7 +475,7 @@ fn an_internal_label(state: &AppState, doc: DocumentId) -> String {
 /// A drawable of no corpus, active with its root selected.
 fn a_drawable_selected(state: &mut AppState) -> DocumentId {
     let doc = drawable(state, "probe.ydr");
-    state.active_workspace = state.document(doc).expect("open").kind.info().workspace;
+    state.active_workspace = state.document(doc).expect("open").kind().info().workspace;
     state.selection.select(doc, DOC_ROOT_SEL);
     doc
 }
@@ -531,7 +531,7 @@ fn inspected_row(files: &[(&str, &[u8])], name: &str) -> (AppState, Vec<String>)
     state.open_folder(dir.path().to_path_buf());
     let folder = state.active_document.expect("the folder opens");
     let row = node_at(&mut state, folder, name);
-    state.selection.select(folder, row);
+    state.selection.select(folder, row.raw());
     let shown = inspector_words(&mut state);
     (state, shown)
 }
@@ -658,7 +658,7 @@ fn drawable_at(state: &mut AppState, version: u32) -> DocumentId {
         .with_resource(Some(std::sync::Arc::new(image)));
     state.documents.push(doc);
     state.active_document = Some(id);
-    state.active_workspace = state.document(id).expect("open").kind.info().workspace;
+    state.active_workspace = state.document(id).expect("open").kind().info().workspace;
     state.selection.select(id, DOC_ROOT_SEL);
     id
 }

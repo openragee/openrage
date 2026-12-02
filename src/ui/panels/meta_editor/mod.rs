@@ -206,7 +206,7 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
                 ui.add_space(theme::SPACING_SNUG);
             }
 
-            let at = (doc_id, revision);
+            let at = (doc_id.raw(), revision);
             if typed_form::draw(ui, &ctx, typed, at, &fields, &mut parsed.instance, &mut dirty) {
                 return;
             }

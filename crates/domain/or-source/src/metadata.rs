@@ -249,9 +249,9 @@ fn publish(
 impl Inputs {
     pub fn read(source: &Source) -> Result<Self, Vec<Problem>> {
         let manifest = source.manifest.clone();
-        if manifest.kind != KIND {
+        if manifest.kind != crate::SourceKind::Metadata {
             return Err(vec![problem(
-                format!("{:?} is not a metadata source", manifest.kind),
+                format!("{:?} is not a metadata source", manifest.kind.as_str()),
                 MANIFEST,
             )]);
         }

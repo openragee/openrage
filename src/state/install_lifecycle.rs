@@ -87,7 +87,7 @@ impl AppState {
         let open: Vec<DocumentId> = self
             .documents
             .iter()
-            .filter(|d| d.kind == DocumentKind::GameRoot)
+            .filter(|d| d.kind() == DocumentKind::GameRoot)
             .map(|d| d.id)
             .collect();
         let already = self.prefs.active_game == Some(game)
@@ -160,7 +160,7 @@ impl AppState {
             let folder = self.prefs.game_paths.get(game).cloned();
             let open: Vec<DocumentId> = (self.documents.iter())
                 .filter(|d| {
-                    d.kind == DocumentKind::GameRoot && d.path.is_some() && d.path == folder
+                    d.kind() == DocumentKind::GameRoot && d.path.is_some() && d.path == folder
                 })
                 .map(|d| d.id)
                 .collect();

@@ -654,11 +654,50 @@ fn value_span(text: &str, path: &[&str]) -> Option<Range<usize>> {
     Some(at..value_end(bytes, at)?)
 }
 
+/// The record kind an `ASAV` header states at `+0x08`, lossless over unmeasured values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AsavKind {
+    /// `1`: a packed story save.
+    StorySave,
+    /// `2`: settings.
+    Settings,
+    /// `3`: a profile record.
+    Profile,
+    /// Any other raw header kind word.
+    Other(u32),
+}
+
+impl AsavKind {
+    pub const fn from_raw(raw: u32) -> Self {
+        match raw {
+            1 => Self::StorySave,
+            2 => Self::Settings,
+            3 => Self::Profile,
+            other => Self::Other(other),
+        }
+    }
+
+    pub const fn raw(self) -> u32 {
+        match self {
+            Self::StorySave => 1,
+            Self::Settings => 2,
+            Self::Profile => 3,
+            Self::Other(other) => other,
+        }
+    }
+}
+
+impl std::fmt::Display for AsavKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.raw())
+    }
+}
+
 /// The header before an `ASAV` payload, each field as the file states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AsavHeader {
     /// 1 on a packed story save, 2 on settings and 3 on a profile record, of those measured.
-    pub kind: u32,
+    pub kind: AsavKind,
     /// The word at 0x0C: 1 on a plain record and 3 on a packed one, as the real containers state it;
     /// what it counts is not proven.
     pub word_0c: u32,
@@ -715,7 +754,7 @@ impl AsavHeader {
         let slot = &head[0x128..0x160];
         let slot = &slot[..slot.iter().position(|b| *b == 0).unwrap_or(slot.len())];
         Ok(Self {
-            kind: u32_at(head, 0x08),
+            kind: AsavKind::from_raw(u32_at(head, 0x08)),
             word_0c: u32_at(head, 0x0C),
             word_10: u32_at(head, 0x10),
             payload_offset: u32_at(head, 0x14),
@@ -737,7 +776,7 @@ impl AsavHeader {
         let mut out = [0u8; ASAV_HEADER];
         out[..4].copy_from_slice(b"ASAV");
         out[4..8].copy_from_slice(&ASAV_VERSION.to_le_bytes());
-        out[0x08..0x0C].copy_from_slice(&self.kind.to_le_bytes());
+        out[0x08..0x0C].copy_from_slice(&self.kind.raw().to_le_bytes());
         out[0x0C..0x10].copy_from_slice(&self.word_0c.to_le_bytes());
         out[0x10..0x14].copy_from_slice(&self.word_10.to_le_bytes());
         out[0x14..0x18].copy_from_slice(&self.payload_offset.to_le_bytes());
@@ -793,7 +832,7 @@ impl Asav {
     /// game wrote it with; every other kind is plain and is returned as it stands. The reverse
     /// direction is the same call, for the cipher is a counter-mode XOR.
     pub fn payload_after_cipher(&self, cipher: &crate::gta6::save_crypto::SaveCipher) -> Vec<u8> {
-        if self.header.kind == 1 {
+        if self.header.kind == AsavKind::StorySave {
             cipher.crypt(&self.payload)
         } else {
             self.payload.clone()

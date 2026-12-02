@@ -42,7 +42,10 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     let doc = state
         .active_document
         .expect("the .bik opened as a document");
-    assert_eq!(state.document(doc).map(|d| d.kind), Some(DocumentKind::Bik));
+    assert_eq!(
+        state.document(doc).map(|d| d.kind()),
+        Some(DocumentKind::Bik)
+    );
     doc
 }
 

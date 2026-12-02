@@ -22,15 +22,18 @@ pub enum ContainerFamily {
     // table of contents stores hashes instead of names, and its default payload
     // compression is Oodle Kraken rather than DEFLATE.
     Rpf8,
-    // `RPF9` archives (magic `9FPR`). GTA VI. Only the 64-byte header is
-    // plaintext: the entry table and the names blob are ciphertext, and no key
-    // source for them exists. Its resource container is not established.
+    // `RPF9` archives (magic `9FPR`). GTA VI. Entry tables and names are encrypted:
+    // with a key snapshot an archive opens as a tree, and without one it opens as a
+    // scan of the bodies stored in the clear.
     Rpf9,
 }
 
 impl ContainerFamily {
     pub fn is_implemented(self) -> bool {
-        matches!(self, ContainerFamily::Rpf7 | ContainerFamily::Rpf8)
+        matches!(
+            self,
+            ContainerFamily::Rpf7 | ContainerFamily::Rpf8 | ContainerFamily::Rpf9
+        )
     }
 
     pub fn label(self) -> &'static str {

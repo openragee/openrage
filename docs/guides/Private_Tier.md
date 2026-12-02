@@ -43,7 +43,7 @@ own snapshot; docs/extra/ is read only by people and has none.
 | `OPENRAGE_META_CORPUS` | the metadata suites' corpus, which ignores `OPENRAGE_FIXTURES` | `or-io-verify`'s `tests/fixtures/binary/` if staged, else `openrage-corpus/or-meta/binary` |
 | `OPENRAGE_SCHEMA` | the schema snapshot the editor, the CLI and a suite install at run time, or `none` | `schema_snapshot.bin` beside the keys cache (not for a suite), then, from a source tree, the nearest `openrage-corpus/or-meta/v3/schema_snapshot.bin` walking up |
 | `OPENRAGE_TESTIMONY` | the testimony records | `testimony/` beside the discovered corpus |
-| `OPENRAGE_KEY_SNAPSHOT` | a key snapshot for the default extraction path, which the install-gated suites and the shader tool use | the bundled snapshot (D18); the app and `openrage-cli` read `magic.dat` beside the keys cache first, and `openrage-cli rpf extract-keys --magic` takes one |
+| `OPENRAGE_KEY_SNAPSHOT` | a key snapshot for the default extraction path, which the install-gated suites and the shader tool use | the bundled snapshot (D18); the app and `openrage-cli` read `magic.dat` beside the keys cache first, and `openrage-cli keys gta5 --magic` takes one |
 
 `none` is a word because PowerShell deletes a variable assigned an empty
 string, and unsetting a variable does not hide a sibling the walk finds. A

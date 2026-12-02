@@ -170,13 +170,13 @@ mod tests {
     fn a_range_after_the_off_screen_anchor_was_taken_out_spans_from_the_last_row_clicked() {
         // 999 is the folder the listing shows, which the listing does not list
         let mut sel = Selection::default();
-        sel.select(1, 999);
-        sel.toggle(1, 12);
-        sel.toggle(1, 999);
-        assert_eq!(sel.selected_ids(1), vec![12]);
-        sel.select_range(1, 33, &ON_SCREEN);
+        sel.select(crate::state::DocumentId(1), 999);
+        sel.toggle(crate::state::DocumentId(1), 12);
+        sel.toggle(crate::state::DocumentId(1), 999);
+        assert_eq!(sel.selected_ids(crate::state::DocumentId(1)), vec![12]);
+        sel.select_range(crate::state::DocumentId(1), 33, &ON_SCREEN);
         assert_eq!(
-            sorted(sel.selected_ids(1)),
+            sorted(sel.selected_ids(crate::state::DocumentId(1))),
             vec![7, 12, 33],
             "a Shift click spans from the row clicked last when the anchor is not on screen"
         );

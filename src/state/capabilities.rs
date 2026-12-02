@@ -526,27 +526,26 @@ static BUILTIN: &[FormatCapabilities] = &[
     crate::ui::panels::hierarchy::gta6_save::CAPABILITIES,
     crate::ui::panels::hierarchy::gta6_script::CAPABILITIES,
     FormatCapabilities {
-        kind: DocumentKind::Rpf,
         selection_summary: Some(rpf_summary),
         outline: Some(outline::rpf),
         has_outline_children: Some(children::rpf),
         inspector: Some(inspector::rpf),
-        meshes: None,
-        scene_meshes: None,
-        lines: None,
-        bounds: None,
-        textures: None,
-        models: None,
-        texture_for_selection: None,
-        texture_at: None,
-        texture_named: None,
-        mesh_sources: None,
-        skeleton_sources: None,
-        skeleton_data: None,
-        edited_sections: None,
+        ..FormatCapabilities::none(DocumentKind::Rpf)
     },
-    FormatCapabilities::none(DocumentKind::GameRoot),
-    FormatCapabilities::none(DocumentKind::Folder),
+    FormatCapabilities {
+        selection_summary: Some(rpf_summary),
+        outline: Some(outline::rpf),
+        has_outline_children: Some(children::rpf),
+        inspector: Some(inspector::rpf),
+        ..FormatCapabilities::none(DocumentKind::GameRoot)
+    },
+    FormatCapabilities {
+        selection_summary: Some(rpf_summary),
+        outline: Some(outline::rpf),
+        has_outline_children: Some(children::rpf),
+        inspector: Some(inspector::rpf),
+        ..FormatCapabilities::none(DocumentKind::Folder)
+    },
     FormatCapabilities {
         kind: DocumentKind::Text,
         selection_summary: Some(text_summary),
@@ -1161,8 +1160,6 @@ mod tests {
                 DocumentKind::Rpf9,
                 DocumentKind::Gta6Text,
                 DocumentKind::Gta6AudioData,
-                DocumentKind::GameRoot,
-                DocumentKind::Folder,
                 DocumentKind::Text,
                 DocumentKind::Meta,
                 DocumentKind::Hex,
@@ -1212,9 +1209,6 @@ mod tests {
     #[test]
     fn every_reachable_format_has_an_inspector_or_a_described_root() {
         for row in BUILTIN {
-            if matches!(row.kind, DocumentKind::GameRoot | DocumentKind::Folder) {
-                continue;
-            }
             assert!(
                 row.inspector.is_some()
                     || or_io::gta5::formats::format(row.kind.extension()).is_some(),
@@ -1627,7 +1621,7 @@ mod tests {
 
         let state = AppState::new();
         let doc = Document::new(
-            0,
+            crate::state::DocumentId(0),
             Some(path.clone()),
             DocPayload::Resource(or_io::Asset::Bounds(bound)),
         );
@@ -1656,7 +1650,11 @@ mod tests {
     #[test]
     fn a_format_with_no_geometry_draws_nothing() {
         let state = AppState::new();
-        let doc = Document::new(0, None, DocPayload::Gxt2(Default::default()));
+        let doc = Document::new(
+            crate::state::DocumentId(0),
+            None,
+            DocPayload::Gxt2(Default::default()),
+        );
         let request = GeometryRequest {
             state: &state,
             doc: &doc,
@@ -1764,9 +1762,12 @@ mod tests {
                 .unwrap_or_else(|| panic!(".{ext} has no outline"));
 
             let mut state = AppState::default();
-            state.documents.push(Document::new(1, None, payload));
-            let output = egui::Context::default()
-                .run_ui(egui::RawInput::default(), |ui| draw(ui, &mut state, 1));
+            state
+                .documents
+                .push(Document::new(crate::state::DocumentId(1), None, payload));
+            let output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+                draw(ui, &mut state, crate::state::DocumentId(1))
+            });
             let texts: Vec<String> = output
                 .shapes
                 .iter()

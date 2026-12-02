@@ -186,7 +186,7 @@ fn explorer_units(
     }
     state.set_active_document(doc);
     if let Some(node) = selected {
-        state.selection.select(doc, node);
+        state.selection.select(doc, node.raw());
     }
 
     let tree = draw_unit(state, bridge.as_deref_mut(), frames, |state| {
@@ -370,7 +370,6 @@ fn name_table_unit(
         let table = name_table_text(&nametable::write(names))?;
         if let Some(d) = state.document_mut(doc) {
             d.payload = DocPayload::NameTable(table);
-            d.kind = DocumentKind::NameTable;
         }
         draw_unit(state, bridge.as_deref_mut(), frames, |state| {
             state.set_active_document(doc);
@@ -753,7 +752,6 @@ fn kind_panel(
     let doc = state.new_empty_document(DocumentKind::Text);
     if let Some(d) = state.document_mut(doc) {
         d.payload = payload;
-        d.kind = kind;
     }
     let outcome = draw_unit(state, bridge, frames, |state| {
         state.set_active_document(doc);

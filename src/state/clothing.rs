@@ -164,7 +164,7 @@ impl AppState {
             return Vec::new();
         };
         if !matches!(
-            doc.kind,
+            doc.kind(),
             DocumentKind::Ydd | DocumentKind::Ydr | DocumentKind::Yft
         ) {
             return Vec::new();

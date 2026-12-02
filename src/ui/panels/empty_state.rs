@@ -19,7 +19,7 @@ pub fn has_nothing_to_show(state: &AppState) -> bool {
     // that drew it would be drawing another kind's view.
     state
         .active_document()
-        .is_none_or(|doc| !state.active_workspace.handles_kind(doc.kind))
+        .is_none_or(|doc| !state.active_workspace.handles_kind(doc.kind()))
 }
 
 /// Whether the Document panel draws the empty state, which the inspector then leaves to it.
@@ -84,7 +84,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         let install = state
             .documents
             .iter()
-            .find(|d| d.kind == DocumentKind::GameRoot)
+            .find(|d| d.kind() == DocumentKind::GameRoot)
             .map(|d| d.id);
         match install {
             Some(id) => {
@@ -158,7 +158,7 @@ fn draw_project_actions(ui: &mut egui::Ui, state: &mut AppState) {
 /// ⚠ Every one and not the first: no game being active, the prefs do not say which folder was set last.
 fn installs_offered(state: &AppState) -> Vec<(Game, PathBuf)> {
     let found = |game: Game| {
-        let readable = game.profile().is_supported() || crate::state::gta_vi::read_by_scan(game);
+        let readable = game.profile().is_supported();
         Some((game, found_install(state, game).filter(|_| readable)?))
     };
     if let Some(active) = state.prefs.active_game.and_then(found) {

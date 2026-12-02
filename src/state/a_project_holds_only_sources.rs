@@ -197,7 +197,7 @@ fn a_new_texture_dictionary_is_an_empty_source_that_validates_and_compiles_to_a_
 
     assert_eq!(made, folder.join("sources/shirts.textures.src"));
     let source = Source::open(&made).expect("it validates as a source");
-    assert_eq!(source.manifest.kind, "textures");
+    assert_eq!(source.manifest.kind, or_source::SourceKind::Textures);
     until(&mut state, "its row", |s| {
         s.workbench.rows().iter().any(|r| r.name == "shirts")
     });

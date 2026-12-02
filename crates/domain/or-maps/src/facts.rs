@@ -370,7 +370,7 @@ fn look(folder: &Path, path: &str, depth: Depth, names: Names<'_>) -> Fact {
         Err(why) => return Fact::Unreadable(why.to_string()),
     };
     let mut fact = SourceFact {
-        kind: described.kind,
+        kind: described.kind.as_str().to_string(),
         name: described.name,
         extension: described.extension,
         bytes: described.bytes,

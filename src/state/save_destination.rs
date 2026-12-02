@@ -364,7 +364,7 @@ impl AppState {
         if let Some((archive_id, path)) = rpf.session.archive_on_disk_around(binding.entry_id) {
             return Some(Holder::Mounted(archive_id, path));
         }
-        let standalone = doc.kind == DocumentKind::Rpf && doc.rpf_entry_binding.is_none();
+        let standalone = doc.kind() == DocumentKind::Rpf && doc.rpf_entry_binding.is_none();
         doc.path
             .clone()
             .filter(|_| standalone)

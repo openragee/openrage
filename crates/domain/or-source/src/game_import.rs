@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::asset::{
     folder_name, new_id, parse_folder_name, sha256_hex, unsafe_file_name, AssetManifest, How,
-    Source, MANIFEST,
+    Source, SourceKind, MANIFEST,
 };
 use crate::{bounds, cook, fragment, git, metadata, models, particles, paths, textures, Problem};
 
@@ -832,7 +832,7 @@ impl Run<'_> {
             return self.push(input, Verdict::AlreadyASource { folder: there }, reason);
         }
         let fresh_id = held.is_some();
-        match self.copy_source(folder, &name, &kind, fresh_id) {
+        match self.copy_source(folder, &name, kind.as_str(), fresh_id) {
             Ok(dest) => {
                 let mut reason = format!(
                     "a {kind} source, taken as it is: became {}",
@@ -1045,7 +1045,7 @@ struct Index {
     /// Lower case, because the file systems this runs on do not tell `A` from `a`.
     taken: HashSet<String>,
     /// By kind and SHA-256.
-    origins: HashMap<(String, String), Vec<Held>>,
+    origins: HashMap<(SourceKind, String), Vec<Held>>,
     /// The folder each asset id is in, so that a source taken as it is is not a second asset of one id.
     ids: HashMap<String, PathBuf>,
 }
@@ -1099,7 +1099,7 @@ impl Index {
     /// The source that holds this file already: the same bytes, and the same archive path when the file has one.
     fn same_origin(&self, kind: &str, sha: &str, facts: &Facts) -> Option<&PathBuf> {
         self.origins
-            .get(&(kind.to_string(), sha.to_string()))?
+            .get(&(SourceKind::from_word(kind), sha.to_string()))?
             .iter()
             .find(|(_, path)| facts.virtual_path.is_none() || *path == facts.virtual_path)
             .map(|(folder, _)| folder)
@@ -1128,7 +1128,7 @@ impl Index {
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         self.taken.insert(name.to_lowercase());
         self.origins
-            .entry((kind.to_string(), sha.to_string()))
+            .entry((SourceKind::from_word(kind), sha.to_string()))
             .or_default()
             .push((folder.to_path_buf(), facts.virtual_path.clone()));
     }

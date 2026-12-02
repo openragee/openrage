@@ -96,7 +96,7 @@ mod tests {
             .filter(|&d| d != scan)
             .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
         assert_eq!(
-            state.document(body).map(|d| d.kind),
+            state.document(body).map(|d| d.kind()),
             Some(DocumentKind::HeightMap)
         );
 
@@ -161,7 +161,7 @@ mod tests {
             .filter(|&d| d != scan)
             .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
         assert_eq!(
-            state.document(body).map(|d| d.kind),
+            state.document(body).map(|d| d.kind()),
             Some(DocumentKind::HeightMap)
         );
 

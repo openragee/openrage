@@ -378,7 +378,7 @@ mod tests {
     fn a_tile_a_worker_builds_is_drawn_once_its_meshes_arrive_and_holds_no_other_back() {
         let mut thumbs = ThumbnailRenderer::new(wgpu::TextureFormat::Rgba8UnormSrgb);
         let key = |selection| ThumbKey {
-            doc: 1,
+            doc: crate::state::DocumentId(1),
             selection,
             payload_epoch: 0,
             ..ThumbKey::default()

@@ -71,7 +71,10 @@ fn a_dof_posed_at_the_value_it_holds_lays_its_block_out_byte_for_byte() {
 fn a_dof_edit_the_rules_do_not_cover_is_refused_by_name() {
     let resource = opened(mapped(build(&Spec::default()).bytes), Rpf9Form::BlockMapped);
     let held = the_animation(&resource).dofs[1];
-    let other = Dof { kind: 1, ..held };
+    let other = Dof {
+        kind: DofKind::Other(1),
+        ..held
+    };
     let other = Dof {
         id: held.id ^ 1,
         ..other
@@ -89,7 +92,7 @@ fn a_dof_edit_the_rules_do_not_cover_is_refused_by_name() {
     let new = Dof {
         id: 7,
         track: hash("boneScale"),
-        kind: 2,
+        kind: DofKind::Vector3,
     };
     let refused = edit(&unmapped, &add(new, [1.0; 4]))
         .expect_err("refused")

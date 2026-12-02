@@ -114,7 +114,7 @@ impl AppState {
             task_screens::of_workspace_alone(ws).is_some_and(|screen| (screen.offered_by)(self))
         };
         // Any other screen of the project in front draws no document, so nothing is seen another way.
-        let kind = (self.active_document().map(|doc| doc.kind))
+        let kind = (self.active_document().map(|doc| doc.kind()))
             .filter(|_| !self.active_workspace.needs_a_project() || asked(self.active_workspace));
         let ways: Vec<Workspace> = (Workspace::WITHOUT_A_PROJECT.into_iter())
             .filter(|ws| kind.is_some_and(|kind| ws.handles_kind(kind)))

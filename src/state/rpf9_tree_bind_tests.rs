@@ -25,7 +25,7 @@ use crate::state::rpf_session::RpfDocument;
 use crate::state::{AppState, DocPayload, Document, RpfNodeBacking, ToastType};
 
 const KEY_ID: u32 = 0xDEAD_BEEF;
-const DOC: DocumentId = 9_600;
+const DOC: DocumentId = crate::state::DocumentId(9_600);
 const NOTES: &str = "data/notes.txt";
 const PSO: &str = "data/table.pso";
 

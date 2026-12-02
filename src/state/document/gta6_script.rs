@@ -697,7 +697,6 @@ impl AppState {
         };
         if matches!(document.payload, DocPayload::Gta6Script(_)) {
             document.reloaded(payload, None);
-            document.kind = document.payload.kind();
         }
     }
 }

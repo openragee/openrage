@@ -92,7 +92,7 @@ fn a_dof_list_edit_signs_again_every_clip_that_plays_the_animation() {
             dof: Dof {
                 id: 7,
                 track: hash("boneScale"),
-                kind: 2,
+                kind: DofKind::Vector3,
             },
             value: [1.0, 1.0, 1.0, 0.0],
         };

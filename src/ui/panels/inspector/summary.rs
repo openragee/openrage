@@ -21,7 +21,7 @@ const DETAIL: [&str; 4] = [
 
 /// The heading, name and edition of `doc`, what its owned value holds, then `extra`.
 pub(super) fn draw_summary(ui: &mut egui::Ui, doc: &crate::state::Document, extra: Facts) {
-    ui.heading(doc.kind.info().noun);
+    ui.heading(doc.kind().info().noun);
     ui.separator();
     let mut facts = vec![("Name".to_string(), doc.file_name())];
     facts.extend(edition(doc).map(|e| ("Edition".to_string(), e)));
@@ -62,7 +62,7 @@ pub(super) fn edition(doc: &crate::state::Document) -> Option<String> {
         return None;
     }
     let version = doc.resource.as_ref()?.seal.version();
-    let format = or_io::gta5::formats::format(doc.kind.extension())?;
+    let format = or_io::gta5::formats::format(doc.kind().extension())?;
     let target = format.target_of_version(version).ok()?;
     let edition = format!("{}, version {version}", target.edition_label());
     Some(match doc.opened_version() {

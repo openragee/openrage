@@ -47,9 +47,9 @@ fn saved(state: &mut AppState, doc: DocumentId, path: &str) -> Vec<u8> {
 
 fn parsed_meta(state: &AppState, doc: DocumentId, path: &str) -> or_io::meta::MetaInstance {
     let doc = state.document(doc).expect("the opened document");
-    assert_eq!(doc.kind.info().workspace, Workspace::Data, "{path}");
+    assert_eq!(doc.kind().info().workspace, Workspace::Data, "{path}");
     let DocPayload::Meta(meta) = &doc.payload else {
-        panic!("{path}: opened as {:?}", doc.kind);
+        panic!("{path}: opened as {:?}", doc.kind());
     };
     let parsed = meta.parsed.as_ref().unwrap_or_else(|| {
         panic!("{path}: no tree: {:?}", meta.parse_error);
@@ -128,9 +128,9 @@ fn the_files_the_owner_could_not_open_open_from_the_tree() {
 
     let list = open_from_tree(&mut state, game, PRELOAD_LIST);
     let doc = state.document(list).expect("the opened document");
-    assert_eq!(doc.kind, DocumentKind::Text, "{PRELOAD_LIST}");
+    assert_eq!(doc.kind(), DocumentKind::Text, "{PRELOAD_LIST}");
     let DocPayload::Text(text) = &doc.payload else {
-        panic!("{PRELOAD_LIST}: opened as {:?}", doc.kind);
+        panic!("{PRELOAD_LIST}: opened as {:?}", doc.kind());
     };
     assert!(
         text.text.to_string().contains("default.fx"),

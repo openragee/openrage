@@ -52,7 +52,7 @@ fn state_holding(files: &[(&str, Vec<u8>)]) -> (AppState, DocumentId, RpfNodeId)
             session,
             expanded: Default::default(),
             focused_node: None,
-            is_game_root: false,
+            tree_kind: Default::default(),
             entry_documents: Default::default(),
         }),
     );

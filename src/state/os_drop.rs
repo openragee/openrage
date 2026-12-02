@@ -230,7 +230,7 @@ impl AppState {
         Some((
             doc,
             rpf.session
-                .preferred_drop_folder(self.selection.selected(doc)),
+                .preferred_drop_folder(self.selection.selected(doc).map(RpfNodeId)),
         ))
     }
 
@@ -656,20 +656,33 @@ mod tests {
     fn a_drop_on_a_folder_imports_everything_and_elsewhere_opens_what_it_can() {
         let paths = vec![PathBuf::from("C:/x/a.ydr"), PathBuf::from("C:/x/notes.bin")];
         assert_eq!(
-            plan(&paths, DropTarget::Folder { doc: 1, folder: 7 }, None, ydr),
+            plan(
+                &paths,
+                DropTarget::Folder {
+                    doc: crate::state::DocumentId(1),
+                    folder: crate::state::RpfNodeId(7)
+                },
+                None,
+                ydr
+            ),
             vec![DropAction::Import {
-                doc: 1,
-                folder: 7,
+                doc: crate::state::DocumentId(1),
+                folder: crate::state::RpfNodeId(7),
                 paths: paths.clone()
             }]
         );
         assert_eq!(
-            plan(&paths, DropTarget::Nowhere, Some((2, 3)), ydr),
+            plan(
+                &paths,
+                DropTarget::Nowhere,
+                Some((crate::state::DocumentId(2), crate::state::RpfNodeId(3))),
+                ydr
+            ),
             vec![
                 DropAction::Open(paths[0].clone()),
                 DropAction::Import {
-                    doc: 2,
-                    folder: 3,
+                    doc: crate::state::DocumentId(2),
+                    folder: crate::state::RpfNodeId(3),
                     paths: vec![paths[1].clone()]
                 }
             ]

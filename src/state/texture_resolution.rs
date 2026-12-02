@@ -452,7 +452,7 @@ fn rank_candidates(state: &AppState, from: Option<MeshSource>, name: &str) -> Ve
             if rule > ResolutionRule::DetailVariant
                 && state.auto_opened_texture_docs.contains(&doc.id)
                 && !matches!(doc.payload, DocPayload::Ttpf(_))
-                && !(active.is_some_and(|a| a.kind == DocumentKind::Yft)
+                && !(active.is_some_and(|a| a.kind() == DocumentKind::Yft)
                     && is_shared_vehicle_dictionary(doc))
             {
                 return None;
@@ -883,7 +883,7 @@ impl AppState {
         // ⚠ A model asks for its own dictionary whether or not an open one holds the names it
         // states: another model's dictionary does, and answering from that is the wrong texture.
         let is_model = matches!(
-            doc.kind,
+            doc.kind(),
             DocumentKind::Ydr | DocumentKind::Ydd | DocumentKind::Yft
         );
         let misses = self.texture_report.document == Some(doc_id)
@@ -939,7 +939,7 @@ impl AppState {
         let doc_id = doc.id;
         let misses = self.texture_report.document == Some(doc_id)
             && !self.texture_report.missing().is_empty();
-        if doc.kind != DocumentKind::Yft || !misses {
+        if doc.kind() != DocumentKind::Yft || !misses {
             return false;
         }
         let Some(binding) = doc.rpf_entry_binding else {
@@ -1112,7 +1112,7 @@ mod tests {
     }
 
     fn open(state: &mut AppState, path: &str, payload: DocPayload) -> DocumentId {
-        let id = state.documents.len() as DocumentId + 1;
+        let id = DocumentId(state.documents.len() as u64 + 1);
         state
             .documents
             .push(Document::new(id, Some(PathBuf::from(path)), payload));

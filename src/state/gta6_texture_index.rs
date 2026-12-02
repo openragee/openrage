@@ -219,7 +219,7 @@ impl PackIndex {
 pub(super) fn root_of(state: &AppState, doc: &Document) -> Option<PathBuf> {
     let file = doc.path.as_deref()?;
     let open = (state.documents.iter())
-        .filter(|d| matches!(d.kind, DocumentKind::GameRoot | DocumentKind::Folder))
+        .filter(|d| matches!(d.kind(), DocumentKind::GameRoot | DocumentKind::Folder))
         .filter_map(|d| d.path.as_deref())
         .filter(|root| file.starts_with(root))
         .min_by_key(|root| root.components().count());
@@ -722,11 +722,16 @@ mod tests {
         };
         let mut state = AppState::from_prefs(crate::state::Prefs::default());
         let payload = DocPayload::Gta6Drawable(Arc::new(Resource::Drawable(drawable)));
-        (state.documents).push(Document::new(1, Some("0x10.drawable".into()), payload));
-        state.active_document = Some(1);
+        (state.documents).push(Document::new(
+            crate::state::DocumentId(1),
+            Some("0x10.drawable".into()),
+            payload,
+        ));
+        state.active_document = Some(crate::state::DocumentId(1));
         let base = |state: &AppState| {
             let (_, parts) =
-                crate::render::gta6_drawable::drawn_geometries(state, 1).expect("drawn");
+                crate::render::gta6_drawable::drawn_geometries(state, crate::state::DocumentId(1))
+                    .expect("drawn");
             parts[0].2.texture_name.clone()
         };
         assert_eq!(

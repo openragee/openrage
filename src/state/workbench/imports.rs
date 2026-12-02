@@ -321,7 +321,7 @@ impl AppState {
             return;
         }
         let in_the_game = self.document(doc).is_some_and(|d| {
-            d.kind == DocumentKind::GameRoot
+            d.kind() == DocumentKind::GameRoot
                 || d.path
                     .as_deref()
                     .is_some_and(|path| self.is_the_games(path))

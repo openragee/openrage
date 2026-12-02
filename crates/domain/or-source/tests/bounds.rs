@@ -450,7 +450,7 @@ fn a_bound_of_every_kind_goes_to_a_source_and_cooks_back_to_its_canonical_save()
             "{kind}: the base is the file"
         );
         let manifest = Source::open(&dir).unwrap().manifest;
-        assert_eq!(manifest.kind, "bounds");
+        assert_eq!(manifest.kind, or_source::SourceKind::Bounds);
         assert_eq!(manifest.extra["compile"]["base"], sha256_hex(&file));
         assert_eq!(document(&dir)["bound"]["type"], kind);
 

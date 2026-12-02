@@ -316,7 +316,7 @@ impl Panel for Timeline {
 
     fn draw(&self, ui: &mut egui::Ui, ctx: &mut PanelContext<'_>) {
         let gta6 = (ctx.state.active_document())
-            .filter(|d| d.kind == crate::state::DocumentKind::Gta6Anim)
+            .filter(|d| d.kind() == crate::state::DocumentKind::Gta6Anim)
             .map(|d| d.id);
         match ctx.state.active_workspace {
             Workspace::Animation => match gta6 {

@@ -11,7 +11,7 @@ pub(super) fn opened(state: &mut AppState, folder: &Path) -> DocumentId {
     state
         .documents
         .iter()
-        .find(|d| d.kind == DocumentKind::Folder)
+        .find(|d| d.kind() == DocumentKind::Folder)
         .expect("the folder's tree")
         .id
 }

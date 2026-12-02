@@ -122,33 +122,40 @@ pub(super) fn unsupported_title(game: Game, root: &Path) -> Option<Game> {
 
 /// Why `title` is not supported, in a clause.
 fn why_unsupported(title: Game) -> String {
-    match title.profile().container() {
-        ContainerFamily::Rpf9 => tr!("its archives are RPF9, whose tables of contents are encrypted with a key OpenRage does not have, so none of them can be listed").to_string(),
-        _ => title.profile().description().to_string(),
-    }
+    title.profile().description().to_string()
 }
 
 /// Why the folder at `root` is not opened as `game`'s install; `None` when it may be.
 pub(super) fn refused_install(game: Game, root: &Path) -> Option<String> {
-    let title = unsupported_title(game, root)?;
-    // ⚠ A folder picked for the title and found to hold none of it is not that title: saying it is sent the person looking for a key.
-    if Game::detect_from_root(root) != Some(title) {
+    let detected = Game::detect_from_root(root);
+    if let Some(title) = unsupported_title(game, root) {
+        // ⚠ A folder picked for the title and found to hold none of it is not that title: saying it is sent the person looking for a key.
+        if detected != Some(title) {
+            return Some(tr!(
+                "{folder} does not look like a {title} folder, so it was not set as one.",
+                folder = root.display(),
+                title = title.label(),
+            ));
+        }
         return Some(tr!(
-            "{folder} does not look like a {title} folder, so it was not set as one.",
+            "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}.",
             folder = root.display(),
             title = title.label(),
+            why = why_unsupported(title),
         ));
     }
-    // A title read by scan opens as its own install; picked as another title it is still refused.
-    if title == game && read_by_scan(title) {
-        return None;
+    if let Some(title) = detected.filter(|t| t.title_id() != game.title_id() && read_by_scan(*t)) {
+        return Some(format!(
+            "{} ({})",
+            tr!(
+                "{folder} does not look like a {title} folder, so it was not set as one.",
+                folder = root.display(),
+                title = game.label(),
+            ),
+            title.label(),
+        ));
     }
-    Some(tr!(
-        "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}.",
-        folder = root.display(),
-        title = title.label(),
-        why = why_unsupported(title),
-    ))
+    None
 }
 
 /// Whether `root` holds `game`, a title OpenRage cannot open as an install yet, whose folder is
@@ -196,7 +203,8 @@ fn folder_note(
     root: &Path,
     keys: impl FnOnce() -> crate::state::rpf9_scan::rpf9_table::gta6_keys_held::Gta6Keys,
 ) -> Option<(String, bool)> {
-    let title = Game::detect_from_root(root).filter(|t| !t.profile().is_supported())?;
+    let title =
+        Game::detect_from_root(root).filter(|t| !t.profile().is_supported() || read_by_scan(*t))?;
     if read_by_scan(title) {
         use crate::state::rpf9_scan::rpf9_table::gta6_keys_held::Gta6Keys;
         let note = match keys() {
@@ -350,7 +358,7 @@ mod tests {
             !state
                 .documents
                 .iter()
-                .any(|d| d.kind == DocumentKind::GameRoot),
+                .any(|d| d.kind() == DocumentKind::GameRoot),
             "a GTA VI folder was mounted"
         );
         assert_eq!(state.prefs.game_paths.get(Game::GtaVLegacy), None);
@@ -358,7 +366,7 @@ mod tests {
         assert!(says(
             &state,
             ToastType::Error,
-            &["GTA VI", "does not support yet", "RPF9"]
+            &["GTA VI", "does not look like a GTA V"]
         ));
 
         // A launch on preferences that already name the folder.
@@ -369,11 +377,11 @@ mod tests {
         assert!(!launched
             .documents
             .iter()
-            .any(|d| d.kind == DocumentKind::GameRoot));
+            .any(|d| d.kind() == DocumentKind::GameRoot));
         assert!(says(
             &launched,
             ToastType::Error,
-            &["GTA VI", "does not support yet"]
+            &["GTA VI", "does not look like a GTA V"]
         ));
 
         // A file inside it is a file of GTA VI's install, as the write gate sees it.
@@ -404,7 +412,7 @@ mod tests {
         );
 
         // A game's folder is on screen with no project open, and is not offered as one.
-        let on_screen = state.active_document().map(|d| (d.kind, d.path.clone()));
+        let on_screen = state.active_document().map(|d| (d.kind(), d.path.clone()));
         assert_eq!(on_screen, Some((DocumentKind::Folder, Some(dir))));
         assert_eq!(state.project_path, None);
         assert_eq!(state.adoption_offer(), None);
@@ -430,7 +438,7 @@ mod tests {
         assert!(says(
             &state,
             ToastType::Error,
-            &["GTA VI", "does not support yet"]
+            &["GTA VI", "does not look like a GTA V"]
         ));
     }
 }

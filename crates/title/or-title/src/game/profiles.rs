@@ -360,7 +360,7 @@ impl GameProfile for Rdr2 {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Gta6;
 
-/// GTA VI's own asset target; nothing in this workspace reads a layout of it.
+/// GTA VI's own asset target.
 const GTA6_TARGET: Generation = Generation::from_id("gta-vi");
 
 /// The title id every build of GTA VI states.
@@ -488,6 +488,10 @@ impl GameProfile for Gta6Ps5 {
     fn find_executable(&self, root: &Path) -> Option<PathBuf> {
         let exe = root.join("eboot.bin");
         exe.is_file().then_some(exe)
+    }
+
+    fn executable_name(&self) -> &'static str {
+        "eboot.bin"
     }
 
     fn playstation_title_ids(&self) -> &'static [&'static str] {

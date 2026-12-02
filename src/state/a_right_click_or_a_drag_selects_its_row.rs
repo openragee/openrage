@@ -63,10 +63,10 @@ fn a_right_click_on_a_row_not_selected_selects_it_and_f2_renames_it() {
     let (other, kept) = an_archive(&mut state);
     (state.rpf_rename_node(other, kept, "kept.txt")).expect("a rename in the other archive");
     let (archive, notes) = an_archive(&mut state);
-    state.selection.select(other, kept);
+    state.selection.select(other, kept.raw());
     state.navigation.reveal = Some(Location {
         doc: archive,
-        node: notes,
+        node: notes.raw(),
     });
     let ctx = accessible();
     let shown = settled(&ctx, &mut state);
@@ -75,7 +75,7 @@ fn a_right_click_on_a_row_not_selected_selects_it_and_f2_renames_it() {
     click_with(&ctx, &mut state, at, Secondary);
     assert_eq!(
         state.selection.current(),
-        Some((archive, notes)),
+        Some((archive, notes.raw())),
         "the right click left notes.txt unselected"
     );
     assert_eq!(
@@ -156,7 +156,7 @@ fn the_start_of_a_drag_selects_its_row_and_gives_its_panel_focus() {
     drag(&ctx, &mut state, notes);
     assert_eq!(
         state.selection.selected_ids(doc),
-        [node(&state, doc, "notes.txt")],
+        [node(&state, doc, "notes.txt").raw()],
         "a drag in Files left its row unselected"
     );
     assert_eq!(
@@ -170,7 +170,7 @@ fn the_start_of_a_drag_selects_its_row_and_gives_its_panel_focus() {
     drag(&ctx, &mut state, big);
     assert_eq!(
         state.selection.selected_ids(doc),
-        [node(&state, doc, "big.bin")],
+        [node(&state, doc, "big.bin").raw()],
         "a drag in the Files view left its row unselected"
     );
     assert_eq!(

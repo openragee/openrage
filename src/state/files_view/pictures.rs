@@ -60,10 +60,7 @@ pub struct PictureKey {
 pub enum Made {
     Image(RgbaImage),
     /// ⚠ Its geometry is built on the UI thread, whose state the builders read.
-    Model {
-        payload: Box<DocPayload>,
-        kind: DocumentKind,
-    },
+    Model(Box<DocPayload>),
     Failed(String),
 }
 
@@ -98,10 +95,7 @@ pub fn make(
                 Err(e) => return Made::Failed(e),
             };
             if kind == PictureKind::Model {
-                return Made::Model {
-                    payload: Box::new(payload),
-                    kind: doc_kind,
-                };
+                return Made::Model(Box::new(payload));
             }
             first_texture(&payload, name, side)
         }

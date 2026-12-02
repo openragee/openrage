@@ -170,13 +170,12 @@ fn draw_game_row(
                 egui::Layout::right_to_left(egui::Align::Center),
                 |ui| match found {
                     Some(dir) => {
-                        let browsed = crate::state::gta_vi::read_by_scan(game);
-                        let mut open = ui.button(if profile.is_supported() || browsed {
+                        let mut open = ui.button(if profile.is_supported() {
                             tr!("Open")
                         } else {
                             tr!("Open as a folder")
                         });
-                        if !profile.is_supported() {
+                        if !profile.is_supported() || crate::state::gta_vi::read_by_scan(game) {
                             open = open.on_hover_text(profile.description());
                         }
                         if open.clicked() {

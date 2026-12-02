@@ -12672,9 +12672,6 @@ msgstr[1] "ヘッダーの内容：エントリ {count} 個、バイト {toc_end
 msgid "The table's parts start at 0x40, {part_b} and {part_c}, and its index at {index}; its layout byte is {layout} and its index kind {kind}. Kind 1 indexes the entry rows alone; what the layout byte and the other kinds select is not known."
 msgstr "目次の各部は0x40、{part_b}、{part_c}から始まり、インデックスは{index}から始まります。レイアウトバイトは{layout}、インデックスの種類は{kind}です。種類1はエントリ行のみをインデックスします。レイアウトバイトやその他の種類が何を選択するかは不明です。"
 
-msgid "its archives are RPF9, whose tables of contents are encrypted with a key OpenRage does not have, so none of them can be listed"
-msgstr "アーカイブはRPF9で、その目次はOpenRageが持っていないキーで暗号化されているため、一覧表示できるものはありません"
-
 msgid "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}."
 msgstr "{folder}は{title}で、OpenRageはまだ対応していないため、インストールとしては開かれませんでした：{why}。"
 

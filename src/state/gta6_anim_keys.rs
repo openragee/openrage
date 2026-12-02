@@ -57,7 +57,10 @@ fn key_edits(
         .into_iter()
         .flatten()
         .collect();
-    let is_rotation = animation.dofs.get(dof).is_some_and(|d| d.kind == 0);
+    let is_rotation = animation
+        .dofs
+        .get(dof)
+        .is_some_and(|d| d.kind == or_io::gta6::anim::DofKind::Rotation);
     let rotation = (action == KeyAction::Clear && is_rotation)
         .then(|| cleared_rotation(animation, dof, frame, &around, &held))
         .flatten();

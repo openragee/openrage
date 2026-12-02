@@ -321,7 +321,7 @@ impl AppState {
         }
         self.documents
             .iter()
-            .filter(|d| !kept.contains(&d.id) && d.kind != DocumentKind::GameRoot)
+            .filter(|d| !kept.contains(&d.id) && d.kind() != DocumentKind::GameRoot)
             .map(|d| d.id)
             .collect()
     }

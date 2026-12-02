@@ -419,7 +419,10 @@ mod tests {
             Some((glam::Vec3::NEG_ONE, glam::Vec3::splat(4.0))),
         );
         // Documents no other test opens: the box is kept for the whole process.
-        let (one, next) = (u64::MAX - 7, u64::MAX - 6);
+        let (one, next) = (
+            crate::state::DocumentId(u64::MAX - 7),
+            crate::state::DocumentId(u64::MAX - 6),
+        );
         assert_eq!(kept_box((one, 0, None, 0), || first), first);
         // Another document, though it may lie where the first did, is measured itself.
         assert_eq!(kept_box((next, 0, None, 0), || second), second);

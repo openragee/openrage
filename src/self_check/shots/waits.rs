@@ -42,7 +42,7 @@ pub(crate) fn open_and_wait(
         .iter()
         .find(|d| d.path.as_deref() == Some(path))
     {
-        Some(doc) => println!("  opened as {:?}", doc.kind),
+        Some(doc) => println!("  opened as {:?}", doc.kind()),
         // Not an error: a script may open a broken file to draw the dialog.
         None => println!("  did not open: {}", state.error_dialog_message),
     }

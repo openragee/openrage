@@ -95,7 +95,7 @@ fn open_from_disk(state: &mut AppState, path: PathBuf) -> Result<(), String> {
 
 fn opened_as_a_drawable_dictionary(state: &AppState, doc: DocumentId, what: &str) {
     let doc = state.document(doc).expect("the opened document");
-    assert_eq!(doc.kind, DocumentKind::Ydd, "{what}");
+    assert_eq!(doc.kind(), DocumentKind::Ydd, "{what}");
     let DocPayload::Resource(or_io::Asset::DrawableDict(dict)) = &doc.payload else {
         panic!("{what}: opened as {:?}", doc.payload.kind());
     };

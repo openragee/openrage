@@ -86,7 +86,7 @@ pub(crate) fn drawn(state: &AppState) -> Option<Posed<'_>> {
             .panels
             .get::<PlayState>()
             .is_some_and(|p| p.doc == Some(active.id)),
-        _ => active.kind == DocumentKind::Gta6Drawable,
+        _ => active.kind() == DocumentKind::Gta6Drawable,
     };
     shows.then(|| posed(state)).flatten()
 }
@@ -153,7 +153,7 @@ fn unjoined_text(why: &Unjoined, model: &str) -> String {
 /// the Model view, the picked one in the Animation workspace.
 fn unjoined_lines(state: &AppState, model: &mut Model) -> Vec<String> {
     let doc = match state.active_document() {
-        Some(d) if d.kind == DocumentKind::Gta6Drawable => d,
+        Some(d) if d.kind() == DocumentKind::Gta6Drawable => d,
         _ if state.active_workspace == Workspace::Animation => {
             let Some(doc) = state.document(model.doc) else {
                 return Vec::new();
@@ -325,7 +325,7 @@ fn may_hold_a_skeleton(doc: &crate::state::Document) -> bool {
         .as_deref()
         .and_then(|p| p.file_stem()?.to_str())
         .is_some_and(|stem| stem.starts_with("0x"));
-    scanned && matches!(doc.kind, DocumentKind::Gta6Drawable | DocumentKind::Text)
+    scanned && matches!(doc.kind(), DocumentKind::Gta6Drawable | DocumentKind::Text)
 }
 
 /// The play state of `doc_id`, the choice following its Outline selection.

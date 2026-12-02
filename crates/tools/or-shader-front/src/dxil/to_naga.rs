@@ -480,7 +480,7 @@ impl<'a> FnCx<'a> {
         let body = self.body;
         let basic = body
             .blocks
-            .get(block as usize)
+            .get(block.index())
             .ok_or(TranslateError::Inst("a block the function does not have"))?;
         for inst in &basic.insts {
             if matches!(
@@ -521,7 +521,7 @@ impl<'a> FnCx<'a> {
     /// Store `to`'s phis' values from `from`, every value read before any is stored.
     fn edge(&mut self, from: BlockId, to: BlockId) -> Result<(), TranslateError> {
         let body = self.body;
-        let block = body.blocks.get(to as usize).ok_or(TranslateError::Inst(
+        let block = body.blocks.get(to.index()).ok_or(TranslateError::Inst(
             "an edge into a block the function does not have",
         ))?;
         let mut copies = Vec::new();
@@ -830,7 +830,7 @@ impl<'a> FnCx<'a> {
             Some(ir::Type::Vector { len, elem }) => Ok((*len, *elem)),
             _ => Err(TranslateError::Inst("a shufflevector of no vectors")),
         };
-        let (len_a, _) = len_of(body.value(a).map_or(u32::MAX, |v| v.ty))?;
+        let (len_a, _) = len_of(body.value(a).map_or(TypeId(u32::MAX), |v| v.ty))?;
         let (len, elem) = len_of(ty)?;
         let lanes: Vec<Option<i64>> = match body.value(mask).map(|v| &v.kind) {
             Some(ValueKind::Constant(Constant::Data(words))) => {
@@ -1420,7 +1420,7 @@ impl<'a> FnCx<'a> {
         let body = self.body;
         match body.value(id)?.kind {
             ValueKind::Inst { block, index } => {
-                body.blocks.get(block as usize)?.insts.get(index as usize)
+                body.blocks.get(block.index())?.insts.get(index as usize)
             }
             _ => None,
         }
@@ -2066,7 +2066,7 @@ fn md_element(
         .get(1)
         .copied()
         .flatten()
-        .and_then(|id| module.metadata.get(id as usize))
+        .and_then(|id| module.metadata.get(id.index()))
     {
         Some(Md::String(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
         _ => String::new(),
@@ -2134,7 +2134,7 @@ fn unstated() -> TranslateError {
 }
 
 fn md_node(module: &ir::Module, id: MdId) -> Option<&[Option<MdId>]> {
-    match module.metadata.get(id as usize)? {
+    match module.metadata.get(id.index())? {
         Md::Node(ops) => Some(ops),
         _ => None,
     }
@@ -2142,10 +2142,10 @@ fn md_node(module: &ir::Module, id: MdId) -> Option<&[Option<MdId>]> {
 
 /// The integer a metadata value holds; the bitcode writes a zero constant as null.
 fn md_int(module: &ir::Module, id: MdId) -> Option<i64> {
-    let Md::Value { value, .. } = module.metadata.get(id as usize)? else {
+    let Md::Value { value, .. } = module.metadata.get(id.index())? else {
         return None;
     };
-    match &module.values.get(*value as usize)?.kind {
+    match &module.values.get(value.index())?.kind {
         ValueKind::Constant(Constant::Int(value)) => Some(*value),
         ValueKind::Constant(Constant::Null) => Some(0),
         _ => None,
@@ -2326,7 +2326,7 @@ fn crossing(body: &ir::Body) -> HashSet<ValueId> {
                 Op::Gep { .. } | Op::Alloca { .. } => {}
                 op => {
                     for value in operands(op) {
-                        used(body, value, block, &mut out, 0);
+                        used(body, value, BlockId(block), &mut out, 0);
                     }
                 }
             }
@@ -2341,7 +2341,7 @@ fn used(body: &ir::Body, value: ValueId, block: BlockId, out: &mut HashSet<Value
     };
     let inst = body
         .blocks
-        .get(*home as usize)
+        .get(home.index())
         .and_then(|b| b.insts.get(*index as usize));
     match inst.map(|inst| &inst.op) {
         Some(Op::Gep { base, indices, .. }) if depth < MAX_DEPTH => {

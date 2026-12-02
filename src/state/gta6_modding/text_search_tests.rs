@@ -171,6 +171,8 @@ fn a_text_search_is_a_job_the_list_shows_and_stops() {
         .any(|j| j.kind == JobKind::TextSearch));
 
     // A search with nothing to find is refused before any job starts.
-    assert!(state.search_gta6_texts(0, "   ").is_err());
+    assert!(state
+        .search_gta6_texts(crate::state::DocumentId(0), "   ")
+        .is_err());
     assert!(!running());
 }

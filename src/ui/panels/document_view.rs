@@ -51,7 +51,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
         panels::empty_state::draw(ui, state);
         return;
     }
-    match view_of(state.active_document().map(|d| d.kind)) {
+    match view_of(state.active_document().map(|d| d.kind())) {
         View::Files => panels::hierarchy::draw_files_view(ui, state, bridge),
         View::Text => panels::text_editor::draw(ui, state),
         View::Metadata => panels::meta_editor::draw(ui, state),
@@ -64,7 +64,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
 /// Whether this panel draws `doc`'s inspector body this frame.
 pub fn draws_the_body_of(state: &AppState, doc: DocumentId) -> bool {
     state.active_document == Some(doc)
-        && matches!(view_of(state.document(doc).map(|d| d.kind)), View::Body)
+        && matches!(view_of(state.document(doc).map(|d| d.kind())), View::Body)
         && state
             .workspace_docks
             .shows(state.active_workspace, ids::DOCUMENT)
@@ -101,7 +101,6 @@ mod tests {
             bytes: b"RBF0".repeat(16),
             banner: BANNER.to_string(),
         });
-        d.kind = DocumentKind::Hex;
         state.set_active_document(doc);
         assert_eq!(state.active_workspace, Workspace::Browse);
         let arrange = |state: &mut AppState, tab: Tab| {

@@ -22,7 +22,7 @@ use serde::Serialize;
 use crate::asset::Source;
 use crate::json::canonical;
 use crate::textures::{
-    compile, is_texture_file, mip_levels, surface_of_dds, Mips, Rules, Surface, DIR, KIND, RULES,
+    compile, is_texture_file, mip_levels, surface_of_dds, Mips, Rules, Surface, DIR, RULES,
 };
 use crate::Problem;
 
@@ -307,7 +307,7 @@ pub(crate) struct Held {
 
 fn read(dir: &Path) -> Result<Held, Vec<Problem>> {
     let source = Source::open(dir).map_err(|p| vec![p])?;
-    if source.manifest.kind != KIND {
+    if source.manifest.kind != crate::SourceKind::Textures {
         return Err(vec![Problem::new(format!(
             "this is a {} source, and only a textures source is optimised",
             source.manifest.kind

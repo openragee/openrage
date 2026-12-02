@@ -3,8 +3,8 @@
 
 use super::bitstream::{BitcodeError, Block, Item, Record};
 use super::ir::{
-    BasicBlock, BinOp, BlockId, Body, CastOp, Constant, DxOp, Function, Inst, Md, Module, Op, Pred,
-    Type, TypeId, Value, ValueId, ValueKind,
+    BasicBlock, BinOp, BlockId, Body, CastOp, Constant, DxOp, Function, Inst, Md, MdId, Module, Op,
+    Pred, Type, TypeId, Value, ValueId, ValueKind,
 };
 
 const MODULE: u32 = 8;
@@ -128,7 +128,7 @@ impl<'r> Ops<'r> {
     fn ty(&mut self, types: &[Type]) -> Result<TypeId, BitcodeError> {
         let id = self.u32()?;
         if (id as usize) < types.len() {
-            Ok(id)
+            Ok(TypeId(id))
         } else {
             Err(self.err(format!("type {id} is not in the type table")))
         }
@@ -164,16 +164,16 @@ fn signed(raw: u64) -> i64 {
 /// The id of `ty`, appended to the table when no equal type is in it.
 fn intern(types: &mut Vec<Type>, ty: Type) -> TypeId {
     match types.iter().position(|known| *known == ty) {
-        Some(at) => at as TypeId,
+        Some(at) => TypeId(at as u32),
         None => {
             types.push(ty);
-            (types.len() - 1) as TypeId
+            TypeId((types.len() - 1) as u32)
         }
     }
 }
 
 fn pointee(types: &[Type], ty: TypeId) -> Option<(TypeId, u32)> {
-    match types.get(ty as usize)? {
+    match types.get(ty.index())? {
         Type::Pointer { pointee, space } => Some((*pointee, *space)),
         _ => None,
     }
@@ -181,7 +181,7 @@ fn pointee(types: &[Type], ty: TypeId) -> Option<(TypeId, u32)> {
 
 /// The type one index into `ty` reaches; a struct needs the index, an array or a vector does not.
 fn field(types: &[Type], ty: TypeId, index: Option<i64>) -> Option<TypeId> {
-    match types.get(ty as usize)? {
+    match types.get(ty.index())? {
         Type::Struct { fields, .. } => fields.get(usize::try_from(index?).ok()?).copied(),
         Type::Array { elem, .. } | Type::Vector { elem, .. } => Some(*elem),
         _ => None,
@@ -189,8 +189,8 @@ fn field(types: &[Type], ty: TypeId, index: Option<i64>) -> Option<TypeId> {
 }
 
 fn is_fp(types: &[Type], ty: TypeId) -> bool {
-    let scalar = match types.get(ty as usize) {
-        Some(Type::Vector { elem, .. }) => types.get(*elem as usize),
+    let scalar = match types.get(ty.index()) {
+        Some(Type::Vector { elem, .. }) => types.get(elem.index()),
         other => other,
     };
     matches!(scalar, Some(Type::Half | Type::Float | Type::Double))
@@ -313,7 +313,7 @@ fn types(block: &Block) -> Result<Vec<Type>, BitcodeError> {
             6 => Type::Opaque(name.take()),
             7 => Type::Int(ops.u32()?),
             8 => {
-                let pointee = ops.u32()?;
+                let pointee = TypeId(ops.u32()?);
                 let space = if ops.left() > 0 { ops.u32()? } else { 0 };
                 Type::Pointer { pointee, space }
             }
@@ -323,10 +323,10 @@ fn types(block: &Block) -> Result<Vec<Type>, BitcodeError> {
                 if record.code == 9 {
                     ops.next()?;
                 }
-                let ret = ops.u32()?;
+                let ret = TypeId(ops.u32()?);
                 Type::Function {
                     ret,
-                    params: ids(&mut ops)?,
+                    params: ids(&mut ops)?.into_iter().map(TypeId).collect(),
                     vararg,
                 }
             }
@@ -335,20 +335,20 @@ fn types(block: &Block) -> Result<Vec<Type>, BitcodeError> {
                 let len = ops.next()?;
                 Type::Array {
                     len,
-                    elem: ops.u32()?,
+                    elem: TypeId(ops.u32()?),
                 }
             }
             12 => {
                 let len = ops.u32()?;
                 Type::Vector {
                     len,
-                    elem: ops.u32()?,
+                    elem: TypeId(ops.u32()?),
                 }
             }
             16 => Type::Metadata,
             18 | 20 => {
                 let packed = ops.next()? != 0;
-                let fields = ids(&mut ops)?;
+                let fields = ids(&mut ops)?.into_iter().map(TypeId).collect();
                 let name = if record.code == 20 { name.take() } else { None };
                 Type::Struct {
                     name,
@@ -365,7 +365,7 @@ fn types(block: &Block) -> Result<Vec<Type>, BitcodeError> {
         types.push(ty);
     }
     let len = types.len();
-    let known = |id: &TypeId| (*id as usize) < len;
+    let known = |id: &TypeId| id.index() < len;
     for (at, ty) in types.iter().enumerate() {
         let held = match ty {
             Type::Pointer { pointee, .. } => known(pointee),
@@ -402,7 +402,7 @@ fn constants(block: &Block, types: &[Type], values: &mut Vec<Value>) -> Result<(
             // Sign-extended from the type's width, as stored: an i1 true reads -1.
             4 => Constant::Int(signed(ops.next()?)),
             6 => Constant::Float(ops.next()?),
-            7 => Constant::Aggregate(ids(&mut ops)?),
+            7 => Constant::Aggregate(ids(&mut ops)?.into_iter().map(ValueId).collect()),
             8 => Constant::String(ops.text(0)?),
             // A C string is stored without its terminating zero.
             9 => {
@@ -417,7 +417,7 @@ fn constants(block: &Block, types: &[Type], values: &mut Vec<Value>) -> Result<(
                 ops.ty(types)?;
                 Constant::Cast {
                     op,
-                    value: ops.u32()?,
+                    value: ValueId(ops.u32()?),
                 }
             }
             // [source type when the count is odd, then (type, operand) pairs]
@@ -428,7 +428,7 @@ fn constants(block: &Block, types: &[Type], values: &mut Vec<Value>) -> Result<(
                 let mut operands = Vec::with_capacity(ops.left() / 2);
                 while ops.left() > 0 {
                     ops.ty(types)?;
-                    operands.push(ops.u32()?);
+                    operands.push(ValueId(ops.u32()?));
                 }
                 Constant::Gep {
                     inbounds: record.code == 20,
@@ -457,7 +457,7 @@ fn metadata(block: &Block, m: &mut Module) -> Result<(), BitcodeError> {
             1 => Md::String(ops.text(0)?),
             2 => Md::Value {
                 ty: ops.ty(&m.types)?,
-                value: ops.u32()?,
+                value: ValueId(ops.u32()?),
             },
             // Each operand is its node's id plus one; zero is no node.
             3 | 5 => Md::Node(
@@ -467,7 +467,7 @@ fn metadata(block: &Block, m: &mut Module) -> Result<(), BitcodeError> {
                     .map(|&op| match op.checked_sub(1) {
                         None => Ok(None),
                         Some(id) => u32::try_from(id)
-                            .map(Some)
+                            .map(|id| Some(MdId(id)))
                             .map_err(|_| ops.err("a node operand wider than 32 bits")),
                     })
                     .collect::<Result<_, _>>()?,
@@ -481,7 +481,7 @@ fn metadata(block: &Block, m: &mut Module) -> Result<(), BitcodeError> {
                 let name = pending
                     .take()
                     .ok_or_else(|| ops.err("a named node with no name"))?;
-                let nodes = ids(&mut ops)?;
+                let nodes = ids(&mut ops)?.into_iter().map(MdId).collect();
                 m.named.insert(name, nodes);
                 continue;
             }
@@ -506,7 +506,7 @@ fn symbols(block: &Block) -> Result<Vec<(ValueId, String)>, BitcodeError> {
             _ => continue,
         };
         let mut ops = Ops::new(SYMTAB, record);
-        let id = ops.u32()?;
+        let id = ValueId(ops.u32()?);
         names.push((id, string(&ops.text(from)?)));
     }
     Ok(names)
@@ -518,7 +518,7 @@ fn name(
     names: Vec<(ValueId, String)>,
 ) -> Result<(), BitcodeError> {
     for (id, name) in names {
-        let value = values.get_mut(id as usize).ok_or_else(|| {
+        let value = values.get_mut(id.index()).ok_or_else(|| {
             bad(
                 SYMTAB,
                 1,
@@ -541,7 +541,7 @@ fn global(m: &mut Module, record: &Record) -> Result<(), BitcodeError> {
     let mut ops = Ops::new(MODULE, record);
     let ty = ops.ty(&m.types)?;
     let flags = ops.next()?;
-    let init = ops.u32()?.checked_sub(1);
+    let init = ops.u32()?.checked_sub(1).map(ValueId);
     let (pointee, space) = if flags & 2 != 0 {
         let space = u32::try_from(flags >> 2);
         let space = space.map_err(|_| ops.err("an address space past 32 bits"))?;
@@ -568,7 +568,7 @@ fn function(m: &mut Module, record: &Record) -> Result<Option<usize>, BitcodeErr
     let mut ops = Ops::new(MODULE, record);
     let ty = ops.ty(&m.types)?;
     let ty = pointee(&m.types, ty).map_or(ty, |(pointee, _)| pointee);
-    if !matches!(m.types.get(ty as usize), Some(Type::Function { .. })) {
+    if !matches!(m.types.get(ty.index()), Some(Type::Function { .. })) {
         return Err(ops.err("a function whose type is no function type"));
     }
     ops.next()?;
@@ -598,7 +598,7 @@ fn body(m: &mut Module, index: usize, block: &Block, relative: bool) -> Result<B
     let params = match m
         .functions
         .get(index)
-        .and_then(|f| m.types.get(f.ty as usize))
+        .and_then(|f| m.types.get(f.ty.index()))
     {
         Some(Type::Function { params, .. }) => params.clone(),
         _ => {
@@ -663,7 +663,7 @@ fn body(m: &mut Module, index: usize, block: &Block, relative: bool) -> Result<B
     }
     if let Some((id, code)) = forward
         .iter()
-        .find(|(id, _)| *id as usize >= body.values.len())
+        .find(|(id, _)| id.index() >= body.values.len())
     {
         return Err(bad(
             FUNCTION,
@@ -693,15 +693,15 @@ impl Reader<'_> {
     /// LLVM's unsigned arithmetic does, so a forward reference lands past the values read.
     fn id(&self, ops: &mut Ops) -> Result<ValueId, BitcodeError> {
         let op = ops.u32()?;
-        Ok(if self.relative {
+        Ok(ValueId(if self.relative {
             (self.body.values.len() as u32).wrapping_sub(op)
         } else {
             op
-        })
+        }))
     }
 
     fn note(&mut self, id: ValueId, code: u32) {
-        if id as usize >= self.body.values.len() {
+        if id.index() >= self.body.values.len() {
             self.forward.push((id, code));
         }
     }
@@ -709,7 +709,7 @@ impl Reader<'_> {
     /// A value and its type; the record states the type only for a forward reference.
     fn pair(&mut self, ops: &mut Ops) -> Result<(ValueId, TypeId), BitcodeError> {
         let id = self.id(ops)?;
-        if let Some(value) = self.body.values.get(id as usize) {
+        if let Some(value) = self.body.values.get(id.index()) {
             return Ok((id, value.ty));
         }
         let ty = ops.ty(&self.types)?;
@@ -727,14 +727,14 @@ impl Reader<'_> {
     fn block(&self, ops: &mut Ops) -> Result<BlockId, BitcodeError> {
         let id = ops.u32()?;
         if (id as usize) < self.body.blocks.len() {
-            Ok(id)
+            Ok(BlockId(id))
         } else {
             Err(ops.err(format!("block {id} is not declared")))
         }
     }
 
     fn vector(&self, ty: TypeId) -> Option<(u32, TypeId)> {
-        match self.types.get(ty as usize)? {
+        match self.types.get(ty.index())? {
             Type::Vector { len, elem } => Some((*len, *elem)),
             _ => None,
         }
@@ -750,14 +750,14 @@ impl Reader<'_> {
                 | Op::Ret { .. }
                 | Op::Unreachable
         );
-        let next = self.body.values.len() as ValueId;
+        let next = ValueId(self.body.values.len() as u32);
         let Some(insts) = self.body.blocks.get_mut(block).map(|b| &mut b.insts) else {
             return Err(ops.err("an instruction after the last declared block"));
         };
         let result = defines.then_some(next);
         if defines {
             let kind = ValueKind::Inst {
-                block: block as BlockId,
+                block: BlockId(block as u32),
                 index: insts.len() as u32,
             };
             self.body.values.push(Value {
@@ -837,7 +837,7 @@ impl Reader<'_> {
                 let (a, at) = self.pair(&mut ops)?;
                 let b = self.typed(&mut ops)?;
                 let mask = self.typed(&mut ops)?;
-                let mask_ty = self.body.values.get(mask as usize).map(|v| v.ty);
+                let mask_ty = self.body.values.get(mask.index()).map(|v| v.ty);
                 let shape = mask_ty.and_then(|ty| self.vector(ty)).zip(self.vector(at));
                 let Some(((len, _), (_, elem))) = shape else {
                     return Err(ops.err("a shuffle of no vectors or by a mask not yet defined"));
@@ -893,7 +893,7 @@ impl Reader<'_> {
                 let default = self.block(&mut ops)?;
                 let mut cases = Vec::with_capacity(ops.left() / 2);
                 while ops.left() > 0 {
-                    let id = ops.u32()?;
+                    let id = ValueId(ops.u32()?);
                     let case = self.body.int(id).ok_or_else(|| {
                         ops.err(format!("case value {id} is no integer constant"))
                     })?;
@@ -920,12 +920,12 @@ impl Reader<'_> {
                 let mut incoming = Vec::with_capacity(ops.left() / 2);
                 while ops.left() > 0 {
                     let raw = ops.next()?;
-                    let id = if self.relative {
+                    let id = ValueId(if self.relative {
                         // Truncated to 32 bits, as LLVM's unsigned arithmetic does.
                         (self.body.values.len() as u32).wrapping_sub(signed(raw) as u32)
                     } else {
                         u32::try_from(raw).map_err(|_| ops.err("a phi operand past 32 bits"))?
-                    };
+                    });
                     self.note(id, record.code);
                     incoming.push((id, self.block(&mut ops)?));
                 }
@@ -938,7 +938,7 @@ impl Reader<'_> {
                 }
                 let mut ty = ops.ty(&self.types)?;
                 ops.ty(&self.types)?;
-                let count = ops.u32()?;
+                let count = ValueId(ops.u32()?);
                 self.note(count, record.code);
                 // Bit 6: the type is the allocated one, not a pointer to it.
                 if ops.next()? & (1 << 6) == 0 {
@@ -1109,7 +1109,7 @@ impl Reader<'_> {
                     .0
             }
         };
-        let function = self.types.get(ty as usize).cloned();
+        let function = self.types.get(ty.index()).cloned();
         let Some(Type::Function {
             ret,
             params,
@@ -1120,7 +1120,7 @@ impl Reader<'_> {
         };
         let mut args = Vec::with_capacity(params.len());
         for param in &params {
-            if matches!(self.types.get(*param as usize), Some(Type::Label)) {
+            if matches!(self.types.get(param.index()), Some(Type::Label)) {
                 return Err(ops.err("a call that takes a block label"));
             }
             args.push(self.typed(ops)?);
@@ -1132,14 +1132,14 @@ impl Reader<'_> {
         } else if ops.left() > 0 {
             return Err(ops.err("a call with more arguments than its type takes"));
         }
-        let defines = !matches!(self.types.get(ret as usize), Some(Type::Void));
+        let defines = !matches!(self.types.get(ret.index()), Some(Type::Void));
         Ok((ret, self.dx(callee, args), defines))
     }
 
     /// A call to a `dx.op.*` function whose first argument is a constant opcode, else a plain call.
     fn dx(&mut self, callee: ValueId, args: Vec<ValueId>) -> Op {
         let functions = self.functions;
-        let name = match self.body.values.get(callee as usize).map(|v| &v.kind) {
+        let name = match self.body.values.get(callee.index()).map(|v| &v.kind) {
             Some(ValueKind::Function(index)) => functions.get(*index as usize),
             _ => None,
         }

@@ -195,7 +195,7 @@ pub(super) fn cold(root: &Path) -> (AppState, DocumentId) {
     prefs.active_game = Some(Game::GtaVLegacy);
     let state = AppState::from_prefs(prefs);
     let tree = (state.documents.iter())
-        .find(|d| d.kind == DocumentKind::GameRoot)
+        .find(|d| d.kind() == DocumentKind::GameRoot)
         .expect("the install's tree")
         .id;
     (state, tree)
@@ -360,7 +360,7 @@ impl Screen {
             |state, drawn| {
                 let files = leaf_of(state, ids::FILES);
                 row_at(state, doc, path)
-                    .is_some_and(|row| state.selection.selected(doc) == Some(row))
+                    .is_some_and(|row| state.selection.selected(doc) == Some(row.raw()))
                     && drawn
                         .iter()
                         .any(|d| named(&d.label, leaf) && files.contains(d.at))

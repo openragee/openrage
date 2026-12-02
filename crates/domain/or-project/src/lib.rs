@@ -43,13 +43,13 @@ pub mod template;
 pub mod watch;
 
 pub use build::{
-    build, build_all, build_all_observed, build_all_watched, build_all_with, build_observed,
-    build_watched, build_with, built_resources, check_reproducible, clean, verify, BuildError,
-    BuildStep, Built, Cleaned, Cook, Cooked, Loss, Memory, MetadataCount, Observe, Reloaded,
-    Reproducible, Unchanged, Verification,
+    build, build_all, built_resources, check_reproducible, clean, verify, BatchBuilt, BuildError,
+    BuildOptions, BuildStep, Built, Cleaned, Cook, Cooked, Loss, Memory, MetadataCount, Observe,
+    Reloaded, Reproducible, Unchanged, Verification,
 };
 pub use built::{built_files, BuiltFiles, Folder};
 pub use container::{Container, ContainerError, Module, ModuleKind, Output, OutputKind, Target};
+pub use content::PlanInputs;
 pub use contribution::{
     ArchiveContents, Claim, Contribution, Cooks, Figure, Item, ManifestEntry, SourceFolder,
 };

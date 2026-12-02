@@ -47,7 +47,7 @@ fn blank(id: u64) -> Document {
     let bytes = handler.save(&payload).expect("a blank serializes");
     // A path that names no folder of any install, and nothing is written there.
     let path = PathBuf::from(format!("writer{id}.ybn"));
-    let mut doc = Document::new(id, Some(path), payload);
+    let mut doc = Document::new(crate::state::DocumentId(id), Some(path), payload);
     doc.set_resource(crate::state::document_io::resource_image_for(kind, &bytes));
     doc
 }
@@ -69,7 +69,7 @@ fn state_in(dir: &Path) -> (AppState, PathBuf) {
         ),
     );
     state.documents.push(blank(1));
-    state.active_document = Some(1);
+    state.active_document = Some(crate::state::DocumentId(1));
     (state, folder)
 }
 

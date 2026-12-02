@@ -34,7 +34,7 @@ use glam::{Affine3A, Quat, Vec3, Vec3A};
 use or_io::decl::File;
 use or_io::gta5::PhBoundAny;
 use or_source::bounds::edit::{leaves, write_files, Leaf, Polygon, Soup};
-use or_source::bounds::{Inputs, KIND};
+use or_source::bounds::Inputs;
 use or_world::collision::{associate, Association, AssociationOptions, CollisionSet, OrientedBox};
 use or_world_gta5::catalogue::area_of;
 use or_world_gta5::collision::bound_collider;
@@ -452,7 +452,7 @@ impl Held {
 /// The bounds source in `dir`; an error for a folder that is another kind of source or none.
 fn open(dir: &Path) -> Result<(String, Inputs), String> {
     let opened = or_source::asset::Source::open(dir).map_err(|p| p.to_string())?;
-    if opened.manifest.kind != KIND {
+    if opened.manifest.kind != or_source::SourceKind::Bounds {
         return Err(format!(
             "it is a {} source, and collision is edited in a bounds source",
             opened.manifest.kind
@@ -530,8 +530,10 @@ impl<'a> Work<'a> {
             if found.contains(&path) || !entry.path().is_dir() {
                 continue;
             }
-            let is_version = or_source::asset::Source::open(&entry.path())
-                .is_ok_and(|s| s.manifest.kind == KIND && area_of(&s.manifest.name) == area);
+            let is_version = or_source::asset::Source::open(&entry.path()).is_ok_and(|s| {
+                s.manifest.kind == or_source::SourceKind::Bounds
+                    && area_of(&s.manifest.name) == area
+            });
             if is_version {
                 found.insert(path);
             }
@@ -887,7 +889,8 @@ pub fn bounds_sources(folder: &Path) -> Result<Vec<String>, Error> {
         .flatten()
         .filter(|entry| entry.path().is_dir())
         .filter(|entry| {
-            or_source::asset::Source::open(&entry.path()).is_ok_and(|s| s.manifest.kind == KIND)
+            or_source::asset::Source::open(&entry.path())
+                .is_ok_and(|s| s.manifest.kind == or_source::SourceKind::Bounds)
         })
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();

@@ -7,7 +7,7 @@ use crate::ui::commands::{self, Action, Command, Hits, Target};
 use crate::ui::theme;
 
 /// The document a result list's [`Selection`] files its rows under; the list holds nothing else.
-pub(crate) const RESULTS: DocumentId = 0;
+pub(crate) const RESULTS: DocumentId = DocumentId(0);
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     if state.search.is_running() {

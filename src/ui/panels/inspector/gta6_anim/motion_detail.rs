@@ -181,7 +181,11 @@ fn lines(motion: &Motion) -> Vec<String> {
         }
     }
     if !motion.parameter_objects.is_empty() {
-        let types: Vec<u32> = motion.parameter_objects.iter().map(|o| o.kind).collect();
+        let types: Vec<u32> = motion
+            .parameter_objects
+            .iter()
+            .map(|o| o.kind.raw())
+            .collect();
         out.push(tr!(
             "Parameter objects, by type: {types}",
             types = format!("{types:?}")

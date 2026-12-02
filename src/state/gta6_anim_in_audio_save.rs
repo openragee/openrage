@@ -8,7 +8,7 @@ impl AppState {
     /// Save of an animation an audio stream stores, into its open container; `None` for any other.
     pub(super) fn save_animation_into_its_audio(&mut self, doc: DocumentId) -> Option<bool> {
         let document = self.document(doc)?;
-        if document.kind != DocumentKind::Gta6Anim {
+        if document.kind() != DocumentKind::Gta6Anim {
             return None;
         }
         let path = document.path.clone()?;

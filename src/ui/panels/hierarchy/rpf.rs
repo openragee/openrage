@@ -81,7 +81,7 @@ pub(super) fn draw_rpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
     let rows = list_rows(ui.ctx(), state, doc_id, id_root);
     let reveal = (state.navigation.reveal)
         .filter(|at| at.doc == doc_id)
-        .and_then(|at| (rows.iter()).position(|row| !row.pending && row.node == at.node));
+        .and_then(|at| (rows.iter()).position(|row| !row.pending && row.node.raw() == at.node));
     if reveal.is_some() {
         state.navigation.reveal = None;
     }
@@ -282,7 +282,12 @@ pub(super) fn rpf_context_menu(
     if response.secondary_clicked() {
         select_unless_selected(state, doc_id, node_id);
     }
-    let selection = state.selection.selected_ids(doc_id);
+    let selection: Vec<RpfNodeId> = state
+        .selection
+        .selected_ids(doc_id)
+        .into_iter()
+        .map(RpfNodeId)
+        .collect();
     let acts_on_selection = selection.len() > 1 && selection.contains(&node_id);
     response.context_menu(|ui| {
         crate::ui::popup_of_a_document(ui.ctx(), doc_id);
@@ -474,7 +479,7 @@ pub(super) fn rpf_context_menu(
         });
         let at = Location {
             doc: doc_id,
-            node: node_id,
+            node: node_id.raw(),
         };
         let favourite = super::files_menu::favourite_action(state, at);
         commands::offer(ui, state, favourite, &target, asked);

@@ -64,7 +64,7 @@ mod tests {
                     let payload = parse_payload(&path, kind, bytes, crypto.clone())
                         .unwrap_or_else(|e| panic!("{at}: {what} does not open with no pack: {e}"));
                     assert!(
-                        payload.kind() == kind && payload.generation() == target,
+                        payload.kind() == kind && payload.generation() == Some(target),
                         "{at}: {what} opened as a {:?} {:?}",
                         payload.generation(),
                         payload.kind()

@@ -39,7 +39,12 @@ fn removing_a_garment_before_unpinned_ones_moves_them_and_the_diff_says_where() 
     let ids: Vec<String> = w.garments.iter().map(|g| g.id.clone()).collect();
     let project_before = project(dir.path(), &w, "police_pack");
     let root = build_root(&project_before.path);
-    build(&plans(&project_before, "fivem").unwrap().remove(0), &root).expect("the first build");
+    build(
+        &plans(&project_before, "fivem").unwrap().remove(0),
+        &root,
+        &or_project::BuildOptions::default(),
+    )
+    .expect("the first build");
 
     // The first garment leaves; the two unpinned ones after it shift down, and the pinned one stays.
     w.garments.remove(0);
@@ -72,6 +77,7 @@ fn removing_a_garment_before_unpinned_ones_moves_them_and_the_diff_says_where() 
         .any(|r| r["id"] == ids[1].as_str() && r["from"] == name(1) && r["to"] == name(0)));
 
     // A build says the same, and records the new numbering for the next.
-    let built = build(&plan, &root).expect("the second build");
+    let built =
+        build(&plan, &root, &or_project::BuildOptions::default()).expect("the second build");
     assert_eq!(built.since.as_ref().map(|d| d.moved.len()), Some(2));
 }

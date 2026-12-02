@@ -998,7 +998,7 @@ mod tests {
         if let Some(particle) = or_particle::list::particle_rules_mut(&mut asset).next() {
             or_particle::list::set_behaviours(particle, &behaviours);
         }
-        let id: crate::state::DocumentId = 1;
+        let id: crate::state::DocumentId = crate::state::DocumentId(1);
         let doc = crate::state::Document::new(
             id,
             Some(std::path::PathBuf::from("kfp.ypt")),

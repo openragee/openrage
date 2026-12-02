@@ -136,7 +136,7 @@ mod tests {
     fn open(state: &mut AppState, mesh: CNavMesh) -> DocumentId {
         state.documents.clear();
         let payload = DocPayload::Resource(or_io::Asset::NavMesh(mesh));
-        let id: DocumentId = 1;
+        let id: DocumentId = crate::state::DocumentId(1);
         state
             .documents
             .push(Document::new(id, Some(PathBuf::from("cell.ynv")), payload));

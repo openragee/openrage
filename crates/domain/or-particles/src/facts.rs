@@ -149,7 +149,7 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
         Ok(described) => described,
         Err(why) => return Fact::Unreadable(why.to_string()),
     };
-    if described.kind != or_source::particles::KIND {
+    if described.kind != or_source::SourceKind::Particles {
         return Fact::Unreadable(format!(
             "is a {} source, and a particles module holds particles sources",
             described.kind
@@ -160,7 +160,7 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
         .flatten();
     let inside = (depth >= Depth::Open).then(|| read_inside(&dir));
     Fact::Source(Box::new(SourceFact {
-        kind: described.kind,
+        kind: described.kind.as_str().to_string(),
         name: described.name,
         extension: described.extension,
         bytes: described.bytes,

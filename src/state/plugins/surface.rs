@@ -563,7 +563,8 @@ impl AppState {
         plugin: &str,
         bytes: Vec<u8>,
     ) -> Result<(), String> {
-        let kind = (self.document(doc_id).map(|d| d.kind)).ok_or("the open document was closed")?;
+        let kind =
+            (self.document(doc_id).map(|d| d.kind())).ok_or("the open document was closed")?;
         let Some(written) =
             crate::state::document_io::resource_image_for(kind, &bytes).and_then(Arc::into_inner)
         else {

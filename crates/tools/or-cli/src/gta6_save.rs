@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use or_io::container::rpf::GTA6_EXE_ENV;
-use or_io::gta6::save::{self, AsavHeader, Block, Jsav, SaveKind, Slayer1};
+use or_io::gta6::save::{self, AsavHeader, AsavKind, Block, Jsav, SaveKind, Slayer1};
 use or_io::gta6::save_codec::{story_meta, StorySave};
 use or_io::gta6::save_crypto::SaveCipher;
 use or_io::gta6::save_stats::{self, StatKey};
@@ -87,10 +87,10 @@ fn read(file: &str) -> Result<Vec<u8>, String> {
 
 fn header_lines(h: &AsavHeader) -> Vec<String> {
     let kind = match h.kind {
-        1 => "a packed story save",
-        2 => "settings",
-        3 => "a profile record",
-        _ => "a kind not measured",
+        AsavKind::StorySave => "a packed story save",
+        AsavKind::Settings => "settings",
+        AsavKind::Profile => "a profile record",
+        AsavKind::Other(_) => "a kind not measured",
     };
     vec![
         format!("  kind          {} ({kind})", h.kind),
@@ -309,7 +309,7 @@ fn info(file: &str, exe: Option<&str>) -> Result<(), String> {
             for line in header_lines(&record.header) {
                 println!("{line}");
             }
-            if record.header.kind == 1 {
+            if record.header.kind == AsavKind::StorySave {
                 let cipher = cipher(exe)?;
                 let story = StorySave::open(&bytes, &cipher).map_err(|e| e.to_string())?;
                 print_sealed(&story);

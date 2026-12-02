@@ -113,11 +113,11 @@ impl AppState {
                         // A GTA VI archive is refused by design and opens as a scan: the status
                         // bar counts no warning for it.
                         Err(error) if super::gta_vi::is_rpf9_refusal(&error) => {
-                            tracing::debug!(doc_id, node_id, "A GTA VI archive lists no entry");
+                            tracing::debug!(%doc_id, %node_id, "A GTA VI archive lists no entry");
                             self.mark_archive_open_failed(doc_id, node_id, error);
                         }
                         Err(error) => {
-                            tracing::warn!(doc_id, node_id, error = %error, "Archive open failed");
+                            tracing::warn!(%doc_id, %node_id, error = %error, "Archive open failed");
                             self.mark_archive_open_failed(doc_id, node_id, error);
                         }
                     }
@@ -128,7 +128,7 @@ impl AppState {
                     node_id,
                     error,
                 } => {
-                    tracing::warn!(doc_id, node_id, error = %error, "Expansion failed");
+                    tracing::warn!(%doc_id, %node_id, error = %error, "Expansion failed");
                     self.show_error_toast(tr!("Tree scan failed: {error}", error = error));
                     self.expander.finish(doc_id, node_id);
                 }

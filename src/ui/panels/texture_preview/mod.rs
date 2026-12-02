@@ -105,7 +105,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     // ⚠ Whatever the Texture workspace handles, in whichever workspace this panel is docked: the
     // Particle workspace has it beside a `.ypt`, and a `.ytd` active there is still a texture dictionary.
     let shows =
-        (state.active_document()).is_some_and(|doc| Workspace::Texture.handles_kind(doc.kind));
+        (state.active_document()).is_some_and(|doc| Workspace::Texture.handles_kind(doc.kind()));
     let Some(doc_id) = state.active_document.filter(|_| shows) else {
         empty(
             ui,

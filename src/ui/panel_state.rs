@@ -139,7 +139,7 @@ mod tests {
         );
 
         let mut state = AppState::default();
-        state.selection.select(7, 42);
+        state.selection.select(crate::state::DocumentId(7), 42);
 
         for _ in 0..3 {
             egui::__run_test_ui(|ui| {

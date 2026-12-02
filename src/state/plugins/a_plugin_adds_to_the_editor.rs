@@ -60,7 +60,7 @@ fn state_with(plugin: &InstalledPlugin, answered: bool) -> AppState {
         );
     }
     state.documents.push(blank(1));
-    state.active_document = Some(1);
+    state.active_document = Some(crate::state::DocumentId(1));
     state
 }
 
@@ -73,7 +73,7 @@ fn blank(id: u64) -> Document {
     let payload = (handler.empty)();
     let bytes = handler.save(&payload).expect("a blank serializes");
     let path = std::env::temp_dir().join(format!("surface{id}.ybn"));
-    let mut doc = Document::new(id, Some(path), payload);
+    let mut doc = Document::new(crate::state::DocumentId(id), Some(path), payload);
     doc.set_resource(crate::state::document_io::resource_image_for(kind, &bytes));
     doc
 }

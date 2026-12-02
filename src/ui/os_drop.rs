@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::state::os_drop::{drop_asks_to_reopen, is_an_image, DropTarget};
-use crate::state::{AppState, DocPayload, DocumentId};
+use crate::state::{AppState, DocPayload, DocumentId, RpfNodeId};
 use crate::ui::panels::hierarchy;
 use crate::ui::theme;
 
@@ -369,14 +369,14 @@ fn drag_key(doc: DocumentId) -> egui::Id {
 fn drag_out(ctx: &egui::Context, state: &mut AppState) {
     let docs: Vec<DocumentId> = state.documents.iter().map(|d| d.id).collect();
     let Some((doc, node)) = docs.iter().find_map(|&doc| {
-        ctx.data(|d| d.get_temp::<u64>(drag_key(doc)))
+        ctx.data(|d| d.get_temp::<RpfNodeId>(drag_key(doc)))
             .map(|n| (doc, n))
     }) else {
         return;
     };
     let (held, pos) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
     if !held {
-        ctx.data_mut(|d| d.remove::<u64>(drag_key(doc)));
+        ctx.data_mut(|d| d.remove::<RpfNodeId>(drag_key(doc)));
         return;
     }
     // A drop with Ctrl held copies: the pointer says so while the drag is on, as Explorer's does
@@ -387,9 +387,14 @@ fn drag_out(ctx: &egui::Context, state: &mut AppState) {
     if !outside {
         return;
     }
-    ctx.data_mut(|d| d.remove::<u64>(drag_key(doc)));
+    ctx.data_mut(|d| d.remove::<RpfNodeId>(drag_key(doc)));
 
-    let nodes = state.selection.dragged(doc, node);
+    let nodes: Vec<RpfNodeId> = state
+        .selection
+        .dragged(doc, node.raw())
+        .into_iter()
+        .map(RpfNodeId)
+        .collect();
     let staging = staging_dir("openrage-drag");
     match state.stage_drag_out(doc, &nodes, &staging) {
         Ok(paths) => state.panels.get_or_default_mut::<DragOutRequest>().paths = paths,
@@ -458,7 +463,7 @@ mod tests {
         });
     }
 
-    fn archive() -> (AppState, DocumentId, u64, u64) {
+    fn archive() -> (AppState, DocumentId, RpfNodeId, RpfNodeId) {
         let mut state = AppState::default();
         let doc = state.new_empty_document(DocumentKind::Rpf);
         let DocPayload::Rpf(rpf) = &mut state.document_mut(doc).unwrap().payload else {
@@ -475,7 +480,7 @@ mod tests {
         (state, doc, props, file)
     }
 
-    fn row(state: &mut AppState, doc: DocumentId, node: u64) -> egui::Rect {
+    fn row(state: &mut AppState, doc: DocumentId, node: RpfNodeId) -> egui::Rect {
         hierarchy::ui_state(state)
             .row_rects
             .iter()
@@ -529,7 +534,7 @@ mod tests {
         assert_ne!(cursor_of_a_drag(false), egui::CursorIcon::Copy);
     }
 
-    fn names_in(state: &AppState, doc: DocumentId, folder: u64) -> Vec<String> {
+    fn names_in(state: &AppState, doc: DocumentId, folder: RpfNodeId) -> Vec<String> {
         let DocPayload::Rpf(rpf) = &state.document(doc).unwrap().payload else {
             unreachable!()
         };

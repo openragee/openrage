@@ -396,6 +396,7 @@ impl Translate for Told {
             pixel: stage(BTreeSet::new()),
             linked: Default::default(),
             forward: forward.then_some(LAID),
+            merged: Vec::new(),
             then: None,
         })
     }
@@ -459,6 +460,7 @@ fn two_geometries_that_wear_one_effect_with_other_streams_are_each_drawn_by_the_
         geometries: vec![Ok(geometry(&[1, 2, 3])), Ok(geometry(&[1, 2, 3, 6, 8]))],
         palette: Ok(Palette::Own),
         matrix_index: 0,
+        render_mask: 1,
     };
     let drawable = Drawable {
         name: String::new(),

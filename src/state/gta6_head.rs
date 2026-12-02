@@ -115,8 +115,24 @@ pub(super) fn texture_named<'p>(
         Some(Held::Texture(texture)) => texture,
         Some(Held::Removed) => return None,
         None => {
-            let found = head.textures.iter().flatten().find(|t| t.key == key)?;
-            found.texture.texture.as_ref().ok()?.clone()
+            if let Some(found) = head.textures.iter().flatten().find(|t| t.key == key) {
+                found.texture.texture.as_ref().ok()?.clone()
+            } else {
+                let palette = head
+                    .palettes
+                    .iter()
+                    .flatten()
+                    .find(|p| p.key == Some(key) && !p.colours.is_empty())?;
+                let dxgi = if palette.srgb { 29 } else { 28 };
+                or_io::gta6::Texture {
+                    width: u32::try_from(palette.colours.len()).ok()?,
+                    height: 1,
+                    format: or_io::gta6::Format::of_dxgi(dxgi)?,
+                    levels: 1,
+                    faces: 1,
+                    pixels: palette.colours.iter().flat_map(|c| *c).collect(),
+                }
+            }
         }
     };
     let texture = super::ttpf_document::grc(name.to_string(), pixels).ok()?;
@@ -255,6 +271,8 @@ mod tests {
             })],
             palettes: vec![Ok(TintPalette {
                 at: 0,
+                key: None,
+                srgb: true,
                 colours: vec![[0x33, 0x22, 0x11, 0xFF]; 3],
             })],
             unlisted_vertex_buffers: 2,
@@ -286,5 +304,53 @@ mod tests {
         assert_eq!(kept, 1);
         let name = head_of(path).and_then(|h| h.as_ref().as_ref().ok().map(|h| h.name.clone()));
         assert_eq!(name.as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn texture_named_resolves_an_embedded_tint_palette_by_key() {
+        const PAL_KEY: u64 = 0x2468_ACE0_1357_9BDF;
+        let path = Path::new("gta6_head_test_palette");
+        let opened = DocPayload::Gta6Drawable(Arc::new(Resource::Drawable(Drawable {
+            name: "gta6_head_test_palette.#dr".to_string(),
+            box_min: [0.0; 3],
+            box_max: [1.0; 3],
+            shaders: vec![Shader {
+                name_hash: 0x0BAD_CAFE,
+                texture_keys: vec![Some(PAL_KEY)],
+                parameters: Vec::new(),
+            }],
+            levels: [None, None, None, None],
+            lod_distances: [9998.0; 4],
+            bound: None,
+            embedded: None,
+            extra_skeletons: Vec::new(),
+        })));
+        let colours = vec![[0x10, 0x80, 0x30, 0xFF], [0xF0, 0x40, 0x20, 0xFF]];
+        hold(
+            path,
+            resource(&opened),
+            Ok(DrawableHead {
+                name: "gta6_head_test_palette.#dr".to_string(),
+                lead: Some(BufferKind::CpuTexture),
+                textures: Vec::new(),
+                palettes: vec![Ok(TintPalette {
+                    at: 0,
+                    key: Some(PAL_KEY),
+                    srgb: true,
+                    colours: colours.clone(),
+                })],
+                unlisted_vertex_buffers: 0,
+            }),
+        );
+        let found = texture_named(&opened, None, &texture_name(PAL_KEY))
+            .expect("palette key resolves to a 1D RGBA8 texture");
+        let Texture::Owned(grc) = found else {
+            panic!("expected an owned GrcTexture");
+        };
+        assert_eq!((grc.width, grc.height), (2, 1));
+        assert_eq!(
+            grc.backing_store,
+            colours.into_iter().flatten().collect::<Vec<u8>>()
+        );
     }
 }

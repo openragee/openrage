@@ -151,7 +151,8 @@ fn drawn_level(drawable: &Drawable, lod: usize) -> impl Iterator<Item = &Model> 
             .and_then(Option::as_ref)
             .filter(|models| !models.is_empty())
     };
-    held(lod).or_else(|| held(0)).into_iter().flatten()
+    let models = held(lod).or_else(|| held(0)).map_or(&[][..], Vec::as_slice);
+    or_io::gta6::headerless::main_view_models(models)
 }
 
 /// A geometry whose positions read, with each channel that holds a value for every vertex.

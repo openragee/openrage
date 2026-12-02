@@ -235,11 +235,15 @@ const IMAGE_2D: u32 = 9;
 fn heap_words(heap: &[Option<Arc<Image>>], rows: &[u32]) -> Vec<u8> {
     let mut words = Vec::with_capacity(heap.len() * 8);
     for (entry, image) in (0u32..).zip(heap) {
-        let blank = match rows.contains(&entry) {
+        let is_row = rows.contains(&entry);
+        let blank = match is_row {
             true => (ROW, 1),
             false => (1, 1),
         };
-        let (width, height) = image.as_ref().map_or(blank, |i| (i.width, i.height));
+        let (width, height) = image.as_ref().map_or(blank, |i| match is_row {
+            true => (i.width.saturating_mul(i.height).max(1), 1),
+            false => (i.width, i.height),
+        });
         let (w, h) = (width.max(1) - 1, height.max(1) - 1);
         let size = ((w >> 2) & 0x3FFF) | ((h & 0x3FFF) << 14);
         words.extend([0, (w & 3) << 30, size, IMAGE_2D << 28, 0, 0, 0, 0]);
@@ -605,9 +609,9 @@ pub(crate) fn drawn_level(state: &AppState) -> Option<(&Drawable, &[Model])> {
 }
 
 /// Each geometry the model view draws of `models`, in the order it uploads their meshes: those
-/// whose positions read.
+/// whose positions read, of the models drawn in the main view.
 pub(crate) fn drawn(models: &[Model]) -> impl Iterator<Item = &Geometry> {
-    (models.iter())
+    or_io::gta6::headerless::main_view_models(models)
         .flat_map(|model| model.geometries.iter().flatten())
         .filter(|geometry| geometry.positions.is_ok())
 }
@@ -885,6 +889,86 @@ fn pose_surface(
     }
 }
 
+/// Pack the part feeds of each stage buffer merged to fit a device budget into one buffer at
+/// `merged.at`, matching `or_shader_front::rdna_bind::budget::within`.
+fn merge_feeds(merged: &[or_cli::Gta6MergedBuffer], feeds: &mut BTreeMap<(u32, u32), Feed>) {
+    for group in merged {
+        let mut parts: Vec<Option<Feed>> = group
+            .parts
+            .iter()
+            .map(|part| feeds.remove(&part.was))
+            .collect();
+        let combined = match group.listed {
+            None => {
+                let total = group
+                    .parts
+                    .iter()
+                    .map(|p| (p.offset + p.bytes) as usize)
+                    .max()
+                    .unwrap_or(0);
+                let mut whole = vec![0u8; total];
+                let mut view_proj: Option<Option<usize>> = None;
+                for (part, feed) in group.parts.iter().zip(parts.drain(..)) {
+                    let raw = match feed {
+                        Some(Feed::Bytes(bytes)) => bytes,
+                        Some(Feed::View {
+                            bytes,
+                            view_proj: at,
+                        }) => {
+                            let shifted = at.map(|offset| part.offset as usize + offset);
+                            view_proj = Some(view_proj.flatten().or(shifted));
+                            bytes
+                        }
+                        _ => continue,
+                    };
+                    let start = part.offset as usize;
+                    let copy = raw.len().min(part.bytes as usize);
+                    whole[start..start + copy].copy_from_slice(&raw[..copy]);
+                }
+                match view_proj {
+                    Some(view_proj) => Feed::View {
+                        bytes: whole,
+                        view_proj,
+                    },
+                    None => Feed::Bytes(whole),
+                }
+            }
+            Some(element) => {
+                let stride = (element as usize).max(4);
+                let mut chunks: Vec<Vec<u8>> = Vec::with_capacity(parts.len());
+                for feed in parts.drain(..) {
+                    let mut raw = match feed {
+                        Some(Feed::Bytes(bytes) | Feed::View { bytes, .. }) => bytes,
+                        _ => Vec::new(),
+                    };
+                    let padded = raw.len().max(stride).next_multiple_of(stride);
+                    raw.resize(padded, 0);
+                    chunks.push(raw);
+                }
+                let header_elems = chunks.len() + 1;
+                let total_bytes: usize =
+                    header_elems * stride + chunks.iter().map(Vec::len).sum::<usize>();
+                let mut whole = vec![0u8; total_bytes];
+                let mut next = header_elems as u32;
+                for (slot, chunk) in chunks.iter().enumerate() {
+                    let at = slot * stride;
+                    whole[at..at + 4].copy_from_slice(&next.to_le_bytes());
+                    next += (chunk.len() / stride) as u32;
+                }
+                let end_at = chunks.len() * stride;
+                whole[end_at..end_at + 4].copy_from_slice(&next.to_le_bytes());
+                let mut cursor = header_elems * stride;
+                for chunk in chunks {
+                    whole[cursor..cursor + chunk.len()].copy_from_slice(&chunk);
+                    cursor += chunk.len();
+                }
+                Feed::Bytes(whole)
+            }
+        };
+        feeds.insert(group.at, combined);
+    }
+}
+
 /// The geometries of `models` the view draws of `drawable` as surfaces of their own passes, with
 /// `why` the first that is none is not, and the effects they draw with. `None` where a geometry
 /// names a shader the drawable does not list.
@@ -919,7 +1003,7 @@ pub(crate) fn meshlets_of(
     let mut tile = map;
     let mut effects = Vec::new();
     let active_pose = super::gta6_ped_pose::active();
-    let geometries = (models.iter())
+    let geometries = or_io::gta6::headerless::main_view_models(models)
         .flat_map(|model| {
             model
                 .geometries
@@ -1020,7 +1104,8 @@ pub(crate) fn meshlets_of(
             if let Some(pose) = active_pose.as_deref() {
                 pose_surface(pass, &mut surface, drawable, model, pose);
             }
-            for surface in super::gta6_instances::placed(pass, surface, &[placement]) {
+            for mut surface in super::gta6_instances::placed(pass, surface, &[placement]) {
+                merge_feeds(&pass.merged, &mut surface.feeds);
                 out.surfaces.push(surface);
                 out.of.push((mesh, effect.clone()));
             }
@@ -1036,6 +1121,7 @@ pub(crate) fn meshlets_of(
                 if let Some(pose) = active_pose.as_deref() {
                     pose_surface(&next, &mut surface, drawable, model, pose);
                 }
+                merge_feeds(&next.merged, &mut surface.feeds);
                 out.surfaces.push(surface);
                 out.of.push((mesh, effect.clone()));
             }
@@ -1118,6 +1204,7 @@ mod tests {
             pixel: stage(&[]),
             linked: Default::default(),
             forward: None,
+            merged: Vec::new(),
             then: None,
         })
     }
@@ -1221,5 +1308,84 @@ mod tests {
         let rgba = texel[0].as_ref().map(|image| image.rgba.clone());
         assert_eq!(rgba, Some(DefaultTexture::Flat.texel().to_vec()));
         assert!(!out.contains_key(&(1, 2)), "the feedback binds nothing");
+    }
+
+    #[test]
+    fn merge_feeds_packs_constant_buffers_and_shifts_view_proj_offset() {
+        let mut feeds = BTreeMap::from([
+            ((0, 1), Feed::Bytes(vec![0xAA; 16])),
+            (
+                (0, 4),
+                Feed::View {
+                    bytes: vec![0xBB; 80],
+                    view_proj: Some(16),
+                },
+            ),
+        ]);
+        let merged = vec![or_cli::Gta6MergedBuffer {
+            at: (0, 1),
+            parts: vec![
+                or_cli::Gta6MergedPart {
+                    was: (0, 1),
+                    offset: 0,
+                    bytes: 16,
+                },
+                or_cli::Gta6MergedPart {
+                    was: (0, 4),
+                    offset: 16,
+                    bytes: 80,
+                },
+            ],
+            listed: None,
+            calls: 0,
+        }];
+        merge_feeds(&merged, &mut feeds);
+        assert!(!feeds.contains_key(&(0, 4)));
+        let Some(Feed::View { bytes, view_proj }) = feeds.get(&(0, 1)) else {
+            panic!("expected merged Feed::View at (0, 1)");
+        };
+        assert_eq!(*view_proj, Some(32));
+        assert_eq!(bytes.len(), 96);
+        assert_eq!(&bytes[..16], &[0xAA; 16]);
+        assert_eq!(&bytes[16..96], &[0xBB; 80]);
+    }
+
+    #[test]
+    fn merge_feeds_packs_listed_storage_buffers_with_element_offsets() {
+        let mut feeds = BTreeMap::from([
+            ((0, 2), Feed::Bytes(11u32.to_le_bytes().to_vec())),
+            ((0, 5), Feed::Bytes(Vec::new())),
+        ]);
+        let merged = vec![or_cli::Gta6MergedBuffer {
+            at: (0, 2),
+            parts: vec![
+                or_cli::Gta6MergedPart {
+                    was: (0, 2),
+                    offset: 0,
+                    bytes: 0,
+                },
+                or_cli::Gta6MergedPart {
+                    was: (0, 5),
+                    offset: 1,
+                    bytes: 0,
+                },
+            ],
+            listed: Some(4),
+            calls: 2,
+        }];
+        merge_feeds(&merged, &mut feeds);
+        assert!(!feeds.contains_key(&(0, 5)));
+        let Some(Feed::Bytes(bytes)) = feeds.get(&(0, 2)) else {
+            panic!("expected merged Feed::Bytes at (0, 2)");
+        };
+        let words: Vec<u32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect();
+        // Header: part 0 at 3, part 1 at 4, end at 5; then part 0 (11) and padded empty part 1 (0).
+        assert_eq!(words, [3, 4, 5, 11, 0]);
     }
 }

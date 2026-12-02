@@ -655,6 +655,7 @@ mod tests {
             geometries: Vec::new(),
             palette: Ok(Palette::Hashes(hashes)),
             matrix_index: 0,
+            render_mask: 1,
         };
         let posed = bind_positions(&g, &model, &skeleton).expect("posed");
         // World times inverse bind takes (1, 0, 0) to (2, 0, 0) on bone 1, and (0, 1, 0) to

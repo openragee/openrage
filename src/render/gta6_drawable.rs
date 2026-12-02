@@ -380,9 +380,13 @@ fn level_drawn(drawable: &Drawable, lod: usize) -> usize {
     }
 }
 
-/// The models of the level of detail `lod`, or of the first level where that one has none.
+/// The models of the level of detail `lod`, or of the first level where that one has none,
+/// filtered to those drawn in the main view.
 fn drawn_level(drawable: &Drawable, lod: usize) -> impl Iterator<Item = &Model> {
-    drawable.levels[level_drawn(drawable, lod)].iter().flatten()
+    let models = drawable.levels[level_drawn(drawable, lod)]
+        .as_deref()
+        .unwrap_or(&[]);
+    or_io::gta6::headerless::main_view_models(models)
 }
 
 pub(crate) fn meshes_at(
@@ -1021,6 +1025,7 @@ mod tests {
                     geometries: geometries.into_iter().map(Ok).collect(),
                     palette: Ok(Palette::Own),
                     matrix_index: 0,
+                    render_mask: 1,
                 }]),
                 None,
                 None,

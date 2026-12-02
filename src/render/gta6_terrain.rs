@@ -341,6 +341,7 @@ mod tests {
             pixel: stage(feeds),
             linked: Default::default(),
             forward: None,
+            merged: Vec::new(),
             then: None,
         }
     }

@@ -86,6 +86,7 @@ mod tests {
             pixel: stage(),
             linked: Default::default(),
             forward: Some(LIT),
+            merged: Vec::new(),
             then: None,
         }
     }

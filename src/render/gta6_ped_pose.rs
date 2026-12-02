@@ -867,6 +867,7 @@ mod tests {
             geometries: Vec::new(),
             palette: Ok(Palette::Hashes(vec![arm_hash, face_hash])),
             matrix_index: 0,
+            render_mask: 1,
         };
         let bytes = pose.palette_bytes(&drawable, &model, 4);
         assert_eq!(bytes.len(), 4 * 48);
@@ -1008,6 +1009,7 @@ mod tests {
             geometries: Vec::new(),
             palette: Ok(Palette::Hashes(vec![SKEL_L_FOOT])),
             matrix_index: 0,
+            render_mask: 1,
         };
         let bytes = heeled.palette_bytes(&shoe, &model, 1);
         let m00 = f32::from_le_bytes(bytes[0..4].try_into().unwrap());

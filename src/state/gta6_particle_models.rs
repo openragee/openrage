@@ -347,6 +347,7 @@ pub(crate) fn one_triangle(box_max: [f32; 3]) -> Drawable {
         geometries: vec![Ok(geometry)],
         palette: Ok(Palette::Own),
         matrix_index: 0,
+        render_mask: 1,
     };
     Drawable {
         name: "d".to_string(),

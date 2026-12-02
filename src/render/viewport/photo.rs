@@ -222,6 +222,28 @@ impl RenderBridge {
         }
     }
 
+    /// Whether the active GTA VI scene has any forward (translucent) surfaces.
+    pub fn gta6_has_forward(&self) -> bool {
+        self.renderer
+            .gta6_scene()
+            .is_some_and(|scene| scene.has_forward())
+    }
+
+    /// Redraw the already-prepared GTA VI scene once with `ground` off, without invalidating the
+    /// scene cache, so forward translucent surfaces composite over transparent background rather
+    /// than the shadow ground plane.
+    pub fn redraw_gta6_without_ground(&mut self, state: &mut AppState, px: u32) {
+        let was = state.drivers.world_background.ground;
+        state.drivers.world_background.ground = false;
+        self.begin_frame();
+        self.set_desired_size(px, px);
+        self.mode = ShadingMode::Shaded;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.end_frame(&mut encoder, state);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        state.drivers.world_background.ground = was;
+    }
+
     /// The frame [`Self::frame_gta6`] drew last, read back, clear where no mesh of the drawable
     /// is, and the same frame whole: what stands behind the model, and under it.
     pub fn read_gta6_frame(
@@ -259,11 +281,20 @@ impl RenderBridge {
         } else {
             // Without a ground plane, Shaded clears the background to transparent black and
             // discards uncovered pixels, so the frame itself carries the exact silhouette of
-            // posed meshes, cutouts, strand hair, and forward-only surfaces.
+            // posed meshes, cutouts, strand hair, and forward-only surfaces (with their real
+            // translucent alpha from `let_through` un-premultiplied to straight RGBA).
             for pixel in picture.pixels_mut() {
-                let lit = pixel.0[0] > 0 || pixel.0[1] > 0 || pixel.0[2] > 0;
-                if pixel.0[3] > 0 || lit {
-                    pixel.0[3] = 255;
+                let a = pixel.0[3];
+                if a > 0 && a < 255 {
+                    let scale = 255.0 / f32::from(a);
+                    for c in &mut pixel.0[..3] {
+                        *c = (f32::from(*c) * scale).round().min(255.0) as u8;
+                    }
+                } else if a == 0 {
+                    let lit = pixel.0[0] > 0 || pixel.0[1] > 0 || pixel.0[2] > 0;
+                    if lit {
+                        pixel.0[3] = 255;
+                    }
                 }
             }
         }

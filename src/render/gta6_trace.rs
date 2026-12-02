@@ -323,6 +323,7 @@ mod tests {
             ],
             palette: Ok(Palette::Own),
             matrix_index: 0,
+            render_mask: 1,
         };
         let triangles = triangles_of(std::slice::from_ref(&model));
         let numbered: Vec<(u32, u32)> = triangles

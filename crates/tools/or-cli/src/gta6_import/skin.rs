@@ -367,6 +367,7 @@ mod tests {
             geometries: vec![Ok(skinned())],
             palette: Ok(Palette::Hashes(vec![spine.min(head), spine.max(head)])),
             matrix_index: 0,
+            render_mask: 1,
         };
         let bones = [bone("SKEL_Head"), bone("SKEL_Spine0"), bone("SKEL_Toe")];
         let wearer = Wearer {

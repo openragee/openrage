@@ -15,7 +15,7 @@ use super::{AppState, DocPayload, DocumentId};
 pub(super) struct Gta6Export {
     body: Arc<Resource>,
     /// The selection that picks a dictionary's drawable.
-    chosen: Option<u64>,
+    chosen: Option<super::SelectionKey>,
     skeleton: Option<Skeleton>,
     /// Each texture a key of the drawable resolves to, by the name the key is known by.
     textures: Vec<(String, Texture<'static>)>,
@@ -36,11 +36,7 @@ impl Gta6Export {
             }
             // A dictionary's entry is skinned to the skeleton it holds itself, where it holds one.
             Resource::Dictionary(_) => {
-                use crate::ui::panels::selection_ids::{
-                    dict_entry_unpack_part, is_dict_entry_selection,
-                };
-                let code = chosen.filter(|s| is_dict_entry_selection(*s));
-                let code = code.map(|s| dict_entry_unpack_part(s).0);
+                let code = chosen.and_then(super::SelectionKey::dict_hash);
                 code.and_then(|code| super::gta6_entry_skeletons::of(path?, code))
             }
             _ => None,

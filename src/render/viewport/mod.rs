@@ -177,7 +177,7 @@ impl LinesCacheKey {
             payload_epoch: state.document(doc).map_or(0, |d| d.payload_epoch()),
             selected_entry: selected_dictionary_entry(state, doc),
             polygon: (state.selection.selected(doc))
-                .and_then(crate::ui::panels::selection_ids::nav_polygon_of),
+                .and_then(crate::state::SelectionKey::nav_polygon),
             lod: state.preview_scene.lod,
             collision: state.preview_scene.show_collision,
             wireframe: true,
@@ -832,7 +832,7 @@ impl RenderBridge {
         &mut self,
         uploads: &[MeshUpload],
         state: &AppState,
-        texture_entry: Option<u64>,
+        texture_entry: Option<crate::state::SelectionKey>,
     ) -> Vec<MeshDraw> {
         if texture_entry.is_none() {
             self.rebuild_texture_report(uploads, state);
@@ -889,7 +889,7 @@ impl RenderBridge {
         state: &AppState,
         from: Option<MeshSource>,
         name: &str,
-        entry: Option<u64>,
+        entry: Option<crate::state::SelectionKey>,
         bump: bool,
     ) -> Option<Arc<wgpu::BindGroup>> {
         let name = name.to_ascii_lowercase();
@@ -997,21 +997,15 @@ fn draws_meshes(mode: ShadingMode) -> bool {
 }
 
 pub(crate) fn selected_dictionary_entry(state: &AppState, doc_id: DocumentId) -> Option<u32> {
-    use crate::ui::panels::selection_ids::{ypt_tag_of, ypt_unpack_model_hash, YPT_MODEL};
     state.document(doc_id)?;
-    let sel = state.selection.selected(doc_id)?;
-    if ypt_tag_of(sel) != YPT_MODEL {
-        return None;
-    }
-    Some(ypt_unpack_model_hash(sel))
+    state.selection.selected(doc_id)?.dict_hash()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::render::lines::build_lines_for_active_document;
-    use crate::state::Document;
-    use crate::ui::panels::selection_ids::dict_entry_id;
+    use crate::state::{Document, SelectionKey};
 
     #[test]
     #[ignore = "needs a GPU adapter: acquisition can hang, not just fail"]
@@ -1419,7 +1413,7 @@ mod tests {
             let id = doc.id;
             state.documents.push(doc);
             state.active_document = Some(id);
-            state.selection.select(id, dict_entry_id(code));
+            state.selection.select(id, SelectionKey::dict_entry(code));
 
             assert!(
                 !build_meshes_for_active_document(&state).is_empty(),

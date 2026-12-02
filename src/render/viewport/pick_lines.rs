@@ -9,9 +9,9 @@ use super::pick::{nearest_polygon, Hit, Named, Ray};
 use crate::render::bound_meshes::bound_node_meshes;
 use crate::render::lines::{bound_node_lines, build_bound_lines, embedded_bound, physics_bound};
 use crate::render::skeleton_lines::{bone_lines, ghost_lines};
-use crate::state::{AppState, DocPayload, DocumentId, SkeletonSource, Workspace};
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, nav_polygon_id, physics_bound_hash, YPT_MODEL_KIND_BOUND,
+use crate::state::selection_lookup::physics_bound_hash;
+use crate::state::{
+    AppState, DictPart, DocPayload, DocumentId, SelectionKey, SkeletonSource, Workspace,
 };
 
 /// How near the cursor a line has to pass to be clicked, in pixels.
@@ -109,7 +109,7 @@ pub(super) fn navmesh_under(state: &AppState, ray: &Ray) -> Option<Hit> {
     Some(Hit {
         t,
         doc,
-        row: nav_polygon_id(index),
+        row: SelectionKey::NavPolygon(index),
         label: format!("Polygon {index}"),
         model: None,
     })
@@ -139,7 +139,7 @@ pub(super) fn bound_mesh_under(state: &AppState, ray: &Ray) -> Option<Hit> {
     Some(Hit {
         t,
         doc,
-        row,
+        row: SelectionKey::ybn_node(row),
         label: "Bound".to_string(),
         model: None,
     })
@@ -155,7 +155,7 @@ fn drawn_bounds(
     state: &AppState,
     named: Option<Named>,
     wireframe: bool,
-) -> Vec<(u64, Vec<LineVertex>)> {
+) -> Vec<(SelectionKey, Vec<LineVertex>)> {
     let mut out = Vec::new();
     if let (true, Some(named), Some(bound)) = (
         state.preview_scene.show_collision,
@@ -171,9 +171,11 @@ fn drawn_bounds(
     if wireframe {
         match state.active_document().map(|doc| &doc.payload) {
             // The Outline numbers a `.ybn`'s nodes as `bound_node_lines` does, with no section.
-            Some(DocPayload::Resource(or_io::Asset::Bounds(bound))) => {
-                out.extend(bound_node_lines(bound))
-            }
+            Some(DocPayload::Resource(or_io::Asset::Bounds(bound))) => out.extend(
+                bound_node_lines(bound)
+                    .into_iter()
+                    .map(|(node, lines)| (SelectionKey::ybn_node(node), lines)),
+            ),
             Some(DocPayload::Resource(or_io::Asset::Fragment(fragment))) => {
                 out.extend(physics_bound_lines(fragment))
             }
@@ -189,8 +191,8 @@ fn drawn_bounds(
 /// The row the Outline gives a fragment's physics bound, with the lines Wireframe draws for it.
 fn physics_bound_lines<T: DrawableTarget>(
     fragment: &FragType<T>,
-) -> Option<(u64, Vec<LineVertex>)> {
-    let row = dict_entry_part_id(physics_bound_hash(0), YPT_MODEL_KIND_BOUND, 0);
+) -> Option<(SelectionKey, Vec<LineVertex>)> {
+    let row = SelectionKey::dict_part(physics_bound_hash(0), DictPart::Bound(0));
     Some((row, build_bound_lines(physics_bound(fragment)?)))
 }
 

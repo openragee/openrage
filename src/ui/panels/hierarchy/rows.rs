@@ -9,11 +9,11 @@ use crate::ui::panel_registry::PanelId;
 pub(super) fn begin_rows(state: &mut AppState, doc_id: DocumentId) {
     let mut ancestors = std::collections::HashSet::new();
     if let Some(target) = state.navigation.reveal.filter(|l| l.doc == doc_id) {
-        if let Some(DocPayload::Rpf(rpf)) = state.document(doc_id).map(|d| &d.payload) {
-            let mut at = rpf
-                .session
-                .node(RpfNodeId(target.node))
-                .and_then(|n| n.parent);
+        if let (Some(DocPayload::Rpf(rpf)), Some(node)) = (
+            state.document(doc_id).map(|d| &d.payload),
+            target.node.archive_node(),
+        ) {
+            let mut at = rpf.session.node(node).and_then(|n| n.parent);
             while let Some(parent) = at {
                 ancestors.insert(parent);
                 at = rpf.session.node(parent).and_then(|n| n.parent);
@@ -32,12 +32,19 @@ pub(super) fn finish_rows(state: &mut AppState, doc_id: DocumentId) {
     let Some((_, target)) = ui.pending_range.take_if(|(d, _)| *d == doc_id) else {
         return;
     };
-    let order: Vec<u64> = ui
+    let order: Vec<SelectionKey> = ui
         .visible_rows
         .get(&doc_id)
-        .map(|rows| rows.iter().map(|id| id.raw()).collect())
+        .map(|rows| {
+            rows.iter()
+                .copied()
+                .map(SelectionKey::ArchiveNode)
+                .collect()
+        })
         .unwrap_or_default();
-    state.selection.select_range(doc_id, target.raw(), &order);
+    state
+        .selection
+        .select_range(doc_id, SelectionKey::ArchiveNode(target), &order);
 }
 
 /// Ctrl toggles a row and shift spans to it; either is a selection edit rather
@@ -52,7 +59,9 @@ pub(super) fn selection_modifier_click(
     if modifiers.shift {
         super::ui_state(state).pending_range = Some((doc_id, node_id));
     } else if modifiers.command || modifiers.ctrl {
-        state.selection.toggle(doc_id, node_id.raw());
+        state
+            .selection
+            .toggle(doc_id, SelectionKey::ArchiveNode(node_id));
     } else {
         return false;
     }
@@ -67,24 +76,26 @@ pub(super) fn selection_modifier_click(
 /// the user off what they were looking at, such as a drawable in Model; there a
 /// click opens only a file of a kind the workspace shows, and in a preview tab.
 pub(super) fn select_row(state: &mut AppState, doc_id: DocumentId, node_id: RpfNodeId) {
-    state.selection.select(doc_id, node_id.raw());
+    state
+        .selection
+        .select(doc_id, SelectionKey::ArchiveNode(node_id));
     state.activate_if_shown(doc_id);
     state.preview_row(doc_id, node_id);
 }
 
 pub(super) fn select_and_visit(state: &mut AppState, doc_id: DocumentId, node_id: RpfNodeId) {
     select_row(state, doc_id, node_id);
-    state.navigation.visit(Location {
-        doc: doc_id,
-        node: node_id.raw(),
-    });
+    state
+        .navigation
+        .visit(Location::archive_node(doc_id, node_id));
 }
 
 /// A right click or a drag on a row outside the selection selects that row alone, as Explorer's
 /// do; on a row inside it, the whole selection stays for the menu or the drag to act on.
 pub(super) fn select_unless_selected(state: &mut AppState, doc_id: DocumentId, node_id: RpfNodeId) {
-    if !state.selection.is_selected(doc_id, node_id.raw()) {
-        state.selection.select(doc_id, node_id.raw());
+    let key = SelectionKey::ArchiveNode(node_id);
+    if !state.selection.is_selected(doc_id, key) {
+        state.selection.select(doc_id, key);
         // ⚠ A rename a second click scheduled would open on a row no longer selected.
         super::ui_state(state).cancel_pending_rename();
     }
@@ -99,9 +110,14 @@ pub(super) fn leave_folder_shown(
     doc_id: DocumentId,
     shown: Option<RpfNodeId>,
 ) {
-    if let Some(folder) = shown.filter(|&folder| state.selection.is_selected(doc_id, folder.raw()))
-    {
-        state.selection.toggle(doc_id, folder.raw());
+    if let Some(folder) = shown.filter(|&folder| {
+        state
+            .selection
+            .is_selected(doc_id, SelectionKey::ArchiveNode(folder))
+    }) {
+        state
+            .selection
+            .toggle(doc_id, SelectionKey::ArchiveNode(folder));
     }
 }
 
@@ -174,9 +190,9 @@ pub(super) fn maybe_drop_into_folder(
     };
     let rows: Vec<RpfNodeId> = state
         .selection
-        .dragged(doc_id, dragged_id.raw())
+        .dragged(doc_id, SelectionKey::ArchiveNode(dragged_id))
         .into_iter()
-        .map(RpfNodeId)
+        .filter_map(SelectionKey::archive_node)
         .collect();
     // ⚠ Let go over a row it carries, a drag went nowhere, as in Explorer.
     if !rows.contains(&folder_id) {
@@ -236,6 +252,9 @@ mod tests {
             (Some(drawable), Workspace::Model),
             "a click in the tree took the drawable off screen"
         );
-        assert_eq!(state.selection.selected(archive), Some(row.raw()));
+        assert_eq!(
+            state.selection.selected(archive),
+            Some(SelectionKey::ArchiveNode(row))
+        );
     }
 }

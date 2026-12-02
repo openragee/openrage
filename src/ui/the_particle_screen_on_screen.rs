@@ -14,9 +14,9 @@ use super::the_front_door_on_screen::{a_first_launch, a_project};
 use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
+use crate::state::SelectionKey;
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;
-use crate::ui::panels::selection_ids::ypt_effect_id;
 
 /// A `.ypt` that holds the effects `effects`, each firing one emitter rule and one particle rule of its own.
 pub(super) fn a_ypt(name: &str, effects: &[&str]) -> Vec<u8> {
@@ -194,7 +194,7 @@ fn a_dropped_ypt_lists_its_effects_and_a_click_shows_one_of_them_in_the_particle
         s.state
             .active_document
             .and_then(|id| s.state.selection.selected(id))
-            == Some(ypt_effect_id(place_of("fx_smoke", &EFFECTS)))
+            == Some(SelectionKey::YptEffect(place_of("fx_smoke", &EFFECTS)))
     });
     let source = shell
         .state
@@ -209,7 +209,7 @@ fn a_dropped_ypt_lists_its_effects_and_a_click_shows_one_of_them_in_the_particle
         .clone();
     assert_eq!(
         shell.state.effect_shown_from(&source),
-        Some(ypt_effect_id(place_of("fx_smoke", &EFFECTS))),
+        Some(SelectionKey::YptEffect(place_of("fx_smoke", &EFFECTS))),
         "the panel marks the effect that plays"
     );
 }
@@ -233,7 +233,7 @@ fn an_effect_edit_is_one_step_of_undo_and_a_save_goes_into_the_source() {
         s.state
             .active_document
             .and_then(|id| s.state.selection.selected(id))
-            == Some(ypt_effect_id(place))
+            == Some(SelectionKey::YptEffect(place))
     });
     let doc = shell.state.active_document.unwrap();
     let rules_file = {
@@ -244,7 +244,11 @@ fn an_effect_edit_is_one_step_of_undo_and_a_save_goes_into_the_source() {
         .unwrap()
         .contains("fx_spark"));
 
-    crate::ui::panels::hierarchy::delete_particle_row(&mut shell.state, doc, ypt_effect_id(place));
+    crate::ui::panels::hierarchy::delete_particle_row(
+        &mut shell.state,
+        doc,
+        SelectionKey::YptEffect(place),
+    );
     assert_eq!(
         shell.state.document(doc).unwrap().history.done().len(),
         1,

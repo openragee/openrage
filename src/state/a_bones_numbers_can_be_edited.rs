@@ -18,11 +18,8 @@ use super::bone_numbers::{bone_selected, euler_degrees, skeleton_of, BoneAddress
 use super::nested_archives_survive_a_save::save;
 use super::textures::FRAGMENT_ENTRY_HASH;
 use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
-use super::{AppState, DocPayload, DocumentId, Game, SkeletonSource};
+use super::{AppState, DictPart, DocPayload, DocumentId, Game, SelectionKey, SkeletonSource};
 use crate::state::Workspace;
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, pack_index, SECT_SKEL, YPT_MODEL_KIND_BONE,
-};
 
 const TARGETS: [(&str, Game); 2] = [
     (TARGET_GEN8, Game::GtaVLegacy),
@@ -132,18 +129,18 @@ fn editable_bone(skeleton: &CrSkeletonData) -> Option<usize> {
 }
 
 /// The Outline row, or the viewport pick, that names the bone at `at`.
-fn outline_row(payload: &DocPayload, at: BoneAddress) -> u64 {
+fn outline_row(payload: &DocPayload, at: BoneAddress) -> SelectionKey {
     let bone = at.bone as u32;
     let entry =
-        |codes: &[u32]| dict_entry_part_id(codes[at.owner as usize], YPT_MODEL_KIND_BONE, bone);
+        |codes: &[u32]| SelectionKey::dict_part(codes[at.owner as usize], DictPart::Bone(bone));
     match payload {
         DocPayload::Resource(Asset::Drawable(_) | Asset::DrawableGen9(_)) => {
-            pack_index(SECT_SKEL, bone)
+            SelectionKey::Skeleton(bone)
         }
         DocPayload::Resource(Asset::DrawableDict(dict)) => entry(&dict.codes),
         DocPayload::Resource(Asset::DrawableDictGen9(dict)) => entry(&dict.codes),
         DocPayload::Resource(Asset::Fragment(_) | Asset::FragmentGen9(_)) => {
-            dict_entry_part_id(FRAGMENT_ENTRY_HASH, YPT_MODEL_KIND_BONE, bone)
+            SelectionKey::dict_part(FRAGMENT_ENTRY_HASH, DictPart::Bone(bone))
         }
         _ => panic!("the document holds no skeleton"),
     }
@@ -157,7 +154,7 @@ struct Rig {
     state: AppState,
     doc: DocumentId,
     at: BoneAddress,
-    row: u64,
+    row: SelectionKey,
 }
 
 impl Rig {

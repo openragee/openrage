@@ -10,7 +10,7 @@ pub(super) fn draw(
     ui: &mut egui::Ui,
     state: &AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let (Some(doc), Some(sel)) = (state.document(doc_id), selection) else {
         return;
@@ -18,7 +18,7 @@ pub(super) fn draw(
     // Built again only when the selection or the body changes: a bone's rows read the skeleton.
     let id = egui::Id::new(("gta6_selected_part", doc_id));
     let stamp = (doc.payload_epoch(), sel);
-    type Cached = ((u64, u64), Option<Arc<Rows>>);
+    type Cached = ((u64, SelectionKey), Option<Arc<Rows>>);
     let shown = match ui.data(|d| d.get_temp::<Cached>(id)) {
         Some((s, shown)) if s == stamp => shown,
         _ => {

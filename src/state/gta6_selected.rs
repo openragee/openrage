@@ -5,11 +5,8 @@ use glam::{Mat4, Vec4};
 use or_io::gta6::headerless::{Drawable, Geometry, Model, Palette, Skeleton};
 
 use super::gta6_resource::drawable_of;
+use super::selection::{DictPart, SelectionKey};
 use super::{DocPayload, Document};
-use crate::ui::panels::selection_ids::{
-    dict_entry_unpack_part, is_dict_entry_selection, payload_index, section_of,
-    unpack_lod_sub_index, unpack_selection, DOC_ROOT_SEL, SECT_LOD, SECT_SKEL, YPT_MODEL_KIND_LOD,
-};
 
 /// A heading, and the rows of the grid under it.
 pub(crate) type Rows = (String, Vec<(String, String)>);
@@ -18,33 +15,29 @@ pub(crate) type Rows = (String, Vec<(String, String)>);
 pub(crate) type Part = (usize, usize, Option<usize>);
 
 /// The part `selection` names in a GTA VI drawable's Outline, its own rows or a dictionary entry's.
-pub(crate) fn part_of(selection: u64) -> Option<Part> {
-    if selection == DOC_ROOT_SEL {
-        return None;
-    }
-    if is_dict_entry_selection(selection) {
-        let (_, kind, sub) = dict_entry_unpack_part(selection);
-        if kind != YPT_MODEL_KIND_LOD {
-            return None;
+pub(crate) fn part_of(selection: SelectionKey) -> Option<Part> {
+    match selection {
+        SelectionKey::DictEntry {
+            part: DictPart::Lod { lod, model, geom },
+            ..
+        } => Some((lod.into(), model.into(), geom.map(usize::from))),
+        SelectionKey::Lod { lod, model, geom } => {
+            Some((lod.into(), model.into(), geom.map(|g| g as usize)))
         }
-        let (lod, model, geometry) = unpack_lod_sub_index(sub);
-        return Some((lod.into(), model.into(), geometry.map(usize::from)));
+        _ => None,
     }
-    if section_of(selection) != SECT_LOD {
-        return None;
-    }
-    let (lod, model, geometry) = unpack_selection(selection);
-    Some((lod.into(), model.into(), geometry.map(|g| g as usize)))
 }
 
 /// The bone `selection` names in the Outline's skeleton of a GTA VI drawable or fragment.
-pub(crate) fn bone_of(selection: u64) -> Option<usize> {
-    (selection != DOC_ROOT_SEL && section_of(selection) == SECT_SKEL)
-        .then(|| payload_index(selection) as usize)
+pub(crate) fn bone_of(selection: SelectionKey) -> Option<usize> {
+    match selection {
+        SelectionKey::Skeleton(index) => Some(index as usize),
+        _ => None,
+    }
 }
 
 /// What the status bar says of the part `selection` names in the drawable named `name`.
-pub(crate) fn summary(name: &str, selection: u64) -> Option<String> {
+pub(crate) fn summary(name: &str, selection: SelectionKey) -> Option<String> {
     let entry_bone = super::gta6_entry_skeletons::entry_bone_of(selection).map(|(_, b)| b);
     if let Some(bone) = bone_of(selection).or(entry_bone) {
         return Some(tr!("{name}: bone {bone}", name = name, bone = bone));
@@ -68,7 +61,7 @@ pub(crate) fn summary(name: &str, selection: u64) -> Option<String> {
 
 /// What `doc`, a scanned GTA VI body, states of the part `selection` names; `None` where it names
 /// none, or one the body does not hold.
-pub(crate) fn selected_rows(doc: &Document, selection: u64) -> Option<Rows> {
+pub(crate) fn selected_rows(doc: &Document, selection: SelectionKey) -> Option<Rows> {
     let DocPayload::Gta6Drawable(resource) = &doc.payload else {
         return None;
     };

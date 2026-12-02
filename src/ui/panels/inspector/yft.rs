@@ -4,7 +4,7 @@ pub(super) fn draw_yft(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     if !matches!(
         state.document(doc_id).map(|d| &d.payload),
@@ -18,7 +18,7 @@ pub(super) fn draw_yft(
     }
     draw_root_summary(ui, state, doc_id, "yft_root", Vec::new());
     ui.add_space(crate::ui::theme::SPACING_DEFAULT);
-    if selection.filter(|&s| s != DOC_ROOT_SEL).is_none() {
+    if selection.filter(|&s| s != SelectionKey::DocRoot).is_none() {
         select_in(ui, state, doc_id, tr_key!("an item"));
         return;
     }

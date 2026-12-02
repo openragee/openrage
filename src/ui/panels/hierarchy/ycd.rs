@@ -53,12 +53,14 @@ pub(super) fn draw_ycd(
         .clip
         .filter(|c| c.document == doc_id)
         .map(|c| c.clip_key);
-    let reveal = revealing(state, doc_id)
-        .and_then(|sel| rows.iter().position(|(key, ..)| dict_entry_id(*key) == sel));
+    let reveal = revealing(state, doc_id).and_then(|sel| {
+        rows.iter()
+            .position(|(key, ..)| SelectionKey::dict_entry(*key) == sel)
+    });
 
     rows_in_view(ui, rows.len(), reveal, |ui, i| {
         let (key, label, clip) = &rows[i];
-        let sel = dict_entry_id(*key);
+        let sel = SelectionKey::dict_entry(*key);
         let row_id = id_root.with(("ycd_clip", *key));
         consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
         let selected = state.selection.is_selected(doc_id, sel);

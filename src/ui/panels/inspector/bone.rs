@@ -47,7 +47,7 @@ pub(super) fn draw_selected_bone(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) -> bool {
     let named = state
         .document(doc_id)

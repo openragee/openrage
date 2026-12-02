@@ -18,13 +18,11 @@ use super::the_viewport_picks_what_it_draws::{
 use super::viewport_basics_for_inspecting_assets::{
     the_outline_rows_labelled, the_outline_selects, the_outline_shows,
 };
-use super::{AppState, DocPayload, MeshSource};
+use super::{AppState, DictPart, DocPayload, MeshSource, SelectionKey};
 use crate::render::bound_meshes::shapes::{box_bound, composite, sphere};
 use crate::render::viewport::pick::{select_under, Ray};
+use crate::state::selection_lookup::physics_bound_hash;
 use crate::state::Workspace;
-use crate::ui::panels::selection_ids::{
-    dict_entry_id, dict_entry_part_id, physics_bound_hash, YPT_MODEL_KIND_BOUND,
-};
 
 fn the_ghost_of<T: Held>() {
     for holder in Holder::ALL {
@@ -138,7 +136,7 @@ fn physics_bounds_of<T: Fragmentary>() {
     // seen from the side that edge faces.
     let from = the_side_that_edge_faces();
     let click = |shift| ray(Vec3::new(0.0, -1.0, 1.0), from, 6.0, shift);
-    let row = dict_entry_part_id(physics_bound_hash(0), YPT_MODEL_KIND_BOUND, 0);
+    let row = SelectionKey::dict_part(physics_bound_hash(0), DictPart::Bound(0));
     let mut state = AppState::from_prefs(Prefs::default());
     let bound = box_bound([0.0; 3], [1.0; 3]);
     let doc = state.insert_document(
@@ -211,7 +209,7 @@ fn a_click_on_a_ybns_bounds_picks_the_node_it_draws() {
     select_under(&mut state, &face());
     assert_eq!(
         state.selection.selected(doc),
-        Some(1),
+        Some(SelectionKey::Row(1)),
         "a click on the box's face in Shaded missed its node"
     );
     select_under(
@@ -220,7 +218,7 @@ fn a_click_on_a_ybns_bounds_picks_the_node_it_draws() {
     );
     assert_eq!(
         state.selection.selected(doc),
-        Some(1),
+        Some(SelectionKey::Row(1)),
         "a click past the bound moved the selection"
     );
     select_under(
@@ -229,7 +227,7 @@ fn a_click_on_a_ybns_bounds_picks_the_node_it_draws() {
     );
     assert_eq!(
         state.selection.selected(doc),
-        Some(2),
+        Some(SelectionKey::Row(2)),
         "a click on the sphere's surface in Shaded missed its node"
     );
 
@@ -237,13 +235,13 @@ fn a_click_on_a_ybns_bounds_picks_the_node_it_draws() {
     select_under(&mut state, &on_the_box());
     assert_eq!(
         state.selection.selected(doc),
-        Some(1),
+        Some(SelectionKey::Row(1)),
         "a click on the box's edge missed its node"
     );
     select_under(&mut state, &click_on_the_sphere());
     assert_eq!(
         state.selection.selected(doc),
-        Some(2),
+        Some(SelectionKey::Row(2)),
         "a click on the sphere's circles missed its node"
     );
     assert!(
@@ -270,7 +268,7 @@ fn a_picked_node_inside_a_composite_ybn_bound_is_opened_in_the_outline() {
     state.prefs.viewport.shading = ShadingMode::Wireframe;
 
     select_under(&mut state, &click_on_the_sphere());
-    assert_eq!(state.selection.selected(doc), Some(3));
+    assert_eq!(state.selection.selected(doc), Some(SelectionKey::Row(3)));
     // The inner composite is closed until the Outline is sent to a node inside it.
     assert!(
         the_outline_shows(&mut state, "Child 1 (sphere)"),
@@ -306,7 +304,7 @@ fn a_picked_ybn_node_after_a_closed_composite_is_the_row_the_outline_selects() {
     state.prefs.viewport.shading = ShadingMode::Wireframe;
 
     select_under(&mut state, &click_on_the_box_after_the_composite());
-    assert_eq!(state.selection.selected(doc), Some(4));
+    assert_eq!(state.selection.selected(doc), Some(SelectionKey::Row(4)));
     // The inner composite stays closed, since the box is not inside it, and the Outline still
     // numbers the box as the pick does.
     assert!(
@@ -366,7 +364,7 @@ fn a_bone_is_picked_while_every_mesh_the_preview_was_given_draws_nothing() {
         });
         assert_eq!(p.state.preview_scene.drawn_sources(), [(empty, Some(0))]);
         assert!(p.state.anim.skeleton().is_some(), "the skeleton is shown");
-        let clip_row = dict_entry_id(CLIP);
+        let clip_row = SelectionKey::dict_entry(CLIP);
         p.state.selection.select(p.clips, clip_row);
 
         select_under(
@@ -530,10 +528,9 @@ fn a_physics_bound_picked_inside_a_collapsed_section<T: Fragmentary>() {
     );
     assert_eq!(
         state.selection.selected(doc),
-        Some(dict_entry_part_id(
+        Some(SelectionKey::dict_part(
             physics_bound_hash(0),
-            YPT_MODEL_KIND_BOUND,
-            0
+            DictPart::Bound(0)
         )),
         "the click missed the physics bound"
     );
@@ -605,7 +602,6 @@ fn a_navmesh_of_two_triangles() -> or_io::gta5::CNavMesh {
 fn a_click_on_a_navmesh_polygon_selects_its_row_which_the_outline_opens_and_the_viewport_highlights(
 ) {
     use crate::render::skeleton_lines::SELECTED;
-    use crate::ui::panels::selection_ids::nav_polygon_id;
     let mut state = AppState::from_prefs(Prefs::default());
     let doc = state.insert_document(
         "C:/mods/cell.ynv".into(),
@@ -644,7 +640,7 @@ fn a_click_on_a_navmesh_polygon_selects_its_row_which_the_outline_opens_and_the_
     );
     assert_eq!(
         state.selection.selected(doc),
-        Some(nav_polygon_id(1)),
+        Some(SelectionKey::NavPolygon(1)),
         "a click on the far triangle missed its polygon"
     );
     let drawn = outline.settled(&mut state);
@@ -659,7 +655,10 @@ fn a_click_on_a_navmesh_polygon_selects_its_row_which_the_outline_opens_and_the_
     );
 
     select_under(&mut state, &onto(2.0, 2.0));
-    assert_eq!(state.selection.selected(doc), Some(nav_polygon_id(0)));
+    assert_eq!(
+        state.selection.selected(doc),
+        Some(SelectionKey::NavPolygon(0))
+    );
 
     // A click on a row of the Outline selects the polygon as well
     let drawn = outline.settled(&mut state);
@@ -670,7 +669,7 @@ fn a_click_on_a_navmesh_polygon_selects_its_row_which_the_outline_opens_and_the_
     outline.click(&mut state, *row);
     assert_eq!(
         state.selection.selected(doc),
-        Some(nav_polygon_id(1)),
+        Some(SelectionKey::NavPolygon(1)),
         "a click on a polygon's row did not select it"
     );
 }

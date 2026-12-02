@@ -229,8 +229,11 @@ impl AppState {
         };
         Some((
             doc,
-            rpf.session
-                .preferred_drop_folder(self.selection.selected(doc).map(RpfNodeId)),
+            rpf.session.preferred_drop_folder(
+                self.selection
+                    .selected(doc)
+                    .and_then(super::SelectionKey::archive_node),
+            ),
         ))
     }
 

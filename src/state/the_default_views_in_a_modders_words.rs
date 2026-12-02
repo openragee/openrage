@@ -17,12 +17,8 @@ use super::nested_archives_survive_a_save::archive;
 use super::opening_a_ydd::{finish_load, node_at};
 use super::prefs::{keep_prefs_in, load_prefs, Game, Prefs};
 use super::the_inspector_leads_with_a_summary::{drawn_by, leaf, other_spellings};
-use super::{AppState, CloseAnswer, DocumentId};
+use super::{AppState, CloseAnswer, DictPart, DocumentId, SelectionKey};
 use crate::ui::panels::inspector::summary_at;
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, pack_lod_sub_index, pack_selection, ypt_model_part_id, DOC_ROOT_SEL,
-    YPT_MODEL_KIND_LOD,
-};
 
 const WHAT: &str = "the default view of every corpus kind";
 
@@ -48,11 +44,11 @@ fn inspector_words(state: &mut AppState) -> Vec<String> {
     words(&inspected(state))
 }
 
-/// What a walk of the default view selects: the root, a node of the declared outline, or a legacy id.
+/// What a walk of the default view selects: the root, a node of the declared outline, or a typed key.
 enum Selection {
     Root,
     Described(or_editor::PackPath),
-    Legacy(u64),
+    Legacy(SelectionKey),
 }
 
 /// Each declared node of `id`'s outline, depth first.
@@ -84,7 +80,7 @@ fn first_geometry<T: DrawableTarget>(drawable: &RmcDrawable<T>) -> Option<(u8, u
 }
 
 /// The selections a legacy body draws a geometry for: a drawable's, a dictionary entry's and a particle model's.
-fn geometry_selections(state: &AppState, id: DocumentId) -> Vec<u64> {
+fn geometry_selections(state: &AppState, id: DocumentId) -> Vec<SelectionKey> {
     use or_io::Asset;
     let Some(doc) = state.document(id) else {
         return Vec::new();
@@ -92,23 +88,31 @@ fn geometry_selections(state: &AppState, id: DocumentId) -> Vec<u64> {
     let super::DocPayload::Resource(asset) = &doc.payload else {
         return Vec::new();
     };
-    let lod = |(lod, model, geom)| pack_lod_sub_index(lod, model, Some(geom));
+    let lod = |(lod, model, geom)| DictPart::Lod {
+        lod,
+        model,
+        geom: Some(geom),
+    };
     match asset {
         Asset::Drawable(d) => (first_geometry(&d.base))
-            .map(|(lod, model, geom)| pack_selection(lod, u16::from(model), Some(u32::from(geom))))
+            .map(|(lod, model, geom)| SelectionKey::Lod {
+                lod,
+                model: u16::from(model),
+                geom: Some(u32::from(geom)),
+            })
             .into_iter()
             .collect(),
         Asset::DrawableDict(dict) => (dict.codes.iter().zip(&dict.entries))
             .find_map(|(code, entry)| {
                 let at = first_geometry(&entry.as_deref()?.base)?;
-                Some(dict_entry_part_id(*code, YPT_MODEL_KIND_LOD, lod(at)))
+                Some(SelectionKey::dict_part(*code, lod(at)))
             })
             .into_iter()
             .collect(),
         Asset::Particles(list) => or_particle::list::models(list)
             .find_map(|(code, model)| {
                 let at = first_geometry(model)?;
-                Some(ypt_model_part_id(code, YPT_MODEL_KIND_LOD, lod(at)))
+                Some(SelectionKey::dict_part(code, lod(at)))
             })
             .into_iter()
             .collect(),
@@ -249,7 +253,7 @@ fn found_in(state: &mut AppState, path: &Path) -> Result<Vec<String>, String> {
         let what = match selection {
             Selection::Root => "root".to_string(),
             Selection::Described(path) => path.to_string(),
-            Selection::Legacy(id) => format!("{id:#x}"),
+            Selection::Legacy(id) => format!("{id:?}"),
         };
         match selection {
             Selection::Root => {}
@@ -408,7 +412,7 @@ fn worded_wrongly_in(state: &mut AppState, path: &Path) -> Result<Vec<String>, S
         let what = match selection {
             Selection::Root => "root".to_string(),
             Selection::Described(path) => path.to_string(),
-            Selection::Legacy(id) => format!("{id:#x}"),
+            Selection::Legacy(id) => format!("{id:?}"),
         };
         match selection {
             Selection::Root => {}
@@ -476,7 +480,7 @@ fn an_internal_label(state: &AppState, doc: DocumentId) -> String {
 fn a_drawable_selected(state: &mut AppState) -> DocumentId {
     let doc = drawable(state, "probe.ydr");
     state.active_workspace = state.document(doc).expect("open").kind().info().workspace;
-    state.selection.select(doc, DOC_ROOT_SEL);
+    state.selection.select(doc, SelectionKey::DocRoot);
     doc
 }
 
@@ -531,7 +535,9 @@ fn inspected_row(files: &[(&str, &[u8])], name: &str) -> (AppState, Vec<String>)
     state.open_folder(dir.path().to_path_buf());
     let folder = state.active_document.expect("the folder opens");
     let row = node_at(&mut state, folder, name);
-    state.selection.select(folder, row.raw());
+    state
+        .selection
+        .select(folder, SelectionKey::ArchiveNode(row));
     let shown = inspector_words(&mut state);
     (state, shown)
 }
@@ -659,7 +665,7 @@ fn drawable_at(state: &mut AppState, version: u32) -> DocumentId {
     state.documents.push(doc);
     state.active_document = Some(id);
     state.active_workspace = state.document(id).expect("open").kind().info().workspace;
-    state.selection.select(id, DOC_ROOT_SEL);
+    state.selection.select(id, SelectionKey::DocRoot);
     id
 }
 

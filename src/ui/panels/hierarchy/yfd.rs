@@ -30,7 +30,7 @@ pub(super) fn draw_yfd(
         if filter_active && !label.to_ascii_lowercase().contains(&filter_lc) {
             continue;
         }
-        let sel = dict_entry_id(*hash);
+        let sel = SelectionKey::dict_entry(*hash);
         let row_id = id_root.with(("yfd_entry", idx, *hash));
         consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
         let selected = state.selection.is_selected(doc_id, sel);

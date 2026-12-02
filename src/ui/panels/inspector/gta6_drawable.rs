@@ -24,7 +24,7 @@ pub(super) fn draw_gta6_cell(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) -> bool {
     use crate::state::gta6_navmesh::{
         cell_lines, cell_rows, join_lines, linked_cells, neighbours, polygon_lines, scanned_cell,
@@ -42,7 +42,7 @@ pub(super) fn draw_gta6_cell(
             row(ui, &label, &value);
         }
     });
-    let polygon = selection.and_then(crate::ui::panels::selection_ids::nav_polygon_of);
+    let polygon = selection.and_then(SelectionKey::nav_polygon);
     for line in polygon.map(|p| polygon_lines(&cell, p)).unwrap_or_default() {
         ui.label(line);
     }
@@ -103,13 +103,12 @@ pub(super) fn draw_gta6_drawable(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     use crate::state::gta6_resource::{
         body_lines, dictionary_drawables, drawable_lines_stamp, drawable_of, material_rows,
         Material,
     };
-    use crate::ui::panels::selection_ids::dict_entry_id;
     let Some(DocPayload::Gta6Drawable(resource)) = state.document(doc_id).map(|d| &d.payload)
     else {
         return;
@@ -137,7 +136,7 @@ pub(super) fn draw_gta6_drawable(
         type Rows = std::sync::Arc<(String, Vec<(String, String)>)>;
         let id = egui::Id::new(("gta6_bound_grid", doc_id));
         let stamp = (std::sync::Arc::as_ptr(&resource) as usize, selection);
-        let cached = ui.data(|d| d.get_temp::<((usize, Option<u64>), Rows)>(id));
+        let cached = ui.data(|d| d.get_temp::<((usize, Option<SelectionKey>), Rows)>(id));
         let shown = match cached.filter(|(s, _)| *s == stamp) {
             Some((_, shown)) => shown,
             None => {
@@ -178,7 +177,7 @@ pub(super) fn draw_gta6_drawable(
             .show_rows(ui, row_height, count, |ui, range| {
                 let in_view = dictionary_drawables(&resource).skip(range.start);
                 for (code, d) in in_view.take(range.len()) {
-                    let id = dict_entry_id(code);
+                    let id = SelectionKey::dict_entry(code);
                     if ui
                         .selectable_label(selection == Some(id), &d.name)
                         .clicked()
@@ -201,7 +200,7 @@ pub(super) fn draw_gta6_drawable(
     );
     let id = egui::Id::new(("gta6_drawable_lines", doc_id));
     type Shown = (Vec<String>, Vec<Material>);
-    type Cached = (u64, usize, Option<u64>, std::sync::Arc<Shown>);
+    type Cached = (u64, usize, Option<SelectionKey>, std::sync::Arc<Shown>);
     let cached = ui.data(|d| d.get_temp::<Cached>(id));
     let shown = match cached.filter(|(s, p, c, _)| (*s, *p, *c) == stamp) {
         Some((.., shown)) => shown,

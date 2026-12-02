@@ -15,7 +15,7 @@ use super::panel_state::PanelState;
 use super::{AppState, DocPayload, Document, DocumentId, DocumentKind, Workspace};
 
 /// A drawable drawn: its document, its contents' epoch, its selection and level of detail.
-pub(crate) type DrawnAt = (DocumentId, u64, Option<u64>, usize);
+pub(crate) type DrawnAt = (DocumentId, u64, Option<super::SelectionKey>, usize);
 
 pub(crate) struct Model {
     pub(crate) doc: DocumentId,
@@ -270,7 +270,10 @@ pub(crate) fn take(state: &mut AppState, doc_id: DocumentId, resource: &AnimReso
         };
     }
     let selected = state.selection.selected(doc_id);
-    if let Some(index) = selected.and_then(|s| usize::try_from(s).ok()) {
+    if let Some(index) = selected
+        .and_then(super::SelectionKey::row)
+        .and_then(|s| usize::try_from(s).ok())
+    {
         if index < choice_count(resource) && index != play.choice {
             play.choice = index;
             play.transport.time = 0.0;

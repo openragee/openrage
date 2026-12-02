@@ -111,7 +111,12 @@ pub(crate) fn bounds(state: &AppState) -> Option<(glam::Vec3, glam::Vec3)> {
 /// What a box was measured of: the document, what it held when it was read, the drawable picked
 /// in it and the level drawn.
 // ⚠ Never where the drawable lies: a document opened after another is closed may lie there.
-type Measured = (crate::state::DocumentId, u64, Option<u64>, usize);
+type Measured = (
+    crate::state::DocumentId,
+    u64,
+    Option<crate::state::SelectionKey>,
+    usize,
+);
 
 /// The box kept for `of`, else the one `measure` gives, kept in its place: a frame asks again
 /// with the same.
@@ -196,7 +201,7 @@ fn surface(geometry: &Geometry) -> Option<Surface> {
 /// parameter's +0x14 hash; the key of one a worker still decodes is added to `decoding`.
 fn material(
     state: &AppState,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
     shader: &Shader,
     effect: String,
     decoding: &mut Vec<u64>,
@@ -281,7 +286,7 @@ impl StoredLevel {
 /// The first level of the texture of `key` as stored, found as the app finds it for a mesh.
 pub(super) fn stored_level(
     state: &AppState,
-    selection: Option<u64>,
+    selection: Option<crate::state::SelectionKey>,
     key: u64,
 ) -> Option<StoredLevel> {
     use or_io::codec::texture::TextureSource;
@@ -428,7 +433,19 @@ mod tests {
         assert_eq!(kept_box((next, 0, None, 0), || second), second);
         // And so is the same document read again, another drawable of it, and another level.
         assert_eq!(kept_box((next, 1, None, 0), || first), first);
-        assert_eq!(kept_box((next, 1, Some(3), 0), || second), second);
-        assert_eq!(kept_box((next, 1, Some(3), 2), || None), None);
+        assert_eq!(
+            kept_box(
+                (next, 1, Some(crate::state::SelectionKey::Row(3)), 0),
+                || second
+            ),
+            second
+        );
+        assert_eq!(
+            kept_box(
+                (next, 1, Some(crate::state::SelectionKey::Row(3)), 2),
+                || { None }
+            ),
+            None
+        );
     }
 }

@@ -297,7 +297,9 @@ fn extract_writes_every_selected_result_through_the_job_and_asks_before_replacin
     let mut screen = Screen::new(crate::ui::panels::search::draw);
     let selected = |state: &AppState| -> Vec<usize> {
         let rows = state.search.selection.selected_ids(RESULTS);
-        rows.into_iter().map(|row| row as usize).collect()
+        rows.into_iter()
+            .filter_map(|row| row.row().map(|i| i as usize))
+            .collect()
     };
     let one = screen.find(&mut state, "data/one.txt  (");
     let two = screen.find(&mut state, "two.txt  (");

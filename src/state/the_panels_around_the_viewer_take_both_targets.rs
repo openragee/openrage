@@ -19,11 +19,8 @@ use super::textures::{
     texture_at, texture_for_selection, textures_in, TextureListing, TextureResolution,
     TextureSource, FRAGMENT_ENTRY_HASH,
 };
-use super::{capabilities, AppState, DocPayload, DocumentId};
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, ypt_effect_id, ypt_model_id, ypt_model_textures_section_id, ypt_texture_id,
-    DOC_ROOT_SEL, YPT_MODEL_DICT, YPT_MODEL_KIND_TEXTURE,
-};
+use super::{capabilities, AppState, DictPart, DocPayload, DocumentId, SelectionKey};
+use crate::state::selection_lookup::name_hash;
 
 /// The code the fixture's one model is keyed by.
 pub(super) const MODEL: u32 = 0x5EED_0002;
@@ -199,7 +196,9 @@ fn an_enhanced_particle_file_fills_the_outline_as_a_legacy_one_does() {
 fn the_status_bar_names_an_enhanced_particle_files_effects_as_a_legacy_ones() {
     let summary = |payload: &DocPayload| {
         let row = capabilities::for_payload(payload).and_then(|row| row.selection_summary);
-        row.map_or_else(String::new, |summary| summary(payload, DOC_ROOT_SEL))
+        row.map_or_else(String::new, |summary| {
+            summary(payload, SelectionKey::DocRoot)
+        })
     };
     let legacy = summary(&Gen8::particles(a_list::<Gen8>()));
     assert!(
@@ -217,7 +216,10 @@ fn the_status_bar_names_an_enhanced_particle_files_effects_as_a_legacy_ones() {
 type Tile = (String, u32, u32, GrcTextureFormat);
 
 /// What the texture browser lists of `payload` under `selection`, each tile checked to resolve back to its own texture.
-fn browsed(payload: &DocPayload, selection: Option<u64>) -> Option<(Vec<Tile>, TextureSource)> {
+fn browsed(
+    payload: &DocPayload,
+    selection: Option<SelectionKey>,
+) -> Option<(Vec<Tile>, TextureSource)> {
     let TextureListing::Textures { textures, source } = textures_in(payload, selection) else {
         return None;
     };
@@ -254,7 +256,7 @@ fn the_texture_browser_lists_an_enhanced_particle_files_textures_as_a_legacy_one
             Some((spark.clone(), TextureSource::Document)),
             "the textures a {edition} particle file lists of its own"
         );
-        let model = Some(ypt_model_textures_section_id(MODEL));
+        let model = Some(SelectionKey::dict_part(MODEL, DictPart::TexturesSection));
         assert_eq!(
             browsed(&payload, model),
             Some((smoke.clone(), TextureSource::Entry { hash: MODEL })),
@@ -284,7 +286,7 @@ fn the_texture_browser_lists_an_enhanced_fragments_textures_as_a_legacy_ones() {
 #[test]
 fn an_enhanced_fragments_selected_texture_is_inspected_as_an_enhanced_texture() {
     let (mut state, doc) = opened(Gen9::fragment(a_fragment::<Gen9>()));
-    let selection = dict_entry_part_id(FRAGMENT_ENTRY_HASH, YPT_MODEL_KIND_TEXTURE, 0);
+    let selection = SelectionKey::dict_part(FRAGMENT_ENTRY_HASH, DictPart::Texture(0));
     state.selection.select(doc, selection);
     let shown = painted(crate::ui::panels::inspector::draw, &mut state);
     assert!(
@@ -295,12 +297,15 @@ fn an_enhanced_fragments_selected_texture_is_inspected_as_an_enhanced_texture() 
 
 #[test]
 fn an_enhanced_particle_file_has_the_inspector_a_legacy_one_has() {
-    let texture = dict_entry_part_id(MODEL, YPT_MODEL_KIND_TEXTURE, 0);
+    let texture = SelectionKey::dict_part(MODEL, DictPart::Texture(0));
     for (selection, heading) in [
-        (ypt_effect_id(0), "Effect: fx"),
-        (ypt_texture_id("spark"), "Embedded Texture"),
-        (YPT_MODEL_DICT, "Embedded Model Dictionary"),
-        (ypt_model_id(MODEL), "Embedded Model"),
+        (SelectionKey::YptEffect(0), "Effect: fx"),
+        (
+            SelectionKey::YptTexture(name_hash("spark")),
+            "Embedded Texture",
+        ),
+        (SelectionKey::YptModelDict, "Embedded Model Dictionary"),
+        (SelectionKey::dict_entry(MODEL), "Embedded Model"),
         (texture, "Drawable Texture"),
     ] {
         at_both_targets(|edition, payload| {
@@ -344,7 +349,11 @@ fn deleting_an_effect_from_an_enhanced_particle_files_outline_undoes_as_a_legacy
     at_both_targets(|edition, payload| {
         let (mut state, doc) = opened(payload);
         let effects = |state: &AppState| effects_in(&state.document(doc).expect("open").payload);
-        crate::ui::panels::hierarchy::delete_particle_row(&mut state, doc, ypt_effect_id(0));
+        crate::ui::panels::hierarchy::delete_particle_row(
+            &mut state,
+            doc,
+            SelectionKey::YptEffect(0),
+        );
         assert_eq!(effects(&state), 0, "the {edition} file keeps the effect");
         assert!(state.undo().is_some(), "the delete is not a step");
         assert_eq!(effects(&state), 1, "an undo does not bring the effect back");
@@ -377,7 +386,9 @@ fn a_staged_enhanced_particle_file_opens_with_its_outline_summary_and_textures()
     let payload = DocPayload::Resource(asset);
 
     let summary = capabilities::for_payload(&payload).and_then(|row| row.selection_summary);
-    let summary = summary.map_or_else(String::new, |summary| summary(&payload, DOC_ROOT_SEL));
+    let summary = summary.map_or_else(String::new, |summary| {
+        summary(&payload, SelectionKey::DocRoot)
+    });
     assert_eq!(
         summary,
         format!("{effects} effects (Enhanced)"),

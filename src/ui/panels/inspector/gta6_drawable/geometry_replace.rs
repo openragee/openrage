@@ -10,7 +10,7 @@ pub(super) fn draw(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let Some((level, model, Some(geometry))) = selection.and_then(part_of) else {
         return;

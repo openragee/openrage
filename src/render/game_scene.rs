@@ -8,8 +8,10 @@ use or_renderer::game_shaders::mesh::{Image, Material, Surface};
 
 use std::collections::HashMap;
 
-use crate::state::{texture_resolution, AppState, DocPayload, DocumentId, MeshSource, Workspace};
-use crate::ui::panels::selection_ids::ydd_selected_entry_index;
+use crate::state::selection_lookup::ydd_selected_entry_index;
+use crate::state::{
+    texture_resolution, AppState, DocPayload, DocumentId, MeshSource, SelectionKey, Workspace,
+};
 
 /// The most detailed level of `drawable` as a scene; its own textures are left out, since the app finds each texture itself.
 fn scene_of<T: Extracted>(drawable: &RmcDrawable<T>) -> Scene {
@@ -36,7 +38,7 @@ fn scene_of_asset_entry(asset: &or_io::Asset, entry: Option<usize>) -> Option<Sc
 }
 
 /// The scene of the drawable the active document shows, and the selection that finds its textures; `None` for a document with no drawable.
-fn scene_of_document(state: &AppState) -> Option<(Scene, Option<u64>)> {
+fn scene_of_document(state: &AppState) -> Option<(Scene, Option<SelectionKey>)> {
     let doc = state.active_document()?;
     let selection = state.selection.selected(doc.id);
     let DocPayload::Resource(asset) = &doc.payload else {
@@ -80,7 +82,7 @@ fn rebind_joints(
 }
 
 /// What a decoded texture was decoded from: the dictionary that holds it, how many times that has changed, the selection that found it, how many recooks had been read, and its name.
-type DecodeKey = (DocumentId, u64, Option<u64>, u64, String);
+type DecodeKey = (DocumentId, u64, Option<SelectionKey>, u64, String);
 
 /// The first level of each texture the last scene was made from, kept to the next, so that an edit that leaves a texture alone does not decode it again.
 #[derive(Default)]
@@ -161,7 +163,7 @@ fn surfaces_with_wheels(
     decoded: &mut DecodedTextures,
     scene: &Scene,
     from: Option<MeshSource>,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     wheels: &[(Scene, glam::Mat4)],
 ) -> Vec<(Surface, Material)> {
     let mut found = Textures::new();

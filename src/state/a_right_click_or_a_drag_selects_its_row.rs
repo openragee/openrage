@@ -10,7 +10,7 @@ use super::the_files_view_in_the_centre::{
 use super::undo_from_files_acts_on_what_files_shows::{
     an_archive, ctrl_z, name_of, rename_with_f2,
 };
-use super::{AppState, Prefs};
+use super::{AppState, Prefs, SelectionKey};
 use crate::state::panel_ids as ids;
 
 /// One frame of the dock and then of what crosses the window's edge, as the app draws them.
@@ -63,11 +63,10 @@ fn a_right_click_on_a_row_not_selected_selects_it_and_f2_renames_it() {
     let (other, kept) = an_archive(&mut state);
     (state.rpf_rename_node(other, kept, "kept.txt")).expect("a rename in the other archive");
     let (archive, notes) = an_archive(&mut state);
-    state.selection.select(other, kept.raw());
-    state.navigation.reveal = Some(Location {
-        doc: archive,
-        node: notes.raw(),
-    });
+    state
+        .selection
+        .select(other, SelectionKey::ArchiveNode(kept));
+    state.navigation.reveal = Some(Location::archive_node(archive, notes));
     let ctx = accessible();
     let shown = settled(&ctx, &mut state);
     let at = find(&shown, leaf_of(&state, ids::FILES), "notes.txt");
@@ -75,7 +74,7 @@ fn a_right_click_on_a_row_not_selected_selects_it_and_f2_renames_it() {
     click_with(&ctx, &mut state, at, Secondary);
     assert_eq!(
         state.selection.current(),
-        Some((archive, notes.raw())),
+        Some((archive, SelectionKey::ArchiveNode(notes))),
         "the right click left notes.txt unselected"
     );
     assert_eq!(
@@ -156,7 +155,7 @@ fn the_start_of_a_drag_selects_its_row_and_gives_its_panel_focus() {
     drag(&ctx, &mut state, notes);
     assert_eq!(
         state.selection.selected_ids(doc),
-        [node(&state, doc, "notes.txt").raw()],
+        [SelectionKey::ArchiveNode(node(&state, doc, "notes.txt"))],
         "a drag in Files left its row unselected"
     );
     assert_eq!(
@@ -170,7 +169,7 @@ fn the_start_of_a_drag_selects_its_row_and_gives_its_panel_focus() {
     drag(&ctx, &mut state, big);
     assert_eq!(
         state.selection.selected_ids(doc),
-        [node(&state, doc, "big.bin").raw()],
+        [SelectionKey::ArchiveNode(node(&state, doc, "big.bin"))],
         "a drag in the Files view left its row unselected"
     );
     assert_eq!(

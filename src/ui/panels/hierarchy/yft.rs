@@ -94,10 +94,9 @@ fn draw_fragment<T: Outlined>(
     }
 
     if let Some(group) = frag.physics_lod_group.as_deref() {
-        let bound = crate::ui::panels::selection_ids::dict_entry_part_id(
-            crate::ui::panels::selection_ids::physics_bound_hash(0),
-            crate::ui::panels::selection_ids::YPT_MODEL_KIND_BOUND,
-            0,
+        let bound = SelectionKey::dict_part(
+            crate::state::selection_lookup::physics_bound_hash(0),
+            DictPart::Bound(0),
         );
         consume_scroll_to(state, doc_id, bound, ui.ctx(), id_root.with("yft_physics"));
         collapsing_row(
@@ -133,7 +132,7 @@ fn draw_fragment<T: Outlined>(
                             ui,
                             state,
                             doc_id,
-                            crate::ui::panels::selection_ids::physics_bound_hash(lod_i),
+                            crate::state::selection_lookup::physics_bound_hash(lod_i),
                             &bound_type_name(bound),
                             id_root.with(("yft_phys_bound", lod_i)),
                         );

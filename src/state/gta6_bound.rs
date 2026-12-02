@@ -3,40 +3,40 @@
 
 use or_io::gta6::headerless::{material_key, Bound, BoundChild, Bvh, ChildBound, Primitive};
 
-/// The selection of child `index`; the bound itself is row 0.
-pub(crate) fn child_row(index: usize) -> u64 {
-    index as u64 + 1
-}
+use super::selection::SelectionKey;
 
-/// The tag of a selection of one primitive of a geometry child, above any child row.
-const POLYGON: u64 = 0x5 << 60;
+/// The selection of child `index`; the bound itself is [`SelectionKey::Root`].
+pub(crate) fn child_row(index: usize) -> SelectionKey {
+    SelectionKey::Row(index as u64 + 1)
+}
 
 /// The selection of primitive `primitive` of child `child`, which a click in the viewport makes.
-pub(crate) fn polygon_row(child: usize, primitive: usize) -> u64 {
-    POLYGON | ((child as u64 & 0x0FFF_FFFF) << 32) | (primitive as u64 & 0xFFFF_FFFF)
-}
-
-/// The child and the primitive a polygon selection names.
-fn polygon_of(selection: u64) -> Option<(usize, usize)> {
-    (selection & (0xF << 60) == POLYGON).then(|| {
-        let child = (selection >> 32) & 0x0FFF_FFFF;
-        (child as usize, (selection & 0xFFFF_FFFF) as usize)
-    })
+pub(crate) fn polygon_row(child: usize, primitive: usize) -> SelectionKey {
+    SelectionKey::BoundPolygon { child, primitive }
 }
 
 /// The child a selection names or holds the primitive of; `None` for the bound itself or a child it does not hold.
-pub(crate) fn selected_child(b: &Bound, selection: Option<u64>) -> Option<(usize, &BoundChild)> {
-    let selection = selection?;
-    let index = match polygon_of(selection) {
-        Some((child, _)) => child,
-        None => usize::try_from(selection.checked_sub(1)?).ok()?,
+pub(crate) fn selected_child(
+    b: &Bound,
+    selection: Option<SelectionKey>,
+) -> Option<(usize, &BoundChild)> {
+    let index = match selection? {
+        SelectionKey::BoundPolygon { child, .. } => child,
+        SelectionKey::Row(row) => usize::try_from(row.checked_sub(1)?).ok()?,
+        _ => return None,
     };
     Some((index, b.children.get(index)?))
 }
 
 /// The index, shape and material key of the primitive a polygon selection names in `child`; none for any other selection.
-pub(crate) fn polygon_rows(child: &BoundChild, selection: Option<u64>) -> Vec<(String, String)> {
-    let Some((_, index)) = selection.and_then(polygon_of) else {
+pub(crate) fn polygon_rows(
+    child: &BoundChild,
+    selection: Option<SelectionKey>,
+) -> Vec<(String, String)> {
+    let Some(SelectionKey::BoundPolygon {
+        primitive: index, ..
+    }) = selection
+    else {
         return Vec::new();
     };
     let Some(Ok(ChildBound::Geometry(g))) = &child.bound else {

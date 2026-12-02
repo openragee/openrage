@@ -888,7 +888,9 @@ mod tests {
                 "{action:?} is offered with nothing to act on"
             );
         }
-        state.selection.select(doc, file.raw());
+        state
+            .selection
+            .select(doc, crate::state::SelectionKey::ArchiveNode(file));
         for action in [Action::Cut, Action::Copy, Action::Delete] {
             assert_eq!(enabled(&state, action), Some(Ok(())), "{action:?}");
         }

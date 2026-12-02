@@ -1,9 +1,10 @@
 //! What the status bar says of the part selected in a scanned GTA VI drawable or animation.
 
+use super::selection::SelectionKey;
 use super::DocPayload;
 
 /// The drawable, dictionary entry or bound selected.
-pub(super) fn gta6_drawable_summary(payload: &DocPayload, sel: u64) -> String {
+pub(super) fn gta6_drawable_summary(payload: &DocPayload, sel: SelectionKey) -> String {
     use or_io::gta6::headerless::Resource;
     let DocPayload::Gta6Drawable(resource) = payload else {
         return String::new();
@@ -38,7 +39,7 @@ pub(super) fn gta6_drawable_summary(payload: &DocPayload, sel: u64) -> String {
 }
 
 /// The clip or animation selected, else how many the resource holds.
-pub(super) fn gta6_anim_summary(payload: &DocPayload, sel: u64) -> String {
+pub(super) fn gta6_anim_summary(payload: &DocPayload, sel: SelectionKey) -> String {
     use crate::state::gta6_anim_play::{
         choice_count as gta6_choice_count, choice_label as gta6_choice_label,
     };
@@ -47,8 +48,9 @@ pub(super) fn gta6_anim_summary(payload: &DocPayload, sel: u64) -> String {
     };
     let count = gta6_choice_count(resource);
     let animations: usize = resource.sets.iter().map(|s| s.animations.len()).sum();
-    let chosen = usize::try_from(sel)
-        .ok()
+    let chosen = sel
+        .row()
+        .and_then(|r| usize::try_from(r).ok())
         .and_then(|i| gta6_choice_label(resource, i));
     match chosen {
         Some((label, seconds)) if !resource.clips.is_empty() => tr!(

@@ -51,7 +51,11 @@ impl Stored {
 /// mesh: in an open pack, its texture is read later on a worker, never on the frame's thread.
 // ⚠ The pack is the first place the ranking finds the name in; where its read is refused the map
 // is not looked for further, which a read on this thread would do.
-pub(super) fn stored(state: &AppState, selection: Option<u64>, key: u64) -> Option<Stored> {
+pub(super) fn stored(
+    state: &AppState,
+    selection: Option<crate::state::SelectionKey>,
+    key: u64,
+) -> Option<Stored> {
     use crate::state::texture_resolution::probe;
     let name = crate::state::gta6_resource::texture_name(key);
     let found = probe(state, None, selection, &name).found;

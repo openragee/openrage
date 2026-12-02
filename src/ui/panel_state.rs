@@ -14,7 +14,7 @@ mod tests {
         #[derive(Default)]
         struct Scratch {
             draws: u32,
-            last_seen_selection: Option<u64>,
+            last_seen_selection: Option<crate::state::SelectionKey>,
         }
         impl PanelState for Scratch {
             const KEY: &'static str = ID;
@@ -44,7 +44,10 @@ mod tests {
         );
 
         let mut state = AppState::default();
-        state.selection.select(crate::state::DocumentId(7), 42);
+        state.selection.select(
+            crate::state::DocumentId(7),
+            crate::state::SelectionKey::Row(42),
+        );
 
         for _ in 0..3 {
             egui::__run_test_ui(|ui| {
@@ -63,7 +66,7 @@ mod tests {
         );
         assert_eq!(
             scratch.last_seen_selection,
-            Some(42),
+            Some(crate::state::SelectionKey::Row(42)),
             "the panel drew but could not see the application's selection"
         );
     }

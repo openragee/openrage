@@ -15,7 +15,7 @@ pub(crate) use crate::state::gta6_anim_play::{
     choice_count, choice_label, gta6_model_drawn as model_drawn,
 };
 use crate::state::gta6_anim_play::{external_sets, may_hold_a_skeleton, publish, take, Shown};
-use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, Workspace};
+use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, SelectionKey, Workspace};
 use crate::ui::panel_state::PanelState;
 use crate::ui::timeline::{self, TimelineSource, TimelineState};
 
@@ -208,7 +208,9 @@ fn draw_player(
     }
     ui.horizontal_wrapped(|ui| {
         if let Some(index) = draw_pickers(ui, state, resource, play) {
-            state.selection.select(doc_id, index as u64);
+            state
+                .selection
+                .select(doc_id, SelectionKey::Row(index as u64));
         }
         ui.checkbox(
             &mut state.preview_scene.apply_root_motion,

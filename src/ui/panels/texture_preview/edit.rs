@@ -6,9 +6,9 @@ use or_io::codec::texture::GrcTextureFormat;
 use super::{combo_box, kept_together, ENHANCED_TEXTURES};
 use crate::state::texture_edit::TextureEdit;
 use crate::state::textures::TextureSource;
+use crate::state::SelectionKey;
 use crate::state::{textures, AppState, DocPayload, TextureResolution};
 use crate::ui::accessible_name::named;
-use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 use crate::ui::theme;
 
 /// Format, quality, mip count and the embed pair, over the texture on screen.
@@ -334,7 +334,7 @@ pub(crate) fn selected_texture(
     doc_id: crate::state::DocumentId,
 ) -> Option<(String, TextureSource)> {
     let doc = state.document(doc_id)?;
-    let selection = (state.selection.selected(doc_id)).filter(|&s| s != DOC_ROOT_SEL);
+    let selection = (state.selection.selected(doc_id)).filter(|&s| s != SelectionKey::DocRoot);
     let resolution = match (selection, textures::sole_texture(&doc.payload)) {
         (_, Some(name)) => return Some((name, TextureSource::Document)),
         (Some(selection), None) => textures::texture_for_selection(&doc.payload, selection),

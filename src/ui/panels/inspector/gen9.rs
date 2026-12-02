@@ -21,7 +21,7 @@ pub(super) fn draw_enhanced_texture(
     ui: &mut egui::Ui,
     state: &AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) -> bool {
     let Some(doc) = state.document(doc_id) else {
         return false;
@@ -29,7 +29,7 @@ pub(super) fn draw_enhanced_texture(
     if !doc.payload.is_enhanced() {
         return false;
     }
-    let Some(selection) = selection.filter(|&s| s != DOC_ROOT_SEL) else {
+    let Some(selection) = selection.filter(|&s| s != SelectionKey::DocRoot) else {
         return false;
     };
     let crate::state::TextureResolution::Found { name, source } =
@@ -123,7 +123,7 @@ pub(super) fn draw_enhanced_material(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) -> bool {
     let Some(doc) = state.document(doc_id) else {
         return false;
@@ -131,22 +131,24 @@ pub(super) fn draw_enhanced_material(
     if !doc.payload.is_enhanced() {
         return false;
     }
-    let Some(sel) = selection.filter(|&s| s != DOC_ROOT_SEL) else {
+    let Some(sel) = selection.filter(|&s| s != SelectionKey::DocRoot) else {
         return false;
     };
 
-    let (owner, shader_index) = match &doc.payload {
-        DocPayload::Resource(or_io::Asset::DrawableGen9(_)) if section_of(sel) == SECT_SHADER => {
-            (0u32, payload_index(sel))
+    let (owner, shader_index) = match (&doc.payload, sel) {
+        (DocPayload::Resource(or_io::Asset::DrawableGen9(_)), SelectionKey::Shader(idx)) => {
+            (0u32, idx)
         }
-        DocPayload::Resource(or_io::Asset::DrawableDictGen9(_)) => {
+        (
+            DocPayload::Resource(or_io::Asset::DrawableDictGen9(_)),
+            SelectionKey::DictEntry {
+                part: DictPart::Shader(sub),
+                ..
+            },
+        ) => {
             let Some(entry) = ydd_selected_entry_index(&doc.payload, sel) else {
                 return false;
             };
-            let (_, kind, sub) = dict_entry_unpack_part(sel);
-            if kind != YPT_MODEL_KIND_SHADER {
-                return false;
-            }
             (entry as u32, sub)
         }
         _ => return false,

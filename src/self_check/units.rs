@@ -186,7 +186,9 @@ fn explorer_units(
     }
     state.set_active_document(doc);
     if let Some(node) = selected {
-        state.selection.select(doc, node.raw());
+        state
+            .selection
+            .select(doc, crate::state::SelectionKey::ArchiveNode(node));
     }
 
     let tree = draw_unit(state, bridge.as_deref_mut(), frames, |state| {

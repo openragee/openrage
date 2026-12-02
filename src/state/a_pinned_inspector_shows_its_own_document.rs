@@ -11,11 +11,8 @@ use or_io::Asset;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8};
 
 use super::an_edit_stays_where_it_was_made::{open, texts, Inspector};
-use super::{AppState, DocPayload, Document, DocumentId};
+use super::{AppState, DictPart, DocPayload, Document, DocumentId, SelectionKey};
 use crate::ui::panels::inspector::{self, InspectorUiState};
-use crate::ui::panels::selection_ids::{
-    dict_entry_part_id, pack_index, ypt_effect_id, DOC_ROOT_SEL, SECT_SHADER, YPT_MODEL_KIND_SHADER,
-};
 
 /// How many staged files of a kind are opened, smallest first, to find a pair to test.
 const TRIES: usize = 6;
@@ -47,7 +44,7 @@ const KINDS: [(&str, &[Gesture]); 10] = [
 
 impl Gesture {
     /// Where the inspector is pinned in `doc` to make this edit, and the text dragged or clicked; `None` where `doc` holds nothing to edit there.
-    fn on(self, doc: &Document) -> Option<(u64, String)> {
+    fn on(self, doc: &Document) -> Option<(SelectionKey, String)> {
         let first_material = |shaders: &[Box<GrcInstanceData>]| {
             (shaders.iter()).position(|shader| !shader.entries.is_empty())
         };
@@ -60,24 +57,24 @@ impl Gesture {
                     let finite = matches!(r.held, Some(ScalarValue::F32(v)) if v.is_finite());
                     !r.internal && r.choices.is_none() && number && finite
                 })?;
-                Some((DOC_ROOT_SEL, row.label.clone()))
+                Some((SelectionKey::DocRoot, row.label.clone()))
             }
             (Gesture::Material, DocPayload::Resource(Asset::Drawable(drawable))) => {
                 let shader = first_material(&drawable.shader_group.as_deref()?.shaders)?;
-                Some((pack_index(SECT_SHADER, shader as u32), "Remove".into()))
+                Some((SelectionKey::Shader(shader as u32), "Remove".into()))
             }
             (Gesture::Material, DocPayload::Resource(Asset::DrawableDict(dict))) => {
                 let mut entries = dict.entries.iter().zip(&dict.codes);
                 entries.find_map(|(entry, &key)| {
                     let shaders = &entry.as_deref()?.shader_group.as_deref()?.shaders;
                     let shader = first_material(shaders)? as u32;
-                    let at = dict_entry_part_id(key, YPT_MODEL_KIND_SHADER, shader);
+                    let at = SelectionKey::dict_part(key, DictPart::Shader(shader));
                     Some((at, "Remove".into()))
                 })
             }
             (Gesture::Effect, DocPayload::Resource(Asset::Particles(list))) => {
                 or_particle::list::effect_rules(list).next()?;
-                Some((ypt_effect_id(0), "duration_min".into()))
+                Some((SelectionKey::YptEffect(0), "duration_min".into()))
             }
             _ => None,
         }
@@ -138,7 +135,8 @@ fn drawn_while_pinned(files: &[PathBuf]) -> Option<Vec<String>> {
         (!theirs.is_empty()).then_some((active, theirs))
     })?;
     state.set_active_document(active);
-    state.panels.get_or_default_mut::<InspectorUiState>().pinned = Some((pinned, DOC_ROOT_SEL));
+    state.panels.get_or_default_mut::<InspectorUiState>().pinned =
+        Some((pinned, SelectionKey::DocRoot));
     let shown = painted(&mut state, inspector::draw);
 
     let what = |doc: DocumentId| {

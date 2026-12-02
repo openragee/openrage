@@ -285,7 +285,7 @@ impl AppState {
             (_, Some(binding)) => binding.parent_doc_id,
             _ => return None,
         };
-        let node = RpfNodeId(self.selection.selected(archive)?);
+        let node = self.selection.selected(archive)?.archive_node()?;
         match &self.document(archive)?.payload {
             DocPayload::Rpf(rpf) if rpf.session.node(node).is_some() => Some((archive, node)),
             _ => None,
@@ -329,10 +329,7 @@ pub(crate) mod tests {
         };
         state.set_active_document(doc);
 
-        state.navigate_to(Location {
-            doc,
-            node: ydr.raw(),
-        });
+        state.navigate_to(Location::archive_node(doc, ydr));
 
         assert_eq!(state.preview_target(), Some((doc, ydr)));
         let Some(DocPayload::Rpf(rpf)) = state.document(doc).map(|d| &d.payload) else {

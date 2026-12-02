@@ -4,12 +4,10 @@ use glam::{EulerRot, Quat};
 use or_io::gta5::{CrSkeletonData, DrawableTarget, FragType, PtxFxList, RmcDrawable, Vec4V};
 use or_io::Asset;
 
+use super::selection::{DictPart, SelectionKey};
+use super::selection_lookup::ydd_selected_entry_index;
 use super::textures::FRAGMENT_ENTRY_HASH;
 use super::{AppState, Change, DocPayload, DocumentId};
-use crate::ui::panels::selection_ids::{
-    dict_entry_unpack_part, is_dict_entry_selection, payload_index, section_of,
-    ydd_selected_entry_index, SECT_SKEL, YPT_MODEL_KIND_BONE,
-};
 
 /// Where a bone is: the skeleton of drawable `owner` of a document, and its index there.
 ///
@@ -64,11 +62,11 @@ fn model_mut<T: DrawableTarget>(list: &mut PtxFxList<T>, at: usize) -> Option<&m
 }
 
 /// The place in a particle list's model dictionary of the model a selection is a part of.
-fn particle_model_named<T: DrawableTarget>(list: &PtxFxList<T>, selection: u64) -> Option<usize> {
-    if !is_dict_entry_selection(selection) {
-        return None;
-    }
-    let (hash, ..) = dict_entry_unpack_part(selection);
+fn particle_model_named<T: DrawableTarget>(
+    list: &PtxFxList<T>,
+    selection: SelectionKey,
+) -> Option<usize> {
+    let hash = selection.dict_hash()?;
     list.model_dict
         .as_deref()?
         .codes
@@ -176,31 +174,35 @@ fn copies_of(payload: &DocPayload, edited: &CrSkeletonData) -> Vec<(usize, CrSke
 }
 
 /// The bone a selection names, whichever row of the Outline or pick of the viewport made it.
-pub fn bone_selected(payload: &DocPayload, selection: u64) -> Option<BoneAddress> {
+pub fn bone_selected(payload: &DocPayload, selection: SelectionKey) -> Option<BoneAddress> {
     let DocPayload::Resource(asset) = payload else {
         return None;
     };
-    let named = |owner: usize| {
-        let (_, kind, bone) = dict_entry_unpack_part(selection);
-        (kind == YPT_MODEL_KIND_BONE).then_some(BoneAddress {
+    let named = |owner: usize| match selection {
+        SelectionKey::DictEntry {
+            part: DictPart::Bone(bone),
+            ..
+        } => Some(BoneAddress {
             owner: owner as u32,
             bone: bone as usize,
-        })
+        }),
+        _ => None,
     };
     match asset {
-        Asset::Drawable(_) | Asset::DrawableGen9(_) => (section_of(selection) == SECT_SKEL)
-            .then_some(BoneAddress {
+        Asset::Drawable(_) | Asset::DrawableGen9(_) => match selection {
+            SelectionKey::Skeleton(bone) => Some(BoneAddress {
                 owner: 0,
-                bone: payload_index(selection) as usize,
+                bone: bone as usize,
             }),
+            _ => None,
+        },
         Asset::DrawableDict(_) | Asset::DrawableDictGen9(_) => {
             named(ydd_selected_entry_index(payload, selection)?)
         }
         Asset::Particles(list) => particle_model_named(list, selection).and_then(named),
         Asset::ParticlesGen9(list) => particle_model_named(list, selection).and_then(named),
         Asset::Fragment(_) | Asset::FragmentGen9(_) => {
-            let (hash, ..) = dict_entry_unpack_part(selection);
-            if is_dict_entry_selection(selection) && hash == FRAGMENT_ENTRY_HASH {
+            if selection.dict_hash() == Some(FRAGMENT_ENTRY_HASH) {
                 named(0)
             } else {
                 None

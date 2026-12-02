@@ -108,7 +108,7 @@ pub(super) fn draw_meta(
     ui: &mut egui::Ui,
     state: &AppState,
     doc_id: crate::state::DocumentId,
-    _selection: Option<u64>,
+    _selection: Option<SelectionKey>,
 ) {
     let Some(doc) = state.document(doc_id) else {
         return;

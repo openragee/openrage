@@ -13,8 +13,8 @@ use or_source::game_import::{Created, Report, Verdict, Watch};
 use super::pack_import::{each_file, made, refused, PackJob};
 use super::Workbench;
 use crate::state::AppState;
+use crate::state::SelectionKey;
 use crate::state::Workspace;
-use crate::ui::panels::selection_ids::ypt_effect_id;
 
 /// What the scan read of one particles content.
 #[derive(Debug, Clone)]
@@ -157,7 +157,7 @@ impl AppState {
     }
 
     /// The id of the effect the active document has selected, when that document is the file the particle source `source` of the shown pack cooks to.
-    pub fn effect_shown_from(&self, source: &str) -> Option<u64> {
+    pub fn effect_shown_from(&self, source: &str) -> Option<SelectionKey> {
         let pack = self.particles_pack()?;
         let key = pack
             .folder
@@ -346,7 +346,8 @@ impl AppState {
         };
         self.workbench.particles.want = None;
         self.active_document = Some(id);
-        self.selection.select(id, ypt_effect_id(want.place));
+        self.selection
+            .select(id, SelectionKey::YptEffect(want.place));
     }
 }
 impl AppState {

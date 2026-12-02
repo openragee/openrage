@@ -204,7 +204,7 @@ fn ypt_draw_effect<T: ParticleTarget>(
     ops: &mut Vec<YptDeferredOp>,
 ) {
     let effect_id = id_root.with(("effect", effect_idx));
-    let effect_sel = ypt_effect_id(effect_idx);
+    let effect_sel = SelectionKey::YptEffect(effect_idx);
     consume_scroll_to(state, doc_id, effect_sel, ui.ctx(), effect_id);
     let effect_selected = state.selection.is_selected(doc_id, effect_sel);
 
@@ -279,7 +279,10 @@ fn ypt_draw_event_emitter<T: ParticleTarget>(
     ops: &mut Vec<YptDeferredOp>,
 ) {
     let emitter_id = effect_id.with(("emitter", emitter_idx));
-    let emitter_sel = ypt_emitter_id(effect_idx, emitter_idx);
+    let emitter_sel = SelectionKey::YptEmitter {
+        effect: effect_idx,
+        emitter: emitter_idx,
+    };
     consume_scroll_to(state, doc_id, emitter_sel, ui.ctx(), emitter_id);
     let emitter_selected = state.selection.is_selected(doc_id, emitter_sel);
     let emitter_target_idx = ref_cache
@@ -318,7 +321,7 @@ fn ypt_draw_event_emitter<T: ParticleTarget>(
                 doc_id,
                 "Emitter rule",
                 &event_em.emitter_rule_name,
-                emitter_target_idx.map(ypt_emitter_lib_id),
+                emitter_target_idx.map(SelectionKey::YptEmitterLib),
                 ops,
             );
 
@@ -332,7 +335,7 @@ fn ypt_draw_event_emitter<T: ParticleTarget>(
                 doc_id,
                 "Particle rule",
                 &event_em.particle_rule_name,
-                particle_target_idx.map(ypt_particle_lib_id),
+                particle_target_idx.map(SelectionKey::YptParticleLib),
                 ops,
             );
 
@@ -343,7 +346,7 @@ fn ypt_draw_event_emitter<T: ParticleTarget>(
                     doc_id,
                     effect_idx,
                     emitter_idx,
-                    YPT_DOMAIN_CREATION,
+                    YptDomainKind::Creation,
                     "Creation domain",
                     shape_of(&em.creation_domain_obj),
                 );
@@ -353,7 +356,7 @@ fn ypt_draw_event_emitter<T: ParticleTarget>(
                     doc_id,
                     effect_idx,
                     emitter_idx,
-                    YPT_DOMAIN_TARGET,
+                    YptDomainKind::Target,
                     "Target domain",
                     shape_of(&em.target_domain_obj),
                 );
@@ -364,7 +367,7 @@ fn ypt_draw_event_emitter<T: ParticleTarget>(
                         doc_id,
                         effect_idx,
                         emitter_idx,
-                        YPT_DOMAIN_ATTRACTOR,
+                        YptDomainKind::Attractor,
                         "Attractor domain",
                         shape_of(&em.attractor_domain_obj),
                     );
@@ -410,11 +413,15 @@ fn ypt_domain_row(
     doc_id: DocumentId,
     effect_idx: usize,
     emitter_idx: usize,
-    kind: u64,
+    kind: YptDomainKind,
     label: &str,
     shape: u32,
 ) {
-    let sel = ypt_domain_id(effect_idx, emitter_idx, kind);
+    let sel = SelectionKey::YptDomain {
+        effect: effect_idx,
+        emitter: emitter_idx,
+        kind,
+    };
     let selected = state.selection.is_selected(doc_id, sel);
     let label_color = if selected {
         theme::ACCENT_TEXT
@@ -489,7 +496,7 @@ fn ypt_section_emitter_rules<T: ParticleTarget>(
                 if filter_active && !rule.name.to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
-                let sel = ypt_emitter_lib_id(idx);
+                let sel = SelectionKey::YptEmitterLib(idx);
                 let row_id = id_root.with(("em_rule", idx));
                 if rows.skip(ui, row_id, false) {
                     continue;
@@ -599,7 +606,7 @@ fn ypt_section_particle_rules<T: ParticleTarget>(
                 if filter_active && !rule.name.to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
-                let sel = ypt_particle_lib_id(idx);
+                let sel = SelectionKey::YptParticleLib(idx);
                 let row_id = id_root.with(("part_rule", idx));
                 if rows.skip(ui, row_id, false) {
                     continue;
@@ -644,7 +651,10 @@ fn ypt_section_particle_rules<T: ParticleTarget>(
                             return;
                         }
                         for (b_idx, behaviour) in behaviours.iter().enumerate() {
-                            let b_sel = ypt_behaviour_id(idx, b_idx);
+                            let b_sel = SelectionKey::YptBehaviour {
+                                particle: idx,
+                                behaviour: b_idx,
+                            };
                             let b_selected = state.selection.is_selected(doc_id, b_sel);
                             let b_color = if b_selected {
                                 theme::ACCENT_TEXT
@@ -701,7 +711,9 @@ fn ypt_section_textures<T: ParticleTarget>(
     let filter_active = !super::ui_state(state).filter.is_empty();
     let filter_lc = super::ui_state(state).filter.to_ascii_lowercase();
 
-    let header_selected = state.selection.is_selected(doc_id, YPT_TEXTURE_DICT);
+    let header_selected = state
+        .selection
+        .is_selected(doc_id, SelectionKey::YptTextureDict);
     let header_color = if header_selected {
         theme::ACCENT_TEXT
     } else {
@@ -725,7 +737,7 @@ fn ypt_section_textures<T: ParticleTarget>(
                 if filter_active && !tex.name().to_ascii_lowercase().contains(&filter_lc) {
                     continue;
                 }
-                let sel = ypt_texture_id(tex.name());
+                let sel = SelectionKey::YptTexture(name_hash(tex.name()));
                 let row_id = id_root.with(("tex", tex.name()));
                 consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
                 let selected = state.selection.is_selected(doc_id, sel);
@@ -758,7 +770,7 @@ fn ypt_section_textures<T: ParticleTarget>(
         },
     );
     if header_resp.clicked() {
-        state.selection.select(doc_id, YPT_TEXTURE_DICT);
+        state.selection.select(doc_id, SelectionKey::YptTextureDict);
         state.active_workspace = Workspace::Texture;
     }
 }
@@ -819,7 +831,7 @@ fn link_chip(
     doc_id: DocumentId,
     label: &str,
     name: &str,
-    target: Option<u64>,
+    target: Option<SelectionKey>,
     ops: &mut Vec<YptDeferredOp>,
 ) {
     leaf_row(ui, |ui| {

@@ -1,11 +1,10 @@
 use super::*;
-use crate::state::RpfNodeId;
 
 pub(super) fn draw_rpf(
     ui: &mut egui::Ui,
     state: &AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let Some((noun, rpf)) = state.document(doc_id).and_then(|d| match &d.payload {
         DocPayload::Rpf(r) => Some((d.kind().info().noun, r)),
@@ -29,10 +28,7 @@ pub(super) fn draw_rpf(
         row(ui, "Unsaved changes", if dirty { "yes" } else { "no" });
     });
 
-    let node_id = selection
-        .filter(|&s| s != DOC_ROOT_SEL)
-        .filter(|&s| s != u64::MAX)
-        .map(RpfNodeId);
+    let node_id = selection.and_then(SelectionKey::archive_node);
 
     let Some(node_id) = node_id else {
         return;

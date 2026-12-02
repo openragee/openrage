@@ -72,10 +72,7 @@ fn a_click_in_files_beside_an_edited_model(
     assert!(state.patch_scalar(model, &label, edit, ScalarValue::F32(137.5)));
     state.set_active_document(model);
     assert_eq!(state.active_workspace, Workspace::Model);
-    state.navigation.reveal = Some(Location {
-        doc: tree,
-        node: row.raw(),
-    });
+    state.navigation.reveal = Some(Location::archive_node(tree, row));
     let ctx = accessible();
     let shown = settled(&ctx, state);
     let at = find(

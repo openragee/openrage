@@ -31,11 +31,12 @@ fn draw_ybn_node(
 ) {
     let id = *next_id;
     *next_id += 1;
+    let key = SelectionKey::ybn_node(id);
 
     let header_text = format!("{} ({})", label_prefix, bound_type_name(bound));
     let stats = bound_stats(bound);
 
-    let selected = state.selection.is_selected(doc_id, id);
+    let selected = state.selection.is_selected(doc_id, key);
     let row_id = parent_id.with(("bound", id));
 
     let label_color = if selected {
@@ -54,6 +55,7 @@ fn draw_ybn_node(
         let job = icons::icon_label(&icon, header_text.clone(), label_color.into());
         // The nodes below this one are the next `node_count - 1` numbers.
         if revealing(state, doc_id)
+            .and_then(SelectionKey::row)
             .is_some_and(|row| (id + 1..id + node_count(bound)).contains(&row))
         {
             force_open_collapsing(ui.ctx(), row_id);
@@ -87,9 +89,9 @@ fn draw_ybn_node(
         // ⚠ A closed composite draws none of its children, so the numbers its subtree holds are
         // skipped here, as the pick numbers every node.
         *next_id = id + node_count(bound);
-        pulse_scroll_into_view(state, doc_id, id, &response);
+        pulse_scroll_into_view(state, doc_id, key, &response);
         if response.clicked() {
-            state.selection.select(doc_id, id);
+            state.selection.select(doc_id, key);
         }
     } else {
         let job = icons::icon_label(&icon, header_text, label_color.into());
@@ -98,9 +100,9 @@ fn draw_ybn_node(
             ui.add(detail_label(stats));
             r
         });
-        pulse_scroll_into_view(state, doc_id, id, &response);
+        pulse_scroll_into_view(state, doc_id, key, &response);
         if response.clicked() {
-            state.selection.select(doc_id, id);
+            state.selection.select(doc_id, key);
         }
     }
 }

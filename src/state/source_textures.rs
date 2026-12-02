@@ -1,8 +1,8 @@
 //! The textures a preview mesh source's own document embeds.
 
 use super::document::DocPayload;
+use super::selection::SelectionKey;
 use super::textures::{texture_named, Texture};
-use crate::ui::panels::selection_ids::dict_entry_id;
 
 /// The texture `name` a preview mesh source's own document embeds: in its `entry` of a drawable dictionary, else in any of them.
 pub fn texture_embedded_in<'p>(
@@ -18,5 +18,5 @@ pub fn texture_embedded_in<'p>(
     };
     (codes.iter().enumerate())
         .filter(|(index, _)| entry.is_none_or(|chosen| chosen == *index))
-        .find_map(|(_, code)| texture_named(payload, Some(dict_entry_id(*code)), name))
+        .find_map(|(_, code)| texture_named(payload, Some(SelectionKey::dict_entry(*code)), name))
 }

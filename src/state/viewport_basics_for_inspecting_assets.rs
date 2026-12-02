@@ -9,12 +9,11 @@ use or_renderer::{OrbitCamera, ShadingMode};
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8, TARGET_GEN9};
 
 use super::prefs::{load_prefs_from, save_prefs_to, Prefs};
-use super::{AppState, DocPayload, DocumentId};
+use super::{AppState, DocPayload, DocumentId, SelectionKey};
 use crate::render::meshes::{drawable_parts, Material, MeshUpload};
 use crate::render::viewport::pick::{select_under, Ray};
 use crate::render::viewport::CameraInputs;
 use crate::ui::commands::Action;
-use crate::ui::panels::selection_ids::pack_selection;
 use crate::ui::shortcuts::{action_for, ShortcutMods};
 use crate::ui::theme;
 
@@ -223,7 +222,11 @@ fn a_click_selects_the_geometry_under_the_cursor_in_the_outline_f_frames_it_and_
         let all = state.step_viewport_camera(CameraInputs::default()).target;
 
         click(&mut state, centre, normal);
-        let geometry_row = pack_selection(0, model as u16, Some(geometry as u32));
+        let geometry_row = SelectionKey::Lod {
+            lod: 0,
+            model: model as u16,
+            geom: Some(geometry as u32),
+        };
         assert_eq!(
             state.selection.selected(doc),
             Some(geometry_row),

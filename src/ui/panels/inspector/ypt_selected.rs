@@ -7,7 +7,7 @@ pub(super) fn draw_ypt(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let Some(doc) = state.document(doc_id) else {
         return;
@@ -20,10 +20,10 @@ fn draw_selected<T: ShaderRows>(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: crate::state::DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let sel = match selection {
-        None | Some(DOC_ROOT_SEL) => {
+        None | Some(SelectionKey::DocRoot) => {
             let facts: Facts = {
                 let Some(asset) = state.document(doc_id).and_then(|d| T::list(&d.payload)) else {
                     return;
@@ -68,29 +68,27 @@ fn draw_selected<T: ShaderRows>(
     };
 
     let internals = shows_internals(state);
-    match ypt_tag_of(sel) {
-        YPT_EFFECT => draw_ypt_effect_mut::<T>(ui, state, doc_id, ypt_unpack_effect(sel)),
-        YPT_EMITTER => {
-            let (eff_idx, em_idx) = ypt_unpack_emitter(sel);
-            draw_ypt_event_slot_mut::<T>(ui, state, doc_id, eff_idx, em_idx, false);
+    match sel {
+        SelectionKey::YptEffect(idx) => draw_ypt_effect_mut::<T>(ui, state, doc_id, idx),
+        SelectionKey::YptEmitter { effect, emitter } => {
+            draw_ypt_event_slot_mut::<T>(ui, state, doc_id, effect, emitter, false);
         }
-        YPT_PARTICLE => {
-            let (eff_idx, em_idx) = ypt_unpack_particle(sel);
-            draw_ypt_event_slot_mut::<T>(ui, state, doc_id, eff_idx, em_idx, true);
+        SelectionKey::YptEmitterLib(idx) => {
+            draw_ypt_emitter_lib_mut::<T>(ui, state, doc_id, idx);
         }
-        YPT_EMITTER_LIB => {
-            draw_ypt_emitter_lib_mut::<T>(ui, state, doc_id, ypt_unpack_emitter_lib(sel));
+        SelectionKey::YptParticleLib(idx) => {
+            draw_ypt_particle_lib_mut::<T>(ui, state, doc_id, idx);
         }
-        YPT_PARTICLE_LIB => {
-            draw_ypt_particle_lib_mut::<T>(ui, state, doc_id, ypt_unpack_particle_lib(sel));
-        }
-        YPT_TEXTURE => {
+        SelectionKey::YptTexture(_) => {
             let Some(doc) = state.document(doc_id) else {
                 return;
             };
             draw_ypt_texture::<T>(ui, &doc.payload, sel, internals);
         }
-        YPT_MODEL => {
+        SelectionKey::DictEntry {
+            hash: model_hash,
+            part,
+        } => {
             // A bone of a model is edited as a drawable's is
             if draw_selected_bone(ui, state, doc_id, Some(sel)) {
                 return;
@@ -101,31 +99,37 @@ fn draw_selected<T: ShaderRows>(
             let Some(asset) = T::list(&doc.payload) else {
                 return;
             };
-            let (model_hash, kind, sub) = ypt_unpack_model_part(sel);
-            match kind {
-                YPT_MODEL_KIND_MODEL => draw_ypt_model(ui, asset, model_hash),
-                YPT_MODEL_KIND_LOD => draw_ypt_model_lod(ui, asset, model_hash, sub, internals),
-                YPT_MODEL_KIND_SHADER => draw_ypt_model_shader(ui, asset, model_hash, sub),
-                YPT_MODEL_KIND_BONE => draw_ypt_model_bone(ui, asset, model_hash, sub),
-                YPT_MODEL_KIND_TEXTURE => {
+            match part {
+                DictPart::Whole => draw_ypt_model(ui, asset, model_hash),
+                DictPart::Lod { lod, model, geom } => {
+                    draw_ypt_model_lod(ui, asset, model_hash, lod, model, geom, internals)
+                }
+                DictPart::Shader(sub) => draw_ypt_model_shader(ui, asset, model_hash, sub),
+                DictPart::Bone(sub) => draw_ypt_model_bone(ui, asset, model_hash, sub),
+                DictPart::Texture(_) => {
                     draw_ypt_model_texture::<T>(ui, &doc.payload, model_hash, sel, internals)
                 }
                 _ => empty(ui, tr!("Selection is no longer valid")),
             }
         }
-        YPT_MODEL_DICT => {
+        SelectionKey::YptModelDict => {
             let Some(asset) = state.document(doc_id).and_then(|d| T::list(&d.payload)) else {
                 return;
             };
             draw_ypt_models_overview(ui, asset);
         }
-        YPT_DOMAIN => {
-            let (eff_idx, em_idx, kind) = ypt_unpack_domain(sel);
-            draw_ypt_domain_mut::<T>(ui, state, doc_id, eff_idx, em_idx, kind);
+        SelectionKey::YptDomain {
+            effect,
+            emitter,
+            kind,
+        } => {
+            draw_ypt_domain_mut::<T>(ui, state, doc_id, effect, emitter, kind);
         }
-        YPT_BEHAVIOUR => {
-            let (part_idx, beh_idx) = ypt_unpack_behaviour(sel);
-            draw_ypt_behaviour_mut::<T>(ui, state, doc_id, part_idx, beh_idx);
+        SelectionKey::YptBehaviour {
+            particle,
+            behaviour,
+        } => {
+            draw_ypt_behaviour_mut::<T>(ui, state, doc_id, particle, behaviour);
         }
         _ => empty(ui, tr!("Selection is no longer valid")),
     }

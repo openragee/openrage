@@ -213,7 +213,7 @@ fn subject(state: &AppState, from: Option<MeshSource>) -> Option<&Document> {
 fn embedded<'a>(
     state: &'a AppState,
     from: Option<MeshSource>,
-    selection: Option<u64>,
+    selection: Option<super::SelectionKey>,
     name: &str,
 ) -> Option<(&'a Document, textures::Texture<'a>)> {
     let doc = subject(state, from)?;
@@ -252,7 +252,7 @@ fn clothing<'a>(
 pub fn resolve<'a>(
     state: &'a AppState,
     from: Option<MeshSource>,
-    selection: Option<u64>,
+    selection: Option<super::SelectionKey>,
     name: &str,
 ) -> Option<Resolved<'a>> {
     if let Some((doc, texture)) = clothing(state, from) {
@@ -309,7 +309,7 @@ pub fn resolve<'a>(
 pub fn probe(
     state: &AppState,
     from: Option<MeshSource>,
-    selection: Option<u64>,
+    selection: Option<super::SelectionKey>,
     name: &str,
 ) -> TextureOutcome {
     if let Some((doc, _)) = clothing(state, from) {
@@ -356,7 +356,7 @@ pub fn probe(
 /// What `wanted` names, each with the mesh source that asks for it, resolve to.
 pub fn report(
     state: &AppState,
-    selection: Option<u64>,
+    selection: Option<super::SelectionKey>,
     wanted: impl IntoIterator<Item = (Option<MeshSource>, String)>,
     epoch: u64,
 ) -> TextureResolutionReport {

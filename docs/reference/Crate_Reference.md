@@ -3496,13 +3496,13 @@ A kind of content is a typed family or a source form under it, a crate, one line
 
 ### Two address spaces for a selection
 
-`src/ui/panels/selection_ids.rs` names a place in the parsed model and survives
+`src/state/selection.rs` (`SelectionKey`) names a place in the parsed model and survives
 an edit; `or_editor::PackPath` names a place in the file's bytes and survives
 the description changing. Neither replaces the other. `Document::mark_edited` drops a
 document's bytes at the first structural edit, deliberately, since drawing from
 stale bytes is worse than drawing nothing
 (`mark_edited_is_the_only_way_a_document_becomes_dirty`); most YPT selections
-address a tree the app mutates; and a dictionary selection (`dict_entry_id`) is
+address a tree the app mutates; and a dictionary selection (`SelectionKey::DictEntry`) is
 keyed by name hash, which survives insertion. So only a description-derived outline
 row selects by `PackPath`. What a YPT selection should be is open.
 

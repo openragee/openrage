@@ -63,7 +63,7 @@ pub(super) fn draw_yed(
         let Some(expr) = dict.entries.get(*idx).and_then(|e| e.as_deref()) else {
             continue;
         };
-        let sel = dict_entry_id(*hash);
+        let sel = SelectionKey::dict_entry(*hash);
         let row_id = id_root.with(("yed_entry", *idx, *hash));
         consume_scroll_to(state, doc_id, sel, ui.ctx(), row_id);
         let selected = state.selection.is_selected(doc_id, sel);

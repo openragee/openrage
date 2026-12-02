@@ -5,7 +5,6 @@
 use or_io::gta6::headerless::{Entry, Resource};
 
 use super::*;
-use crate::ui::panels::selection_ids::dict_entry_unpack_part;
 
 /// Each frame filter and animation record of `resource`, by code, in the dictionary's order.
 fn listed(resource: &Resource) -> Vec<(u32, &Entry)> {
@@ -52,7 +51,7 @@ pub(super) fn draw_gta6_filters(
     let mut clicked = None;
     for (code, entry) in listed(resource) {
         let (name, detail) = named(entry);
-        let sel = dict_entry_id(code);
+        let sel = SelectionKey::dict_entry(code);
         let selected = state.selection.is_selected(doc_id, sel);
         let response = leaf_row(ui, |ui| {
             ui.horizontal(|ui| {
@@ -73,13 +72,13 @@ pub(super) fn draw_gta6_filters(
 
 /// The status line of the frame filter or animation record `selection` picks, else what the
 /// dictionary holds of them; `None` for a dictionary of neither, or of drawables with none picked.
-pub(crate) fn summary(resource: &Resource, selection: u64) -> Option<String> {
+pub(crate) fn summary(resource: &Resource, selection: SelectionKey) -> Option<String> {
     let listed = listed(resource);
     if listed.is_empty() {
         return None;
     }
-    let picked = (is_dict_entry_selection(selection))
-        .then(|| dict_entry_unpack_part(selection).0)
+    let picked = selection
+        .dict_hash()
         .and_then(|code| listed.iter().position(|(c, _)| *c == code));
     let Some(at) = picked else {
         if crate::state::gta6_resource::dictionary_drawables(resource)

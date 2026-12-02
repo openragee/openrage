@@ -9,10 +9,9 @@ use std::collections::HashSet;
 
 use egui::accesskit::{NodeId, Role};
 
-use crate::state::{AppState, DocPayload, DocumentId, Prefs, RpfNodeId};
+use crate::state::{AppState, DocPayload, DocumentId, Prefs, RpfNodeId, SelectionKey};
 use crate::ui::commands::{self, Action, Hits, Target, COMMANDS};
 use crate::ui::panels::registry::ids;
-use crate::ui::panels::selection_ids::{ypt_effect_id, ypt_emitter_lib_id, ypt_particle_lib_id};
 use crate::ui::shortcuts::{self, ShortcutMods};
 
 /// A widget one frame drew, as AccessKit describes it.
@@ -445,8 +444,10 @@ fn every_context_menu_offers_its_app_commands_with_the_registrys_label_binding_a
     };
     open(&mut state, shell, in_files, "pack.rpf", menu);
 
-    state.selection.select(doc, notes.raw());
-    state.selection.toggle(doc, big.raw());
+    state
+        .selection
+        .select(doc, SelectionKey::ArchiveNode(notes));
+    state.selection.toggle(doc, SelectionKey::ArchiveNode(big));
     let menu = Menu {
         name: "two rows selected in Files",
         target: rows(&state, vec![notes, big], false),
@@ -491,10 +492,7 @@ fn every_context_menu_offers_its_app_commands_with_the_registrys_label_binding_a
     };
     open(&mut state, shell, in_the_centre, "model.ydr", menu);
 
-    let place = state.place_of(crate::state::navigation::Location {
-        doc,
-        node: props.raw(),
-    });
+    let place = state.place_of(crate::state::navigation::Location::archive_node(doc, props));
     (state.prefs.explorer).toggle_favourite(place.expect("a folder on disk has a place"));
     let mut favourite_folder = file_row.clone();
     favourite_folder.retain(|&a| a != ExportAs && !compare.contains(&a));
@@ -581,19 +579,19 @@ fn every_context_menu_offers_its_app_commands_with_the_registrys_label_binding_a
     for (name, id, row, local) in [
         (
             "an effect in a particle file's outline",
-            ypt_effect_id(0),
+            SelectionKey::YptEffect(0),
             "fx",
             DUPLICATE,
         ),
         (
             "an emitter rule in the outline",
-            ypt_emitter_lib_id(0),
+            SelectionKey::YptEmitterLib(0),
             "em",
             DUPLICATE_AND_FIND_USAGES,
         ),
         (
             "a particle rule in the outline",
-            ypt_particle_lib_id(0),
+            SelectionKey::YptParticleLib(0),
             "pt",
             DUPLICATE_AND_FIND_USAGES,
         ),
@@ -746,7 +744,7 @@ fn a_command_acts_on_the_row_clicked_in_a_menu_and_on_the_selection_from_the_pal
         .expect("a file");
     let ws = state.active_workspace;
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::FILES);
-    state.selection.select(doc, a.raw());
+    state.selection.select(doc, SelectionKey::ArchiveNode(a));
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let renaming = |state: &mut AppState| {
@@ -802,7 +800,7 @@ fn a_command_acts_on_the_row_clicked_in_a_menu_and_on_the_selection_from_the_pal
         "the menu renames the row clicked"
     );
     // ⚠ The right click selected b, as Explorer's does; a again, so the selection is not the row clicked.
-    state.selection.select(doc, a.raw());
+    state.selection.select(doc, SelectionKey::ArchiveNode(a));
 
     let rename = (commands::all(&state).into_iter())
         .find(|command| command.label == "Rename")

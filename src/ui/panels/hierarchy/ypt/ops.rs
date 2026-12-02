@@ -33,27 +33,28 @@ pub(super) enum YptDeferredOp {
         emitter_idx: usize,
         rule_name: String,
     },
-    SelectAndReveal(u64),
+    SelectAndReveal(SelectionKey),
     ToastUsages(String),
     /// A command a row's menu offers, run once the list is back in its document; boxed, a command being several times the size of every other intent.
     Run(Box<crate::ui::commands::Command>),
 }
 
 /// Whether Delete takes the outline row `id` selects: an effect or a rule.
-pub(crate) fn deletes(id: u64) -> bool {
+pub(crate) fn deletes(id: SelectionKey) -> bool {
     matches!(
-        ypt_tag_of(id),
-        YPT_EFFECT | YPT_EMITTER_LIB | YPT_PARTICLE_LIB
+        id,
+        SelectionKey::YptEffect(_)
+            | SelectionKey::YptEmitterLib(_)
+            | SelectionKey::YptParticleLib(_)
     )
 }
 
 /// Delete the effect or rule `id` selects as one step, and a rule from the emitters naming it.
-pub(crate) fn delete_row(state: &mut AppState, doc_id: DocumentId, id: u64) {
-    use crate::ui::panels::selection_ids::{ypt_unpack_emitter_lib, ypt_unpack_particle_lib};
-    let op = match ypt_tag_of(id) {
-        YPT_EFFECT => YptDeferredOp::DeleteEffect(ypt_unpack_effect(id)),
-        YPT_EMITTER_LIB => YptDeferredOp::DeleteEmitterRule(ypt_unpack_emitter_lib(id), true),
-        YPT_PARTICLE_LIB => YptDeferredOp::DeleteParticleRule(ypt_unpack_particle_lib(id), true),
+pub(crate) fn delete_row(state: &mut AppState, doc_id: DocumentId, id: SelectionKey) {
+    let op = match id {
+        SelectionKey::YptEffect(idx) => YptDeferredOp::DeleteEffect(idx),
+        SelectionKey::YptEmitterLib(idx) => YptDeferredOp::DeleteEmitterRule(idx, true),
+        SelectionKey::YptParticleLib(idx) => YptDeferredOp::DeleteParticleRule(idx, true),
         _ => return,
     };
     let Some(doc) = state.document(doc_id) else {

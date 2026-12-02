@@ -153,7 +153,7 @@ fn a_selection_holding_the_folder_being_viewed_copies_and_drags_its_other_rows()
     click(&ctx, &mut state, empty);
     assert_eq!(
         state.selection.selected(doc),
-        Some(root.raw()),
+        Some(crate::state::SelectionKey::ArchiveNode(root)),
         "the click on the empty space did not select the folder shown"
     );
     for row in ["notes.txt", "big.bin"] {
@@ -199,10 +199,7 @@ fn a_row_dropped_onto_the_folder_it_sits_in_records_no_step_whether_it_moves_or_
     let (mut state, doc) = browsing();
     let props = node(&state, doc, "props");
     let lamp = node(&state, doc, "props/lamp.ydr");
-    state.navigation.reveal = Some(Location {
-        doc,
-        node: lamp.raw(),
-    });
+    state.navigation.reveal = Some(Location::archive_node(doc, lamp));
     let ctx = accessible();
     held(&ctx, &mut state, Vec::new(), Modifiers::NONE);
     let shown = held(&ctx, &mut state, Vec::new(), Modifiers::NONE);
@@ -342,13 +339,20 @@ fn a_drag_out_of_a_selection_made_in_the_tree_that_holds_the_folder_being_viewed
 
     let empty = in_the_listing(&state);
     click(&ctx, &mut state, empty);
-    assert_eq!(state.selection.selected(doc), Some(root.raw()));
+    assert_eq!(
+        state.selection.selected(doc),
+        Some(crate::state::SelectionKey::ArchiveNode(root))
+    );
     for name in ["notes.txt", "big.bin"] {
         let row = node(&state, doc, name);
-        state.selection.toggle(doc, row.raw());
+        state
+            .selection
+            .toggle(doc, crate::state::SelectionKey::ArchiveNode(row));
     }
     assert!(
-        state.selection.is_selected(doc, root.raw()),
+        state
+            .selection
+            .is_selected(doc, crate::state::SelectionKey::ArchiveNode(root)),
         "the tree's Ctrl clicks took the folder shown out"
     );
 

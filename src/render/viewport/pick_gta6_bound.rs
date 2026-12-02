@@ -5,7 +5,7 @@ use or_io::gta6::headerless::Resource;
 use super::pick::{nearest_polygon, Hit, Ray};
 use crate::render::gta6_drawable::{child_meshes, primitive_meshes_of};
 use crate::state::gta6_bound::{child_row, polygon_row};
-use crate::state::{AppState, DocPayload};
+use crate::state::{AppState, DocPayload, SelectionKey};
 
 /// A child and the primitive of it a pick hit.
 type Primitive = (usize, usize);
@@ -20,7 +20,7 @@ pub(super) fn gta6_bound_under(state: &AppState, ray: &Ray) -> Option<Hit> {
         return None;
     };
     // How far along the row hit nearest is, the row, and its child and primitive where it is one.
-    let mut best: Option<(f32, u64, Option<Primitive>)> = None;
+    let mut best: Option<(f32, SelectionKey, Option<Primitive>)> = None;
     for (c, child) in bound.children.iter().enumerate() {
         let primitives = primitive_meshes_of(child);
         let meshes: Vec<_> = match primitives.is_empty() {

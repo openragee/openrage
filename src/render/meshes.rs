@@ -9,10 +9,10 @@ use super::debug_channel::{offered_by, DebugChannel};
 use or_renderer::MeshVertex;
 
 use crate::state::capabilities::{self, GeometryRequest};
-use crate::state::{AppState, DocPayload, MeshSource};
-use crate::ui::panels::selection_ids::{
-    ydd_selected_entry_index, yld_selected_cloth, ypt_drawable_for_selection, ypt_tag_of, YPT_MODEL,
+use crate::state::selection_lookup::{
+    ydd_selected_entry_index, yld_selected_cloth, ypt_drawable_for_selection,
 };
+use crate::state::{AppState, DocPayload, MeshSource, SelectionKey};
 
 pub struct MeshUpload {
     pub vertices: Vec<MeshVertex>,
@@ -183,7 +183,7 @@ pub(crate) type TileJob = Box<dyn FnOnce() -> Vec<MeshUpload> + Send>;
 /// a fraction of the time its meshes take to build.
 pub(crate) fn tile_job(
     payload: &DocPayload,
-    selection: u64,
+    selection: SelectionKey,
     lod: usize,
     channel: Option<DebugChannel>,
 ) -> Option<TileJob> {
@@ -504,14 +504,14 @@ fn build_cloth_meshes(cloth: &or_io::gta5::CharacterCloth) -> Vec<MeshUpload> {
 
 fn build_ypt_meshes(
     payload: &DocPayload,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     lod: usize,
     selected_channel: Option<DebugChannel>,
 ) -> Vec<MeshUpload> {
     let Some(sel) = selection else {
         return Vec::new();
     };
-    if ypt_tag_of(sel) != YPT_MODEL {
+    if sel.dict_hash().is_none() {
         return Vec::new();
     }
     match payload {

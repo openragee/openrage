@@ -801,10 +801,7 @@ fn place(state: &AppState, target: &Target) -> Result<Place, &'static str> {
         &Target::Document(doc) => Location::document(doc),
         _ => {
             let (doc, node) = row(state, target)?;
-            Location {
-                doc,
-                node: node.id.raw(),
-            }
+            Location::archive_node(doc, node.id)
         }
     };
     state.place_of(at).ok_or(tr!(

@@ -32,7 +32,7 @@ pub(super) fn draw(
     ui: &mut egui::Ui,
     state: &mut AppState,
     doc_id: DocumentId,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
 ) {
     let Some(DocPayload::Gta6Drawable(resource)) = state.document(doc_id).map(|d| &d.payload)
     else {
@@ -77,7 +77,10 @@ pub(super) fn draw(
 /// The bound grid's rows, kept by the body they were built from, dropped once the document's
 /// history moves, which an edit in place or an undo does without making another body.
 fn forget_stale_rows(ui: &egui::Ui, state: &AppState, doc_id: DocumentId) {
-    type Grid = ((usize, Option<u64>), Arc<(String, Vec<(String, String)>)>);
+    type Grid = (
+        (usize, Option<SelectionKey>),
+        Arc<(String, Vec<(String, String)>)>,
+    );
     let at = state.document(doc_id).map(|d| d.history.at());
     let seen = egui::Id::new(("gta6_physics_history", doc_id));
     if ui.data(|d| d.get_temp::<Option<u64>>(seen)) == Some(at) {
@@ -94,7 +97,7 @@ fn bound(
     ui: &mut egui::Ui,
     doc_id: DocumentId,
     b: &Bound,
-    selection: Option<u64>,
+    selection: Option<SelectionKey>,
     edits: &mut Vec<BoundEdit>,
 ) {
     if let Some((child, c)) = selected_child(b, selection) {

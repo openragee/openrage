@@ -7,8 +7,7 @@ use or_test_support::skip_corpus;
 use super::an_edit_stays_where_it_was_made::{
     drawable_with_a_material, grid_row, open, texts, Inspector,
 };
-use super::{AppState, DocPayload, DocumentId};
-use crate::ui::panels::selection_ids::{pack_index, DOC_ROOT_SEL, SECT_SHADER};
+use super::{AppState, DocPayload, DocumentId, SelectionKey};
 
 /// A staged Legacy drawable opened from a scratch copy and active, and its material that carries a float.
 struct Opened {
@@ -56,7 +55,7 @@ impl Opened {
 
     /// A click on the material's first Remove in the inspector, as a user drops one of its values.
     fn remove_a_material_value(&mut self) {
-        let shader = pack_index(SECT_SHADER, self.shader as u32);
+        let shader = SelectionKey::Shader(self.shader as u32);
         self.state.selection.select(self.doc, shader);
         Inspector::default().click(&mut self.state, "Remove", egui::PointerButton::Primary);
         // As the shell does once the pointer is up.
@@ -120,7 +119,7 @@ fn the_declared_grid_is_drawn_and_editable_after_a_material_edit() {
     o.remove_a_material_value();
     let removed = o.contents();
 
-    o.state.selection.select(o.doc, DOC_ROOT_SEL);
+    o.state.selection.select(o.doc, SelectionKey::DocRoot);
     let mut inspector = Inspector::default();
     // A frame, then what the shell does once the pointer is up and nothing holds the keyboard.
     inspector.frame(&mut o.state, Vec::new());

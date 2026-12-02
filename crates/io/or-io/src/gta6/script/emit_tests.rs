@@ -1085,7 +1085,7 @@ fn globals_without_file_class_are_not_static_and_explicit_interface_methods_qual
     project.types.insert(
         iface,
         TypeFacts {
-            flags: 0x20,
+            flags: 0x2_0000,
             ..TypeFacts::default()
         },
     );
@@ -1101,19 +1101,14 @@ fn globals_without_file_class_are_not_static_and_explicit_interface_methods_qual
     names
         .types
         .insert(iface.0, "System.Collections.IEnumerator".to_owned());
-    names.methods.insert((cls_key, 1), "get_Current".to_owned());
-    names.methods.insert((cls_key, 2), "get_Current".to_owned());
+    names.methods.insert((cls_key, 1), "Reset".to_owned());
+    names.methods.insert((cls_key, 2), "Reset".to_owned());
     let m1 = Method {
         slot: Some(1),
         ..member(
             Role::Method,
             false,
-            function(
-                0x80,
-                1,
-                Returns::Cell,
-                vec![tree::Stmt::Return(Some(Expr::Const(Const::i32(1))))],
-            ),
+            function(0x80, 1, Returns::Void, vec![]),
         )
     };
     let m2 = Method {
@@ -1121,12 +1116,7 @@ fn globals_without_file_class_are_not_static_and_explicit_interface_methods_qual
         ..member(
             Role::Method,
             false,
-            function(
-                0x90,
-                1,
-                Returns::Cell,
-                vec![tree::Stmt::Return(Some(Expr::Const(Const::i32(2))))],
-            ),
+            function(0x90, 1, Returns::Void, vec![]),
         )
     };
     let mut cls = class(cls_key.0, ClassKind::Class);
@@ -1141,7 +1131,7 @@ fn globals_without_file_class_are_not_static_and_explicit_interface_methods_qual
     };
     let text = file(&unit, &names, &project, unworded()).text;
     assert!(
-        text.contains("IEnumerator.get_Current()"),
+        text.contains("IEnumerator.Reset()"),
         "expected explicit interface qualification:\n{text}"
     );
 }

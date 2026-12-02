@@ -305,7 +305,42 @@ fn indexed(method: &Method, project: &Project) -> Option<(Accessor, Index, Writt
 // interface it implements each have, would be two members of one name too. An accessor that
 // makes a closure object stays a method, which may write the closure's lambdas where it binds
 // them.
-/// The interface `method` should be written as an explicit interface implementation of, when `class` has two or more non-static methods sharing the same declared name and parameter count (e.g., `IEnumerator<T>.get_Current` and `IEnumerator.get_Current`).
+/// The written parameter types of a non-static method (excluding `this`).
+fn written_params(head: &Head) -> Vec<Written> {
+    (1..head.params).map(|n| written_param(head, n)).collect()
+}
+
+/// Whether `iface` is emitted as a C# `interface` (never a `class` or undefined generic instantiation), and whether qualifying `name` with it is a valid explicit interface member.
+fn valid_explicit_target(iface: TypeKey, name: &str, method: &Method, cx: &Context<'_>) -> bool {
+    // Reject accessor-method names (`get_*`/`set_*`) unless rewritten into a property, because C# interfaces declare properties rather than `get_*` methods.
+    if method.role == Role::Method && accessor(name).is_some() {
+        return false;
+    }
+    let display = crate::gta6::script::project::types::display(cx.project, cx.names, iface);
+    // For known .NET BCL interfaces, only qualify exact zero-arg members whose C# signatures match.
+    if let Some(short) = display
+        .strip_prefix("System.Collections.")
+        .or_else(|| display.strip_prefix("System."))
+    {
+        let arity = method.function.head.params.saturating_sub(1);
+        return matches!(
+            (short, name, arity, method.function.head.returns),
+            ("IDisposable", "Dispose", 0, Returns::Void)
+                | ("IEnumerator", "Reset", 0, Returns::Void)
+                | ("IDictionary" | "IList", "Clear", 0, Returns::Void)
+        );
+    }
+    // Otherwise require a non-generic script interface that is actually declared as `interface`.
+    let Some(facts) = cx.project.types.get(&iface) else {
+        return false;
+    };
+    !facts.is_value()
+        && facts.base.is_none()
+        && facts.flags & 0x2_0000 != 0
+        && facts.generic.is_none()
+}
+
+/// The interface `method` should be written as an explicit interface implementation of, when `class` has two or more non-static methods sharing the same declared name and written parameter types and `iface` is a valid explicit interface target.
 pub(crate) fn explicit_interface(
     class: &Class,
     method: &Method,
@@ -320,17 +355,23 @@ pub(crate) fn explicit_interface(
     let slot = method.slot?;
     let iface = cx.project.interface_of(class.key, slot)?;
     let my_name = declared_name(method, class.key, cx)?;
-    let my_params = method.function.head.params;
+    if !valid_explicit_target(iface, my_name, method, cx) {
+        return None;
+    }
+    let my_params = written_params(&method.function.head);
     let mut earlier_same = false;
     let mut earlier_same_iface = false;
     for other in &class.methods {
-        if other.is_static || other.function.head.params != my_params {
+        if other.is_static || other.function.head.params != method.function.head.params {
             continue;
         }
         if declared_name(other, class.key, cx) != Some(my_name) {
             continue;
         }
         if other.function.head.at == method.function.head.at {
+            continue;
+        }
+        if written_params(&other.function.head) != my_params {
             continue;
         }
         let other_slot = other.slot.unwrap_or(u32::MAX);

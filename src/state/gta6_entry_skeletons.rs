@@ -81,12 +81,15 @@ pub(crate) fn entry_bone_of(selection: u64) -> Option<(u32, usize)> {
     (kind == YPT_MODEL_KIND_BONE).then_some((code, bone as usize))
 }
 
-/// The skeleton `doc` shows for `selection`: its own, or the one its entry selected holds.
+/// The skeleton `doc` shows for `selection`: its own, the selected dictionary entry's, or for an
+/// unselected dictionary its first entry's skeleton.
 pub(crate) fn shown(doc: &Document, selection: Option<u64>) -> Option<Skeleton> {
     let path = doc.path.as_deref()?;
     match entry_of(doc, selection) {
         Some(code) => of(path, code),
-        None => super::rpf9_scan::scanned_skeleton(path).ok(),
+        None => super::rpf9_scan::scanned_skeleton(path)
+            .ok()
+            .or_else(|| all(path).into_iter().next().map(|(_, s)| s)),
     }
 }
 
@@ -101,6 +104,7 @@ mod tests {
                 name: name.to_string(),
                 hash: or_io::gta6::hash::name_hash32(name.as_bytes()),
                 parent: None,
+                parent_hash: 0,
                 rotation: [0.0, 0.0, 0.0, 1.0],
                 translation: [0.0; 3],
                 scale: [1.0; 3],

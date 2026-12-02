@@ -73,6 +73,16 @@ impl LayersHeader {
 /// dword 7; a ped's pixel programs multiply the albedo by the float at byte 32 of it.
 pub const OBJECT_DATA: u32 = 0x3B31_6B01;
 
+/// The per-ped 1,280-byte extra data buffer holding twenty 256-bit cull masks per channel,
+/// indexed by [`ObjectData::extra`].
+pub const EXTRA_CULL: u32 = 0xC77B_9D70;
+
+/// The stride in bytes of one [`EXTRA_CULL`] record (two channels of 20 slots × 32 bytes).
+pub const EXTRA_CULL_STRIDE: usize = 1280;
+
+/// Byte offset of [`ObjectData::extra`] within an [`ObjectData`] record.
+pub const OBJECT_DATA_EXTRA_OFFSET: usize = std::mem::offset_of!(ObjectData, extra);
+
 /// One record of [`OBJECT_DATA`], a field per run of dwords the game writes alike.
 // The game gives every object whose drawable has a program reading the pool a holder of its own,
 // built with these values; the set-up's element nought, which differs (its albedo scale is
@@ -331,10 +341,18 @@ pub enum Map {
     Normal,
     /// The texture the component asks for by this name.
     Named(u32),
+    /// A per-ped skin overlay slot with no component map of its own, taking its neutral default
+    /// texel when the ped carries no overlay set.
+    Default,
 }
+
+/// The texture of a ped component's palette: each row the shades of one tint.
+pub const PALETTE: u32 = 0x822F_6C34;
 
 /// One white texel: the default a component's record is reset with in most of its slots.
 pub const WHITE: [u8; 4] = [0xFF; 4];
+/// One flat tangent-space normal texel: the default for secondary normal-map slots.
+pub const FLAT_NORMAL: [u8; 4] = [0x80, 0x80, 0xFF, 0xFF];
 /// The texel the material map `mb` takes where the component has none.
 pub const MB_DEFAULT: [u8; 4] = [0x00, 0x00, 0x7E, 0x00];
 /// The texel the blood mask takes where the component has none.
@@ -343,13 +361,18 @@ pub const BLOOD_DEFAULT: [u8; 4] = [0x80, 0x80, 0x80, 0xFF];
 /// The material textures a ped component's maps take, by the +0x14 hash, with each reset texel.
 // The game binds by the parameter's own name: 0xC8E8C282, 0xD7C38241, 0xC1C01CC4, 0x0149D3C3,
 // 0x12F4EBEB and 0x0814A7FC in this order; the ped effects state each under the hash here.
-pub const COMPONENT_MAPS: [(u32, Map, [u8; 4]); 6] = [
+// Body-skin effects also bind three per-ped overlay slots (0xF7589342, 0x50786037, 0x7190CD19)
+// that fall back to flat normal and white defaults when no overlay set is active.
+pub const COMPONENT_MAPS: [(u32, Map, [u8; 4]); 9] = [
     (0xC8E8_C282, Map::Albedo, WHITE),
     (0x1E77_BF4C, Map::Normal, WHITE),
     (0xC6F4_6E79, Map::Named(MA), WHITE),
     (0x739E_3D0D, Map::Named(MB), MB_DEFAULT),
     (0x12F4_EBEB, Map::Named(MC), WHITE),
     (0x0814_A7FC, Map::Named(BLOOD_MASK), BLOOD_DEFAULT),
+    (0xF758_9342, Map::Default, FLAT_NORMAL),
+    (0x5078_6037, Map::Default, FLAT_NORMAL),
+    (0x7190_CD19, Map::Default, WHITE),
 ];
 
 /// The component's map and reset texel of the material texture the effect states as `stated`.

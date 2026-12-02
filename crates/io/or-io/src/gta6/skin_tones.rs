@@ -57,8 +57,12 @@ pub fn is_skin_tones(body: &[u8]) -> bool {
     holds(TONES) && holds(PRESET_TONE)
 }
 
+/// Whether `name`, a member's name in a value tree, is the member of hash `hash`: spelt, or
+/// written as its hash.
 fn is_member(name: &str, hash: u32) -> bool {
-    name == format!("hash_{hash:08X}") || name_hash32(name.as_bytes()) == hash
+    name == format!("hash_{hash:08X}")
+        || name_hash32(name.as_bytes()) == hash
+        || crate::hash::literal_string_hash(name.as_bytes()) == hash
 }
 
 fn member(of: &MetaInstance, hash: u32) -> Option<&Value> {

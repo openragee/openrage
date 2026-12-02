@@ -313,10 +313,46 @@ const MATERIAL_ID: u32 = 0x8ADB_8480;
 // The game writes the head from a fixed list of four parameters, whatever the effect: the map
 // of layer numbers, the normal, then the two the first and third registers hold. A map a part
 // lacks is a black texel there, and a flat normal.
-fn head_order(flat: &mut [&Sgd5Resource]) {
+fn head_order(flat: &mut Vec<&Sgd5Resource>) {
     if flat.get(3).is_some_and(|r| r.name_hash == MATERIAL_ID) {
         flat[..4].rotate_right(1);
         flat.swap(1, 2);
+        return;
+    }
+    // An effect whose table states no map of layer numbers still heads its record with one: a
+    // ped's garment holds the map though its effect names three textures. The map then takes a
+    // number no texture of the effect has.
+    let named = |name: u32| flat.iter().copied().find(|r| r.name_hash == name);
+    let [Some(normal), Some(first), Some(third)] = HEAD_NAMES.map(named) else {
+        return;
+    };
+    let free = |map: &&Sgd5Resource| flat.iter().all(|r| r.slot & 0xFF != map.slot & 0xFF);
+    if let Some(map) = LAYER_NUMBERS.iter().find(free) {
+        *flat = vec![map, normal, first, third];
+    }
+}
+
+/// The names of the three parameters a record's head lists after the map of layer numbers: the
+/// normal, then the two maps a layered material's part holds beside it.
+const HEAD_NAMES: [u32; 3] = [0xD7C3_8241, 0xC1C0_1CC4, 0x0149_D3C3];
+
+/// The map of layer numbers of an effect whose table states none, at each of the first registers.
+static LAYER_NUMBERS: [Sgd5Resource; 4] = [
+    layer_numbers(0),
+    layer_numbers(1),
+    layer_numbers(2),
+    layer_numbers(3),
+];
+
+const fn layer_numbers(low: u16) -> Sgd5Resource {
+    Sgd5Resource {
+        code: TEXTURE,
+        flags: 0,
+        slot: MATERIAL_REGISTERS + low,
+        members: 0,
+        buffer_size: 0,
+        name_hash: MATERIAL_ID,
+        semantic_hash: MATERIAL_ID,
     }
 }
 
@@ -534,6 +570,32 @@ mod tests {
             name_hash: hash,
             semantic_hash: hash,
         }
+    }
+
+    #[test]
+    fn a_record_s_head_lists_the_map_of_layer_numbers_first_though_the_effect_states_none() {
+        let named = |slot, name, stated| Sgd5Resource {
+            name_hash: name,
+            ..texture(TEXTURE, slot, stated)
+        };
+        // A garment's effect: three maps in register order, and no map of layer numbers.
+        let stated = [
+            named(256, 0xC1C0_1CC4, 0xA1),
+            named(257, 0xD7C3_8241, 0xA2),
+            named(258, 0x0149_D3C3, 0xA3),
+        ];
+        let mut flat: Vec<&Sgd5Resource> = stated.iter().collect();
+        head_order(&mut flat);
+        let head: Vec<(u32, u16)> = flat.iter().map(|r| (r.semantic_hash, r.slot)).collect();
+        assert_eq!(
+            head,
+            [(MATERIAL_ID, 259), (0xA2, 257), (0xA1, 256), (0xA3, 258)]
+        );
+        // An effect that lacks one of the three names is left in its registers' order.
+        let mut two: Vec<&Sgd5Resource> = stated[..2].iter().collect();
+        head_order(&mut two);
+        assert_eq!(two.len(), 2);
+        assert_eq!(two[0].slot, 256);
     }
 
     fn records() -> Vec<Record> {

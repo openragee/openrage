@@ -94,11 +94,15 @@ pub fn watch(module: &mut naga::Module, caps: &[u32], discard: bool) -> Result<W
         added: Watched::default(),
     };
     for (_, function) in module.functions.iter_mut() {
-        watch.function(function, false);
+        let wave_helper = function
+            .name
+            .as_deref()
+            .is_some_and(|name| name.starts_with("wave_"));
+        watch.function(function, false, !wave_helper);
     }
     for entry in module.entry_points.iter_mut() {
         let fragment = discard && entry.stage == naga::ShaderStage::Fragment;
-        watch.function(&mut entry.function, fragment);
+        watch.function(&mut entry.function, fragment, true);
     }
     Ok(watch.added)
 }
@@ -125,7 +129,7 @@ struct Shared {
 }
 
 impl Watch<'_> {
-    fn function(&mut self, function: &mut naga::Function, discard: bool) {
+    fn function(&mut self, function: &mut naga::Function, discard: bool, charge_budget: bool) {
         let before = function.expressions.len();
         let mut add = |e| function.expressions.append(e, Span::UNDEFINED);
         let shared = Shared {
@@ -138,7 +142,7 @@ impl Watch<'_> {
         };
         let loops = self.next;
         let body = std::mem::take(&mut function.body);
-        let mut body = self.block(function, &shared, body, discard);
+        let mut body = self.block(function, &shared, body, discard, charge_budget);
         if discard && !matches!(body.last(), Some(S::Return { .. })) {
             for statement in killed(function, &shared) {
                 body.push(statement, Span::UNDEFINED);
@@ -157,12 +161,13 @@ impl Watch<'_> {
         shared: &Shared,
         block: naga::Block,
         discard: bool,
+        charge_budget: bool,
     ) -> naga::Block {
         let mut out = naga::Block::with_capacity(block.len());
         for (statement, span) in block.span_into_iter() {
             match statement {
                 S::Block(inner) => {
-                    let inner = self.block(function, shared, inner, discard);
+                    let inner = self.block(function, shared, inner, discard, charge_budget);
                     out.push(S::Block(inner), span);
                 }
                 S::If {
@@ -170,8 +175,8 @@ impl Watch<'_> {
                     accept,
                     reject,
                 } => {
-                    let accept = self.block(function, shared, accept, discard);
-                    let reject = self.block(function, shared, reject, discard);
+                    let accept = self.block(function, shared, accept, discard, charge_budget);
+                    let reject = self.block(function, shared, reject, discard, charge_budget);
                     out.push(
                         S::If {
                             condition,
@@ -184,7 +189,7 @@ impl Watch<'_> {
                 S::Switch { selector, cases } => {
                     let cases = (cases.into_iter())
                         .map(|case| naga::SwitchCase {
-                            body: self.block(function, shared, case.body, discard),
+                            body: self.block(function, shared, case.body, discard, charge_budget),
                             ..case
                         })
                         .collect();
@@ -198,8 +203,9 @@ impl Watch<'_> {
                     let cap = self.caps[self.next];
                     let at = self.next;
                     self.next += 1;
-                    let mut body = self.block(function, shared, body, discard);
-                    let continuing = self.block(function, shared, continuing, discard);
+                    let mut body = self.block(function, shared, body, discard, charge_budget);
+                    let continuing =
+                        self.block(function, shared, continuing, discard, charge_budget);
                     let local = function.local_variables.append(
                         naga::LocalVariable {
                             name: Some(format!("{TURNS}{at}")),
@@ -216,7 +222,7 @@ impl Watch<'_> {
                         },
                         span,
                     );
-                    let mut guarded = guard(function, shared, local, cap);
+                    let mut guarded = guard(function, shared, local, cap, charge_budget);
                     guarded.append(&mut body);
                     out.push(
                         S::Loop {
@@ -260,12 +266,15 @@ fn killed(function: &mut naga::Function, shared: &Shared) -> [S; 2] {
 }
 
 /// The statements a watched loop's turn starts with: leave, marking the invocation capped, once
-/// it was capped, the loop has turned `cap` times or the invocation its budget; else count.
+/// it was capped, the loop has turned `cap` times or (when `charge_budget` is set) the invocation
+/// its budget; else count. Synthesized `wave_*` helpers pass `charge_budget = false` so fixed-bound
+/// 64-lane software wave reductions do not exhaust a stage's invocation budget.
 fn guard(
     function: &mut naga::Function,
     shared: &Shared,
     local: Handle<E>,
     cap: u32,
+    charge_budget: bool,
 ) -> naga::Block {
     let e = &mut function.expressions;
     let mut add = |x| e.append(x, Span::UNDEFINED);
@@ -276,6 +285,30 @@ fn guard(
     let held = add(E::Load {
         pointer: shared.capped,
     });
+    let range = naga::Range::new_from_bounds;
+    if !charge_budget {
+        let leave = add(binary(Bo::LogicalOr, held, full));
+        let next = add(binary(Bo::Add, own, shared.one));
+        return naga::Block::from_vec(vec![
+            S::Emit(range(own, leave)),
+            S::If {
+                condition: leave,
+                accept: naga::Block::from_vec(vec![
+                    S::Store {
+                        pointer: shared.capped,
+                        value: shared.yes,
+                    },
+                    S::Break,
+                ]),
+                reject: naga::Block::new(),
+            },
+            S::Emit(range(next, next)),
+            S::Store {
+                pointer: local,
+                value: next,
+            },
+        ]);
+    }
     let total = add(E::Load {
         pointer: shared.turns,
     });
@@ -284,7 +317,6 @@ fn guard(
     let leave = add(binary(Bo::LogicalOr, either, spent));
     let next = add(binary(Bo::Add, own, shared.one));
     let counted = add(binary(Bo::Add, total, shared.one));
-    let range = naga::Range::new_from_bounds;
     naga::Block::from_vec(vec![
         S::Emit(range(own, leave)),
         S::If {
@@ -391,5 +423,59 @@ fn run(n: u32) -> u32 {
             })
             .collect();
         assert_eq!(caps, [100, UNSHOWN_CAP]);
+    }
+
+    #[test]
+    fn wave_helper_loops_enforce_their_own_cap_without_charging_invocation_turns() {
+        let wgsl = "
+fn wave_fold_or(n: u32) -> u32 {
+    var i: u32 = 0u;
+    loop { if i >= 64u { break; } i = i + 1u; }
+    return i + n;
+}
+@compute @workgroup_size(1) fn main() {
+    var k: u32 = 0u;
+    loop { if k >= 4u { break; } k = wave_fold_or(k); }
+}";
+        let mut module = naga::front::wgsl::parse_str(wgsl).expect("WGSL parses");
+        let watched = watch(&mut module, &[260, 64], false).expect("watched");
+        assert_eq!(watched.loops, 2);
+        assert_eq!(guarded(&module), [true, true]);
+        let turns_handle = module
+            .global_variables
+            .iter()
+            .find_map(|(h, g)| (g.name.as_deref() == Some(TURNS)).then_some(h))
+            .expect("loop_turns global");
+        let stores_turns = |f: &naga::Function| {
+            fn in_block(
+                f: &naga::Function,
+                block: &naga::Block,
+                turns: Handle<naga::GlobalVariable>,
+            ) -> bool {
+                block.iter().any(|s| match s {
+                    S::Store { pointer, .. } => {
+                        matches!(f.expressions[*pointer], E::GlobalVariable(g) if g == turns)
+                    }
+                    S::Block(b) => in_block(f, b, turns),
+                    S::If { accept, reject, .. } => {
+                        in_block(f, accept, turns) || in_block(f, reject, turns)
+                    }
+                    S::Loop {
+                        body, continuing, ..
+                    } => in_block(f, body, turns) || in_block(f, continuing, turns),
+                    _ => false,
+                })
+            }
+            in_block(f, &f.body, turns_handle)
+        };
+        let (_, wave_fn) = module.functions.iter().next().expect("wave helper");
+        assert!(
+            !stores_turns(wave_fn),
+            "wave helper should not charge global loop_turns"
+        );
+        assert!(
+            stores_turns(&module.entry_points[0].function),
+            "entry point loop should still charge global loop_turns"
+        );
     }
 }

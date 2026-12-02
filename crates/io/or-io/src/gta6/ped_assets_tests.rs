@@ -63,6 +63,8 @@ fn state(name: u32, drawable: u64, albedo: u64, more: Vec<(u32, u64)>) -> AssetS
         normal: 0xB1,
         material: 0xD1,
         more,
+        cull_group: 0,
+        cull_masks: Vec::new(),
     }
 }
 
@@ -71,6 +73,10 @@ fn kit(id: u32, template_name: u32, states: Vec<AssetState>) -> AssetKit {
         id,
         template_name,
         category: 0,
+        palette: 0,
+        tints: [255; 3],
+        layered: 0,
+        tags: Vec::new(),
         states,
     }
 }

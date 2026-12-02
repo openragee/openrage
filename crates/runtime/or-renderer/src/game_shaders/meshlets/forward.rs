@@ -79,10 +79,6 @@ pub(super) fn dual_sourced(fragment: &mut naga::Module) -> usize {
 /// The lit frame's format: light in its own units, which a half float holds and blends.
 pub(super) const LIT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// Why a scene of forward surfaces alone is not drawn.
-pub(super) const ALONE: &str =
-    "its forward surfaces are laid over a lit frame, and no surface of the model draws the targets it is lit from";
-
 /// The colour target the pass of a forward surface is built with.
 pub(super) fn target(forward: &Forward) -> wgpu::ColorTargetState {
     wgpu::ColorTargetState {

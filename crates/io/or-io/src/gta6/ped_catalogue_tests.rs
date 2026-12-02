@@ -109,6 +109,10 @@ fn asset_kit(id: u32, template_name: u32, states: &[(u32, u64)]) -> AssetKit {
         id,
         template_name,
         category: 0,
+        palette: 0,
+        tints: [255; 3],
+        layered: 0,
+        tags: Vec::new(),
         states: (states.iter())
             .map(|&(name, drawable)| AssetState {
                 name,
@@ -117,6 +121,8 @@ fn asset_kit(id: u32, template_name: u32, states: &[(u32, u64)]) -> AssetKit {
                 normal: 0,
                 material: 0,
                 more: Vec::new(),
+                cull_group: 0,
+                cull_masks: Vec::new(),
             })
             .collect(),
     }
@@ -214,4 +220,105 @@ fn a_tree_that_is_no_catalogue_or_states_no_kits_is_refused_by_name() {
         open(&[0u8; 0x60], &[]),
         Err(PedCatalogueError::NotACatalogue(0))
     ));
+}
+
+#[test]
+fn a_worn_state_takes_each_word_and_its_palette_from_the_nearest_kit_that_states_one() {
+    // A tone's kit states an albedo alone; its template the rest; that one's template a palette.
+    let mut tone = asset_kit(1, 2, &[(7, 0)]);
+    tone.states[0].albedo = 0xA1;
+    let mut template = asset_kit(2, 3, &[(7, 0xD2)]);
+    (template.states[0].albedo, template.states[0].normal) = (0xA2, 0xB2);
+    template.states[0].more = vec![(9, 0xF2)];
+    let mut root = asset_kit(3, 0, &[(7, 0xD3)]);
+    (root.states[0].material, root.palette, root.tints) = (0xC3, 0x50, [4, 5, 6]);
+    root.layered = 0x60;
+    root.states[0].more = vec![(9, 0xF3), (8, 0xE3)];
+    let catalogue = PedCatalogue {
+        asset_lists: vec![vec![tone, template, root]],
+        set_lists: Vec::new(),
+    };
+    let tone = &catalogue.asset_lists[0][0];
+    let worn = catalogue.worn_state(tone, 7);
+    let words = (worn.drawable, worn.albedo, worn.normal, worn.material);
+    assert_eq!(words, (0xD2, 0xA1, 0xB2, 0xC3));
+    assert_eq!(worn.more, [(9, 0xF2), (8, 0xE3)]);
+    assert_eq!(catalogue.worn_palette(tone), Some((0x50, [4, 5, 6])));
+    assert_eq!(catalogue.worn_layered(tone), 0x60);
+    // A state no kit of the chain states is worn as nothing.
+    assert_eq!(catalogue.worn_state(tone, 8).drawable, 0);
+}
+
+#[test]
+fn cull_group_and_masks_inherit_up_templates_and_combine_across_other_worn_kits() {
+    let feet_group = 0xE062_2B84;
+    let mut shoes_mask = [0u8; 32];
+    shoes_mask[27] = 0x80;
+    let mut dress_mask = [0u8; 32];
+    dress_mask[27] = 0x01;
+    dress_mask[28] = 0x3F;
+
+    let mut feet_kit = asset_kit(1, 0, &[(7, 0xD1)]);
+    feet_kit.states[0].cull_group = feet_group;
+
+    let mut shoes_tpl = asset_kit(2, 0, &[(7, 0xD2)]);
+    shoes_tpl.states[0].cull_masks = vec![(feet_group, shoes_mask)];
+    let shoes_kit = asset_kit(3, 2, &[(7, 0xD3)]);
+
+    let mut dress_kit = asset_kit(4, 0, &[(7, 0xD4)]);
+    dress_kit.states[0].cull_masks = vec![(feet_group, dress_mask)];
+
+    let catalogue = PedCatalogue {
+        asset_lists: vec![vec![feet_kit, shoes_tpl, shoes_kit, dress_kit]],
+        set_lists: Vec::new(),
+    };
+    let s_feet = catalogue.worn_state(&catalogue.asset_lists[0][0], 7);
+    let s_shoes = catalogue.worn_state(&catalogue.asset_lists[0][2], 7);
+    let s_dress = catalogue.worn_state(&catalogue.asset_lists[0][3], 7);
+    assert_eq!(s_feet.cull_group, feet_group);
+    assert_eq!(s_shoes.cull_masks, vec![(feet_group, shoes_mask)]);
+
+    let worn = [(1, &s_feet), (3, &s_shoes), (4, &s_dress)];
+    let combined = PedCatalogue::cull_mask_for(&worn, feet_group, 1);
+    assert_eq!(combined[27], 0x81);
+    assert_eq!(combined[28], 0x3F);
+    // A kit with no cull group receives an all-zero mask.
+    assert_eq!(PedCatalogue::cull_mask_for(&worn, 0, 1), [0; 32]);
+}
+
+#[test]
+fn tiered_cull_masks_merge_tiers_one_and_two_and_ignore_higher_tiers() {
+    let target_group = 0x1579_3985;
+    let mut base_mask = vec![0u8; 32];
+    base_mask[1] = 0xA8;
+    let mut tier1_mask = vec![0u8; 32];
+    tier1_mask[0] = 0xC0;
+    let mut tier2_mask = vec![0u8; 32];
+    tier2_mask[2] = 0x18;
+    let mut tier3_mask = vec![0u8; 32];
+    tier3_mask[3] = 0xFF;
+
+    let mut inst = MetaInstance::new(n(0x37E5_2277));
+    inst.set(
+        n(CULL_MASKS),
+        Value::Map(vec![(hash(target_group), Value::ByteArray(base_mask))]),
+    );
+    inst.set(
+        n(CULL_MASKS_TIERED),
+        Value::Map(vec![(
+            hash(target_group),
+            Value::Map(vec![
+                (Value::Int(1), Value::ByteArray(tier1_mask)),
+                (Value::Int(2), Value::ByteArray(tier2_mask)),
+                (Value::Int(3), Value::ByteArray(tier3_mask)),
+            ]),
+        )]),
+    );
+    let parsed = cull_masks_of(&Members(&inst));
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].0, target_group);
+    assert_eq!(parsed[0].1[0], 0xC0, "tier-1 bits merged");
+    assert_eq!(parsed[0].1[1], 0xA8, "base bits kept");
+    assert_eq!(parsed[0].1[2], 0x18, "tier-2 bits merged");
+    assert_eq!(parsed[0].1[3], 0x00, "tier-3 bits excluded");
 }

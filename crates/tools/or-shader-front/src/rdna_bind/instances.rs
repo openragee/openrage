@@ -42,10 +42,13 @@ impl InstanceRecord {
             rows,
             rows_before: rows,
             fade: 1.0,
-            zero: [0; 4],
+            // Dword at +0x70 (`zero[3]`) is unpacked as an RGBA8 colour tint by instanced emissive
+            // pixel stages (`standard_emissive_layer_inst`); at nought they render pure black.
+            zero: [0, 0, 0, 0xFFFF_FFFF],
             colour: 0xFFFF_FFFF,
             tint_row: 0,
-            before_w: 0.0,
+            // Read as the instance emissive multiplier by instanced emissive pixel stages.
+            before_w: 1.0,
         }
     }
 
@@ -74,4 +77,19 @@ const TINTS: [u32; 2] = [0x8E78_E380, 0xFAC2_2BE4];
 // alone is let through with the fade at full.
 pub(super) fn reads_unsettled(feeds: &[Fed]) -> bool {
     (feeds.iter()).any(|fed| TINTS.iter().any(|hash| fed.feed == Feed::Zero(Some(*hash))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instance_at_rest_states_white_tint_and_unit_emissive_scale_for_instanced_pixel_stages() {
+        let bytes = InstanceRecord::at_rest(IDENTITY).bytes();
+        assert_eq!(bytes.len(), BYTES as usize);
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(word(0x70), 0xFFFF_FFFF, "RGBA8 tint at +0x70");
+        assert_eq!(word(0x74), 0xFFFF_FFFF, "no light controller at +0x74");
+        assert_eq!(word(0x7C), 1.0f32.to_bits(), "emissive scale at +0x7C");
+    }
 }

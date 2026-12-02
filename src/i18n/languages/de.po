@@ -17529,9 +17529,6 @@ msgstr "In einem GTA VI-Archiv"
 msgid "This key changes the length of its clip's data, so its archive will be saved rebuilt, which the game refuses because only its maker can sign the table."
 msgstr "Dieser Schlüssel ändert die Länge der Daten seines Clips, daher wird sein Archiv neu aufgebaut gespeichert, was das Spiel ablehnt, weil nur sein Hersteller die Tabelle signieren kann."
 
-msgid "its part's state {state} has a wrinkle map, and the number the game then sets to have its pixel program sample the map is not read"
-msgstr "der Zustand {state} seines Teils hat eine Faltenkarte, und die Zahl, die das Spiel dann setzt, damit sein Pixelprogramm die Karte abtastet, ist nicht gelesen"
-
 msgid "Drawn by their forward passes, laid over the lit frame before it is toned: {count} of those surfaces"
 msgstr "Von ihren Vorwärtsdurchgängen gezeichnet, über das beleuchtete Bild gelegt, bevor es seine Tonkurve erhält: {count} dieser Flächen"
 

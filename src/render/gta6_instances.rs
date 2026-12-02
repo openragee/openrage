@@ -18,14 +18,14 @@ pub(crate) fn records(placement: [f32; 12]) -> Vec<u8> {
         .repeat(RECORDS)
 }
 
-/// `surface`, drawn by `pass`, once for each of `placements` where its mesh stage reads records of
-/// instances, and as it is where it reads none.
+/// `surface`, drawn by `pass`, once for each of `placements` where a stage reads records of
+/// instances, and as it is where none does.
 pub(crate) fn placed(
     pass: &Gta6ShadingPass,
     surface: MeshletSurface,
     placements: &[[f32; 12]],
 ) -> Vec<MeshletSurface> {
-    let fed: Vec<_> = (pass.mesh.feeds.iter())
+    let fed: Vec<_> = (pass.mesh.feeds.iter().chain(&pass.pixel.feeds))
         .filter(|fed| fed.feed == Filled::InstanceRecords)
         .collect();
     if fed.is_empty() {

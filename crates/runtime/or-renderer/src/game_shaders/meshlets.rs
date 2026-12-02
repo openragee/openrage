@@ -37,6 +37,10 @@ const ARRAY_ENTRIES: u32 = 4096;
 /// The buffers and textures of one stage a device is asked for where its adapter has them: a
 /// translated program binds each buffer the game fills, which is more than a device gives unasked.
 const STAGE_BINDINGS: u32 = 64;
+/// The textures of one stage a device is asked for where its adapter has them: a pass of a
+/// layered material binds each texture its layers can number, 73 for a ped's garment and 219
+/// for one that is blended, which is more than the buffers of a stage.
+const STAGE_TEXTURES: u32 = 256;
 
 /// A developer's aids for reading what a translated pass does, from the environment variable
 /// `OPENRAGE_GTA6_SHADED`: words separated by commas. `target=N` shows a target raw in place
@@ -142,10 +146,11 @@ pub fn device_needs(
         limits.max_uniform_buffers_per_shader_stage,
         has.max_uniform_buffers_per_shader_stage,
     );
-    limits.max_sampled_textures_per_shader_stage = raised(
-        limits.max_sampled_textures_per_shader_stage,
-        has.max_sampled_textures_per_shader_stage,
-    );
+    limits.max_sampled_textures_per_shader_stage = (limits.max_sampled_textures_per_shader_stage)
+        .max(
+            has.max_sampled_textures_per_shader_stage
+                .min(STAGE_TEXTURES),
+        );
     limits.max_samplers_per_shader_stage = raised(
         limits.max_samplers_per_shader_stage,
         has.max_samplers_per_shader_stage,
@@ -383,6 +388,9 @@ pub struct MeshletScene {
     number: u64,
     /// The ground laid under the model, drawn into the targets after its surfaces.
     ground: ground::Ground,
+    /// Strand hair ribbons (scalp hair, beards, brows, lashes) drawn into the targets after the
+    /// model's surfaces so the game's deferred lighting lights them.
+    hair: hair::Hair,
     /// The map whose first row the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
@@ -1454,13 +1462,19 @@ impl MeshletScene {
         let (laid, passes): (Vec<_>, Vec<_>) =
             (passes.into_iter()).partition(|(_, surface, _)| surface.forward.is_some());
         if passes.is_empty() {
-            return match (waiting.is_empty(), refused.is_empty()) {
-                (false, _) => Ok(None),
-                (true, false) => Err(refused.swap_remove(0).1),
-                (true, true) => Err(forward::ALONE.to_string()),
-            };
+            if !waiting.is_empty() {
+                return Ok(None);
+            }
+            if laid.is_empty() {
+                return Err(refused.swap_remove(0).1);
+            }
         }
-        let formats = passes[0].2.formats.clone();
+        let formats = match passes.first() {
+            Some((_, _, built)) => built.formats.clone(),
+            // Forward-only scene: the four deferred targets stay cleared (or hold only the
+            // ground) and the forward surfaces draw over the lit frame.
+            None => vec![Some(wgpu::TextureFormat::Rgba8Unorm); TARGETS],
+        };
         let mut draws = Vec::with_capacity(surfaces.len());
         let mut made = shared::Made::default();
         for (at, surface, built) in passes {
@@ -1544,6 +1558,7 @@ impl MeshletScene {
             &mut made,
         )?;
         let ground = ground::Ground::new(device, &formats);
+        let hair = hair::Hair::new(device, &formats);
         Ok(Some(Self {
             draws,
             made,
@@ -1564,6 +1579,7 @@ impl MeshletScene {
             frame_light: Default::default(),
             number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             ground,
+            hair,
             shadow_map,
             matrices,
             rest: Vec::new(),
@@ -1641,6 +1657,14 @@ impl MeshletScene {
     // writer of the mask that is no pass of the scene's among them: the meter reads the mask.
     pub fn forget(&self) {
         self.kept.take();
+    }
+
+    /// Drop the lighting passes bound to this scene and bump its number so its caller reads back
+    /// the material kinds the targets hold again after a map rebind or camera cut.
+    pub fn recheck_lighting(&mut self) {
+        *self.frame_light.get_mut() = None;
+        self.number = PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.forget();
     }
 
     /// Draw every surface with the most vertices an instance has, or with `most` false as fitted to it.
@@ -1739,6 +1763,12 @@ impl MeshletScene {
     }
 
     /// Write what moved of this frame's view and light, and take in what a recording draws again for it.
+    /// Upload strand hair ribbon vertices to draw into the deferred G-buffer alongside the model.
+    pub fn set_hair(&mut self, device: &wgpu::Device, vertices: &[HairVertex]) {
+        self.hair.set_vertices(device, vertices);
+        self.kept.borrow_mut().stale.targets = true;
+    }
+
     pub fn update(&self, queue: &wgpu::Queue, lighting: &Lighting) {
         self.calls.set(MeshletCalls::default());
         let cast = sun_shadow::cast_of(&lighting.sky).filter(|_| !self.casts_no_shadow());
@@ -1758,11 +1788,12 @@ impl MeshletScene {
         self.over.update(lighting.camera);
         if writes.view || writes.light {
             let (written, moved) = self.ground.write(queue, lighting);
+            let hair_written = self.hair.write(queue, lighting);
             // The ground is a surface of the targets: one that moved is drawn into them again.
             self.kept.borrow_mut().stale.targets |= moved;
             self.count(|calls| {
-                calls.writes += 1;
-                calls.written += written as u64;
+                calls.writes += 1 + u32::from(hair_written > 0);
+                calls.written += (written + hair_written) as u64;
             });
         }
         if let (Some(tile), true) = (tile, writes.matrices) {
@@ -1875,6 +1906,12 @@ impl MeshletScene {
             multiview_mask: None,
         });
         self.draw_surfaces(&mut pass, false);
+        if self.hair.record(&mut pass) {
+            self.count(|calls| {
+                calls.draws += 1;
+                calls.binds += 1;
+            });
+        }
         if self.ground.record(&mut pass) {
             self.count(|calls| {
                 calls.draws += 2;
@@ -1899,6 +1936,7 @@ mod frame_shadow;
 mod frame_steps;
 mod frame_tone;
 mod ground;
+mod hair;
 mod resolve;
 mod scene;
 mod shared;
@@ -1914,6 +1952,7 @@ pub use frame_light::{
 pub use frame_shadow::Cascades;
 pub use frame_steps::{FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages};
 pub use frame_tone::{Curve, Filmic, FrameTone, FrameToneStages, Tone};
+pub use hair::HairVertex;
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;

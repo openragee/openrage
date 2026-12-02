@@ -142,7 +142,7 @@ fn read_archive(path: &Path) -> Option<Index> {
 }
 
 /// The version of what is kept of a ped index: a change to it takes another.
-const KEPT_VERSION: u32 = 1;
+const KEPT_VERSION: u32 = 4;
 /// The most a kept ped index inflates to.
 const KEPT_BYTES: usize = 1 << 30;
 
@@ -266,7 +266,7 @@ static BUILT: Mutex<BTreeMap<PathBuf, Slot>> = Mutex::new(BTreeMap::new());
 
 /// The index of the install or folder at `root`: `None` while a worker reads it, which the first
 /// ask starts.
-fn under(root: &Path) -> Option<Arc<Index>> {
+pub(crate) fn under(root: &Path) -> Option<Arc<Index>> {
     let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(slot) = built.get(root) {
         return slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -289,18 +289,44 @@ pub(crate) fn joined(index: &Index, name: &str) -> Option<PedTextures> {
     ped_assets::join(word, &index.catalogues, &index.lists)
 }
 
-/// What the active GTA VI drawable joins to; `None` where the document shows no such drawable
-/// in a folder. The first ask has a worker read the index of its install.
-pub(crate) fn worn(state: &crate::state::AppState) -> Option<Worn> {
+/// The textures of each drawable a run shows as a ped's part, by the drawable's word: what the
+/// character that wears it states, which the join by a drawable's name alone cannot tell.
+static DRESSED: Mutex<Option<Arc<BTreeMap<u64, PedTextures>>>> = Mutex::new(None);
+
+/// Have the drawables shown from now on wear `parts`, each by its word, or what they join to.
+pub(crate) fn dress(parts: Option<BTreeMap<u64, PedTextures>>) {
+    *DRESSED.lock().unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
+}
+
+/// What [`dress`] gave the drawable named `name`.
+pub(crate) fn dressed(name: &str) -> Option<PedTextures> {
+    let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    dressed?.get(&ped_assets::drawable_word(name)).cloned()
+}
+
+/// The key of every texture [`dress`] gave a drawable.
+pub(crate) fn dressed_keys() -> Vec<u64> {
+    let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let parts = dressed.iter().flat_map(|parts| parts.values());
+    parts
+        .flat_map(|t| {
+            [t.albedo, t.normal]
+                .into_iter()
+                .chain(t.named.iter().map(|n| n.1))
+        })
+        .collect()
+}
+
+/// What the GTA VI drawable named `name` the active document shows joins to; `None` where the
+/// document is in no folder. The first ask has a worker read the index of its install.
+pub(crate) fn worn(state: &crate::state::AppState, name: &str) -> Option<Worn> {
+    if let Some(worn) = dressed(name) {
+        return Some(Worn::Joined(Some(worn)));
+    }
     let doc = state.active_document()?;
-    let crate::state::DocPayload::Gta6Drawable(resource) = &doc.payload else {
-        return None;
-    };
-    let selection = state.selection.selected(doc.id);
-    let drawable = crate::state::gta6_resource::drawable_of(resource, selection)?;
     let root = crate::state::gta6_texture_index::root_of(state, doc)?;
     Some(match under(&root) {
-        Some(index) => Worn::Joined(joined(&index, &drawable.name)),
+        Some(index) => Worn::Joined(joined(&index, name)),
         None => Worn::Reading,
     })
 }
@@ -320,6 +346,10 @@ mod tests {
                 id: 7,
                 template_name: 0,
                 category: 2,
+                palette: 0,
+                tints: [255; 3],
+                layered: 0,
+                tags: Vec::new(),
                 states: vec![AssetState {
                     name: BASE,
                     drawable: 0xD1,
@@ -327,6 +357,8 @@ mod tests {
                     normal: 0xB1,
                     material: 0xC1,
                     more: vec![(3, 0xF3)],
+                    cull_group: 0,
+                    cull_masks: Vec::new(),
                 }],
             }]],
             set_lists: Vec::new(),
@@ -335,6 +367,8 @@ mod tests {
         let entry = TextureEntry {
             word: 0xF2,
             names: vec![(WRINKLE_MASK, 0xF3)],
+            slod_colour: [0; 4],
+            tinted: false,
         };
         list.wrinkles.insert(0xF2, entry);
         let part = KeptArchive {

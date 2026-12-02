@@ -53,6 +53,9 @@ const COVERED: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/fram
 const SHADOW: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_shadow.rs";
 const GROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/ground.rs";
 const APP_FRAME_LIGHT: &str = "src/render/gta6_frame_light.rs";
+const HAIR: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/hair.rs";
+/// The row that draws GTA VI's surfaces by its own programs.
+const SURFACES: &str = "R74o";
 /// The row that feeds a GTA VI world's light by the game's own programs.
 const WORLD_LIGHT: &str = "R74p";
 const FORWARD: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/forward.rs";
@@ -97,6 +100,12 @@ const LEDGER: &[Entry] = &[
         "format!(\"{RESOLVE}{AROUND}\")",
         "the light from all around a GTA VI model, written by the editor for the game's lighting programs to read",
         debt("GTA VI's own programs that gather the light from all around", WORLD_LIGHT),
+    ),
+    entry(
+        HAIR,
+        "HAIR",
+        "a GTA VI ped's strand hair written into the deferred targets as ribbons by the editor's own program",
+        debt("GTA VI's own hair programs", SURFACES),
     ),
     entry(
         CONES,
@@ -151,6 +160,7 @@ const LEDGER: &[Entry] = &[
 /// The debts as they are pinned: a debt entered in the ledger and not here fails, and so does one here that the ledger lost.
 const PINNED_DEBTS: &[(&str, &str, &str)] = &[
     (AROUND, "format!(\"{RESOLVE}{AROUND}\")", WORLD_LIGHT),
+    (HAIR, "HAIR", SURFACES),
     (FORWARD, "source", FRAME_LIGHT),
     (TRACE, "rays_program()", FRAME_LIGHT),
 ];

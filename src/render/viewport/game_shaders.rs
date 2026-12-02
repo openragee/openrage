@@ -588,9 +588,20 @@ impl RenderBridge {
                 return Some(Err(building.to_string()));
             }
             (Ok(Some(mut scene)), None) => {
+                if let Some(hair) = crate::render::gta6_hair::active() {
+                    scene.set_hair(&self.device, &hair);
+                }
                 // A surface the device has no pass for, or none yet, is drawn as Material beside
                 // the others
                 let (mut rest, mut why) = (meshlets.rest.clone(), meshlets.why.clone());
+                for (at, reason) in &scene.refused {
+                    let effect = meshlets.of.get(*at).map(|(_, effect)| effect.as_str());
+                    tracing::warn!(
+                        effect,
+                        reason,
+                        "the device refused a GTA VI surface's own pass"
+                    );
+                }
                 let refused = scene.refused.iter().map(|(at, why)| (at, why.as_str()));
                 let waiting = scene.waiting.iter().map(|at| (at, building));
                 for (at, reason) in refused.chain(waiting) {

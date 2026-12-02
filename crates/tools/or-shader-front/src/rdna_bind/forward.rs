@@ -133,21 +133,37 @@ impl Forward {
 /// byte 16, and a pixel whose weight is under one is discarded; the rest at nought switches the
 /// alpha system's depth test and the water's clip off.
 // A lit program takes the light it adds and the colour it lets through towards nothing and towards
-// one by the fade: at nought a lit surface is not there. The engine sets it to one for a draw
-// that is not fading.
-const FADE: u32 = 0xE688_861E;
+// one by the fade: at nought a lit surface is not there. Deferred cutout pixel stages also
+// multiply alpha by byte 0 before testing it, so at nought every pixel is discarded. The engine
+// sets it to one for a draw that is not fading.
+pub(super) const FADE: u32 = 0xE688_861E;
 /// The fade of an entity drawn whole, and the stipple's four weights.
 const FADE_WHOLE: f32 = 1.0;
+
+/// The draw's fade record as the game leaves it for a draw that is not fading: entity fade 1.0 at
+/// byte 0 and four stipple weights of 1.0 at bytes 16..32.
+pub(super) fn fade_at_rest() -> Vec<u8> {
+    let mut bytes = floats_at(128, 16, &[FADE_WHOLE; 4]);
+    bytes[..4].copy_from_slice(&FADE_WHOLE.to_le_bytes());
+    bytes
+}
 /// The frame's scale, 16 bytes: what multiplies the colour a pass exports (+4), what it samples
 /// of light the frame's size (+0) and the probe's light (+8). One where nothing pre-exposes.
-const FRAME_SCALE: u32 = 0xDAAF_2AC8;
+pub(super) const FRAME_SCALE: u32 = 0xDAAF_2AC8;
+
+/// The frame's scale at rest: 1.0 in the first three floats, matching `frame_light`.
+pub(super) fn frame_scale_at_rest() -> Vec<u8> {
+    floats_at(16, 0, &[1.0; 3])
+}
+
 /// `g_TransmittanceVolume`, the fog's transmittance, which multiplies the colour.
 const TRANSMITTANCE: u32 = 0xBFBD_3BEC;
 /// The screen layer's transmittance, which stands in for the fog's where that layer is entered.
 const LAYER_TRANSMITTANCE: u32 = 0x8395_00C2;
-/// The pools of an entity's records a forward program multiplies its colour by: a light's
-/// intensity, colour and two maps (24 bytes a record), and a scale in the high half of +12 (32).
-const LIGHT_RECORDS: u32 = 0x7543_300E;
+/// The pools of an entity's records a forward or deferred emissive program multiplies its colour
+/// by: a light's intensity, colour and two maps (24 bytes a record), and a scale in the high half
+/// of +12 (32).
+pub(super) const LIGHT_RECORDS: u32 = 0x7543_300E;
 const ENTITY_RECORDS: u32 = 0x598E_AD6B;
 
 /// The first record of the pool `0x7543300E` (24 bytes), which a draw whose record is noughts picks.
@@ -316,12 +332,8 @@ pub(super) fn floats_at(len: usize, at: usize, floats: &[f32]) -> Vec<u8> {
 fn rest_of(forward: Forward, hash: u32) -> Option<Rest> {
     let lit = forward == Forward::Lit;
     match hash {
-        FADE => {
-            let mut bytes = floats_at(128, 16, &[FADE_WHOLE; 4]);
-            bytes[..4].copy_from_slice(&FADE_WHOLE.to_le_bytes());
-            Some(Rest::Bytes(bytes))
-        }
-        FRAME_SCALE => Some(Rest::Bytes(floats_at(16, 0, &[1.0; 3]))),
+        FADE => Some(Rest::Bytes(fade_at_rest())),
+        FRAME_SCALE => Some(Rest::Bytes(frame_scale_at_rest())),
         TRANSMITTANCE | LAYER_TRANSMITTANCE => Some(Rest::White),
         LIGHT_RECORDS => Some(Rest::Bytes(LightRecord::AT_REST.bytes())),
         ENTITY_RECORDS => Some(Rest::Bytes(EntityRecord::AT_REST.bytes())),
@@ -400,17 +412,17 @@ fn byte_of(place: &str) -> Option<u32> {
 /// stated index that the frame neither states nor keeps it from reaching.
 // ponytail: the constant-buffer form alone; the record's twin read by address starts after a
 // header, and its stated places are not checked. Check them when a stage reads one.
-// `more` is one more range a stage of another kind may read: a lighting pass's.
+// `more` holds additional ranges a stage of another kind may read: a lighting pass's.
 pub(super) fn unestablished(
     module: &naga::Module,
     feeds: &[Fed],
-    more: Option<(u32, u32)>,
+    more: &[(u32, u32)],
 ) -> Option<Unfed> {
     let read = super::shading::reads(module);
     let viewed = (feeds.iter())
         .filter(|fed| fed.feed == Feed::Frame(Frame::ViewLighting) && fed.header.is_none());
     let allowed = |byte: u32| {
-        (VIEW_LIGHTING_READ.iter().chain(&more)).any(|(from, to)| (*from..*to).contains(&byte))
+        (VIEW_LIGHTING_READ.iter().chain(more)).any(|(from, to)| (*from..*to).contains(&byte))
     };
     for fed in viewed {
         let places = read.get(&(fed.group, fed.binding)).into_iter().flatten();
@@ -515,5 +527,18 @@ mod tests {
             "the emissive scale whole at +12"
         );
         assert!(entity[16..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn fade_at_rest_states_whole_entity_fade_and_four_stipple_weights() {
+        let fade = fade_at_rest();
+        assert_eq!(fade.len(), 128);
+        let float = |at: usize| f32::from_le_bytes(fade[at..at + 4].try_into().unwrap());
+        assert_eq!(float(0), 1.0, "entity fade at +0");
+        for i in 0..4 {
+            assert_eq!(float(16 + 4 * i), 1.0, "stipple weight {i}");
+        }
+        assert!(fade[4..16].iter().all(|&b| b == 0));
+        assert!(fade[32..].iter().all(|&b| b == 0));
     }
 }

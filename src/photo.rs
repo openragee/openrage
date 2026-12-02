@@ -22,7 +22,7 @@ use or_renderer::MeshVertex;
 const USAGE: &str = "\
 Usage: openrage-cli photo <FOLDER> --out <DIR> [--size <PX>]
        openrage-cli photo --game [--name <GLOB>] --out <DIR> [--size <PX>]
-       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] [--turn <DEG>] [--shaded] [--look <YAW,PITCH,LENS>] [--shadow] --out <DIR> [--size <PX>]
+       openrage-cli photo --gta6 --under <PATH> [--only <FILE>] [--layers <FILE>] [--surfaces <FILE>] [--wheels <FILE>] [--parts <FILE>] [--kits <FILE>] [--turn <DEG>] [--shaded] [--look <YAW,PITCH,LENS>] [--shadow] --out <DIR> [--size <PX>]
 
 A <PX>-square WebP picture on a transparent background of each .ydr and .yft, named after it, and
 of each texture variation of each .ydd garment, alone, as the freemode ped of the open install
@@ -51,6 +51,9 @@ OPENRAGE_GAME_PACK folder), else with the viewport's own shading; hair is always
                  programs, under the editor's sun and sky
   --parts <FILE>  with --gta6, a JSON object of weapon models, each with the part models its own
                  records fit, placed before the first variant of each kind its names give
+  --kits <FILE>  with --gta6, the names of ped kits, one a line: a picture of each kit, named
+                 after it, of the parts the first character of its catalogue wears among the
+                 models --under holds, drawn together at bind in the maps that character states
   --wheels <FILE> with --gta6, a JSON object of models, each with its wheels as [model, bone hash,
                  [axis x, y, z, angle], scale, [r, g, b]]: a vehicle it holds is drawn with them
   --surfaces <FILE> with --gta6, a JSON object of models, each with the sRGB colour of each of
@@ -143,6 +146,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
             "--parts" => parts = Some(PathBuf::from(value("--parts")?)),
             "--look" => gta6::look_by(&value("--look")?)?,
             "--shadow" => gta6::cast_shadow(),
+            "--kits" => gta6::kits_from(Path::new(&value("--kits")?))?,
             "--turn" => {
                 turn = (value("--turn")?.parse()).map_err(|_| "--turn takes whole degrees")?;
             }

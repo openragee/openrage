@@ -20,6 +20,10 @@ const MATERIALS: u32 = name_hash32(b"materials");
 const WRINKLES: u32 = 0xFE2D_8293;
 /// A texture entry's own word, and its map of names to texture keys.
 const GUID: u32 = name_hash32(b"guid");
+/// An entry's one colour, which the game shows its part in from afar: red in its low byte.
+const SLOD_COLOUR: u32 = name_hash32(b"slodColor");
+/// Whether an albedo's texels are places in its kit's palette, no colours of their own.
+const TINTED: u32 = name_hash32(b"useTintPalette");
 const NAMES: u32 = 0x5376_0AF2;
 
 /// The names a ped component asks its textures by.
@@ -51,6 +55,10 @@ pub enum PedAssetsError {
 pub struct TextureEntry {
     pub word: u64,
     pub names: Vec<(u32, u64)>,
+    /// The entry's one colour, red first; noughts where it states none.
+    pub slod_colour: [u8; 4],
+    /// Whether the entry is tinted by its kit's palette.
+    pub tinted: bool,
 }
 
 /// An asset list's texture maps, each entry by its key.
@@ -110,7 +118,14 @@ fn entries(
             _ => Vec::new(),
         };
         let own = member(entry, GUID).and_then(word).unwrap_or(key);
-        Some((key, TextureEntry { word: own, names }))
+        let slod = member(entry, SLOD_COLOUR).and_then(word).unwrap_or(0) as u32;
+        let entry = TextureEntry {
+            word: own,
+            names,
+            slod_colour: slod.to_le_bytes(),
+            tinted: matches!(member(entry, TINTED), Some(Value::Bool(true))),
+        };
+        Some((key, entry))
     };
     Ok(pairs.iter().filter_map(entry).collect())
 }
@@ -176,6 +191,15 @@ pub struct PedTextures {
     pub wrinkled: bool,
     /// Each other name with its texture key, the first entry that states a name giving it.
     pub named: Vec<(u32, u64)>,
+    /// The one colour the albedo's entry states, red first; `None` where it is in no list.
+    pub slod_colour: Option<[u8; 4]>,
+    /// The name hash of the palette the albedo is tinted by and the row each of the three tints
+    /// picks; `None` where the albedo's entry is not tinted or its kit names no palette.
+    pub palette: Option<(u32, [u8; 3])>,
+    /// The name hash of the layered material the kit is worn in, 0 where the join states none.
+    pub layered: u32,
+    /// The combined 256-bit cull mask applied to this part by the other parts worn on the ped.
+    pub cull_mask: [u8; 32],
 }
 
 impl PedTextures {
@@ -232,8 +256,32 @@ pub fn join(
         .collect();
     sets.sort_unstable();
     sets.dedup();
-    let albedo = entry(lists, Map::Albedos, state.albedo);
     let asset = |key| further(catalogues, kit, state, key);
+    Some(textures(kit.id, state, sets.len(), &asset, None, lists))
+}
+
+/// The textures' keys of `state`, a state of the kit `kit` as a ped wears it
+/// ([`PedCatalogue::worn_state`]) in `palette` ([`PedCatalogue::worn_palette`]), from `lists`.
+pub fn worn_textures(
+    kit: u32,
+    state: &AssetState,
+    palette: Option<(u32, [u8; 3])>,
+    lists: &[PedAssetList],
+) -> PedTextures {
+    textures(kit, state, 1, &|key| state.more_asset(key), palette, lists)
+}
+
+/// The keys of the textures of `state` of the kit `kit`, one of `sets` sets, from `lists`;
+/// `asset` gives the word of a further asset of the state.
+fn textures(
+    kit: u32,
+    state: &AssetState,
+    sets: usize,
+    asset: &dyn Fn(u32) -> Option<u64>,
+    palette: Option<(u32, [u8; 3])>,
+    lists: &[PedAssetList],
+) -> PedTextures {
+    let albedo = entry(lists, Map::Albedos, state.albedo);
     // In the order the game appends their names: albedo, normal, material, then the two
     // further assets'.
     let entries = [
@@ -253,16 +301,20 @@ pub fn join(
         named.retain(|(name, _)| *name != BLOOD_MASK);
         named.push((BLOOD_MASK, blood));
     }
-    Some(PedTextures {
-        kit: kit.id,
+    PedTextures {
+        kit,
         state: state.name,
-        sets: sets.len(),
+        sets,
         albedo: state.albedo,
         normal: state.normal,
         listed: albedo.is_some(),
         wrinkled: asset(WRINKLE_ASSET).is_some(),
         named,
-    })
+        slod_colour: albedo.map(|entry| entry.slod_colour),
+        palette: palette.filter(|_| albedo.is_some_and(|entry| entry.tinted)),
+        layered: 0,
+        cull_mask: [0; 32],
+    }
 }
 
 #[cfg(test)]

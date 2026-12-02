@@ -620,6 +620,20 @@ pub(crate) fn show_beside(parts: Option<Vec<Part>>) {
     *BESIDE.lock().unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
 }
 
+/// Whether the view frames the parts beside the document's drawable with it: a ped's parts,
+/// which make the figure, and not a vehicle's wheels.
+static FRAMED_WHOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Have the parts [`show_beside`] keeps framed with the document's drawable, or not.
+pub(crate) fn frame_beside(whole: bool) {
+    FRAMED_WHOLE.store(whole, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The parts [`show_beside`] kept, where the view frames them with the document's drawable.
+pub(crate) fn framed_beside() -> Option<Arc<Vec<Part>>> {
+    beside().filter(|_| FRAMED_WHOLE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The parts [`show_beside`] kept.
 pub(crate) fn beside() -> Option<Arc<Vec<Part>>> {
     BESIDE.lock().unwrap_or_else(|p| p.into_inner()).clone()
@@ -698,7 +712,7 @@ pub(crate) fn meshlets(state: &AppState) -> Option<Result<Meshlets, String>> {
             map: &|key| decoded(key, || stored(key)),
             layered: &|| gta6_layer_index::worn_as(state, name, true),
             lost: &lost,
-            ped: &|| crate::state::gta6_shaders::ped_assets::worn(state),
+            ped: &|| crate::state::gta6_shaders::ped_assets::worn(state, name),
             tile: &|| crate::state::gta6_shaders::terrain_tile::worn(state),
             game_texture: &|name| crate::state::gta6_shaders::global_textures::worn(state, name),
             skin_tones: &|| crate::state::gta6_shaders::ped_assets::skin_tones::worn(state),
@@ -819,6 +833,47 @@ fn stand(pass: &Gta6ShadingPass, surface: &mut MeshletSurface, placement: [f32; 
     }
 }
 
+/// The typed `u32` bone-index remap table a skinned ped mesh stage indexes by vertex bone index
+/// when its draw-word remap offset is zero (`cb4_[7].y != 0xFFFF_FFFF`). Leaving it empty causes
+/// bounds-checked storage loads to return 0 and collapse every vertex onto bone 0.
+const BONE_REMAP: u32 = 0x0D29_BC56;
+
+/// Apply `pose`'s per-palette bone skinning matrices to every `Filled::Bones` binding of `surface`,
+/// and bind an identity remap table (`0..matrices`) to `BONE_REMAP` so vertex bone indices reach
+/// their palette slots directly.
+fn pose_surface(
+    pass: &Gta6ShadingPass,
+    surface: &mut MeshletSurface,
+    drawable: &Drawable,
+    model: &Model,
+    pose: &super::gta6_ped_pose::PedPose,
+) {
+    let feeds = || pass.mesh.feeds.iter().chain(&pass.pixel.feeds);
+    if !feeds().any(|fed| fed.feed == Filled::Bones) {
+        return;
+    }
+    let matrices = match &model.palette {
+        Ok(or_io::gta6::headerless::Palette::Hashes(hashes)) => MATRICES.max(hashes.len()),
+        _ => MATRICES,
+    };
+    let bone_bytes = pose.palette_bytes(drawable, model, matrices);
+    let remap_words: Vec<u32> = (0..matrices as u32).collect();
+    let remap_bytes = bytes_of(&remap_words);
+    for fed in feeds() {
+        match fed.feed {
+            Filled::Bones => {
+                let filled = Feed::Bytes(headed(fed.header, &bone_bytes));
+                surface.feeds.insert((fed.group, fed.binding), filled);
+            }
+            Filled::Zero(Some(BONE_REMAP)) => {
+                let filled = Feed::Bytes(headed(fed.header, &remap_bytes));
+                surface.feeds.insert((fed.group, fed.binding), filled);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The geometries of `models` the view draws of `drawable` as surfaces of their own passes, with
 /// `why` the first that is none is not, and the effects they draw with. `None` where a geometry
 /// names a shader the drawable does not list.
@@ -852,7 +907,18 @@ pub(crate) fn meshlets_of(
     };
     let mut tile = map;
     let mut effects = Vec::new();
-    for (mesh, geometry) in drawn(models).enumerate() {
+    let active_pose = super::gta6_ped_pose::active();
+    let geometries = (models.iter())
+        .flat_map(|model| {
+            model
+                .geometries
+                .iter()
+                .flatten()
+                .filter(|geometry| geometry.positions.is_ok())
+                .map(move |geometry| (model, geometry))
+        })
+        .enumerate();
+    for (mesh, (model, geometry)) in geometries {
         let shader = drawable.shaders.get(usize::from(geometry.shader))?;
         let effect = effect_name(shader.name_hash);
         // A windscreen's wiper mask is what the glass's program reads, and no surface of its own.
@@ -909,12 +975,22 @@ pub(crate) fn meshlets_of(
             }
             let joined = super::gta6_ped::joined_for(pass, &mut ped, from.ped, &decoding);
             let mut ped_map = map;
-            let fed = super::gta6_ped::fill(pass, joined, &mut ped_map, &mut surface.feeds);
-            if let Err(why) = fed {
-                out.rest.push(mesh);
-                out.why.get_or_insert(format!("{effect}: {why}"));
-                continue;
-            }
+            // A palette is one of the game's own textures, of one slice, whose rows are colours.
+            // ponytail: copied at each prepare; keep the image once peds are shown every frame.
+            let mut palette = |name: u32| match (from.game_texture)(name) {
+                Ok(Some(volume)) if !volume.half && volume.depth == 1 => Some(Arc::new(Image {
+                    width: volume.width,
+                    height: volume.height,
+                    rgba: volume.texels.clone(),
+                    srgb: true,
+                })),
+                Ok(_) => None,
+                Err(()) => {
+                    decoding.set(true);
+                    None
+                }
+            };
+            super::gta6_ped::fill(pass, joined, &mut ped_map, &mut palette, &mut surface.feeds);
             if super::gta6_terrain::reads_a_tile(pass) {
                 let tile = terrain_tile.get_or_insert_with(|| (from.tile)()).clone();
                 let mut tile_map = map;
@@ -930,6 +1006,9 @@ pub(crate) fn meshlets_of(
         if let Some((surface, zeroed)) = drawn {
             let mut surface = surface;
             stand(pass, &mut surface, placement);
+            if let Some(pose) = active_pose.as_deref() {
+                pose_surface(pass, &mut surface, drawable, model, pose);
+            }
             for surface in super::gta6_instances::placed(pass, surface, &[placement]) {
                 out.surfaces.push(surface);
                 out.of.push((mesh, effect.clone()));
@@ -940,9 +1019,12 @@ pub(crate) fn meshlets_of(
         // A forward technique's later passes draw the geometry again after it, in their order.
         let mut later = pass.then.clone();
         while let Some(next) = later {
-            if let Some((surface, _)) =
+            if let Some((mut surface, _)) =
                 surface(&next, geometry, shader, &mut texture, None, &mut tile)
             {
+                if let Some(pose) = active_pose.as_deref() {
+                    pose_surface(&next, &mut surface, drawable, model, pose);
+                }
                 out.surfaces.push(surface);
                 out.of.push((mesh, effect.clone()));
             }

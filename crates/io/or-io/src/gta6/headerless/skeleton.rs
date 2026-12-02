@@ -20,6 +20,9 @@ pub struct Bone {
     pub hash: u32,
     /// `None` for a root: a skeleton can hold several.
     pub parent: Option<u16>,
+    /// The 32-bit hash of the parent bone in an external (body) skeleton at offset `0x2C`, used by
+    /// extra/garment-morph skeletons whose `parent` is `None`; `0` where none.
+    pub parent_hash: u32,
     /// A unit quaternion, x, y, z, w.
     pub rotation: [f32; 4],
     pub translation: [f32; 3],
@@ -164,10 +167,12 @@ pub(super) fn skeleton_at(v: Bytes, at: usize) -> Result<Skeleton> {
         )?;
         // A renamed bone keeps the hash it is found by, so the hash is not checked against the name.
         let hash = u32_at(record, 0x1C);
+        let parent_hash = u32_at(record, 0x2C);
         bones.push(Bone {
             name,
             hash,
             parent,
+            parent_hash,
             rotation: std::array::from_fn(|k| f32_at(record, 4 * k)),
             translation: std::array::from_fn(|k| f32_at(record, 0x10 + 4 * k)),
             scale: std::array::from_fn(|k| f32_at(record, 0x20 + 4 * k)),

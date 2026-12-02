@@ -46,13 +46,24 @@ pub fn gta6_models(
     under: &str,
     only: Option<&HashSet<String>>,
 ) -> Result<Vec<Gta6Model>, String> {
+    Ok(gta6_models_and_kits(root, under, only, None)?.0)
+}
+
+/// [`gta6_models`], and in the same walk the ped catalogue of each kit `kits` names, by the
+/// kit's name: the metadata body of that name in an archive that holds paths under `under`.
+pub fn gta6_models_and_kits(
+    root: &Path,
+    under: &str,
+    only: Option<&HashSet<String>>,
+    kits: Option<&HashSet<String>>,
+) -> Result<(Vec<Gta6Model>, BTreeMap<String, Gta6Model>), String> {
     let keys = super::rpf9_scan::rpf9_table::keys()?;
     let names = super::rpf9_scan::rpf9_table::resolver();
     let mut archives = Vec::new();
     archives_under(root, &mut archives)
         .map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     archives.sort();
-    let mut found = BTreeMap::new();
+    let (mut found, mut catalogues) = (BTreeMap::new(), BTreeMap::new());
     for path in &archives {
         let Ok(mut file) = File::open(path) else {
             continue;
@@ -69,6 +80,8 @@ pub fn gta6_models(
             under,
             only,
             found: &mut found,
+            kits,
+            catalogues: &mut catalogues,
             labels: BTreeMap::new(),
         };
         walk.mount(&mount, "", 0);
@@ -78,7 +91,8 @@ pub fn gta6_models(
             super::gta6_names::add_labels(path, labels);
         }
     }
-    Ok(found.into_values().map(|(_, model)| model).collect())
+    let models = found.into_values().map(|(_, model)| model).collect();
+    Ok((models, catalogues))
 }
 
 fn archives_under(folder: &Path, archives: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -114,6 +128,9 @@ struct Walk<'a> {
     only: Option<&'a HashSet<String>>,
     /// Each model's most detailed level found so far, and how detailed it is.
     found: &'a mut BTreeMap<String, (usize, Gta6Model)>,
+    /// The kits whose catalogues are looked for, and those found, by name.
+    kits: Option<&'a HashSet<String>>,
+    catalogues: &'a mut BTreeMap<String, Gta6Model>,
     /// The name of every model under the path, by where its body starts.
     labels: BTreeMap<u64, String>,
 }
@@ -125,22 +142,44 @@ impl Walk<'_> {
         for (at, entry) in mount.archive.entries.iter().enumerate() {
             // A 20-byte row holds a headerless resource; only a 24-byte row can hold an archive.
             let Some(row) = extras.get(at).and_then(|extra| extra.nested) else {
+                // An archive holds a path under the one asked for only where one path starts the other.
+                let path = below(folder, &entry.display_name());
                 let nested = entry.class.is_some()
                     && depth < MOST_NESTED
+                    && (path.starts_with(self.under) || self.under.starts_with(&path))
                     && matches!(mount.entry_begins_archive(&mut *self.file, entry), Ok(true));
                 if nested {
                     if let Ok(mut child) = mount.open_nested(&mut *self.file, entry, self.keys) {
                         child.archive.resolve_names(self.names);
-                        self.mount(&child, &below(folder, &entry.display_name()), depth + 1);
+                        self.mount(&child, &path, depth + 1);
                     }
                 }
                 continue;
             };
             let kind = kind_label(entry.class, Some(row.resource_type));
-            if (kind != "drawable" && kind != "fragment")
-                || entry.cipher.is_some()
-                || entry.stored.is_some()
+            let plain = entry.cipher.is_none() && entry.stored.is_none();
+            let name = entry.display_name();
+            if kind == "headerless metadata"
+                && plain
+                && self.kits.is_some_and(|k| k.contains(&name))
             {
+                if let Some(start) = mount.absolute_start(entry) {
+                    let kit = Gta6Model {
+                        name: name.clone(),
+                        archive: self.archive.to_path_buf(),
+                        offset: start + RPF9_SLOT,
+                    };
+                    self.catalogues.insert(name, kit);
+                }
+                continue;
+            }
+            // A ped's part is a dictionary of one drawable; a vehicle's dictionary is no model of it.
+            let model = match kind.as_ref() {
+                "drawable" | "fragment" => true,
+                "drawable dictionary" => self.kits.is_some(),
+                _ => false,
+            };
+            if !model || entry.cipher.is_some() || entry.stored.is_some() {
                 continue;
             }
             let path = below(folder, &entry.display_name());
@@ -197,8 +236,13 @@ impl AppState {
         if !matches!(payload, super::DocPayload::Gta6Drawable(_)) {
             return Err("holds no model".into());
         }
+        // A ped's part is a dictionary of one drawable, drawn only while it is selected.
+        let entry = crate::ui::panels::selection_ids::ydd_first_entry_hash(&payload);
         let id = self.alloc_doc_id();
         self.documents.push(Document::new(id, Some(path), payload));
+        if let Some(hash) = entry {
+            (self.selection).select(id, crate::ui::panels::selection_ids::dict_entry_id(hash));
+        }
         self.serve_textures_from(id, root);
         Ok(id)
     }

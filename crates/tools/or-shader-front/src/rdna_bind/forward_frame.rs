@@ -80,7 +80,6 @@ impl Frame {
             Self::DirectionalLight
                 | Self::AmbientMap
                 | Self::ViewLighting
-                | Self::EnvironmentFit
                 | Self::ProbeRadiance
                 | Self::ProbeVisibility
         )

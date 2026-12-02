@@ -17529,9 +17529,6 @@ msgstr "GTA VIのアーカイブ内"
 msgid "This key changes the length of its clip's data, so its archive will be saved rebuilt, which the game refuses because only its maker can sign the table."
 msgstr "このキーはクリップのデータの長さを変えるため、そのアーカイブは再構築して保存されます。テーブルに署名できるのは作成者だけなので、ゲームはそれを拒否します。"
 
-msgid "its part's state {state} has a wrinkle map, and the number the game then sets to have its pixel program sample the map is not read"
-msgstr "そのパーツの状態 {state} にはしわマップがあり、ピクセルプログラムにそのマップをサンプルさせるためにゲームが設定する数値はまだ読まれていません"
-
 msgid "Drawn by their forward passes, laid over the lit frame before it is toned: {count} of those surfaces"
 msgstr "フォワードパスで描画し、トーンカーブを適用する前のライティング済みフレームに重ねたもの：そのうち {count} 個のサーフェス"
 

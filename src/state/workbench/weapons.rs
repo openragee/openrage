@@ -15,7 +15,7 @@ use or_weapons::{Depth, Facts, Finding, Weapon, Weapons};
 use super::pack_import::{self, each_file, made, refused, PackJob};
 use super::{ViewMode, Workbench};
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// What the scan read of one weapons content.
 #[derive(Debug, Clone)]

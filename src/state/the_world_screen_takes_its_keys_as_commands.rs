@@ -17,9 +17,9 @@ use super::the_world_screen_has_a_manipulator::{button, frame, key, moved, selec
 use super::workbench::{pose_of_picked, TypedPose};
 use super::world_session::tests::{answered, seen_at, CHILD_MIDDLE};
 use super::{AppState, Prefs};
+use crate::state::panel_ids as ids;
+use crate::state::Workspace;
 use crate::ui::commands::{self, Action};
-use crate::ui::dock::Workspace;
-use crate::ui::panels::registry::ids;
 use crate::ui::panels::world_viewer::{draw_side, draw_view};
 use crate::ui::shortcuts::{self, ShortcutMods};
 

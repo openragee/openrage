@@ -10,8 +10,7 @@ use or_renderer::{LineVertex, OrbitCamera};
 use super::pick_lines::{bone_under, bound_mesh_under, bound_under, navmesh_under};
 use crate::render::meshes::{drawable_parts, level_drawn, Material, MeshUpload};
 use crate::state::preview_scene::Picked;
-use crate::state::{AppState, DocPayload, DocumentId};
-use crate::ui::dock::Workspace;
+use crate::state::{AppState, DocPayload, DocumentId, Workspace};
 use crate::ui::panels::selection_ids::{
     dict_entry_id, dict_entry_part_id, pack_index, pack_lod_sub_index, pack_selection,
     ydd_selected_entry_hash, ydd_selected_entry_index, ypt_drawable_for_selection, ypt_tag_of,
@@ -548,7 +547,7 @@ fn pick(state: &mut AppState, ray: &Ray, whole_model: bool) {
 /// Select `row` of the active document `doc`, and have the Outline scroll to it.
 fn reveal(state: &mut AppState, doc: DocumentId, row: u64) {
     state.selection.select(doc, row);
-    crate::ui::panels::hierarchy::ui_state(state).scroll_to = Some((doc, row));
+    state.navigation.pending_outline_reveal = Some((doc, row));
 }
 
 /// Open the document the Animation preview's last pick is in, with the picked row selected and shown in its Outline.
@@ -565,7 +564,7 @@ pub fn open_picked(state: &mut AppState) {
     state.set_active_document(picked.document);
     reveal(state, picked.document, picked.row);
     let workspace = state.active_workspace;
-    (state.workspace_docks).reveal(workspace, crate::ui::panels::registry::ids::OUTLINE);
+    (state.workspace_docks).reveal(workspace, crate::state::panel_ids::OUTLINE);
 }
 
 /// The dictionary entry or particle model the viewport draws only because it is selected.

@@ -8,8 +8,7 @@ use or_renderer::game_shaders::mesh::{Image, Material, Surface};
 
 use std::collections::HashMap;
 
-use crate::state::{texture_resolution, AppState, DocPayload, DocumentId, MeshSource};
-use crate::ui::dock::Workspace;
+use crate::state::{texture_resolution, AppState, DocPayload, DocumentId, MeshSource, Workspace};
 use crate::ui::panels::selection_ids::ydd_selected_entry_index;
 
 /// The most detailed level of `drawable` as a scene; its own textures are left out, since the app finds each texture itself.

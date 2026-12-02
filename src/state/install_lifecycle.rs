@@ -545,3 +545,37 @@ impl AppState {
         }
     }
 }
+
+fn try_cache_icon_for(game: Game, install_root: &std::path::Path) {
+    use crate::state::game_discovery::{cached_icon_path, extract_and_cache_icon};
+    use or_title::install::discovery::{DiscoveredInstall, DiscoverySource};
+
+    if cached_icon_path(game)
+        .as_deref()
+        .is_some_and(std::path::Path::is_file)
+    {
+        return;
+    }
+    let Some(exe) = game
+        .profile()
+        .icon_executable_candidates()
+        .iter()
+        .map(|n| install_root.join(n))
+        .find(|p| p.is_file())
+    else {
+        return;
+    };
+    let install = DiscoveredInstall {
+        game,
+        install_dir: install_root.to_path_buf(),
+        exe,
+        source: DiscoverySource::UserConfigured,
+    };
+    if let Err(e) = extract_and_cache_icon(&install) {
+        tracing::debug!(
+            game = ?game,
+            error = %e,
+            "Manual-pick icon extraction failed",
+        );
+    }
+}

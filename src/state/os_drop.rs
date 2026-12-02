@@ -36,7 +36,7 @@ pub enum DropTarget {
 #[derive(Default)]
 pub struct DroppedOnATile(pub Option<PathBuf>);
 
-impl crate::ui::panel_state::PanelState for DroppedOnATile {
+impl crate::state::panel_state::PanelState for DroppedOnATile {
     const KEY: &'static str = "dropped-on-a-tile";
 }
 

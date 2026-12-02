@@ -18,7 +18,7 @@ use or_world::transform::Pose;
 use super::pack_import::{self, each_file, made, refused, PackJob};
 use super::Workbench;
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// What the scan read of one maps content.
 #[derive(Debug, Clone)]

@@ -10,7 +10,7 @@ use super::{
     AfterClose, AppState, DocPayload, Document, DocumentId, DocumentKind, RecentFile,
     RpfEntryBinding, RpfNodeBacking, RpfNodeId,
 };
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// How many closed tabs `Ctrl+Shift+T` can reopen; the oldest is forgotten first.
 const CLOSED_KEPT: usize = 32;

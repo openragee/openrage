@@ -9,8 +9,7 @@ use or_maps::{Placed, Scene};
 use or_renderer::LineVertex;
 use or_world::gizmo::{Gizmo, Handle, Obb};
 
-use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::{AppState, Workspace};
 
 /// How many entity boxes are drawn: past this the plan view is the way to see them all.
 pub const MOST_BOXES: usize = 8_000;

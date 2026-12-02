@@ -7,11 +7,11 @@ use or_io::gta5::text::Gxt2;
 use or_io::gta5::File as _;
 
 use super::document::{self, DocPayload, DocumentKind, RpfNodeId};
+use super::gta6_save;
 use super::payload_handlers;
 use super::prefs::RpfOutputMode;
 use super::rpf_node::RpfNodeBacking;
 use super::rpf_session::{RpfDocument, RpfEditSession};
-use crate::ui::panels::hierarchy::gta6_save;
 
 /// The message the four enumerating matches in this file end with.
 ///

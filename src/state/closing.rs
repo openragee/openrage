@@ -168,7 +168,7 @@ impl AppState {
     /// ⚠ With nothing left the window is the start page's, which Browse draws: a workspace left on screen drew its empty panels instead.
     fn back_to_browse_with_nothing_left(&mut self) {
         if self.documents.is_empty() && self.project_path.is_none() {
-            self.active_workspace = crate::ui::dock::Workspace::Browse;
+            self.active_workspace = crate::state::Workspace::Browse;
         }
     }
 

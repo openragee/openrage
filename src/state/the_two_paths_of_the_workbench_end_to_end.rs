@@ -20,8 +20,8 @@ use super::os_drop::DropTarget;
 use super::the_dressed_ped::until;
 use super::workbench::{AssetState, LastBuild};
 use super::{AppState, DocumentKind, Prefs};
+use crate::state::Workspace;
 use crate::ui::commands::{self, Action};
-use crate::ui::dock::Workspace;
 
 const WHAT: &str = "the_two_paths_of_the_workbench_end_to_end";
 /// The collection the garments of a drop are named for.

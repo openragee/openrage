@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use or_project::PROJECT_EXTENSION;
 
 use super::{NewProject, Template};
+use crate::state::panel_ids as ids;
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
-use crate::ui::panels::registry::ids;
+use crate::state::Workspace;
 
 /// The name of the sample project, its folder and its file.
 const NAME: &str = "OpenRage sample";

@@ -12,7 +12,8 @@ use super::document::{Document, TextDocument};
 use super::project::{load_project, save_project, ProjectDocument, ProjectFile};
 use super::rpf_session::RpfEntryBinding;
 use super::{AppState, CloseAnswer, DocPayload, DocumentKind, Game, LoadingState, Prefs};
-use crate::ui::dock::{Workspace, WorkspaceDocks};
+use crate::state::Workspace;
+use crate::ui::dock::WorkspaceDocks;
 
 fn remembering(game: Game, root: &Path) -> Prefs {
     let mut prefs = Prefs::default();

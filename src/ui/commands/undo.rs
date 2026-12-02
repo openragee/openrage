@@ -29,6 +29,11 @@ fn of_the_screen(state: &AppState, undo: bool) -> Option<&'static Spec> {
     spec(if undo { back } else { forth })
 }
 
+/// The history of the document the focused panel shows.
+fn focused_history(state: &AppState) -> Option<&EditHistory> {
+    super::focused_document(state).and_then(|doc| state.history_of(doc))
+}
+
 /// What `spec` reads now.
 fn label_of(spec: &Spec, state: &AppState) -> String {
     (spec.label_now).map_or_else(|| crate::i18n::tr(spec.label).to_string(), |now| now(state))
@@ -57,7 +62,7 @@ pub(super) const UNDO: Spec = Spec {
         if crate::ui::panels::text_editor::offers(state, true) {
             return Ok(());
         }
-        let none = !state.focused_history().is_some_and(EditHistory::can_undo);
+        let none = !focused_history(state).is_some_and(EditHistory::can_undo);
         none_if(none, tr!("Nothing to undo yet"))
     },
     label_now: Some(|state| {
@@ -76,7 +81,7 @@ pub(super) const UNDO: Spec = Spec {
                 |last| tr!("Undo \"{last}\"", last = last),
             );
         }
-        let last = state.focused_history().and_then(EditHistory::undo_label);
+        let last = focused_history(state).and_then(EditHistory::undo_label);
         last.map_or_else(
             || tr!("Undo").to_string(),
             |last| tr!("Undo \"{last}\"", last = last),
@@ -97,7 +102,7 @@ pub(super) const UNDO: Spec = Spec {
             crate::ui::panels::text_editor::ask(state, true);
             return ctx.request_repaint();
         }
-        if let Some(label) = state.undo() {
+        if let Some(label) = super::focused_document(state).and_then(|doc| state.undo_in(doc)) {
             state.show_toast(tr!("Undid '{label}'", label = label));
         }
     },
@@ -127,7 +132,7 @@ pub(super) const REDO: Spec = Spec {
         if crate::ui::panels::text_editor::offers(state, false) {
             return Ok(());
         }
-        let none = !state.focused_history().is_some_and(EditHistory::can_redo);
+        let none = !focused_history(state).is_some_and(EditHistory::can_redo);
         none_if(none, tr!("Nothing to redo"))
     },
     label_now: Some(|state| {
@@ -146,7 +151,7 @@ pub(super) const REDO: Spec = Spec {
                 |next| tr!("Redo \"{next}\"", next = next),
             );
         }
-        let last = state.focused_history().and_then(EditHistory::redo_label);
+        let last = focused_history(state).and_then(EditHistory::redo_label);
         last.map_or_else(
             || tr!("Redo").to_string(),
             |last| tr!("Redo \"{last}\"", last = last),
@@ -166,7 +171,7 @@ pub(super) const REDO: Spec = Spec {
             crate::ui::panels::text_editor::ask(state, false);
             return ctx.request_repaint();
         }
-        if let Some(label) = state.redo() {
+        if let Some(label) = super::focused_document(state).and_then(|doc| state.redo_in(doc)) {
             state.show_toast(tr!("Redid '{label}'", label = label));
         }
     },

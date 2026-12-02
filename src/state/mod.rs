@@ -83,6 +83,7 @@ pub mod capabilities;
 mod clip_regions;
 pub mod clipboard;
 mod closing;
+pub(crate) mod cloth_helpers;
 mod clothing;
 pub mod compare;
 #[cfg(test)]
@@ -158,6 +159,7 @@ mod going_to_a_file;
 mod gta6_anim_edit;
 mod gta6_anim_in_audio_save;
 pub(crate) mod gta6_anim_keys;
+pub(crate) mod gta6_anim_play;
 pub(crate) mod gta6_audio_links;
 mod gta6_bone_edit;
 pub(crate) mod gta6_bound;
@@ -211,6 +213,7 @@ mod gta6_particles_save;
 pub(crate) mod gta6_physics_edit;
 pub(crate) mod gta6_resource;
 mod gta6_resource_save;
+pub(crate) mod gta6_save;
 pub(crate) mod gta6_selected;
 pub(crate) mod gta6_set_finding;
 pub(crate) mod gta6_shaders;
@@ -285,6 +288,8 @@ pub mod overlay_copy;
 pub mod overlay_loader;
 pub mod overlay_refresh;
 pub mod pack_edit;
+pub mod panel_ids;
+pub mod panel_state;
 pub(crate) mod particle_target;
 mod particle_textures;
 pub mod payload_handlers;
@@ -464,6 +469,7 @@ mod what_archive_rows_still_get_wrong;
 #[cfg(test)]
 mod what_the_create_menu_offers;
 pub mod workbench;
+pub mod workspace;
 pub mod world_session;
 
 pub use clip_regions::*;
@@ -494,6 +500,7 @@ pub use texture_resolution::{AttachedDictionary, TextureResolutionReport};
 pub use texture_tiles::Tile;
 pub use textures::{DocumentTexture, TextureListing, TextureResolution, TextureSource};
 pub use toasts::{ToastType, Toasts};
+pub use workspace::Workspace;
 
 pub use search_session::SearchQuery;
 
@@ -505,7 +512,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 
-use crate::ui::dock::{Workspace, WorkspaceDocks};
+use crate::ui::dock::WorkspaceDocks;
 
 #[allow(clippy::large_enum_variant)]
 pub enum LoadResult {
@@ -591,7 +598,7 @@ pub struct AppState {
     pub game_pack: GamePackController,
     pub shader_defs: ShaderDefsController,
     pub expander: ExpansionWorker,
-    pub panels: crate::ui::panel_state::PanelStore,
+    pub panels: panel_state::PanelStore,
     pub plugins: plugins::PluginSession,
     pub preview_scene: PreviewScene,
     pub cameras: viewport_camera::DocumentCameras,
@@ -1244,40 +1251,6 @@ impl AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-fn try_cache_icon_for(game: Game, install_root: &std::path::Path) {
-    use crate::state::game_discovery::{cached_icon_path, extract_and_cache_icon};
-    use or_title::install::discovery::{DiscoveredInstall, DiscoverySource};
-
-    if cached_icon_path(game)
-        .as_deref()
-        .is_some_and(std::path::Path::is_file)
-    {
-        return;
-    }
-    let Some(exe) = game
-        .profile()
-        .icon_executable_candidates()
-        .iter()
-        .map(|n| install_root.join(n))
-        .find(|p| p.is_file())
-    else {
-        return;
-    };
-    let install = DiscoveredInstall {
-        game,
-        install_dir: install_root.to_path_buf(),
-        exe,
-        source: DiscoverySource::UserConfigured,
-    };
-    if let Err(e) = extract_and_cache_icon(&install) {
-        tracing::debug!(
-            game = ?game,
-            error = %e,
-            "Manual-pick icon extraction failed",
-        );
     }
 }
 

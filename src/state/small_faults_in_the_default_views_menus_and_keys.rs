@@ -14,7 +14,7 @@ use super::the_files_view_in_the_centre::{
 };
 use super::the_inspector_leads_with_a_summary::drawn_by;
 use super::{AppState, DocumentId, Prefs};
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 /// `name`'s row in the Files tree, which has its icon before the name, right-clicked, and the menu it opens.
 fn documents_own_menu(

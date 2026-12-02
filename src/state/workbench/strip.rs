@@ -1,7 +1,7 @@
 //! The strip of workspace buttons: which workspaces a window offers, which of them it shows, and how a narrow window fits them.
 
+use crate::state::Workspace;
 use crate::state::{AppState, DocumentId};
-use crate::ui::dock::Workspace;
 use crate::ui::task_screens;
 
 impl AppState {

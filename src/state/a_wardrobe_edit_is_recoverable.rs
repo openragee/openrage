@@ -15,8 +15,8 @@ use or_wardrobe::Wardrobe;
 use super::the_wardrobe_workspace::{bare, drop_files, garments, opened, until, C};
 use super::workbench::{Finding, Fix, Question};
 use super::AppState;
+use crate::state::Workspace;
 use crate::ui::commands::{self, Action};
-use crate::ui::dock::Workspace;
 
 fn idle(state: &mut AppState, what: &str) {
     until(state, what, |s| s.workbench.wardrobe.is_idle());

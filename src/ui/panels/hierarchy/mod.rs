@@ -63,7 +63,7 @@ use ydr::*;
 pub(crate) use yed::short_name;
 use yft::*;
 use yld::*;
-pub(crate) use yld::{cloth_levels, cloth_name, primary_cloth};
+pub(crate) use yld::{cloth_levels, cloth_name};
 use ypt::*;
 pub(crate) use ypt::{delete_row as delete_particle_row, deletes as particle_row_deletes};
 use ytd::*;

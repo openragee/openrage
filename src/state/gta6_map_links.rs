@@ -21,8 +21,8 @@ use or_job::{Cancel, Progress};
 use or_renderer::LineVertex;
 
 use super::{opened, ScannedMap, Source, BODY_LIMIT, KNOWN};
-use crate::render::dressed::{DressedScene, Geometry, ScenePart};
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
+use crate::state::workbench::dressed::scene::{DressedScene, Geometry, ScenePart};
 use crate::state::workbench::PickKind;
 use crate::state::AppState;
 

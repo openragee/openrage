@@ -31,8 +31,8 @@ use crate::state::rpf9_scan::{body_path, View as BodyView};
 use crate::state::rpf_archive_open::tree_verbs::tests::{archive_of, synthetic_keys};
 use crate::state::world_session::gta6::Gta6Session;
 use crate::state::world_session::{ray_through, Picking, WorldKey};
+use crate::state::Workspace;
 use crate::state::{AppState, DocPayload, ToastType, WorldFit};
-use crate::ui::dock::Workspace;
 
 /// The map the parent of the first entity of [`MAP`] lies in.
 const PARENT: u32 = 0x3333_0001;

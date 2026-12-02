@@ -18,11 +18,7 @@ pub(super) fn draw_ybn(
     draw_ybn_node(ui, state, doc_id, bound, &mut next_id, id_root, "Root");
 }
 
-/// A bound's type as a row names it, lowercase.
-pub(crate) fn bound_type_name(bound: &PhBoundAny) -> String {
-    let header = crate::render::bound_meshes::header(bound);
-    format!("{:?}", header.r#type).to_ascii_lowercase()
-}
+pub(crate) use crate::state::cloth_helpers::{bound_geometry, bound_type_name};
 
 fn draw_ybn_node(
     ui: &mut egui::Ui,
@@ -121,15 +117,6 @@ fn node_count(bound: &PhBoundAny) -> u64 {
                 .sum::<u64>()
         }
         _ => 1,
-    }
-}
-
-/// The geometry a polygonal bound holds, its own or its BVH's.
-pub(crate) fn bound_geometry(bound: &PhBoundAny) -> Option<&or_io::gta5::PhBoundGeometry> {
-    match bound {
-        PhBoundAny::PhBoundGeometry(g) => Some(g),
-        PhBoundAny::PhBoundBVH(b) => Some(&b.base),
-        _ => None,
     }
 }
 

@@ -2,19 +2,20 @@
 //! fragment the user picks, with the timeline GTA V's clips get, and holding the pose that drawable
 //! is drawn in by the Animation workspace's viewport and the Model view.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use glam::Mat4;
 use or_anim::gta6::{pose_layers, posed_matrices, Binding, Unjoined};
-use or_io::gta6::anim::{AnimAt, AnimResource, ClipPlay, RootKind};
-use or_io::gta6::headerless::Skeleton;
-use or_transport::Transport;
+use or_io::gta6::anim::{AnimResource, ClipPlay};
 
 use super::timeline::{Gta6Timeline, Playing};
 use super::ROWS_IN_VIEW;
-use crate::state::{AppState, DocPayload, DocumentId, DocumentKind};
-use crate::ui::dock::Workspace;
+pub(super) use crate::state::gta6_anim_play::{choice, Choice, Model, PlayState};
+pub(crate) use crate::state::gta6_anim_play::{
+    choice_count, choice_label, gta6_model_drawn as model_drawn,
+};
+use crate::state::gta6_anim_play::{external_sets, may_hold_a_skeleton, publish, take, Shown};
+use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, Workspace};
 use crate::ui::panel_state::PanelState;
 use crate::ui::timeline::{self, TimelineSource, TimelineState};
 
@@ -29,91 +30,26 @@ const TIMELINE_HEIGHT: f32 = 260.0;
 /// The width of each of the bar's pickers, which a longer name is cut to.
 const PICKER_WIDTH: f32 = 220.0;
 
-struct Model {
-    doc: DocumentId,
-    name: String,
-    read: Result<(Skeleton, or_anim::Skeleton), String>,
-    /// Each animation played so far bound to the skeleton once, by its key; emptied when another
-    /// clip is chosen.
-    bound: Vec<(u32, Binding)>,
-    /// The skin and world matrices of the pose last shown, empty while none is: what the drawable
-    /// is skinned by and where its bones are drawn.
-    skin: Vec<Mat4>,
-    world: Vec<Mat4>,
-    /// How often `skin` changed, which the viewport compares to know it did.
-    revision: u64,
-    /// What the geometries of the drawable drawn that do not join the skeleton say, and what it
-    /// was found for.
-    unjoined: Option<(DrawnAt, Vec<String>)>,
+/// UI-only timeline view state paired with [`PlayState`] for one GTA VI animation document.
+#[derive(Default)]
+struct PlayTimeline {
+    doc: Option<DocumentId>,
+    timeline: TimelineState,
 }
 
-/// A drawable drawn: its document, its contents' epoch, its selection and level of detail.
-type DrawnAt = (DocumentId, u64, Option<u64>, usize);
-
-/// A GTA VI animation's pose on the model picked for it.
-pub(crate) struct Posed<'a> {
-    pub(crate) model: DocumentId,
-    pub(crate) skeleton: &'a Skeleton,
-    pub(crate) rig: &'a or_anim::Skeleton,
-    pub(crate) skin: &'a [Mat4],
-    pub(crate) world: &'a [Mat4],
-    pub(crate) revision: u64,
+impl PanelState for PlayTimeline {
+    const KEY: &'static str = "gta6-anim-play-timeline";
 }
 
-/// The pose an animation of an open GTA VI body holds on an open model, if one does.
-pub(crate) fn posed(state: &AppState) -> Option<Posed<'_>> {
-    let play = state.panels.get::<PlayState>()?;
-    let model = play.model.as_ref()?;
-    state.document(play.doc?)?;
-    state.document(model.doc)?;
-    let (skeleton, rig) = model.read.as_ref().ok()?;
-    (!model.skin.is_empty()).then_some(Posed {
-        model: model.doc,
-        skeleton,
-        rig,
-        skin: &model.skin,
-        world: &model.world,
-        revision: model.revision,
-    })
-}
-
-/// The pose the viewport draws: in the Animation workspace while the animation's tab is active,
-/// elsewhere while a GTA VI drawable's is.
-pub(crate) fn drawn(state: &AppState) -> Option<Posed<'_>> {
-    let active = state.active_document()?;
-    let shows = match state.active_workspace {
-        Workspace::Animation => state
-            .panels
-            .get::<PlayState>()
-            .is_some_and(|p| p.doc == Some(active.id)),
-        _ => active.kind() == DocumentKind::Gta6Drawable,
-    };
-    shows.then(|| posed(state)).flatten()
-}
-
-/// The model the Animation workspace draws for the active GTA VI animation, and whether it is posed.
-pub(crate) fn model_drawn(state: &AppState) -> Option<(DocumentId, bool)> {
-    if state.active_workspace != Workspace::Animation {
-        return None;
+fn take_timeline(state: &mut AppState, doc_id: DocumentId) -> PlayTimeline {
+    let mut held = state.panels.take::<PlayTimeline>();
+    if held.doc != Some(doc_id) {
+        held = PlayTimeline {
+            doc: Some(doc_id),
+            timeline: TimelineState::default(),
+        };
     }
-    let active = state.active_document()?;
-    let play = state.panels.get::<PlayState>()?;
-    let model = play
-        .model
-        .as_ref()
-        .filter(|_| play.doc == Some(active.id))?;
-    state.document(model.doc)?;
-    Some((model.doc, !model.skin.is_empty()))
-}
-
-/// Holds `pose` as the picked model's skin and world matrices, none for no pose.
-fn publish(play: &mut PlayState, pose: Option<(Vec<Mat4>, Vec<Mat4>)>) {
-    let (world, skin) = pose.unwrap_or_default();
-    if let Some(model) = play.model.as_mut().filter(|m| m.skin != skin) {
-        model.skin = skin;
-        model.world = world;
-        model.revision += 1;
-    }
+    held
 }
 
 /// Why a geometry is drawn at bind, in words.
@@ -194,162 +130,6 @@ fn unjoined_lines(state: &AppState, model: &mut Model) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What the last frame posed, or why it posed nothing.
-#[derive(Default)]
-struct Shown {
-    why_not_posed: Option<String>,
-    error: Option<String>,
-    skipped: usize,
-    bones: Vec<u16>,
-}
-
-#[derive(Default)]
-pub(super) struct PlayState {
-    doc: Option<DocumentId>,
-    choice: usize,
-    model: Option<Model>,
-    transport: Transport,
-    timeline: TimelineState,
-    shown: Shown,
-    pose_layer: posing::PoseLayer,
-    /// The loop the open motions naming the clip played stated when the transport last took it.
-    looped_by: Option<bool>,
-}
-
-impl PanelState for PlayState {
-    const KEY: &'static str = "gta6-anim-play";
-}
-
-/// What a body offers to play: each clip, or each animation where it has no clip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Choice {
-    Clip(usize),
-    Animation(AnimAt),
-}
-
-/// How many [`Choice`]s `resource` offers.
-pub(crate) fn choice_count(resource: &AnimResource) -> usize {
-    if resource.clips.is_empty() {
-        resource.sets.iter().map(|s| s.animations.len()).sum()
-    } else {
-        resource.clips.len()
-    }
-}
-
-/// The `index`-th [`Choice`], the clips' order or the sets' animations one after another.
-pub(super) fn choice(resource: &AnimResource, index: usize) -> Option<Choice> {
-    if !resource.clips.is_empty() {
-        return (index < resource.clips.len()).then_some(Choice::Clip(index));
-    }
-    let mut left = index;
-    for (set, s) in resource.sets.iter().enumerate() {
-        if left < s.animations.len() {
-            return Some(Choice::Animation(AnimAt {
-                set,
-                animation: left,
-            }));
-        }
-        left -= s.animations.len();
-    }
-    None
-}
-
-fn animation_name(resource: &AnimResource, at: AnimAt) -> &str {
-    (resource.sets.get(at.set))
-        .and_then(|s| s.animations.get(at.animation))
-        .map_or("", |a| a.name.as_str())
-}
-
-/// The `index`-th choice's name and its length in seconds.
-pub(crate) fn choice_label(resource: &AnimResource, index: usize) -> Option<(String, f32)> {
-    Some(match choice(resource, index)? {
-        Choice::Animation(at) => {
-            let animation = resource.sets.get(at.set)?.animations.get(at.animation)?;
-            (animation.name.clone(), animation.duration)
-        }
-        Choice::Clip(c) => {
-            let clip = &resource.clips[c];
-            match &clip.play {
-                ClipPlay::One {
-                    animation,
-                    start,
-                    end,
-                    rate,
-                    ..
-                } => (
-                    format!("{} — {}", clip.name, animation_name(resource, *animation)),
-                    super::timeline::window(*start, *end, *rate).unwrap_or(0.0),
-                ),
-                ClipPlay::Groups { total, .. } => (clip.name.clone(), *total),
-                ClipPlay::Unresolved => (clip.name.clone(), 0.0),
-            }
-        }
-    })
-}
-
-/// The animation sets other bodies store that `resource`, open as `doc`, names, from the open
-/// documents and the searches of a scan of the same archive.
-fn external_sets(
-    state: &AppState,
-    doc: Option<DocumentId>,
-    resource: &AnimResource,
-) -> Vec<Arc<AnimResource>> {
-    if resource.external_sets.is_empty() {
-        return Vec::new();
-    }
-    // A scanned body's path is its archive's joined with its offset: one parent, one archive.
-    let archive = doc.and_then(|d| state.document(d)?.path.as_deref()?.parent());
-    let mut sets: Vec<Arc<AnimResource>> = (state.documents.iter())
-        .filter(|d| d.path.as_deref().and_then(Path::parent) == archive)
-        .filter_map(|d| match &d.payload {
-            DocPayload::Gta6Anim(r)
-                if r.root == RootKind::AnimationSet && resource.external_sets.contains(&r.key) =>
-            {
-                Some(Arc::clone(r))
-            }
-            _ => None,
-        })
-        .collect();
-    let searched = (resource.external_sets.iter())
-        .filter(|key| !sets.iter().any(|s| s.key == **key))
-        .filter_map(|key| crate::state::gta6_set_finding::found_set(archive?, *key))
-        .collect::<Vec<_>>();
-    sets.extend(searched);
-    sets
-}
-
-/// Whether `doc` is a scanned body that may be a drawable or a fragment.
-fn may_hold_a_skeleton(doc: &crate::state::Document) -> bool {
-    let scanned = doc
-        .path
-        .as_deref()
-        .and_then(|p| p.file_stem()?.to_str())
-        .is_some_and(|stem| stem.starts_with("0x"));
-    scanned && matches!(doc.kind(), DocumentKind::Gta6Drawable | DocumentKind::Text)
-}
-
-/// The play state of `doc_id`, the choice following its Outline selection.
-fn take(state: &mut AppState, doc_id: DocumentId, resource: &AnimResource) -> PlayState {
-    let mut play = state.panels.take::<PlayState>();
-    if play.doc != Some(doc_id) {
-        play = PlayState {
-            doc: Some(doc_id),
-            ..PlayState::default()
-        };
-    }
-    let selected = state.selection.selected(doc_id);
-    if let Some(index) = selected.and_then(|s| usize::try_from(s).ok()) {
-        if index < choice_count(resource) && index != play.choice {
-            play.choice = index;
-            play.transport.time = 0.0;
-            if let Some(model) = play.model.as_mut() {
-                model.bound.clear();
-            }
-        }
-    }
-    play
-}
-
 /// The player of the active GTA VI animation, as the Animation workspace's timeline panel draws it.
 pub(crate) fn draw_timeline(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     let Some(DocPayload::Gta6Anim(resource)) = state.document(doc_id).map(|d| &d.payload) else {
@@ -357,7 +137,17 @@ pub(crate) fn draw_timeline(ui: &mut egui::Ui, state: &mut AppState, doc_id: Doc
     };
     let resource = Arc::clone(resource);
     let mut play = take(state, doc_id, &resource);
-    draw_player(ui, state, doc_id, &resource, &mut play, None);
+    let mut tl = take_timeline(state, doc_id);
+    draw_player(
+        ui,
+        state,
+        doc_id,
+        &resource,
+        &mut play,
+        &mut tl.timeline,
+        None,
+    );
+    state.panels.put(tl);
     state.panels.put(play);
 }
 
@@ -376,17 +166,27 @@ pub(super) fn draw_play(
         let playing = choice(resource, play.choice);
         super::face::draw_expressions(ui, state, resource, playing, play.transport.time);
     } else {
+        let mut tl = take_timeline(state, doc_id);
         egui::CollapsingHeader::new(tr!("Play on a model"))
             .id_salt(("gta6_anim_play", doc_id))
             .default_open(true)
             .show(ui, |ui| {
                 let height = Some(TIMELINE_HEIGHT);
-                draw_player(ui, state, doc_id, resource, &mut play, height);
+                draw_player(
+                    ui,
+                    state,
+                    doc_id,
+                    resource,
+                    &mut play,
+                    &mut tl.timeline,
+                    height,
+                );
                 draw_pose(ui, state, &mut play);
                 posing::draw(ui, state, doc_id, resource, &mut play);
                 let playing = choice(resource, play.choice);
                 super::face::draw_expressions(ui, state, resource, playing, play.transport.time);
             });
+        state.panels.put(tl);
     }
     state.panels.put(play);
 }
@@ -399,6 +199,7 @@ fn draw_player(
     doc_id: DocumentId,
     resource: &AnimResource,
     play: &mut PlayState,
+    timeline: &mut TimelineState,
     height: Option<f32>,
 ) {
     if choice_count(resource) == 0 {
@@ -431,10 +232,10 @@ fn draw_player(
             }
         }
     });
-    keys::draw(ui, state, doc_id, resource, play);
+    keys::draw(ui, state, doc_id, resource, play, timeline);
     let height = height.unwrap_or_else(|| ui.available_height());
     let size = egui::vec2(ui.available_width(), height);
-    advance(ui, state, resource, play, size);
+    advance(ui, state, resource, play, timeline, size);
 }
 
 /// One picker of the bar: its label, then a combo box of [`PICKER_WIDTH`] showing `selected`.
@@ -529,6 +330,7 @@ fn advance(
     state: &AppState,
     resource: &AnimResource,
     play: &mut PlayState,
+    tl: &mut TimelineState,
     size: egui::Vec2,
 ) {
     let Some(choice) = choice(resource, play.choice) else {
@@ -591,7 +393,7 @@ fn advance(
         _ => None,
     });
 
-    let expanded = play.timeline.rows.clone();
+    let expanded = tl.rows.clone();
     let source = Gta6Timeline::new(
         clip,
         &playing,
@@ -601,9 +403,9 @@ fn advance(
         &|id| expanded.is_expanded(id),
     );
     play.transport.frame_rate = source.frame_rate();
-    play.timeline.ensure_subject(play.choice as u64);
+    tl.ensure_subject(play.choice as u64);
     ui.allocate_ui(size, |ui| {
-        let output = timeline::draw(ui, &source, &mut play.transport, &mut play.timeline);
+        let output = timeline::draw(ui, &source, &mut play.transport, tl);
         if let Some(time) = output.seek_to {
             play.transport.time = play.transport.range.clamp(time);
         }
@@ -624,7 +426,7 @@ fn advance(
                 .collect();
             match pose_layers(skeleton, &layers) {
                 Ok(mut pose) => {
-                    posing::apply(&mut play.pose_layer, &mut pose);
+                    play.pose_layer.apply(&mut pose);
                     if !state.preview_scene.apply_root_motion {
                         pose.root_motion = or_anim::BoneTransform::IDENTITY;
                     }

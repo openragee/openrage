@@ -14,7 +14,7 @@ use super::nested_archives_survive_a_save::archive;
 use super::opening_a_ydd::{finish_load, node_at};
 use super::two_readers_of_one_archive_across_a_save::install;
 use super::{AppState, DocPayload, DocumentKind, Prefs};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::{commands, shortcuts};
 
 /// The tab strip and Files, drawn as the editor draws them, on a screen of its own.

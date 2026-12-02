@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 use super::adopt::recognisers;
 pub use super::template::{GameChoice, Template};
 use crate::state::project::{save_project, ProjectDocument, ProjectFile};
+use crate::state::Workspace;
 use crate::state::{DocumentKind, Prefs};
-use crate::ui::dock::Workspace;
 
 pub use or_project::template::resource_name_for;
 

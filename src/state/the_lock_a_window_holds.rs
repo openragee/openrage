@@ -11,7 +11,7 @@ use or_source::sample::drawable_dictionary;
 use super::importing_game_files_from_the_app::{imported, project, until};
 use super::the_project_workspace::opened;
 use super::{AppState, Prefs};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// A window with nothing open, which loads the project at `file`.
 fn a_window_on(file: &Path) -> AppState {

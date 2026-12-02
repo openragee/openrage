@@ -12,7 +12,7 @@ use or_project::{resolve_member, store_path, Container};
 use serde_json::{Map, Value};
 
 use super::document::DocumentKind;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 pub use or_project::{project_folder, shadow_root, PROJECT_EXTENSION};
 

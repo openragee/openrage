@@ -180,7 +180,7 @@ impl AppState {
         ) -> Result<(), or_project::content::folder::FolderError>,
         select_module: impl FnOnce(&mut Self, String),
         step_label: impl FnOnce(&str) -> String,
-        workspace: crate::ui::Workspace,
+        workspace: crate::state::Workspace,
         toast: String,
     ) {
         if self.refused_as_read_only() {

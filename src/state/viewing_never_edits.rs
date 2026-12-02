@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use super::opening_a_ydd::finish_load;
 use super::prefs::Game;
 use super::{AppState, CloseAnswer, DocumentId};
-use crate::ui::dock::{Tab, Workspace};
+use crate::state::Workspace;
+use crate::ui::dock::Tab;
 
 const WHAT: &str = "opening a file of every kind and drawing every panel modifies no document";
 

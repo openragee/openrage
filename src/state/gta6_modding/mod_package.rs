@@ -70,7 +70,7 @@ pub(crate) struct Gta6Mods {
     pub(crate) changes: Option<or_cli::Gta6ModChanges>,
 }
 
-impl crate::ui::panel_state::PanelState for Gta6Mods {
+impl crate::state::panel_state::PanelState for Gta6Mods {
     const KEY: &'static str = "gta6_mod_packages";
 }
 

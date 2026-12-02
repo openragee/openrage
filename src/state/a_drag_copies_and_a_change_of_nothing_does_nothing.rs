@@ -18,7 +18,7 @@ use super::two_readers_of_one_archive_across_a_save::install;
 use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
 use super::{AppState, DocPayload, DocumentId, RetailEditDecision};
 use crate::platform::clipboard::fake;
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 fn button(at: egui::Pos2, pressed: bool, modifiers: Modifiers) -> egui::Event {
     egui::Event::PointerButton {
@@ -433,7 +433,7 @@ fn a_copys_staged_files_are_gone_once_its_gate_question_is_answered() {
 ///
 /// ⚠ By name: every test of the process that copies stages under the same root.
 fn staged_copies(name: &str) -> usize {
-    let probe = crate::ui::os_drop::staging_dir("openrage-clipboard");
+    let probe = crate::state::clipboard::staging_dir("openrage-clipboard");
     let root = probe.parent().expect("a root").to_path_buf();
     let _ = std::fs::remove_dir_all(&probe);
     std::fs::read_dir(&root).map_or(0, |entries| {

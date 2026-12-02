@@ -24,7 +24,7 @@ use super::navigation::{resolve_path, Arrival, Resolved};
 use super::nested_archives_survive_a_save::archive;
 use super::the_files_view_in_the_centre::leaf_of;
 use super::{AppState, DocPayload, DocumentKind, Game, Prefs};
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 pub(super) const PROPS: &str = "x64e.rpf/levels/gta5/props.rpf";
 const MAP: &str = "x64e.rpf/levels/gta5/hw_props.ymap";

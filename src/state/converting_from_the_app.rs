@@ -20,7 +20,7 @@ use super::the_files_view_in_the_centre::{
     accessible, click, click_with, find, frame, leaf_of, listed, settled,
 };
 use super::{AppState, Prefs};
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
 const DEADLINE: Duration = Duration::from_secs(120);

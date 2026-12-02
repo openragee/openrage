@@ -14,7 +14,8 @@ use super::nothing_draws_over_what_it_belongs_to::{
     editing, input, lines_and_the_rest, long_lines, painted, widgets, window, within, Panel,
 };
 use super::{AppState, DocPayload, Document, DocumentId, Prefs};
-use crate::ui::dock::{Tab, Workspace};
+use crate::state::Workspace;
+use crate::ui::dock::Tab;
 use crate::ui::panels::text_editor::editor_state::FIND_DEBOUNCE;
 
 const DEADLINE: Duration = Duration::from_secs(10);

@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, sync_channel, Receiver, SyncSender, TrySendError}
 
 use or_wardrobe::{Garment, Slot};
 
-use crate::render::dressed::DressedScene;
+use super::scene::DressedScene;
 use crate::state::AppState;
 
 /// The side of a picture, in pixels.

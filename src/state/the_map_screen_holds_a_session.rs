@@ -25,7 +25,7 @@ use super::front_door::{NewProject, Template};
 use super::the_wardrobe_workspace::{bare, until, write};
 use super::workbench::{Pick, PickKind};
 use super::{AppState, CloseAnswer, ToastType};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 const SLOD: &str = "city_slod.metadata.src";
 const LOD: &str = "city_lod.metadata.src";

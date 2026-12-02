@@ -560,7 +560,7 @@ impl AppState {
             files_seen = progress.files_seen,
             asked = self.search.asked()
         );
-        let then = Then::Panel(crate::ui::panels::registry::ids::SEARCH);
+        let then = Then::Panel(crate::state::panel_ids::SEARCH);
         self.jobs.record(JobKind::Search, Outcome::Done(then), said);
     }
 

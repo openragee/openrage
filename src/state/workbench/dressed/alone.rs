@@ -6,8 +6,8 @@ use std::sync::Arc;
 use or_renderer::game_shaders::mesh::{Material, Surface};
 use or_wardrobe::Ped;
 
+use super::scene::{DressedScene, ScenePart};
 use super::{in_pack, pack_bytes, prop_bones, read_one, Base, Kind, Loaded, Need, Stamp};
-use crate::render::dressed::{DressedScene, ScenePart};
 use crate::state::textures::Texture;
 use crate::state::{AppState, DocPayload, DocumentKind};
 

@@ -3,33 +3,15 @@
 //! into the animation as one step of undo.
 
 use glam::{EulerRot, Quat, Vec3};
-use or_anim::{BoneTransform, Pose};
+use or_anim::BoneTransform;
 use or_io::gta6::anim::{AnimEdit, AnimResource};
 
 use super::super::timeline::Playing;
 use super::{choice, keys, picker, Model, PlayState};
 use crate::state::gta6_anim_keys::{frame_at, pose_edits};
+use crate::state::gta6_anim_play::PoseLayer;
 use crate::state::{AppState, DocumentId};
 use crate::ui::theme;
-
-/// The bone picked to pose, what the clip gives it at the playhead, and the pose being edited.
-#[derive(Default)]
-pub(super) struct PoseLayer {
-    bone: Option<u16>,
-    clip: Option<BoneTransform>,
-    held: Option<BoneTransform>,
-}
-
-/// Records what the clip gives the picked bone in `pose`, then poses it as it is being edited.
-pub(super) fn apply(layer: &mut PoseLayer, pose: &mut Pose) {
-    let Some(bone) = layer.bone else {
-        return;
-    };
-    layer.clip = pose.local(bone).copied();
-    if let Some(held) = layer.held {
-        pose.set_local(bone, held);
-    }
-}
 
 /// The key edits that pose `bone` from `from` to `to` in each animation playing at the playhead.
 fn edits(

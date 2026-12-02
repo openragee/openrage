@@ -8,7 +8,7 @@ use super::{choice, PlayState};
 use crate::state::gta6_anim_keys::{frame_at, KeyAction, KeyTarget};
 use crate::state::{AppState, DocumentId};
 use crate::ui::theme;
-use crate::ui::timeline::RowId;
+use crate::ui::timeline::{RowId, TimelineState};
 
 /// Where `animation` is among `resource`'s sets; none for one another body stores.
 pub(super) fn place(resource: &AnimResource, animation: &Animation) -> Option<AnimAt> {
@@ -70,16 +70,13 @@ pub(super) fn draw(
     doc_id: DocumentId,
     resource: &AnimResource,
     play: &PlayState,
+    timeline: &TimelineState,
 ) {
     let Some(choice) = choice(resource, play.choice) else {
         return;
     };
     let playing = Playing::new(resource, choice, &[], play.transport.time);
-    let targets = targets(
-        resource,
-        &playing,
-        play.timeline.selected_rows.iter().copied(),
-    );
+    let targets = targets(resource, &playing, timeline.selected_rows.iter().copied());
     let frame = targets.first().and_then(|t| {
         let at = t.animation;
         frame_at(

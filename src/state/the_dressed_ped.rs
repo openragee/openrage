@@ -15,7 +15,7 @@ use or_test_support::{game_roots, skip_corpus, skip_install, Corpus, TARGET_GEN8
 use super::front_door::{NewProject, Template};
 use super::os_drop::DropTarget;
 use super::{AppState, Prefs};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 pub(super) const WHAT: &str = "the_dressed_ped";
 pub(super) const C: &str = "mp_m_freemode_01_mp_m_t";
@@ -216,7 +216,7 @@ impl Fitted {
         });
     }
 
-    pub(super) fn scene_parts(&self) -> &[crate::render::dressed::ScenePart] {
+    pub(super) fn scene_parts(&self) -> &[crate::state::workbench::dressed::scene::ScenePart] {
         &self
             .state
             .workbench

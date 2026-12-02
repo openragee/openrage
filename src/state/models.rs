@@ -176,7 +176,7 @@ pub(crate) mod rows {
                 name: entry_label(
                     entry
                         .as_deref()
-                        .map_or("", crate::ui::panels::hierarchy::cloth_name),
+                        .map_or("", crate::state::cloth_helpers::cloth_name),
                     hash,
                 ),
                 selection_id: dict_entry_id(hash),

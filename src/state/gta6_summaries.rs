@@ -39,7 +39,9 @@ pub(super) fn gta6_drawable_summary(payload: &DocPayload, sel: u64) -> String {
 
 /// The clip or animation selected, else how many the resource holds.
 pub(super) fn gta6_anim_summary(payload: &DocPayload, sel: u64) -> String {
-    use crate::ui::panels::inspector::{gta6_choice_count, gta6_choice_label};
+    use crate::state::gta6_anim_play::{
+        choice_count as gta6_choice_count, choice_label as gta6_choice_label,
+    };
     let DocPayload::Gta6Anim(resource) = payload else {
         return String::new();
     };

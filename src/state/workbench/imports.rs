@@ -25,10 +25,10 @@ use super::pack_import::PackJob;
 use crate::state::jobs::{JobKind, RunningJob};
 use crate::state::retail::{self, PathClass};
 use crate::state::toasts::ToastAction;
+use crate::state::Workspace;
 use crate::state::{
     AppState, DocPayload, DocumentId, DocumentKind, RpfNodeBacking, RpfNodeId, RpfSessionNode,
 };
-use crate::ui::dock::Workspace;
 
 /// Why an import command waits for a project.
 pub const NEEDS_A_PROJECT: &str = tr_key!("Open or create a project first");

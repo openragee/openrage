@@ -2,7 +2,7 @@
 //! centre, the Inspector on the right.
 
 use super::{AppState, DocumentId, DocumentKind, Prefs};
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 /// Every labelled widget one frame of the tab strip and the dock lays out, and its centre.
 fn frame(

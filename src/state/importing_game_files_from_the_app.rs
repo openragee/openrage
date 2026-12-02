@@ -22,7 +22,7 @@ use super::nested_archives_survive_a_save::archive;
 use super::opening_a_ydd::{finish_load, node_at};
 use super::workbench::{AssetRow, AssetState};
 use super::{AppState, Prefs};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 pub(super) fn write(path: &Path, body: &[u8]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

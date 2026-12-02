@@ -10,9 +10,9 @@ use winit::keyboard::{Key, KeyCode, PhysicalKey};
 
 use super::an_edit_stays_where_it_was_made::{open, texts, Inspector};
 use super::{AppState, DocPayload, DocumentId, DocumentKind};
+use crate::state::panel_ids as ids;
 use crate::ui::commands;
 use crate::ui::panels::inspector::{self, ypt_steps, InspectorUiState};
-use crate::ui::panels::registry::ids;
 use crate::ui::panels::selection_ids::ypt_effect_id;
 use crate::ui::shortcuts;
 

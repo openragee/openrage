@@ -187,7 +187,7 @@ fn the_choice_of_what_to_commit_is_written_in_the_git_block_and_the_project_read
 
 #[test]
 fn a_project_reopens_on_the_workspace_it_was_left_on_and_writes_nothing_before_a_change() {
-    use crate::ui::dock::Workspace;
+    use crate::state::Workspace;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, file) = opened(dir.path());
     let private = or_project::snapshot::private_dir(&file).join("workspace.json");

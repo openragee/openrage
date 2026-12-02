@@ -20,7 +20,7 @@ use super::wardrobe_words::{describe, notes_of};
 use crate::state::front_door::spoken;
 use crate::state::toasts::ToastAction;
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// One clothing content as the last scan read it.
 #[derive(Debug, Clone, PartialEq)]
@@ -854,7 +854,7 @@ impl AppState {
             }
             ToastAction::SavePack(pack) => self.save_pack(pack),
             ToastAction::ShowLog => {
-                let panel = crate::ui::panels::registry::ids::LOG;
+                let panel = crate::state::panel_ids::LOG;
                 self.workspace_docks.reveal(self.active_workspace, panel);
             }
         }

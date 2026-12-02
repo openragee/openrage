@@ -15,8 +15,8 @@ use super::front_door::{NewProject, Template};
 use super::importing_game_files_from_the_app::{imported, ytd};
 use super::project::ProjectDocument;
 use super::{AppState, Prefs};
+use crate::state::Workspace;
 use crate::ui::commands::{self, Action};
-use crate::ui::dock::Workspace;
 
 pub(super) fn write(path: &Path, body: &[u8]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

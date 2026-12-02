@@ -11,7 +11,7 @@ use or_anim::skin::VertexInfluences;
 use or_anim::SkinnedMesh;
 use or_wardrobe::Ped;
 
-use crate::render::dressed::Geometry;
+use super::scene::Geometry;
 
 /// `geometry` carried by `at`: positions as points and normals as directions.
 pub(super) fn placed(geometry: &[Geometry], at: Mat4) -> Vec<Geometry> {

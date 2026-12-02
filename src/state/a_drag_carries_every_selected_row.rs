@@ -9,8 +9,8 @@ use super::nested_archives_survive_a_save::errors;
 use super::the_files_view_in_the_centre::{accessible, browsing, find, leaf_of, node};
 use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
 use super::AppState;
+use crate::state::panel_ids as ids;
 use crate::ui::panels::hierarchy::{ui_state, RENAME_TRIGGER_DELAY};
-use crate::ui::panels::registry::ids;
 
 /// A frame at `time` with `events`.
 fn at(time: f64, events: Vec<egui::Event>) -> egui::RawInput {

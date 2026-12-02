@@ -14,8 +14,7 @@ use super::pick::{skeletons, Named};
 use super::pick_lines::skeleton_owner;
 use crate::render::skeleton_lines::build_pose_comparison;
 use crate::state::preview_scene::skeleton_data_from;
-use crate::state::{AppState, DocumentId};
-use crate::ui::dock::Workspace;
+use crate::state::{AppState, DocumentId, Workspace};
 
 /// A skeleton the viewport draws bones of: the session's own while a clip poses it, else one built from the document's data.
 pub(super) enum Rest<'a> {
@@ -96,7 +95,7 @@ fn sources(state: &AppState) -> Vec<Source<'_>> {
 pub(crate) fn can_draw(state: &AppState) -> bool {
     !sources(state).is_empty()
         || gta6_rest(state).is_some()
-        || crate::ui::panels::inspector::gta6_drawn(state).is_some()
+        || crate::state::gta6_anim_play::gta6_drawn(state).is_some()
 }
 
 /// The skeleton of the active scanned GTA VI drawable or fragment, or of the dictionary entry
@@ -191,7 +190,7 @@ pub(crate) fn lines(state: &AppState) -> Vec<LineVertex> {
     let ghost =
         state.active_workspace == Workspace::Animation && state.preview_scene.show_bind_pose_ghost;
     // A GTA VI drawable a GTA VI animation poses draws the bones of the skeleton it is posed on.
-    if let Some(posed) = crate::ui::panels::inspector::gta6_drawn(state).filter(|_| ticked(state)) {
+    if let Some(posed) = crate::state::gta6_anim_play::gta6_drawn(state).filter(|_| ticked(state)) {
         return build_pose_comparison(posed.rig, posed.world, ghost, None);
     }
     (shown(state).iter())

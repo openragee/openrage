@@ -7,6 +7,7 @@ use or_io::gta6::save_story;
 
 use super::*;
 use crate::state::save_destination::restate_story_meta;
+use crate::state::Document;
 
 /// A story save of the code blocks `blocks`, laid out by hand.
 fn story(blocks: &[(u32, &str)]) -> Vec<u8> {

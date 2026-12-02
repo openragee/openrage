@@ -186,11 +186,20 @@ struct Site {
     resume: BlockId,
     /// The variable the suspend path keeps in the machine as the awaiter.
     kept: Option<Var>,
+    /// Variables whose cells were stored in order as a multi-cell awaiter and restored in the same order.
+    kept_cells: Vec<Var>,
+    /// A variable restored whole in `resume` through a `StoreBytes` to its address, matching `kept`.
+    restored_store: Option<Var>,
     /// Whether the block the await goes on in starts by asking the awaiter for its result.
     fetch: bool,
 }
 
 impl Site {
+    /// Whether the suspend path kept `var` and the resume point restores it unchanged.
+    fn restores(&self, var: Var) -> bool {
+        self.kept == Some(var) || self.kept_cells.contains(&var)
+    }
+
     /// The blocks that leave the function with this await.
     fn taken(&self) -> Vec<BlockId> {
         let (make, back) = self.first.unzip();
@@ -213,17 +222,19 @@ impl Site {
 /// What a suspend path stores, and the blocks of a first suspension it makes in line.
 struct Path {
     state: i32,
-    slot: u32,
+    slot: (u32, u32),
     first: Option<(BlockId, BlockId)>,
     awaiter: Option<Var>,
+    cells: Vec<Var>,
 }
 
-/// What a suspend path has stored so far: the state, the field the awaiter is kept in, and the variable kept there.
+/// What a suspend path has stored so far: the state, the field (offset, bytes) the awaiter is kept in, and the variable(s) kept there.
 #[derive(Default)]
 struct Kept {
     state: Option<i32>,
-    slot: Option<u32>,
+    slot: Option<(u32, u32)>,
     awaiter: Option<Var>,
+    cells: Vec<Var>,
 }
 
 /// What the tests of the state at a function's start say.
@@ -694,6 +705,60 @@ fn field_read(e: &Expr, held: &Held) -> Option<u32> {
     }
 }
 
+/// The field of the machine and byte width that `e` loads.
+fn field_read_sized(e: &Expr, held: &Held) -> Option<(u32, u32)> {
+    let (addr, offset, bytes) = match unwide(e) {
+        Expr::Load { ty, addr, offset } => (addr, *offset, ty.bytes()),
+        Expr::LoadBytes {
+            addr,
+            offset,
+            bytes,
+        } => (addr, *offset, *bytes),
+        _ => return None,
+    };
+    match place(addr, offset, held)? {
+        (Base::Machine, at) if bytes > 0 => Some((at, bytes)),
+        _ => None,
+    }
+}
+
+/// The frame variable(s) `value` carries as the awaiter stored into `bytes` bytes.
+fn awaiter_kept(value: &Expr, bytes: u32) -> (Option<Var>, Vec<Var>) {
+    match unwide(value) {
+        Expr::Var(var) if framed(*var) => (Some(*var), Vec::new()),
+        Expr::Load {
+            ty,
+            addr,
+            offset: 0,
+        } if ty.bytes() == bytes => match unwide(addr) {
+            Expr::AddrOf { var, cell: 0 } if framed(*var) => (Some(*var), Vec::new()),
+            _ => (None, Vec::new()),
+        },
+        Expr::LoadBytes {
+            addr,
+            offset: 0,
+            bytes: read,
+        } if *read == bytes => match unwide(addr) {
+            Expr::AddrOf { var, cell: 0 } if framed(*var) => (Some(*var), Vec::new()),
+            _ => (None, Vec::new()),
+        },
+        Expr::Cells(items) if !items.is_empty() => {
+            let vars: Option<Vec<Var>> = items
+                .iter()
+                .map(|item| match unwide(item) {
+                    Expr::Var(var) if framed(*var) => Some(*var),
+                    _ => None,
+                })
+                .collect();
+            match vars {
+                Some(vars) => (None, vars),
+                None => (None, Vec::new()),
+            }
+        }
+        _ => (None, Vec::new()),
+    }
+}
+
 /// Whether evaluating `e` calls nothing and makes nothing.
 fn quiet(e: &Expr) -> bool {
     let mut calm = true;
@@ -925,29 +990,68 @@ fn dispatch(
     Err(Decline::Dispatch)
 }
 
-/// Whether `at` is a field and the one `slot` names, which it names where `slot` names none yet.
-fn same_slot(slot: &mut Option<u32>, at: u32) -> bool {
-    at >= FIELDS && *slot.get_or_insert(at) == at
+/// Whether `(at, bytes)` is a field and the one `slot` names, which it names where `slot` names none yet.
+fn same_slot(slot: &mut Option<(u32, u32)>, at: u32, bytes: u32) -> bool {
+    at >= FIELDS && bytes > 0 && *slot.get_or_insert((at, bytes)) == (at, bytes)
 }
 
-/// The field a resume point takes its awaiter back from, where its block does that, sets the state to running and nothing more.
-fn resumed(block: &Block, reach: Reach) -> Option<u32> {
+/// What a resume point takes back from the machine: the field `(offset, bytes)`, any cell-by-cell restores `(cell_index, target)`, and any whole-store restore target.
+struct Resumed {
+    slot: (u32, u32),
+    cells: Vec<(u32, Var)>,
+    stored_frame: Option<Var>,
+}
+
+/// What a resume point takes back from the machine, where its block does that, sets the state to running and nothing more.
+fn resumed(block: &Block, reach: Reach) -> Option<Resumed> {
     let mut held = Held::of(reach);
+    let mut zeros: BTreeSet<Var> = BTreeSet::new();
+    let mut loaded: BTreeSet<Var> = BTreeSet::new();
+    let mut cells: Vec<(u32, Var)> = Vec::new();
+    let mut stored_frame: Option<Var> = None;
     let (mut slot, mut running) = (None, 0u32);
     for stmt in &block.stmts {
         let fits = match stmt {
-            Stmt::Assign { target, value } if framed(*target) => {
-                match (rooted(value, &held), value) {
-                    (Some(root), _) => {
-                        held.vars.insert(*target, root);
+            Stmt::Assign { target, value } if framed(*target) => match rooted(value, &held) {
+                Some(root) => {
+                    zeros.remove(target);
+                    loaded.remove(target);
+                    held.vars.insert(*target, root);
+                    true
+                }
+                None if constant(value).is_some() => {
+                    held.vars.remove(target);
+                    loaded.remove(target);
+                    if constant(value).is_some_and(|c| c.bits == 0) {
+                        zeros.insert(*target);
+                    } else {
+                        zeros.remove(target);
+                    }
+                    true
+                }
+                None if kick::blank(value, &zeros) => {
+                    held.vars.remove(target);
+                    loaded.remove(target);
+                    zeros.insert(*target);
+                    true
+                }
+                None => match unwide(value) {
+                    Expr::Cell { base, index } if matches!(unwide(base), Expr::Var(v) if loaded.contains(v)) =>
+                    {
+                        held.vars.remove(target);
+                        zeros.remove(target);
+                        loaded.remove(target);
+                        cells.push((*index, *target));
                         true
                     }
-                    (None, Expr::Const(_)) => true,
-                    (None, value) => {
-                        field_read(value, &held).is_some_and(|at| same_slot(&mut slot, at))
-                    }
-                }
-            }
+                    _ => field_read_sized(value, &held).is_some_and(|(at, bytes)| {
+                        held.vars.remove(target);
+                        zeros.remove(target);
+                        loaded.insert(*target);
+                        same_slot(&mut slot, at, bytes)
+                    }),
+                },
+            },
             Stmt::Store {
                 kind,
                 addr,
@@ -960,20 +1064,71 @@ fn resumed(block: &Block, reach: Reach) -> Option<u32> {
                     running += 1;
                     true
                 }
-                (Some((Base::Machine, at)), Some(c)) => {
-                    kind.bytes() == 8 && c.bits == 0 && same_slot(&mut slot, at)
+                (Some((Base::Machine, at)), _) if kick::blank(value, &zeros) => {
+                    same_slot(&mut slot, at, kind.bytes())
+                }
+                (Some((Base::Frame, 0)), _) => {
+                    let ok = field_read_sized(value, &held).is_some_and(|(at, bytes)| {
+                        bytes == kind.bytes() && same_slot(&mut slot, at, bytes)
+                    });
+                    match (ok, *offset, unwide(addr)) {
+                        (true, 0, Expr::AddrOf { var, cell: 0 }) if framed(*var) => {
+                            stored_frame = Some(*var);
+                        }
+                        _ => {}
+                    }
+                    ok
                 }
                 _ => false,
             },
-            Stmt::ZeroBytes { addr, bytes: 8 } => place(addr, 0, &held)
-                .is_some_and(|(base, at)| base == Base::Machine && same_slot(&mut slot, at)),
+            Stmt::StoreBytes {
+                addr,
+                offset,
+                bytes,
+                value,
+            } => match place(addr, *offset, &held) {
+                Some((Base::Machine, at)) if kick::blank(value, &zeros) => {
+                    same_slot(&mut slot, at, *bytes)
+                }
+                Some((Base::Frame, 0)) => {
+                    let ok = field_read_sized(value, &held).is_some_and(|(at, read)| {
+                        read == *bytes && same_slot(&mut slot, at, *bytes)
+                    }) || matches!(unwide(value), Expr::Var(v) if loaded.contains(v) && slot.is_some_and(|(_, w)| w == *bytes));
+                    match (ok, *offset, unwide(addr)) {
+                        (true, 0, Expr::AddrOf { var, cell: 0 }) if framed(*var) => {
+                            stored_frame = Some(*var);
+                        }
+                        _ => {}
+                    }
+                    ok
+                }
+                _ => false,
+            },
+            Stmt::ZeroBytes { addr, bytes } => match place(addr, 0, &held) {
+                Some((Base::Machine, at)) => same_slot(&mut slot, at, *bytes),
+                _ => match addr {
+                    Expr::AddrOf { var, cell: 0 }
+                        if framed(*var) && *var != reach.pointer && Some(*var) != reach.storage =>
+                    {
+                        held.vars.remove(var);
+                        loaded.remove(var);
+                        zeros.insert(*var);
+                        true
+                    }
+                    _ => false,
+                },
+            },
             _ => false,
         };
         if !fits {
             return None;
         }
     }
-    slot.filter(|_| running == 1)
+    slot.filter(|_| running == 1).map(|slot| Resumed {
+        slot,
+        cells,
+        stored_frame,
+    })
 }
 
 /// Follows one statement of a suspend path; `false` where it does anything but store into the machine or into an object made on the path, or compute without a call.
@@ -1022,13 +1177,35 @@ fn plumb(stmt: &Stmt, held: &mut Held, kept: Option<&mut Kept>) -> bool {
                     named.is_some_and(|state| kept.state.replace(state).is_none())
                 }
                 (Some((Base::Machine, at)), Some(kept)) if at >= FIELDS => {
-                    kept.awaiter = match unwide(value) {
-                        Expr::Var(var) if framed(*var) => Some(*var),
-                        _ => None,
-                    };
-                    kind.bytes() == 8 && quiet(value) && kept.slot.replace(at).is_none()
+                    let (awaiter, cells) = awaiter_kept(value, kind.bytes());
+                    kept.awaiter = awaiter;
+                    kept.cells = cells;
+                    quiet(value) && kept.slot.replace((at, kind.bytes())).is_none()
                 }
                 (Some((Base::Machine, at)), _) => (BUILDER..FIELDS).contains(&at) && carried,
+                _ => false,
+            }
+        }
+        Stmt::StoreBytes {
+            addr,
+            offset,
+            bytes,
+            value,
+        } => {
+            let carried = quiet(value) || matches!(value, Expr::NewObject(_));
+            match (place(addr, *offset, held), kept) {
+                (Some((Base::Made, _)), _) => carried,
+                (Some((Base::Machine, at)), Some(kept)) if at >= FIELDS && *bytes > 0 => {
+                    let (awaiter, cells) = awaiter_kept(value, *bytes);
+                    kept.awaiter = awaiter;
+                    kept.cells = cells;
+                    quiet(value) && kept.slot.replace((at, *bytes)).is_none()
+                }
+                (Some((Base::Machine, at)), _) => {
+                    at >= BUILDER
+                        && u64::from(at) + u64::from(*bytes) <= u64::from(FIELDS)
+                        && carried
+                }
                 _ => false,
             }
         }
@@ -1127,6 +1304,7 @@ fn suspended(
             slot,
             first,
             awaiter: kept.awaiter,
+            cells: kept.cells,
         }),
         _ => Err(Decline::SuspendBody),
     }
@@ -1148,7 +1326,11 @@ fn await_of(
     if preds[resume].len() != 1 || on == resume {
         return Err(Decline::Resume);
     }
-    let slot = resumed(&blocks[resume], reach).ok_or(Decline::ResumeBody)?;
+    let Resumed {
+        slot,
+        cells: restored_cells,
+        stored_frame: restored_frame,
+    } = resumed(&blocks[resume], reach).ok_or(Decline::ResumeBody)?;
     let mut found = None;
     let mut why = Decline::Suspend;
     let tests = preds[on].iter().copied();
@@ -1166,6 +1348,15 @@ fn await_of(
         }
         match suspended(blocks, preds, suspend, reach, leave) {
             Ok(path) if path.state == state && path.slot == slot => {
+                // Only variables whose restored cell index matches the stored cell index are restored unchanged.
+                let kept_cells: Vec<Var> = restored_cells
+                    .iter()
+                    .filter(|(idx, var)| {
+                        usize::try_from(*idx).ok().and_then(|i| path.cells.get(i)) == Some(var)
+                    })
+                    .map(|(_, var)| *var)
+                    .collect();
+                let restored_store = restored_frame.filter(|var| path.awaiter == Some(*var));
                 let site = Site {
                     test,
                     on,
@@ -1173,6 +1364,8 @@ fn await_of(
                     first: path.first,
                     resume,
                     kept: path.awaiter,
+                    kept_cells,
+                    restored_store,
                     fetch: false,
                 };
                 if found.replace(site).is_some() {
@@ -1186,20 +1379,24 @@ fn await_of(
     found.ok_or(why)
 }
 
-/// The runtime method an await's test calls on its awaiter, by type and method, where the test holds exactly when the awaiter is ready.
-fn ready_call(blocks: &[Block], site: &Site) -> Result<(u32, u32), Decline> {
+/// Checks that an await's test calls a readiness method on its awaiter, holding exactly when the awaiter is ready.
+fn ready_call(blocks: &[Block], site: &Site) -> Result<(), Decline> {
     let Terminator::Branch { cond, then, .. } = &blocks[site.test].term else {
         return Err(Decline::Ready);
     };
     match tested(cond) {
         (
             Expr::Call {
-                callee: Callee::Builtin { ty, method, .. },
+                callee:
+                    Callee::Builtin { .. }
+                    | Callee::Local { .. }
+                    | Callee::Import { .. }
+                    | Callee::Virtual { .. },
                 args,
                 ..
             },
             holds,
-        ) if args.len() == 1 && holds == (*then == site.on) => Ok((*ty, *method)),
+        ) if args.len() == 1 && holds == (*then == site.on) => Ok(()),
         _ => Err(Decline::Ready),
     }
 }
@@ -1213,6 +1410,12 @@ fn clears(stmt: &Stmt, held: &Held) -> bool {
             value,
             ..
         } if constant(value).is_some_and(|c| c.bits == 0) => place(addr, *offset, held),
+        Stmt::StoreBytes {
+            addr,
+            offset,
+            value,
+            ..
+        } if kick::blank(value, &BTreeSet::new()) => place(addr, *offset, held),
         Stmt::ZeroBytes { addr, .. } => place(addr, 0, held),
         _ => None,
     };
@@ -1332,13 +1535,9 @@ fn proved(
     }
 
     let mut sites = Vec::with_capacity(resumes.len());
-    let mut ready: Option<(u32, u32)> = None;
     for (named, resume) in &resumes {
         let mut site = await_of(blocks, &preds, *named, *resume, reach, leave)?;
-        let callee = ready_call(blocks, &site)?;
-        if ready.replace(callee).is_some_and(|other| other != callee) {
-            return Err(Decline::Ready);
-        }
+        ready_call(blocks, &site)?;
         site.fetch = ends::fetched(blocks, &preds, &site);
         sites.push(site);
     }

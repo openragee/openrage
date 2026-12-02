@@ -401,6 +401,20 @@ fn put_in(sk: &mut Sk, name: &str, value: &Sk) -> usize {
                 *sk = value.clone();
                 put += 1;
             }
+            // `v.M` where `v` is replaced by `new T(...)` becomes `member(new T(...), "M")`.
+            Sk::Name(held)
+                if held
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('.')) =>
+            {
+                let rest = &held[name.len() + 1..];
+                let mut built = value.clone();
+                for part in rest.split('.') {
+                    built = member(built, part);
+                }
+                *sk = built;
+                put += 1;
+            }
             // Each reading is the whole of what is written: a mention is one of them all.
             Sk::Op(EITHER, items) => {
                 let each = items.iter_mut().map(|one| put_in(one, name, value));
@@ -512,6 +526,10 @@ fn called(callee: Sk, mut args: Vec<Sk>) -> Sk {
         if name == "Hash" {
             return hashed(text);
         }
+    }
+    if matches!((&callee, args.as_slice()), (Sk::Name(name), [Sk::Op("&", _)]) if name == "addr") {
+        // `addr(ref x)` is true C#'s fixed-safe spelling for `&x` of a global, field or array element.
+        return args.remove(0);
     }
     if let (Sk::Name(name), 1) = (&callee, args.len()) {
         let reading = name
@@ -1818,15 +1836,17 @@ impl<'a> Parser<'a> {
                     return Ok(());
                 }
                 self.expect_word("return")?;
+                let start = self.lambda_blocks.len();
                 let head = match self.is(";") {
                     true => Vec::new(),
                     false => vec![self.expr(depth)?],
                 };
                 self.expect(";")?;
+                let blocks = self.lambda_blocks.split_off(start);
                 Node {
                     word: "yield",
                     head,
-                    blocks: Vec::new(),
+                    blocks,
                     line,
                 }
             }
@@ -3413,12 +3433,9 @@ impl Held<'_> {
                 at,
                 Kind::Object(_) | Kind::String | Kind::Array(_) | Kind::Pointer
             )),
-            Expr::Load { .. }
-            | Expr::LoadBytes { .. }
-            | Expr::ExtractBytes { .. }
-            | Expr::Unary { .. }
-            | Expr::Truth(_)
-            | Expr::Cast { .. } => Some(false),
+            Expr::ExtractBytes { .. } | Expr::Unary { .. } | Expr::Truth(_) | Expr::Cast { .. } => {
+                Some(false)
+            }
             _ => None,
         };
         Ok(match (cast, refers) {
@@ -4371,6 +4388,13 @@ impl Held<'_> {
         let (true, Some(next)) = (self.on(Pass::InPlace), next) else {
             return Ok(None);
         };
+        if let tree::Stmt::Sugar(sugar) = next {
+            match &**sugar {
+                tree::Sugar::Throw(_) if !self.on(Pass::Try) => return Ok(None),
+                tree::Sugar::Yield { .. } if !self.on(Pass::Iterators) => return Ok(None),
+                _ => {}
+            }
+        }
         let Some(var) = made_in_place(made, next, &self.tally, self.head) else {
             return Ok(None);
         };

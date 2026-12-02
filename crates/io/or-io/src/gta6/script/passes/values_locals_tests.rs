@@ -14,10 +14,9 @@ fn set(var: Var, value: Expr) -> Stmt {
 
 fn used(args: Vec<Expr>) -> Stmt {
     Stmt::Simple(ir::Stmt::Eval(Expr::Call {
-        callee: Callee::Intrinsic {
+        callee: Callee::Local {
+            at: 0x200,
             name: "use".to_owned(),
-            ty: None,
-            wrapper: None,
         },
         args,
         returns: Some(0),
@@ -205,4 +204,78 @@ fn a_lambda_s_temporary_hides_no_name_of_its_binder() {
     let lambda = &unit.classes[0].methods[0].function;
     assert_eq!(name_of(lambda, inner), Some("num_2"));
     assert_eq!(name_of(&unit.functions[0].function, outer), Some("num"));
+}
+
+#[test]
+fn temporaries_not_inlined_by_made_in_place_are_named_by_kind() {
+    let ty = || ir::VmType {
+        name: "type_0000000000000001".to_owned(),
+        byte_size: 16,
+        id: 1,
+        flags: 0,
+    };
+    let (ctor_arg, dyn_arr, tested, intrinsic_arg) = (temp(1), temp(2), temp(3), temp(4));
+    let obj_kind = Kind::Object("type_0000000000000001".to_owned());
+    let arr_kind = Kind::Array(Box::new(Kind::I32));
+    // Group::Construct that calls a constructor (not quiet): made_in_place will not inline into a call arg.
+    let constructed = Stmt::Sugar(Box::new(tree::Sugar::Group {
+        kind: Group::Construct,
+        parts: vec![
+            ir::Stmt::Assign {
+                target: ctor_arg,
+                value: Expr::NewObject(ty()),
+            },
+            ir::Stmt::Eval(Expr::Call {
+                callee: Callee::Local {
+                    at: 0x300,
+                    name: "Ctor".to_owned(),
+                },
+                args: vec![Expr::Var(ctor_arg)],
+                returns: Some(0),
+            }),
+        ],
+    }));
+    // NewArray with a non-constant length: made_in_place only inlines constant-length arrays.
+    let new_dyn_array = Expr::NewArray {
+        ty: ty(),
+        len: Box::new(Expr::Var(Var::Param(0))),
+        wrapper: String::new(),
+    };
+    let intrinsic_call = Stmt::Simple(ir::Stmt::Eval(Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "try_cast<type_0000000000000002>".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![Expr::Var(intrinsic_arg)],
+        returns: Some(1),
+    }));
+    let body = vec![
+        constructed,
+        used(vec![Expr::Var(ctor_arg)]),
+        set(dyn_arr, new_dyn_array),
+        used(vec![Expr::Var(dyn_arr)]),
+        set(tested, Expr::NewObject(ty())),
+        Stmt::If {
+            cond: Expr::Var(tested),
+            then: Vec::new(),
+            els: Vec::new(),
+        },
+        set(intrinsic_arg, Expr::NewObject(ty())),
+        intrinsic_call,
+    ];
+    let mut f = function(
+        body,
+        &[
+            (ctor_arg, obj_kind.clone(), Width::Cell),
+            (dyn_arr, arr_kind, Width::Cell),
+            (tested, obj_kind.clone(), Width::Cell),
+            (intrinsic_arg, obj_kind, Width::Cell),
+        ],
+    );
+    named(&mut f, &Names::default());
+    assert_eq!(name_of(&f, ctor_arg), Some("obj"));
+    assert_eq!(name_of(&f, dyn_arr), Some("array"));
+    assert_eq!(name_of(&f, tested), Some("obj_2"));
+    assert_eq!(name_of(&f, intrinsic_arg), Some("obj_3"));
 }

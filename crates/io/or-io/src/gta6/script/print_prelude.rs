@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use super::super::ir::Kind;
-use super::super::names::{Names, NativeType};
+use super::super::names::{Names, NativeSignature, NativeType};
 
 /// The project file an export writes beside its sources: every `.cs` of the folder, the prelude among them.
 pub const PROJECT: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
@@ -26,6 +26,17 @@ pub const PROJECT: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 </Project>
 "#;
 
+/// What one argument of a call to a hashed native looks like in source, for generating matching stub overloads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ArgShape {
+    /// Any non-pointer, non-`ref` expression.
+    Value,
+    /// A pointer expression (`&x`, `addr(...)`, `byte_offset(...)`, `stack_address(...)`, `stack_alloc_zeroed(...)`, or `(T*)...`).
+    Ptr,
+    /// A `ref ...` argument.
+    Ref,
+}
+
 /// What the sources of an export name of the words whose number the prelude cannot know alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Used {
@@ -39,6 +50,8 @@ pub struct Used {
     barriers: BTreeMap<u32, usize>,
     /// The natives called by their hash, `_0x` and sixteen hex digits, which no list names.
     hashed: BTreeSet<String>,
+    /// Call-site argument shapes for `_0x` hashed natives that pass at least one pointer or `ref` argument.
+    hashed_calls: BTreeMap<String, BTreeSet<Vec<ArgShape>>>,
     /// The types the sources declare, which the prelude leaves to them: a list may name one `Vector3`.
     declared: BTreeSet<String>,
 }
@@ -88,6 +101,14 @@ impl Used {
                 && name[3..].bytes().all(|b| b.is_ascii_hexdigit())
             {
                 self.hashed.insert(name.to_owned());
+                if let Some(shape) = hashed_call_shape(&text[end..])
+                    .filter(|shape| shape.iter().any(|s| *s != ArgShape::Value))
+                {
+                    self.hashed_calls
+                        .entry(name.to_owned())
+                        .or_default()
+                        .insert(shape);
+                }
             } else if let Some(n) = number("replication_barrier_") {
                 let args = arguments(&text[end..]);
                 let most = self.barriers.entry(n).or_default();
@@ -104,12 +125,103 @@ impl Used {
         self.equal.extend(&other.equal);
         self.casts.extend(&other.casts);
         self.hashed.extend(other.hashed.iter().cloned());
+        for (name, shapes) in &other.hashed_calls {
+            self.hashed_calls
+                .entry(name.clone())
+                .or_default()
+                .extend(shapes.iter().cloned());
+        }
         self.declared.extend(other.declared.iter().cloned());
         for (n, args) in &other.barriers {
             let most = self.barriers.entry(*n).or_default();
             *most = (*most).max(*args);
         }
     }
+}
+
+/// Classifies the top-level arguments of a call whose `(` `rest` starts with.
+fn hashed_call_shape(rest: &str) -> Option<Vec<ArgShape>> {
+    let inner = rest.strip_prefix('(')?;
+    let bytes = inner.as_bytes();
+    let mut i = 0usize;
+    let mut start = 0usize;
+    let mut depth = 0usize;
+    let mut args = Vec::new();
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'\'' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == quote {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' if depth == 0 => {
+                let slice = inner[start..i].trim();
+                if !slice.is_empty() || !args.is_empty() {
+                    args.push(classify_arg(slice));
+                }
+                return Some(args);
+            }
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                args.push(classify_arg(inner[start..i].trim()));
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Classifies one trimmed argument expression of a hashed native call.
+fn classify_arg(raw: &str) -> ArgShape {
+    if raw.starts_with("ref ") || raw.starts_with("ref\t") {
+        return ArgShape::Ref;
+    }
+    if raw.starts_with('&')
+        || raw.starts_with("addr(")
+        || raw.starts_with("byte_offset(")
+        || raw.starts_with("stack_address(")
+        || raw.starts_with("stack_alloc_zeroed(")
+        || starts_with_pointer_cast(raw)
+    {
+        return ArgShape::Ptr;
+    }
+    ArgShape::Value
+}
+
+/// Whether `raw` begins with a C# pointer cast such as `(void*)x` or `(Cells2*)p`.
+fn starts_with_pointer_cast(raw: &str) -> bool {
+    let Some(rest) = raw.strip_prefix('(') else {
+        return false;
+    };
+    let mut depth = 1usize;
+    for (idx, b) in rest.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    let cast = rest[..idx].trim();
+                    return cast.ends_with('*');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// How many arguments the call whose `(` `rest` starts with hands: commas at its own depth, plus one.
@@ -327,43 +439,49 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
     public static Vector3 packed_vector_from_xyz(Cell x, Cell y, Cell z) => default;
     public static float packed_vector_dot3(Vector3 a, Vector3 b) => default;
     public static float packed_vector_dot4(Vector3 a, Vector3 b) => default;
-    public static void zero_bytes(void* at, int count) { }
+    public static void zero_bytes(Cell at, int count) { }
     public static void zero_bytes(object at, int count) { }
-    public static void store_bytes(void* at, int offset, int count, object value) { }
+    public static void store_bytes(Cell at, int offset, int count, Cell value) { }
+    public static void store_bytes(Cell at, int offset, int count, object value) { }
+    public static void store_bytes(object at, int offset, int count, Cell value) { }
     public static void store_bytes(object at, int offset, int count, object value) { }
-    public static void store_bytes(void* at, int offset, int count, void* value) { }
-    public static void store_bytes(object at, int offset, int count, void* value) { }
-    public static Cell load_bytes(void* at, int offset, int count) => default;
+    public static Cell load_bytes(Cell at, int offset, int count) => default;
     public static Cell load_bytes(object at, int offset, int count) => default;
+    public static Cell extract_bytes(Cell value, int offset, int count) => default;
     public static Cell extract_bytes(object value, int offset, int count) => default;
-    public static Cell extract_bytes(void* value, int offset, int count) => default;
-    public static void store_f32_slots(void* at, int offset, object value) { }
+    public static void store_f32_slots(Cell at, int offset, Cell value) { }
+    public static void store_f32_slots(Cell at, int offset, object value) { }
+    public static void store_f32_slots(object at, int offset, Cell value) { }
     public static void store_f32_slots(object at, int offset, object value) { }
-    public static void store_f32_slots(void* at, int offset, void* value) { }
-    public static void store_f32_slots(object at, int offset, void* value) { }
+    public static void initialize_from_constant(Cell array, int constant) { }
     public static void initialize_from_constant(object array, int constant) { }
-    public static void initialize_from_constant(void* array, int constant) { }
+    public static void* addr<T>(ref T v) => default;
     public static Cell* stack_alloc_zeroed(int count, int align) => default;
     public static Cell* stack_address(int offset) => default;
-    public static Cell* byte_offset(void* at, Cell by) => default;
+    public static Cell* byte_offset(Cell at, Cell by) => default;
     public static Cell* byte_offset(object at, Cell by) => default;
+    public static object weak_reference(Cell target) => default;
     public static object weak_reference(object target) => default;
-    public static object weak_reference(void* target) => default;
+    public static Cell box<T>(Cell cell) => default;
     public static Cell box<T>(params object[] cells) => default;
-    public static Cell box<T>(void* cell) => default;
-    public static Cell box_at<T>(void* at) => default;
+    public static Cell box_at<T>(Cell at) => default;
     public static Cell box_at<T>(object at) => default;
     public static Cell Hash(string text) => default;
     public static Cell BuiltinGlobal(int index) => default;
     public static Cell BuiltinFunction(int ty, int method) => default;
+    public static Cell VirtualFunction(Cell receiver, object type, int slot) => default;
     public static Cell VirtualFunction(object receiver, object type, int slot) => default;
+    public static Cell VirtualFunction(Cell receiver, int slot) => default;
     public static Cell VirtualFunction(object receiver, int slot) => default;
-    public static Cell VirtualFunction(void* receiver, object type, int slot) => default;
-    public static Cell VirtualFunction(void* receiver, int slot) => default;
 "#;
 
 /// Writes one `CellsN` struct, with a tuple conversion where `n` fits C#'s tuple arity (`2..=8`).
-fn cells_struct(out: &mut String, n: u32) {
+///
+/// ⚠ Cross-type `==`/`!=` overloads always place the containing struct on the right (`(Other, T)`),
+/// never on the left (`(T, Other)`). That guarantees `x == default` has `T.==(T, T)` as the unique
+/// best match (identity on arg 1 beats every conversion; arg 2 ties on `default -> T`), while
+/// `a == b` still has an exact `(A, B)` match declared on `B`.
+fn cells_struct(out: &mut String, n: u32, own: &impl Fn(&str) -> bool) {
     let ty = format!("Cells{n}");
     let _ = write!(out, "public struct {ty}\n{{\n{}", whole(&ty));
     if (2..=8).contains(&n) {
@@ -372,6 +490,30 @@ fn cells_struct(out: &mut String, n: u32) {
             out,
             "    public static implicit operator {ty}(({tuple}) v) => default;"
         );
+    }
+    if n == 2 {
+        for handle in HANDLES.iter().copied().filter(|handle| !own(handle)) {
+            for op in ["==", "!="] {
+                let _ = writeln!(
+                    out,
+                    "    public static bool operator {op}({handle} a, Cells2 b) => default;"
+                );
+            }
+        }
+        if !own("Handle") {
+            for op in ["==", "!="] {
+                let _ = writeln!(
+                    out,
+                    "    public static bool operator {op}(Handle a, Cells2 b) => default;"
+                );
+            }
+        }
+        for op in ["==", "!="] {
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}(Vector3 a, Cells2 b) => default;"
+            );
+        }
     }
     out.push_str("}\n\n");
 }
@@ -406,8 +548,14 @@ fn native_kind(kind: &Kind, ty: &NativeType) -> Option<String> {
         Kind::Hash => "uint".to_owned(),
         Kind::Vector => "Vector3".to_owned(),
         Kind::String => "string".to_owned(),
-        Kind::Handle if HANDLES.contains(&ty.ty.as_str()) => ty.ty.clone(),
-        Kind::Handle => "Handle".to_owned(),
+        Kind::Handle => {
+            let base = ty.ty.trim_end_matches('*').trim();
+            if HANDLES.contains(&base) {
+                base.to_owned()
+            } else {
+                "Handle".to_owned()
+            }
+        }
         _ => return None,
     })
 }
@@ -443,7 +591,7 @@ pub fn prelude(names: &Names, used: &Used) -> String {
         numeric("Cell")
     );
     for n in &used.cells {
-        cells_struct(&mut out, *n);
+        cells_struct(&mut out, *n, &own);
     }
     for n in &used.bytes {
         let ty = format!("Bytes{n}");
@@ -489,6 +637,18 @@ pub fn prelude(names: &Names, used: &Used) -> String {
                 out,
                 "    public static implicit operator Handle({handle} v) => default;"
             );
+            for op in ["==", "!="] {
+                let _ = writeln!(
+                    out,
+                    "    public static bool operator {op}({handle} a, Handle b) => default;"
+                );
+            }
+        }
+        for op in ["==", "!="] {
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}(Cells2 a, Handle b) => default;"
+            );
         }
         out.push_str("}\n\n");
     }
@@ -506,13 +666,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
             out,
             "    public static implicit operator {handle}((Cell, Cell) v) => default;"
         );
-        // ⚠ A handle and two cells convert both ways: a comparison of the two says its own operator.
+        // ⚠ Only `(Other, handle)` lives on `handle` (never `(handle, Other)`): `handle == default`
+        // then binds unambiguously to `(handle, handle)` while `(handle, Other)` lives on `Other`.
         for other in ["Cells2", "Handle"] {
             for op in ["==", "!="] {
-                let _ = writeln!(
-                    out,
-                    "    public static bool operator {op}({handle} a, {other} b) => default;"
-                );
                 let _ = writeln!(
                     out,
                     "    public static bool operator {op}({other} a, {handle} b) => default;"
@@ -523,16 +680,25 @@ pub fn prelude(names: &Names, used: &Used) -> String {
             out,
             "    public static implicit operator {handle}(Handle v) => default;"
         );
-        if handle != "Entity" && !own("Entity") {
+        if handle == "Entity" {
+            for other in HANDLES
+                .iter()
+                .copied()
+                .filter(|other| *other != "Entity" && !own(other))
+            {
+                for op in ["==", "!="] {
+                    let _ = writeln!(
+                        out,
+                        "    public static bool operator {op}({other} a, Entity b) => default;"
+                    );
+                }
+            }
+        } else if !own("Entity") {
             let _ = writeln!(
                 out,
                 "    public static implicit operator Entity({handle} v) => default;"
             );
             for op in ["==", "!="] {
-                let _ = writeln!(
-                    out,
-                    "    public static bool operator {op}({handle} a, Entity b) => default;"
-                );
                 let _ = writeln!(
                     out,
                     "    public static bool operator {op}(Entity a, {handle} b) => default;"
@@ -553,8 +719,6 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public static implicit operator Vector3((float, float, float) v) => default;\n    \
          public static bool operator ==(Vector3 a, Vector3 b) => default;\n    \
          public static bool operator !=(Vector3 a, Vector3 b) => default;\n    \
-         public static bool operator ==(Vector3 a, Cells2 b) => default;\n    \
-         public static bool operator !=(Vector3 a, Cells2 b) => default;\n    \
          public static bool operator ==(Cells2 a, Vector3 b) => default;\n    \
          public static bool operator !=(Cells2 a, Vector3 b) => default;\n    \
          public static Vector3 operator +(Vector3 a, Vector3 b) => default;\n    \
@@ -572,7 +736,7 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public override int GetHashCode() => default;\n}\n\n",
     );
     if !used.cells.contains(&2) {
-        cells_struct(&mut out, 2);
+        cells_struct(&mut out, 2, &own);
     }
     out.push_str("public static unsafe class ScriptHelpers\n{\n");
     out.push_str(HELPERS);
@@ -585,11 +749,11 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     for n in &used.casts {
         let _ = writeln!(
             out,
-            "    public static T cast_mode_{n}<T>(object value) => default;"
+            "    public static T cast_mode_{n}<T>(Cell value) => default;"
         );
         let _ = writeln!(
             out,
-            "    public static T cast_mode_{n}<T>(void* value) => default;"
+            "    public static T cast_mode_{n}<T>(object value) => default;"
         );
     }
     for (n, args) in &used.barriers {
@@ -609,13 +773,287 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     out
 }
 
+fn stub_line(result: &str, name: &str, generics: Option<&str>, params: &str) -> String {
+    let type_params = generics.map_or_else(String::new, |g| format!("<{g}>"));
+    match result {
+        "void" => format!("    public static void {name}{type_params}({params}) {{ }}"),
+        result => format!("    public static {result} {name}{type_params}({params}) => default;"),
+    }
+}
+
+fn push_unique(overloads: &mut Vec<String>, line: String) {
+    if !overloads.contains(&line) {
+        overloads.push(line);
+    }
+}
+
+struct RefParam {
+    under: String,
+    name: String,
+    typed_ptr: String,
+    void_ptr: String,
+}
+
+/// Generates the full overload set for a native whose signature is known from a natives list.
+fn native_overloads(
+    name: &str,
+    signature: Option<&NativeSignature>,
+    own: &impl Fn(&str) -> bool,
+) -> String {
+    let result = signature
+        .and_then(|signature| signature.result.as_ref())
+        .map_or_else(|| "Cell".to_owned(), |ty| native_type(ty, false));
+    let Some(params) = signature.and_then(|signature| signature.params.as_ref()) else {
+        return stub_line(&result, name, None, "params object[] args");
+    };
+    // ⚠ The source hands a stated pointer as `ref x` where x holds what it reaches, as `&x` where
+    // it does not, and as `void*` / `Cell*` where the pointee is not proved; a `params object[]`
+    // fallback catches arity or type drift in GTA VI.
+    let typed: Vec<(String, Option<RefParam>)> = params
+        .iter()
+        .enumerate()
+        .map(|(n, p)| {
+            // ⚠ A list may give a name C# does not take (`1`): it is then the parameter's place.
+            let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+            let named = p.name.bytes().all(plain)
+                && p.name.bytes().next().is_some_and(|b| !b.is_ascii_digit());
+            let pname = match named {
+                false => format!("p{n}"),
+                true => super::ident(&p.name),
+            };
+            let ty = native_type(&p.ty, true);
+            let pointer = ty.strip_prefix("ref ").map(|under| RefParam {
+                under: under.to_owned(),
+                name: pname.clone(),
+                typed_ptr: format!("{under}* {pname}"),
+                void_ptr: format!("void* {pname}"),
+            });
+            (format!("{ty} {pname}"), pointer)
+        })
+        .collect();
+    let refs = typed
+        .iter()
+        .filter(|(_, pointer)| pointer.is_some())
+        .count();
+    let forms = if refs <= 3 { 1usize << refs } else { 1 };
+    let mut overloads: Vec<String> = Vec::new();
+    for form in 0..forms {
+        let mut k = 0;
+        let written: Vec<&str> = typed
+            .iter()
+            .map(|(declared, pointer)| match pointer {
+                Some(rp) => {
+                    let bit = form >> k & 1;
+                    k += 1;
+                    if bit == 1 {
+                        rp.typed_ptr.as_str()
+                    } else {
+                        declared.as_str()
+                    }
+                }
+                None => declared.as_str(),
+            })
+            .collect();
+        push_unique(
+            &mut overloads,
+            stub_line(&result, name, None, &written.join(", ")),
+        );
+    }
+    if (1..=3).contains(&refs) {
+        for form in 1..forms {
+            let mut k = 0;
+            let written: Vec<&str> = typed
+                .iter()
+                .map(|(declared, pointer)| match pointer {
+                    Some(rp) => {
+                        let bit = form >> k & 1;
+                        k += 1;
+                        if bit == 1 {
+                            rp.void_ptr.as_str()
+                        } else {
+                            declared.as_str()
+                        }
+                    }
+                    None => declared.as_str(),
+                })
+                .collect();
+            push_unique(
+                &mut overloads,
+                stub_line(&result, name, None, &written.join(", ")),
+            );
+        }
+    } else if refs > 3 {
+        let written: Vec<&str> = typed
+            .iter()
+            .map(|(declared, pointer)| match pointer {
+                Some(rp) => rp.void_ptr.as_str(),
+                None => declared.as_str(),
+            })
+            .collect();
+        push_unique(
+            &mut overloads,
+            stub_line(&result, name, None, &written.join(", ")),
+        );
+    }
+    if refs == 1 {
+        let ref_under = typed
+            .iter()
+            .find_map(|(_, pointer)| pointer.as_ref().map(|rp| rp.under.as_str()))
+            .unwrap_or_default();
+        let mut loose: Vec<&str> = vec!["Cell", "Bytes4"];
+        if HANDLES.contains(&ref_under) || ref_under == "Handle" {
+            if !own("Handle") {
+                loose.push("Handle");
+            }
+            loose.push("Cells2");
+            for handle in HANDLES.iter().copied().filter(|h| !own(h)) {
+                loose.push(handle);
+            }
+        } else if ref_under == "Vector3" {
+            loose.push("Cells2");
+        }
+        for loose_ty in loose {
+            let written: Vec<String> = typed
+                .iter()
+                .map(|(declared, pointer)| match pointer {
+                    Some(rp) => format!("ref {loose_ty} {}", rp.name),
+                    None => declared.clone(),
+                })
+                .collect();
+            push_unique(
+                &mut overloads,
+                stub_line(&result, name, None, &written.join(", ")),
+            );
+        }
+    }
+    // Generic `ref` fallback catches any remaining exact-type mismatch on `ref` parameters;
+    // C# always prefers non-generic concrete overloads when both match.
+    if (1..=3).contains(&refs) {
+        for form in 0..(forms - 1) {
+            let mut k = 0usize;
+            let mut tparams: Vec<String> = Vec::new();
+            let written: Vec<String> = typed
+                .iter()
+                .map(|(declared, pointer)| match pointer {
+                    Some(rp) => {
+                        let bit = form >> k & 1;
+                        k += 1;
+                        if bit == 1 {
+                            rp.void_ptr.clone()
+                        } else {
+                            let tp = format!("TRef{}", tparams.len());
+                            let param = format!("ref {tp} {}", rp.name);
+                            tparams.push(tp);
+                            param
+                        }
+                    }
+                    None => declared.clone(),
+                })
+                .collect();
+            push_unique(
+                &mut overloads,
+                stub_line(
+                    &result,
+                    name,
+                    Some(&tparams.join(", ")),
+                    &written.join(", "),
+                ),
+            );
+        }
+    }
+    push_unique(
+        &mut overloads,
+        stub_line(&result, name, None, "params object[] args"),
+    );
+    overloads.join("\n")
+}
+
+/// Generates overloads for a `_0xHASH` native with no DB parameter list, matching observed pointer and `ref` call sites.
+fn hashed_overloads(name: &str, result: &str, shapes: Option<&BTreeSet<Vec<ArgShape>>>) -> String {
+    let mut overloads: Vec<String> = Vec::new();
+    if let Some(shapes) = shapes {
+        // Group call sites by `(arity, ref_positions)` and close pointer masks under bitwise OR
+        // so that multiple pointer call sites of the same arity form a join-semilattice with
+        // zero C# overload ambiguity (`Cell` strictly beats `object` for every `Cell`/pointer/number).
+        let mut groups: BTreeMap<(usize, Vec<usize>), BTreeSet<u128>> = BTreeMap::new();
+        for shape in shapes {
+            let arity = shape.len();
+            if arity > 128 {
+                continue;
+            }
+            let mut ref_positions = Vec::new();
+            let mut ptr_mask = 0u128;
+            for (i, kind) in shape.iter().enumerate() {
+                match kind {
+                    ArgShape::Ref => ref_positions.push(i),
+                    ArgShape::Ptr => ptr_mask |= 1u128 << i,
+                    ArgShape::Value => {}
+                }
+            }
+            if ref_positions.is_empty() && ptr_mask == 0 {
+                continue;
+            }
+            groups
+                .entry((arity, ref_positions))
+                .or_default()
+                .insert(ptr_mask);
+        }
+        for ((arity, ref_positions), ptr_masks) in groups {
+            let union = ptr_masks.iter().copied().fold(0u128, |a, b| a | b);
+            let closed: BTreeSet<u128> = if union.count_ones() <= 4 {
+                let mut set = ptr_masks;
+                loop {
+                    let mut extra = Vec::new();
+                    for &a in &set {
+                        for &b in &set {
+                            let m = a | b;
+                            if !set.contains(&m) {
+                                extra.push(m);
+                            }
+                        }
+                    }
+                    if extra.is_empty() {
+                        break;
+                    }
+                    set.extend(extra);
+                }
+                set
+            } else {
+                BTreeSet::from([union])
+            };
+            for ptr_mask in closed {
+                let mut params = Vec::with_capacity(arity);
+                let mut tparams = Vec::with_capacity(ref_positions.len());
+                for i in 0..arity {
+                    if ref_positions.contains(&i) {
+                        let tp = format!("TRef{}", tparams.len());
+                        params.push(format!("ref {tp} a{i}"));
+                        tparams.push(tp);
+                    } else if (ptr_mask >> i) & 1 == 1 {
+                        params.push(format!("Cell a{i}"));
+                    } else {
+                        params.push(format!("object a{i}"));
+                    }
+                }
+                let generics = (!tparams.is_empty()).then(|| tparams.join(", "));
+                push_unique(
+                    &mut overloads,
+                    stub_line(result, name, generics.as_deref(), &params.join(", ")),
+                );
+            }
+        }
+    }
+    push_unique(
+        &mut overloads,
+        stub_line(result, name, None, "params object[] args"),
+    );
+    overloads.join("\n")
+}
+
 /// A stub of each native the natives list of `names` names, in a class of its namespace; `Natives` holds those of none and those `used` calls by hash, and a source calls them bare.
 fn natives(out: &mut String, names: &Names, used: &Used) {
+    let own = |ty: &str| used.declared.contains(ty);
     let mut spaces: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    let stub = |result: &str, name: &str, params: &str| match result {
-        "void" => format!("    public static void {name}({params}) {{ }}"),
-        result => format!("    public static {result} {name}({params}) => default;"),
-    };
     if let Some(db) = &names.natives {
         for hash in db.hashes() {
             let Some(native) = db.name(hash) else {
@@ -630,112 +1068,7 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
                 continue;
             }
             let signature = names.native_signature(hash);
-            let result = (signature.and_then(|signature| signature.result.as_ref()))
-                .map_or_else(|| "Cell".to_owned(), |ty| native_type(ty, false));
-            let lines = match signature.and_then(|signature| signature.params.as_ref()) {
-                // ⚠ The source hands a stated pointer as `ref x` where x holds what it reaches,
-                // as `&x` where it does not, and as `void*` / `Cell*` where the pointee is not
-                // proved; a `params object[]` fallback catches arity or type drift in GTA VI.
-                Some(params) => {
-                    let typed: Vec<(String, Option<(String, String)>)> = params
-                        .iter()
-                        .enumerate()
-                        .map(|(n, p)| {
-                            // ⚠ A list may give a name C# does not take (`1`): it is then the parameter's place.
-                            let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-                            let named = p.name.bytes().all(plain)
-                                && p.name.bytes().next().is_some_and(|b| !b.is_ascii_digit());
-                            let name = match named {
-                                false => format!("p{n}"),
-                                true => super::ident(&p.name),
-                            };
-                            let ty = native_type(&p.ty, true);
-                            let pointer = ty
-                                .strip_prefix("ref ")
-                                .map(|under| (format!("{under}* {name}"), format!("void* {name}")));
-                            (format!("{ty} {name}"), pointer)
-                        })
-                        .collect();
-                    let refs = typed
-                        .iter()
-                        .filter(|(_, pointer)| pointer.is_some())
-                        .count();
-                    let forms = if refs <= 3 { 1usize << refs } else { 1 };
-                    let mut overloads: Vec<String> = (0..forms)
-                        .map(|form| {
-                            let mut k = 0;
-                            let written: Vec<&str> = typed
-                                .iter()
-                                .map(|(declared, pointer)| match pointer {
-                                    Some((typed_ptr, _)) => {
-                                        let bit = form >> k & 1;
-                                        k += 1;
-                                        if bit == 1 {
-                                            typed_ptr.as_str()
-                                        } else {
-                                            declared.as_str()
-                                        }
-                                    }
-                                    None => declared.as_str(),
-                                })
-                                .collect();
-                            stub(&result, &native.name, &written.join(", "))
-                        })
-                        .collect();
-                    if (1..=3).contains(&refs) {
-                        for form in 1..forms {
-                            let mut k = 0;
-                            let written: Vec<&str> = typed
-                                .iter()
-                                .map(|(declared, pointer)| match pointer {
-                                    Some((_, void_ptr)) => {
-                                        let bit = form >> k & 1;
-                                        k += 1;
-                                        if bit == 1 {
-                                            void_ptr.as_str()
-                                        } else {
-                                            declared.as_str()
-                                        }
-                                    }
-                                    None => declared.as_str(),
-                                })
-                                .collect();
-                            overloads.push(stub(&result, &native.name, &written.join(", ")));
-                        }
-                    } else if refs > 3 {
-                        let written: Vec<&str> = typed
-                            .iter()
-                            .map(|(declared, pointer)| match pointer {
-                                Some((_, void_ptr)) => void_ptr.as_str(),
-                                None => declared.as_str(),
-                            })
-                            .collect();
-                        overloads.push(stub(&result, &native.name, &written.join(", ")));
-                    }
-                    if refs == 1 {
-                        for loose in ["ref Cell", "ref Bytes4"] {
-                            let written: Vec<String> = typed
-                                .iter()
-                                .map(|(declared, pointer)| match pointer {
-                                    Some(_) => {
-                                        let name =
-                                            declared.rsplit_once(' ').map_or("p", |(_, n)| n);
-                                        format!("{loose} {name}")
-                                    }
-                                    None => declared.clone(),
-                                })
-                                .collect();
-                            let line = stub(&result, &native.name, &written.join(", "));
-                            if !overloads.contains(&line) {
-                                overloads.push(line);
-                            }
-                        }
-                    }
-                    overloads.push(stub(&result, &native.name, "params object[] args"));
-                    overloads.join("\n")
-                }
-                None => stub(&result, &native.name, "params object[] args"),
-            };
+            let lines = native_overloads(&native.name, signature, &own);
             spaces
                 .entry(space)
                 .or_default()
@@ -745,8 +1078,25 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
     }
     let bare = spaces.entry("Natives".to_owned()).or_default();
     for name in &used.hashed {
-        bare.entry(name.clone())
-            .or_insert_with(|| stub("Cell", name, "params object[] args"));
+        let signature = name
+            .strip_prefix("_0x")
+            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+            .and_then(|hash| names.native_signature(hash));
+        let has_params = signature.and_then(|s| s.params.as_ref()).is_some();
+        if has_params {
+            bare.entry(name.clone())
+                .or_insert_with(|| native_overloads(name, signature, &own));
+        } else {
+            let result = signature
+                .and_then(|s| s.result.as_ref())
+                .map_or_else(|| "Cell".to_owned(), |ty| native_type(ty, false));
+            let lines = hashed_overloads(name, &result, used.hashed_calls.get(name));
+            if used.hashed_calls.contains_key(name) {
+                bare.insert(name.clone(), lines);
+            } else {
+                bare.entry(name.clone()).or_insert(lines);
+            }
+        }
     }
     for (space, stubs) in spaces {
         let _ = writeln!(out, "public static unsafe class {space}\n{{");

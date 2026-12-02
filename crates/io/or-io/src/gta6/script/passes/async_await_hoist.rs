@@ -46,6 +46,43 @@ enum Whole {
     Bytes,
 }
 
+impl Whole {
+    /// Whether two scalar loads produce identical cell bits.
+    fn same_load(a: Scalar, b: Scalar) -> bool {
+        a == b
+            || matches!(
+                (a, b),
+                (
+                    Scalar::I64 | Scalar::U64 | Scalar::F64,
+                    Scalar::I64 | Scalar::U64 | Scalar::F64
+                ) | (Scalar::U32 | Scalar::F32, Scalar::U32 | Scalar::F32)
+            )
+    }
+
+    /// Whether two whole-field accesses of the same field width produce identical runtime behaviour.
+    fn same(a: Whole, b: Whole) -> bool {
+        match (a, b) {
+            (Whole::Load(x), Whole::Load(y)) => Whole::same_load(x, y),
+            (Whole::Store(x), Whole::Store(y)) => {
+                x == y
+                    || matches!(
+                        (x, y),
+                        (
+                            StoreKind::U64 | StoreKind::Ref,
+                            StoreKind::U64 | StoreKind::Ref
+                        )
+                    )
+            }
+            (Whole::Load(Scalar::I64 | Scalar::U64 | Scalar::F64), Whole::Bytes)
+            | (Whole::Bytes, Whole::Load(Scalar::I64 | Scalar::U64 | Scalar::F64))
+            | (Whole::Store(StoreKind::U64 | StoreKind::Ref), Whole::Bytes)
+            | (Whole::Bytes, Whole::Store(StoreKind::U64 | StoreKind::Ref))
+            | (Whole::Bytes, Whole::Bytes) => true,
+            _ => false,
+        }
+    }
+}
+
 /// How the variable of a field narrower than a cell holds it.
 // ⚠ A load of a field narrower than a cell reads its bytes widened as the load says; a store puts
 // only the bytes that fit. A variable is a whole cell: what it holds past the field's bytes must
@@ -100,6 +137,8 @@ pub struct Hoisted {
     head: Head,
     /// Where each field starts whose variable of its own, no parameter, the copy may read before anything is assigned to it.
     unset: BTreeSet<u32>,
+    /// Synthesized default-zero initializations prepended to `whole.body` for `unset` fields.
+    zeroed: Vec<tree::Stmt>,
 }
 
 /// The address `e` is of the machine, and how many bytes into it, while the copy is made.
@@ -438,9 +477,21 @@ impl Making<'_> {
         found
     }
 
-    /// Records the one way a field is read or written whole; `false` where it is done two ways.
+    /// Records the one way a field is read or written whole; `false` where it is done two incompatible ways.
     fn whole(held: &mut Option<Whole>, how: Whole) -> bool {
-        *held.get_or_insert(how) == how
+        match *held {
+            None => {
+                *held = Some(how);
+                true
+            }
+            Some(was) if Whole::same(was, how) => {
+                if matches!(was, Whole::Bytes) && !matches!(how, Whole::Bytes) {
+                    *held = Some(how);
+                }
+                true
+            }
+            Some(_) => false,
+        }
     }
 
     /// The address of the variable of the field that holds byte `at`, and how far past its start `at` is.
@@ -515,7 +566,9 @@ impl Making<'_> {
             let var = Expr::Var(slot.var);
             match (slot.narrow, how) {
                 (Narrow::No, _) if Making::whole(&mut slot.load, how) => return Some(var),
-                (Narrow::Stored(read), Whole::Load(ty)) if ty == read => return Some(var),
+                (Narrow::Stored(read), Whole::Load(ty)) if Whole::same_load(ty, read) => {
+                    return Some(var)
+                }
                 (Narrow::Read, Whole::Load(ty)) => {
                     return Some(Expr::Cast {
                         to: ty,
@@ -1014,6 +1067,7 @@ fn hoisted_from(
         unshown: given.iter().map(|(_, _, at, _)| *at).collect(),
         head,
         unset,
+        zeroed: Vec::new(),
     })
 }
 
@@ -1203,10 +1257,54 @@ impl Hoisted {
         &self.unset
     }
 
+    /// Prepends default-zero initializations for every field in `unset` to `whole.body`, clearing `unset`.
+    // ⚠ Call only where every uncopied field of the machine is proved to start zero (a fresh
+    // `NewObject` or a fresh non-reused local). `back_of` verifies and strips these synthesized statements.
+    pub(super) fn zero_unset(&mut self) {
+        if self.unset.is_empty() {
+            return;
+        }
+        let mut inits: Vec<tree::Stmt> = Vec::with_capacity(self.unset.len());
+        for offset in std::mem::take(&mut self.unset) {
+            let Some(slot) = self.slots.iter().find(|slot| slot.offset == offset) else {
+                continue;
+            };
+            let kind = self
+                .whole
+                .head
+                .vars
+                .get(&slot.var)
+                .map(|info| info.kind.clone())
+                .unwrap_or(Kind::Unknown);
+            let value = match (&kind, slot.bytes > 8) {
+                (Kind::Value { .. } | Kind::Aggregate(_) | Kind::Vector | Kind::Handle, _)
+                | (_, true) => Expr::ZeroSlots(slot.bytes.div_ceil(8)),
+                _ => Expr::Const(Const { bits: 0, kind }),
+            };
+            inits.push(tree::Stmt::Simple(Stmt::Assign {
+                target: slot.var,
+                value,
+            }));
+        }
+        if !inits.is_empty() {
+            let rest = std::mem::take(&mut self.whole.body);
+            self.whole.body = inits.clone();
+            self.whole.body.extend(rest);
+            self.zeroed = inits;
+        }
+    }
+
     /// The function the copy `f` was made of, written back from it: each variable of a field the field read or written through the machine; `None` where `f` does not go back.
     // ⚠ Read from the copy itself: one that lost or moved a statement gives back another function.
     pub(super) fn back_of(&self, f: &tree::Function) -> Option<tree::Function> {
         let mut body = f.body.clone();
+        if !self.zeroed.is_empty() {
+            let n = self.zeroed.len();
+            if body.get(..n) != Some(self.zeroed.as_slice()) {
+                return None;
+            }
+            body.drain(..n);
+        }
         let fits = std::cell::Cell::new(true);
         each_part(
             &mut body,
@@ -1487,6 +1585,8 @@ fn copied_in(body: &[tree::Stmt], local: Var) -> Vec<(u32, Var, usize, u32)> {
                     found.push((*offset, *param, at, *bytes));
                 }
             }
+            tree::Stmt::Simple(Stmt::ZeroBytes { addr, .. })
+                if into_machine(addr, Machine::Local(local)).is_some_and(|at| at >= FIELDS) => {}
             _ => break,
         }
     }

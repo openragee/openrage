@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::gta6::script::class::{Class, ClassKind, Method, Role, Unit};
 use crate::gta6::script::ir::{self, Expr, Kind, Var, Width, FUNCTION_OFFSET};
 use crate::gta6::script::names::Names;
+use crate::gta6::script::print::{made_in_place, Tally};
 use crate::gta6::script::tree::{self, Group, Stmt};
 
 /// What a header says of the names [`named`] gives, where `locals` is on.
@@ -55,61 +56,75 @@ fn uses(body: &[Stmt]) -> BTreeMap<Var, Uses> {
         });
     });
     // A group is written as the one statement that makes what it names: its own parts' reads of it are not written.
-    tree::each_sugar(body, &mut |sugar| {
-        let tree::Sugar::Group { parts, .. } = sugar else {
-            return;
-        };
-        let made: Vec<Var> = parts.iter().flat_map(|s| s.targets().to_vec()).collect();
-        for part in parts {
-            part.each_expr(&mut |top| {
-                top.walk(&mut |e| match e {
-                    Expr::Var(var) if made.contains(var) => {
-                        if let Some(used) = found.get_mut(var) {
-                            used.reads = used.reads.saturating_sub(1);
+    tree::each_sugar(body, &mut |sugar| match sugar {
+        tree::Sugar::Group { parts, .. } => {
+            let made: Vec<Var> = parts.iter().flat_map(|s| s.targets().to_vec()).collect();
+            for part in parts {
+                part.each_expr(&mut |top| {
+                    top.walk(&mut |e| match e {
+                        Expr::Var(var) if made.contains(var) => {
+                            if let Some(used) = found.get_mut(var) {
+                                used.reads = used.reads.saturating_sub(1);
+                            }
                         }
-                    }
-                    Expr::AddrOf { var, .. } if made.contains(var) => {
-                        if let Some(used) = found.get_mut(var) {
-                            used.addrs = used.addrs.saturating_sub(1);
+                        Expr::AddrOf { var, .. } if made.contains(var) => {
+                            if let Some(used) = found.get_mut(var) {
+                                used.addrs = used.addrs.saturating_sub(1);
+                            }
                         }
-                    }
-                    _ => {}
+                        _ => {}
+                    });
                 });
-            });
+            }
         }
+        tree::Sugar::Try { catches, .. } => {
+            for catch in catches {
+                if let Some(var) = catch.var.filter(|v| v.is_temporary()) {
+                    found.entry(var).or_default().defs += 1;
+                }
+            }
+        }
+        _ => {}
     });
     found
 }
 
-/// The temporaries an object, an array or a delegate is made in, by a statement whose next statement in the same list reads them.
-fn read_next(body: &[Stmt]) -> BTreeSet<Var> {
+/// Whether `made` has the shape the printer actually collapses into one expression when inlined.
+fn form_inlines(made: &Stmt) -> bool {
+    match made {
+        Stmt::Simple(_) => true,
+        Stmt::Sugar(sugar) => match &**sugar {
+            tree::Sugar::Group {
+                kind: Group::Delegate,
+                parts,
+            } => parts.len() == 2,
+            tree::Sugar::Group {
+                kind: Group::Collection,
+                parts,
+            } => (2..=4097).contains(&parts.len()),
+            tree::Sugar::Group {
+                kind: Group::Construct,
+                parts,
+            } => parts.len() >= 2,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The temporaries an object, an array or a delegate is made in that [`made_in_place`] will fold directly into the next statement.
+fn read_next(body: &[Stmt], head: &ir::Head) -> BTreeSet<Var> {
+    let tally = Tally::of(body);
     let mut found = BTreeSet::new();
     let mut work: Vec<&[Stmt]> = vec![body];
     while let Some(list) = work.pop() {
         for pair in list.windows(2) {
-            // A group's statements are one statement of the source: an object made, a delegate bound.
-            let made: Vec<Var> = match &pair[0] {
-                Stmt::Simple(ir::Stmt::Assign {
-                    target,
-                    value: Expr::NewObject(_) | Expr::NewArray { .. },
-                }) => vec![*target],
-                Stmt::Sugar(sugar) => match &**sugar {
-                    tree::Sugar::Group {
-                        kind: Group::Construct | Group::Collection | Group::Delegate,
-                        parts,
-                    } => parts.iter().flat_map(|s| s.targets().to_vec()).collect(),
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            let next = &pair[1];
-            for target in made.iter().filter(|v| v.is_temporary()) {
-                let mut read = false;
-                tree::each_expr(std::slice::from_ref(next), &mut |top| {
-                    top.walk(&mut |e| read |= matches!(e, Expr::Var(var) if var == target));
-                });
-                if read {
-                    found.insert(*target);
+            if !form_inlines(&pair[0]) {
+                continue;
+            }
+            if let Some(var) = made_in_place(&pair[0], &pair[1], &tally, head) {
+                if var.is_temporary() {
+                    found.insert(var);
                 }
             }
         }
@@ -214,7 +229,7 @@ pub fn named(f: &mut tree::Function, names: &Names) {
     if uses.is_empty() {
         return;
     }
-    let next = read_next(&f.body);
+    let next = read_next(&f.body, &f.head);
     let mut taken = names_of(f);
     let mut order = in_order(&f.body);
     let ordered: BTreeSet<Var> = order.iter().copied().collect();

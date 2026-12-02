@@ -829,6 +829,114 @@ fn a_cached_instance_delegate_folds_to_field_coalesce_and_reads_back() {
         .expect("cached instance delegate reads back");
 }
 
+#[test]
+fn a_lambda_body_with_forward_only_jumps_inlines_and_reads_back() {
+    use crate::gta6::script::reparse;
+
+    let label = tree::Label::At(0x90);
+    let forward_body = vec![
+        Stmt::If {
+            cond: var(P1),
+            then: vec![Stmt::Goto(label)],
+            els: Vec::new(),
+        },
+        eval(call(0x100, vec![var(P1)])),
+        Stmt::Label(label),
+        eval(call(0x101, vec![var(P1)])),
+    ];
+    let mut lambda = lambda_body(Returns::Void, forward_body);
+    lambda.head.at = 0x300;
+    lambda.head.name = "func_000300".to_owned();
+    assert!(matches!(inline(&lambda), Some(Inline::Block(_))));
+
+    // Round-trip the inlined block lambda with forward `goto`/label through print + reparse.
+    let c = Var::Local(0);
+    let d = Var::Local(1);
+    let binder_body = vec![
+        assign(c, Expr::NewObject(class(GENERATED | CLASS))),
+        Stmt::Sugar(Box::new(Sugar::Group {
+            kind: Group::Delegate,
+            parts: vec![
+                made_delegate(d),
+                bind(
+                    DELEGATE,
+                    d,
+                    var(c),
+                    Expr::sugar(ExprSugar::Lambda, function(0x300)),
+                ),
+            ],
+        })),
+        eval(call(0x90, vec![var(d)])),
+    ];
+    let binder = tree::Function {
+        head: head(),
+        body: binder_body,
+    };
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), Options::default());
+    let mut lambdas = print::Lambdas::new();
+    lambdas.insert(0x300, &lambda);
+    let sited = print::bound_in_place(&binder, &lambdas, &cx);
+    assert!(sited.contains(&0x300));
+    let mut text = String::new();
+    print::method_in(
+        &mut text,
+        &Method::free(binder.clone()),
+        None,
+        0,
+        &cx,
+        &lambdas,
+    );
+    assert!(
+        text.contains("goto label_000090;") && text.contains("label_000090: ;"),
+        "{text}"
+    );
+    assert_eq!(
+        reparse::agrees_source_binding(
+            &binder, &text, cx.options, cx.project, &lambdas, &sited, &names,
+        ),
+        Ok(()),
+        "{text}"
+    );
+
+    // ⚠ A `Sugar::Tail` is refused because `reparse::Held::lambda` does not apply tail-exit rewrites.
+    let tail_body = vec![
+        Stmt::If {
+            cond: var(P1),
+            then: vec![Stmt::Goto(label)],
+            els: Vec::new(),
+        },
+        Stmt::Sugar(Box::new(Sugar::Tail {
+            tail: vec![eval(call(0x100, vec![var(P1)])), Stmt::Return(None)],
+            end: label,
+            number: 1,
+            fallen: true,
+        })),
+    ];
+    assert_eq!(inline(&lambda_body(Returns::Void, tail_body)), None);
+
+    // ⚠ A switch with a `goto` to a case-head label (`goto case`) is also refused.
+    let case_label = tree::Label::At(0xA0);
+    let switch_body = vec![Stmt::Switch {
+        value: var(P1),
+        cases: vec![
+            tree::Case {
+                labels: vec![Some(1)],
+                body: vec![Stmt::Goto(case_label)],
+            },
+            tree::Case {
+                labels: vec![Some(2)],
+                body: vec![
+                    Stmt::Label(case_label),
+                    eval(call(0x100, vec![var(P1)])),
+                    Stmt::Break,
+                ],
+            },
+        ],
+    }];
+    assert_eq!(inline(&lambda_body(Returns::Void, switch_body)), None);
+}
+
 /// `if (cache != 0) { JOIN = cache; } else { d = holder.function; cache = d; JOIN = d; }`
 fn kept_form(cache: u32, bound: u32) -> Vec<Stmt> {
     let taken = vec![assign(JOIN, var(global(cache)))];

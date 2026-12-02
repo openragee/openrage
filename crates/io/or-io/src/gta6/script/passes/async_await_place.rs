@@ -52,7 +52,7 @@ pub fn reading(sugar: &Sugar) -> Option<Reading<'_>> {
     let asked = awaiter(ready);
     let (shown, awaited) = match (before.split_last(), asked) {
         (Some((Stmt::Assign { target, value }, rest)), Some(asked))
-            if *unwide(asked) == Expr::Var(*target) =>
+            if super::ends::is_awaiter(asked, *target) =>
         {
             (rest, value)
         }
@@ -233,21 +233,21 @@ fn pair(made: &tree::Stmt, construct: &tree::Stmt) -> Option<Pair> {
     };
     let task = *target;
     let asked = awaiter(ready)?;
-    if !before.is_empty() || !framed(task) || *unwide(asked) != Expr::Var(task) {
+    if !before.is_empty() || !framed(task) || !super::ends::is_awaiter(asked, task) {
         return None;
     }
     let own = Tally::of_simples(std::slice::from_ref(made), task);
     let shown = Tally::of_simples(after, task);
     // The one statement in sight that reads it asks it for the result, and is written as the await's own.
-    let result = match shown.reads {
-        0 => true,
-        1 => matches!(
+    let result = match (shown.reads, shown.addressed) {
+        (0, 0) => true,
+        (1, 0) | (0, 1) => matches!(
             (after.as_slice(), taken_of(after, asked)),
             ([_], Some(Taken::Assigned(_) | Taken::Dropped))
         ),
         _ => false,
     };
-    let fits = own.reads == 0 && own.addressed == 0 && shown.addressed == 0 && result;
+    let fits = own.reads == 0 && own.addressed == 0 && result;
     let tally = own.plus(Tally::of(std::slice::from_ref(construct), task));
     Some(Pair { task, fits, tally })
 }

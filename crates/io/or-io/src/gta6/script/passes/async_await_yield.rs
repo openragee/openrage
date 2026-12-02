@@ -447,6 +447,8 @@ fn proved(
             first: None,
             resume: p.resume,
             kept: None,
+            kept_cells: Vec::new(),
+            restored_store: None,
             fetch: false,
         })
         .collect();

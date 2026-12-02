@@ -311,6 +311,49 @@ enum Base {
     Addr(Var, u32),
 }
 
+/// Primitive element scalar evidence gathered from `array_get_<scalar>` and `array_set_<scalar>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArrayElem {
+    /// Only an unsigned store opcode (`array_set_u8`/`u16`/`u32`), which writes signed or unsigned elements of that width.
+    Set(Scalar),
+    /// A read (`array_get_<scalar>`) or a signed/float store naming a concrete element scalar.
+    Read(Scalar),
+    /// Conflicting element scalars or a non-scalar array access (`u64`, `ref`, `value`, `slots`).
+    Conflict,
+}
+
+impl ArrayElem {
+    fn join(self, other: ArrayElem) -> ArrayElem {
+        let compat = |read: Scalar, set: Scalar| {
+            read == set
+                || matches!(
+                    (read, set),
+                    (Scalar::I8, Scalar::U8)
+                        | (Scalar::I16, Scalar::U16)
+                        | (Scalar::I32 | Scalar::F32, Scalar::U32)
+                )
+        };
+        match (self, other) {
+            (ArrayElem::Conflict, _) | (_, ArrayElem::Conflict) => ArrayElem::Conflict,
+            (ArrayElem::Read(a), ArrayElem::Read(b)) if a == b => ArrayElem::Read(a),
+            (ArrayElem::Set(a), ArrayElem::Set(b)) if a == b => ArrayElem::Set(a),
+            (ArrayElem::Read(r), ArrayElem::Set(s)) | (ArrayElem::Set(s), ArrayElem::Read(r))
+                if compat(r, s) =>
+            {
+                ArrayElem::Read(r)
+            }
+            _ => ArrayElem::Conflict,
+        }
+    }
+
+    fn scalar(self) -> Option<Scalar> {
+        match self {
+            ArrayElem::Read(s) | ArrayElem::Set(s) => Some(s),
+            ArrayElem::Conflict => None,
+        }
+    }
+}
+
 /// How a function uses its variables, read before any kind is known.
 #[derive(Default)]
 struct Facts {
@@ -340,6 +383,14 @@ struct Facts {
     received: HashMap<Var, Lat>,
     /// The variables a virtual call is made on, whatever the type of its slot: each holds a reference there.
     dereferenced: HashSet<Var>,
+    /// Variables proved to hold a managed heap reference where `kinds` is on.
+    managed: HashSet<Var>,
+    /// Variables used as a raw pointer base (`Load`/`Store`/`ByteOffset`, `bytes_equal_*`, `cast_mode_*`, native pointer params).
+    raw_base: HashSet<Var>,
+    /// Variables indexed as an array (`array_get_*`, `array_set_*`, `array_element_address`).
+    array_indexed: HashSet<Var>,
+    /// Primitive element scalar inferred for each variable used as the array of `array_get_<scalar>` / `array_set_<scalar>`.
+    array_elems: HashMap<Var, ArrayElem>,
     /// An expression was nested too deep to read.
     deep: bool,
 }
@@ -1146,6 +1197,9 @@ impl Scan<'_> {
                 value,
             } => {
                 self.base(addr, *offset, kind.bytes(), false, 0);
+                if self.around.kinds && *kind == StoreKind::Ref {
+                    self.note_managed_expr(value, false, 0);
+                }
                 self.expr(value, &store_read(*kind), 0);
             }
             Stmt::StoreBytes {
@@ -1279,14 +1333,31 @@ impl Scan<'_> {
                     self.receive(var, kind);
                 }
                 // The slot is read from the receiver's own object.
-                if let (true, Callee::Virtual { .. }, Some(Expr::Var(var))) =
+                if let (true, Callee::Virtual { .. }, Some(first)) =
                     (self.around.kinds, callee, args.first())
                 {
-                    if !self.untyped(*var) {
-                        self.facts.dereferenced.insert(*var);
+                    if let Expr::Var(var) = first {
+                        if !self.untyped(*var) {
+                            self.facts.dereferenced.insert(*var);
+                        }
                     }
+                    self.note_managed_expr(first, false, 0);
+                }
+                if self.around.kinds {
+                    self.note_intrinsic(callee, args);
                 }
                 let reads = self.around.arg_reads(callee, args, self.wide);
+                if self.around.kinds && matches!(callee, Callee::Native { .. }) {
+                    for (arg, read) in args.iter().zip(&reads) {
+                        if matches!(read, Read::Hint(Lat::Is(Kind::Pointer))) {
+                            if let Expr::Var(var) = peeled(arg, 8) {
+                                if !self.untyped(*var) {
+                                    self.facts.raw_base.insert(*var);
+                                }
+                            }
+                        }
+                    }
+                }
                 for (arg, read) in args.iter().zip(&reads) {
                     self.expr(arg, read, d);
                 }
@@ -1315,11 +1386,17 @@ impl Scan<'_> {
                 self.expr(offset, &Read::Cell, d);
             }
             Expr::AddrOf { var, .. } => self.address(*var, true),
-            Expr::ExtractBytes { value: inner, .. }
-            | Expr::Cell { base: inner, .. }
-            | Expr::VirtualFunctionRef {
+            Expr::ExtractBytes { value: inner, .. } | Expr::Cell { base: inner, .. } => {
+                self.expr(inner, &Read::Cell, d)
+            }
+            Expr::VirtualFunctionRef {
                 receiver: inner, ..
-            } => self.expr(inner, &Read::Cell, d),
+            } => {
+                if self.around.kinds {
+                    self.note_managed_expr(inner, true, 0);
+                }
+                self.expr(inner, &Read::Cell, d);
+            }
             Expr::NewArray { len, .. } => self.expr(len, &Read::Hint(Lat::Is(Kind::I32)), d),
             Expr::Cells(items) => {
                 for item in items {
@@ -1356,7 +1433,12 @@ impl Scan<'_> {
         let (lat, bytes) = match read {
             Read::Cell | Read::Truth | Read::Keep | Read::Operand { .. } => (Lat::None, 8),
             Read::Hint(lat) => (self.hinted(var, lat), 8),
-            Read::Base => (Lat::Is(Kind::Pointer), 8),
+            Read::Base => {
+                if self.around.kinds && !self.untyped(var) {
+                    self.facts.raw_base.insert(var);
+                }
+                (Lat::Is(Kind::Pointer), 8)
+            }
             Read::As(to, weak) => {
                 self.seen(var, to.bytes());
                 return self.reading(var, *to, *weak);
@@ -1371,6 +1453,9 @@ impl Scan<'_> {
     fn hinted(&mut self, var: Var, lat: &Lat) -> Lat {
         match lat {
             Lat::Is(Kind::Object(_) | Kind::Array(_)) if !self.untyped(var) => {
+                if self.around.kinds {
+                    self.facts.managed.insert(var);
+                }
                 let wanted = self.facts.wanted.entry(var).or_default();
                 *wanted = match &*wanted {
                     Lat::None => lat.clone(),
@@ -1380,6 +1465,86 @@ impl Scan<'_> {
                 Lat::Is(Kind::Pointer)
             }
             other => other.clone(),
+        }
+    }
+
+    /// Records managed-reference, raw-pointer and primitive-array facts from an intrinsic call.
+    fn note_intrinsic(&mut self, callee: &Callee, args: &[Expr]) {
+        let Callee::Intrinsic { name, .. } = callee else {
+            return;
+        };
+        if let Some(first) = args.first() {
+            if let Expr::Var(var) = peeled(first, 8) {
+                if !self.untyped(*var) {
+                    if let Some((scalar, is_set)) = kinds::array_scalar(name) {
+                        self.facts.array_indexed.insert(*var);
+                        let elem = match is_set
+                            && matches!(scalar, Scalar::U8 | Scalar::U16 | Scalar::U32)
+                        {
+                            true => ArrayElem::Set(scalar),
+                            false => ArrayElem::Read(scalar),
+                        };
+                        self.note_array_elem(*var, elem);
+                    } else if name.starts_with("array_get_") || name.starts_with("array_set_") {
+                        self.facts.array_indexed.insert(*var);
+                        self.note_array_elem(*var, ArrayElem::Conflict);
+                    } else if name == "array_element_address" {
+                        self.facts.array_indexed.insert(*var);
+                    }
+                    if name.starts_with("cast_mode_") || name.starts_with("bytes_equal_") {
+                        self.facts.raw_base.insert(*var);
+                    }
+                }
+            }
+            if name.starts_with("try_cast<")
+                || name.starts_with("cast<")
+                || name == "is_instance"
+                || name.starts_with("is_instance<")
+                || name == "invoke_delegate"
+            {
+                self.note_managed_expr(first, true, 0);
+            }
+        }
+        if name.starts_with("bytes_equal_") {
+            if let Some(Expr::Var(var)) = args.get(1).map(|arg| peeled(arg, 8)) {
+                if !self.untyped(*var) {
+                    self.facts.raw_base.insert(*var);
+                }
+            }
+        }
+        if name == "array_set_ref" {
+            if let Some(val) = args.get(2) {
+                self.note_managed_expr(val, true, 0);
+            }
+        }
+    }
+
+    fn note_array_elem(&mut self, var: Var, elem: ArrayElem) {
+        self.facts
+            .array_elems
+            .entry(var)
+            .and_modify(|held| *held = held.join(elem))
+            .or_insert(elem);
+    }
+
+    /// Marks any one-cell variable flowing into `e` (through 64-bit casts, sugar and `Select`) as a managed reference.
+    fn note_managed_expr(&mut self, e: &Expr, as_ref: bool, depth: u32) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        match peeled(e, 8) {
+            Expr::Sugar { e: inner, .. } => self.note_managed_expr(inner, as_ref, depth + 1),
+            Expr::Select { then, els, .. } => {
+                self.note_managed_expr(then, as_ref, depth + 1);
+                self.note_managed_expr(els, as_ref, depth + 1);
+            }
+            Expr::Var(var) if !self.untyped(*var) => {
+                self.facts.managed.insert(*var);
+                if as_ref {
+                    self.note(*var, &Lat::Is(Kind::Pointer));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1501,6 +1666,8 @@ impl Typing<'_> {
             first.wanted.contains_key(var)
                 || first.received.contains_key(var)
                 || first.dereferenced.contains(var)
+                || self.facts.managed.contains(var)
+                || self.facts.array_elems.contains_key(var)
         };
         let read = &self.facts.read;
         let wide = |var: &Var| read.get(var).is_none_or(|bytes| *bytes >= 4);
@@ -1696,6 +1863,9 @@ impl Typing<'_> {
             if !around.project.fields.is_empty() && !self.fields(cfg) {
                 return false;
             }
+            if self.scalar_arrays() && !(self.flow(cfg) && self.fill(cfg)) {
+                return false;
+            }
             self.defaults(cfg);
             self.flags(cfg);
             if self.dereferenced() && !self.flow(cfg) {
@@ -1706,6 +1876,24 @@ impl Typing<'_> {
             return self.flow(cfg);
         }
         true
+    }
+
+    /// Gives each variable indexed only as a primitive scalar array (`array_get_<T>` / `array_set_<T>`)
+    /// its `Kind::Array(T)`, where no more specific array or object type is already known and it is
+    /// never used as a raw pointer base; `true` when any took one.
+    fn scalar_arrays(&mut self) -> bool {
+        let mut changed = false;
+        for (&var, &elem) in &self.facts.array_elems {
+            let Some(scalar) = elem.scalar() else {
+                continue;
+            };
+            if self.typed(var) && self.open(var) && !self.facts.raw_base.contains(&var) {
+                self.known
+                    .insert(var, Lat::Is(Kind::Array(Box::new(scalar.kind()))));
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Makes "a reference" of each variable a virtual call is made on where nothing else says what it is; `true` when any took it.
@@ -2122,7 +2310,16 @@ impl Typing<'_> {
                 .or_else(|| self.around.runtime_result(callee, args, *returns))
             {
                 Some(lat) => lat,
-                None => self.around.yields(callee, *returns).0,
+                None => match self.around.yields(callee, *returns).0 {
+                    Lat::None
+                        if self.around.kinds
+                            && (kinds::managed_yield(callee, *returns)
+                                || kinds::raw_ptr_yield(callee)) =>
+                    {
+                        Lat::Is(Kind::Pointer)
+                    }
+                    lat => lat,
+                },
             },
             Expr::NewObject(ty) => Lat::Is(Kind::Object(ty.name.clone())),
             // An array is a reference to its elements: objects, or values held in place.
@@ -2840,8 +3037,20 @@ impl Typing<'_> {
                 }
             }
         }
+        let (managed, raw) = match self.around.kinds {
+            true => self.resolve_managed(&f.cfg),
+            false => (HashSet::new(), HashSet::new()),
+        };
         for (var, lat) in &self.known {
-            found.insert(*var, lat.kind());
+            let mut kind = lat.kind();
+            if self.around.kinds
+                && kind == Kind::Pointer
+                && managed.contains(var)
+                && !raw.contains(var)
+            {
+                kind = kinds::object_kind();
+            }
+            found.insert(*var, kind);
         }
         for (var, ty) in small_values {
             found.insert(var, Kind::Value { ty, cells: 1 });
@@ -2865,6 +3074,126 @@ impl Typing<'_> {
                 }
             }
         }
+    }
+
+    /// Separates managed heap references (promoted to `System.Object` when no concrete class is
+    /// known) from raw pointers (which must stay `Kind::Pointer`).
+    fn resolve_managed(&self, cfg: &cfg::Cfg) -> (HashSet<Var>, HashSet<Var>) {
+        let mut managed = self.facts.managed.clone();
+        // A field load on a concrete class or an element read on a typed array is not a raw pointer dereference.
+        let untyped_ptr = |var: &&Var| !matches!(self.lat(**var), Lat::Is(k) if kinds::named(&k));
+        let mut raw: HashSet<Var> = self
+            .facts
+            .raw_base
+            .iter()
+            .filter(untyped_ptr)
+            .copied()
+            .collect();
+        raw.extend(self.facts.array_indexed.iter().filter(untyped_ptr).copied());
+        for (&var, lat) in &self.known {
+            if matches!(lat, Lat::Refs) || matches!(lat, Lat::Is(k) if kinds::named(k)) {
+                managed.insert(var);
+            }
+        }
+        let mut copies: Vec<(Var, Var)> = Vec::new();
+        let mut seed_expr = |target: Var, value: &Expr| {
+            let mut stack = vec![value];
+            let mut steps = 0u32;
+            while let Some(e) = stack.pop() {
+                if steps > MAX_DEPTH {
+                    break;
+                }
+                steps += 1;
+                match peeled(e, 8) {
+                    Expr::Sugar { e: inner, .. } => stack.push(inner),
+                    Expr::Select { then, els, .. } => {
+                        stack.push(then);
+                        stack.push(els);
+                    }
+                    Expr::Var(from) if self.typed(*from) => copies.push((target, *from)),
+                    Expr::AddrOf { .. } | Expr::ByteOffset { .. } => {
+                        raw.insert(target);
+                    }
+                    Expr::NewObject(_) | Expr::NewArray { .. } | Expr::StringConstant { .. } => {
+                        managed.insert(target);
+                    }
+                    Expr::Call {
+                        callee, returns, ..
+                    } => {
+                        if kinds::raw_ptr_yield(callee)
+                            || (matches!(callee, Callee::Native { .. })
+                                && self.around.yields(callee, *returns).0 == Lat::Is(Kind::Pointer))
+                        {
+                            raw.insert(target);
+                        } else if kinds::managed_yield(callee, *returns) {
+                            managed.insert(target);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        };
+        each_def(cfg, &mut |target, value| {
+            if self.typed(target) {
+                seed_expr(target, value);
+            }
+        });
+        let mut compared: Vec<(Var, Var)> = Vec::new();
+        let mut note_eq = |top: &Expr| {
+            top.walk(&mut |e| {
+                if let Expr::Binary {
+                    op: BinOp::Eq | BinOp::Ne,
+                    l,
+                    r,
+                    ..
+                } = e
+                {
+                    if let (Expr::Var(a), Expr::Var(b)) = (peeled(l, 8), peeled(r, 8)) {
+                        if self.typed(*a) && self.typed(*b) && a != b {
+                            compared.push((*a, *b));
+                        }
+                    }
+                }
+            });
+        };
+        for block in &cfg.blocks {
+            for stmt in &block.stmts {
+                stmt.each_expr(&mut note_eq);
+            }
+            if let Some(e) = block.term.expr() {
+                note_eq(e);
+            }
+        }
+        for _ in 0..MAX_ROUNDS {
+            let before = (managed.len(), raw.len());
+            for &(target, from) in &copies {
+                if raw.contains(&from) {
+                    raw.insert(target);
+                }
+                if raw.contains(&target) {
+                    raw.insert(from);
+                }
+                if managed.contains(&from) {
+                    managed.insert(target);
+                }
+                if managed.contains(&target)
+                    && matches!(self.lat(from), Lat::Is(Kind::Pointer) | Lat::Refs)
+                {
+                    managed.insert(from);
+                }
+            }
+            for &(a, b) in &compared {
+                if raw.contains(&a) {
+                    raw.insert(b);
+                } else if raw.contains(&b) {
+                    raw.insert(a);
+                }
+            }
+            if (managed.len(), raw.len()) == before {
+                break;
+            }
+        }
+        (managed, raw)
     }
 
     /// What a value of several cells is, by the expression that makes it.

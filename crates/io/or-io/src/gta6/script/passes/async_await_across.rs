@@ -517,6 +517,7 @@ pub fn across(
                     reads: site.task.is_some(),
                     widths: site.widths.clone(),
                     kick: false,
+                    fresh: false,
                 });
             }
         }

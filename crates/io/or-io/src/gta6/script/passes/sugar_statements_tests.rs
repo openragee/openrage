@@ -576,3 +576,83 @@ fn an_index_a_wider_variable_names_by_its_cells_is_no_loops_alone() {
     let (is, found) = read_wide(was.clone());
     assert_eq!((is, found.arrays, found.refused), (was, 0, 1));
 }
+
+#[test]
+fn dead_zero_init_immediately_overwritten_is_removed_only_when_sound() {
+    let names = Names::default();
+    let zero_bytes = |n: u32, bytes: u32| {
+        Stmt::Simple(ir::Stmt::ZeroBytes {
+            addr: Expr::AddrOf {
+                var: Var::Local(n),
+                cell: 0,
+            },
+            bytes,
+        })
+    };
+    let g = global(0x20);
+    let set_g = |value: Expr| Stmt::Simple(ir::Stmt::Assign { target: g, value });
+
+    // Removed: plain zero-init followed by call or constant overwrite, and whole-var ZeroBytes,
+    // including inside nested blocks.
+    let nested = Stmt::If {
+        cond: local(7),
+        then: vec![set(0, int(0)), set(0, call(vec![int(1)]))],
+        els: vec![zero_bytes(1, 8), set(1, int(9))],
+    };
+    let (is, _) = read(vec![nested], &names);
+    assert_eq!(
+        is,
+        vec![Stmt::If {
+            cond: local(7),
+            then: vec![set(0, call(vec![int(1)]))],
+            els: vec![set(1, int(9))],
+        }]
+    );
+
+    // Preserved: rhs mentions the target, target is global, target is addressed elsewhere,
+    // or rhs may throw inside a try body.
+    let self_read = vec![
+        set(0, int(0)),
+        set(0, Expr::binary(BinOp::Add, local(0), int(1))),
+    ];
+    assert_eq!(read(self_read.clone(), &names).0, self_read);
+
+    let global_write = vec![set_g(int(0)), set_g(int(5))];
+    assert_eq!(read(global_write.clone(), &names).0, global_write);
+
+    let addressed = vec![
+        eval(call(vec![Expr::AddrOf {
+            var: Var::Local(0),
+            cell: 0,
+        }])),
+        set(0, int(0)),
+        set(0, int(5)),
+    ];
+    assert_eq!(read(addressed.clone(), &names).0, addressed);
+
+    let in_try = vec![Stmt::Sugar(Box::new(Sugar::Try {
+        body: vec![
+            set(0, int(0)),
+            set(0, call(Vec::new())),
+            set(1, int(0)),
+            set(1, int(42)),
+        ],
+        catches: Vec::new(),
+        finally: vec![eval(call(vec![local(0)]))],
+    }))];
+    let (after_try, _) = read(in_try, &names);
+    assert_eq!(
+        after_try,
+        vec![Stmt::Sugar(Box::new(Sugar::Try {
+            body: vec![set(0, int(0)), set(0, call(Vec::new())), set(1, int(42))],
+            catches: Vec::new(),
+            finally: vec![eval(call(vec![local(0)]))],
+        }))]
+    );
+
+    // With Pass::ZeroInit off, dead zero-inits stay untouched.
+    let mut f = function(vec![set(0, int(0)), set(0, int(5))]);
+    let off = Options::default().without(Pass::ZeroInit);
+    rewrite(&mut f, &Context::new(&names, Project::empty(), off));
+    assert_eq!(f.body, vec![set(0, int(0)), set(0, int(5))]);
+}

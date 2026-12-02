@@ -433,3 +433,92 @@ fn a_parameter_of_several_cells_stored_whole_is_held_by_its_field() {
     let short = copied(8);
     assert!(handed_along(&[&own, &short, &back], &held, ITERATOR, &Ctors::new()).is_none());
 }
+
+#[test]
+fn an_iterator_whose_dispose_has_control_flow_matching_movenext_cleanup_is_written_as_its_method() {
+    let options = Options::default();
+    // `Dispose` (func_000300) tests state at 0x8 and conditionally calls `Native.DEMO.GET(load_u64(p0, 0x18))`, which `MoveNext` also calls.
+    let dispose = "
+        local_0 = load_i32(p0, 0x8);
+        if (((as_i32(local_0) == as_i32((-3))))) { goto label_000310; } else { goto label_000320; }
+        label_000310: ;
+        Native.DEMO.GET(load_u64(p0, 0x18));
+        store_ref(p0, 0x18, 0);
+        goto label_000320;
+        label_000320: ;
+        store_i32(p0, 0x8, (-2));
+        return;";
+    let text = PROGRAM
+        .replace("STEP", STEP)
+        .replace("MAKE", MAKE)
+        .replace("store_i32(p0, 0x8, (-2));\n        return;", dispose);
+    let listing = Listing::open(&text).expect("the listing opens");
+    let names = names();
+    let project = alone();
+    let cx = Context::new(&names, &project, options);
+    let mut done = Vec::new();
+    for read in listing.functions() {
+        let finished =
+            crate::gta6::script::function_in(read.expect("reads"), &cx, &mut Stats::default());
+        done.push(finished.expect("passes"));
+    }
+    let mut unit = unit_of(MAKE, options);
+    unit.classes[0].methods[2] = member(done[2].clone(), false);
+    let written = write_unit(&mut unit, &BTreeSet::new(), &cx);
+    assert_eq!(written.len(), 2);
+    assert!(runs_as(
+        &written[0].back().expect("back"),
+        &written[0].original
+    ));
+    assert!(unit.classes.iter().all(|class| class.key != ITERATOR));
+
+    // A `Dispose` calling something `MoveNext` never calls keeps the class.
+    let extra_dispose = dispose.replace(
+        "Native.DEMO.GET(load_u64(p0, 0x18));",
+        "func_000400(load_u64(p0, 0x18), 0);",
+    );
+    let text = PROGRAM
+        .replace("STEP", STEP)
+        .replace("MAKE", MAKE)
+        .replace("store_i32(p0, 0x8, (-2));\n        return;", &extra_dispose);
+    let listing = Listing::open(&text).expect("the listing opens");
+    let mut done = Vec::new();
+    for read in listing.functions() {
+        let finished =
+            crate::gta6::script::function_in(read.expect("reads"), &cx, &mut Stats::default());
+        done.push(finished.expect("passes"));
+    }
+    let mut unit = unit_of(MAKE, options);
+    unit.classes[0].methods[2] = member(done[2].clone(), false);
+    let written = write_unit(&mut unit, &BTreeSet::new(), &cx);
+    assert!(written.is_empty());
+    assert!(unit.classes.iter().any(|class| class.key == ITERATOR));
+}
+
+#[test]
+fn an_iterator_with_an_unset_local_field_is_zero_initialized_and_goes_back() {
+    let options = Options::default();
+    // Remove `store_i32(p0, 0x28, 0);` so field 0x28 relies on `NewObject`'s default zero initialization.
+    let step_unset = STEP.replace("store_i32(p0, 0x28, 0);\n        ", "");
+    assert_ne!(step_unset, STEP);
+    let text = PROGRAM.replace("STEP", &step_unset).replace("MAKE", MAKE);
+    let listing = Listing::open(&text).expect("the listing opens");
+    let names = names();
+    let project = alone();
+    let cx = Context::new(&names, &project, options);
+    let mut done = Vec::new();
+    for read in listing.functions() {
+        let finished =
+            crate::gta6::script::function_in(read.expect("reads"), &cx, &mut Stats::default());
+        done.push(finished.expect("passes"));
+    }
+    let mut unit = unit_of(MAKE, options);
+    unit.classes[0].methods[0] = member(done[0].clone(), false);
+    let written = write_unit(&mut unit, &BTreeSet::new(), &cx);
+    assert_eq!(written.len(), 2);
+    assert!(runs_as(
+        &written[0].back().expect("back"),
+        &written[0].original
+    ));
+    assert!(unit.classes.iter().all(|class| class.key != ITERATOR));
+}

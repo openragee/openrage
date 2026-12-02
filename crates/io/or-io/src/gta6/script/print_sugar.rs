@@ -161,6 +161,33 @@ pub(in crate::gta6::script) fn made_in_place(
                 [user] => user,
                 _ => return None,
             },
+            tree::Sugar::Throw(raise) => match &**raise {
+                Stmt::Eval(Expr::Call { args, .. }) if args.len() == 1 => {
+                    // `throw new System.Diagnostics.UnreachableException();` is read back as `unreachable`.
+                    let unreachable = matches!(
+                        parts.first(),
+                        Some(Stmt::Assign { value, .. })
+                            if matches!(
+                                underneath(value),
+                                Expr::NewObject(ty) if ty.name == "System.Diagnostics.UnreachableException"
+                            )
+                    );
+                    return (!unreachable && is(&args[0])).then_some(var);
+                }
+                _ => return None,
+            },
+            tree::Sugar::Yield { value, .. }
+                if !crate::gta6::script::passes::async_await::breaks(sugar) =>
+            {
+                match value.as_slice() {
+                    [Stmt::Assign { value: kept, .. }
+                    | Stmt::Store { value: kept, .. }
+                    | Stmt::StoreBytes { value: kept, .. }] => {
+                        return is(kept).then_some(var);
+                    }
+                    _ => return None,
+                }
+            }
             _ => return None,
         },
         _ => return None,
@@ -177,19 +204,25 @@ pub(in crate::gta6::script) fn made_in_place(
     if is(value) {
         return Some(var);
     }
-    // An argument of a call written as a name and its arguments: an intrinsic, an operator, a
-    // property and a call made on what is made are written otherwise.
-    let (args, received) = match bits(value) {
+    // An argument of a call written as a name and its arguments, or the receiver of a method call
+    // on a newly constructed object (`new T(...).M(...)` in an `Eval` or `Assign` statement).
+    let (args, received, method_receiver) = match bits(value) {
         Expr::Call { callee, args, .. } => match callee {
-            Callee::Native { .. } | Callee::Local { .. } | Callee::Import { .. } => (args, false),
-            Callee::Builtin { .. } | Callee::Virtual { .. } => (args, true),
+            Callee::Native { .. } | Callee::Local { .. } | Callee::Import { .. } => {
+                (args, false, false)
+            }
+            Callee::Builtin { .. } | Callee::Virtual { .. } => (args, true, false),
             Callee::Intrinsic { .. } => return None,
         },
         Expr::Sugar {
             kind: ExprSugar::Method,
             e,
         } => match &**e {
-            Expr::Call { args, .. } => (args, true),
+            Expr::Call { args, .. } => (
+                args,
+                true,
+                matches!(kind, Group::Construct) && addr.is_none(),
+            ),
             _ => return None,
         },
         // A setter's value, written last: `x.P = made` or `x[i] = made`.
@@ -201,23 +234,50 @@ pub(in crate::gta6::script) fn made_in_place(
                 args,
                 returns: Some(0),
                 ..
-            } if args.last().is_some_and(is) => (args, true),
+            } if args.last().is_some_and(is) => (args, true, false),
             _ => return None,
         },
         _ => return None,
     };
     let at = args.iter().position(is)?;
+    if method_receiver && at == 0 {
+        return Some(var);
+    }
     let placed = !(received && at == 0);
     (quiet && placed && !args[..at].iter().any(runs_code)).then_some(var)
 }
 
-/// `user` with `value` in the place of the one mention of `name`, where that mention stands as a whole value: after `= `, `(`, `, ` or `return `, and before `,`, `)` or the end.
+/// Whether byte offset `at` in `text` lies inside a double-quoted string literal.
+fn in_string(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut quoted = false;
+    while i < at && i < bytes.len() {
+        match bytes[i] {
+            b'\\' if quoted => i += 2,
+            b'"' => {
+                quoted = !quoted;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    quoted
+}
+
+/// `user` with `value` in the place of the one mention of `name`, where that mention stands as a whole value: at the start or after `= `, `(`, `, `, `return ` or `throw `, and before `,`, `)`, `.` or the end.
 fn put_in(user: &str, name: &str, value: &str) -> Option<String> {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let mut found = None;
     for (at, _) in user.match_indices(name) {
         let (before, after) = (&user[..at], &user[at + name.len()..]);
-        if before.chars().next_back().is_some_and(word) || after.chars().next().is_some_and(word) {
+        if before
+            .chars()
+            .next_back()
+            .is_some_and(|c| word(c) || c == '.' || c == '@')
+            || after.chars().next().is_some_and(word)
+            || in_string(user, at)
+        {
             continue;
         }
         if found.replace(at).is_some() {
@@ -226,10 +286,14 @@ fn put_in(user: &str, name: &str, value: &str) -> Option<String> {
     }
     let at = found?;
     let (before, after) = (&user[..at], &user[at + name.len()..]);
-    let opens = ["+= ", "-= ", "= ", "(", ", ", "return "]
-        .iter()
-        .any(|open| before.ends_with(open));
-    let closes = after.is_empty() || after.starts_with(',') || after.starts_with(')');
+    let opens = before.is_empty()
+        || ["+= ", "-= ", "= ", "(", ", ", "return ", "throw "]
+            .iter()
+            .any(|open| before.ends_with(open));
+    let closes = after.is_empty()
+        || after.starts_with(',')
+        || after.starts_with(')')
+        || after.starts_with('.');
     (opens && closes).then(|| format!("{before}{value}{after}"))
 }
 
@@ -373,6 +437,25 @@ impl Writer<'_> {
                     kind: Group::Compound,
                     parts,
                 } => self.compound(parts)?.0,
+                tree::Sugar::Throw(raise) if self.options.on(Pass::Try) => match &**raise {
+                    Stmt::Eval(Expr::Call { args, .. }) if args.len() == 1 => {
+                        format!("throw {}", self.value(&args[0]))
+                    }
+                    _ => return None,
+                },
+                tree::Sugar::Yield { value, .. }
+                    if self.options.on(Pass::Iterators)
+                        && !crate::gta6::script::passes::async_await::breaks(sugar) =>
+                {
+                    match value.as_slice() {
+                        [Stmt::Assign { value: kept, .. }
+                        | Stmt::Store { value: kept, .. }
+                        | Stmt::StoreBytes { value: kept, .. }] => {
+                            format!("yield return {}", self.value(kept))
+                        }
+                        _ => return None,
+                    }
+                }
                 _ => return None,
             },
             _ => return None,
@@ -733,10 +816,31 @@ impl Writer<'_> {
             return None;
         }
         // What follows the place is what the field takes.
-        let text = self.simple(store);
+        let signed_i32 = self.sharp
+            && matches!(
+                store,
+                Stmt::Store {
+                    kind: StoreKind::I32,
+                    ..
+                }
+            )
+            && owner
+                .and_then(|owner| self.project.field(owner, *offset))
+                .is_some_and(|field| field.bytes == 4 && field.kind == Kind::I32);
         let value = match self.constant_for(owner, store) {
             Some(value) => value,
-            None => assigned(&text, &self.var(object), *offset)?.to_owned(),
+            None if signed_i32 => match store {
+                Stmt::Store { kind, value, .. } => self.store_rhs_for(*kind, value, true),
+                _ => return None,
+            },
+            None => {
+                let text = self.simple(store);
+                assigned(&text, &self.var(object), *offset)?.to_owned()
+            }
+        };
+        let value = match signed_i32 {
+            true => spell::unchecked_int(value),
+            false => value,
         };
         Some(format!("{} = {value}", self.field_name(owner, *offset)))
     }
@@ -989,12 +1093,18 @@ impl Writer<'_> {
             .unwrap_or(&prefix);
         let value = match store {
             Stmt::Store { kind, value, .. } => {
+                let signed_i32 = self.sharp
+                    && *kind == StoreKind::I32
+                    && self
+                        .project
+                        .field(owner, offset)
+                        .is_some_and(|field| field.bytes == 4 && field.kind == Kind::I32);
                 // The field's integer says the reading a cast of the value would.
                 let implied = match self.sharp {
                     true => self.field_implied(owner, store),
                     false => None,
                 };
-                match (
+                let rhs = match (
                     self.constant_for(Some(owner), store),
                     implied,
                     self.left_whole(owner, store),
@@ -1002,13 +1112,18 @@ impl Writer<'_> {
                     (Some(value), ..) => value,
                     (None, Some(value), _) => value,
                     (None, None, Some(value)) => value,
+                    (None, None, None) if signed_i32 => self.store_rhs_for(*kind, value, true),
                     (None, None, None) => {
                         let text = self.simple(store);
                         match assigned(&text, stem, offset) {
                             Some(rhs) => rhs.to_owned(),
-                            None => self.store_rhs(*kind, value),
+                            None => self.store_rhs_for(*kind, value, false),
                         }
                     }
+                };
+                match signed_i32 {
+                    true => spell::unchecked_int(rhs),
+                    false => rhs,
                 }
             }
             Stmt::StoreBytes { value, .. } => match bits(value) {

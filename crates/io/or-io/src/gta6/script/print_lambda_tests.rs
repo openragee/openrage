@@ -1722,6 +1722,447 @@ fn a_closure_class_with_a_trivial_empty_constructor_is_hidden_when_nothing_else_
     assert!(!hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
 }
 
+#[test]
+fn a_twelve_byte_vector3_field_reads_as_a_vector3_variable_components_and_clear() {
+    let vec_field = Field {
+        offset: 8,
+        bytes: 12,
+        kind: Kind::Vector,
+        is_static: false,
+    };
+    let made = Expr::Call {
+        callee: Callee::Local {
+            at: 0x70,
+            name: "func_000070".to_owned(),
+        },
+        args: Vec::new(),
+        returns: Some(2),
+    };
+    let store = Stmt::StoreBytes {
+        addr: local(0),
+        offset: 8,
+        bytes: 12,
+        value: made,
+    };
+    let read_y = Expr::Load {
+        ty: Scalar::F32,
+        addr: Box::new(local(0)),
+        offset: 12,
+    };
+    let clear = simple(Stmt::ZeroBytes {
+        addr: Expr::ByteOffset {
+            addr: Box::new(local(0)),
+            offset: Box::new(Expr::Const(Const::i32(8))),
+        },
+        bytes: 12,
+    });
+    let after = vec![eval(local_call(0x91, vec![read_y])), clear];
+    let binder = shaped_maker(store.clone(), after);
+    let whole = Expr::LoadBytes {
+        addr: Box::new(param(0)),
+        offset: 8,
+        bytes: 12,
+    };
+    let read_x = Expr::Load {
+        ty: Scalar::F32,
+        addr: Box::new(param(0)),
+        offset: 8,
+    };
+    let read_z = Expr::Load {
+        ty: Scalar::F32,
+        addr: Box::new(param(0)),
+        offset: 16,
+    };
+    let body = tree::Function {
+        head: head(0x200, 2),
+        body: vec![
+            eval(local_call(0x80, vec![whole, param(1)])),
+            eval(local_call(0x81, vec![read_x, read_z])),
+        ],
+    };
+    let (hides, text) = shaped_hidden(binder, body, vec_field.clone());
+    assert!(hides, "{text}");
+    assert!(text.contains("Vector3 local_4 = func_000070();"), "{text}");
+    assert!(text.contains("func_000080(local_4, p1);"), "{text}");
+    assert!(
+        text.contains("func_000081(local_4.X, local_4.Z);"),
+        "{text}"
+    );
+    assert!(text.contains("func_000091(local_4.Y);"), "{text}");
+    assert!(text.contains("local_4 = default;"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+    assert!(
+        crate::gta6::script::reparse::parse(&text).is_ok(),
+        "vector3 dissolved closure parses cleanly:\n{text}"
+    );
+
+    // ⚠ An 8-byte load at +8 reads bytes 8..16, past the 12-byte field: the class stays.
+    let past = Expr::Load {
+        ty: Scalar::U64,
+        addr: Box::new(param(0)),
+        offset: 16,
+    };
+    let (hides, text) = shaped_hidden(
+        shaped_maker(store, Vec::new()),
+        shaped_lambda(past),
+        vec_field,
+    );
+    assert!(!hides, "{text}");
+}
+
+#[test]
+fn a_stateless_singleton_closure_class_with_cctor_is_hidden_and_round_trips() {
+    let project = installed(&[]);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let singleton = Var::Global {
+        program: PROGRAM,
+        offset: 0x10,
+        statics: true,
+    };
+    let bind_to_singleton = |into: u32, at: u32| {
+        let lambda = Expr::sugar(
+            ExprSugar::Lambda,
+            Expr::FunctionRef {
+                program: PROGRAM,
+                at,
+            },
+        );
+        let ctor = Expr::Call {
+            callee: Callee::Builtin {
+                path: "System.Delegate.Ctor".to_owned(),
+                ty: 9,
+                method: 0,
+            },
+            args: vec![local(into), Expr::Var(singleton), lambda],
+            returns: Some(0),
+        };
+        let parts = vec![
+            Stmt::Assign {
+                target: Var::Local(into),
+                value: Expr::NewObject(delegate_type()),
+            },
+            Stmt::Eval(ctor),
+        ];
+        construct(tree::Sugar::Group {
+            kind: tree::Group::Delegate,
+            parts,
+        })
+    };
+    let stateless_lambda = |at: u32, callee: u32| tree::Function {
+        head: head(at, 2),
+        body: vec![eval(local_call(callee, vec![param(1)]))],
+    };
+    let ctor_method = Method {
+        role: Role::Constructor,
+        is_static: false,
+        ..Method::free(tree::Function {
+            head: head(0x180, 1),
+            body: vec![tree::Stmt::Return(None)],
+        })
+    };
+    let cctor_method = Method {
+        role: Role::StaticConstructor,
+        is_static: true,
+        ..Method::free(tree::Function {
+            head: head(0x190, 0),
+            body: vec![
+                simple(Stmt::Assign {
+                    target: singleton,
+                    value: Expr::NewObject(closure_type()),
+                }),
+                eval(local_call(0x180, vec![Expr::Var(singleton)])),
+                tree::Stmt::Return(None),
+            ],
+        })
+    };
+    let display_class = Class {
+        key: CLOSURE,
+        kind: ClassKind::Closure,
+        base: None,
+        interfaces: Vec::new(),
+        fields: vec![Field {
+            offset: 0,
+            bytes: 8,
+            kind: Kind::Object("type_00000000000000CD".to_owned()),
+            is_static: true,
+        }],
+        methods: vec![
+            ctor_method,
+            cctor_method,
+            Method {
+                role: Role::Lambda,
+                is_static: false,
+                ..Method::free(stateless_lambda(0x200, 0x80))
+            },
+            Method {
+                role: Role::Lambda,
+                is_static: false,
+                ..Method::free(stateless_lambda(0x210, 0x81))
+            },
+        ],
+        nested: Vec::new(),
+    };
+    let binder_a = tree::Function {
+        head: head(0x40, 1),
+        body: vec![
+            bind_to_singleton(1, 0x200),
+            eval(local_call(0x90, vec![local(1)])),
+        ],
+    };
+    let binder_b = tree::Function {
+        head: head(0x50, 1),
+        body: vec![
+            bind_to_singleton(1, 0x210),
+            eval(local_call(0x91, vec![local(1)])),
+        ],
+    };
+    let mut unit = Unit::flat(
+        PROGRAM,
+        Vec::new(),
+        vec![binder_a.clone(), binder_b.clone()],
+    );
+    unit.classes.push(display_class.clone());
+    let placed = crate::gta6::script::emit::in_place(&unit, &cx);
+    assert_eq!(
+        placed.keys().copied().collect::<Vec<u32>>(),
+        vec![0x200, 0x210]
+    );
+    let hidden = Hidden::of(&unit, &placed, &cx);
+    assert!(hidden.hides(CLOSURE));
+    let files = crate::gta6::script::emit::unit(&unit, &cx, &crate::gta6::script::Stats::default());
+    let file_text = &files[0].text;
+    assert!(
+        !file_text.contains("class type_00000000000000CD"),
+        "{file_text}"
+    );
+    assert!(
+        file_text.contains("(Cell p1) => func_000080(p1)"),
+        "{file_text}"
+    );
+    assert!(
+        file_text.contains("(Cell p1) => func_000081(p1)"),
+        "{file_text}"
+    );
+    for binder in [&binder_a, &binder_b] {
+        let mut out = String::new();
+        method_hiding(
+            &mut out,
+            &Method::free(binder.clone()),
+            None,
+            0,
+            &cx,
+            &placed,
+            &hidden,
+        );
+        let sited = bound_in_place(binder, &placed, &cx);
+        assert_eq!(
+            crate::gta6::script::reparse::agrees_source_binding(
+                binder, &out, cx.options, cx.project, &placed, &sited, &names,
+            ),
+            Ok(()),
+            "{out}"
+        );
+    }
+
+    // ⚠ If another function reads the singleton global directly, the `<>c` class stays.
+    let reader = tree::Function {
+        head: head(0x60, 0),
+        body: vec![eval(local_call(0x92, vec![Expr::Var(singleton)]))],
+    };
+    let mut leaked = Unit::flat(
+        PROGRAM,
+        Vec::new(),
+        vec![binder_a.clone(), binder_b.clone(), reader],
+    );
+    leaked.classes.push(display_class.clone());
+    let placed_leaked = crate::gta6::script::emit::in_place(&leaked, &cx);
+    assert!(!Hidden::of(&leaked, &placed_leaked, &cx).hides(CLOSURE));
+
+    // Free `initialize` static constructor initializing `Static_10 = new <>c();` also dissolves.
+    let mut init_head = head(0x10, 0);
+    init_head.name = "initialize".to_owned();
+    let init_fn = Method {
+        role: Role::StaticConstructor,
+        is_static: true,
+        ..Method::free(tree::Function {
+            head: init_head,
+            body: vec![
+                simple(Stmt::Assign {
+                    target: singleton,
+                    value: Expr::NewObject(closure_type()),
+                }),
+                eval(local_call(0x180, vec![Expr::Var(singleton)])),
+                tree::Stmt::Return(None),
+            ],
+        })
+    };
+    let mut no_cctor_class = display_class;
+    no_cctor_class
+        .methods
+        .retain(|m| m.role != Role::StaticConstructor);
+    let mut unit_init = Unit::flat(PROGRAM, Vec::new(), vec![binder_a, binder_b]);
+    unit_init.functions.insert(0, init_fn);
+    unit_init.classes.push(no_cctor_class);
+    let placed_init = crate::gta6::script::emit::in_place(&unit_init, &cx);
+    let hidden_init = Hidden::of(&unit_init, &placed_init, &cx);
+    assert!(hidden_init.hides(CLOSURE));
+    assert!(hidden_init.rewrites(0x10));
+    let mut init_text = String::new();
+    method_hiding(
+        &mut init_text,
+        &unit_init.functions[0],
+        None,
+        0,
+        &cx,
+        &placed_init,
+        &hidden_init,
+    );
+    assert!(!init_text.contains("type_00000000000000CD"), "{init_text}");
+    assert!(
+        crate::gta6::script::reparse::parse(&init_text).is_ok(),
+        "{init_text}"
+    );
+}
+
+#[test]
+fn a_three_level_nested_closure_chain_and_narrow_before_steady_capture_dissolve() {
+    const THIRD: TypeKey = TypeKey(0xCF);
+    let third_type = VmType {
+        name: "type_00000000000000CF".to_owned(),
+        ..closure_type()
+    };
+    // Level 0 (0x40): stores narrow i32 counter at 0x10 BEFORE steady p2 at 8, binds 0x200.
+    let mut outer = vec![
+        simple(Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::NewObject(closure_type()),
+        }),
+        simple(Stmt::Store {
+            kind: StoreKind::I32,
+            addr: local(0),
+            offset: 0x10,
+            value: zero(),
+        }),
+        given(Var::Local(0), 8, param(2)),
+    ];
+    outer.push(bound_to(0, 1, 0x200));
+    outer.push(eval(local_call(0x90, vec![local(1)])));
+    // Level 1 (0x200): captures outer object (p0) at 8 and its own p1 at 0x10, binds 0x300.
+    let mid = vec![
+        simple(Stmt::Assign {
+            target: Var::Local(2),
+            value: Expr::NewObject(inner_type()),
+        }),
+        given(Var::Local(2), 8, param(0)),
+        given(Var::Local(2), 0x10, param(1)),
+        bound_to(2, 3, 0x300),
+        eval(local_call(0x90, vec![local(3)])),
+    ];
+    // Level 2 (0x300): captures mid object (p0) at 8 and its own p1 at 0x10, binds 0x400.
+    let inner = vec![
+        simple(Stmt::Assign {
+            target: Var::Local(2),
+            value: Expr::NewObject(third_type),
+        }),
+        given(Var::Local(2), 8, param(0)),
+        given(Var::Local(2), 0x10, param(1)),
+        bound_to(2, 3, 0x400),
+        eval(local_call(0x90, vec![local(3)])),
+    ];
+    // Level 3 (0x400): reads binder's p2 via 2 hops, mid's p1 via 1 hop, inner's p1 directly,
+    // and increments binder's hoisted i32 counter via 2 hops!
+    let outer_obj = field(field(param(0), 8), 8);
+    let leaf = vec![
+        simple(Stmt::StepI32 {
+            addr: outer_obj.clone(),
+            offset: 0x10,
+            down: false,
+        }),
+        eval(local_call(
+            0x80,
+            vec![
+                field(outer_obj, 8),
+                field(field(param(0), 8), 0x10),
+                field(param(0), 0x10),
+                param(1),
+            ],
+        )),
+    ];
+    let function = |at: u32, params: u32, body: Vec<tree::Stmt>| tree::Function {
+        head: head(at, params),
+        body,
+    };
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![function(0x40, 3, outer)]);
+    let mut c0 = closure_with(
+        function(0x200, 2, mid),
+        vec![Field {
+            offset: 0x10,
+            bytes: 4,
+            kind: Kind::I32,
+            is_static: false,
+        }],
+    );
+    let mut c1 = Class {
+        key: INNER,
+        ..closure_class(function(0x300, 2, inner))
+    };
+    c1.nested.push(Class {
+        key: THIRD,
+        ..closure_class(function(0x400, 2, leaf))
+    });
+    c0.nested.push(c1);
+    unit.classes.push(c0);
+    let (hidden, text) = hidden_and_written(&unit);
+    assert!(
+        hidden.hides(CLOSURE) && hidden.hides(INNER) && hidden.hides(THIRD),
+        "{text}"
+    );
+    assert!(text.contains("int local_4 = 0;"), "{text}");
+    assert!(text.contains("local_4++;"), "{text}");
+    assert!(
+        text.contains("func_000080(p2, p1, p1_000300, p1_000400);"),
+        "{text}"
+    );
+    assert!(!text.contains("type_00000000000000C"), "{text}");
+    assert!(crate::gta6::script::reparse::parse(&text).is_ok(), "{text}");
+}
+
+#[test]
+fn a_closure_allocated_inside_an_if_captures_an_outer_steady_local() {
+    let mut f = tree::Function {
+        head: head(0x40, 3),
+        body: vec![
+            simple(Stmt::Assign {
+                target: Var::Local(2),
+                value: local_call(0x92, Vec::new()),
+            }),
+            tree::Stmt::If {
+                cond: param(1),
+                then: vec![
+                    simple(Stmt::Assign {
+                        target: Var::Local(0),
+                        value: Expr::NewObject(closure_type()),
+                    }),
+                    given(Var::Local(0), 8, local(2)),
+                    bound_here(),
+                    eval(local_call(0x90, vec![local(1)])),
+                ],
+                els: Vec::new(),
+            },
+        ],
+    };
+    f.head.locals = 4;
+    // Note: `unit_of` has empty `class.fields`, so dissolution succeeds ONLY because `local_2` is
+    // recognized as steady from the enclosing block's prefix!
+    let unit = unit_of(vec![f], lambda_body());
+    let (hidden, text) = hidden_and_written(&unit);
+    assert!(hidden.hides(CLOSURE), "{text}");
+    assert!(text.contains("=> func_000080(local_2, p1));"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+    assert!(crate::gta6::script::reparse::parse(&text).is_ok(), "{text}");
+}
+
 /// The method of `unit` at `at`, free or of a class.
 fn method_at(unit: &Unit, at: u32) -> &Method {
     let mut all = unit.functions.iter();

@@ -1134,3 +1134,150 @@ fn globals_without_file_class_are_not_static_and_explicit_interface_methods_qual
         "expected explicit interface qualification:\n{text}"
     );
 }
+
+#[test]
+fn duplicate_interface_methods_qualify_explicitly_without_modifiers_and_reparse() {
+    let icollection = TypeKey(0xBB00_0000_0000_0001);
+    let ienumerator = TypeKey(0xBB00_0000_0000_0002);
+    let cls_key = TypeKey(0xBB00_0000_0000_0003);
+    let mut project = Project::default();
+    for iface in [icollection, ienumerator] {
+        project.types.insert(
+            iface,
+            TypeFacts {
+                flags: 0x2_0000,
+                ..TypeFacts::default()
+            },
+        );
+    }
+    project.types.insert(
+        cls_key,
+        TypeFacts {
+            interfaces: vec![icollection, ienumerator],
+            ..TypeFacts::default()
+        },
+    );
+    project
+        .interface_slots
+        .insert(cls_key, vec![(10, icollection), (20, ienumerator)]);
+    let mut names = Names::default();
+    names
+        .types
+        .insert(icollection.0, "System.Collections.ICollection".to_owned());
+    names
+        .types
+        .insert(ienumerator.0, "System.Collections.IEnumerator".to_owned());
+    names.methods.insert((cls_key, 1), "CopyTo".to_owned());
+    names.methods.insert((cls_key, 10), "CopyTo".to_owned());
+    names.methods.insert((cls_key, 2), "get_Current".to_owned());
+    names
+        .methods
+        .insert((cls_key, 20), "get_Current".to_owned());
+    names.methods.insert((cls_key, 3), "Add".to_owned());
+    names.methods.insert((cls_key, 11), "Add".to_owned());
+
+    let copy1 = Method {
+        slot: Some(1),
+        ..member(
+            Role::Method,
+            false,
+            function(0x100, 3, Returns::Void, vec![]),
+        )
+    };
+    let copy2 = Method {
+        slot: Some(10),
+        ..member(
+            Role::Method,
+            false,
+            function(0x110, 3, Returns::Void, vec![]),
+        )
+    };
+    let cur1 = Method {
+        slot: Some(2),
+        ..member(
+            Role::Method,
+            false,
+            function(
+                0x120,
+                1,
+                Returns::Cell,
+                vec![tree::Stmt::Return(Some(p(0)))],
+            ),
+        )
+    };
+    let cur2 = Method {
+        slot: Some(20),
+        ..member(
+            Role::Method,
+            false,
+            function(
+                0x130,
+                1,
+                Returns::Cell,
+                vec![tree::Stmt::Return(Some(p(0)))],
+            ),
+        )
+    };
+    let mut add_int_fn = function(0x140, 2, Returns::Void, vec![]);
+    let mut int_var = VarInfo::new(Width::Cell);
+    int_var.kind = Kind::I32;
+    add_int_fn.head.vars.insert(Var::Param(1), int_var);
+    let add1 = Method {
+        slot: Some(3),
+        ..member(Role::Method, false, add_int_fn)
+    };
+    let add2 = Method {
+        slot: Some(11),
+        ..member(
+            Role::Method,
+            false,
+            function(0x150, 2, Returns::Void, vec![]),
+        )
+    };
+
+    let mut cls = class(cls_key.0, ClassKind::Class);
+    cls.interfaces = vec![icollection, ienumerator];
+    cls.methods = vec![copy1, copy2, cur1, cur2, add1, add2];
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![cls],
+        functions: Vec::new(),
+        front: None,
+    };
+    let text = file(&unit, &names, &project, Options::default()).text;
+    assert!(
+        text.contains("\n    public virtual void CopyTo(Cell p1, Cell p2) // func_000100\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    void ICollection.CopyTo(Cell p1, Cell p2) // func_000110\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    public virtual Cell get_Current() // func_000120\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    Cell IEnumerator.get_Current() // func_000130\n"),
+        "{text}"
+    );
+    // Distinct parameter types (`Add(int)` vs `Add(Cell)`) are valid C# overloads and stay public.
+    assert!(
+        text.contains("\n    public virtual void Add(int p1) // func_000140\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    public virtual void Add(Cell p1) // func_000150\n"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("public void ICollection.CopyTo")
+            && !text.contains("virtual void ICollection.CopyTo")
+            && !text.contains("public Cell IEnumerator.get_Current"),
+        "{text}"
+    );
+    // Verify `holds_pointer` also marks types calling `addr(ref ...)` as `unsafe`.
+    assert!(holds_pointer("        zero_bytes(addr(ref Global_0), 16);"));
+    assert!(!holds_pointer("        my_addr(x);"));
+}

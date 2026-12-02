@@ -391,7 +391,7 @@ fn a_field_address_through_a_typed_reference_writes_as_addr_of_field_and_reads_b
     let cx = Context::new(&names, &project, options);
     let mut text = String::new();
     print::function_in(&mut text, &done, &cx);
-    assert!(text.contains("&p0.f_8.f_18"), "{text}");
+    assert!(text.contains("addr(ref p0.f_8.f_18)"), "{text}");
     assert!(!text.contains("->"), "{text}");
     reparse::agrees_source_named(&done, &text, options, &project, &names)
         .unwrap_or_else(|why| panic!("{why} in {text}"));

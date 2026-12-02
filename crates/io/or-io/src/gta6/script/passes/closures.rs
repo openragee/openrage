@@ -196,7 +196,7 @@ pub enum Inline<'a> {
     Block(&'a [Stmt]),
 }
 
-/// The form `body` takes written as a lambda where it is bound; `None` for a body that is long, that jumps, that waits, or that writes the parameter its closure object comes in.
+/// The form `body` takes written as a lambda where it is bound; `None` for a body that is long, that jumps back or into a tail/case exit, that waits, or that writes the parameter its closure object comes in.
 // The closure object is parameter 0: a body that never assigns it and never takes its address
 // reads one object throughout, which the place that binds it holds in a variable of its own.
 pub fn inline(body: &tree::Function) -> Option<Inline<'_>> {
@@ -207,11 +207,19 @@ pub fn inline(body: &tree::Function) -> Option<Inline<'_>> {
     let uses = Uses::of(&body.body);
     let written = uses.assigned.contains_key(&RECEIVER) || uses.addressed.contains(&RECEIVER);
     let mut waits = false;
+    let mut has_tail = false;
     tree::each_sugar(&body.body, &mut |sugar| {
         waits |= matches!(sugar, Sugar::Await { .. } | Sugar::Yield { .. });
+        has_tail |= matches!(sugar, Sugar::Tail { .. });
     });
     let counts = tree::counts(&body.body);
-    if written || waits || counts.gotos != 0 || counts.labels != 0 {
+    // Forward-only jumps within the lambda block are valid C# and round-trip through reparse,
+    // except where `Writer::tails` would rewrite a `Sugar::Tail` or `goto case` exit (which
+    // `reparse::Held::lambda` does not apply at depth > 0).
+    let jumps_ok = !has_tail
+        && ((counts.gotos == 0 && counts.labels == 0)
+            || (super::structure::case_heads(&body.body).is_empty() && forward_only(&body.body)));
+    if written || waits || !jumps_ok {
         return None;
     }
     let stmts = match body.body.split_last() {

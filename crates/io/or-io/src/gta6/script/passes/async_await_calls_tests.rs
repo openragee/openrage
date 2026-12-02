@@ -1172,3 +1172,40 @@ fn a_method_that_holds_its_machine_in_a_local_and_copies_a_field_of_it_into_a_ca
         );
     }
 }
+
+#[test]
+fn a_fresh_single_use_caller_dissolves_a_step_with_an_unset_field() {
+    let step = in_line().replacen(
+        "local_2 = Native.DEMO.GET(local_1);",
+        "Native.DEMO.USE(load_u64(p0, 0x28));\n        store_ref(p0, 0x28, 7);\n        local_2 = Native.DEMO.GET(local_1);",
+        1,
+    );
+    let caller = "
+        zero_bytes(byte_offset(Vm.Address(locals, 0), 0x8), 16);
+        store_ref(Vm.Address(locals, 0), 0x18, p1);
+        store_i32(Vm.Address(locals, 0), 0x0, (-1));
+        func_000100(Vm.Address(locals, 0));
+        return load_u64(byte_offset(Vm.Address(locals, 0), 0x8), 0x8);";
+    let names = Names::default();
+    let options = Options::at(crate::gta6::script::Level::Source);
+    let project = alone();
+    let cx = Context::new(&names, &project, options);
+    let mut unit = unit_with(&step, caller, options);
+    let made = write_unit(&mut unit, &BTreeSet::new(), &cx);
+    let method = made
+        .iter()
+        .find(|w| w.original.head.at == 0x100)
+        .expect("fresh single-use caller dissolves step with unset field");
+    assert!(unit.classes.is_empty());
+    assert!(runs_as(&method.back().expect("back"), &method.original));
+    let mut text = String::new();
+    print::function_in(&mut text, &method.whole, &cx);
+    crate::gta6::script::reparse::agrees_source_named(
+        &method.whole,
+        &text,
+        options,
+        &project,
+        &names,
+    )
+    .expect("zero-initialized method reparses");
+}

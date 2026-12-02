@@ -443,14 +443,23 @@ fn view_of(
     let whole = |i: &&Image| {
         i.width > 0 && i.height > 0 && i.rgba.len() == (i.width as usize) * (i.height as usize) * 4
     };
-    let (width, height, rgba, srgb) = match image.filter(|i| flat && whole(i)) {
-        Some(image) => (image.width, image.height, image.rgba.as_slice(), image.srgb),
-        None => (1, 1, &blank[..], false),
+    let (width, height, rgba, srgb) = match (dimension, image.filter(whole)) {
+        (D::D2 | D::D2Array, Some(image)) => {
+            (image.width, image.height, image.rgba.as_slice(), image.srgb)
+        }
+        // A 1D row texture (such as a prop's tint palette): flatten row-major up to the device limit.
+        (D::D1, Some(image)) => {
+            let max_1d = device.limits().max_texture_dimension_1d;
+            let texels = image.width.saturating_mul(image.height).min(max_1d).max(1);
+            (texels, 1, &image.rgba[..(texels as usize) * 4], image.srgb)
+        }
+        _ => (1, 1, &blank[..], false),
     };
     // A row of texels a program loads by a number of its own, such as a palette a vertex picks
-    // a tint from: every texel of it is the blank one, since a load past a row's end is nought.
+    // a tint from: when no image is bound, every texel of it is the blank one, since a load past a
+    // row's end is nought.
     let row = blank.repeat(ROW as usize);
-    let (width, rgba) = match (dimension, image.is_some() && flat) {
+    let (width, rgba) = match (dimension, image.filter(whole).is_some()) {
         (D::D1, false) => (ROW, row.as_slice()),
         _ => (width, rgba),
     };
@@ -1918,6 +1927,11 @@ impl MeshletScene {
                 calls.binds += 1;
             });
         }
+    }
+
+    /// Whether the scene has any forward (translucent) surfaces drawn over the lit frame.
+    pub fn has_forward(&self) -> bool {
+        self.over.drawn() > 0
     }
 
     /// Tone the lit frame onto the frame `pass` draws, with its depth.

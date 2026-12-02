@@ -189,7 +189,21 @@ fn draw_shaded(
     crate::render::viewport::light_as_a_studio();
     let mut aimed = false;
     settle_shaded(state, bridge, px, limit, look, &mut aimed);
-    let (mut large, mut whole) = bridge.read_gta6_frame(px, shadow)?;
+    let read_pair = |state: &mut AppState,
+                     bridge: &mut RenderBridge|
+     -> Result<(image::RgbaImage, image::RgbaImage), String> {
+        if shadow && bridge.gta6_has_forward() {
+            // Capture the cast shadow with the ground laid, then redraw once without the ground
+            // so translucent forward surfaces (glass) do not bake the grey ground behind them.
+            let (_, whole) = bridge.read_gta6_frame(px, true)?;
+            bridge.redraw_gta6_without_ground(state, px);
+            let (large, _) = bridge.read_gta6_frame(px, false)?;
+            Ok((large, whole))
+        } else {
+            bridge.read_gta6_frame(px, shadow)
+        }
+    };
+    let (mut large, mut whole) = read_pair(state, bridge)?;
     if large.pixels().all(|pixel| pixel.0[3] == 0) {
         return Err("has no geometry to draw".into());
     }
@@ -201,7 +215,7 @@ fn draw_shaded(
         );
         bridge.recheck_gta6_lighting();
         settle_shaded(state, bridge, px, LATER_SETTLE, look, &mut aimed);
-        (large, whole) = bridge.read_gta6_frame(px, shadow)?;
+        (large, whole) = read_pair(state, bridge)?;
         let retry = mean_brightness(&large);
         if retry < NEAR_BLACK {
             tracing::warn!(

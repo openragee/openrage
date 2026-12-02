@@ -112,6 +112,7 @@ fn model(palette: Palette, matrix_index: u8) -> Model {
         geometries: Vec::new(),
         palette: Ok(palette),
         matrix_index,
+        render_mask: 1,
     }
 }
 

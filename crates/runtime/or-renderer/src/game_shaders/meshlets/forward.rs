@@ -223,18 +223,44 @@ fn behind_all(corner: Corner) -> bool {
     return textureLoad(depth, vec2<i32>(corner.at.xy), 0) <= 0.0;
 }
 
+// What the forward surfaces let through of what lies behind them: a product, from one.
+@group(3) @binding(0) var let_through: texture_2d<f32>;
+
 // The lit frame with the forward surfaces laid over it, as the game's own programs exposed and
 // toned it, with the depth the targets were drawn with.
 @fragment fn shown_frame(corner: Corner) -> Lit {
     let texel = vec2<i32>(corner.at.xy);
     let held = textureLoad(lit_frame, texel, 0);
     if behind_all(corner) {
-        // No surface lies here: what a forward surface laid over nothing is added to the
-        // viewport's own frame, its alpha nought, at the farthest.
-        if max(held.r, max(held.g, held.b)) <= 0.0 || u32(light.camera.w) != 0u {
+        if u32(light.camera.w) != 0u {
             discard;
         }
-        return Lit(vec4<f32>(textureLoad(toned_frame, texel, 0).rgb, 0.0), 0.0);
+        let through = clamp(textureLoad(let_through, texel, 0).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let t_min = min(through.r, min(through.g, through.b));
+        let has_light = max(held.r, max(held.g, held.b)) > 0.0;
+        if t_min >= 0.999 && !has_light {
+            discard;
+        }
+        let toned = textureLoad(toned_frame, texel, 0).rgb;
+        // On a transparent studio frame (`light.ground.w > 0.5`), RGBA cannot multiply the
+        // background per-channel, so fold coloured transmission (`srgb(through) - srgb(t_min)`)
+        // into the premultiplied colour and opacity; neutral clear glass has ~0 delta.
+        let tint = select(
+            vec3<f32>(0.0),
+            max(
+                pow(through, vec3<f32>(1.0 / 2.2)) - vec3<f32>(pow(t_min, 1.0 / 2.2)),
+                vec3<f32>(0.0),
+            ),
+            light.ground.w > 0.5,
+        );
+        let colour = clamp(toned + tint, vec3<f32>(0.0), vec3<f32>(1.0));
+        let t_eff = select(
+            clamp(dot(through, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0),
+            t_min,
+            light.ground.w > 0.5,
+        );
+        let alpha = clamp(max(1.0 - t_eff, max(colour.r, max(colour.g, colour.b))), 0.0, 1.0);
+        return Lit(vec4<f32>(colour, alpha), 0.0);
     }
     let far = textureLoad(depth, texel, 0);
     if u32(light.camera.w) != 0u {
@@ -243,13 +269,13 @@ fn behind_all(corner: Corner) -> bool {
     return Lit(vec4<f32>(textureLoad(toned_frame, texel, 0).rgb, 1.0), far);
 }
 
-// What the forward surfaces let through of what lies behind them: a product, from one.
-@group(3) @binding(0) var let_through: texture_2d<f32>;
-
-// Where no surface lies, what the forward surfaces let through of the viewport's own frame,
-// which the frame is multiplied by before their light is added.
+// Multiplies the viewport's own frame by zero where an opaque surface lies (so `shown_frame`
+// replaces it additively), and by what the forward surfaces let through where no opaque surface lies.
 @fragment fn through_frame(corner: Corner) -> @location(0) vec4<f32> {
-    if !behind_all(corner) || u32(light.camera.w) != 0u {
+    if !behind_all(corner) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    if u32(light.camera.w) != 0u {
         discard;
     }
     return vec4<f32>(textureLoad(let_through, vec2<i32>(corner.at.xy), 0).rgb, 1.0);
@@ -394,12 +420,25 @@ impl Over {
                 Some(layouts.resolve),
                 Some(layouts.toned),
                 Some(&lit_layout),
+                Some(&lit_layout),
             ],
             "shown_frame",
-            // A lit texel is shown whole (its alpha one); a forward surface over nothing adds.
+            // `through_frame` already scaled the background by zero (opaque) or `let_through`
+            // (forward-only), so colour adds while alpha composites cleanly over opaque or clear targets.
             wgpu::ColorTargetState {
                 format: frame.colour,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
                 write_mask: wgpu::ColorWrites::ALL,
             },
             Some(wgpu::DepthStencilState {
@@ -665,8 +704,9 @@ impl Over {
         pass.set_bind_group(0, &scene.resolve_group, &[]);
         pass.set_bind_group(1, &scene.toned_group, &[]);
         pass.set_bind_group(2, &self.lit_group, &[]);
+        pass.set_bind_group(3, &self.through_group, &[]);
         pass.draw(0..3, 0..1);
-        scene.count_full_screen(0, 3);
+        scene.count_full_screen(0, 4);
     }
 }
 

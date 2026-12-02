@@ -235,11 +235,15 @@ const IMAGE_2D: u32 = 9;
 fn heap_words(heap: &[Option<Arc<Image>>], rows: &[u32]) -> Vec<u8> {
     let mut words = Vec::with_capacity(heap.len() * 8);
     for (entry, image) in (0u32..).zip(heap) {
-        let blank = match rows.contains(&entry) {
+        let is_row = rows.contains(&entry);
+        let blank = match is_row {
             true => (ROW, 1),
             false => (1, 1),
         };
-        let (width, height) = image.as_ref().map_or(blank, |i| (i.width, i.height));
+        let (width, height) = image.as_ref().map_or(blank, |i| match is_row {
+            true => (i.width.saturating_mul(i.height).max(1), 1),
+            false => (i.width, i.height),
+        });
         let (w, h) = (width.max(1) - 1, height.max(1) - 1);
         let size = ((w >> 2) & 0x3FFF) | ((h & 0x3FFF) << 14);
         words.extend([0, (w & 3) << 30, size, IMAGE_2D << 28, 0, 0, 0, 0]);
@@ -605,9 +609,9 @@ pub(crate) fn drawn_level(state: &AppState) -> Option<(&Drawable, &[Model])> {
 }
 
 /// Each geometry the model view draws of `models`, in the order it uploads their meshes: those
-/// whose positions read.
+/// whose positions read, of the models drawn in the main view.
 pub(crate) fn drawn(models: &[Model]) -> impl Iterator<Item = &Geometry> {
-    (models.iter())
+    or_io::gta6::headerless::main_view_models(models)
         .flat_map(|model| model.geometries.iter().flatten())
         .filter(|geometry| geometry.positions.is_ok())
 }
@@ -919,7 +923,7 @@ pub(crate) fn meshlets_of(
     let mut tile = map;
     let mut effects = Vec::new();
     let active_pose = super::gta6_ped_pose::active();
-    let geometries = (models.iter())
+    let geometries = or_io::gta6::headerless::main_view_models(models)
         .flat_map(|model| {
             model
                 .geometries

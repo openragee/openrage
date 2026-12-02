@@ -508,6 +508,7 @@ mod tests {
                 geometries: geometries.into_iter().map(Ok).collect(),
                 palette: Ok(Palette::Own),
                 matrix_index: 0,
+                render_mask: 1,
             }])
         };
         Drawable {

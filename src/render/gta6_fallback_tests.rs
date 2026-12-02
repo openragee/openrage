@@ -50,6 +50,7 @@ fn opened() -> AppState {
                 geometries: vec![Ok(geometry)],
                 palette: Ok(Palette::Own),
                 matrix_index: 0,
+                render_mask: 1,
             }]),
             None,
             None,

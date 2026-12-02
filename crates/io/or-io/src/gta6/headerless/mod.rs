@@ -58,10 +58,10 @@ pub use bound::{
 pub use cloth::{read_cloth, Cloth, ClothEdge, ClothKind, ClothMesh, ClothShape, OWNERS};
 pub use dictionary::{read_dictionary, BoneRecord, Dictionary, Entry, FilterTrack};
 pub use drawable::{
-    model_shaders, read_drawable, read_drawable_with_bound, shader_buckets, stated_model_name,
-    stated_model_word, trace_words, trace_words_of_entry, Channel, Drawable, DrawableWithBound,
-    Geometry, Model, Palette, Parameter, ParameterValue, Shader, TraceGeometry, TraceModel,
-    TraceShader, TraceWords,
+    main_view_models, model_shaders, read_drawable, read_drawable_with_bound, shader_buckets,
+    stated_model_name, stated_model_word, trace_words, trace_words_of_entry, Channel, Drawable,
+    DrawableWithBound, Geometry, Model, Palette, Parameter, ParameterValue, Shader, TraceGeometry,
+    TraceModel, TraceShader, TraceWords, MAIN_VIEW_MODEL,
 };
 pub use forest::{read_object_trees, ObjectItem, ObjectTrees, OBJECT_POINTER_TAG};
 pub use fragment::{Archetype, BoneBound, Fragment, FragmentChild, FragmentGroup};

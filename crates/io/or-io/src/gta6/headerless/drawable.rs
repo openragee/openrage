@@ -67,6 +67,25 @@ pub struct Model {
     pub palette: Result<Palette>,
     /// The bone of the drawable's own skeleton a geometry with no blend indices hangs off.
     pub matrix_index: u8,
+    /// The model's byte at +0x34: a bit a render phase (bit 0 is the main view, bit 5 the ray tracer).
+    pub render_mask: u8,
+}
+
+/// The bit of a model's render mask for the main view's render phase.
+pub const MAIN_VIEW_MODEL: u8 = 0x01;
+
+impl Model {
+    /// Whether the main view draws this model (bit 0 of its render mask).
+    pub fn in_main_view(&self) -> bool {
+        self.render_mask & MAIN_VIEW_MODEL != 0
+    }
+}
+
+/// The models of `models` the main view draws: those whose render mask sets bit 0, or all of them
+/// where none does (such as a shadow-only proxy opened alone).
+pub fn main_view_models(models: &[Model]) -> impl Iterator<Item = &Model> {
+    let any_main = models.iter().any(Model::in_main_view);
+    models.iter().filter(move |m| !any_main || m.in_main_view())
 }
 
 /// What a model's blend indices index, by the list of the model's palette count it points at.
@@ -658,6 +677,7 @@ fn model(v: Bytes, p: Bytes, at: usize, shaders: u16) -> Result<Model> {
         geometries: read,
         palette: palette(v, at, palette_count),
         matrix_index: v.u8("matrix index", at + 0x33)?,
+        render_mask: v.u8("render mask", at + 0x34)?,
     })
 }
 
@@ -893,5 +913,26 @@ mod meshlet_tests {
                 (0x1_0060, 0x1_0010)
             ]
         );
+    }
+
+    #[test]
+    fn main_view_models_skips_shadow_proxies_and_falls_back_when_none_is_main() {
+        let model = |render_mask| super::Model {
+            geometries: Vec::new(),
+            palette: Ok(super::Palette::Own),
+            matrix_index: 0,
+            render_mask,
+        };
+        let mixed = [model(0xC1), model(0xAE)];
+        let kept: Vec<u8> = super::main_view_models(&mixed)
+            .map(|m| m.render_mask)
+            .collect();
+        assert_eq!(kept, [0xC1]);
+
+        let proxy_only = [model(0xAE), model(0x20)];
+        let kept: Vec<u8> = super::main_view_models(&proxy_only)
+            .map(|m| m.render_mask)
+            .collect();
+        assert_eq!(kept, [0xAE, 0x20]);
     }
 }

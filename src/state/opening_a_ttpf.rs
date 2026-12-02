@@ -257,6 +257,7 @@ pub(super) fn drawable_keyed(key: u64) -> or_io::gta6::headerless::Drawable {
                 geometries: vec![Ok(geometry)],
                 palette: Ok(or_io::gta6::headerless::Palette::Own),
                 matrix_index: 0,
+                render_mask: 1,
             }]),
             None,
             None,

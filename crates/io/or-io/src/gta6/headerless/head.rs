@@ -60,6 +60,10 @@ pub struct EmbeddedTexture {
 pub struct TintPalette {
     /// Where its words start in the physical section.
     pub at: u64,
+    /// The texture key a shader's `TintPaletteTex` slot binds it by (`*(*(at + 0x30) + 0x08)`).
+    pub key: Option<u64>,
+    /// Whether the object's DXGI format at `+0x3F` is sRGB (`DXGI_FORMAT_R8G8B8A8_UNORM_SRGB`).
+    pub srgb: bool,
     /// Its leading run of RGBA8 colours in byte order, each alpha 0xFF, less the zeros after it.
     pub colours: Vec<[u8; 4]>,
 }
@@ -214,8 +218,16 @@ fn palette(v: Bytes, p: Bytes, at: usize) -> Result<TintPalette> {
             found: u32_at(data, 4 * k).into(),
         });
     }
+    let key = v
+        .ptr("tint palette's key record", at + 0x30)
+        .ok()
+        .flatten()
+        .and_then(|record| v.u64("tint palette's key", record + 0x08).ok());
+    let srgb = v.u8("tint palette's format", at + 0x3F).ok() == Some(29);
     Ok(TintPalette {
         at: start as u64,
+        key,
+        srgb,
         colours: words[..run].to_vec(),
     })
 }

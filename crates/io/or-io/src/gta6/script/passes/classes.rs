@@ -593,12 +593,13 @@ fn hands(args: &[Expr], receiver: Option<Var>) -> bool {
 // `fresh` is the object the block last made and the type made, while nothing has used it since;
 // `receiver` is the function's first parameter where the function leaves it as it was given.
 fn site<'a>(
-    program: u32,
+    head: &Head,
     holds: &Holds<'_>,
     fresh: Option<(Var, &VmType)>,
     receiver: Option<Var>,
     stmt: &'a ir::Stmt,
 ) -> Option<(FunctionKey, Said, &'a Expr)> {
+    let program = head.program;
     let ir::Stmt::Eval(call @ Expr::Call { callee, args, .. }) = stmt else {
         return None;
     };
@@ -612,18 +613,29 @@ fn site<'a>(
             [object, target, bound @ Expr::FunctionRef { program: home, at }],
         ) if made_of(object, *of, holds) => {
             let function = FunctionKey::new(*home, *at & OFFSET);
-            let Expr::Var(target) = whole(target) else {
-                return None;
-            };
-            // Bound to the receiver: the function is run on the object this one was.
-            if receiver == Some(*target) {
-                return Some((function, Said::Receiver, bound));
+            if let Expr::Var(target_var) = whole(target) {
+                // Bound to the receiver: the function is run on the object this one was.
+                if receiver == Some(*target_var) {
+                    return Some((function, Said::Receiver, bound));
+                }
+                // Bound to a closure object this function makes: the function is the closure's own.
+                if let Some(closure) = holds
+                    .object(*target_var)
+                    .filter(|ty| ty.flags & GENERATED != 0)
+                {
+                    let lambda = provisional(TypeKey::of(closure)?, Role::Lambda);
+                    return Some((function, Said::Note(lambda), bound));
+                }
             }
-            // Bound to a closure object this function makes: the function is the closure's own.
-            let made = holds.object(*target);
-            let closure = made.filter(|ty| ty.flags & GENERATED != 0)?;
-            let lambda = provisional(TypeKey::of(closure)?, Role::Lambda);
-            Some((function, Said::Note(lambda), bound))
+            // Bound to a reference field of the receiver: the function runs on that field's object.
+            if let Some(offset) = fields::handed(std::slice::from_ref(target), receiver) {
+                return Some((function, Said::Field(offset), bound));
+            }
+            // Bound to a one-cell value the caller holds: the signature says what object it is.
+            if typed::handed_value(std::slice::from_ref(target), head) {
+                return Some((function, Said::Typed, bound));
+            }
+            None
         }
         // The first thing run on an object just made, or on one made in the call itself: its constructor.
         (Callee::Local { .. } | Callee::Import { .. }, [first, passed @ ..]) => {
@@ -840,7 +852,7 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
             kept,
         };
         for stmt in &block.stmts {
-            let proved = site(program, &holds, fresh, receiver, stmt);
+            let proved = site(&f.head, &holds, fresh, receiver, stmt);
             let proof = proved.as_ref().map(|(_, _, proof)| *proof);
             found.extend(proved.map(|(function, said, _)| (function, said)));
             stmt.each_expr(&mut |top| others(top, &f.head, receiver, proof, &mut found));
@@ -1121,7 +1133,16 @@ fn declarer(
         }
         let facts = project.types.get(&ty)?;
         if facts.is_value() {
-            return None;
+            let own = facts.home == function.program();
+            let generic = facts.generic.is_some() || facts.parameters > 0;
+            let fits = end <= facts.byte_size;
+            let ok = ty == arrived
+                && facts.flags & STRUCT != 0
+                && own
+                && !generic
+                && fits
+                && needs.is_empty();
+            return ok.then_some(ty);
         }
         // Sizes are not taken to fall up the line: a base too small holds nothing, and the walk goes on.
         let fits = end <= HEADER.saturating_add(facts.byte_size);
@@ -1156,106 +1177,175 @@ fn highest(found: &[TypeKey], declares: bool) -> Option<TypeKey> {
     }
 }
 
-/// Settles the functions every mention of which hands them a receiver or a value of the caller's own: each is a method of the one type `declarer` names for the nearest type all those receivers and objects are of.
+/// Settles the functions every mention of which hands them a receiver, a value of the caller's own, or a reference field of a member's receiver: each is a method of the one type `declarer` names for the nearest type all those receivers, objects and fields are of.
 fn received(
     project: &Project,
     carried: &Carried,
     members: &mut BTreeMap<FunctionKey, Member>,
     mut open: BTreeMap<FunctionKey, Claim>,
 ) {
-    // The functions each function hands its receiver to.
+    // The functions each function hands its receiver to, or a field of its receiver to.
     let mut hands: BTreeMap<FunctionKey, Vec<FunctionKey>> = BTreeMap::new();
     for (function, by) in &carried.handed {
         for by in by {
             hands.entry(*by).or_default().push(*function);
         }
     }
-    // ⚠ The first parameter of a function that is no member, and that is not itself only ever
-    // handed a receiver or objects its signature states, is anything: what it hands that
-    // parameter to is refused, and so on down.
-    let mut refused: Vec<FunctionKey> = Vec::new();
-    for function in open.keys() {
-        let mut by = carried.handed.get(function).into_iter().flatten();
-        let receivers = by.all(|by| match members.get(by) {
-            Some(member) => !member.is_static,
-            None => open.contains_key(by),
-        });
-        // A value a caller holds of its own is what the signature says of every such call, or anything.
-        let valued = carried.typed.contains_key(function);
-        let objects = !valued || typed::handed_object(project, carried, *function).is_some();
-        if !receivers || !objects {
-            refused.push(*function);
+    let mut field_hands: BTreeMap<FunctionKey, Vec<FunctionKey>> = BTreeMap::new();
+    for (function, by) in &carried.fields {
+        for (caller, _) in by {
+            field_hands.entry(*caller).or_default().push(*function);
         }
-    }
-    while let Some(function) = refused.pop() {
-        if open.remove(&function).is_none() {
-            continue;
-        }
-        let to = hands.get(&function).into_iter().flatten();
-        refused.extend(to.filter(|to| open.contains_key(*to)));
     }
 
-    let mut arrives: BTreeMap<FunctionKey, Arrives> = BTreeMap::new();
-    let mut work: Vec<FunctionKey> = Vec::new();
-    for (function, claim) in &open {
-        let mut held = claim.seed.map_or(Arrives::Nothing, Arrives::One);
-        for by in carried.handed.get(function).into_iter().flatten() {
-            if let Some(member) = members.get(by) {
-                held = held.with(Arrives::One(member.owner), project);
+    for _ in 0..MAX_CHAIN {
+        if open.is_empty() {
+            return;
+        }
+        // ⚠ A function whose caller is no non-static member and no open candidate, or whose
+        // settled field caller holds no script class, or whose typed callers say nothing, is
+        // refused, and so on down every handed or field edge.
+        let mut refused: Vec<FunctionKey> = Vec::new();
+        for function in open.keys() {
+            let receivers = carried
+                .handed
+                .get(function)
+                .into_iter()
+                .flatten()
+                .all(|by| match members.get(by) {
+                    Some(member) => !member.is_static,
+                    None => open.contains_key(by),
+                });
+            let valued = carried.typed.contains_key(function);
+            let objects = !valued || typed::handed_object(project, carried, *function).is_some();
+            let fielded =
+                carried
+                    .fields
+                    .get(function)
+                    .into_iter()
+                    .flatten()
+                    .all(|(caller, offset)| {
+                        if open.contains_key(caller) {
+                            true
+                        } else {
+                            fields::field_type(project, members, *caller, *offset).is_some()
+                        }
+                    });
+            if !receivers || !objects || !fielded {
+                refused.push(*function);
             }
         }
-        let valued = carried.typed.contains_key(function);
-        if let Some(ty) = valued.then(|| typed::handed_object(project, carried, *function)) {
-            held = held.with(ty.map_or(Arrives::Unrelated, Arrives::One), project);
+        while let Some(function) = refused.pop() {
+            if open.remove(&function).is_none() {
+                continue;
+            }
+            let next = hands
+                .get(&function)
+                .into_iter()
+                .flatten()
+                .chain(field_hands.get(&function).into_iter().flatten());
+            refused.extend(next.filter(|to| open.contains_key(*to)));
         }
-        if held != Arrives::Nothing {
-            work.push(*function);
+
+        // Functions waiting on an unsettled field caller, and any open function reachable from them
+        // by receiver-passing, wait for a later round once those field callers settle.
+        let mut blocked: BTreeSet<FunctionKey> = BTreeSet::new();
+        let mut queue: Vec<FunctionKey> = Vec::new();
+        for function in open.keys() {
+            let waits = carried
+                .fields
+                .get(function)
+                .into_iter()
+                .flatten()
+                .any(|(caller, _)| open.contains_key(caller));
+            if waits && blocked.insert(*function) {
+                queue.push(*function);
+            }
         }
-        arrives.insert(*function, held);
-    }
-    // Each step moves one function's type up its chain of bases or off it; a ring of bases must not keep the steps coming.
-    let mut steps = arrives.len().saturating_mul(MAX_CHAIN + 2);
-    while let Some(function) = work.pop() {
-        let Some(from) = arrives.get(&function).copied() else {
-            continue;
-        };
-        for to in hands.get(&function).into_iter().flatten() {
-            let Some(held) = arrives.get_mut(to) else {
+        while let Some(function) = queue.pop() {
+            for to in hands.get(&function).into_iter().flatten() {
+                if open.contains_key(to) && blocked.insert(*to) {
+                    queue.push(*to);
+                }
+            }
+        }
+
+        let ready: Vec<(FunctionKey, Claim)> = open
+            .iter()
+            .filter(|(function, _)| !blocked.contains(function))
+            .map(|(function, claim)| (*function, *claim))
+            .collect();
+        if ready.is_empty() {
+            return;
+        }
+
+        let mut arrives: BTreeMap<FunctionKey, Arrives> = BTreeMap::new();
+        let mut work: Vec<FunctionKey> = Vec::new();
+        for &(function, claim) in &ready {
+            let mut held = claim.seed.map_or(Arrives::Nothing, Arrives::One);
+            for by in carried.handed.get(&function).into_iter().flatten() {
+                if let Some(member) = members.get(by) {
+                    held = held.with(Arrives::One(member.owner), project);
+                }
+            }
+            if carried.typed.contains_key(&function) {
+                let ty = typed::handed_object(project, carried, function);
+                held = held.with(ty.map_or(Arrives::Unrelated, Arrives::One), project);
+            }
+            for (caller, offset) in carried.fields.get(&function).into_iter().flatten() {
+                let ty = fields::field_type(project, members, *caller, *offset);
+                held = held.with(ty.map_or(Arrives::Unrelated, Arrives::One), project);
+            }
+            if held != Arrives::Nothing {
+                work.push(function);
+            }
+            arrives.insert(function, held);
+        }
+        // Each step moves one function's type up its chain of bases or off it; a ring of bases must not keep the steps coming.
+        let mut steps = arrives.len().saturating_mul(MAX_CHAIN + 2);
+        while let Some(function) = work.pop() {
+            let Some(from) = arrives.get(&function).copied() else {
                 continue;
             };
-            let joined = held.with(from, project);
-            if joined == *held {
-                continue;
+            for to in hands.get(&function).into_iter().flatten() {
+                let Some(held) = arrives.get_mut(to) else {
+                    continue;
+                };
+                let joined = held.with(from, project);
+                if joined == *held {
+                    continue;
+                }
+                if steps == 0 {
+                    return;
+                }
+                steps -= 1;
+                *held = joined;
+                work.push(*to);
             }
-            if steps == 0 {
-                return;
-            }
-            steps -= 1;
-            *held = joined;
-            work.push(*to);
         }
-    }
 
-    for (function, claim) in &open {
-        let Some(Arrives::One(arrived)) = arrives.get(function).copied() else {
-            continue;
-        };
-        let proved = match claim.role {
-            // A lambda stays its closure's own: every receiver it is handed is that closure.
-            Role::Lambda => (claim.seed == Some(arrived)).then_some((arrived, Role::Lambda)),
-            _ => {
-                let reach = carried.reach.get(function).copied();
-                let handed = hands.get(function).map(Vec::as_slice);
-                let needs = typed::needs(project, carried, members, handed, *function);
-                // ⚠ A function that hands its receiver on may hand it to a method of a type
-                // under the highest that may declare it, which a `this` of that type cannot call.
-                let several = handed.is_none_or(<[FunctionKey]>::is_empty);
-                let owner = declarer(project, arrived, *function, reach, &needs, several);
-                owner.map(|owner| (owner, Role::Method))
+        for (function, claim) in ready {
+            open.remove(&function);
+            let Some(Arrives::One(arrived)) = arrives.get(&function).copied() else {
+                continue;
+            };
+            let proved = match claim.role {
+                // A lambda stays its closure's own: every receiver it is handed is that closure.
+                Role::Lambda => (claim.seed == Some(arrived)).then_some((arrived, Role::Lambda)),
+                _ => {
+                    let reach = carried.reach.get(&function).copied();
+                    let handed = hands.get(&function).map(Vec::as_slice);
+                    let needs = typed::needs(project, carried, members, handed, function);
+                    // ⚠ A function that hands its receiver on may hand it to a method of a type
+                    // under the highest that may declare it, which a `this` of that type cannot call.
+                    let several = handed.is_none_or(<[FunctionKey]>::is_empty);
+                    let owner = declarer(project, arrived, function, reach, &needs, several);
+                    owner.map(|owner| (owner, Role::Method))
+                }
+            };
+            if let Some((owner, role)) = proved {
+                members.insert(function, provisional(owner, role));
             }
-        };
-        if let Some((owner, role)) = proved {
-            members.insert(*function, provisional(owner, role));
         }
     }
 }
@@ -1282,6 +1372,13 @@ fn unseen(project: &Project, carried: &Carried, gathered: &mut BTreeMap<Function
     }
 }
 
+/// What [`settle`] keeps in memory so [`settle_again`] can settle more members once layouts and signatures refine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettleState {
+    carried: Carried,
+    gathered: BTreeMap<FunctionKey, Member>,
+}
+
 /// Once every part is in: adds the functions the types' virtual slots name, drops a function two types claim, and settles the functions handed a receiver.
 pub fn settle(project: &mut Project) {
     let mut gathered = std::mem::take(&mut project.members);
@@ -1300,6 +1397,20 @@ pub fn settle(project: &mut Project) {
             gathered.insert(*function, disputed());
         }
     }
+    settle_from(project, &carried, &gathered);
+    project.classes_state = Some(SettleState { carried, gathered });
+}
+
+/// Settles members again from the state kept by [`settle`], picking up methods whose field or parameter types settled in later rounds.
+pub fn settle_again(project: &mut Project) {
+    let Some(state) = project.classes_state.take() else {
+        return;
+    };
+    settle_from(project, &state.carried, &state.gathered);
+    project.classes_state = Some(state);
+}
+
+fn settle_from(project: &mut Project, carried: &Carried, gathered: &BTreeMap<FunctionKey, Member>) {
     // The types whose table holds each function, each with the lowest slot it holds it in.
     let mut holders: BTreeMap<FunctionKey, BTreeMap<TypeKey, u32>> = BTreeMap::new();
     for (ty, facts) in &project.types {
@@ -1324,11 +1435,16 @@ pub fn settle(project: &mut Project) {
             }
         }
     }
-    // What is left to prove of each function handed a receiver; a table's function is spoken for
-    // by its table, and one some mention hands a field is left to `fields::settle` alone.
+    // What is left to prove of each function handed a receiver, a typed value or a field; a
+    // table's function is spoken for by its table.
     let mut open: BTreeMap<FunctionKey, Claim> = BTreeMap::new();
-    for function in carried.handed.keys().chain(carried.typed.keys()) {
-        if holders.contains_key(function) || carried.fields.contains_key(function) {
+    let candidates = carried
+        .handed
+        .keys()
+        .chain(carried.typed.keys())
+        .chain(carried.fields.keys());
+    for function in candidates {
+        if holders.contains_key(function) || open.contains_key(function) {
             continue;
         }
         let method = Claim {
@@ -1347,29 +1463,15 @@ pub fn settle(project: &mut Project) {
         };
         open.insert(*function, claim);
     }
-    // The functions only ever handed a field of a receiver, and mentioned in no other way.
-    let only_fields: BTreeSet<FunctionKey> = carried
-        .fields
-        .keys()
-        .filter(|function| {
-            let other = holders.contains_key(*function)
-                || carried.handed.contains_key(*function)
-                || carried.typed.contains_key(*function);
-            let said = gathered.get(*function);
-            !other && said.is_none_or(|said| *said == returning())
-        })
-        .copied()
-        .collect();
     for (function, said) in gathered {
         // A function of a virtual table is no constructor and no lambda, whichever type holds it.
-        let handed = carried.handed.contains_key(&function);
-        if said.owner != NO_OWNER && !handed && !holders.contains_key(&function) {
-            members.insert(function, said);
+        let handed = carried.handed.contains_key(function);
+        if said.owner != NO_OWNER && !handed && !holders.contains_key(function) {
+            members.insert(*function, said.clone());
         }
     }
-    chained(project, &carried, &mut members, &mut open);
-    received(project, &carried, &mut members, open);
-    fields::settle(project, &carried, &mut members, only_fields);
+    chained(project, carried, &mut members, &mut open);
+    received(project, carried, &mut members, open);
     project.members = members;
 }
 
@@ -1519,12 +1621,21 @@ fn on_receiver(callee: &Callee, args: &[Expr], head: &Head, cx: &Context<'_>) ->
                 || held.is_some_and(|name| name == ty.as_str() || name == class.as_str())
                 || key.is_some_and(|key| named(cx, key, *slot))
         }
-        // ⚠ A struct's method takes the address of its value, which reads as no receiver.
+        // ⚠ A struct's method takes the address of its value: only a call on `this` within another
+        // instance member of the same value type reads as a method call without changing syntax.
         Callee::Local { .. } | Callee::Import { .. } => {
             let found = callee_key(head.program, callee).and_then(|key| member(project, key));
             let owner = found.and_then(|m| project.types.get(&m.owner));
+            let same_value = || {
+                let caller = member(project, FunctionKey::new(head.program, head.at));
+                caller.is_some_and(|c| {
+                    !c.is_static
+                        && Some(c.owner) == found.map(|m| m.owner)
+                        && matches!(whole(receiver), Expr::Var(Var::Param(0)))
+                })
+            };
             found.is_some_and(|m| m.role == Role::Method && !m.is_static)
-                && owner.is_some_and(|facts| !facts.is_value())
+                && owner.is_some_and(|facts| !facts.is_value() || same_value())
         }
         _ => false,
     }

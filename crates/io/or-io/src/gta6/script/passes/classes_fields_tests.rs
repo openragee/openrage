@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
+use super::super::provisional;
 use super::*;
 use crate::gta6::script::cfg::{self, Block, Cfg, Terminator};
+use crate::gta6::script::class::{Carried, Role};
 use crate::gta6::script::ir::{self, Callee, Head, Returns, Scalar, StoreKind, VmType};
 use crate::gta6::script::project::FieldFacts;
 
@@ -242,4 +244,89 @@ fn a_function_every_call_hands_a_typed_field_of_a_members_receiver_is_a_method_o
         facts.home = PROGRAM + 1;
     }
     assert_eq!(said(elsewhere, &direct, &[0x200]), [None]);
+}
+
+#[test]
+fn delegate_bound_field_and_receiver_mentions_settle_together_and_on_settle_again() {
+    use crate::gta6::script::ir::Callee;
+    const BUILTIN: u32 = 0x8000_0000;
+    const DELEGATE: u32 = 2;
+    let holds = |ty: TypeKey| Kind::Object(ty.to_string());
+    let bind_delegate = |target: Expr, to: u32| -> [ir::Stmt; 2] {
+        let held = Var::Local(0);
+        let del_ty = VmType {
+            name: TypeKey(u64::from(BUILTIN | DELEGATE)).to_string(),
+            byte_size: 48,
+            id: BUILTIN | DELEGATE,
+            flags: 0,
+        };
+        let ctor = Callee::Builtin {
+            path: format!("type_{:08X}.Method_0", BUILTIN | DELEGATE),
+            ty: DELEGATE,
+            method: 0,
+        };
+        [
+            ir::Stmt::Assign {
+                target: held,
+                value: Expr::NewObject(del_ty),
+            },
+            ir::Stmt::Eval(Expr::Call {
+                callee: ctor,
+                args: vec![
+                    Expr::Var(held),
+                    target,
+                    Expr::FunctionRef {
+                        program: PROGRAM,
+                        at: to,
+                    },
+                ],
+                returns: None,
+            }),
+        ]
+    };
+
+    // 0x100 (slot of HOLDER) binds `f_10.func_000200`; 0x200 binds `this.func_000200` (mixed
+    // `fields` + `handed`) and 0x210 (called with `f_10`) also binds `p0.func_000200`.
+    let f100 = function(0x100, bind_delegate(field(0x10), 0x200).to_vec());
+    let mut f200_stmts = vec![writes(8)];
+    f200_stmts.extend(bind_delegate(p(0), 0x200));
+    let f200 = function(0x200, f200_stmts);
+    let f210 = function(0x210, bind_delegate(p(0), 0x200).to_vec());
+    let f100_both = function(
+        0x100,
+        vec![
+            bind_delegate(field(0x10), 0x200)[0].clone(),
+            bind_delegate(field(0x10), 0x200)[1].clone(),
+            call(0x210, vec![field(0x10), p(1)]),
+        ],
+    );
+
+    // First settle with f_10 untyped: 0x200 stays free.
+    let mut project = stated(&[(HOLDER, 0x10, Kind::Unknown)]);
+    for f in [&f100_both, &f200, &f210] {
+        super::super::of_function(&mut project, f);
+    }
+    super::super::settle(&mut project);
+    assert_eq!(project.members.get(&key(0x200)), None);
+
+    // Once layouts refine f_10 to PART, `settle_again` attaches both 0x210 and 0x200 to PART.
+    project.fields.insert(
+        HOLDER,
+        vec![FieldFacts {
+            offset: 0x10,
+            bytes: 8,
+            kind: holds(PART),
+        }],
+    );
+    super::super::settle_again(&mut project);
+    assert_eq!(project.members.get(&key(0x200)), Some(&method(PART)));
+    assert_eq!(project.members.get(&key(0x210)), Some(&method(PART)));
+
+    // Single field-only delegate bind settles directly too.
+    let settled = said(
+        stated(&[(HOLDER, 0x10, holds(PART))]),
+        &[f100, f200],
+        &[0x200],
+    );
+    assert_eq!(settled, [Some(method(PART))]);
 }

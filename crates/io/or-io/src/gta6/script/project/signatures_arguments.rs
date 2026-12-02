@@ -189,6 +189,10 @@ pub(super) struct Calls {
     pub(super) cells: Vec<(To, u32)>,
     /// The slots the function takes a delegate of.
     pub(super) delegates: Vec<Slot>,
+    /// The functions bound as instance delegates with a non-null target in this function.
+    pub(super) delegate_bound: Vec<FunctionKey>,
+    /// The functions referred to outside a proved instance delegate bind in this function.
+    pub(super) raw_taken: Vec<FunctionKey>,
     /// What the one cell the function hands back may be made of.
     pub(super) returned: Returned,
     /// The function's own parameter cells that may no longer hold what a caller handed.
@@ -239,6 +243,8 @@ pub struct Arguments {
     cells: BTreeMap<(FunctionKey, u32), Gathered>,
     /// The functions some way into which is no call read code makes.
     blind: BTreeSet<FunctionKey>,
+    /// Functions blind only because of proved instance delegate binds: cell 0 is closed and typed as an object, while cells >= 1 stay blind.
+    receiver_only_open: BTreeSet<FunctionKey>,
     /// The programs whose type tables were read, until the signatures settle.
     compiled: BTreeSet<u32>,
     /// The slots code no part read calls through or takes a delegate of, each with the type it names, until the signatures settle.
@@ -292,10 +298,11 @@ pub(super) fn of_function(
     f: &cfg::Function,
     body: &Body,
     delegates: &[Slot],
+    first_refs: &[(FunctionKey, u32)],
 ) {
     let key = FunctionKey::new(f.head.program, f.head.at);
     let reading = Reading::of(f, body);
-    let mut calls = reading.calls(f);
+    let mut calls = reading.calls(f, first_refs);
     calls.returned = reading.returned(f);
     calls.changed = reading.changed.clone();
     // A delegate a pass took off as dead was still taken by the code as it is.
@@ -511,17 +518,59 @@ impl<'f> Reading<'f> {
     // of them as what may be anything, and where an argument's cells are not known no argument
     // says where it lands, so the call says nothing of its callee. A call through a slot hands
     // its receiver first, in the cells of the function it runs, as a call by name does.
-    fn calls(&self, f: &cfg::Function) -> Calls {
+    fn calls(&self, f: &cfg::Function, first_refs: &[(FunctionKey, u32)]) -> Calls {
         let mut sent: BTreeMap<(To, u32), (BTreeSet<Source>, bool)> = BTreeMap::new();
         let mut cells: BTreeMap<To, u32> = BTreeMap::new();
         let mut delegates: BTreeSet<Slot> = BTreeSet::new();
+        let mut delegate_bound: BTreeSet<FunctionKey> = BTreeSet::new();
+        let mut handled_refs: BTreeSet<*const Expr> = BTreeSet::new();
+        let mut handled_counts: BTreeMap<FunctionKey, u32> = BTreeMap::new();
+        let mut seen_refs: Vec<(*const Expr, FunctionKey)> = Vec::new();
         let mut visit = |e: &Expr| {
             if let Expr::VirtualFunctionRef { ty, slot, .. } = e {
                 delegates.insert((TypeKey::of(ty), *slot));
             }
+            if let Expr::FunctionRef { program, at } = e {
+                seen_refs.push((std::ptr::from_ref(e), FunctionKey::new(*program, *at)));
+                return;
+            }
             let Expr::Call { callee, args, .. } = e else {
                 return;
             };
+            // An instance delegate constructor binds `target` as cell 0 of the bound function.
+            // Static delegates pass `null` (`0`) as target and pass caller arg 0 as cell 0, so
+            // only a proved non-null target with non-empty sources closes cell 0.
+            if let (
+                Callee::Builtin { ty: of, .. },
+                [object, target, bound @ Expr::FunctionRef { program: home, at }],
+            ) = (callee, args.as_slice())
+            {
+                let is_delegate = self.sources(object, 0).is_some_and(|from| {
+                    from.len() == 1
+                        && matches!(
+                            from.first(),
+                            Some(Source::Made(ty))
+                                if ty.builtin().is_some_and(|id| (id & !0x8000_0000) == *of)
+                        )
+                });
+                let non_null = !matches!(target, Expr::Const(c) if c.bits == 0)
+                    && cells_of(target, self.head) == Some(1)
+                    && !matches!(target, Expr::Cells(_));
+                if is_delegate && non_null {
+                    if let Some(from) = self.sources(target, 0).filter(|from| !from.is_empty()) {
+                        let fn_key = FunctionKey::new(*home, *at);
+                        let held = sent.entry((To::Function(fn_key), 0)).or_default();
+                        match union(held.0.clone(), from) {
+                            Some(joined) => held.0 = joined,
+                            None => held.1 = true,
+                        }
+                        handled_refs.insert(std::ptr::from_ref(bound));
+                        *handled_counts.entry(fn_key).or_default() += 1;
+                        delegate_bound.insert(fn_key);
+                    }
+                }
+                return;
+            }
             let key = match (key_of(self.head.program, callee), callee) {
                 (Some(key), _) => To::Function(key),
                 (None, Callee::Virtual { ty, slot, .. }) => To::Slot((TypeKey::of_name(ty), *slot)),
@@ -579,6 +628,19 @@ impl<'f> Reading<'f> {
                 e.walk(&mut visit);
             }
         }
+        let mut raw_taken: BTreeSet<FunctionKey> = BTreeSet::new();
+        for (ptr, fn_key) in seen_refs {
+            if !handled_refs.contains(&ptr) {
+                raw_taken.insert(fn_key);
+            }
+        }
+        // Any `FunctionRef` present before passes that was not proved an instance delegate bind
+        // here (for example a dead-code-eliminated raw reference) keeps the function raw-taken.
+        for &(fn_key, count) in first_refs {
+            if handled_counts.get(&fn_key).copied().unwrap_or(0) < count {
+                raw_taken.insert(fn_key);
+            }
+        }
         let sent = sent.into_iter().map(|((to, cell), (from, spoiled))| Sent {
             to,
             cell,
@@ -590,6 +652,8 @@ impl<'f> Reading<'f> {
             sent: sent.collect(),
             cells: cells.into_iter().collect(),
             delegates: delegates.into_iter().collect(),
+            delegate_bound: delegate_bound.into_iter().collect(),
+            raw_taken: raw_taken.into_iter().collect(),
             returned: Returned::Not,
             changed: BTreeSet::new(),
         }
@@ -768,30 +832,51 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
     let foreign = std::mem::take(&mut project.arguments.foreign);
     // The functions some way into which no call shows, whatever slot holds them: a function a
     // table holds that no line keeps among them, by `Shared`.
-    let mut shut: BTreeSet<FunctionKey> = shared.opaque().clone();
+    let mut shut_non_taken: BTreeSet<FunctionKey> = shared.non_taken_opaque().clone();
     // ⚠ A program read from a listing states no type table: any function of it may fill a slot,
     // and a call through the slot hands it what no call that names it shows.
     let untabled = project
         .signatures
         .keys()
         .filter(|key| !compiled.contains(&key.program()));
-    shut.extend(untabled);
+    shut_non_taken.extend(untabled);
     for waits in open.values() {
         let unsaid = waits.narrow.iter().filter(|(_, cell, _)| *cell == u32::MAX);
-        shut.extend(unsaid.map(|(to, _, _)| *to));
+        shut_non_taken.extend(unsaid.map(|(to, _, _)| *to));
     }
     for (caller, callees) in &project.calls {
         if !read.contains_key(caller) {
-            shut.extend(callees.iter().copied());
+            shut_non_taken.extend(callees.iter().copied());
         }
     }
     for calls in read.values() {
         for sent in calls.sent.iter().filter(|sent| sent.cell == UNSAID) {
             if let To::Function(to) = sent.to {
-                shut.insert(to);
+                shut_non_taken.insert(to);
             }
         }
     }
+    let mut shut: BTreeSet<FunctionKey> = shared.opaque().clone();
+    shut.extend(shut_non_taken.iter().copied());
+    let mut raw_taken: BTreeSet<FunctionKey> = BTreeSet::new();
+    let mut delegate_bound: BTreeSet<FunctionKey> = BTreeSet::new();
+    for calls in read.values() {
+        raw_taken.extend(calls.raw_taken.iter().copied());
+        delegate_bound.extend(calls.delegate_bound.iter().copied());
+    }
+    for (caller, waits) in open {
+        if !read.contains_key(caller) {
+            raw_taken.extend(waits.taken.iter().copied());
+        }
+    }
+    let receiver_only_open: BTreeSet<FunctionKey> = delegate_bound
+        .into_iter()
+        .filter(|key| {
+            !raw_taken.contains(key)
+                && !shut_non_taken.contains(key)
+                && !shared.roots().contains_key(key)
+        })
+        .collect();
     let mut blind = shared.blind().clone();
     blind.extend(shut.iter().copied());
     let children = shared::children(project);
@@ -873,22 +958,25 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         (open && all).then(|| priors.get(&(*root, cell)).cloned())?
     };
     let mut cells: BTreeMap<(FunctionKey, u32), Gathered> = BTreeMap::new();
-    let gather =
-        |cells: &mut BTreeMap<(FunctionKey, u32), Gathered>, to: FunctionKey, cell: u32| {
-            let prior = match members.contains_key(&to) {
-                true => line_cell(&to, cell),
-                false if blind.contains(&to) => None,
-                false => open_cell(facts, &to, cell),
-            };
-            let Some(prior) = prior else {
-                return false;
-            };
-            cells.entry((to, cell)).or_insert_with(|| Gathered {
-                prior,
-                ..Gathered::default()
-            });
-            true
+    let gather = |cells: &mut BTreeMap<(FunctionKey, u32), Gathered>,
+                  to: FunctionKey,
+                  cell: u32| {
+        let prior = match members.contains_key(&to) {
+            true => line_cell(&to, cell),
+            false if blind.contains(&to) && !(cell == 0 && receiver_only_open.contains(&to)) => {
+                None
+            }
+            false => open_cell(facts, &to, cell),
         };
+        let Some(prior) = prior else {
+            return false;
+        };
+        cells.entry((to, cell)).or_insert_with(|| Gathered {
+            prior,
+            ..Gathered::default()
+        });
+        true
+    };
     // What a call goes to, by what its cells are gathered under: a function, or the least function of each kept line it may run.
     let targets = |to: To| -> Vec<FunctionKey> {
         match to {
@@ -945,6 +1033,7 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         read: BTreeMap::new(),
         cells,
         blind,
+        receiver_only_open,
         compiled: BTreeSet::new(),
         unseen: BTreeSet::new(),
         tabled: BTreeSet::new(),
@@ -1428,8 +1517,9 @@ impl Round<'_> {
                 self.live.contains(root) && self.arguments.cells.contains_key(&(*root, cell));
             return open.then_some((*root, cell));
         }
-        let open =
-            !self.arguments.blind.contains(key) && open_cell(self.project, key, cell).is_some();
+        let open = (!self.arguments.blind.contains(key)
+            || (cell == 0 && self.arguments.receiver_only_open.contains(key)))
+            && open_cell(self.project, key, cell).is_some();
         open.then_some((*key, cell))
     }
 
@@ -1718,8 +1808,11 @@ impl Round<'_> {
                     let prior = self.arguments.priors.get(&(*function, *cell));
                     prior == Some(&Kind::Unknown) && kept(function, *cell)
                 }),
-                None => (self.arguments.cells.get(&(*key, *cell)))
-                    .is_some_and(|held| held.prior == Kind::Unknown && kept(key, *cell)),
+                None => {
+                    !self.arguments.receiver_only_open.contains(key)
+                        && (self.arguments.cells.get(&(*key, *cell)))
+                            .is_some_and(|held| held.prior == Kind::Unknown && kept(key, *cell))
+                }
             },
             Node::Result(key) => {
                 (self.arguments.results.get(key)).is_some_and(|held| held.prior == Kind::Unknown)

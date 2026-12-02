@@ -1280,10 +1280,16 @@ impl<'a> Writer<'a> {
                             true => None,
                             false => self.constructed(first, rest.first()),
                         };
-                        let pair = pair.or_else(|| self.made_into(first, rest.first()));
+                        let pair = pair.or_else(|| self.made_into(first, rest.first(), indent));
                         match pair {
                             Some(text) => {
-                                self.line(indent, &text);
+                                if text.contains('\n') {
+                                    push_indent(self.out, self.depth + indent);
+                                    self.out.push_str(&text);
+                                    self.out.push('\n');
+                                } else {
+                                    self.line(indent, &text);
+                                }
                                 work.push(Work::Run(&rest[1..], indent));
                             }
                             None => {

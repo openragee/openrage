@@ -1476,3 +1476,129 @@ fn a_stated_field_from_natives_is_graded_in_stated_fields_and_reverts_with_nativ
     assert_eq!(field(&off), Some(Kind::Unknown));
     assert!(off.stated.fields.is_empty());
 }
+
+#[test]
+fn a_function_only_bound_as_an_instance_delegate_closes_cell_0_and_keeps_cell_1_blind() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function, Terminator};
+    use crate::gta6::script::ir::{Callee, Expr, Head, Returns, Stmt, Var, VmType};
+
+    const BUILTIN: u32 = 0x8000_0000;
+    const DELEGATE: u32 = 2;
+    let del_ty = VmType {
+        name: TypeKey(u64::from(BUILTIN | DELEGATE)).to_string(),
+        byte_size: 48,
+        id: BUILTIN | DELEGATE,
+        flags: 0,
+    };
+    let cls_ty = VmType {
+        name: invented(1).to_string(),
+        byte_size: 24,
+        id: 1,
+        flags: 0,
+    };
+    let ctor = Callee::Builtin {
+        path: format!("type_{:08X}.Method_0", BUILTIN | DELEGATE),
+        ty: DELEGATE,
+        method: 0,
+    };
+    let mk_fn = |at: u32, params: u32, stmts: Vec<Stmt>| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Void,
+            params,
+            locals: 2,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts,
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+    let bind_fn = |at: u32, target_stmts: Vec<Stmt>, target: Expr, bound_at: u32| {
+        let mut stmts = target_stmts;
+        stmts.push(Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::NewObject(del_ty.clone()),
+        });
+        stmts.push(Stmt::Eval(Expr::Call {
+            callee: ctor.clone(),
+            args: vec![
+                Expr::Var(Var::Local(0)),
+                target,
+                Expr::FunctionRef {
+                    program: 1,
+                    at: bound_at,
+                },
+            ],
+            returns: None,
+        }));
+        mk_fn(at, 0, stmts)
+    };
+    let run = |fns: &[Function]| -> Project {
+        let mut project = Project::default();
+        classes(&mut project, &[(1, None)]);
+        project.arguments.compiled.insert(1);
+        for f in fns {
+            let first = first_read(f);
+            of_function_read(&mut project, f, first);
+        }
+        solved(&mut project);
+        project
+    };
+
+    // Instance delegate: target is `new invented(1)`, bound function takes `(p0, p1)`.
+    // Also has a direct call passing `new invented(1)` and `42`: cell 0 is proved `invented(1)`,
+    // while cell 1 stays blind (`Unknown`) because delegate invocations supply p1 externally.
+    let target = mk_fn(0x100, 2, vec![]);
+    let binder = bind_fn(
+        0x200,
+        vec![Stmt::Assign {
+            target: Var::Local(1),
+            value: Expr::NewObject(cls_ty.clone()),
+        }],
+        Expr::Var(Var::Local(1)),
+        0x100,
+    );
+    let direct = mk_fn(
+        0x300,
+        0,
+        vec![Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                at: 0x100,
+                name: "func_000100".to_owned(),
+            },
+            args: vec![Expr::NewObject(cls_ty.clone()), Expr::Const(Const::i32(42))],
+            returns: None,
+        })],
+    );
+    let ok = run(&[target.clone(), binder.clone(), direct.clone()]);
+    assert_eq!(param(&ok, 0x100, 0), object(1));
+    assert_eq!(param(&ok, 0x100, 1), Kind::Unknown);
+
+    // Static delegate (`target = null`): must NOT close cell 0!
+    let static_binder = bind_fn(0x210, vec![], Expr::Const(Const::i32(0)), 0x100);
+    let static_case = run(&[target.clone(), static_binder, direct.clone()]);
+    assert_eq!(param(&static_case, 0x100, 0), Kind::Unknown);
+
+    // Raw FunctionRef outside a delegate bind: must NOT close cell 0!
+    let raw_ref = mk_fn(
+        0x220,
+        0,
+        vec![Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::FunctionRef {
+                program: 1,
+                at: 0x100,
+            },
+        }],
+    );
+    let raw_case = run(&[target, binder, raw_ref, direct]);
+    assert_eq!(param(&raw_case, 0x100, 0), Kind::Unknown);
+}

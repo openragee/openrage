@@ -21,6 +21,8 @@ pub(super) struct Shared {
     blind: BTreeSet<FunctionKey>,
     /// Of those, the ones some way into which no call shows: a reference taken to them, code no part read, or a slot no line keeps.
     opaque: BTreeSet<FunctionKey>,
+    /// The functions opaque for a reason other than a reference taken to them: code no part read, or a slot no line keeps.
+    non_taken_opaque: BTreeSet<FunctionKey>,
     /// How the result of each function is read, over every call that names it and every function that hands it on.
     uses: BTreeMap<FunctionKey, Usage>,
     /// How the result of each line of a slot is read, by the least function of the line: over every call that names a function of it, and every call through the slot.
@@ -61,23 +63,25 @@ impl Shared {
         families.retain(|_, members| members.len() >= 2);
 
         // The functions a call no code names may reach, besides through a slot.
-        let mut opaque: BTreeSet<FunctionKey> = BTreeSet::new();
-        for waits in open.values() {
-            opaque.extend(waits.taken.iter().copied());
-        }
         // ⚠ Code no part read calls what it calls with what it holds: what its instructions name,
         // or, where they were not read either, any function of its program or of one it imports.
+        let mut non_taken_opaque: BTreeSet<FunctionKey> = BTreeSet::new();
         let anywhere: BTreeSet<u32> = (project.unseen.iter())
             .filter(|key| key.at() == ANY)
             .map(|key| key.program())
             .collect();
-        opaque.extend(project.unseen.iter().filter(|key| key.at() != ANY));
+        non_taken_opaque.extend(project.unseen.iter().filter(|key| key.at() != ANY));
         let reached = project.signatures.keys().chain(project.calls.keys());
-        opaque.extend(reached.filter(|key| anywhere.contains(&key.program())));
+        non_taken_opaque.extend(reached.filter(|key| anywhere.contains(&key.program())));
         // ⚠ A function a compiled table holds in a slot that no line here keeps (a type two homes
         // state has its slots left out, and an instance of another program's generic type holds
         // that program's functions) is still run through the slot, by calls no table resolves.
-        opaque.extend(super::arguments::tabled(project).filter(|key| !roots.contains_key(key)));
+        non_taken_opaque
+            .extend(super::arguments::tabled(project).filter(|key| !roots.contains_key(key)));
+        let mut opaque: BTreeSet<FunctionKey> = non_taken_opaque.clone();
+        for waits in open.values() {
+            opaque.extend(waits.taken.iter().copied());
+        }
         let mut blind: BTreeSet<FunctionKey> = members.into_iter().collect();
         blind.extend(opaque.iter().copied());
         let (mut reads, handing) = slot_reads(project, open, &roots, &opaque);
@@ -94,6 +98,7 @@ impl Shared {
             roots,
             blind,
             opaque,
+            non_taken_opaque,
             uses,
             line_uses,
         }
@@ -107,6 +112,11 @@ impl Shared {
     /// The functions some way into which no call shows: a reference taken to them, code no part read, or a slot no line keeps.
     pub(super) fn opaque(&self) -> &BTreeSet<FunctionKey> {
         &self.opaque
+    }
+
+    /// The functions opaque for reasons other than a reference taken to them.
+    pub(super) fn non_taken_opaque(&self) -> &BTreeSet<FunctionKey> {
+        &self.non_taken_opaque
     }
 
     /// The kind every call that may reach `key`, a function a slot holds, reads its result as, where each constant of `found` is a value of that kind: the calls that name a function of its line and the calls through the slot.

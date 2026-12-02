@@ -1183,6 +1183,8 @@ struct Parser<'a> {
     lambdas: bool,
     /// The variables of the function being read that are named as a field is, declared so far.
     own_locals: Vec<String>,
+    /// Block bodies of inline lambdas parsed inside the current statement's expressions.
+    lambda_blocks: Vec<Vec<Node>>,
 }
 
 /// Reads every function of `text`, each of no more than `limit` statements and operands, hands each to `each` and returns the simple statements read.
@@ -1217,6 +1219,7 @@ fn read_in(
         this,
         lambdas,
         own_locals: Vec::new(),
+        lambda_blocks: Vec::new(),
     };
     parser.bump()?;
     while parser.tok != Tok::End {
@@ -1530,8 +1533,45 @@ impl<'a> Parser<'a> {
         false
     }
 
-    /// A lambda, read and set aside: its parameters, then the expression or the block it is.
+    /// Parses `(T a, U b) => value` or `(T a, U b) => { .. }`, returning the lambda skeleton and any block body.
+    fn parse_lambda(&mut self, depth: u32) -> Result<(Sk, Option<Vec<Node>>), ReparseError> {
+        let mut params = Vec::new();
+        if self.eat("(")? {
+            while !self.is(")") {
+                self.spend()?;
+                self.modifiers()?;
+                self.ty()?;
+                let param = self.ident()?;
+                self.declares(param);
+                params.push(Sk::Name(param.to_owned()));
+                if !self.eat(",")? {
+                    break;
+                }
+            }
+            self.expect(")")?;
+        } else {
+            let param = self.ident()?;
+            self.declares(param);
+            params.push(Sk::Name(param.to_owned()));
+        }
+        self.expect("=>")?;
+        let d = deeper(depth, self.line)?;
+        let (value, block) = match self.is("{") {
+            true => (Sk::Op(BLOCK, Vec::new()), Some(self.block(d)?)),
+            false => (self.expr(d)?, None),
+        };
+        Ok((Sk::Op(LAMBDA, vec![Sk::Op(PARAMS, params), value]), block))
+    }
+
+    /// A lambda inside an expression: parsed as its parameters and body when `self.lambdas` is set, else skipped as unread.
     fn lambda(&mut self, depth: u32) -> Result<Sk, ReparseError> {
+        if self.lambdas {
+            let (sk, block) = self.parse_lambda(depth)?;
+            if let Some(block) = block {
+                self.lambda_blocks.push(block);
+            }
+            return Ok(sk);
+        }
         while !self.is("=>") {
             if self.tok == Tok::End {
                 return Err(self.unexpected("`=>`"));
@@ -1574,32 +1614,12 @@ impl<'a> Parser<'a> {
         }
         self.expect("=")?;
         self.statements += 1;
-        self.expect("(")?;
-        let mut params = Vec::new();
-        while !self.is(")") {
-            self.spend()?;
-            self.modifiers()?;
-            self.ty()?;
-            let param = self.ident()?;
-            self.declares(param);
-            params.push(Sk::Name(param.to_owned()));
-            if !self.eat(",")? {
-                break;
-            }
-        }
-        self.expect(")")?;
-        self.expect("=>")?;
-        let d = deeper(depth, self.line)?;
-        let (value, blocks) = match self.is("{") {
-            true => (Sk::Op(BLOCK, Vec::new()), vec![self.block(d)?]),
-            false => (self.expr(d)?, Vec::new()),
-        };
+        let (lambda, block) = self.parse_lambda(depth)?;
         self.expect(";")?;
-        let lambda = Sk::Op(LAMBDA, vec![Sk::Op(PARAMS, params), value]);
         Ok(Node {
             word: "",
             head: vec![assign(Sk::Name(name), lambda)],
-            blocks,
+            blocks: block.into_iter().collect(),
             line,
         })
     }
@@ -1632,15 +1652,17 @@ impl<'a> Parser<'a> {
     /// A keyword, what may follow it and a semicolon.
     fn worded(&mut self, word: &'static str, line: u32, depth: u32) -> Result<Node, ReparseError> {
         self.bump()?;
+        let start = self.lambda_blocks.len();
         let head = match self.is(";") {
             true => Vec::new(),
             false => vec![self.expr(depth)?],
         };
         self.expect(";")?;
+        let blocks = self.lambda_blocks.split_off(start);
         Ok(Node {
             word,
             head,
-            blocks: Vec::new(),
+            blocks,
             line,
         })
     }
@@ -1862,13 +1884,15 @@ impl<'a> Parser<'a> {
                     self.declares(&name);
                     if self.eat("=")? {
                         self.statements += 1;
+                        let start = self.lambda_blocks.len();
                         let value = self.expr(depth)?;
+                        let blocks = self.lambda_blocks.split_off(start);
                         let zero = matches!(&value, Sk::Num(0, _))
                             || matches!(&value, Sk::Op("default", items) if items.is_empty());
                         out.push(Node {
                             word: if zero { DECLARED } else { "" },
                             head: vec![assign(Sk::Name(name), value)],
-                            blocks: Vec::new(),
+                            blocks,
                             line,
                         });
                     }
@@ -1880,8 +1904,10 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
             _ => {
+                let start = self.lambda_blocks.len();
                 let stated = self.simple(depth)?;
                 self.expect(";")?;
+                let blocks = self.lambda_blocks.split_off(start);
                 // A declaration with no value states nothing that runs.
                 let Some(stated) = stated else {
                     return Ok(());
@@ -1889,7 +1915,7 @@ impl<'a> Parser<'a> {
                 Node {
                     word: "",
                     head: vec![stated],
-                    blocks: Vec::new(),
+                    blocks,
                     line,
                 }
             }
@@ -4304,20 +4330,26 @@ impl Held<'_> {
         let Some(var) = made_in_place(made, next, &self.tally, self.head) else {
             return Ok(None);
         };
-        let stated = match made {
-            tree::Stmt::Simple(alone) => Some(self.simple(alone, d)?),
+        let (stated, extra_blocks) = match made {
+            tree::Stmt::Simple(alone) => (Some(self.simple(alone, d)?), Vec::new()),
             tree::Stmt::Sugar(sugar) => match &**sugar {
                 tree::Sugar::Group { kind, parts } => match kind {
-                    tree::Group::Construct => (self.construction(parts, d)?)
-                        .filter(|(_, held)| *held == parts.len())
-                        .map(|(stated, _)| stated),
-                    tree::Group::Collection => self.collection(parts, d)?,
-                    tree::Group::Delegate => self.delegate(parts, d)?,
-                    _ => None,
+                    tree::Group::Construct => (
+                        (self.construction(parts, d)?)
+                            .filter(|(_, held)| *held == parts.len())
+                            .map(|(stated, _)| stated),
+                        Vec::new(),
+                    ),
+                    tree::Group::Collection => (self.collection(parts, d)?, Vec::new()),
+                    tree::Group::Delegate => match self.lambda(parts, d)? {
+                        Some(mut node) if node.head.len() == 1 => (node.head.pop(), node.blocks),
+                        _ => (self.delegate(parts, d)?, Vec::new()),
+                    },
+                    _ => (None, Vec::new()),
                 },
-                _ => None,
+                _ => (None, Vec::new()),
             },
-            _ => None,
+            _ => (None, Vec::new()),
         };
         let Some(Sk::Op("=", mut pair)) = stated else {
             return Ok(None);
@@ -4336,7 +4368,11 @@ impl Held<'_> {
         for sk in &mut user.head {
             put += put_in(sk, &name, &value);
         }
-        Ok((put == 1).then_some(user))
+        if put != 1 {
+            return Ok(None);
+        }
+        user.blocks.extend(extra_blocks);
+        Ok(Some(user))
     }
 
     fn node(&self, stmt: &tree::Stmt, out: &mut Vec<Node>, d: u32) -> Result<(), ReparseError> {

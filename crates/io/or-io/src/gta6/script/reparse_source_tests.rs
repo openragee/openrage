@@ -302,7 +302,7 @@ fn a_lambda_written_where_it_is_bound_reads_as_its_parameters_and_its_body() {
     let value = lambda_body(vec![call]);
     lambda_holds(
         &value,
-        "local_1 = (Cell p1) => DEMO.USE(local_0.f_8, p1);",
+        "DEMO.USE((Cell p1) => DEMO.USE(local_0.f_8, p1));",
         &[
             ("(Cell p1) =>", "(Cell p2) =>"),
             ("(Cell p1) =>", "(Cell p1, Cell p2) =>"),
@@ -324,7 +324,7 @@ fn a_lambda_written_where_it_is_bound_reads_as_its_parameters_and_its_body() {
     let block = lambda_body(vec![used(p(1)), kept]);
     lambda_holds(
         &block,
-        "local_1 = (Cell p1) =>\n",
+        "DEMO.USE((Cell p1) =>\n",
         &[
             ("local_0.f_8 = p1;", "local_0.f_10 = p1;"),
             ("        local_0.f_8 = p1;\n", ""),
@@ -533,4 +533,23 @@ fn a_zero_at_the_top_of_a_lambda_is_no_statement_and_one_of_its_binder_is_its_ow
     dropped.replace_range(first..first + "Cell local_3 = 0;".len(), "");
     let (_, read) = bound_read(&binds, &lambda, Some(dropped.as_str()));
     assert!(read.is_err(), "{dropped}");
+}
+
+#[test]
+fn a_single_use_block_lambda_inlines_into_its_call_and_reads_back() {
+    let lambda = lambda_body(vec![
+        simple(Stmt::Eval(native("USE", vec![p(1)]))),
+        simple(Stmt::Eval(native("USE", vec![p(1)]))),
+    ]);
+    let mut binds = binder();
+    // Make local_2 single-use right in the next call so `in-place` inlines the block lambda.
+    binds.body.push(used(local(2)));
+    let (text, read) = bound_read(&binds, &lambda, None);
+    assert!(text.contains("DEMO.USE((Cell p1) =>"), "{text}");
+    assert!(!text.contains("local_2 = ("), "{text}");
+    assert_eq!(read, Ok(()), "{text}");
+    // Dropping a statement inside the inlined block lambda is detected as differing.
+    let broken = text.replacen("DEMO.USE(p1);\n", "", 1);
+    let (_, read) = bound_read(&binds, &lambda, Some(broken.as_str()));
+    assert!(read.is_err(), "{broken}");
 }

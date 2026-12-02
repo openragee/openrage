@@ -30,7 +30,7 @@ fn equal(n: u32, k: i32) -> Expr {
 
 fn rewritten(stmt: Stmt) -> Vec<Stmt> {
     let mut body = vec![stmt];
-    truths(&mut body);
+    truths(&mut body, false);
     body
 }
 
@@ -141,4 +141,46 @@ fn the_pass_by_its_name_writes_the_flag_and_without_it_the_if() {
         vec![give(truth(false))],
     );
     assert_eq!(run(Options::baseline()), [arms, back]);
+}
+
+#[test]
+fn if_return_zero_or_one_folds_into_one_return() {
+    let ret = |e: Expr| Stmt::Return(Some(e));
+    let i_const = |n: i32| Expr::Const(Const::i32(n));
+
+    // `if (p0 == 1) { return 0; } return 1;` in a Cell/bool function -> `return p0 != 1;`
+    let mut body = vec![
+        when(equal(0, 1), vec![ret(i_const(0))], Vec::new()),
+        ret(i_const(1)),
+    ];
+    truths(&mut body, true);
+    assert_eq!(
+        body,
+        [ret(Expr::Binary {
+            op: BinOp::Ne,
+            at: Kind::Unknown,
+            l: Box::new(p(0)),
+            r: Box::new(i_const(1)),
+        })]
+    );
+
+    // `if (p0 == 1) { return false; } return true;` -> `return p0 != 1;` even when int returns aren't promoted.
+    let mut bool_body = vec![
+        when(equal(0, 1), vec![ret(truth(false))], Vec::new()),
+        ret(truth(true)),
+    ];
+    truths(&mut bool_body, false);
+    assert_eq!(bool_body, body);
+
+    // Inside a function that also returns 42, integer 0/1 stays a ternary `p0 == 1 ? 0 : 1`.
+    let mut int_body = vec![
+        when(equal(0, 2), vec![ret(i_const(42))], Vec::new()),
+        when(equal(0, 1), vec![ret(i_const(0))], Vec::new()),
+        ret(i_const(1)),
+    ];
+    truths(&mut int_body, true);
+    assert_eq!(
+        int_body.last(),
+        Some(&ret(select(equal(0, 1), i_const(0), i_const(1))))
+    );
 }

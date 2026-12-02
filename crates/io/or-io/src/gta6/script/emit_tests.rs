@@ -553,8 +553,7 @@ static partial class program_1234ABCD
     {
         Cell local_0 = new type_00000000000000BB();
         local_0.f_8 = p0;
-        Cell local_1 = (Cell p1) => shared.func_00A1B2(local_0.f_8, p1);
-        return local_1;
+        return (Cell p1) => shared.func_00A1B2(local_0.f_8, p1);
     }
 }
 
@@ -570,7 +569,7 @@ class type_00000000000000BB // a closure
     let off = unworded().without(Pass::Lambdas);
     let text = file(&binding(), &names, &project, off).text;
     assert!(
-        text.contains("\n        Cell local_1 = local_0.func_0000E0;\n"),
+        text.contains("\n        return local_0.func_0000E0;\n"),
         "{text}"
     );
     let member = "\n    void func_0000E0(Cell p1)\n    {\n        \
@@ -592,7 +591,7 @@ class type_00000000000000BB // a closure
     twice.functions.push(Method::free(names_it));
     let text = file(&twice, &names, &project, unworded()).text;
     assert!(
-        text.contains("\n        Cell local_1 = local_0.func_0000E0;\n"),
+        text.contains("\n        return local_0.func_0000E0;\n"),
         "{text}"
     );
     assert!(text.contains("\n    void func_0000E0(Cell p1)\n"), "{text}");

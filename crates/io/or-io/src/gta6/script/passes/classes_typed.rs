@@ -61,7 +61,14 @@ pub(super) fn handed_object(
     carried: &Carried,
     function: FunctionKey,
 ) -> Option<TypeKey> {
-    if carried.self_typed.contains(&function) || !carried.reach.contains_key(&function) {
+    if carried.self_typed.contains(&function)
+        || !carried.reach.contains_key(&function)
+        || project
+            .stated
+            .cells
+            .get(&function)
+            .is_some_and(|cells| cells.contains(&0))
+    {
         return None;
     }
     let signature = project

@@ -372,15 +372,36 @@ pub(crate) fn compound<'a>(
             },
         ) => {
             let field = owner.and_then(|owner| project.field(owner, *offset));
-            let fits = match (field.map(|field| &field.kind), kind.bytes()) {
+            let bitwise = matches!(op, BinOp::And | BinOp::Or | BinOp::Xor);
+            let i32_const = |e: &Expr| match e {
+                Expr::Const(c) => c.kind.is_integer() && (c.bits as i64) >= 0 && c.bits < 1 << 31,
+                Expr::Unary {
+                    op: ir::UnOp::BitNot,
+                    e,
+                } => matches!(
+                    &**e,
+                    Expr::Const(c) if c.kind.is_integer() && (c.bits as i64) >= 0 && c.bits < 1 << 31
+                ),
+                _ => false,
+            };
+            let fits = match (field.map(|field| (&field.kind, field.bytes)), kind.bytes()) {
                 // ⚠ Through a pointer of no proved type the place says no width: `op=` there
                 // reads as the whole cell, and would drop the reading a narrower store states.
                 (None, 8) => integer_bytes(at) == Some(8),
                 (None, _) => false,
-                (Some(declared), _) if *declared != ty.kind() => false,
+                (Some((Kind::Unknown, bytes)), store_bytes) => {
+                    bitwise && bytes == store_bytes && integer_bytes(at) == Some(bytes)
+                }
+                (Some((declared, _)), _) if *declared != ty.kind() => {
+                    let same = integer_bytes(at).is_some()
+                        && integer_bytes(declared) == integer_bytes(at)
+                        && integer_bytes(&ty.kind()) == integer_bytes(at);
+                    let r_ok = *declared != Kind::I32 || *at == Kind::I32 || i32_const(r);
+                    bitwise && same && r_ok
+                }
                 // A byte or two are widened to an `int` and the store cuts the result back.
                 (Some(_), 1 | 2) => *at == Kind::I32,
-                (Some(declared), _) => {
+                (Some((declared, _)), _) => {
                     let same =
                         integer_bytes(at).is_some() && integer_bytes(declared) == integer_bytes(at);
                     declared == at || (signless && same)

@@ -558,8 +558,7 @@ void func_000040(Cell p0)
 {
     Cell local_0 = new type_00000000000000AB();
     local_0.f_8 = p0;
-    Cell local_1 = (Cell p1) => DEMO.USE(local_0.f_8, p1);
-    DEMO.USE(local_1);
+    DEMO.USE((Cell p1) => DEMO.USE(local_0.f_8, p1));
 }
 ";
     assert_eq!(bound_in(&binder(), &one), expected);
@@ -567,31 +566,29 @@ void func_000040(Cell p0)
     // A body of a few statements is a block under the statement that binds it.
     let kept = simple(store(StoreKind::U64, param(0), 0x8, param(1)));
     let few = bound_body(vec![used(vec![param(1)]), kept]);
-    let block = "    Cell local_1 = (Cell p1) =>
+    let block = "    DEMO.USE((Cell p1) =>
     {
         DEMO.USE(p1);
         local_0.f_8 = p1;
-    };
-    DEMO.USE(local_1);
+    });
 ";
     let text = bound_in(&binder(), &few);
     assert!(text.ends_with(&format!("{block}}}\n")), "{text}");
 
     // ⚠ A value that names a variable of the body's own is a block too: the block declares it.
     let scratch = bound_body(vec![used(vec![param(1), address(Var::Local(3), 0)])]);
-    let block = "    Cell local_1 = (Cell p1) =>
+    let block = "    DEMO.USE((Cell p1) =>
     {
         Cell local_3 = 0;
         DEMO.USE(p1, &local_3);
-    };
-    DEMO.USE(local_1);
+    });
 ";
     let text = bound_in(&binder(), &scratch);
     assert!(text.ends_with(&format!("{block}}}\n")), "{text}");
 
     // With no body at hand, and with `lambdas` off, the delegate names the function.
     let names = Names::default();
-    let named = "\n    Cell local_1 = local_0.func_000200;\n";
+    let named = "\n    DEMO.USE(local_0.func_000200);\n";
     let cx = Context::new(&names, Project::empty(), Options::default());
     let alone = written_in(&binder(), &cx);
     assert!(alone.contains(named), "{alone}");
@@ -622,7 +619,7 @@ fn a_lambda_keeps_its_name_where_its_body_in_place_would_read_another_object() {
     let own = simple(assign(Var::Local(0), param(1)));
     let hides = bound_body(vec![own, used(vec![local(0), field()])]);
     assert!(sited(&binder(), &hides).is_empty());
-    let named = "\n    Cell local_1 = local_0.func_000200;\n";
+    let named = "\n    DEMO.USE(local_0.func_000200);\n";
     assert!(bound_in(&binder(), &hides).contains(named));
 
     // ⚠ A variable assigned twice holds two objects, and the body was bound to one of them.

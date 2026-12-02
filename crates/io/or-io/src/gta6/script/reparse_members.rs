@@ -128,6 +128,7 @@ fn declared(text: &str) -> Result<Declared, ReparseError> {
         this: None,
         lambdas: false,
         own_locals: Vec::new(),
+        lambda_blocks: Vec::new(),
     };
     parser.bump()?;
     parser.declaration()

@@ -250,6 +250,9 @@ pub struct Project {
     /// The kind a natives list states each native's result is, by `signatures::native_key`, with the cells the list says its arguments fill, for `signatures::by_calls` to read; never in a file.
     #[serde(skip)]
     pub natives_stated: BTreeMap<u64, (Kind, u32)>,
+    /// What `passes::classes::settle` kept of the programs' code so `classes::settle_again` can settle more members once layouts and signatures refine; never in a file.
+    #[serde(skip)]
+    pub classes_state: Option<super::passes::classes::SettleState>,
 }
 
 /// The parameter cells, results, slots and fields typed by what some way into them a natives list states: a grade of their own.
@@ -302,6 +305,7 @@ impl Project {
         self.naming = outside::Naming::default();
         self.arguments = signatures::Arguments::default();
         self.natives_stated.clear();
+        self.classes_state = None;
     }
 
     /// The type a program means by one of its type ids: its own, an import's through the import's range, or a builtin.

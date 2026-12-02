@@ -395,9 +395,13 @@ impl AppState {
     pub fn poll_load_result(&mut self) {
         self.poll_gta6_scripts();
         let result = match &self.load_receiver {
-            Some((_, receiver)) => match receiver.try_recv() {
+            Some((path, receiver)) => match receiver.try_recv() {
                 Ok(result) => result,
-                Err(_) => return,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => LoadResult::Error {
+                    path: path.clone(),
+                    message: "Open stopped unexpectedly".into(),
+                },
             },
             None => return,
         };
@@ -491,8 +495,12 @@ impl AppState {
         let Some(job) = &self.save_receiver else {
             return;
         };
-        let Ok(result) = job.receiver.try_recv() else {
-            return;
+        let result = match job.receiver.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => SaveResult::Error {
+                message: "Save stopped unexpectedly".into(),
+            },
         };
         let name = file_name(&job.path);
         self.save_receiver = None;
@@ -530,9 +538,8 @@ impl AppState {
     }
 
     pub fn save_active_document(&mut self) -> bool {
-        let doc_id = match self.active_document {
-            Some(id) => id,
-            None => return false,
+        let Some(doc_id) = self.active_document else {
+            return false;
         };
         if let Some(saved) = self.save_animation_into_its_audio(doc_id) {
             return saved;
@@ -546,11 +553,12 @@ impl AppState {
         if self.refused_as_read_only_document(doc_id) || self.refused_gta6_tree_in_place(doc_id) {
             return false;
         }
-        if let Some(doc) = self.document(doc_id) {
-            if matches!(doc.kind, DocumentKind::GameRoot | DocumentKind::Folder) {
-                self.save_dirty_archives(doc_id);
-                return true;
-            }
+        if self
+            .document(doc_id)
+            .is_some_and(|d| matches!(d.kind, DocumentKind::GameRoot | DocumentKind::Folder))
+        {
+            self.save_dirty_archives(doc_id);
+            return true;
         }
         if !self.flush_anim_edits_for_save() {
             return false;
@@ -818,9 +826,8 @@ impl AppState {
     }
 
     pub fn save_active_document_as(&mut self, path: PathBuf) -> bool {
-        let doc_id = match self.active_document {
-            Some(id) => id,
-            None => return false,
+        let Some(doc_id) = self.active_document else {
+            return false;
         };
         // A body a scan found is saved as a copy, so only Save refuses it.
         let scanned = (self.document(doc_id))
@@ -866,9 +873,8 @@ impl AppState {
         }
         self.say_the_animation_hashes_are_kept(doc_id);
         let kind = {
-            let doc = match self.document_mut(doc_id) {
-                Some(d) => d,
-                None => return false,
+            let Some(doc) = self.document_mut(doc_id) else {
+                return false;
             };
             if let DocPayload::Meta(m) = &mut doc.payload {
                 m.ensure_text_current();
@@ -904,10 +910,8 @@ impl AppState {
         self.catch_up(doc_id);
         let doc = self.document(doc_id)?;
 
-        if doc.patched() {
-            if let Some(image) = doc.resource.clone() {
-                return Some(SaveSource::PatchedImage(image));
-            }
+        if let Some(image) = doc.patched().then(|| doc.resource.clone()).flatten() {
+            return Some(SaveSource::PatchedImage(image));
         }
 
         Some(SaveSource::Payload(Box::new(doc.payload.clone())))
@@ -915,12 +919,9 @@ impl AppState {
 
     /// Refuse a save of the document to `path` that a job reading it forbids, saying why; true when refused.
     fn refused_save(&mut self, path: &std::path::Path) -> bool {
-        let why = self.no_job_reads(path, "save").err();
-        let refused = why.is_some();
-        if let Some(why) = why {
-            self.show_error_toast(why);
-        }
-        refused
+        self.no_job_reads(path, "save")
+            .map_err(|why| self.show_error_toast(why))
+            .is_err()
     }
 
     /// Write the document to `path` on a worker; `false` once a job reading `path` refused it.

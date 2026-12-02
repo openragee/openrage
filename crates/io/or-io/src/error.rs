@@ -36,21 +36,12 @@ pub enum Error {
     #[error("Invalid structure at offset {offset:#X}: {message}")]
     InvalidStructure { offset: u64, message: String },
 
-    #[error("Unknown behaviour type: {type_id}")]
-    UnknownBehaviour { type_id: u32 },
-
-    #[error("String table index out of bounds: {index} >= {count}")]
-    StringIndexOutOfBounds { index: u32, count: u32 },
-
     #[error("Unexpected end of data at offset {offset:#X}: needed {needed} bytes, only {available} available")]
     UnexpectedEof {
         offset: u64,
         needed: usize,
         available: usize,
     },
-
-    #[error("Invalid domain type: {type_id}")]
-    InvalidDomainType { type_id: u32 },
 
     #[error("Data too small: expected at least {expected} bytes, got {actual}")]
     DataTooSmall { expected: usize, actual: usize },
@@ -61,14 +52,8 @@ pub enum Error {
     #[error("Compression failed: {0}")]
     CompressionFailed(String),
 
-    #[error("String table overflow: {count} strings exceeds maximum")]
-    StringTableOverflow { count: usize },
-
     #[error("Data too large: {size} bytes exceeds maximum {max} bytes")]
     DataTooLarge { size: usize, max: usize },
-
-    #[error("Unsupported behaviour type for serialization: {type_name}")]
-    UnsupportedBehaviourWrite { type_name: String },
 
     #[error("Failed to write file '{path}': {source}")]
     FileWriteFailed {
@@ -96,9 +81,6 @@ pub enum Error {
 
     #[error("RPF encryption {key_id:#X} has no key in this provider (GTA V's keys come from your executable, in the game's settings page or with `--keys`; RDR2's come from a snapshot of its cipher tables, which can predate a key a newer patch added)")]
     RpfEncryptionUnsupported { key_id: u32 },
-
-    #[error("Encrypted RPF requires GTA V keys (mode {mode}); none have been extracted yet")]
-    RpfKeysMissing { mode: &'static str },
 
     #[error("RPF crypto operation failed ({mode}): {message}")]
     RpfCryptoFailed { mode: &'static str, message: String },
@@ -284,11 +266,6 @@ impl Clone for Error {
                 offset: *offset,
                 message: message.clone(),
             },
-            UnknownBehaviour { type_id } => UnknownBehaviour { type_id: *type_id },
-            StringIndexOutOfBounds { index, count } => StringIndexOutOfBounds {
-                index: *index,
-                count: *count,
-            },
             UnexpectedEof {
                 offset,
                 needed,
@@ -298,7 +275,6 @@ impl Clone for Error {
                 needed: *needed,
                 available: *available,
             },
-            InvalidDomainType { type_id } => InvalidDomainType { type_id: *type_id },
             DataTooSmall { expected, actual } => DataTooSmall {
                 expected: *expected,
                 actual: *actual,
@@ -308,13 +284,9 @@ impl Clone for Error {
                 message: message.clone(),
             },
             CompressionFailed(s) => CompressionFailed(s.clone()),
-            StringTableOverflow { count } => StringTableOverflow { count: *count },
             DataTooLarge { size, max } => DataTooLarge {
                 size: *size,
                 max: *max,
-            },
-            UnsupportedBehaviourWrite { type_name } => UnsupportedBehaviourWrite {
-                type_name: type_name.clone(),
             },
             FileWriteFailed { path, source } => FileWriteFailed {
                 path: path.clone(),
@@ -330,7 +302,6 @@ impl Clone for Error {
                 message: message.clone(),
             },
             RpfEncryptionUnsupported { key_id } => RpfEncryptionUnsupported { key_id: *key_id },
-            RpfKeysMissing { mode } => RpfKeysMissing { mode },
             RpfCryptoFailed { mode, message } => RpfCryptoFailed {
                 mode,
                 message: message.clone(),

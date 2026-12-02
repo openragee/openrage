@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{
     Fidelity, NagaReach, Outcome, Production, Program, Reach, Reflection,
 };
@@ -9,7 +9,7 @@ use super::*;
 
 fn translated() -> Program {
     Program {
-        stage: ShaderStageKind::Pixel,
+        stage: ShaderStage::Pixel,
         source_bytes: 1,
         outcome: Outcome::Translated {
             spirv_bytes: 4,

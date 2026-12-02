@@ -46,7 +46,11 @@ impl Needle {
     }
 
     /// Parse a hex string. Whitespace, `,`, `-` and a leading `0x` are ignored.
-    pub fn hex(pattern: &str) -> Result<Self, String> {
+    pub fn hex(pattern: &str) -> Result<Self, crate::Error> {
+        let invalid = |why: String| crate::Error::Invalid {
+            what: "hex pattern".into(),
+            why,
+        };
         let cleaned: String = pattern
             .trim()
             .trim_start_matches("0x")
@@ -55,19 +59,22 @@ impl Needle {
             .filter(|c| !c.is_whitespace() && *c != ',' && *c != '-')
             .collect();
         if cleaned.is_empty() {
-            return Err("a hex pattern needs at least one byte".into());
+            return Err(invalid("a hex pattern needs at least one byte".into()));
         }
         if !cleaned.len().is_multiple_of(2) {
-            return Err(format!(
+            return Err(invalid(format!(
                 "a hex pattern needs an even number of digits; got {}",
                 cleaned.len()
-            ));
+            )));
         }
         let mut bytes = Vec::with_capacity(cleaned.len() / 2);
         let digits: Vec<char> = cleaned.chars().collect();
         for pair in digits.chunks(2) {
             let s: String = pair.iter().collect();
-            bytes.push(u8::from_str_radix(&s, 16).map_err(|_| format!("`{s}` is not a hex byte"))?);
+            bytes.push(
+                u8::from_str_radix(&s, 16)
+                    .map_err(|_| invalid(format!("`{s}` is not a hex byte")))?,
+            );
         }
         Ok(Self {
             bytes,

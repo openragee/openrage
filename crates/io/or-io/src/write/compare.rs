@@ -863,7 +863,7 @@ pub fn shape(value: &Value) -> String {
     }
 }
 
-pub fn same_content(pack: &Pack, compiled: &Value, from_pack: &Value) -> Result<(), String> {
+pub fn same_content(pack: &Pack, compiled: &Value, from_pack: &Value) -> Result<(), crate::Error> {
     same_content_with(pack, compiled, from_pack, no_elements())
 }
 
@@ -872,7 +872,7 @@ pub fn same_content_with(
     compiled: &Value,
     from_pack: &Value,
     elements: &ElementTypes,
-) -> Result<(), String> {
+) -> Result<(), crate::Error> {
     same_content_using(pack, compiled, from_pack, elements, nothing_covered())
 }
 
@@ -882,13 +882,16 @@ pub fn same_content_using(
     from_pack: &Value,
     elements: &ElementTypes,
     covered: &CoveredSites,
-) -> Result<(), String> {
+) -> Result<(), crate::Error> {
     if let Some(where_) = live_unrebuildable_using(pack, from_pack, elements, covered) {
-        return Err(format!(
-            "the interpreter wrote a live pointer at {where_}, in a field the description \
-             cannot express — so it is excluded from this comparison and must be empty, or \
-             the exclusion becomes a licence"
-        ));
+        return Err(crate::Error::Invalid {
+            what: "content comparison".into(),
+            why: format!(
+                "the interpreter wrote a live pointer at {where_}, in a field the description \
+                 cannot express — so it is excluded from this comparison and must be empty, or \
+                 the exclusion becomes a licence"
+            ),
+        });
     }
 
     let compiled = canonical_sharing(&blank_unrebuildable_using(
@@ -909,5 +912,8 @@ pub fn same_content_using(
     if same_value(&compiled, &from_pack) {
         return Ok(());
     }
-    Err(first_difference(&compiled, &from_pack, "root"))
+    Err(crate::Error::Invalid {
+        what: "content comparison".into(),
+        why: first_difference(&compiled, &from_pack, "root"),
+    })
 }

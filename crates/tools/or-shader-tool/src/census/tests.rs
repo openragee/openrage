@@ -1,5 +1,5 @@
 use or_io::gta5::shaders::spirv_pack::{
-    NagaReach, Outcome, Production, Program, Reach, Reflection, ShaderStageKind, SpirvPack,
+    NagaReach, Outcome, Production, Program, Reach, Reflection, ShaderStage, SpirvPack,
 };
 
 use super::*;
@@ -189,7 +189,7 @@ fn pack_of(programs: &[(&str, Outcome)]) -> SpirvPack {
         pack.programs.insert(
             key.to_string(),
             Program {
-                stage: ShaderStageKind::Vertex,
+                stage: ShaderStage::Vertex,
                 source_bytes: 1,
                 outcome: outcome.clone(),
                 reflection: Reflection::default(),

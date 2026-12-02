@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use or_io::gta5::shaders::spirv_pack::{Effect, ShaderStageKind, SpirvPack};
+use or_io::gta5::shaders::spirv_pack::{Effect, ShaderStage, SpirvPack};
 use or_world::model::{Model, Semantic, TextureAsk, VertexLayout};
 use or_world_gta5::{DrawnBy, Material, Materials};
 
@@ -97,7 +97,7 @@ pub fn streams(
         };
         streams.techniques += 1;
         for pass in &technique.passes {
-            let Some(key) = pass.stages.get(&ShaderStageKind::Vertex) else {
+            let Some(key) = pass.stages.get(&ShaderStage::Vertex) else {
                 continue;
             };
             let Some(program) = pack.programs.get(key).filter(|_| seen.insert(key)) else {

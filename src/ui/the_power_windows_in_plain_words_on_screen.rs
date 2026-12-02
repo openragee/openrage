@@ -42,7 +42,7 @@ fn the_filter_says_what_it_understands_and_a_term_clicked_goes_in_the_field_with
         shell
             .state
             .panels
-            .get::<crate::ui::panels::wardrobe::WardrobeUi>()
+            .get_or_default_mut::<crate::ui::panels::wardrobe::WardrobeUi>()
             .filter
             .clone()
     };

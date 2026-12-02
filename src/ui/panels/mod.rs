@@ -209,3 +209,60 @@ pub fn drag_value<N: egui::emath::Numeric>(
     }
     egui::InnerResponse::new(edited, response)
 }
+
+/// The width of the icon buttons that take a change back and make it again.
+pub(crate) const STEP_BUTTON: f32 = 30.0;
+
+/// An icon button wired to a command action, named for screen readers by the command's label.
+pub(crate) fn step_button(
+    ui: &mut egui::Ui,
+    state: &mut crate::state::AppState,
+    action: crate::ui::commands::Action,
+    glyph: &str,
+) {
+    let Some(command) = crate::ui::commands::of(state, action) else {
+        return;
+    };
+    let button = egui::Button::new(glyph).min_size(egui::vec2(STEP_BUTTON, 0.0));
+    let response = ui.add_enabled(command.enabled.is_ok(), button);
+    let response = crate::ui::accessible_name::named(response, &command.label);
+    if crate::ui::commands::hints(response, &command).clicked() {
+        crate::ui::commands::run(state, ui.ctx(), &command);
+    }
+}
+
+/// `action` as a button with an optional custom label, greyed with the reason when disabled; true once clicked.
+pub(crate) fn action_button_labeled(
+    ui: &mut egui::Ui,
+    state: &mut crate::state::AppState,
+    action: crate::ui::commands::Action,
+    label: Option<String>,
+    filled: bool,
+) -> bool {
+    let Some(command) = crate::ui::commands::of(state, action) else {
+        return false;
+    };
+    let text = label.unwrap_or_else(|| command.label.clone());
+    let button = if filled {
+        egui::Button::new(egui::RichText::new(text).color(crate::ui::theme::ON_ACCENT.get()))
+            .fill(crate::ui::theme::ACCENT.get())
+    } else {
+        egui::Button::new(text)
+    };
+    let response = ui.add_enabled(command.enabled.is_ok(), button);
+    if crate::ui::commands::hints(response, &command).clicked() {
+        crate::ui::commands::run(state, ui.ctx(), &command);
+        return true;
+    }
+    false
+}
+
+/// `action` as a button using its command label; true once clicked.
+pub(crate) fn action_button(
+    ui: &mut egui::Ui,
+    state: &mut crate::state::AppState,
+    action: crate::ui::commands::Action,
+    filled: bool,
+) -> bool {
+    action_button_labeled(ui, state, action, None, filled)
+}

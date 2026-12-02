@@ -110,7 +110,12 @@ fn section(ui: &mut egui::Ui, state: &mut AppState, title: &str, add: Action) ->
 fn content_row(ui: &mut egui::Ui, state: &mut AppState, module: &Module) {
     let counts = state.workbench.counts(Scope::Content(&module.id));
     let word = content_name(&state.project_carried.container, &module.id);
-    let filtered = state.panels.get::<AssetsUi>().content.as_deref() == Some(module.id.as_str());
+    let filtered = state
+        .panels
+        .get_or_default_mut::<AssetsUi>()
+        .content
+        .as_deref()
+        == Some(module.id.as_str());
     let linked = module.is_link();
     let held = state.workbench.held_by(module);
     ui.horizontal_wrapped(|ui| {
@@ -136,7 +141,7 @@ fn content_row(ui: &mut egui::Ui, state: &mut AppState, module: &Module) {
             (screen.show)(state, &module.id);
             state.active_workspace = screen.workspace;
         } else if row.clicked() {
-            let ui_state = state.panels.get::<AssetsUi>();
+            let ui_state = state.panels.get_or_default_mut::<AssetsUi>();
             ui_state.content = (!filtered).then(|| module.id.clone());
         }
     });
@@ -249,7 +254,7 @@ fn open_in_items(ui: &mut egui::Ui, state: &mut AppState, module: &Module) {
             match ws {
                 // The Assets table, listing only what this content holds.
                 Workspace::Project => {
-                    state.panels.get::<AssetsUi>().content = Some(module.id.clone());
+                    state.panels.get_or_default_mut::<AssetsUi>().content = Some(module.id.clone());
                 }
                 _ => {
                     if let Some(screen) = task_screens::of_workspace(ws) {

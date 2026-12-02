@@ -102,14 +102,14 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
         Some(root) => {
             let crypto = state.keys.provider();
             state.game_tables.ensure(root.clone(), crypto, mount);
-            state.game_tables.get()
+            state.game_tables.poll_current()
         }
         None => Default::default(),
     };
     let interiors = match (places_an_interior, install) {
         (true, Some(root)) => {
             state.interiors.ensure(root, state.keys.provider(), mount);
-            state.interiors.get()
+            state.interiors.poll_current()
         }
         _ => Default::default(),
     };

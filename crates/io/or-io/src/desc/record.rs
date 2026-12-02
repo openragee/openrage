@@ -37,6 +37,7 @@ pub enum RecordError {
     Write {
         type_name: String,
         path: String,
+        #[source]
         error: WriteError,
     },
 

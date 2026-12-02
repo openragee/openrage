@@ -86,7 +86,12 @@ fn where_nothing_stands_in_the_light_the_traced_mask_lights_the_frame_as_the_sha
         }
         let traced = TracedMask::new(device, queue, Arc::clone(&walk), Arc::clone(&arena), 1);
         scene.trace_with(Some(traced.expect("the device runs the walk")));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while scene.traced_state() == TracedState::Building {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for TracedState::Building to settle"
+            );
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(scene.traced_state(), TracedState::Ready);

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use glam::Vec2;
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Pass, Program, SignatureElement};
 use thiserror::Error;
 
@@ -102,12 +102,12 @@ pub fn quad_vertices(
 
 /// The programs of a pass that binds a vertex stage and at most a pixel stage.
 pub fn pair_of(pass: &Pass) -> Option<(&String, Option<&String>)> {
-    let vertex = pass.stages.get(&ShaderStageKind::Vertex)?;
+    let vertex = pass.stages.get(&ShaderStage::Vertex)?;
     let others = pass
         .stages
         .keys()
-        .any(|s| !matches!(s, ShaderStageKind::Vertex | ShaderStageKind::Pixel));
-    (!others).then(|| (vertex, pass.stages.get(&ShaderStageKind::Pixel)))
+        .any(|s| !matches!(s, ShaderStage::Vertex | ShaderStage::Pixel));
+    (!others).then(|| (vertex, pass.stages.get(&ShaderStage::Pixel)))
 }
 
 /// A quad rendered with the vertex program `vertex` of `pack` and, when given, its pixel program `pixel`, into a `size`-square target.

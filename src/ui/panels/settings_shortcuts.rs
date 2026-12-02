@@ -478,7 +478,7 @@ mod tests {
         let page = shell
             .state
             .panels
-            .get::<crate::ui::panels::settings::SettingsUiState>();
+            .get_or_default_mut::<crate::ui::panels::settings::SettingsUiState>();
         page.query = "show grid".into();
         capture(&mut shell, Action::ShowGrid, egui::Key::F);
         let losing = ["Frame selection", "Quick look"];

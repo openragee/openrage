@@ -881,7 +881,7 @@ pub const COMMANDS: &[Spec] = &[
         run: |state, _| {
             let find = state
                 .panels
-                .get::<panels::text_editor::find_panel::CrossDocFindState>();
+                .get_or_default_mut::<panels::text_editor::find_panel::CrossDocFindState>();
             find.visible = true;
             find.want_focus = true;
         },

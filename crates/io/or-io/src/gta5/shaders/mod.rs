@@ -2,6 +2,8 @@
 //! `.sps` presets a title ships, the material parameter database built from
 //! them, and the manifests of the baked shader packs.
 
+use serde::{Deserialize, Serialize};
+
 #[cfg(feature = "fxc")]
 pub mod fxc;
 #[cfg(feature = "gta6")]
@@ -19,3 +21,31 @@ pub mod spirv_pack;
 pub mod sps;
 #[cfg(feature = "gta6")]
 pub mod xdat;
+
+/// The stage a shader program runs at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShaderStage {
+    Vertex,
+    Pixel,
+    Geometry,
+    Hull,
+    Domain,
+    Compute,
+    Unknown,
+}
+
+impl ShaderStage {
+    #[must_use]
+    pub fn short_code(self) -> &'static str {
+        match self {
+            Self::Vertex => "VS",
+            Self::Pixel => "PS",
+            Self::Geometry => "GS",
+            Self::Hull => "HS",
+            Self::Domain => "DS",
+            Self::Compute => "CS",
+            Self::Unknown => "??",
+        }
+    }
+}

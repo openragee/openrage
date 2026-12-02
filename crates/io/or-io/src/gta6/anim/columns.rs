@@ -34,8 +34,18 @@ impl ColumnParameter {
 }
 
 /// The parameter and component `column` names among the motion's `properties`.
-pub fn column_parameter(properties: &[Record], column: Column) -> Result<ColumnParameter, String> {
-    resolve(&parameters(properties)?, column)
+pub fn column_parameter(
+    properties: &[Record],
+    column: Column,
+) -> Result<ColumnParameter, crate::Error> {
+    let params = parameters(properties).map_err(|why| crate::Error::Invalid {
+        what: "animation column parameter".into(),
+        why,
+    })?;
+    resolve(&params, column).map_err(|why| crate::Error::Invalid {
+        what: "animation column parameter".into(),
+        why,
+    })
 }
 
 /// Whether every column of `typed`, if a database, names a parameter's component, no two alike.

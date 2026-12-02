@@ -168,8 +168,8 @@ fn an_effect_s_programs_are_read_by_seek_translated_once_and_kept_as_a_pack_of_r
             (pixel.as_str(), xdat(0, b"TEXCOORD").len())
         ]
     );
-    assert_eq!(found.done[0].1.stage, ShaderStageKind::Vertex);
-    assert_eq!(found.done[1].1.stage, ShaderStageKind::Pixel);
+    assert_eq!(found.done[0].1.stage, ShaderStage::Vertex);
+    assert_eq!(found.done[1].1.stage, ShaderStage::Pixel);
     assert!(found.keys.iter().any(|((p, b, at), (k, skinned))| {
         p == &path && *b == BASE && *at == programs[0].at && k == &vertex && *skinned
     }));
@@ -182,8 +182,8 @@ fn an_effect_s_programs_are_read_by_seek_translated_once_and_kept_as_a_pack_of_r
     let techniques: Vec<&str> = effect.techniques.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(techniques, vec!["drawskinned"]);
     let stages = &effect.techniques[0].passes[0].stages;
-    assert_eq!(stages[&ShaderStageKind::Vertex], vertex);
-    assert_eq!(stages[&ShaderStageKind::Pixel], pixel);
+    assert_eq!(stages[&ShaderStage::Vertex], vertex);
+    assert_eq!(stages[&ShaderStage::Pixel], pixel);
 
     let mut shaders = Shaders::default();
     assert_eq!(merge(&mut shaders, found), (0, 2));

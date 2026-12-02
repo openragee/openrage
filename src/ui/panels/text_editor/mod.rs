@@ -55,7 +55,7 @@ impl crate::ui::panel_state::PanelState for TextHistory {
 
 /// Before a frame is drawn: what the editor said in the last one is what the commands of this one read.
 pub fn new_frame(state: &mut AppState) {
-    let history = state.panels.get::<TextHistory>();
+    let history = state.panels.get_or_default_mut::<TextHistory>();
     history.live = std::mem::take(&mut history.seen);
     front_the_document_tab(state);
 }
@@ -65,7 +65,7 @@ fn front_the_document_tab(state: &mut AppState) {
     use crate::ui::panels::registry::ids;
     let ws = state.active_workspace;
     let now = state.active_document.map(|doc| (doc, ws));
-    let fitted = &mut state.panels.get::<TextHistory>().fitted;
+    let fitted = &mut state.panels.get_or_default_mut::<TextHistory>().fitted;
     if now.is_none() || std::mem::replace(fitted, now) == now {
         return;
     }
@@ -99,7 +99,7 @@ fn has_text_view(payload: &DocPayload) -> bool {
 
 /// Whether Edit ▸ Undo (or Redo, with `undo` false) is the text editor's: it shows the document in front and has a step to take.
 pub fn offers(state: &AppState, undo: bool) -> bool {
-    state.panels.peek::<TextHistory>().is_some_and(|h| {
+    state.panels.get::<TextHistory>().is_some_and(|h| {
         let step = if undo { h.can_undo } else { h.can_redo };
         h.live && step && h.doc.is_some() && h.doc == state.active_document
     })
@@ -107,7 +107,7 @@ pub fn offers(state: &AppState, undo: bool) -> bool {
 
 /// Have the editor undo, or redo, a step at its next paint.
 pub fn ask(state: &mut AppState, undo: bool) {
-    state.panels.get::<TextHistory>().asked = Some(undo);
+    state.panels.get_or_default_mut::<TextHistory>().asked = Some(undo);
 }
 
 fn note_history(
@@ -116,7 +116,7 @@ fn note_history(
     editor: &editor_state::EditorStateHandle,
 ) {
     let editor = editor.lock().expect("editor state poisoned");
-    let history = app_state.panels.get::<TextHistory>();
+    let history = app_state.panels.get_or_default_mut::<TextHistory>();
     history.doc = Some(doc);
     history.can_undo = !editor.history.undo.is_empty();
     history.can_redo = !editor.history.redo.is_empty();
@@ -220,7 +220,11 @@ fn draw_text_doc(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: crate::sta
         Language::from_path(app_state.document(doc_id).and_then(|d| d.path.as_deref()));
     let keys = find_keys(ui, &app_state.prefs);
 
-    let asked = app_state.panels.get::<TextHistory>().asked.take();
+    let asked = app_state
+        .panels
+        .get_or_default_mut::<TextHistory>()
+        .asked
+        .take();
     let edited = {
         let Some(doc) = app_state.document_mut(doc_id) else {
             empty_state(ui);
@@ -307,7 +311,11 @@ fn draw_meta_doc(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: crate::sta
     }
     let keys = find_keys(ui, &app_state.prefs);
 
-    let asked = app_state.panels.get::<TextHistory>().asked.take();
+    let asked = app_state
+        .panels
+        .get_or_default_mut::<TextHistory>()
+        .asked
+        .take();
     let edited = {
         let Some(doc) = app_state.document_mut(doc_id) else {
             empty_state(ui);

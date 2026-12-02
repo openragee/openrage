@@ -40,14 +40,14 @@ impl AppState {
             ));
             return;
         };
-        let packages = (self.panels.peek::<Gta6Mods>())
+        let packages = (self.panels.get::<Gta6Mods>())
             .map(|mods| mods.packages.clone())
             .unwrap_or_default();
         let job = Running::new(tr!(
             "Comparing the archives the mod packages changed under {install} with their kept originals",
             install = install.display()
         ));
-        self.panels.get::<Gta6Mods>().running = Some(Arc::clone(&job));
+        self.panels.get_or_default_mut::<Gta6Mods>().running = Some(Arc::clone(&job));
         std::thread::spawn(move || {
             let compared = rpf9_table::keys().and_then(|keys| {
                 let resolver = rpf9_table::resolver();
@@ -78,7 +78,7 @@ impl AppState {
         );
         self.jobs
             .record(JobKind::ModPackage, Outcome::Done(Then::Nothing), said);
-        self.panels.get::<Gta6Mods>().changes = Some(changes);
+        self.panels.get_or_default_mut::<Gta6Mods>().changes = Some(changes);
     }
 
     /// Open row `at` of the last comparison in the Files tree, as a double click on its row there does.
@@ -86,7 +86,7 @@ impl AppState {
         let Some(install) = self.gta6_mods_install() else {
             return;
         };
-        let change = (self.panels.peek::<Gta6Mods>())
+        let change = (self.panels.get::<Gta6Mods>())
             .and_then(|mods| mods.changes.as_ref())
             .and_then(|changes| changes.rows.get(at))
             .cloned();

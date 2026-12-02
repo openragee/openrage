@@ -11,11 +11,11 @@ impl crate::ui::panel_state::PanelState for AboutModal {
 }
 
 pub fn open_about(state: &mut AppState) {
-    state.panels.get::<AboutModal>().open = true;
+    state.panels.get_or_default_mut::<AboutModal>().open = true;
 }
 
 pub fn draw_about_modal(ctx: &egui::Context, state: &mut AppState) {
-    if !state.panels.get::<AboutModal>().open {
+    if !state.panels.get::<AboutModal>().is_some_and(|m| m.open) {
         return;
     }
     let mut keep_open = true;
@@ -26,7 +26,7 @@ pub fn draw_about_modal(ctx: &egui::Context, state: &mut AppState) {
         .open(&mut keep_open)
         .show(ctx, |ui| draw_body(ui, state));
     if !keep_open {
-        state.panels.get::<AboutModal>().open = false;
+        state.panels.get_or_default_mut::<AboutModal>().open = false;
     }
 }
 
@@ -84,10 +84,10 @@ fn draw_body(ui: &mut egui::Ui, state: &mut AppState) {
                     state,
                     crate::ui::panels::settings::SettingsCategory::Shortcuts,
                 );
-                state.panels.get::<AboutModal>().open = false;
+                state.panels.get_or_default_mut::<AboutModal>().open = false;
             }
             if ui.button(tr!("Close")).clicked() {
-                state.panels.get::<AboutModal>().open = false;
+                state.panels.get_or_default_mut::<AboutModal>().open = false;
             }
         });
         ui.add_space(theme::SPACING_TIGHT);

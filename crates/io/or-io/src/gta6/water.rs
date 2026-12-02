@@ -61,7 +61,7 @@ const QUAD: &[(u32, u32, u8)] = &[
 #[derive(Debug, thiserror::Error)]
 pub enum WaterError {
     #[error("the water document's type table and blocks do not read: {0}")]
-    Model(MetaError),
+    Model(#[source] MetaError),
     #[error("the document's root is of type {0:#010X}, not WaterData")]
     NotWater(u32),
     #[error("the water document declares {class} with member {member:#010X} elsewhere than at {offset:#X} with type {code:#04X}")]

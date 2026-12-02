@@ -36,7 +36,7 @@ zip = { workspace = true, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 # The images a test drops: TGA and Radiance HDR on top of the PNG, JPEG and BMP the workspace turns on.
-image = { workspace = true, features = ["tga", "hdr"] }
+image = { workspace = true, features = ["png", "jpeg", "bmp", "tga", "hdr"] }
 # The shared corpus and the metadata corpus the checks read.
 or-test-support.workspace = true
 # The pack and the package a test reads a build back from.

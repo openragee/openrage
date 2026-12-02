@@ -171,7 +171,7 @@ fn names(sections: &Rpf9Sections, name: u32, parent: Option<u32>) -> bool {
 impl AppState {
     /// Whether a removal the World screen started is still reading the maps it renumbers.
     pub fn world_removal_runs(&self) -> bool {
-        let job = self.workbench.maps.world_removal.as_ref();
+        let job = self.workbench.maps.gta6.world_removal.as_ref();
         job.is_some_and(|job| !job.has_ended())
     }
 
@@ -266,20 +266,23 @@ impl AppState {
                 };
                 remove(sections, read, place, &archetypes).map(Some)
             };
-            let outcome =
-                or_world::pool::or_on_panic("a removal of the GTA VI world", run, Ok(None));
+            let outcome = or_world::pool::or_on_panic(
+                "a removal of the GTA VI world",
+                run,
+                Err("The removal stopped unexpectedly".into()),
+            );
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
-        self.workbench.maps.world_removal = Some(job);
+        self.workbench.maps.gta6.world_removal = Some(job);
         Ok(())
     }
 
     /// Say in the job list how the removal the World screen started went, and make it where it was made: called once a frame.
     pub(in crate::state) fn poll_world_removal(&mut self) {
-        if !(self.workbench.maps.world_removal.as_ref()).is_some_and(WorldRemoval::has_ended) {
+        if !(self.workbench.maps.gta6.world_removal.as_ref()).is_some_and(WorldRemoval::has_ended) {
             return;
         }
-        let Some(job) = self.workbench.maps.world_removal.take() else {
+        let Some(job) = self.workbench.maps.gta6.world_removal.take() else {
             return;
         };
         let ended = job.ended.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -378,14 +381,14 @@ impl AppState {
         group.extend(top(self, doc));
         laid.push(job.map.clone());
         if group.len() > 1 {
-            self.workbench.maps.world_groups.push(group);
+            self.workbench.maps.gta6.world_groups.push(group);
         }
         // What was selected is gone, and each map the removal touched is drawn as its document holds it now.
         if let Some(session) = self.world.session() {
             session.clear_pick();
         }
         for path in laid {
-            self.workbench.maps.world_document = Some(path);
+            self.workbench.maps.gta6.world_document = Some(path);
             self.world_follows_the_documents();
         }
         self.world_fit_is_asked(&job.map);
@@ -408,7 +411,7 @@ impl AppState {
         id: u64,
         direction: EditDirection,
     ) {
-        let groups = &self.workbench.maps.world_groups;
+        let groups = &self.workbench.maps.gta6.world_groups;
         let Some(group) = groups
             .iter()
             .find(|group| group.contains(&(doc, id)))

@@ -81,7 +81,7 @@ fn the_question_is_asked_before_anything_is_installed_and_a_no_changes_nothing()
         !state.add_gta6_package(first.clone()),
         "a folder is listed once"
     );
-    let mods = state.panels.peek::<Gta6Mods>().expect("the list is held");
+    let mods = state.panels.get::<Gta6Mods>().expect("the list is held");
     assert_eq!(mods.folders, [first.clone(), second.clone()]);
     assert_eq!(mods.conflicts.len(), 1, "both change one row");
 
@@ -124,7 +124,7 @@ fn the_question_is_asked_before_anything_is_installed_and_a_no_changes_nothing()
     state.move_gta6_package(1, true);
     let mut again = app_on(install.path());
     again.refresh_gta6_packages();
-    let mods = again.panels.peek::<Gta6Mods>().expect("the list is held");
+    let mods = again.panels.get::<Gta6Mods>().expect("the list is held");
     assert_eq!(mods.folders, [second, first]);
     assert_eq!(files_under(install.path()), before);
 }

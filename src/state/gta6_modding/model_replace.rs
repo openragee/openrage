@@ -11,7 +11,7 @@ use or_interchange::Scene;
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Role, Rpf9Sections};
 use or_io::gta6::headerless::{
     read_dictionary, read_drawable, read_drawable_with_bound, Drawable, Entry, Geometry,
-    GeometryAt, HeaderlessError, Resource,
+    GeometryAt, HeaderlessError,
 };
 
 use crate::state::document::Document;
@@ -141,29 +141,7 @@ fn made(archive: &Path, offset: u64, earlier: &[Held], new: &Held) -> Result<Mad
     Ok((geometry, d.box_min, d.box_max, lines))
 }
 
-/// The drawable of `resource` that `code` names: its own or its fragment's for `None`, a
-/// dictionary's entry otherwise.
-fn drawable_in(resource: &mut Resource, code: Option<u32>) -> Option<&mut Drawable> {
-    match (resource, code) {
-        (Resource::Drawable(d), None) => Some(d),
-        (Resource::DrawableWithBound(r), None) => Some(&mut r.drawable),
-        (Resource::Dictionary(dict), Some(code)) => {
-            (dict.entries.iter_mut()).find_map(|(c, e)| match e {
-                Ok(Entry::Drawable(d)) if *c == code => Some(&mut **d),
-                _ => None,
-            })
-        }
-        _ => None,
-    }
-}
-
-/// That drawable of a document's payload, while no other holder of the body is reading it.
-fn drawable_mut(payload: &mut DocPayload, code: Option<u32>) -> Option<&mut Drawable> {
-    let DocPayload::Gta6Drawable(resource) = payload else {
-        return None;
-    };
-    drawable_in(Arc::get_mut(resource)?, code)
-}
+use super::super::gta6_gltf_import::drawable_mut;
 
 fn geometry_mut(
     payload: &mut DocPayload,

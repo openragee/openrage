@@ -421,7 +421,7 @@ impl AppState {
 
     /// Whether a package job runs, saying so where one does.
     pub(super) fn gta6_package_job_runs(&mut self) -> bool {
-        let runs = (self.panels.peek::<Gta6Mods>()).is_some_and(|m| m.running.is_some());
+        let runs = (self.panels.get::<Gta6Mods>()).is_some_and(|m| m.running.is_some());
         if runs {
             self.show_error_toast(tr!(
                 "A mod package job is running: this waits until it ends"
@@ -463,13 +463,13 @@ impl AppState {
             return;
         }
         if let Some(rows) = self.gta6_package_rows(false) {
-            self.panels.get::<Gta6Mods>().asking = Some(rows.len());
+            self.panels.get_or_default_mut::<Gta6Mods>().asking = Some(rows.len());
         }
     }
 
     /// Make the package of the edits, which says `about` of itself, into a folder the user picks.
     pub(crate) fn make_gta6_package(&mut self, about: About) {
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         mods.asking = None;
         mods.about = about.clone();
         let Some(dir) = file_dialogs::pick_folder(tr!("Folder of the mod package")) else {
@@ -498,22 +498,25 @@ impl AppState {
             "Making the mod package {name}",
             name = about.name.trim()
         ));
-        self.panels.get::<Gta6Mods>().running = Some(Arc::clone(&job));
+        self.panels.get_or_default_mut::<Gta6Mods>().running = Some(Arc::clone(&job));
         std::thread::spawn(move || {
-            let made = write_package(&dir, &about, &rows, &mut |done, total| {
-                job.tick(done, total)
-            });
-            let ended = match made {
-                // A stop seen after the last tick removes the package it finished.
-                Ok(_) if job.cancel.is_set() => {
-                    let _ = std::fs::remove_dir_all(dir.join(BODIES));
-                    let _ = std::fs::remove_file(dir.join(MANIFEST));
-                    Ended::Stopped
+            let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let made = write_package(&dir, &about, &rows, &mut |done, total| {
+                    job.tick(done, total)
+                });
+                match made {
+                    // A stop seen after the last tick removes the package it finished.
+                    Ok(_) if job.cancel.is_set() => {
+                        let _ = std::fs::remove_dir_all(dir.join(BODIES));
+                        let _ = std::fs::remove_file(dir.join(MANIFEST));
+                        Ended::Stopped
+                    }
+                    _ if job.cancel.is_set() => Ended::Stopped,
+                    Ok(count) => Ended::Made { dir, count },
+                    Err(why) => Ended::Failed(why),
                 }
-                _ if job.cancel.is_set() => Ended::Stopped,
-                Ok(count) => Ended::Made { dir, count },
-                Err(why) => Ended::Failed(why),
-            };
+            }))
+            .unwrap_or_else(|_| Ended::Failed("The mod package build stopped unexpectedly".into()));
             job.end(ended);
         });
         true
@@ -521,7 +524,7 @@ impl AppState {
 
     /// The package job running now, as the job list draws it.
     pub(in crate::state) fn mod_package_job(&self) -> Option<RunningJob> {
-        let job = self.panels.peek::<Gta6Mods>()?.running.as_ref()?;
+        let job = self.panels.get::<Gta6Mods>()?.running.as_ref()?;
         let at = job.progress.snapshot();
         let detail = match at.total {
             0 => String::new(),
@@ -542,7 +545,7 @@ impl AppState {
 
     /// Stop the package job running: it ends at its next part, leaving no package it was making.
     pub(in crate::state) fn stop_mod_package(&mut self) -> bool {
-        if let Some(job) = (self.panels.peek::<Gta6Mods>()).and_then(|m| m.running.as_ref()) {
+        if let Some(job) = (self.panels.get::<Gta6Mods>()).and_then(|m| m.running.as_ref()) {
             job.cancel.set();
         }
         false
@@ -550,13 +553,13 @@ impl AppState {
 
     /// Say how the package job ended, once it has.
     pub(in crate::state) fn poll_mod_packages(&mut self) {
-        let Some(job) = (self.panels.peek::<Gta6Mods>()).and_then(|m| m.running.clone()) else {
+        let Some(job) = (self.panels.get::<Gta6Mods>()).and_then(|m| m.running.clone()) else {
             return;
         };
         let Some(ended) = job.take_ended() else {
             return;
         };
-        self.panels.get::<Gta6Mods>().running = None;
+        self.panels.get_or_default_mut::<Gta6Mods>().running = None;
         let kind = JobKind::ModPackage;
         match ended {
             Ended::Made { dir, count } => {

@@ -323,10 +323,16 @@ pub fn supplied_path(dir: &Path) -> PathBuf {
 }
 
 /// Keeps `bytes`, a tables file the user supplied, under `dir`, and says where; a file that does not read is not kept.
-pub fn keep_supplied(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
-    super::supplied::read(bytes).map_err(|refused| refused.to_string())?;
+pub fn keep_supplied(dir: &Path, bytes: &[u8]) -> Result<PathBuf, crate::Error> {
+    super::supplied::read(bytes).map_err(|refused| crate::Error::Invalid {
+        what: "supplied BCPack tables".into(),
+        why: refused.to_string(),
+    })?;
     let path = supplied_path(dir);
-    write_whole(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    write_whole(&path, bytes).map_err(|source| crate::Error::FileWriteFailed {
+        path: path.clone(),
+        source,
+    })?;
     Ok(path)
 }
 

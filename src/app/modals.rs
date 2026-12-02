@@ -33,7 +33,7 @@ pub(crate) fn draw_editor_overlays(ctx: &Context, app_state: &mut AppState) {
         .flatten();
     let job_list = app_state
         .panels
-        .peek::<JobList>()
+        .get::<JobList>()
         .and_then(|list| list.drawn);
     let dodge: Vec<egui::Rect> = job_list.into_iter().chain(tour).collect();
     if let Some(action) = draw_toasts(ctx, &mut app_state.toasts, &dodge) {

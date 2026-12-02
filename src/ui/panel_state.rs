@@ -19,7 +19,7 @@ impl std::fmt::Debug for PanelStore {
 }
 
 impl PanelStore {
-    pub fn get<T: PanelState>(&mut self) -> &mut T {
+    pub fn get_or_default_mut<T: PanelState>(&mut self) -> &mut T {
         let (_, slot) = self
             .slots
             .entry(TypeId::of::<T>())
@@ -28,7 +28,7 @@ impl PanelStore {
             .expect("slot keyed by TypeId::of::<T>() always holds T")
     }
 
-    pub fn peek<T: PanelState>(&self) -> Option<&T> {
+    pub fn get<T: PanelState>(&self) -> Option<&T> {
         self.slots.get(&TypeId::of::<T>())?.1.downcast_ref::<T>()
     }
 
@@ -80,20 +80,20 @@ mod tests {
     #[test]
     fn a_taken_slot_reads_as_default_and_the_put_back_wins() {
         let mut store = PanelStore::default();
-        store.get::<Counter>().hits = 9;
+        store.get_or_default_mut::<Counter>().hits = 9;
 
         let mine = store.take::<Counter>();
         assert_eq!(mine.hits, 9);
         assert_eq!(
-            store.get::<Counter>().hits,
+            store.get_or_default_mut::<Counter>().hits,
             0,
             "a taken slot must read as Default — this is the hazard, not a bug"
         );
-        store.get::<Counter>().hits = 4;
+        store.get_or_default_mut::<Counter>().hits = 4;
 
         store.put(mine);
         assert_eq!(
-            store.get::<Counter>().hits,
+            store.get_or_default_mut::<Counter>().hits,
             9,
             "the put-back discards what was written while the slot was taken"
         );
@@ -125,7 +125,7 @@ mod tests {
             }
             fn draw(&self, ui: &mut egui::Ui, ctx: &mut PanelContext<'_>) {
                 let selected = ctx.state.selection.current().map(|(_, id)| id);
-                let scratch = ctx.state.panels.get::<Scratch>();
+                let scratch = ctx.state.panels.get_or_default_mut::<Scratch>();
                 scratch.draws += 1;
                 scratch.last_seen_selection = selected;
                 ui.label(format!("drawn {} time(s)", scratch.draws));
@@ -151,7 +151,7 @@ mod tests {
             });
         }
 
-        let scratch = state.panels.get::<Scratch>();
+        let scratch = state.panels.get_or_default_mut::<Scratch>();
         assert_eq!(
             scratch.draws, 3,
             "the panel's own state did not survive between frames"

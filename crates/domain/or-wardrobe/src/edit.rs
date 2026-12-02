@@ -29,7 +29,7 @@ pub enum Error {
     #[error("{0}")]
     Model(#[from] model::Error),
     #[error("{0}: {1}")]
-    Io(String, std::io::Error),
+    Io(String, #[source] std::io::Error),
     #[error("the pack has no garment with the id {0}")]
     NoSuchGarment(String),
     #[error("{0}")]
@@ -37,7 +37,11 @@ pub enum Error {
     #[error("stopped before it was done, so nothing was changed")]
     Stopped,
     #[error("{refused}; and {left} could not be put back as it was")]
-    NotPutBack { refused: Box<Error>, left: String },
+    NotPutBack {
+        #[source]
+        refused: Box<Error>,
+        left: String,
+    },
 }
 
 /// Read the pack in `folder`, change it and write it back; nothing is written when the change fails.

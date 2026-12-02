@@ -35,7 +35,7 @@ fn pinned_and_focused() -> (AppState, DocumentId, DocumentId) {
     let pinned = particles(&mut state, &["pinned"]);
     let active = particles(&mut state, &["active"]);
     state.set_active_document(active);
-    state.panels.get::<InspectorUiState>().pinned = Some((pinned, ypt_effect_id(0)));
+    state.panels.get_or_default_mut::<InspectorUiState>().pinned = Some((pinned, ypt_effect_id(0)));
     let ws = state.active_workspace;
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::DETAILS);
     (state, pinned, active)
@@ -159,7 +159,8 @@ fn the_live_evolution_sliders_are_named_for_the_effect_the_preview_plays() {
     // The preview plays what the Outline selects.
     state.selection.select(doc, ypt_effect_id(playing));
     state.tick_sim();
-    state.panels.get::<InspectorUiState>().pinned = Some((doc, ypt_effect_id(pinned)));
+    state.panels.get_or_default_mut::<InspectorUiState>().pinned =
+        Some((doc, ypt_effect_id(pinned)));
     let painted: Vec<String> = (texts(&Inspector::default().frame(&mut state, Vec::new())))
         .into_iter()
         .map(|(text, _)| text)

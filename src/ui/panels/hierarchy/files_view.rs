@@ -34,7 +34,7 @@ impl crate::ui::panel_state::PanelState for FilesViewUi {
 }
 
 pub(super) fn view_ui(state: &mut AppState) -> &mut FilesViewUi {
-    state.panels.get::<FilesViewUi>()
+    state.panels.get_or_default_mut::<FilesViewUi>()
 }
 
 /// The location a folder is gone to by: the document itself for its root, which has no row.

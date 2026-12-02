@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use or_io::gta5::shaders::sgd5_pack::pack_effect;
-use or_io::gta5::shaders::spirv_pack::{Pass, Production, ShaderStageKind, SpirvPack};
+use or_io::gta5::shaders::spirv_pack::{Pass, Production, ShaderStage, SpirvPack};
 use or_io::gta6::headerless::{
     Drawable, Geometry, Model, Palette, Parameter, ParameterValue, Resource, Shader, Vertices,
 };
@@ -98,7 +98,7 @@ fn a_geometry_the_pack_draws_nothing_of_is_left_out_before_its_material_is_made(
 #[test]
 fn a_pack_draws_an_effect_only_where_a_technique_of_it_has_a_pass() {
     let mut pass = Pass::default();
-    pass.stages.insert(ShaderStageKind::Vertex, "v".to_string());
+    pass.stages.insert(ShaderStage::Vertex, "v".to_string());
     let mut manifest = SpirvPack::new(Production {
         translator: String::new(),
         legalizer: String::new(),

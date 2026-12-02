@@ -145,18 +145,8 @@ egui_extras = { version = "0.34", features = ["file", "image", "svg"] }
 # badges). 9000+ tintable vector glyphs, registered as a fallback font
 # so existing labels keep their Proportional rendering.
 egui-phosphor = { version = "0.12", features = ["regular"] }
-image = { version = "0.25", default-features = false, features = [
-    "png",
-    "jpeg",
-    # `ico` + `bmp` are needed by the PE-icon extraction path in
-    # `state::game_discovery`: modern game executables embed a 256×256
-    # PNG-encoded entry inside an `RT_ICON` resource (handled by `png`),
-    # but the synthetic-ICO fallback for older / smaller entries needs
-    # the ICO container codec, which in turn pulls in BMP for
-    # DIB-encoded sub-images.
-    "ico",
-    "bmp",
-] }
+# Each crate names the image codecs it builds.
+image = { version = "0.25", default-features = false }
 
 # Windowing
 winit = "0.30.13"
@@ -298,7 +288,9 @@ dirs.workspace = true
 # PE resource extraction (auto-discovery of game install icons)
 pelite.workspace = true
 # `webp` for the pictures `openrage --photo` writes.
-image = { workspace = true, features = ["webp"] }
+# `ico` + `bmp` are needed by the PE-icon extraction path in `state::game_discovery`;
+# `webp` decodes game-picker and browser assets.
+image = { workspace = true, features = ["png", "jpeg", "ico", "bmp", "webp"] }
 
 # Phase F: filesystem-event-driven file watcher. Used by
 # `state::file_watcher` to surface external YPT edits without
@@ -525,7 +517,7 @@ opt-level = 3
 # `png` is the on-disk + ICO sub-image format; `jpeg` lets a replacement
 # source be a JPEG (the build script always re-emits a real PNG into
 # `OUT_DIR`).
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { workspace = true, features = ["png", "jpeg"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

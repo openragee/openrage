@@ -453,7 +453,14 @@ impl AppState {
         );
         let archive = archive.to_path_buf();
         std::thread::spawn(move || {
-            let outcome = find_cells(&archive, &finds, &wanted, &cancel, &progress);
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                find_cells(&archive, &finds, &wanted, &cancel, &progress)
+            }))
+            .unwrap_or_else(|_| {
+                Err(Some(
+                    "The neighbour cell search stopped unexpectedly".into(),
+                ))
+            });
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         self.neighbour_search = Some(found);

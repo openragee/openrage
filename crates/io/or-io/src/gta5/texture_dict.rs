@@ -7,7 +7,9 @@ use crate::Generation;
 /// The Legacy texture and the header it embeds.
 pub mod gen8 {
     use super::super::shared::PgDictionary;
-    use crate::codec::texture::{decode_level, save_png, GrcTextureFormat, TextureSource};
+    #[cfg(feature = "texture-decode")]
+    use crate::codec::texture::{decode_level, save_png};
+    use crate::codec::texture::{GrcTextureFormat, TextureSource};
     use crate::decl::*;
     use crate::Generation;
 
@@ -113,6 +115,7 @@ pub mod gen8 {
 
     impl GrcTexture {
         /// Writes the first stored mip to `path` as a PNG.
+        #[cfg(feature = "texture-decode")]
         pub fn to_png(&self, path: impl AsRef<std::path::Path>) -> crate::Result<()> {
             save_png(path, &decode_level(self, 0)?)
         }
@@ -224,9 +227,9 @@ pub mod gen8 {
 #[cfg(feature = "gen9")]
 pub mod gen9 {
     use super::super::shared::PgDictionary;
-    use crate::codec::texture::{
-        decode_level, save_png, DxgiFormat, GrcTextureFormat, TextureSource,
-    };
+    #[cfg(feature = "texture-decode")]
+    use crate::codec::texture::{decode_level, save_png};
+    use crate::codec::texture::{DxgiFormat, GrcTextureFormat, TextureSource};
     use crate::decl::*;
     use crate::Generation;
 
@@ -422,6 +425,7 @@ pub mod gen9 {
 
     impl GrcTextureG9 {
         /// Writes the first stored mip to `path` as a PNG; a swizzled tile mode is refused.
+        #[cfg(feature = "texture-decode")]
         pub fn to_png(&self, path: impl AsRef<std::path::Path>) -> crate::Result<()> {
             // Only Auto and Linear store the payload row by row; every other mode swizzles it.
             if !matches!(self.tile_mode.get(), TileMode::Auto | TileMode::Linear) {
@@ -596,7 +600,7 @@ pub fn validate(image: Image<'_>, root: usize, target: Generation) -> Result<(),
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "texture-decode"))]
 mod tests {
     use super::super::shared::PgDictionary;
     use super::gen8::GrcTexture;

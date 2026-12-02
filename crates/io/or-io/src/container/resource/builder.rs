@@ -60,12 +60,16 @@ impl DatResourceSizes {
         }
     }
 
-    pub fn to_flags(&self) -> u32 {
-        debug_assert!(
-            self.validate_tail_chunks(),
-            "Invalid tail chunk configuration for leaf_shift={}: has_tail2={}, has_tail4={}, has_tail8={}, has_tail16={}",
-            self.leaf_shift, self.has_tail2, self.has_tail4, self.has_tail8, self.has_tail16
-        );
+    pub fn to_flags(&self) -> Result<u32, Error> {
+        if !self.validate_tail_chunks() {
+            return Err(Error::Invalid {
+                what: format!("RSC7 tail chunks for leaf_shift={}", self.leaf_shift),
+                why: format!(
+                    "has_tail2={}, has_tail4={}, has_tail8={}, has_tail16={} is not valid for this shift",
+                    self.has_tail2, self.has_tail4, self.has_tail8, self.has_tail16
+                ),
+            });
+        }
 
         let mut flags = 0u32;
         flags |= (self.leaf_shift as u32) & 0xF;
@@ -87,10 +91,10 @@ impl DatResourceSizes {
             flags |= 1 << 27;
         }
         flags |= ((self.version as u32) & 0xF) << 28;
-        flags
+        Ok(flags)
     }
 
-    pub fn get_size(&self, leaf_size: u32) -> u32 {
+    pub fn size(&self, leaf_size: u32) -> u32 {
         let base_chunk_size = (leaf_size as u64) << (self.leaf_shift.min(31) as u64);
 
         let main_chunks = ((self.head16_count as u64) << 4)
@@ -148,7 +152,7 @@ impl DatResourceSizes {
         main.or(tail).unwrap_or(0).min(u32::MAX as u64) as u32
     }
 
-    pub fn get_chunk_count(&self) -> u32 {
+    pub fn chunk_count(&self) -> u32 {
         (self.head16_count as u32)
             + (self.head8_count as u32)
             + (self.head4_count as u32)
@@ -272,7 +276,7 @@ pub fn dat_encode_flags(data_size: u32, leaf_size: u32, version: u8) -> Result<u
         let base_chunk_size = (leaf_size as u64) << leaf_shift;
 
         if let Some(sizes) = try_fit_size(data_size, base_chunk_size, leaf_shift, version) {
-            return Ok(sizes.to_flags());
+            return sizes.to_flags();
         }
     }
     Err(Error::Invalid {
@@ -399,8 +403,8 @@ fn try_fit_size(
         return None;
     }
 
-    let allocated = sizes.get_size(RSC_VIRTUAL_LEAF_SIZE);
-    if allocated >= data_size && sizes.get_chunk_count() > 0 {
+    let allocated = sizes.size(RSC_VIRTUAL_LEAF_SIZE);
+    if allocated >= data_size && sizes.chunk_count() > 0 {
         Some(sizes)
     } else {
         None
@@ -472,8 +476,18 @@ mod tests {
     fn test_dat_resource_sizes_roundtrip() {
         let original_flags = 0xD30C0407u32;
         let sizes = DatResourceSizes::from_flags(original_flags);
-        let roundtrip = sizes.to_flags();
+        let roundtrip = sizes.to_flags().expect("valid flags");
         assert_eq!(original_flags, roundtrip, "Flags roundtrip failed");
+    }
+
+    #[test]
+    fn to_flags_refuses_invalid_tail_chunks() {
+        let bad = DatResourceSizes {
+            leaf_shift: 0,
+            has_tail2: true,
+            ..Default::default()
+        };
+        assert!(matches!(bad.to_flags(), Err(Error::Invalid { .. })));
     }
 
     #[test]

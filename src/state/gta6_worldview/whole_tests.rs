@@ -310,7 +310,7 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
     assert_eq!(errors(&state), Vec::<String>::new());
     assert!(state.world_removal_runs() || state.documents.len() == 3);
     until(&mut state, "the removal", |state| {
-        !state.world_removal_runs() && state.workbench.maps.world_removal.is_none()
+        !state.world_removal_runs() && state.workbench.maps.gta6.world_removal.is_none()
     });
     assert_eq!(errors(&state), Vec::<String>::new());
     assert_eq!(state.documents.len(), 3, "the map and the two it renumbers");
@@ -331,8 +331,8 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
     assert_eq!(held(&child).entities[0].parent_index, 2);
     assert_eq!(held(&parent).entities[0].num_children, 1);
     // One group of three steps, nothing selected, and the world draws each of the three from its document.
-    assert_eq!(state.workbench.maps.world_groups.len(), 1);
-    assert_eq!(state.workbench.maps.world_groups[0].len(), 3);
+    assert_eq!(state.workbench.maps.gta6.world_groups.len(), 1);
+    assert_eq!(state.workbench.maps.gta6.world_groups[0].len(), 3);
     let session = state.world.session().expect("a session");
     assert!(matches!(session.picking(), Picking::Nothing));
     assert_eq!(session.laid_documents().len(), 3);
@@ -530,7 +530,7 @@ fn the_key_of_delete_pressed_while_gta_vis_view_holds_the_keyboard_takes_out_wha
     frame(&ctx, &mut state, &mut text, vec![key(egui::Key::Delete)]);
     assert_eq!(errors(&state), Vec::<String>::new());
     until(&mut state, "the removal", |state| {
-        !state.world_removal_runs() && state.workbench.maps.world_removal.is_none()
+        !state.world_removal_runs() && state.workbench.maps.gta6.world_removal.is_none()
     });
     assert_eq!(errors(&state), Vec::<String>::new());
     assert_eq!(
@@ -596,7 +596,7 @@ fn read_ends(state: &AppState) {
         assert!(Instant::now() < limit, "the removal's worker did not end");
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert!(state.workbench.maps.world_removal.is_some());
+    assert!(state.workbench.maps.gta6.world_removal.is_some());
 }
 
 #[test]
@@ -633,7 +633,7 @@ fn a_removal_one_of_its_maps_cannot_take_is_made_in_none_of_them() {
         let (_, undo) = written(&state, path);
         assert_eq!(undo, None, "a step was left in {}", path.display());
     }
-    assert!(state.workbench.maps.world_groups.is_empty());
+    assert!(state.workbench.maps.gta6.world_groups.is_empty());
     assert_eq!(held(&map).entities.len(), 4);
     assert_eq!(held(&parent).entities[0].num_children, 2);
 }
@@ -750,7 +750,7 @@ fn what_is_selected_is_changed_and_taken_out_only_where_its_maps_document_holds_
     };
     state.delete_world_selection();
     not_it(&state);
-    assert!(state.workbench.maps.world_removal.is_none());
+    assert!(state.workbench.maps.gta6.world_removal.is_none());
     state.toasts.clear();
     state.move_world_selection(Vec3::from(at(1)) + Vec3::Z);
     not_it(&state);

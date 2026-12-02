@@ -75,7 +75,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut crate::state::AppState) {
 
         let expanded_rows = state
             .panels
-            .peek::<AnimTimelineState>()
+            .get::<AnimTimelineState>()
             .map(|s| s.0.rows.clone())
             .unwrap_or_default();
         YcdTimelineSource::new(dictionary, clip, &binding.skeleton, &|id| {
@@ -138,7 +138,7 @@ fn draw_key_controls(
     };
     let selected: Vec<(u16, or_anim::EditTrack)> = state
         .panels
-        .get::<AnimTimelineState>()
+        .get_or_default_mut::<AnimTimelineState>()
         .0
         .selected_rows
         .iter()

@@ -70,11 +70,16 @@ impl EffectsRead {
             Arc::clone(&read.ended),
         );
         std::thread::spawn(move || {
-            let outcome = match work(&cancel, &progress) {
-                Ok(count) => EffectsEnded::Read(count),
-                Err(_) if cancel.is_set() => EffectsEnded::Stopped,
-                Err(why) => EffectsEnded::Failed(why),
-            };
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match work(&cancel, &progress) {
+                    Ok(count) => EffectsEnded::Read(count),
+                    Err(_) if cancel.is_set() => EffectsEnded::Stopped,
+                    Err(why) => EffectsEnded::Failed(why),
+                }
+            }))
+            .unwrap_or_else(|_| {
+                EffectsEnded::Failed("The effects read stopped unexpectedly".into())
+            });
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         read

@@ -71,11 +71,17 @@ fn draws_far(
         colour_attachments: Some(1),
     };
     let mut pipelines = MeshletPipelines::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let scene = loop {
         let surfaces = std::slice::from_ref(&surface);
         let size = (SIZE, SIZE);
         match MeshletScene::prepare(device, queue, &mut pipelines, surfaces, size, &frame)? {
-            None => std::thread::sleep(std::time::Duration::from_millis(5)),
+            None => {
+                if std::time::Instant::now() >= deadline {
+                    return Err("timed out waiting for MeshletScene::prepare".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             Some(scene) => break scene,
         }
     };

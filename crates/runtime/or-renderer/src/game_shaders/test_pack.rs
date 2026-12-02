@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use or_io::gta5::shaders::spirv_pack::ShaderStageKind;
+use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{
     module_path, Binding, BindingClass, ConstantBuffer, Effect, Fidelity, NagaReach, Outcome, Pass,
     Production, Program, Reach, Reflection, RenderState, SignatureElement, SpirvPack, Technique,
@@ -101,7 +101,7 @@ impl PackBuilder {
     pub fn program(
         mut self,
         key: &str,
-        stage: ShaderStageKind,
+        stage: ShaderStage,
         source: &str,
         reflection: Reflection,
     ) -> Self {
@@ -127,7 +127,7 @@ impl PackBuilder {
     }
 
     /// An effect with one technique of one pass running the programs given.
-    pub fn effect(self, name: &str, technique: &str, stages: &[(ShaderStageKind, &str)]) -> Self {
+    pub fn effect(self, name: &str, technique: &str, stages: &[(ShaderStage, &str)]) -> Self {
         self.effect_stating(name, technique, stages, &[])
     }
 
@@ -136,7 +136,7 @@ impl PackBuilder {
         mut self,
         name: &str,
         technique: &str,
-        stages: &[(ShaderStageKind, &str)],
+        stages: &[(ShaderStage, &str)],
         states: &[(u32, u32)],
     ) -> Self {
         self.manifest.effects.push(Effect {

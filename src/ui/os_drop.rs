@@ -29,12 +29,12 @@ impl crate::ui::panel_state::PanelState for ProjectArea {
 
 /// The dock drew the Project workspace in `rect`: a drop on it imports.
 pub fn note_project_area(ctx: &egui::Context, state: &mut AppState, rect: egui::Rect) {
-    state.panels.get::<ProjectArea>().0 = Some((rect, ctx.cumulative_pass_nr()));
+    state.panels.get_or_default_mut::<ProjectArea>().0 = Some((rect, ctx.cumulative_pass_nr()));
 }
 
 /// The Project workspace's rectangle as drawn in this pass, none when it was not drawn.
 fn project_area(ctx: &egui::Context, state: &AppState) -> Option<egui::Rect> {
-    let (rect, pass) = state.panels.peek::<ProjectArea>()?.0?;
+    let (rect, pass) = state.panels.get::<ProjectArea>()?.0?;
     (pass == ctx.cumulative_pass_nr()).then_some(rect)
 }
 
@@ -392,7 +392,7 @@ fn drag_out(ctx: &egui::Context, state: &mut AppState) {
     let nodes = state.selection.dragged(doc, node);
     let staging = staging_dir("openrage-drag");
     match state.stage_drag_out(doc, &nodes, &staging) {
-        Ok(paths) => state.panels.get::<DragOutRequest>().paths = paths,
+        Ok(paths) => state.panels.get_or_default_mut::<DragOutRequest>().paths = paths,
         Err(e) => state.show_error_toast(e),
     }
 }

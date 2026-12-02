@@ -145,7 +145,7 @@ impl AppState {
     /// Whether the package list was read for another install than the active GTA VI one.
     pub(crate) fn gta6_packages_stale(&self) -> bool {
         let install = self.gta6_mods_install();
-        (self.panels.peek::<Gta6Mods>()).is_none_or(|mods| mods.read_for != install)
+        (self.panels.get::<Gta6Mods>()).is_none_or(|mods| mods.read_for != install)
     }
 
     /// Read the package folders listed for the active GTA VI install again, with what it holds installed.
@@ -156,7 +156,7 @@ impl AppState {
             .unwrap_or_default();
         let installed =
             (install.as_deref()).map(|i| gta6_mod::installed(i).map_err(|e| e.to_string()));
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         mods.read_for = install;
         mods.installed = installed;
         mods.changes = None;
@@ -177,7 +177,7 @@ impl AppState {
 
     /// Keep the list as it is now, and its conflicts with it.
     fn gta6_packages_changed(&mut self) {
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         mods.conflicts = conflicts(&mods.packages);
         let Some(install) = mods.read_for.clone() else {
             return;
@@ -206,7 +206,7 @@ impl AppState {
         if self.gta6_packages_stale() {
             self.refresh_gta6_packages();
         }
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         let refused = if mods.read_for.is_none() {
             Err(tr!("Choose a GTA VI install first: a package is installed into one").to_string())
         } else if mods.folders.contains(&folder) {
@@ -234,7 +234,7 @@ impl AppState {
 
     /// Take the package at `at` out of the list, which applies nothing.
     pub(crate) fn drop_gta6_package(&mut self, at: usize) {
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         if at >= mods.folders.len() {
             return;
         }
@@ -245,7 +245,7 @@ impl AppState {
 
     /// Take the folder listed at `at` that did not read out of the list.
     pub(crate) fn drop_unread_gta6_package(&mut self, at: usize) {
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         if at < mods.unread.len() {
             mods.unread.remove(at);
             self.gta6_packages_changed();
@@ -254,7 +254,7 @@ impl AppState {
 
     /// Move the package at `at` one place earlier (`up`) or later, which applies nothing.
     pub(crate) fn move_gta6_package(&mut self, at: usize, up: bool) {
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         let to = match up {
             true => at.checked_sub(1),
             false => Some(at + 1).filter(|&to| to < mods.folders.len()),
@@ -276,7 +276,7 @@ impl AppState {
         if self.gta6_packages_stale() {
             self.refresh_gta6_packages();
         }
-        let mods = self.panels.get::<Gta6Mods>();
+        let mods = self.panels.get_or_default_mut::<Gta6Mods>();
         let Some(install) = mods.read_for.clone() else {
             self.show_error_toast(tr!(
                 "Choose a GTA VI install first: a package is installed into one"
@@ -319,7 +319,7 @@ impl AppState {
 
     /// The question waiting before the game folder is touched.
     pub(crate) fn gta6_apply_question(&self) -> Option<&Apply> {
-        self.panels.peek::<Gta6Mods>()?.question.as_ref()
+        self.panels.get::<Gta6Mods>()?.question.as_ref()
     }
 
     /// Answer the question: yes alone brings the game folder to what it named, as a listed job.
@@ -328,7 +328,7 @@ impl AppState {
         if go && self.gta6_package_job_runs() {
             return;
         }
-        let Some(asked) = self.panels.get::<Gta6Mods>().question.take() else {
+        let Some(asked) = self.panels.get_or_default_mut::<Gta6Mods>().question.take() else {
             return;
         };
         if !go {
@@ -344,7 +344,7 @@ impl AppState {
                 install = asked.install.display()
             ),
         });
-        self.panels.get::<Gta6Mods>().running = Some(Arc::clone(&job));
+        self.panels.get_or_default_mut::<Gta6Mods>().running = Some(Arc::clone(&job));
         std::thread::spawn(move || {
             // A stop that came after the moves began does not stop them, so what ended wins.
             let ended = match apply(&asked.install, &asked, &job) {

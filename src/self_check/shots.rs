@@ -210,7 +210,7 @@ impl Shell {
             Step::ProjectMenu => {
                 state
                     .panels
-                    .get::<crate::ui::panels::status_bar::ProjectMenu>()
+                    .get_or_default_mut::<crate::ui::panels::status_bar::ProjectMenu>()
                     .open = true;
             }
             Step::Workspace(ws) => state.active_workspace = *ws,
@@ -331,7 +331,10 @@ impl Shell {
                 println!("shot  {}", path.display());
             }
             Step::Settings { name, category } => {
-                state.panels.get::<SettingsUiState>().category = *category;
+                state
+                    .panels
+                    .get_or_default_mut::<SettingsUiState>()
+                    .category = *category;
                 let path = out.join(format!("{name}.png"));
                 self.window_shot(
                     state,
@@ -464,23 +467,16 @@ impl Shell {
     ) -> Result<(), String> {
         self.stop_once_lost(state)?;
         or_transport::clock::tick();
-        state.poll_load_result();
-        state.poll_save_result();
         // No dialog opens in a script, so a document never saved stays unsaved and its close is called off.
-        state.drive_close(|_, _| None);
-        state.poll_key_extraction();
-        state.poll_material_palette_load();
-        state.poll_clip_regions_load();
-        state.poll_shader_definitions();
-        state.poll_game_discovery();
-        state.poll_expansions();
-        state.tick_navigation();
-        state.poll_extract_job();
         // ⚠ A hold skips every poller of `poll_jobs`: the workbench's takes the build's and the cook's results.
-        if !self.held {
-            state.poll_jobs();
-        }
-        state.update_toasts();
+        state.tick_frame(
+            crate::state::jobs::FrameTickOptions {
+                poll_jobs: !self.held,
+                auto_bake_game_pack: false,
+                load_plugins: false,
+            },
+            |_, _| None,
+        );
 
         self.bridge.begin_frame();
         state.tick_previews();

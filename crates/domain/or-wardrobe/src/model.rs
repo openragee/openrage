@@ -21,9 +21,9 @@ pub const SCHEMA: u32 = 4;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}: {1}")]
-    Io(String, std::io::Error),
+    Io(String, #[source] std::io::Error),
     #[error("{0} is not a wardrobe: {1}")]
-    Json(String, serde_json::Error),
+    Json(String, #[source] serde_json::Error),
     #[error("{0} is not a wardrobe: its format is `{1}`, not `{FORMAT}`")]
     Format(String, String),
     #[error(

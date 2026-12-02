@@ -123,7 +123,12 @@ fn ask_project(
     let waits = script.read.project.is_none()
         && script.archive.is_some()
         && app_state.gta6_script_job(doc_id).is_none();
-    if !waits || app_state.panels.get::<ScriptAsk>().project_asked {
+    if !waits
+        || app_state
+            .panels
+            .get::<ScriptAsk>()
+            .is_some_and(|a| a.project_asked)
+    {
         return;
     }
     let title = tr!("Build the project of this archive?");
@@ -145,7 +150,7 @@ fn ask_project(
     let Some(build) = answer else {
         return;
     };
-    let asked = app_state.panels.get::<ScriptAsk>();
+    let asked = app_state.panels.get_or_default_mut::<ScriptAsk>();
     (asked.project_asked, asked.project_wanted) = (true, build);
     if build {
         app_state.build_gta6_project(doc_id);
@@ -164,7 +169,7 @@ pub(super) fn draw(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: Document
         return;
     };
     // ⚠ Before anything is drawn: the caret of the text before may lie past the end of this one.
-    let landed = &mut app_state.panels.get::<ScriptAsk>().landed;
+    let landed = &mut app_state.panels.get_or_default_mut::<ScriptAsk>().landed;
     if let Some(place) = landed.iter().position(|(doc, _)| *doc == doc_id) {
         let (_, line) = landed.remove(place);
         renewed(&mut state, &script.source, line);
@@ -221,9 +226,9 @@ pub(super) fn draw(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: Document
                 .is_some_and(|at| body_rect.contains(at));
             i.pointer.primary_clicked() && i.modifiers.command && inside
         });
-    let mut asked = std::mem::take(app_state.panels.get::<ScriptAsk>());
+    let mut asked = std::mem::take(app_state.panels.get_or_default_mut::<ScriptAsk>());
     // Another script's source written anew waits for the paint of that source.
-    app_state.panels.get::<ScriptAsk>().landed = std::mem::take(&mut asked.landed);
+    app_state.panels.get_or_default_mut::<ScriptAsk>().landed = std::mem::take(&mut asked.landed);
     let definition = asked.definition || clicked || pressed.contains(&Action::ScriptGoToDefinition);
     let references = asked.references || pressed.contains(&Action::ScriptFindReferences);
     if !definition && !references {

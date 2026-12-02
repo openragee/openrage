@@ -119,7 +119,8 @@ impl AwcFile {
                     // streams state a rate the game plays at and frames at 32,000 Hz.
                     let frames_at = codec::mpeg_frame_rate(&old)
                         .unwrap_or(if stream_rate > 40_000 { 48_000 } else { 32_000 });
-                    let mp3 = codec::encode_mp3(pcm, frames_at, MP3_KBPS).map_err(Refused)?;
+                    let mp3 = codec::encode_mp3(pcm, frames_at, MP3_KBPS)
+                        .map_err(|e| Refused(e.to_string()))?;
                     samples = mp3.samples;
                     let heard = codec::decode(&mp3.data, samples, Codec::Mp3, Accumulator::Clamped)
                         .ok_or_else(|| Refused("the new MP3 frames do not decode".to_string()))?;

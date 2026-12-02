@@ -59,6 +59,12 @@ impl<'window> Renderer<'window> {
         }
     }
 
+    fn reconfigure(&mut self) {
+        self.context
+            .surface
+            .configure(&self.context.device, &self.context.config);
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             debug!("Ignoring resize to zero dimension: {}x{}", width, height);
@@ -73,9 +79,7 @@ impl<'window> Renderer<'window> {
         debug!("Resizing surface: {}x{}", width, height);
         self.context.config.width = width;
         self.context.config.height = height;
-        self.context
-            .surface
-            .configure(&self.context.device, &self.context.config);
+        self.reconfigure();
     }
 
     pub fn render_frame(&mut self) -> Result<(), RenderError> {
@@ -141,15 +145,17 @@ impl<'window> Renderer<'window> {
         Ok(())
     }
 
-    pub fn render_frame_with_recovery(&mut self) {
+    pub fn render_frame_with_recovery(&mut self) -> Result<(), RenderError> {
         match self.render_frame() {
-            Ok(_) => {}
+            Ok(()) => Ok(()),
             Err(RenderError::SurfaceUnavailable(status)) => {
-                warn!(%status, "Surface unavailable, reconfiguring");
-                self.resize(self.context.config.width, self.context.config.height);
+                warn!(%status, "Surface unavailable, reconfiguring and retrying frame");
+                self.reconfigure();
+                self.render_frame()
             }
             Err(e) => {
                 warn!("Render frame error: {}", e);
+                Err(e)
             }
         }
     }

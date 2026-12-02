@@ -2,22 +2,29 @@
 //! PNG, over any texture that implements [`TextureSource`].
 
 pub mod format;
+#[cfg(feature = "texture-decode")]
 pub mod image;
+#[cfg(feature = "texture-decode")]
 pub mod mipmap;
+#[cfg(feature = "texture-decode")]
 pub mod png;
 
 #[cfg(feature = "dds")]
 pub use format::format_of_dds;
 pub use format::{fourcc, DecodeSupport, DxgiFormat, GrcDX11InfoBits, GrcTextureFormat};
+#[cfg(feature = "texture-decode")]
 pub use image::{
     decode_texture_data, decode_texture_hdr, encode_texture_data, Channel, ChannelView, HdrImage,
     RgbaImage, Tonemap, MAX_DECODE_DIMENSION,
 };
+#[cfg(feature = "texture-decode")]
 pub use mipmap::{
     generate_mip_chain, generate_mip_chain_with, max_mip_levels, resize_rgba, AlphaRule, MipFilter,
 };
+#[cfg(feature = "texture-decode")]
 pub use png::{decode_png, encode_png, load_png, save_png};
 
+#[cfg(any(feature = "texture-decode", feature = "dds"))]
 use crate::error::{Error, Result};
 
 /// What the codec reads of a texture: its pixel format and its stored mip chain.
@@ -32,6 +39,7 @@ pub trait TextureSource {
 }
 
 /// One stored mip of `texture`, decoded to RGBA8 and marked with its colour space.
+#[cfg(feature = "texture-decode")]
 pub fn decode_level<T: TextureSource + ?Sized>(texture: &T, level: u32) -> Result<RgbaImage> {
     let levels = texture.stored_levels().max(1);
     if level >= levels {

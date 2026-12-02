@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use or_interchange::gltf::{self, Container};
 use or_io::container::rpf::{write_rpf9_resource, Rpf9Form};
+use or_io::gta6::headerless::Resource;
 
 use super::*;
 use crate::state::opening_an_rpf9_archive::settle;

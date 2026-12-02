@@ -195,7 +195,10 @@ fn only_a_drawable() -> String {
 
 /// The drawable of `resource` that `code` names: its own or its fragment's for `None`, a
 /// dictionary's entry otherwise.
-fn drawable_in(resource: &mut Resource, code: Option<u32>) -> Option<&mut Drawable> {
+pub(in crate::state) fn drawable_in(
+    resource: &mut Resource,
+    code: Option<u32>,
+) -> Option<&mut Drawable> {
     match (resource, code) {
         (Resource::Drawable(d), None) => Some(d),
         (Resource::DrawableWithBound(r), None) => Some(&mut r.drawable),
@@ -210,7 +213,10 @@ fn drawable_in(resource: &mut Resource, code: Option<u32>) -> Option<&mut Drawab
 }
 
 /// That drawable of a document's payload, while no other holder of the body is reading it.
-fn drawable_mut(payload: &mut DocPayload, code: Option<u32>) -> Option<&mut Drawable> {
+pub(in crate::state) fn drawable_mut(
+    payload: &mut DocPayload,
+    code: Option<u32>,
+) -> Option<&mut Drawable> {
     let DocPayload::Gta6Drawable(resource) = payload else {
         return None;
     };

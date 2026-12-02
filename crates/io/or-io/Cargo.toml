@@ -60,14 +60,14 @@ zopfli = { version = "0.8", default-features = false, features = ["std", "zlib"]
 # S3TC rule that BC2/BC3 colour blocks are always 4-colour (`only_opaque`),
 # which texture2ddecoder gets wrong, and because `bc6h_float` gives real HDR
 # rather than a clamped tone-map.
-bcdec_rs = "0.2"
+bcdec_rs = { version = "0.2", optional = true }
 # ETC2 and EAC, which bcdec_rs does not implement; also the independent test
 # oracle for BC1, BC4, BC5 and BC7.
-texture2ddecoder = "0.1"
+texture2ddecoder = { version = "0.1", optional = true }
 # PNG in and out. Mips are resampled by `codec::texture::mipmap` instead,
 # because they are filtered in linear premultiplied space and must stay
 # bit-reproducible across machines. `authoring` adds the import formats.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { workspace = true, features = ["png"], optional = true }
 # BC1-BC5 encode: a pure-Rust libsquish port, deterministic under rayon
 # because each block writes a disjoint range.
 texpresso = { version = "2.0.2", features = ["rayon"], optional = true }
@@ -76,10 +76,12 @@ texpresso = { version = "2.0.2", features = ["rayon"], optional = true }
 intel_tex_2 = { version = "0.5", optional = true }
 
 [features]
-default = ["gta5", "gen9", "archives", "crypto", "bundled-keys", "dds", "oodle"]
+default = ["gta5", "gen9", "archives", "crypto", "bundled-keys", "dds", "oodle", "texture-decode"]
 # GTA V's declarations; `gen9` adds the Enhanced target's.
 gta5 = []
 gen9 = ["gta5"]
+# BCn/ETC2 pixel decode, mipmap resampling, and PNG read/write.
+texture-decode = ["dep:bcdec_rs", "dep:texture2ddecoder", "dep:image"]
 # Every RPF and IMG version, with no key: an archive that needs one is refused.
 archives = ["dep:ruzstd"]
 # Decodes an Oodle-compressed RPF8 body.
@@ -90,7 +92,7 @@ crypto = ["archives", "dep:aes", "dep:sha1", "dep:bincode"]
 # CodeWalker's key snapshot (D18). Masked with the game's AES key, so it opens
 # nothing without the user's own executable.
 bundled-keys = ["crypto"]
-dds = []
+dds = ["texture-decode"]
 # `.fxc` effects, and assembling the shader definition database from them.
 fxc = ["gta5"]
 # `.awc` audio, whose key is extracted with the others.
@@ -101,7 +103,7 @@ gfx = []
 rel = []
 # GTA VI's formats, read, its `.ttpf` texture packs, written, and the scan of
 # its RPF9 archives that finds them.
-gta6 = ["archives", "dep:sha2", "dep:zopfli", "dep:bytemuck", "dep:quick-xml"]
+gta6 = ["archives", "texture-decode", "dep:sha2", "dep:zopfli", "dep:bytemuck", "dep:quick-xml"]
 # Without these the executable is read whole, and the key scan and the NG
 # encrypt derivation run on one thread.
 mmap = ["dep:memmap2"]
@@ -109,7 +111,7 @@ rayon = ["dep:rayon"]
 # PSO, RBM and RBF0 metadata and its XML; a schema snapshot is `bincode`.
 meta = ["dep:quick-xml", "dep:bincode"]
 # BCn encode, mip chains for encoding, and image import (JPEG, BMP, TGA, TIFF, Radiance HDR, OpenEXR, DDS, and a PSD read here).
-authoring = ["dds", "dep:texpresso", "image/jpeg", "image/bmp", "image/tga", "image/tiff", "image/hdr", "image/exr"]
+authoring = ["dds", "texture-decode", "dep:texpresso", "image?/jpeg", "image?/bmp", "image?/tga", "image?/tiff", "image?/hdr", "image?/exr"]
 # Made-up coder streams and a made-up tables file, which the tests of the crates above build
 # their packs from: the coder's test helpers, built outside a test.
 made-up = ["gta6"]

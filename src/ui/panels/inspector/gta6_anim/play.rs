@@ -62,7 +62,7 @@ pub(crate) struct Posed<'a> {
 
 /// The pose an animation of an open GTA VI body holds on an open model, if one does.
 pub(crate) fn posed(state: &AppState) -> Option<Posed<'_>> {
-    let play = state.panels.peek::<PlayState>()?;
+    let play = state.panels.get::<PlayState>()?;
     let model = play.model.as_ref()?;
     state.document(play.doc?)?;
     state.document(model.doc)?;
@@ -84,7 +84,7 @@ pub(crate) fn drawn(state: &AppState) -> Option<Posed<'_>> {
     let shows = match state.active_workspace {
         Workspace::Animation => state
             .panels
-            .peek::<PlayState>()
+            .get::<PlayState>()
             .is_some_and(|p| p.doc == Some(active.id)),
         _ => active.kind == DocumentKind::Gta6Drawable,
     };
@@ -97,7 +97,7 @@ pub(crate) fn model_drawn(state: &AppState) -> Option<(DocumentId, bool)> {
         return None;
     }
     let active = state.active_document()?;
-    let play = state.panels.peek::<PlayState>()?;
+    let play = state.panels.get::<PlayState>()?;
     let model = play
         .model
         .as_ref()

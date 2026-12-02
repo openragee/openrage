@@ -226,16 +226,16 @@ fn what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_wh
     assert_ne!(before, Workspace::Map);
 
     // A body nothing is opening and no document holds: what was asked of it is let go.
-    state.workbench.maps.wanted = Some((lost, 1));
+    state.workbench.maps.gta6.wanted = Some((lost, 1));
     state.select_what_was_wanted_on_the_map();
-    assert_eq!(state.workbench.maps.wanted, None);
+    assert_eq!(state.workbench.maps.gta6.wanted, None);
 
     // A body still on its way is waited for, and nothing is selected meanwhile.
-    state.workbench.maps.wanted = Some((map_path.clone(), 1));
+    state.workbench.maps.gta6.wanted = Some((map_path.clone(), 1));
     state.pending_loads.push_back(map_path.clone());
     state.select_what_was_wanted_on_the_map();
     assert_eq!(
-        state.workbench.maps.wanted,
+        state.workbench.maps.gta6.wanted,
         Some((map_path.clone(), 1)),
         "it is on its way"
     );
@@ -253,6 +253,6 @@ fn what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_wh
         kind: PickKind::Entity(1),
     };
     assert_eq!(state.workbench.maps.selected, Some(picked));
-    assert_eq!(state.workbench.maps.wanted, None);
+    assert_eq!(state.workbench.maps.gta6.wanted, None);
     assert_eq!(state.active_workspace, Workspace::Map);
 }

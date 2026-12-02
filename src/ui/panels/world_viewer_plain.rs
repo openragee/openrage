@@ -390,7 +390,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     state.world_follows_the_project();
     let pack_status = state.game_pack.status().short_label();
     let keyed = view_keys::edit_key(ui, &state.prefs);
-    let held = state.panels.get::<Capture>();
+    let held = state.panels.get_or_default_mut::<Capture>();
     let was_clean = held.clean;
     // A clean frame draws no control, so Escape is the way back from it.
     if held.clean && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -608,7 +608,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let aspect =
         (state.workbench.maps.world_tool.view).map_or(16.0 / 9.0, |[_, _, w, h]| w / h.max(1.0));
     let keys = ViewKeys::of(&state.prefs);
-    let fields = state.panels.get::<Fields>();
+    let fields = state.panels.get_or_default_mut::<Fields>();
     if fields.of != Some(game) {
         (fields.of, fields.options) = (Some(game), opened_with.clone());
     }
@@ -1076,9 +1076,9 @@ mod tests {
 
         // The Escape that leaves a clean frame leaves the selection alone.
         assert!(click(&ctx, &mut state, child).picked().is_some());
-        state.panels.get::<Capture>().clean = true;
+        state.panels.get_or_default_mut::<Capture>().clean = true;
         frame(&ctx, &mut state, vec![escape]);
-        assert!(!state.panels.get::<Capture>().clean);
+        assert!(!state.panels.get_or_default_mut::<Capture>().clean);
         let session = state.world_session().expect("the session is held");
         session.poll();
         assert!(session.picking().picked().is_some());

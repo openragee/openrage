@@ -159,7 +159,7 @@ pub fn reveal(state: &mut AppState) {
 }
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
-    let view = state.panels.get::<LogView>();
+    let view = state.panels.get_or_default_mut::<LogView>();
     view.refresh(log_buffer::global());
 
     ui.horizontal(|ui| {

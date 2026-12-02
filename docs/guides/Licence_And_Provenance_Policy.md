@@ -109,7 +109,7 @@ measurement behind each. Measure and write the test before opening a reference.
 
 ## What enforces it
 
-- `scripts/lint_provenance.ps1`, from the pre-commit hook and hosted CI,
+- `cargo xtask lint-provenance`, from the pre-commit hook and hosted CI,
   fails on any tracked file with a RAGE extension or named
   `schema_snapshot.bin`, and warns about untracked files no ignore rule covers
   that look like game content by extension or by an RSC7, PSIN or RPF7

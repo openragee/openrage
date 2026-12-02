@@ -35,7 +35,7 @@ pub enum Error {
     #[error("{0}")]
     Refused(String),
     #[error("{0}: {1}")]
-    Io(String, std::io::Error),
+    Io(String, #[source] std::io::Error),
     #[error("{0}")]
     Import(#[from] import::Error),
     #[error("{0}")]

@@ -143,3 +143,70 @@ fn append_slice(builder: &mut RopeBuilder, rope: &Rope, start_char: usize, end_c
         builder.append(chunk);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::panels::text_editor::search::{build_query, FindOptions};
+
+    #[test]
+    fn replace_worker_replaces_literals_and_regex_captures() {
+        let worker = ReplaceWorker::spawn();
+        let rope = Arc::new(Rope::from_str("foo 12 bar 34 foo"));
+
+        let q1 = build_query("foo", FindOptions::default()).unwrap();
+        assert!(worker.dispatch(ReplaceJob {
+            gen: 1,
+            rope: Arc::clone(&rope),
+            query: q1,
+            replacement: "baz".into(),
+            regex_replacement: false,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let u1 = loop {
+            if let Some(u) = worker.try_recv() {
+                break u;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for literal replace"
+            );
+            thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(u1.gen, 1);
+        assert_eq!(u1.match_count, 2);
+        assert_eq!(u1.after.unwrap().to_string(), "baz 12 bar 34 baz");
+
+        let q2 = build_query(
+            r"(\d+)",
+            FindOptions {
+                regex: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(worker.dispatch(ReplaceJob {
+            gen: 2,
+            rope,
+            query: q2,
+            replacement: "[$1]".into(),
+            regex_replacement: true,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let u2 = loop {
+            if let Some(u) = worker.try_recv() {
+                break u;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for regex replace"
+            );
+            thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(u2.gen, 2);
+        assert_eq!(u2.match_count, 2);
+        assert_eq!(u2.after.unwrap().to_string(), "foo [12] bar [34] foo");
+    }
+}

@@ -38,8 +38,7 @@ use crate::git;
 ///
 /// ⚠ Not `AGENTS.md`: it is tracked, so exempting it would keep the references
 /// out of the report and not out of a clone.
-const EXEMPT: [&str; 4] = [
-    "scripts/lint_provenance.ps1",
+const EXEMPT: [&str; 3] = [
     "crates/tools/xtask/src/provenance.rs",
     // The glue to the vendored C++ translator: it has to name its own `.cpp` and its includes.
     "crates/tools/or-shader-front/build.rs",
@@ -502,7 +501,6 @@ mod tests {
 
     #[test]
     fn the_exempt_and_foreign_and_binary_paths_are_skipped() {
-        assert!(skipped("scripts/lint_provenance.ps1"));
         assert!(skipped("crates/tools/xtask/src/provenance.rs"));
         assert!(skipped("external/x/a.cpp"));
         assert!(skipped("assets/a.png"));

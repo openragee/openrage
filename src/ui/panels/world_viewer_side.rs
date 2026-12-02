@@ -136,7 +136,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     };
     let fit = state.world_fit();
     let removing = state.world_removal_runs();
-    let mut typed = std::mem::take(&mut state.panels.get::<SelectionTyped>().typed);
+    let mut typed = std::mem::take(&mut state.panels.get_or_default_mut::<SelectionTyped>().typed);
     let mut selection = None;
     let mut viewer = gta6_worldview::viewer();
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -176,7 +176,7 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
             .show(ui, |ui| mount(ui, &mut viewer));
     });
     drop(viewer);
-    state.panels.get::<SelectionTyped>().typed = typed;
+    state.panels.get_or_default_mut::<SelectionTyped>().typed = typed;
     if let Some(asked) = selection {
         if selection_done(ui.ctx(), state, &picking, asked) {
             ui.ctx().request_repaint();
@@ -333,7 +333,7 @@ fn go_to(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
     let Some(index) = viewer.index.clone() else {
         return;
     };
-    let held = state.panels.get::<Places>();
+    let held = state.panels.get_or_default_mut::<Places>();
     // ⚠ The vocabulary is read on a worker after the first ask: the places are named again once it is served.
     let vocabulary = crate::state::gta6_names::vocabulary();
     let of = (
@@ -377,7 +377,7 @@ fn go_to(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
 fn camera(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
     ui.strong(tr!("Camera"));
     go_to(ui, state, viewer);
-    let overview = state.panels.get::<map::Overview>();
+    let overview = state.panels.get_or_default_mut::<map::Overview>();
     map::draw(ui, overview, viewer);
     // Inside, the interior and its room say where the camera is; outside, the map under it and the ground.
     match viewer.inside() {
@@ -494,7 +494,7 @@ fn streams(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
                     viewer.groups_chosen = false;
                 }
             }
-            let filter = &mut state.panels.get::<GroupFilter>().0;
+            let filter = &mut state.panels.get_or_default_mut::<GroupFilter>().0;
             let field = egui::TextEdit::singleline(filter)
                 .hint_text(tr!("Filter groups by name"))
                 .desired_width(f32::INFINITY);
@@ -540,7 +540,7 @@ fn streams(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
 
 /// The Capture section: a clean frame, the camera as a line a shots script reads, and a line to jump to.
 fn capture(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
-    let held = state.panels.get::<Capture>();
+    let held = state.panels.get_or_default_mut::<Capture>();
     ui.checkbox(&mut held.clean, tr!("Clean frame")).on_hover_text(tr!(
         "Draw the world alone over the whole window, with no line and no panel over it; Escape brings them back"
     ));

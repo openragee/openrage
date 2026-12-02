@@ -82,6 +82,7 @@ pub(super) fn frames_on(
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let mut pipelines = MeshletPipelines::default();
     let surfaces = [model];
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut scene = loop {
         let scene = MeshletScene::prepare(&device, &queue, &mut pipelines, &surfaces, size, &frame);
         match scene.expect("the scene prepares") {
@@ -89,7 +90,13 @@ pub(super) fn frames_on(
                 super::tests::light(&device, &queue, &scene);
                 break scene;
             }
-            None => std::thread::sleep(std::time::Duration::from_millis(5)),
+            None => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out waiting for MeshletScene::prepare"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         }
     };
     let colour = render_target(

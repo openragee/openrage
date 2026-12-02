@@ -204,7 +204,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) 
         ui.label(none.color(theme::TEXT_SECONDARY));
         return true;
     };
-    let panel = state.panels.get::<SceneTimelineState>();
+    let panel = state.panels.get_or_default_mut::<SceneTimelineState>();
     if panel.shown != Some(doc_id) {
         panel.shown = Some(doc_id);
         panel.scene = 0;

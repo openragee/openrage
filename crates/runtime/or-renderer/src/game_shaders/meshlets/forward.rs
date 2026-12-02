@@ -1031,6 +1031,7 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
         // The lit frame at the middle, where the square lies over the opaque surface.
         let mut middle = |premultiplied: [f32; 4]| -> [f32; 4] {
             let surfaces = [surface(), quad(premultiplied)];
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             let scene = loop {
                 match MeshletScene::prepare(
                     &device,
@@ -1044,7 +1045,13 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                         super::super::tests::light(&device, &queue, &scene);
                         break scene;
                     }
-                    Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    Ok(_) => {
+                        assert!(
+                            std::time::Instant::now() < deadline,
+                            "timed out waiting for forward MeshletScene::prepare"
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
                     Err(why) => panic!("the scene does not prepare: {why}"),
                 }
             };
@@ -1195,6 +1202,7 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
         // The lit frame and what the square lets through, at the middle.
         let mut middle = |two: [[f32; 4]; 2]| -> ([f32; 4], [f32; 4]) {
             let surfaces = [surface(), quad(two)];
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             let scene = loop {
                 match MeshletScene::prepare(
                     &device,
@@ -1208,7 +1216,13 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                         super::super::tests::light(&device, &queue, &scene);
                         break scene;
                     }
-                    Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    Ok(_) => {
+                        assert!(
+                            std::time::Instant::now() < deadline,
+                            "timed out waiting for forward MeshletScene::prepare"
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
                     Err(why) => panic!("the scene does not prepare: {why}"),
                 }
             };

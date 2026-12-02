@@ -199,7 +199,16 @@ impl ClipRegionsController {
 
     pub fn poll(&mut self) -> Option<ClipRegionsLoadResult> {
         let receiver = self.rx.as_ref()?;
-        let result = receiver.try_recv().ok()?;
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                tracing::warn!("Clip regions worker disconnected before sending");
+                self.rx = None;
+                self.status = ClipRegionsStatus::Failed;
+                return None;
+            }
+        };
         self.rx = None;
         match &result {
             ClipRegionsLoadResult::Success {

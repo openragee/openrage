@@ -262,9 +262,9 @@ fn project_menu(state: &mut AppState, frames: usize) -> Outcome {
 
     let shut = draw_unit(state, None, frames, |_| {})?;
     let open = draw_unit(state, None, frames, |state| {
-        state.panels.get::<ProjectMenu>().open = true;
+        state.panels.get_or_default_mut::<ProjectMenu>().open = true;
     });
-    state.panels.get::<ProjectMenu>().open = false;
+    state.panels.get_or_default_mut::<ProjectMenu>().open = false;
     let open = open?;
     if open.vertices > shut.vertices {
         Ok(open)

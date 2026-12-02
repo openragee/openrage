@@ -26,7 +26,7 @@ use crate::shop::{self, Offered, ShopReport};
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}: {1}")]
-    Io(String, std::io::Error),
+    Io(String, #[source] std::io::Error),
     #[error("{0}")]
     Model(#[from] model::Error),
     #[error("no model or texture of a freemode ped is named in {0}")]

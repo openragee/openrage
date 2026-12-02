@@ -18,11 +18,11 @@ impl PanelState for BatchWindow {
 }
 
 pub fn open(state: &mut AppState) {
-    state.panels.get::<BatchWindow>().open = true;
+    state.panels.get_or_default_mut::<BatchWindow>().open = true;
 }
 
 pub fn draw(ctx: &egui::Context, state: &mut AppState) {
-    if !state.panels.get::<BatchWindow>().open {
+    if !state.panels.get::<BatchWindow>().is_some_and(|m| m.open) {
         return;
     }
     let mut keep_open = true;
@@ -36,7 +36,7 @@ pub fn draw(ctx: &egui::Context, state: &mut AppState) {
         .open(&mut keep_open)
         .show(ctx, |ui| body(ui, state));
     if !keep_open {
-        state.panels.get::<BatchWindow>().open = false;
+        state.panels.get_or_default_mut::<BatchWindow>().open = false;
     }
 }
 

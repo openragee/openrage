@@ -17,7 +17,7 @@ impl crate::ui::panel_state::PanelState for JobList {
 }
 
 pub fn open(state: &mut AppState) {
-    state.panels.get::<JobList>().open = true;
+    state.panels.get_or_default_mut::<JobList>().open = true;
 }
 
 /// How tall a spinner is beside a line of small text: its own size would stand over the line and sit off it.
@@ -36,7 +36,7 @@ pub fn draw_indicator(ui: &mut egui::Ui, state: &mut AppState) {
     use egui_phosphor::regular as icon;
 
     let running = state.running_jobs();
-    let list = state.panels.get::<JobList>();
+    let list = state.panels.get_or_default_mut::<JobList>();
     list.drawn = None;
     let mut open = list.open;
     if running.is_empty() && state.jobs.ended().is_empty() && !open {
@@ -77,7 +77,7 @@ pub fn draw_indicator(ui: &mut egui::Ui, state: &mut AppState) {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .open_bool(&mut open)
         .show(|ui| click = draw_list(ui, &running, state.jobs.ended(), Some(440.0)));
-    let list = state.panels.get::<JobList>();
+    let list = state.panels.get_or_default_mut::<JobList>();
     list.open = open;
     list.drawn = shown.map(|shown| shown.response.rect);
     ui.separator();

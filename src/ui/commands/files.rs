@@ -403,7 +403,10 @@ pub(super) const PROPERTIES: Spec = Spec {
         run: |state, _, target| {
             if let Ok((doc, node)) = row_or_root(state, target) {
                 let shown = Some((doc, node.id));
-                state.panels.get::<hierarchy::FilesViewUi>().properties = shown;
+                state
+                    .panels
+                    .get_or_default_mut::<hierarchy::FilesViewUi>()
+                    .properties = shown;
                 let on_screen = state.active_workspace;
                 (state.workspace_docks)
                     .reveal(on_screen, crate::ui::panels::registry::ids::DETAILS);
@@ -720,7 +723,10 @@ fn rename(state: &mut AppState, _: &egui::Context, target: &Target) {
     let (id, name) = (node.id, node.name.clone());
     if centre {
         hierarchy::ui_state(state).start_rename_in_centre(doc, id, &name);
-        state.panels.get::<hierarchy::FilesViewUi>().scroll_to_focus = true;
+        state
+            .panels
+            .get_or_default_mut::<hierarchy::FilesViewUi>()
+            .scroll_to_focus = true;
     } else {
         hierarchy::ui_state(state).start_rename_rpf(doc, id, &name);
     }

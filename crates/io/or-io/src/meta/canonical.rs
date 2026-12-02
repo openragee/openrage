@@ -302,13 +302,13 @@ pub fn undeclared_members(instance: &MetaInstance) -> BTreeSet<String> {
 #[derive(Debug, thiserror::Error)]
 pub enum NotCanonical {
     #[error("the original does not read: {0}")]
-    Unreadable(MetaError),
+    Unreadable(#[source] MetaError),
     #[error("the first export and import is refused: {0}")]
-    FirstCycle(MetaError),
+    FirstCycle(#[source] MetaError),
     #[error("the first cycle's output does not read: {0}")]
-    FirstUnreadable(MetaError),
+    FirstUnreadable(#[source] MetaError),
     #[error("the second export and import is refused: {0}")]
-    SecondCycle(MetaError),
+    SecondCycle(#[source] MetaError),
     #[error("not a fixed point: C1 is {first} bytes, C2 is {second}, first difference at {at:#X}")]
     Moved {
         first: usize,

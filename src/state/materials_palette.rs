@@ -108,7 +108,23 @@ impl MaterialsPaletteController {
 
     pub fn poll(&mut self) -> Option<MaterialPaletteLoadResult> {
         let receiver = self.rx.as_ref()?;
-        let result = receiver.try_recv().ok()?;
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                tracing::warn!("Material palette worker disconnected before sending");
+                self.rx = None;
+                let gta_root = match &self.status {
+                    MaterialPaletteStatus::Loading { gta_root } => gta_root.clone(),
+                    _ => PathBuf::new(),
+                };
+                self.status = MaterialPaletteStatus::Failed {
+                    gta_root,
+                    message: "Material palette loader stopped unexpectedly".into(),
+                };
+                return None;
+            }
+        };
         self.rx = None;
         match &result {
             MaterialPaletteLoadResult::Success { gta_root, palette } => {

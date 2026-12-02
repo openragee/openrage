@@ -63,7 +63,7 @@ impl PanelState for Waiting {
 impl AppState {
     /// Keep a file's bytes for the load worker, which is busy; a path that waits already is kept once.
     pub(crate) fn wait_for_the_loader(&mut self, load: WaitingLoad) {
-        let waiting = &mut self.panels.get::<Waiting>().0;
+        let waiting = &mut self.panels.get_or_default_mut::<Waiting>().0;
         if !waiting.iter().any(|held| held.0 == load.0) {
             waiting.push_back(load);
         }
@@ -72,27 +72,27 @@ impl AppState {
     /// The file that has waited longest for the load worker.
     pub(crate) fn next_waiting_load(&mut self) -> Option<WaitingLoad> {
         // No store is made for a session that queued nothing.
-        self.panels.peek::<Waiting>()?;
-        self.panels.get::<Waiting>().0.pop_front()
+        self.panels.get::<Waiting>()?;
+        self.panels.get_or_default_mut::<Waiting>().0.pop_front()
     }
 
     /// Drop every file that waits for the load worker.
     pub(crate) fn forget_waiting_loads(&mut self) {
-        if self.panels.peek::<Waiting>().is_some() {
-            self.panels.get::<Waiting>().0.clear();
+        if self.panels.get::<Waiting>().is_some() {
+            self.panels.get_or_default_mut::<Waiting>().0.clear();
         }
     }
 
     /// The decompile in flight for `doc`.
     pub(crate) fn gta6_script_job(&self, doc: DocumentId) -> Option<&Job> {
-        self.panels.peek::<Jobs>()?.0.get(&doc)
+        self.panels.get::<Jobs>()?.0.get(&doc)
     }
 
     /// Stop the decompile in flight for `doc` once the function it is writing is written: what its thread makes is dropped.
     pub(crate) fn drop_gta6_script_job(&mut self, doc: DocumentId) {
         if let Some(job) = self.gta6_script_job(doc) {
             job.progress.stop();
-            self.panels.get::<Jobs>().0.remove(&doc);
+            self.panels.get_or_default_mut::<Jobs>().0.remove(&doc);
         }
     }
 
@@ -123,7 +123,10 @@ impl AppState {
         };
         let script = Arc::clone(script);
         // Built once a session: no script of the archive begins it again unasked.
-        self.panels.get::<Offered>().0.insert(archive.clone());
+        self.panels
+            .get_or_default_mut::<Offered>()
+            .0
+            .insert(archive.clone());
         let ask = script.ask();
         let asked = ask.clone();
         let building = Arc::new(Building::default());
@@ -170,7 +173,7 @@ impl AppState {
             slot,
         };
         // What the job it replaces makes lands nowhere, so its thread is not left to finish it.
-        if let Some(replaced) = self.panels.get::<Jobs>().0.insert(doc, job) {
+        if let Some(replaced) = self.panels.get_or_default_mut::<Jobs>().0.insert(doc, job) {
             replaced.progress.stop();
         }
         Ok(())
@@ -203,15 +206,15 @@ impl AppState {
     // ⚠ A build stopped or failed is not begun again: the inspector's button begins it.
     pub(super) fn build_wanted_gta6_project(&mut self) {
         // A build reads every program of an archive on every core for minutes: never unasked.
-        let asked = self.panels.peek::<ScriptAsk>();
+        let asked = self.panels.get::<ScriptAsk>();
         if !asked.is_some_and(|asked| asked.project_wanted) {
             return;
         }
-        let jobs = self.panels.peek::<Jobs>();
+        let jobs = self.panels.get::<Jobs>();
         if jobs.is_some_and(|jobs| jobs.0.values().any(|job| job.building.is_some())) {
             return;
         }
-        let offered = self.panels.peek::<Offered>();
+        let offered = self.panels.get::<Offered>();
         let wanted = self.documents.iter().find_map(|d| {
             let DocPayload::Gta6Script(script) = &d.payload else {
                 return None;
@@ -224,7 +227,10 @@ impl AppState {
             (!busy && !built).then(|| (d.id, archive.clone()))
         });
         if let Some((doc, archive)) = wanted {
-            self.panels.get::<Offered>().0.insert(archive);
+            self.panels
+                .get_or_default_mut::<Offered>()
+                .0
+                .insert(archive);
             self.build_gta6_project(doc);
         }
     }
@@ -232,18 +238,24 @@ impl AppState {
     /// Land each decompile that is done, drop and stop the job of a script that is closed, and begin the build a script of an archive waits for.
     pub(crate) fn poll_gta6_scripts(&mut self) {
         self.build_wanted_gta6_project();
-        let jobs = self.panels.peek::<Jobs>();
+        let jobs = self.panels.get::<Jobs>();
         if jobs.is_none_or(|jobs| jobs.0.is_empty()) {
             return;
         }
-        let docs: Vec<DocumentId> = self.panels.get::<Jobs>().0.keys().copied().collect();
+        let docs: Vec<DocumentId> = self
+            .panels
+            .get_or_default_mut::<Jobs>()
+            .0
+            .keys()
+            .copied()
+            .collect();
         for doc in docs {
             let open = matches!(
                 self.document(doc).map(|d| &d.payload),
                 Some(DocPayload::Gta6Script(_))
             );
             if !open {
-                if let Some(gone) = self.panels.get::<Jobs>().0.remove(&doc) {
+                if let Some(gone) = self.panels.get_or_default_mut::<Jobs>().0.remove(&doc) {
                     gone.progress.stop();
                 }
                 continue;
@@ -266,7 +278,7 @@ impl AppState {
                 (None, false) => continue,
             };
             let focus = job.focus;
-            self.panels.get::<Jobs>().0.remove(&doc);
+            self.panels.get_or_default_mut::<Jobs>().0.remove(&doc);
             self.land_gta6_script(doc, focus, done);
         }
     }
@@ -299,7 +311,7 @@ impl AppState {
             self.selection.select(doc, selected);
         }
         self.replace_gta6_script(doc, DocPayload::Gta6Script(Arc::new(script)));
-        let landed = &mut self.panels.get::<ScriptAsk>().landed;
+        let landed = &mut self.panels.get_or_default_mut::<ScriptAsk>().landed;
         landed.retain(|(held, _)| *held != doc);
         landed.push((doc, line));
     }

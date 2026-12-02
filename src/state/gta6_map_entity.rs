@@ -523,22 +523,25 @@ impl AppState {
             ended: Arc::clone(&ended),
         };
         std::thread::spawn(move || {
-            let outcome = (|| -> Ended {
-                let mut archetypes = archetypes;
-                let keys = (name, parents.as_slice());
-                let found = related(
-                    &archive,
-                    &offsets,
-                    &open,
-                    keys,
-                    &mut archetypes,
-                    (&cancel, &progress),
-                )?;
-                let Some(found) = found else {
-                    return Ok(None);
-                };
-                make(map_sections, found, edit, &archetypes).map(Some)
-            })();
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                (|| -> Ended {
+                    let mut archetypes = archetypes;
+                    let keys = (name, parents.as_slice());
+                    let found = related(
+                        &archive,
+                        &offsets,
+                        &open,
+                        keys,
+                        &mut archetypes,
+                        (&cancel, &progress),
+                    )?;
+                    let Some(found) = found else {
+                        return Ok(None);
+                    };
+                    make(map_sections, found, edit, &archetypes).map(Some)
+                })()
+            }))
+            .unwrap_or_else(|_| Err("The map entity edit stopped unexpectedly".into()));
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
         *running_job() = Some(job);

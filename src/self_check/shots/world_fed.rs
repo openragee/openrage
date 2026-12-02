@@ -74,7 +74,7 @@ impl Shell {
                 let session = state.world_session().ok_or("no world session is held")?;
                 session.set_hour(*hour);
             }
-            WorldStep::Clean(on) => state.panels.get::<Capture>().clean = *on,
+            WorldStep::Clean(on) => state.panels.get_or_default_mut::<Capture>().clean = *on,
             WorldStep::Settle(deadline) | WorldStep::Converge(deadline) => {
                 self.fed_open(state)?;
                 if let Err(why) = self.fed_settle(state, *deadline) {

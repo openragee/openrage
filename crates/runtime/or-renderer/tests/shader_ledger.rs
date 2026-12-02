@@ -50,6 +50,7 @@ const MESHLETS: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets.rs"
 const AROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_around.rs";
 const CONES: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_cones.rs";
 const COVERED: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_covered.rs";
+const LIGHT: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_light.rs";
 const SHADOW: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_shadow.rs";
 const GROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/ground.rs";
 const APP_FRAME_LIGHT: &str = "src/render/gta6_frame_light.rs";
@@ -111,6 +112,12 @@ const LEDGER: &[Entry] = &[
         CONES,
         "format!(\"{RESOLVE}{COPIES}\")",
         "copies of a frame's normals and depth for the game's occlusion program to read",
+        Kind::HostUtility,
+    ),
+    entry(
+        LIGHT,
+        "KINDS_HISTOGRAM",
+        "counts material kinds in the colour target into 32 bins on the GPU for lighting pass selection",
         Kind::HostUtility,
     ),
     entry(

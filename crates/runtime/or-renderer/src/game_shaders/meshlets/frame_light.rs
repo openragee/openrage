@@ -523,7 +523,11 @@ impl Lit {
         });
         let size = scene.depth.texture().size();
         let size = (size.width, size.height);
-        let around = Around::new(device, &scene.resolve_layout, size);
+        let around = Around::new(
+            device,
+            tone.around_pipeline(device, &scene.resolve_layout),
+            size,
+        );
         let open = Open::bind(
             device,
             queue,
@@ -643,6 +647,7 @@ impl Lit {
 
 /// How many pixels of each kind `texels` hold, four bytes a pixel: the kind is the low five
 /// bits of the fourth.
+#[cfg(test)]
 fn kinds_of(texels: &[u8]) -> [u32; 32] {
     let mut kinds = [0; 32];
     let (pixels, _) = texels.as_chunks::<4>();
@@ -650,6 +655,111 @@ fn kinds_of(texels: &[u8]) -> [u32; 32] {
         kinds[usize::from(pixel[3] & 31)] += 1;
     }
     kinds
+}
+
+/// Counts pixels of each material kind (low 5 bits of `target(0).a`) into 32 u32 bins on the GPU,
+/// avoiding a full-resolution texture copy and CPU scan.
+const KINDS_HISTOGRAM: &str = "
+@group(0) @binding(0) var colour: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> counts: array<atomic<u32>, 32>;
+
+var<workgroup> local_counts: array<atomic<u32>, 32>;
+
+@compute @workgroup_size(16, 16)
+fn main(
+    @builtin(global_invocation_id) at: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    if li < 32u {
+        atomicStore(&local_counts[li], 0u);
+    }
+    workgroupBarrier();
+    let size = textureDimensions(colour);
+    if all(at.xy < size) {
+        let a = u32(round(textureLoad(colour, vec2<i32>(at.xy), 0).a * 255.0));
+        atomicAdd(&local_counts[a & 31u], 1u);
+    }
+    workgroupBarrier();
+    if li < 32u {
+        let n = atomicLoad(&local_counts[li]);
+        if n > 0u {
+            atomicAdd(&counts[li], n);
+        }
+    }
+}";
+
+pub(super) struct KindsCounter {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::ComputePipeline,
+    counts: wgpu::Buffer,
+    readback: wgpu::Buffer,
+}
+
+impl KindsCounter {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("frame-light-kinds-hist"),
+            source: wgpu::ShaderSource::Wgsl(KINDS_HISTOGRAM.into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("frame-light-kinds-hist"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("frame-light-kinds-hist"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("frame-light-kinds-hist"),
+            layout: Some(&pl),
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let counts = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame-light-kinds-counts"),
+            size: 32 * 4,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame-light-kinds-readback"),
+            size: 32 * 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self {
+            layout,
+            pipeline,
+            counts,
+            readback,
+        }
+    }
 }
 
 impl MeshletScene {
@@ -665,13 +775,20 @@ impl MeshletScene {
         tables: &FrameLightTables,
         tone: &Arc<FrameTone>,
     ) -> Result<(), super::MeshletError> {
-        let lit = match passes.is_empty() {
+        let cleared = passes.is_empty();
+        let lit = match cleared {
             true => None,
             false => Some(Lit::bind(device, queue, passes, (tables, tone), self)?),
         };
         *self.frame_light.borrow_mut() = lit;
-        // The light's bytes say who lights, and the passes' own records hold nothing yet.
-        self.forget();
+        // Taking passes away forgets the targets so the next frame redraws them for a caller to
+        // count kinds; attaching passes keeps already-rendered deferred targets valid when the
+        // view has not moved.
+        if cleared {
+            self.forget();
+        } else {
+            self.forget_lighting();
+        }
         Ok(())
     }
 
@@ -682,7 +799,7 @@ impl MeshletScene {
 
     /// How many pixels of each kind of material the colour target holds, the frame's background
     /// among kind nought's; `None` until every surface has been drawn into the targets.
-    // Read back once a scene by a caller that builds a lighting pass only for a kind it holds.
+    // Reduced to 128 bytes on the GPU so callers do not stall on a full-resolution texture copy.
     pub fn kinds_held(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<[u32; 32]> {
         let drawn = {
             let kept = self.kept.borrow();
@@ -691,38 +808,52 @@ impl MeshletScene {
         if !drawn || !self.waiting.is_empty() {
             return None;
         }
-        let texture = self.target(0)?;
-        let (width, height) = (texture.width(), texture.height());
-        let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("frame-light-kinds"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
+        let target_view = self.targets.first()?.as_ref()?;
+        let size = target_view.texture().size();
+        let counter = self
+            .kinds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("frame-light-kinds-hist"),
+            layout: &counter.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(target_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: counter.counts.as_entire_binding(),
+                },
+            ],
         });
         let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(height),
-                },
-            },
-            texture.size(),
-        );
+        encoder.clear_buffer(&counter.counts, 0, None);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("frame-light-kinds-hist"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&counter.pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(size.width.div_ceil(16), size.height.div_ceil(16), 1);
+        }
+        encoder.copy_buffer_to_buffer(&counter.counts, 0, &counter.readback, 0, 32 * 4);
         queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
+        let slice = counter.readback.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        let mapped = slice.get_mapped_range();
-        let mut kinds = [0; 32];
-        for line in mapped.chunks(row as usize) {
-            let held = kinds_of(&line[..(4 * width) as usize]);
-            (kinds.iter_mut().zip(held)).for_each(|(kind, more)| *kind += more);
-        }
+        let kinds = {
+            let mapped = slice.get_mapped_range();
+            let mut kinds = [0u32; 32];
+            let (chunks, _) = mapped.as_chunks::<4>();
+            for (slot, chunk) in kinds.iter_mut().zip(chunks) {
+                *slot = u32::from_le_bytes(*chunk);
+            }
+            kinds
+        };
+        counter.readback.unmap();
         Some(kinds)
     }
 

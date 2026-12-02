@@ -398,6 +398,8 @@ pub struct MeshletScene {
     traced: std::cell::RefCell<Option<super::trace::TracedMask>>,
     /// The game's own lighting passes bound to the targets, where any is set.
     frame_light: std::cell::RefCell<Option<frame_light::Lit>>,
+    /// The per-device GPU histogram counter used by [`Self::kinds_held`].
+    kinds: Arc<Mutex<frame_light::KindsCounter>>,
     /// Its number among the scenes prepared: a caller tells a scene from the one before it by it.
     number: u64,
     /// The ground laid under the model, drawn into the targets after its surfaces.
@@ -827,6 +829,18 @@ type PassKey = (
     bool,
 );
 
+/// Per-device helper layouts and pipelines shared across [`MeshletScene`]s prepared from one
+/// [`MeshletPipelines`].
+#[derive(Default)]
+struct SceneCaches {
+    resolve_layout: Option<wgpu::BindGroupLayout>,
+    toned_layout: Option<wgpu::BindGroupLayout>,
+    over: Option<forward::OverPipelines>,
+    ground: Option<ground::GroundPipelines>,
+    hair: Option<hair::HairPipelines>,
+    kinds: Option<Arc<Mutex<frame_light::KindsCounter>>>,
+}
+
 #[derive(Default)]
 pub struct MeshletPipelines {
     built: std::collections::HashMap<PassKey, Slot>,
@@ -835,6 +849,8 @@ pub struct MeshletPipelines {
     compiled: Option<Option<Compiled>>,
     /// The workers that build the passes, made with the first of them.
     workers: Option<or_job::Pool>,
+    /// Helper pipelines and layouts shared by scenes prepared on this device.
+    caches: SceneCaches,
     /// What a worker runs before it builds a pass, where a test watches the builds.
     #[cfg(test)]
     before: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -1536,36 +1552,48 @@ impl MeshletScene {
                 count: None,
             };
         let unfiltered = wgpu::TextureSampleType::Float { filterable: false };
-        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("meshlet-resolve"),
-            entries: &[
-                texture(0, unfiltered),
-                texture(1, unfiltered),
-                texture(2, wgpu::TextureSampleType::Depth),
-                texture(4, unfiltered),
-                texture(5, unfiltered),
-                texture(9, unfiltered),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
+        let resolve_layout = pipelines
+            .caches
+            .resolve_layout
+            .get_or_insert_with(|| {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("meshlet-resolve"),
+                    entries: &[
+                        texture(0, unfiltered),
+                        texture(1, unfiltered),
+                        texture(2, wgpu::TextureSampleType::Depth),
+                        texture(4, unfiltered),
+                        texture(5, unfiltered),
+                        texture(9, unfiltered),
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                })
+            })
+            .clone();
         let light = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("meshlet-light"),
             contents: &[0; LIGHT_BYTES],
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let toned_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("meshlet-toned"),
-            entries: &[texture(0, unfiltered)],
-        });
+        let toned_layout = pipelines
+            .caches
+            .toned_layout
+            .get_or_insert_with(|| {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("meshlet-toned"),
+                    entries: &[texture(0, unfiltered)],
+                })
+            })
+            .clone();
         let toned = forward::lit_of(device, size);
         let toned_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meshlet-toned"),
@@ -1584,20 +1612,27 @@ impl MeshletScene {
         });
         let mask = SunMask::new(device, size);
         let resolve_group = resolve_group(device, &resolve_layout, &targets, &depth, &light)?;
-        let over = forward::Over::new(
+        let over_pipelines = forward::OverPipelines::get_or_build(
+            &mut pipelines.caches.over,
             device,
-            queue,
             forward::Layouts {
                 resolve: &resolve_layout,
                 toned: &toned_layout,
             },
             frame,
-            size,
-            &laid,
-            &mut made,
-        )?;
-        let ground = ground::Ground::new(device, &formats);
-        let hair = hair::Hair::new(device, &formats);
+        );
+        let over = forward::Over::new(device, queue, over_pipelines, size, &laid, &mut made)?;
+        let ground_pipelines =
+            ground::GroundPipelines::get_or_build(&mut pipelines.caches.ground, device, &formats);
+        let ground = ground::Ground::new(device, ground_pipelines);
+        let hair_pipelines =
+            hair::HairPipelines::get_or_build(&mut pipelines.caches.hair, device, &formats);
+        let hair = hair::Hair::new(device, hair_pipelines);
+        let kinds = pipelines
+            .caches
+            .kinds
+            .get_or_insert_with(|| Arc::new(Mutex::new(frame_light::KindsCounter::new(device))))
+            .clone();
         Ok(Some(Self {
             draws,
             made,
@@ -1616,6 +1651,7 @@ impl MeshletScene {
             mask,
             traced: Default::default(),
             frame_light: Default::default(),
+            kinds,
             number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             ground,
             hair,
@@ -1698,6 +1734,30 @@ impl MeshletScene {
     // writer of the mask that is no pass of the scene's among them: the meter reads the mask.
     pub fn forget(&self) {
         self.kept.take();
+    }
+
+    /// Forget only lighting state so the next frame writes the newly bound lighting records and
+    /// re-runs lighting/metering while preserving already-drawn deferred G-buffer targets.
+    pub(super) fn forget_lighting(&self) {
+        let mut kept = self.kept.borrow_mut();
+        kept.light = None;
+        kept.stale.lit = true;
+        if kept.view.is_none() {
+            kept.stale.targets = true;
+            kept.stale.shadow = true;
+        }
+    }
+
+    /// Render only the deferred G-buffer targets (skipping shadow map and lighting/metering) so
+    /// [`Self::kinds_held`] can inspect material kinds at minimal GPU cost.
+    pub fn record_surfaces_only(&self, encoder: &mut wgpu::CommandEncoder) {
+        let draw_targets = {
+            let mut kept = self.kept.borrow_mut();
+            std::mem::replace(&mut kept.stale.targets, false)
+        };
+        if draw_targets {
+            self.record_surfaces(encoder);
+        }
     }
 
     /// Drop the lighting passes bound to this scene and bump its number so its caller reads back

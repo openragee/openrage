@@ -1,6 +1,7 @@
 //! The photographs of a GTA VI build: the tables a run is given, the models under a path, and what
 //! a weapon's parts and a vehicle's surfaces and wheels are drawn in.
 
+use super::gta6_shaded::{capture_shaded, draw_shaded, finalize_shaded, LATER_SETTLE};
 use super::*;
 use crate::render::meshes::MeshUpload;
 
@@ -98,140 +99,6 @@ pub(super) fn parse_look(stated: &str) -> Result<[i32; 3], String> {
     Ok(look)
 }
 
-/// Consecutive settled frames required before reading back a Shaded picture.
-const QUIET_FRAMES: u32 = 4;
-/// Mean luminance (0..1 over opaque pixels) below which a Shaded picture is retried once.
-const NEAR_BLACK: f32 = 0.015;
-
-/// Mean sRGB luminance (0..1) of the opaque pixels in `image`.
-fn mean_brightness(image: &image::RgbaImage) -> f32 {
-    let (mut sum, mut count) = (0.0f64, 0u64);
-    for pixel in image.pixels() {
-        if pixel.0[3] == 0 {
-            continue;
-        }
-        sum += 0.2126 * f64::from(pixel.0[0])
-            + 0.7152 * f64::from(pixel.0[1])
-            + 0.0722 * f64::from(pixel.0[2]);
-        count += 1;
-    }
-    match count {
-        0 => 0.0,
-        n => (sum / (n as f64 * 255.0)) as f32,
-    }
-}
-
-/// Drive Shaded frames until no pack, map decode, program translation or lighting pass is
-/// pending for [`QUIET_FRAMES`] consecutive frames, or `limit` elapses.
-fn settle_shaded(
-    state: &mut AppState,
-    bridge: &mut RenderBridge,
-    px: u32,
-    limit: Duration,
-    look: Option<[i32; 3]>,
-    aimed: &mut bool,
-) {
-    let until = Instant::now() + limit;
-    let mut quiet = 0u32;
-    while (quiet < QUIET_FRAMES || (look.is_some() && !*aimed)) && Instant::now() < until {
-        // The camera is the view's own, framed on the model by the first settled frame.
-        if let (Some(look), false, true) = (look, *aimed, quiet > 0) {
-            let [yaw, pitch, lens] = look.map(|degrees| (degrees as f32).to_radians());
-            state.look_active_camera(yaw, pitch, lens);
-            bridge.recheck_gta6_lighting();
-            (*aimed, quiet) = (true, 0);
-        }
-        state.poll_jobs();
-        let opened = state.try_open_texture_pack();
-        let drawn = bridge.frame_gta6(state, px);
-        let opened = opened || state.try_open_texture_pack();
-        let packs = !opened
-            && !state.texture_packs_opening()
-            && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs());
-        let maps = crate::render::gta6_maps::pending() == 0;
-        let whole = !crate::render::gta6_meshlets::awaits_programs()
-            && !crate::render::gta6_frame_light::awaits();
-        if drawn && packs && maps && whole {
-            quiet += 1;
-        } else {
-            quiet = 0;
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    if quiet < QUIET_FRAMES {
-        tracing::warn!(
-            quiet,
-            packs_opening = state.texture_packs_opening(),
-            maps_pending = crate::render::gta6_maps::pending(),
-            awaits_programs = crate::render::gta6_meshlets::awaits_programs(),
-            awaits_light = crate::render::gta6_frame_light::awaits(),
-            "Shaded photo did not settle before the time limit"
-        );
-    }
-}
-
-/// The active GTA VI model as the viewport draws it in Shaded, once its texture packs are open and
-/// its passes are translated, built and bound with their maps, or `limit` has passed.
-fn draw_shaded(
-    state: &mut AppState,
-    bridge: &mut RenderBridge,
-    size: u32,
-    limit: Duration,
-    look: Option<[i32; 3]>,
-    shadow: bool,
-) -> Result<image::RgbaImage, String> {
-    let px = size * SUPERSAMPLE;
-    // The model alone on a clear frame: no sky is drawn behind it.
-    state.drivers.world_background.colour = [0.0; 4];
-    state.drivers.world_background.sky = false;
-    // A ground is laid only for the shadow the model casts on it, and is no part of the picture.
-    state.drivers.world_background.ground = shadow;
-    crate::render::viewport::light_as_a_studio();
-    let mut aimed = false;
-    settle_shaded(state, bridge, px, limit, look, &mut aimed);
-    let read_pair = |state: &mut AppState,
-                     bridge: &mut RenderBridge|
-     -> Result<(image::RgbaImage, image::RgbaImage), String> {
-        if shadow && bridge.gta6_has_forward() {
-            // Capture the cast shadow with the ground laid, then redraw once without the ground
-            // so translucent forward surfaces (glass) do not bake the grey ground behind them.
-            let (_, whole) = bridge.read_gta6_frame(px, true)?;
-            bridge.redraw_gta6_without_ground(state, px);
-            let (large, _) = bridge.read_gta6_frame(px, false)?;
-            Ok((large, whole))
-        } else {
-            bridge.read_gta6_frame(px, shadow)
-        }
-    };
-    let (mut large, mut whole) = read_pair(state, bridge)?;
-    if large.pixels().all(|pixel| pixel.0[3] == 0) {
-        return Err("has no geometry to draw".into());
-    }
-    let brightness = mean_brightness(&large);
-    if brightness < NEAR_BLACK {
-        tracing::warn!(
-            brightness,
-            "Shaded picture mean brightness is near zero; retrying once"
-        );
-        bridge.recheck_gta6_lighting();
-        settle_shaded(state, bridge, px, LATER_SETTLE, look, &mut aimed);
-        (large, whole) = read_pair(state, bridge)?;
-        let retry = mean_brightness(&large);
-        if retry < NEAR_BLACK {
-            tracing::warn!(
-                brightness = retry,
-                "Shaded picture mean brightness is still near zero after retry"
-            );
-        }
-    }
-    // The picture is framed on the model and the shadow it casts, which is laid only where
-    // the ground is darker than it varies in the open.
-    if shadow {
-        crate::render::viewport::lay_shadow(&mut large, &whole);
-    }
-    Ok(shrink(&large, &framing(&large), size))
-}
-
 type WheelTable = std::collections::HashMap<String, Vec<crate::render::gta6_drawable::Wheel>>;
 
 /// Where the build's wheel models are kept.
@@ -297,7 +164,6 @@ fn layers_from(file: &Path) -> Result<LayerTable, String> {
 
 /// How long the first model waits for the build's texture packs to be indexed, and each later one for its packs to open.
 const FIRST_SETTLE: Duration = Duration::from_secs(1800);
-const LATER_SETTLE: Duration = Duration::from_secs(90);
 
 /// Every model of the GTA VI build in the preferences whose path starts with `under`, photographed.
 pub(super) fn photograph(
@@ -350,10 +216,59 @@ pub(super) fn photograph(
     if ctx.kits.is_some() {
         return photograph_kits(state, bridge, ctx, &root, models, &kits, options, tally);
     }
+    struct PostJob {
+        name: String,
+        large: image::RgbaImage,
+        whole: image::RgbaImage,
+        size: u32,
+        shadow: bool,
+        target: PathBuf,
+    }
+    // Offload shadow compositing, downsampling and WebP encoding onto background CPU workers so
+    // the GPU thread immediately moves on to the next model.
+    let worker_count = std::thread::available_parallelism()
+        .map(|n| (n.get() / 2).clamp(2, 16))
+        .unwrap_or(4);
+    let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<PostJob>(worker_count * 2);
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<(String, Result<(), String>)>();
+    let job_rx = Arc::new(std::sync::Mutex::new(job_rx));
+    let mut workers = Vec::with_capacity(worker_count);
+    if ctx.shaded {
+        for _ in 0..worker_count {
+            let rx = Arc::clone(&job_rx);
+            let tx = done_tx.clone();
+            workers.push(std::thread::spawn(move || loop {
+                let job = {
+                    let guard = rx.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.recv()
+                };
+                let Ok(job) = job else { break };
+                let result = crate::photo_timing::time("15 gta6: worker post+webp", || {
+                    let out = finalize_shaded(job.large, job.whole, job.size, job.shadow);
+                    save(&out, &job.target)
+                });
+                let _ = tx.send((job.name, result));
+            }));
+        }
+    }
+    drop(done_tx);
+
     let mut settle = FIRST_SETTLE;
-    for model in &models {
+    // Prefetch queue for shaded batch runs: hold the next 2 models and start decoding their
+    // textures on CPU workers right before the current model blocks on Metal GPU capture.
+    const PREFETCH_AHEAD: usize = 2;
+    let mut prefetched: std::collections::HashMap<usize, Result<crate::state::DocumentId, String>> =
+        std::collections::HashMap::new();
+    let mut next_prefetch = 0usize;
+    for (idx, model) in models.iter().enumerate() {
+        while let Ok((name, res)) = done_rx.try_recv() {
+            tally.record(&name, res);
+        }
         let target = options.out.join(format!("{}.webp", model.name));
         if target.exists() {
+            if let Some(Ok(id)) = prefetched.remove(&idx) {
+                state.let_go(&[id]);
+            }
             tally.kept += 1;
             continue;
         }
@@ -379,23 +294,94 @@ pub(super) fn photograph(
             .and_then(|table| table.get(&model.name)))
         .map(|ids| (model.name.to_ascii_lowercase(), ids.clone()));
         crate::render::gta6_paint::finish_with(finished.into_iter().collect());
-        let made = state.hold_gta6_model(model, &root).and_then(|id| {
-            state.active_document = Some(id);
-            let beside = (fitted.zip(state.document(id))).map(|((wheels, models), doc)| {
-                let read = |name: &str| {
-                    let model = models.get(name)?;
-                    let file = std::fs::File::open(&model.archive).ok()?;
-                    Some(crate::state::gta6_weapon_parts::read_part(&file, model.offset)?.1)
-                };
-                crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
-            });
-            crate::render::gta6_meshlets::show_beside(beside);
-            let drawn = draw_gta6(state, bridge, ctx, id, options.size, settle, ctx.look);
-            settle = LATER_SETTLE;
+        let held = match prefetched.remove(&idx) {
+            Some(held) => held,
+            None => crate::photo_timing::time("10 gta6: hold_model", || {
+                state.hold_gta6_model(model, &root)
+            }),
+        };
+        match held {
+            Err(err) => tally.record(&model.name, Err(err)),
+            Ok(id) => {
+                state.active_document = Some(id);
+                let beside = (fitted.zip(state.document(id))).map(|((wheels, models), doc)| {
+                    let read = |name: &str| {
+                        let model = models.get(name)?;
+                        let file = std::fs::File::open(&model.archive).ok()?;
+                        Some(crate::state::gta6_weapon_parts::read_part(&file, model.offset)?.1)
+                    };
+                    crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
+                });
+                crate::render::gta6_meshlets::show_beside(beside);
+                if ctx.shaded {
+                    let captured = capture_shaded(
+                        state,
+                        bridge,
+                        options.size,
+                        settle,
+                        ctx.look,
+                        ctx.shadow,
+                        |state| {
+                            // Kick off pack opening and worker texture decoding for upcoming
+                            // models so they overlap with this model's GPU render + readback.
+                            next_prefetch = next_prefetch.max(idx + 1);
+                            while prefetched.len() < PREFETCH_AHEAD && next_prefetch < models.len()
+                            {
+                                let upcoming_idx = next_prefetch;
+                                next_prefetch += 1;
+                                let upcoming = &models[upcoming_idx];
+                                if options.out.join(format!("{}.webp", upcoming.name)).exists() {
+                                    continue;
+                                }
+                                let held_next =
+                                    crate::photo_timing::time("10 gta6: hold_model", || {
+                                        state.hold_gta6_model(upcoming, &root)
+                                    });
+                                if let Ok(next_id) = held_next {
+                                    state.active_document = Some(next_id);
+                                    let _ = state.try_open_texture_pack();
+                                    crate::render::gta6_meshlets::start_decoding(state);
+                                    state.active_document = Some(id);
+                                }
+                                prefetched.insert(upcoming_idx, held_next);
+                            }
+                        },
+                    );
+                    settle = LATER_SETTLE;
+                    state.let_go(&[id]);
+                    match captured {
+                        Ok((large, whole)) => {
+                            let _ = job_tx.send(PostJob {
+                                name: model.name.clone(),
+                                large,
+                                whole,
+                                size: options.size,
+                                shadow: ctx.shadow,
+                                target,
+                            });
+                        }
+                        Err(err) => tally.record(&model.name, Err(err)),
+                    }
+                } else {
+                    let drawn = draw_gta6(state, bridge, ctx, id, options.size, settle, ctx.look);
+                    settle = LATER_SETTLE;
+                    state.let_go(&[id]);
+                    tally.record(&model.name, drawn.and_then(|image| save(&image, &target)));
+                }
+            }
+        }
+    }
+    for (_, held) in prefetched {
+        if let Ok(id) = held {
             state.let_go(&[id]);
-            drawn.and_then(|image| save(&image, &target))
-        });
-        tally.record(&model.name, made);
+        }
+    }
+    drop(job_tx);
+    for worker in workers {
+        let _ = worker.join();
+    }
+    while let Ok((name, res)) = done_rx.recv() {
+        tally.record(&name, res);
     }
     Ok(())
 }

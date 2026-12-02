@@ -17,9 +17,7 @@ use tracing_subscriber::layer::{Layer, SubscriberExt};
 use log_buffer::{BufferLayer, LogBuffer};
 
 fn terminal_filter() -> EnvFilter {
-    EnvFilter::from_default_env()
-        .add_directive("openrage=debug".parse().expect("a static directive"))
-        .add_directive("wgpu=warn".parse().expect("a static directive"))
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("openrage=debug,wgpu=warn"))
 }
 
 /// ⚠ **Wider than the terminal's, never narrower.** `EnvFilter` with no

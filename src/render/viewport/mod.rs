@@ -292,6 +292,9 @@ pub struct RenderBridge {
 
     /// Set once the device is lost: nothing drawn on it after that is seen.
     lost: Arc<std::sync::atomic::AtomicBool>,
+
+    /// Reusable staging buffers for headless photo readbacks `(px, primary, secondary)`.
+    photo_readback: Option<(u32, wgpu::Buffer, wgpu::Buffer)>,
 }
 
 impl RenderBridge {
@@ -366,6 +369,7 @@ impl RenderBridge {
             instance: None,
             particle_textures: crate::render::particles::ParticleTextureCache::new(),
             model_meshes: crate::render::particle_models::ParticleModelMeshCache::new(),
+            photo_readback: None,
         }
     }
 
@@ -614,6 +618,16 @@ impl RenderBridge {
     }
 
     pub fn refresh_meshes(&mut self, state: &AppState) {
+        self.refresh_meshes_inner(state, true);
+    }
+
+    /// Build and upload geometry buffers for the active document without resolving or decoding
+    /// Material textures (used for `ShadingMode::Solid` silhouettes in headless GTA VI Shaded).
+    pub(super) fn refresh_meshes_untextured(&mut self, state: &AppState) {
+        self.refresh_meshes_inner(state, false);
+    }
+
+    fn refresh_meshes_inner(&mut self, state: &AppState, with_textures: bool) {
         let active = state.active_document;
         let active_entry = active.and_then(|id| selected_dictionary_entry(state, id));
         if active != self.cache_doc || active_entry != self.cache_selected_entry {
@@ -634,8 +648,10 @@ impl RenderBridge {
             return;
         };
         let key = MeshCacheKey::of(state, doc_id, 0);
-        let maps_in = !self.maps_waiting.is_empty() && material_maps::all_in(&self.maps_waiting);
-        if self.mesh_cache_key == Some(key) && !maps_in {
+        let maps_in = with_textures
+            && !self.maps_waiting.is_empty()
+            && material_maps::all_in(&self.maps_waiting);
+        if with_textures && self.mesh_cache_key == Some(key) && !maps_in {
             return;
         }
         self.dressed_key = None;
@@ -660,10 +676,14 @@ impl RenderBridge {
             all.dedup();
             all
         };
-        self.cached_mesh_draws = self.upload_meshes(&uploads, state, None);
+        self.cached_mesh_draws = if with_textures {
+            self.upload_meshes(&uploads, state, None)
+        } else {
+            self.upload_meshes_untextured(&uploads)
+        };
         self.cached_mesh_uploads = if any_skinned { uploads } else { Vec::new() };
         self.skinned_revision = None;
-        self.mesh_cache_key = Some(key);
+        self.mesh_cache_key = with_textures.then_some(key);
     }
 
     pub fn refresh_skinning(&mut self, state: &AppState) {
@@ -776,6 +796,37 @@ impl RenderBridge {
         let another = self.shown.as_ref() != Some(&shown);
         self.shown = Some(shown);
         self.renderer.take_dirty() || another
+    }
+
+    fn upload_meshes_untextured(&self, uploads: &[MeshUpload]) -> Vec<MeshDraw> {
+        let mut draws = Vec::with_capacity(uploads.len());
+        for upload in uploads {
+            if upload.vertices.is_empty() || upload.indices.is_empty() {
+                continue;
+            }
+            let vertex_buffer = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("viewport-mesh-vb"),
+                    contents: bytemuck::cast_slice(&upload.vertices),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                });
+            let index_buffer = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("viewport-mesh-ib"),
+                    contents: bytemuck::cast_slice(&upload.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+            draws.push(MeshDraw {
+                bump: false,
+                vertex_buffer,
+                index_buffer,
+                index_count: upload.indices.len() as u32,
+                texture_bind_group: None,
+            });
+        }
+        draws
     }
 
     fn upload_meshes(

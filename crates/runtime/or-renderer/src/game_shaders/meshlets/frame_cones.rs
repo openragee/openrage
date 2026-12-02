@@ -238,7 +238,7 @@ impl Open {
         Ok(Self {
             steps: Arc::clone(steps),
             groups,
-            copies: copies(device, resolve),
+            copies: steps.cones_copies_pipeline(device, resolve),
             copied,
             cones,
             lights,
@@ -302,7 +302,10 @@ impl Open {
 }
 
 /// The pass that writes the two copies from a group of the layout `resolve`.
-fn copies(device: &wgpu::Device, resolve: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+pub(super) fn build_copies(
+    device: &wgpu::Device,
+    resolve: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("frame-cones-copies"),
         source: wgpu::ShaderSource::Wgsl(format!("{RESOLVE}{COPIES}").into()),

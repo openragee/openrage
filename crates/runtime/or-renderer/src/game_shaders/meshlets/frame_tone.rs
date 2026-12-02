@@ -5,15 +5,15 @@
 //! are handed: the constants a cycle and an install's tuning values state, and the textures and
 //! buffers one step leaves the next.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use wgpu::util::DeviceExt;
 
 use super::forward::LIT;
 use super::frame_cones::Cones;
-use super::frame_covered::Covered;
+use super::frame_covered::{Covered, CoveredPipelines};
 use super::frame_light::{checked, texel};
-use super::frame_shadow::Cascades;
+use super::frame_shadow::{Cascades, ShadowCopyPipelines};
 use super::frame_steps::{
     FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages, StepGroups,
 };
@@ -266,6 +266,10 @@ pub struct FrameTone {
     means: FrameCompute,
     exposure: FrameDraw,
     tone: FrameDraw,
+    covered: CoveredPipelines,
+    pub(super) shadow_copies: ShadowCopyPipelines,
+    around: Mutex<Option<(wgpu::BindGroupLayout, wgpu::RenderPipeline)>>,
+    cones_copies: Mutex<Option<(wgpu::BindGroupLayout, wgpu::RenderPipeline)>>,
 }
 
 impl FrameTone {
@@ -289,8 +293,47 @@ impl FrameTone {
                 means: FrameCompute::build(device, &stages.means)?,
                 exposure: FrameDraw::build(device, &stages.exposure, LIT)?,
                 tone: FrameDraw::build(device, &stages.tone, LIT)?,
+                covered: CoveredPipelines::new(device),
+                shadow_copies: ShadowCopyPipelines::new(device),
+                around: Mutex::new(None),
+                cones_copies: Mutex::new(None),
             })
         })
+    }
+
+    pub(super) fn around_pipeline(
+        &self,
+        device: &wgpu::Device,
+        resolve: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
+        let mut guard = self.around.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((held, pipeline)) = guard.as_ref() {
+            if held == resolve {
+                return pipeline.clone();
+            }
+        }
+        let pipeline = super::frame_around::build_pipeline(device, resolve);
+        *guard = Some((resolve.clone(), pipeline.clone()));
+        pipeline
+    }
+
+    pub(super) fn cones_copies_pipeline(
+        &self,
+        device: &wgpu::Device,
+        resolve: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
+        let mut guard = self
+            .cones_copies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((held, pipeline)) = guard.as_ref() {
+            if held == resolve {
+                return pipeline.clone();
+            }
+        }
+        let pipeline = super::frame_cones::build_copies(device, resolve);
+        *guard = Some((resolve.clone(), pipeline.clone()));
+        pipeline
     }
 }
 
@@ -371,7 +414,7 @@ impl Toned {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::STORAGE | written,
             mapped_at_creation: false,
         });
-        let covered = Covered::new(device, depth, lit, &meter_constants, size);
+        let covered = Covered::new_with(device, &steps.covered, depth, lit, &meter_constants, size);
         let tone_constants = constants("frame-tone", &[0; TONE_BYTES]);
         let placed = constants("frame-tone-placed", &placed_constants());
         let unscaled = constants("frame-tone-unscaled", bytemuck::bytes_of(&[1.0f32; 4]));

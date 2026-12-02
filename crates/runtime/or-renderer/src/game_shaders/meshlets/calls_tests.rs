@@ -118,10 +118,10 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
         // mask's, the light from all around, the copies and the lighting pass of one group each,
         // the pass of the stops and the tone's, the count's group and the tone's one between
         // them, and the frame shown, by what is let through of four and by the lit frame of
-        // three.
+        // four.
         draws: 2 * s + 8,
         surface_draws: 2 * s,
-        binds: 2 * g * s + 14,
+        binds: 2 * g * s + 15,
         // The view matrix into each buffer that holds one, the ground, the shadow's two
         // matrices, the light.
         writes: v + 3,
@@ -139,7 +139,7 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
         passes: 16,
         draws: s + 8,
         surface_draws: s,
-        binds: g * s + 14,
+        binds: g * s + 15,
         writes: v + 2,
         written: u64::from(64 * v + 96) + LIGHT_BYTES as u64,
         copies: 0,
@@ -151,7 +151,7 @@ fn a_frame_of_two_surfaces_is_counted_pass_by_pass_and_its_three_stages_are_mark
     let calls = frame((&device, &queue), &mut renderer, &camera, leaning());
     let lit_alone = MeshletCalls {
         draws: 2,
-        binds: 7,
+        binds: 8,
         ..Default::default()
     };
     assert_eq!(calls, lit_alone);

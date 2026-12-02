@@ -19,13 +19,29 @@ const SHARES: &str = "
 @group(0) @binding(3) var<uniform> stated: vec4<f32>;
 @group(0) @binding(4) var lit: texture_2d<f32>;
 
+var<workgroup> local_empty: atomic<u32>;
+
 @compute @workgroup_size(16, 16)
-fn counted(@builtin(global_invocation_id) at: vec3<u32>) {
+fn counted(
+    @builtin(global_invocation_id) at: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    if li == 0u {
+        atomicStore(&local_empty, 0u);
+    }
+    workgroupBarrier();
     let size = textureDimensions(depth);
     if all(at.xy < size) && textureLoad(depth, vec2<i32>(at.xy), 0) <= 0.0 {
         let colour = textureLoad(lit, vec2<i32>(at.xy), 0).rgb;
         if max(colour.r, max(colour.g, colour.b)) <= 0.0 {
-            atomicAdd(&empty, 1u);
+            atomicAdd(&local_empty, 1u);
+        }
+    }
+    workgroupBarrier();
+    if li == 0u {
+        let n = atomicLoad(&local_empty);
+        if n > 0u {
+            atomicAdd(&empty, n);
         }
     }
 }
@@ -38,25 +54,15 @@ fn written() {
     meter[17] = none + stated.y * (1.0 - none);
 }";
 
-/// The count and the write bound to a scene's depth, lit frame and meter constants.
-pub(super) struct Covered {
+/// The layout and compute pipelines shared across scenes on one device.
+pub(super) struct CoveredPipelines {
+    layout: wgpu::BindGroupLayout,
     counts: wgpu::ComputePipeline,
     shares: wgpu::ComputePipeline,
-    group: wgpu::BindGroup,
-    stated: wgpu::Buffer,
-    size: (u32, u32),
 }
 
-impl Covered {
-    /// For the `depth` and `lit` frame of `size`, writing into `meter`, the meter's constants,
-    /// which is bound here as a buffer a stage writes.
-    pub(super) fn new(
-        device: &wgpu::Device,
-        depth: &wgpu::TextureView,
-        lit: &wgpu::TextureView,
-        meter: &wgpu::Buffer,
-        size: (u32, u32),
-    ) -> Self {
+impl CoveredPipelines {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("frame-covered"),
             source: wgpu::ShaderSource::Wgsl(SHARES.into()),
@@ -115,6 +121,36 @@ impl Covered {
                 cache: None,
             })
         };
+        let counts = pipeline("counted");
+        let shares = pipeline("written");
+        Self {
+            layout,
+            counts,
+            shares,
+        }
+    }
+}
+
+/// The count and the write bound to a scene's depth, lit frame and meter constants.
+pub(super) struct Covered {
+    counts: wgpu::ComputePipeline,
+    shares: wgpu::ComputePipeline,
+    group: wgpu::BindGroup,
+    stated: wgpu::Buffer,
+    size: (u32, u32),
+}
+
+impl Covered {
+    /// For the `depth` and `lit` frame of `size`, writing into `meter`, the meter's constants,
+    /// which is bound here as a buffer a stage writes.
+    pub(super) fn new_with(
+        device: &wgpu::Device,
+        pipelines: &CoveredPipelines,
+        depth: &wgpu::TextureView,
+        lit: &wgpu::TextureView,
+        meter: &wgpu::Buffer,
+        size: (u32, u32),
+    ) -> Self {
         let held = |usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("frame-covered"),
@@ -133,7 +169,7 @@ impl Covered {
         }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("frame-covered"),
-            layout: &layout,
+            layout: &pipelines.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -149,12 +185,24 @@ impl Covered {
             ],
         });
         Self {
-            counts: pipeline("counted"),
-            shares: pipeline("written"),
+            counts: pipelines.counts.clone(),
+            shares: pipelines.shares.clone(),
             group,
             stated,
             size,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn new(
+        device: &wgpu::Device,
+        depth: &wgpu::TextureView,
+        lit: &wgpu::TextureView,
+        meter: &wgpu::Buffer,
+        size: (u32, u32),
+    ) -> Self {
+        let pipelines = CoveredPipelines::new(device);
+        Self::new_with(device, &pipelines, depth, lit, meter, size)
     }
 
     /// State the shares of the brightest and of the darkest pixels a cycle has the meter leave out.

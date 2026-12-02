@@ -47,6 +47,14 @@ fn breaks(fault: Fault) -> Rule {
         | Fault::LayerReadsAgain
         | Fault::LayerPastRadius
         | Fault::LayerUnstatedAnswered => Rule::Layers,
+        Fault::FindUnstated
+        | Fault::FindPlaceLost
+        | Fault::FindCutUnsaid
+        | Fault::FindPastMost
+        | Fault::FindFurthestFirst
+        | Fault::FindAddressDead
+        | Fault::FindCountLies
+        | Fault::FindGroupUnstated => Rule::Find,
     }
 }
 

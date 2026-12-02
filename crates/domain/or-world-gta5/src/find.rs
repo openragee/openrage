@@ -9,6 +9,7 @@
 //! ⚠ A type file states an archetype's hash and never its name, so a model is found by a part of its name only where a file of
 //! the install states that name ([`or_io::NameIndex`]). Typed in full, a name is hashed and found all the same.
 
+pub mod neutral;
 mod placed;
 
 use std::collections::HashSet;
@@ -411,6 +412,16 @@ pub fn models_typed(
         }
         _ => Vec::new(),
     }
+}
+
+/// How many models and how many maps the name `text` answers in all: what a list cut at a count leaves the rest of out.
+pub fn answering(text: &str, world: &WorldIndex, search: &SearchNames) -> (usize, usize) {
+    let text = text.trim().to_ascii_lowercase();
+    let declared = |hash: u32| world.archetype(hash).is_some();
+    let mut work = Work::default();
+    let models = models_named(&text, declared, search, usize::MAX, &mut work).len();
+    let maps = search.maps.matching(&text, usize::MAX, &mut work).len();
+    (models, maps)
 }
 
 /// The archetypes a question of `text` lists as models: what a caller with no placement index watches as it walks the maps.

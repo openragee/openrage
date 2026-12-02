@@ -17,6 +17,7 @@ use or_world::contract::{
     MapBody, MapReader, ModelReader, NodeName, Worker, WorldError, WorldIndexer, WorldInstall,
     WorldLook,
 };
+use or_world::find::{FindAnswer, FindAsk};
 use or_world::kept::{Input, Inputs, Stamp};
 use or_world::layers::{LayerAsk, LayersAnswer};
 use or_world::model::{Corner, Feed, Gate, Index, Moment, SwitchId, WaterQuad};
@@ -170,6 +171,7 @@ impl WorldInstall for Gta5World {
             .with(Capability::Pick)
             .with(Capability::Edits)
             .with(Capability::Base)
+            .with(Capability::Find)
             .with_instance_words(WORDS)
     }
 
@@ -185,8 +187,22 @@ impl WorldInstall for Gta5World {
         Extras {
             layers: crate::layers::kinds(),
             presets: crate::layers::presets(),
+            finds: crate::find::neutral::kinds(),
             ..Extras::default()
         }
+    }
+
+    // ⚠ The first question of a linked mount walks the entries of every archive for their names; what it made is kept on the link.
+    fn find(
+        &self,
+        index: &Index,
+        ask: &FindAsk,
+        _worker: &mut Worker,
+    ) -> Result<FindAnswer, WorldError> {
+        let linked = crate::index::linked(index)?;
+        let kept = (linked.found)
+            .get_or_init(|| crate::find::neutral::Kept::of(&linked.world, &self.source));
+        crate::find::neutral::ask(&linked.world, &self.source, kept, ask)
     }
 
     fn layers(

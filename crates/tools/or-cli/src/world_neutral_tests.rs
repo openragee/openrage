@@ -5,7 +5,7 @@ use or_world::contract::{
     GameId, Keys, MapReader, ModelReader, Opening, WorldError, WorldIndexer, WorldInstall,
     WorldLook, WorldSpec, WorldTitle,
 };
-use or_world::fake::{FakeTitle, NEAR_EYE, WEATHER};
+use or_world::fake::{FakeTitle, NEAR_EYE, NIGHT_EYE, WEATHER};
 use or_world::model::Moment;
 
 use super::*;
@@ -27,6 +27,57 @@ fn starting<'a>(lines: &'a [String], word: &str) -> Vec<&'a str> {
     lines.filter(|line| line.starts_with(word)).collect()
 }
 
+#[test]
+fn the_ground_and_a_search_are_answered_where_the_world_states_them() {
+    let config = tempfile::tempdir().expect("a scratch folder");
+    let opened = opened(config.path());
+    let ground = ground_lines(&opened, 3.0, 4.0, Some(5.0)).expect("the fake states its ground");
+    assert_eq!(
+        ground,
+        ["Ground under (3, 4): 0 (the surface faces 0, 0, 1)"]
+    );
+    let found = find_lines(&opened, "YAR", None, 10, false).expect("the fake states a find");
+    assert_eq!(
+        found,
+        [
+            "Find `YAR`",
+            "  Map: 1",
+            "    map      yard  0x0000fa05  yard  look at (5000, 0, 0) from 600 m"
+        ]
+    );
+    let by_number = find_lines(&opened, "0xFA05", None, 10, false).expect("a name as a number");
+    assert_eq!(by_number[1..], found[1..]);
+    assert_eq!(
+        find_lines(&opened, "no such map", None, 10, false),
+        Ok(vec![
+            "Find `no such map`".to_string(),
+            "  nothing answers".to_string()
+        ])
+    );
+    // A place as a script writes one is a place, and what has its shape and is none is refused.
+    let place = find_lines(&opened, "vector3(1, 2, 3)", None, 10, false).expect("a place");
+    assert_eq!(
+        place[1..],
+        [
+            "  Place: 1",
+            "    place    (1, 2, 3)  look at (1, 2, 3) from 30 m"
+        ]
+    );
+    assert!(find_lines(&opened, "vector3(1e39, 0, 0)", None, 10, false).is_err());
+    // A model with how often it is placed, and with `--placements` each placement nearest first, cut at the count asked.
+    let model = find_lines(&opened, "cub", Some(NIGHT_EYE), 2, true).expect("a model");
+    assert_eq!(
+        model,
+        [
+            "Find `cub`",
+            "  Model: 1",
+            "    model    cube  0x00000001  placed 4  look at (0, 5000, 0) from 6 m",
+            "  Placed object: 2, 2 left out",
+            "    placed   cube  0x00000001  night  address `night:0`  look at (0, 5000, 0) from 6 m",
+            "    placed   cube  0x00000001  held  address `held:0`  look at (0, 10000, 0) from 6 m"
+        ]
+    );
+}
 /// A world that states no capability, over the fake's.
 struct Bare(Arc<dyn WorldInstall>);
 
@@ -88,8 +139,8 @@ fn a_verb_whose_capability_the_world_lacks_is_refused_with_what_it_lacks() {
         Err("this world states no height of the ground".to_string())
     );
     assert_eq!(
-        find_lines(&opened, "yard"),
-        Err("this world states no placement rows".to_string())
+        find_lines(&opened, "yard", None, 10, false),
+        Err("this world states no find of what is typed".to_string())
     );
     let said = index_lines(&title, &FakeTitle::spec(), &opened);
     assert!(

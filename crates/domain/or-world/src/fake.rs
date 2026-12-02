@@ -22,10 +22,14 @@ use crate::contract::{
     MapBody, MapReader, ModelReader, NodeName, Opening, OperationId, OperationKind, OwnMap, Worker,
     WorldError, WorldIndexer, WorldInstall, WorldLook, WorldSpec, WorldTitle, Written,
 };
+use crate::find::{
+    place_row, seen_from, Asked, FindAnswer, FindAsk, FindGroup, FindKind, FindRow, Found, Group,
+    Look,
+};
 use crate::kept::{Fnv, Input, Inputs, Section, SectionReader, Stamp};
 use crate::kit::{
-    EditFixture, Fixture, Grounded, HeldBack, InteriorAt, Ladder, LayerAt, ListAt, Lit, OwnFixture,
-    Scene, Timed,
+    EditFixture, FindAt, Fixture, Grounded, HeldBack, InteriorAt, Ladder, LayerAt, ListAt, Lit,
+    OwnFixture, Scene, Timed,
 };
 use crate::layers::{
     Figure, Gathered, LayerAsk, LayerId, LayerKind, LayerPreset, LayersAnswer, Shape, Words,
@@ -37,6 +41,7 @@ use crate::model::{
     PlacementRow, Semantic, Surface, SwitchId, Texture, TextureAsk, TextureFormat, VertexLayout,
     WaterQuad, EVERY_HOUR,
 };
+use crate::place::{read_pasted, Pasted};
 use crate::policy::StreamPolicy;
 use crate::sentence;
 use crate::slots::{Choices, Extras, OptionId, OptionKind, Slot, SwitchKind, WeatherKind};
@@ -195,10 +200,26 @@ pub enum Fault {
     LayerPastRadius,
     /// A layer the world does not state is answered with nothing, not refused.
     LayerUnstatedAnswered,
+    /// A find is answered and the capability is not stated.
+    FindUnstated,
+    /// A place typed is searched for as a name, and finds nothing.
+    FindPlaceLost,
+    /// A group of a find cut at a count says it left nothing out.
+    FindCutUnsaid,
+    /// A group of a find holds every row that answers, whatever the count asked.
+    FindPastMost,
+    /// The placements of a model are listed the furthest first.
+    FindFurthestFirst,
+    /// A placed object is named by an address that reads back to no node.
+    FindAddressDead,
+    /// A model is said to be placed once more than its placements list.
+    FindCountLies,
+    /// A find answers in a group the extras do not state.
+    FindGroupUnstated,
 }
 
 impl Fault {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 50] = [
         Self::LinkForgets,
         Self::ParentUnlinked,
         Self::ChildrenMiscounted,
@@ -241,6 +262,14 @@ impl Fault {
         Self::LayerReadsAgain,
         Self::LayerPastRadius,
         Self::LayerUnstatedAnswered,
+        Self::FindUnstated,
+        Self::FindPlaceLost,
+        Self::FindCutUnsaid,
+        Self::FindPastMost,
+        Self::FindFurthestFirst,
+        Self::FindAddressDead,
+        Self::FindCountLies,
+        Self::FindGroupUnstated,
     ];
 }
 
@@ -694,6 +723,35 @@ fn layer_kinds() -> Vec<LayerKind> {
             figure: Figure::Box,
             radius: 50,
             most: 8,
+        },
+    ]
+}
+
+/// The models of the fake world a find names, each by its word.
+const MODELS: [(AssetKey, &str); 2] = [(CUBE, "cube"), (SLAB, "slab")];
+
+/// The groups the fake world's find answers in.
+fn find_kinds() -> Vec<FindKind> {
+    vec![
+        FindKind {
+            group: Group::Places,
+            word: "place",
+            label: sentence!("Place"),
+        },
+        FindKind {
+            group: Group::Models,
+            word: "model",
+            label: sentence!("Model"),
+        },
+        FindKind {
+            group: Group::Placed,
+            word: "placed",
+            label: sentence!("Placed object"),
+        },
+        FindKind {
+            group: Group::Maps,
+            word: "map",
+            label: sentence!("Map"),
         },
     ]
 }
@@ -1262,10 +1320,135 @@ impl WorldInstall for Install {
         if !has(Fault::PickUnstated) {
             caps = caps.with(Capability::Pick);
         }
+        if !has(Fault::FindUnstated) {
+            caps = caps.with(Capability::Find);
+        }
         match has(Fault::CapsLie) {
             true => caps,
             false => caps.with(Capability::Placements),
         }
+    }
+
+    fn find(
+        &self,
+        index: &Index,
+        ask: &FindAsk,
+        _worker: &mut Worker,
+    ) -> Result<FindAnswer, WorldError> {
+        let has = |fault| self.shared.has(fault);
+        let most = match has(Fault::FindPastMost) {
+            true => usize::MAX,
+            false => ask.most,
+        };
+        let mut answer = FindAnswer::default();
+        let mut push = |group: Group, rows: Vec<FindRow>| {
+            let mut cut = FindGroup::cut(group, rows, most);
+            if has(Fault::FindCutUnsaid) {
+                cut.left_out = 0;
+            }
+            answer.push(cut);
+        };
+        let world = self.shared.world();
+        let maps = || world.archives.iter().flat_map(|archive| &archive.maps);
+        let model_name = |model: AssetKey| MODELS.iter().find(|(key, _)| *key == model);
+        let model_name = |model: AssetKey| model_name(model).map(|(_, name)| (*name).to_owned());
+        // Each node a map places with a model, as `name_of` names it.
+        let placed_of = |model: u64| {
+            let mut rows = Vec::new();
+            for map in maps() {
+                for (place, node) in map.nodes.iter().enumerate() {
+                    if node.what != What::Model(AssetKey(model)) {
+                        continue;
+                    }
+                    let place = match has(Fault::FindAddressDead) {
+                        true => "nowhere".to_owned(),
+                        false => place.to_string(),
+                    };
+                    rows.push(FindRow {
+                        found: Found::Placed {
+                            model,
+                            model_name: model_name(AssetKey(model)),
+                            file: map.label.to_owned(),
+                            address: Some(format!("{}:{place}", map.label)),
+                            heading: None,
+                        },
+                        look: Some(Look {
+                            at: node.at,
+                            back: seen_from(1.0),
+                        }),
+                    });
+                }
+            }
+            let far = |row: &FindRow| match (row.look, ask.near) {
+                (Some(look), Some(near)) => look.at.distance(near),
+                _ => 0.0,
+            };
+            rows.sort_by(|a, b| far(a).total_cmp(&far(b)));
+            if has(Fault::FindFurthestFirst) {
+                rows.reverse();
+            }
+            rows
+        };
+        let text = match &ask.what {
+            Asked::PlacedOf(model) => {
+                push(Group::Placed, placed_of(*model));
+                return Ok(answer);
+            }
+            Asked::Typed(text) => text,
+        };
+        let pasted = read_pasted(text).map_err(|why| WorldError::Asked(why.to_string()))?;
+        let (named, hash) = match pasted {
+            Pasted::Place(_) if has(Fault::FindPlaceLost) => (text.to_lowercase(), None),
+            Pasted::Place(place) => {
+                push(Group::Places, vec![place_row(&place, Some(0.0))]);
+                return Ok(answer);
+            }
+            Pasted::Hash(hash) => (String::new(), Some(u64::from(hash))),
+            Pasted::Text(text) => (text.to_lowercase(), None),
+        };
+        let answers = |name: &str, number: u64| {
+            hash == Some(number) || (!named.is_empty() && name.contains(&named))
+        };
+        let models = MODELS.iter().filter(|(key, name)| answers(name, key.0));
+        let models = models.map(|(key, name)| {
+            let placed = placed_of(key.0);
+            FindRow {
+                found: Found::Model {
+                    hash: key.0,
+                    name: Some((*name).to_owned()),
+                    placed: Some(placed.len() + usize::from(has(Fault::FindCountLies))),
+                },
+                look: placed.first().and_then(|nearest| nearest.look),
+            }
+        });
+        push(Group::Models, models.collect());
+        let rows = index.maps().iter();
+        let found = rows.filter(|row| answers(&row.label, row.name));
+        let found = found.map(|row| {
+            let def = maps().find(|map| map.name == row.name);
+            let span = def.map(|map| {
+                let half = Vec3::splat(map.half);
+                (map.centre - half, map.centre + half)
+            });
+            FindRow {
+                found: Found::Map {
+                    hash: row.name,
+                    name: row.label.clone(),
+                    file: row.label.clone(),
+                    span,
+                },
+                look: def.map(|map| Look {
+                    at: map.centre,
+                    back: map.half * 2.0,
+                }),
+            }
+        });
+        let group = match has(Fault::FindGroupUnstated) {
+            true => Group::Own(9),
+            false => Group::Maps,
+        };
+        push(group, found.collect());
+        Ok(answer)
     }
 
     fn water(&self, _index: &Index) -> Result<Vec<WaterQuad>, WorldError> {
@@ -1409,6 +1592,7 @@ impl WorldInstall for Install {
                 label: sentence!("Streaming"),
             }],
             streamed: Vec::new(),
+            finds: find_kinds(),
         }
     }
 
@@ -1893,6 +2077,13 @@ pub fn fixture(title: FakeTitle) -> Fixture {
                 at: LAYERS_AT,
             },
         ],
+        find: Some(FindAt {
+            model_text: "cub".to_owned(),
+            model: CUBE.0,
+            map_text: "YAR".to_owned(),
+            map: YARD,
+            nothing: "no such thing".to_owned(),
+        }),
         keeps: None,
         executable: None,
     }

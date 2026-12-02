@@ -9,15 +9,16 @@ mod world_fixture;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use or_io::NameIndex;
 use or_title::vfs::EntryFacts;
 use or_world::place::{read_pasted, Pasted, PastedPlace};
+use or_world::transform::Pose;
 use or_world_gta5::find::{
     find, names_of, place_maps, placements_of, Asked, Budget, Detail, Found, Install, Rank,
     SearchNames, Unread,
 };
-use or_world_gta5::script_text::ScriptForms;
+use or_world_gta5::script_text::{heading_of, ScriptForms};
 use or_world_gta5::world_index::Archive;
 use or_world_gta5::{Catalogue, MountedWorld, PlacementIndex, WorldIndex, WorldSource};
 use world_fixture::{
@@ -196,6 +197,16 @@ fn install() -> (tempfile::TempDir, PathBuf) {
     write_archive(&root, "x64a.rpf", &files);
     write_common(&root);
     (scratch, root)
+}
+
+/// The heading a script reads of an entity the fixture turned `degrees` about the vertical axis.
+fn heading(degrees: f32) -> f32 {
+    heading_of(&Pose {
+        position: Vec3::ZERO,
+        rotation: Quat::from_rotation_z(degrees.to_radians()),
+        scale_xy: 1.0,
+        scale_z: 1.0,
+    })
 }
 
 fn names(found: &Found) -> Vec<(&str, Rank)> {
@@ -580,5 +591,244 @@ fn a_question_costs_no_more_than_the_names_of_a_mount_and_never_their_square() {
     assert!(
         grew <= size,
         "the names compared grew {grew:.2} times over a mount {size} times the size"
+    );
+}
+
+/// The install at `root` opened through its title, its index kept under `scratch`: the world a find is asked of through the contract.
+fn opened(
+    root: &Path,
+    scratch: &Path,
+) -> (
+    std::sync::Arc<dyn or_world::contract::WorldInstall>,
+    or_world::model::Index,
+) {
+    use or_world::contract::{Keys, Opening, WorldSpec, WorldTitle};
+    let (cancel, progress) = (or_job::Cancel::new(), or_job::Progress::new());
+    let opening = Opening {
+        config: scratch,
+        keys: Keys::None,
+        cancel: &cancel,
+        progress: &progress,
+    };
+    let world = WorldSpec::of(or_world_gta5::LEGACY, root);
+    let title = or_world_gta5::Gta5Title;
+    let install = title.open(&world, &opening).expect("the install opens");
+    let file = or_world::kept::file_for(scratch, title.id(), &world);
+    let (index, _) =
+        or_world::kept::refresh(title.id(), &world, &*install, &file).expect("an index");
+    (install, index)
+}
+
+/// What the world answers `what`, asked from `near` with each group cut at `most`.
+fn asked_of(
+    world: &(
+        std::sync::Arc<dyn or_world::contract::WorldInstall>,
+        or_world::model::Index,
+    ),
+    what: or_world::find::Asked,
+    near: Option<Vec3>,
+    most: usize,
+) -> or_world::find::FindAnswer {
+    let ask = or_world::find::FindAsk { what, near, most };
+    let mut worker = or_world::contract::Worker::new();
+    (world.0.find(&world.1, &ask, &mut worker)).expect("the question is answered")
+}
+
+#[test]
+fn through_the_contract_a_typed_model_is_listed_with_its_count_and_a_hash_finds_its_model() {
+    use or_world::find::{Asked as What, Found as Row, Group};
+    let (scratch, root) = install();
+    let world = opened(&root, scratch.path());
+    let model = hash("prop_bench");
+    let placements = placed().into_iter().flat_map(|(_, _, entities)| entities);
+    let count = (placements.filter(|entity| entity.archetype == "prop_bench")).count();
+    assert!(count > 1, "the fixture places the model more than once");
+
+    let typed = asked_of(&world, What::Typed("Prop_Bench".into()), None, 8);
+    let models = typed.group(Group::Models).expect("models answer");
+    assert_eq!(
+        models.rows[0].found,
+        Row::Model {
+            hash: u64::from(model),
+            name: Some("prop_bench".to_owned()),
+            placed: Some(count),
+        },
+        "the model the text names is first, with how often the maps place it"
+    );
+    // A model no map places is listed all the same, placed no time.
+    let unplaced = asked_of(&world, What::Typed("prop_unplaced".into()), None, 8);
+    let unplaced = &unplaced.group(Group::Models).expect("a model").rows[0];
+    assert!(matches!(
+        unplaced.found,
+        Row::Model {
+            placed: Some(0),
+            ..
+        }
+    ));
+    // A part of a name lists every model that holds it, and a list cut at a count says how many it left out.
+    let every = asked_of(&world, What::Typed("bench".into()), None, 64);
+    let every = every.group(Group::Models).expect("models").rows.len();
+    let benches = MODELS.iter().filter(|name| name.contains("bench")).count();
+    assert_eq!(every, benches);
+    let two = asked_of(&world, What::Typed("bench".into()), None, 2);
+    let two = two.group(Group::Models).expect("models");
+    assert_eq!((two.rows.len(), two.left_out), (2, benches - 2));
+
+    // The hash in each spelling a script and a tool write finds the one model.
+    for spelling in [
+        format!("0x{model:08X}"),
+        model.to_string(),
+        (model as i32).to_string(),
+    ] {
+        let hashed = asked_of(&world, What::Typed(spelling.clone()), None, 8);
+        let rows = &hashed.group(Group::Models).expect("a model").rows;
+        assert_eq!(rows.len(), 1, "`{spelling}` names one model");
+        assert!(
+            matches!(&rows[0].found, Row::Model { hash, placed, .. } if *hash == u64::from(model) && *placed == Some(count)),
+            "`{spelling}` finds {:?}",
+            rows[0]
+        );
+    }
+    // A map's name lists the map with its file and the middle of its box to look at.
+    let maps = asked_of(&world, What::Typed("m_doc".into()), None, 8);
+    let [dock] = &maps.group(Group::Maps).expect("a map").rows[..] else {
+        panic!("one map answers");
+    };
+    let Row::Map {
+        hash: named, file, ..
+    } = &dock.found
+    else {
+        panic!("a map's row");
+    };
+    assert_eq!(*named, u64::from(hash("m_dock")));
+    assert!(file.ends_with("m_dock.ymap"), "{file}");
+    let centre = Vec3::from(DOCK) + Vec3::splat(50.0);
+    assert_eq!(dock.look.map(|look| look.at), Some(centre));
+}
+
+#[test]
+fn through_the_contract_the_placements_of_a_model_list_each_with_its_map_file_and_the_address_a_pick_names_it_by(
+) {
+    use or_world::find::{Asked as What, Found as Row, Group};
+    let (scratch, root) = install();
+    let world = opened(&root, scratch.path());
+    let (install, index) = (&world.0, &world.1);
+    let model = hash("prop_bench");
+    let view = Vec3::new(400.0, 100.0, 5.0);
+    let mut expected: Vec<(&str, usize, Placed)> = Vec::new();
+    for (map, _, entities) in placed() {
+        for (at, entity) in entities.into_iter().enumerate() {
+            if entity.archetype == "prop_bench" {
+                expected.push((map, at, entity));
+            }
+        }
+    }
+    let far = |entity: &Placed| Vec3::from(entity.position).distance(view);
+    expected.sort_by(|a, b| far(&a.2).total_cmp(&far(&b.2)));
+
+    let whole = asked_of(&world, What::PlacedOf(u64::from(model)), Some(view), 64);
+    let listed = whole.group(Group::Placed).expect("placements");
+    assert_eq!((listed.rows.len(), listed.left_out), (expected.len(), 0));
+    let mut worker = or_world::contract::Worker::new();
+    for (row, (map, at, entity)) in listed.rows.iter().zip(&expected) {
+        let Row::Placed {
+            model: of,
+            model_name,
+            file,
+            address,
+            heading: turned,
+        } = &row.found
+        else {
+            panic!("a placement's row");
+        };
+        assert_eq!(
+            (*of, model_name.as_deref()),
+            (u64::from(model), Some("prop_bench"))
+        );
+        assert!(
+            file.ends_with(&format!("{map}.ymap")),
+            "{file} is the file of {map}"
+        );
+        assert_eq!(*turned, Some(heading(entity.heading)));
+        assert_eq!(
+            row.look.map(|look| look.at),
+            Some(Vec3::from(entity.position))
+        );
+        // The address is the one the world names that entity by when a pick meets it, and reads back to its node.
+        let id = index.named(u64::from(hash(map))).expect("the map's row");
+        let body = (install.maps().read(index, id, &mut worker)).expect("the map reads");
+        let named = (install.name_of(index, id.key(), &*body, *at as u32)).expect("a name");
+        assert_eq!(address.as_deref(), Some(named.address.as_str()));
+        assert_eq!(named.archetype, u64::from(model));
+        let node = install.node_at(index, &named.address).expect("a node");
+        assert_eq!(node, (id.key(), *at as u32));
+    }
+    // Cut at two: the two nearest, and the rest counted.
+    let two = asked_of(&world, What::PlacedOf(u64::from(model)), Some(view), 2);
+    let two = two.group(Group::Placed).expect("placements");
+    assert_eq!(two.rows, listed.rows[..2]);
+    assert_eq!(two.left_out, expected.len() - 2);
+    // A model no map places, and a number no archetype is named by, list nothing.
+    for none in [u64::from(hash("prop_unplaced")), u64::MAX] {
+        let none = asked_of(&world, What::PlacedOf(none), Some(view), 8);
+        assert!(none.groups.is_empty(), "{none:?}");
+    }
+}
+
+#[test]
+fn through_the_contract_coordinates_pasted_as_a_script_vector_are_a_place_and_two_numbers_go_to_the_ground(
+) {
+    use or_world::find::{Asked as What, Found as Row, Group, PLACE_BACK};
+    let (scratch, root) = install();
+    let world = opened(&root, scratch.path());
+    let floor = level_square([TOWN[0], TOWN[1], FLOOR], 100.0, 0x21);
+    let height = floor.vertex_position(0).expect("a vertex")[2];
+    let typed = Vec3::new(150.0, 150.0, height + 0.5);
+    let text = format!("vector4({}, {}, {}, 90.0)", typed.x, typed.y, typed.z);
+    let found = asked_of(&world, What::Typed(text), None, 8);
+    let first = found.groups.first().expect("a place");
+    assert_eq!(first.group, Group::Places, "the place is the first group");
+    let [place] = &first.rows[..] else {
+        panic!("one place");
+    };
+    let Row::Place(pasted) = &place.found else {
+        panic!("a place's row");
+    };
+    assert_eq!(
+        (pasted.x, pasted.y, pasted.z, pasted.heading),
+        (typed.x, typed.y, Some(typed.z), Some(90.0))
+    );
+    let look = place.look.expect("somewhere to look");
+    assert_eq!((look.at, look.back), (typed, PLACE_BACK));
+    // The map that streams there follows, and no model is searched for.
+    let maps = found.group(Group::Maps).expect("the map there");
+    assert!(
+        matches!(&maps.rows[..], [row] if matches!(&row.found, Row::Map { hash: map, .. } if *map == u64::from(hash("m_town"))))
+    );
+    assert!(found.group(Group::Models).is_none());
+
+    // Two numbers have no height: the place is looked at on the ground of its column.
+    let flat = asked_of(&world, What::Typed("150, 150".into()), None, 8);
+    let place = &flat.group(Group::Places).expect("a place").rows[0];
+    assert_eq!(
+        place.look.map(|look| look.at),
+        Some(Vec3::new(150.0, 150.0, height))
+    );
+    // Over no ground, two numbers are a place with nowhere to look.
+    let nowhere = asked_of(&world, What::Typed("-5000, -5000".into()), None, 8);
+    let place = &nowhere.group(Group::Places).expect("a place").rows[0];
+    assert_eq!(place.look, None);
+    // What has the shape of a place and is none is refused, with why.
+    let ask = or_world::find::FindAsk {
+        what: What::Typed("vector3(1e39, 0, 0)".into()),
+        near: None,
+        most: 8,
+    };
+    let mut worker = or_world::contract::Worker::new();
+    let refused = world.0.find(&world.1, &ask, &mut worker);
+    assert!(
+        matches!(refused, Err(or_world::contract::WorldError::Asked(_))),
+        "{:?}",
+        refused.map(|answer| answer.groups.len())
     );
 }

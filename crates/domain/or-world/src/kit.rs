@@ -24,6 +24,7 @@ use crate::contract::{
     WorldInstall, WorldSpec, WorldTitle,
 };
 use crate::driver::{Driver, Selected, Streamed};
+use crate::find::{Asked, FindAnswer, FindAsk, FindGroup, Found, Group};
 use crate::kept::{self, Verdict};
 use crate::layers::{LayerAsk, LayerId, LayersAnswer};
 use crate::model::{
@@ -106,6 +107,19 @@ pub struct LayerAt {
     pub at: Vec3,
 }
 
+/// What a find of a fixture's world answers, for a world that states one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FindAt {
+    /// A text, a part of a name in any case, that lists the model [`Self::model`], which the maps place once or more where the world's find lists placed objects.
+    pub model_text: String,
+    pub model: u64,
+    /// A text that lists the map [`Self::map`].
+    pub map_text: String,
+    pub map: u64,
+    /// A text that finds nothing.
+    pub nothing: String,
+}
+
 /// What a fixture's world holds, in the terms every title shares.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scene {
@@ -164,6 +178,8 @@ pub struct Fixture {
     pub edit: Option<EditFixture>,
     /// A place for each layer the world states, and none where it states no layer.
     pub layers: Vec<LayerAt>,
+    /// What its find answers; `None` where the world states no find.
+    pub find: Option<FindAt>,
     /// What lives as long as the fixture, such as the scratch folder a hand-built install is written to.
     pub keeps: Option<Box<dyn std::any::Any>>,
     /// The executable whose keys open the world; `None` for a hand-built install, which opens with no key.
@@ -196,10 +212,11 @@ pub enum Rule {
     Named,
     OwnMap,
     Layers,
+    Find,
 }
 
 impl Rule {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::KeptLinks,
         Self::ChildNamesParent,
         Self::ParentUntilChildren,
@@ -223,6 +240,7 @@ impl Rule {
         Self::Named,
         Self::OwnMap,
         Self::Layers,
+        Self::Find,
     ];
 
     /// The rule as a sentence, which is the name of the test that holds it.
@@ -258,6 +276,9 @@ impl Rule {
             }
             Self::Layers => {
                 "a_layer_gives_what_is_within_its_radius_nearest_first_and_says_what_it_left_out"
+            }
+            Self::Find => {
+                "a_find_answers_in_the_groups_stated_cut_at_the_count_asked_and_names_what_it_places"
             }
         }
     }
@@ -1450,6 +1471,263 @@ fn layers(fixture: &Fixture, scratch: &Path) -> Held {
     Ok(())
 }
 
+/// The count a find is asked at where the whole of what answers is wanted.
+const FIND_ALL: usize = 1 << 20;
+
+/// What `what` finds in `opened`, from `near`, each group cut at `most`.
+fn found(opened: &Opened, what: Asked, near: Vec3, most: usize) -> Result<FindAnswer, WorldError> {
+    let ask = FindAsk {
+        what,
+        near: Some(near),
+        most,
+    };
+    let mut worker = Worker::new();
+    (opened.install).find(&opened.index, &ask, &mut worker)
+}
+
+/// Why `answer`, asked at `most`, is no answer of a world whose extras state the groups `stated`.
+fn find_whole(answer: &FindAnswer, most: usize, stated: &[Group]) -> Held {
+    let mut seen = HashSet::new();
+    for held in &answer.groups {
+        let group = held.group;
+        if !stated.contains(&group) || !seen.insert(group) {
+            return Err(format!(
+                "the answer holds the group {group:?}, which the extras do not state, or holds it twice"
+            ));
+        }
+        if held.rows.len() > most {
+            return Err(format!(
+                "the group {group:?} holds {} rows and was asked at {most}",
+                held.rows.len()
+            ));
+        }
+        if held.rows.is_empty() && held.left_out == 0 {
+            return Err(format!("the group {group:?} is listed with nothing in it"));
+        }
+        for row in &held.rows {
+            let of_group = match row.found {
+                Found::Place(_) => group == Group::Places,
+                Found::Model { .. } => group == Group::Models,
+                Found::Placed { .. } => group == Group::Placed,
+                Found::Map { .. } => group == Group::Maps,
+                Found::Own { .. } => matches!(group, Group::Own(_)),
+            };
+            if !of_group || row.look.is_some_and(|look| !look.sound()) {
+                return Err(format!(
+                    "{row:?} is no row of the group {group:?}, or is looked at from no place"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Why `cut`, what a question gave at one row a group, is not `whole`, what it gave uncut, cut at one.
+fn find_cut(whole: &FindAnswer, cut: &FindAnswer) -> Held {
+    for held in &whole.groups {
+        let within = held.rows.len() + held.left_out;
+        let one = cut.group(held.group);
+        let given = one.map(|one| (&one.rows[..], one.left_out));
+        let first = &held.rows[..held.rows.len().min(1)];
+        if given != Some((first, within - first.len())) {
+            return Err(format!(
+                "the group {:?} holds {within} row(s), and cut at one gives {given:?}: the first, and how many were left out",
+                held.group
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn find(fixture: &Fixture, scratch: &Path) -> Held {
+    let opened = open(fixture, scratch)?;
+    let (caps, extras) = (opened.install.caps(), opened.install.extras());
+    let near = fixture.scene.ground.at;
+    let typed = |text: &str, most| found(&opened, Asked::Typed(text.to_owned()), near, most);
+    let Some(at) = &fixture.find else {
+        if caps.has(Capability::Find) || typed("a", 1).is_ok() || !extras.finds.is_empty() {
+            return Err("a find is stated or answered, and the fixture states none".into());
+        }
+        return Ok(());
+    };
+    if !caps.has(Capability::Find) {
+        return Err("the fixture states a find, and the world states none".into());
+    }
+    let stated: Vec<Group> = extras.finds.iter().map(|kind| kind.group).collect();
+    let mut words = HashSet::new();
+    for kind in &extras.finds {
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        let once = stated.iter().filter(|group| **group == kind.group).count() == 1;
+        if kind.word.is_empty()
+            || !kind.word.chars().all(plain)
+            || !words.insert(kind.word)
+            || !once
+        {
+            return Err(format!(
+                "the group {:?} is named `{}`: a word of small letters, digits and hyphens, no other group's, and the group stated once",
+                kind.group, kind.word
+            ));
+        }
+    }
+    let asked = |what: &str, text: &str, most| {
+        let answer = said(what, typed(text, most))?;
+        find_whole(&answer, most, &stated).map_err(|why| format!("{what}: {why}"))?;
+        Ok::<_, String>(answer)
+    };
+
+    // A place typed as a script writes one is a place, first and alone, looked at where it was typed.
+    let place = format!("vector3({}, {}, {})", near.x, near.y, near.z);
+    let placed = asked("a place typed", &place, FIND_ALL)?;
+    let first = placed
+        .groups
+        .first()
+        .map(|held| (held.group, &held.rows[..]));
+    let looked = match first {
+        Some((Group::Places, [row])) if matches!(row.found, Found::Place(_)) => row.look,
+        _ => None,
+    };
+    if looked.is_none_or(|look| look.at.distance(near) > 1e-3) {
+        return Err(format!(
+            "`{place}` is a place, and the answer begins with {first:?}: one row of the place, looked at there"
+        ));
+    }
+    if typed("vector3(1e39, 0, 0)", 1).is_ok() {
+        return Err("a place past what a position holds is answered, not refused".into());
+    }
+
+    for nothing in [at.nothing.as_str(), "", "   "] {
+        let none = asked("a text that finds nothing", nothing, FIND_ALL)?;
+        if !none.groups.is_empty() {
+            return Err(format!(
+                "`{nothing}` finds nothing, and the answer holds {none:?}"
+            ));
+        }
+    }
+
+    let maps = asked("a map's name typed", &at.map_text, FIND_ALL)?;
+    let is_map =
+        |row: &crate::find::FindRow| matches!(row.found, Found::Map { hash, .. } if hash == at.map);
+    if !(maps.group(Group::Maps)).is_some_and(|held| held.rows.iter().any(is_map)) {
+        return Err(format!(
+            "`{}` lists the map {:#x}, and the answer holds {maps:?}",
+            at.map_text, at.map
+        ));
+    }
+    find_cut(
+        &maps,
+        &asked("a map's name typed, cut at one", &at.map_text, 1)?,
+    )?;
+
+    let models = asked("a model's name typed", &at.model_text, FIND_ALL)?;
+    let rows = models
+        .group(Group::Models)
+        .map_or(&[][..], |held| &held.rows);
+    let count = rows.iter().find_map(|row| match row.found {
+        Found::Model { hash, placed, .. } if hash == at.model => Some(placed),
+        _ => None,
+    });
+    let Some(count) = count else {
+        return Err(format!(
+            "`{}` lists the model {:#x}, and the answer holds {models:?}",
+            at.model_text, at.model
+        ));
+    };
+    find_cut(
+        &models,
+        &asked("a model's name typed, cut at one", &at.model_text, 1)?,
+    )?;
+    // A hash typed finds the model it names.
+    let hashed = asked(
+        "a model's hash typed",
+        &format!("{:#x}", at.model),
+        FIND_ALL,
+    )?;
+    let by_hash = hashed
+        .group(Group::Models)
+        .map_or(&[][..], |held| &held.rows);
+    if !matches!(by_hash, [row] if matches!(row.found, Found::Model { hash, .. } if hash == at.model))
+    {
+        return Err(format!(
+            "the hash {:#x} is the model's, and typed it finds {hashed:?}",
+            at.model
+        ));
+    }
+
+    let of_model = |most| {
+        let answer = said(
+            "the placements of a model",
+            found(&opened, Asked::PlacedOf(at.model), near, most),
+        )?;
+        find_whole(&answer, most, &stated)?;
+        Ok::<_, String>(answer)
+    };
+    let whole = of_model(FIND_ALL)?;
+    let empty = FindGroup::cut(Group::Placed, Vec::new(), 0);
+    let placements = whole.group(Group::Placed).unwrap_or(&empty);
+    let within = placements.rows.len() + placements.left_out;
+    if !stated.contains(&Group::Placed) {
+        return match (within, count) {
+            (0, None) => Ok(()),
+            _ => Err(format!(
+                "no placed object is stated, and the model is said placed {count:?} time(s) and lists {within}"
+            )),
+        };
+    }
+    if count != Some(within) || within == 0 || placements.left_out > 0 {
+        return Err(format!(
+            "the model is said placed {count:?} time(s), and its placements asked whole list {} and leave out {}: once or more, each listed",
+            placements.rows.len(),
+            placements.left_out
+        ));
+    }
+    let (mut addresses, mut nodes, mut last) = (HashSet::new(), HashSet::new(), 0.0f32);
+    for row in &placements.rows {
+        let Found::Placed { model, address, .. } = &row.found else {
+            continue;
+        };
+        if *model != at.model {
+            return Err(format!(
+                "{row:?} is no placement of the model {:#x}",
+                at.model
+            ));
+        }
+        // What has no place of its own, such as a list a map lays out, is named by no address and follows what has one.
+        let Some(look) = row.look else {
+            if address.is_some() {
+                return Err(format!(
+                    "{row:?} is named by an address and has no place to look at"
+                ));
+            }
+            last = f32::MAX;
+            continue;
+        };
+        let far = look.at.distance(near);
+        if far < last {
+            return Err(format!(
+                "{row:?} at {far} m comes after a placement at {last} m: the nearest is first"
+            ));
+        }
+        last = far;
+        if !caps.has(Capability::Pick) {
+            continue;
+        }
+        // What a pick names a node by is what a find names it by: the address reads back to a node of its own.
+        let node = address.as_deref().map(|address| {
+            let node = (opened.install).node_at(&opened.index, address);
+            (addresses.insert(address.to_owned()), node)
+        });
+        match node {
+            Some((true, Ok(node))) if nodes.insert(node) => {}
+            other => {
+                return Err(format!(
+                    "{row:?} is named by an address of its own that reads back to a node of its own, and reads {other:?}"
+                ))
+            }
+        }
+    }
+    find_cut(&whole, &of_model(1)?)
+}
+
 /// Whether the world of `fixture` holds `rule`, and why not where it does not; its index is kept under `scratch`, which holds no file yet.
 pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String> {
     let run: fn(&Fixture, &Path) -> Held = match rule {
@@ -1476,6 +1754,7 @@ pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String
         Rule::Named => named,
         Rule::OwnMap => own_map,
         Rule::Layers => layers,
+        Rule::Find => find,
     };
     run(fixture, scratch)
 }
@@ -1530,6 +1809,7 @@ macro_rules! conformance_kit {
             a_node_is_named_by_an_address_that_names_it_alone => Named,
             a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go => OwnMap,
             a_layer_gives_what_is_within_its_radius_nearest_first_and_says_what_it_left_out => Layers,
+            a_find_answers_in_the_groups_stated_cut_at_the_count_asked_and_names_what_it_places => Find,
         }
     };
     (@rules $fixture:expr; $($name:ident => $rule:ident,)*) => {

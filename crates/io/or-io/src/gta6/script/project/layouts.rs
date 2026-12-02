@@ -1643,6 +1643,62 @@ pub fn of_typed_function_stated(
             }
         }
     }
+    // Also note field loads passed directly as single-cell arguments to a typed native.
+    if names.natives_typed() {
+        let mut visit_native = |e: &Expr| {
+            let Expr::Call {
+                callee: Callee::Native { hash, rva, .. },
+                args,
+                ..
+            } = e
+            else {
+                return;
+            };
+            let hash = match *hash {
+                0 => names.native_hashes.get(rva).copied().unwrap_or(0),
+                h => h,
+            };
+            let Some(params) = names.native_signature(hash).and_then(|s| s.params.as_ref()) else {
+                return;
+            };
+            if params.len() != args.len() {
+                return;
+            }
+            for (arg, param) in args.iter().zip(params) {
+                if param.ty.cells != 1 {
+                    continue;
+                }
+                let Some(wanted) = stated_field_bytes(&param.ty.kind) else {
+                    continue;
+                };
+                let Expr::Load { ty, addr, offset } = uncast(arg) else {
+                    continue;
+                };
+                if ty.bytes() != wanted {
+                    continue;
+                }
+                let Expr::Var(base_var) = uncast(addr) else {
+                    continue;
+                };
+                let Some(&base_ty) = bases.get(base_var) else {
+                    continue;
+                };
+                note_stated_sign(
+                    &mut part.rows.stated_signs,
+                    (base_ty, *offset),
+                    Some(param.ty.kind.clone()),
+                );
+            }
+        };
+        for block in &f.cfg.blocks {
+            for stmt in &block.stmts {
+                stmt.each_expr(&mut |top| top.walk(&mut visit_native));
+            }
+            if let Some(e) = block.term.expr() {
+                e.walk(&mut visit_native);
+            }
+        }
+    }
 }
 
 /// The exact field width a stated-grade kind may type on a `Kind::Unknown` field.

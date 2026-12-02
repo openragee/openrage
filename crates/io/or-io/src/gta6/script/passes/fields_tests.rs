@@ -396,3 +396,38 @@ fn a_field_address_through_a_typed_reference_writes_as_addr_of_field_and_reads_b
     reparse::agrees_source_named(&done, &text, options, &project, &names)
         .unwrap_or_else(|why| panic!("{why} in {text}"));
 }
+
+#[test]
+fn a_field_through_an_object_array_element_writes_with_a_dot_and_reads_back() {
+    use crate::gta6::script::ir::Callee;
+    use crate::gta6::script::{print, reparse, Level};
+    let mut project = project();
+    project.fields.insert(BASE, vec![typed(0x10, 4, Kind::I32)]);
+    let element = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "array_get_u64".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![param(0), Expr::Const(Const::i32(0))],
+        returns: Some(1),
+    };
+    let read_field = load(Scalar::I32, element, 0x10);
+    let mut f = function(vec![tree::Stmt::Simple(ir::Stmt::Assign {
+        target: Var::Local(0),
+        value: read_field,
+    })]);
+    let mut info = VarInfo::new(ir::Width::Cell);
+    info.kind = Kind::Array(Box::new(Kind::Object(MADE.to_string())));
+    f.head.vars.insert(Var::Param(0), info);
+    let options = Options::at(Level::Source);
+    let done = read(f, &project, options);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, options);
+    let mut text = String::new();
+    print::function_in(&mut text, &done, &cx);
+    assert!(text.contains("p0[0].f_10"), "{text}");
+    assert!(!text.contains("->"), "{text}");
+    reparse::agrees_source_named(&done, &text, options, &project, &names)
+        .unwrap_or_else(|why| panic!("{why} in {text}"));
+}

@@ -210,10 +210,20 @@ impl Around<'_> {
         let Callee::Virtual { ty, slot, .. } = callee else {
             return None;
         };
-        if !self.kinds || returns != Some(1) {
+        if !self.kinds || returns.is_some_and(|cells| cells != 1) {
             return None;
         }
-        let held = self.project.slot(TypeKey::of_name(ty)?, *slot)?;
+        let ty = TypeKey::of_name(ty)?;
+        let held = self.project.slot_target(ty, *slot)?;
+        if returns.is_none()
+            && self
+                .project
+                .signatures
+                .get(&held)
+                .is_none_or(|sig| sig.returns != 1)
+        {
+            return None;
+        }
         if let Some(kind) = self.project.slot_results.get(&held) {
             let lat = kinds::stated(kind);
             if lat != Lat::None {

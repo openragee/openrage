@@ -50,10 +50,14 @@ fn own_simples<'a>(stmt: &'a tree::Stmt, f: &mut impl FnMut(&'a ir::Stmt)) {
 
 /// The variables an access through which may be read as a field.
 struct Bases {
+    /// The program holding this function, for resolving local calls.
+    program: u32,
     /// Each variable that holds an object of one known type wherever the function reads it.
     objects: BTreeMap<Var, TypeKey>,
     /// Each variable that holds an array of values of one script value type wherever the function reads it.
     elements: BTreeMap<Var, TypeKey>,
+    /// Each variable that holds an array of references to one script object type wherever the function reads it.
+    object_arrays: BTreeMap<Var, TypeKey>,
 }
 
 /// The variables that hold an object of one known type, or an array of values of one, wherever the function reads them, with that type.
@@ -137,17 +141,24 @@ fn objects(f: &mut tree::Function, project: &Project) -> Bases {
 
     // ⚠ Only the kinds pass says what an array holds: no assignment the function makes does.
     let mut elements = BTreeMap::new();
+    let mut object_arrays = BTreeMap::new();
     for (var, info) in &head.vars {
-        let Some(ty) = layouts::element_of(project, &info.kind) else {
+        if frame.reaches(*var) {
             continue;
-        };
-        if !frame.reaches(*var) {
+        }
+        if let Some(ty) = layouts::element_of(project, &info.kind) {
             elements.insert(*var, ty);
+        } else if let Kind::Array(inner) = &info.kind {
+            if let Some(ty) = layouts::object_of(project, inner) {
+                object_arrays.insert(*var, ty);
+            }
         }
     }
     Bases {
+        program: head.program,
         objects: bases,
         elements,
+        object_arrays,
     }
 }
 
@@ -189,16 +200,96 @@ fn referred(project: &Project, ty: TypeKey, offset: u32) -> Option<TypeKey> {
     }
 }
 
+/// The script object type held by an array expression (`array_get_u64` base), whether a variable or a typed field.
+fn array_object_type(project: &Project, bases: &Bases, array: &Expr) -> Option<TypeKey> {
+    match array {
+        Expr::Var(var) => bases.object_arrays.get(var).copied(),
+        Expr::Sugar {
+            kind: ExprSugar::Field { owner },
+            e,
+        } => {
+            let Expr::Load { offset, .. } = &**e else {
+                return None;
+            };
+            let Kind::Array(inner) = &project.field(*owner, *offset)?.kind else {
+                return None;
+            };
+            layouts::object_of(project, inner)
+        }
+        _ => None,
+    }
+}
+
+/// The script object type produced by a root expression that is not a local/parameter variable: an object-array element, an object-returning call, a cast, or `new T`.
+fn root_object_type(project: &Project, bases: &Bases, expr: &Expr) -> Option<TypeKey> {
+    match expr {
+        Expr::NewObject(ty) => {
+            let key = TypeKey::of(ty)?;
+            (key.builtin().is_none()
+                && project
+                    .types
+                    .get(&key)
+                    .is_some_and(|facts| !facts.is_value()))
+            .then_some(key)
+        }
+        Expr::Call {
+            callee: ir::Callee::Intrinsic { name, .. },
+            args,
+            ..
+        } => {
+            if name == "array_get_u64" {
+                let [array, _] = args.as_slice() else {
+                    return None;
+                };
+                return array_object_type(project, bases, array);
+            }
+            let target = name
+                .strip_prefix("cast<")
+                .or_else(|| name.strip_prefix("try_cast<"))
+                .and_then(|s| s.strip_suffix('>'))?;
+            let key = TypeKey::of_name(target)?;
+            (key.builtin().is_none()
+                && project
+                    .types
+                    .get(&key)
+                    .is_some_and(|facts| !facts.is_value()))
+            .then_some(key)
+        }
+        Expr::Call {
+            callee,
+            returns: Some(1),
+            ..
+        } => {
+            let result = match callee {
+                ir::Callee::Local { at, .. } => project
+                    .signatures
+                    .get(&FunctionKey::new(bases.program, *at))
+                    .map(|sig| &sig.result),
+                ir::Callee::Import { program, at, .. } => project
+                    .signatures
+                    .get(&FunctionKey::new(*program, *at))
+                    .map(|sig| &sig.result),
+                ir::Callee::Virtual { ty, slot, .. } => {
+                    TypeKey::of_name(ty).and_then(|t| project.slot_result(t, *slot))
+                }
+                _ => None,
+            }?;
+            layouts::object_of(project, result)
+        }
+        _ => None,
+    }
+}
+
 /// The type of the object `addr` points at: a base of known type, or what a field loaded through such a reference refers to.
-fn pointee(project: &Project, bases: &BTreeMap<Var, TypeKey>, addr: &Expr) -> Option<TypeKey> {
+fn pointee(project: &Project, bases: &Bases, addr: &Expr, layouts: bool) -> Option<TypeKey> {
     // The offsets `addr` is loaded through, the last load first.
     let mut through: Vec<u32> = Vec::new();
     let mut at = addr;
-    let var = loop {
+    let mut ty = loop {
         match at {
-            Expr::Var(var) => break var,
+            Expr::Var(var) => break *bases.objects.get(var)?,
             Expr::Sugar {
-                kind: ExprSugar::Field { .. },
+                kind: ExprSugar::Field { .. } | ExprSugar::Method | ExprSugar::Property,
                 e,
             } => at = &**e,
             Expr::Load {
@@ -209,10 +300,10 @@ fn pointee(project: &Project, bases: &BTreeMap<Var, TypeKey>, addr: &Expr) -> Op
                 through.push(*offset);
                 at = &**under;
             }
+            other if layouts => break root_object_type(project, bases, other)?,
             _ => return None,
         }
     };
-    let mut ty = *bases.get(var)?;
     for offset in through.iter().rev() {
         ty = referred(project, ty, *offset)?;
     }
@@ -311,13 +402,14 @@ fn declared(
     addr: &Expr,
     offset: u32,
     bytes: u32,
+    layouts: bool,
 ) -> Option<TypeKey> {
     let element = element_value_type(project, bases, addr);
     let ty = match element {
         // ⚠ All of an element is the element, which is no field of it: an enum's value is one.
         Some(ty) if layouts::within_element(project, ty, offset, bytes) => ty,
         Some(_) => return None,
-        None => pointee(project, &bases.objects, addr)?,
+        None => pointee(project, bases, addr, layouts)?,
     };
     match field_of(project, ty, offset, bytes) {
         Some((owner, _)) => Some(owner),
@@ -326,17 +418,17 @@ fn declared(
 }
 
 /// The type that declares the field a store writes, where it writes one whole.
-fn stored(project: &Project, bases: &Bases, s: &ir::Stmt) -> Option<TypeKey> {
+fn stored(project: &Project, bases: &Bases, s: &ir::Stmt, layouts: bool) -> Option<TypeKey> {
     match s {
         ir::Stmt::Store {
             kind, addr, offset, ..
-        } => declared(project, bases, addr, *offset, kind.bytes()),
+        } => declared(project, bases, addr, *offset, kind.bytes(), layouts),
         ir::Stmt::StoreBytes {
             addr,
             offset,
             bytes,
             ..
-        } => declared(project, bases, addr, *offset, *bytes),
+        } => declared(project, bases, addr, *offset, *bytes, layouts),
         _ => None,
     }
 }
@@ -406,7 +498,8 @@ fn folded(project: &Project, bases: &Bases, addr: &mut Expr, offset: &mut u32, b
         let at = u32::try_from(c.bits)
             .ok()
             .and_then(|by| offset.checked_add(by));
-        let Some(at) = at.filter(|at| declared(project, bases, inner, *at, bytes).is_some()) else {
+        let Some(at) = at.filter(|at| declared(project, bases, inner, *at, bytes, true).is_some())
+        else {
             return;
         };
         if let Expr::ByteOffset { addr: inner, .. } = std::mem::replace(addr, Expr::GuidEmpty) {
@@ -448,20 +541,19 @@ fn loads(top: &mut Expr, project: &Project, bases: &Bases, layouts: bool) -> usi
     let mut read = 0;
     top.walk_mut(&mut |e| {
         let owner = match &*e {
-            Expr::Load { ty, addr, offset } => declared(project, bases, addr, *offset, ty.bytes()),
+            Expr::Load { ty, addr, offset } => {
+                declared(project, bases, addr, *offset, ty.bytes(), layouts)
+            }
             Expr::LoadBytes {
                 addr,
                 offset,
                 bytes,
-            } => declared(project, bases, addr, *offset, *bytes),
+            } => declared(project, bases, addr, *offset, *bytes, layouts),
             Expr::ByteOffset { addr, offset }
                 if layouts
-                    && matches!(
+                    && !matches!(
                         &**addr,
-                        Expr::Sugar {
-                            kind: ExprSugar::Field { .. },
-                            ..
-                        }
+                        Expr::Var(_) | Expr::AddrOf { .. } | Expr::ByteOffset { .. }
                     ) =>
             {
                 let off = match &**offset {
@@ -469,7 +561,7 @@ fn loads(top: &mut Expr, project: &Project, bases: &Bases, layouts: bool) -> usi
                     _ => None,
                 };
                 off.and_then(|off| {
-                    let ty = pointee(project, &bases.objects, addr)?;
+                    let ty = pointee(project, bases, addr, true)?;
                     field_at(project, ty, off)
                 })
             }
@@ -512,7 +604,7 @@ fn apply_with(f: &mut tree::Function, project: &Project, layouts: bool) -> Found
         return done;
     }
     let bases = objects(f, project);
-    if bases.objects.is_empty() && bases.elements.is_empty() {
+    if !layouts && bases.objects.is_empty() && bases.elements.is_empty() {
         return done;
     }
     let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
@@ -525,7 +617,7 @@ fn apply_with(f: &mut tree::Function, project: &Project, layouts: bool) -> Found
                 done.loads += loads(top, project, &bases, layouts)
             });
             let owner = match &*stmt {
-                tree::Stmt::Simple(s) => stored(project, &bases, s),
+                tree::Stmt::Simple(s) => stored(project, &bases, s, layouts),
                 _ => None,
             };
             if let Some(owner) = owner {

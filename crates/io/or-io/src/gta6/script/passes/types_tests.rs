@@ -812,6 +812,36 @@ fn a_parameter_every_call_hands_an_int_widened_by_its_sign_and_read_as_no_kind_i
     assert_eq!(kind_of(&f, Var::Param(1)), Kind::Unknown);
 }
 
+#[test]
+fn a_narrow_byte_store_into_a_zero_upper_local_becomes_an_assignment() {
+    let addr = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let mut f = function(vec![
+        store(StoreKind::U8, addr, 0, param(0)),
+        used(vec![local(0)]),
+    ]);
+    let names = Names::default();
+    let cx = Context::new(
+        &names,
+        Project::empty(),
+        Options::baseline().with(Pass::Kinds),
+    );
+    run_in(&mut f, &cx, &mut Stats::default());
+    assert!(
+        matches!(
+            &f.cfg.blocks[0].stmts[0],
+            Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::Cast { to: Scalar::U8, .. }
+            }
+        ),
+        "{:?}",
+        f.cfg.blocks[0].stmts[0]
+    );
+}
+
 /// A project that knows the function at `at` of the tests' program: one cell a parameter, and one cell yielded.
 fn signed(at: u32, params: Vec<Kind>, result: Kind) -> Project {
     let params = params.into_iter().map(|kind| Param { kind, cells: 1 });

@@ -2153,6 +2153,143 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         rounds,
         ..arguments
     };
+    fill_slot_widths(project);
+}
+
+/// Fills `project.slot_widths` across every closed virtual slot line whose members all prove a compatible non-float plain return widening.
+fn fill_slot_widths(project: &mut Project) {
+    let closed = |program: u32| project.outside.closed.binary_search(&program).is_ok();
+    let mut parent: BTreeMap<FunctionKey, FunctionKey> = BTreeMap::new();
+    let find = |parent: &mut BTreeMap<FunctionKey, FunctionKey>, mut x: FunctionKey| {
+        let mut root = x;
+        while let Some(&up) = parent.get(&root) {
+            if up == root {
+                break;
+            }
+            root = up;
+        }
+        while let Some(&up) = parent.get(&x) {
+            if up == root {
+                break;
+            }
+            parent.insert(x, root);
+            x = up;
+        }
+        root
+    };
+    let join = |parent: &mut BTreeMap<FunctionKey, FunctionKey>, a: FunctionKey, b: FunctionKey| {
+        let (ra, rb) = (find(parent, a), find(parent, b));
+        if ra != rb {
+            let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+            parent.insert(hi, lo);
+        }
+    };
+    let mut homes: BTreeMap<FunctionKey, BTreeSet<u32>> = BTreeMap::new();
+    for facts in project.types.values() {
+        for (slot, function) in &facts.slots {
+            parent.entry(*function).or_insert(*function);
+            homes.entry(*function).or_default().insert(facts.home);
+            if let Some(above) = facts.base.and_then(|base| project.slot(base, *slot)) {
+                parent.entry(above).or_insert(above);
+                join(&mut parent, *function, above);
+            }
+        }
+    }
+    for (iface, slots) in &project.implemented {
+        let iface_home = iface
+            .builtin()
+            .is_none()
+            .then(|| project.types.get(iface).map(|facts| facts.home))
+            .flatten();
+        for functions in slots.values() {
+            let Some(&first) = functions.first() else {
+                continue;
+            };
+            parent.entry(first).or_insert(first);
+            if let Some(h) = iface_home {
+                homes.entry(first).or_default().insert(h);
+            }
+            for &function in functions {
+                parent.entry(function).or_insert(function);
+                join(&mut parent, first, function);
+            }
+        }
+    }
+    let keys: Vec<FunctionKey> = parent.keys().copied().collect();
+    let mut lines: BTreeMap<FunctionKey, Vec<FunctionKey>> = BTreeMap::new();
+    let mut line_homes: BTreeMap<FunctionKey, BTreeSet<u32>> = BTreeMap::new();
+    for member in keys {
+        let root = find(&mut parent, member);
+        lines.entry(root).or_default().push(member);
+        let entry = line_homes.entry(root).or_default();
+        entry.insert(member.program());
+        if let Some(member_homes) = homes.get(&member) {
+            entry.extend(member_homes.iter().copied());
+        }
+    }
+    for (root, members) in lines {
+        if !line_homes
+            .get(&root)
+            .is_some_and(|hs| hs.iter().all(|h| closed(*h)))
+        {
+            continue;
+        }
+        let mut widths: Vec<Plain> = Vec::with_capacity(members.len());
+        let mut ok = true;
+        for member in &members {
+            if project.stated.results.contains(member) {
+                ok = false;
+                break;
+            }
+            let Some(sig) = project
+                .signatures
+                .get(member)
+                .filter(|s| settled(s) && s.returns == 1)
+            else {
+                ok = false;
+                break;
+            };
+            let plain = Plain::of(&sig.result)
+                .filter(|p| *p != Plain::F32)
+                .or_else(|| {
+                    (sig.result == Kind::Unknown)
+                        .then(|| project.result_widths.get(member).and_then(Plain::of))
+                        .flatten()
+                        .filter(|p| *p != Plain::F32)
+                });
+            match plain {
+                Some(p) => widths.push(p),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok || widths.is_empty() {
+            continue;
+        }
+        let first = widths[0];
+        let common = if widths.iter().all(|w| *w == first) {
+            Some(first)
+        } else if widths.iter().all(|w| fits(*w, Plain::I32)) {
+            Some(Plain::I32)
+        } else if widths.iter().all(|w| fits(*w, Plain::U32)) {
+            Some(Plain::U32)
+        } else {
+            None
+        };
+        let Some(common) = common else {
+            continue;
+        };
+        for member in &members {
+            if !project.slot_results.contains_key(member) {
+                project
+                    .slot_widths
+                    .entry(*member)
+                    .or_insert_with(|| common.kind());
+            }
+        }
+    }
 }
 
 #[cfg(test)]

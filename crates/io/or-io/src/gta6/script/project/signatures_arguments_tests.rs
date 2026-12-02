@@ -1194,6 +1194,52 @@ fn a_result_of_no_kind_carries_its_proved_width_into_result_and_slot_widths() {
     assert!(project.result_widths.is_empty());
 }
 
+#[test]
+fn a_closed_interface_slot_or_low_slot_line_carries_its_proved_width() {
+    let functions = [
+        function("VmValue", 0x10, 2, "return load_i32(p0, 0x8);"),
+        function("VmValue", 0x20, 2, "return load_i32(p0, 0xC);"),
+    ];
+    let mut project = parts(&functions);
+    let iface = TypeKey(0x0000_0001_0000_00D0);
+    project.types.insert(
+        iface,
+        TypeFacts {
+            home: 1,
+            flags: 0x2_0000,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        TypeKey(0x0000_0001_0000_00D1),
+        TypeFacts {
+            home: 1,
+            slots: BTreeMap::from([(0, key(0x10))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        TypeKey(0x0000_0001_0000_00D2),
+        TypeFacts {
+            home: 1,
+            slots: BTreeMap::from([(0, key(0x20))]),
+            ..TypeFacts::default()
+        },
+    );
+    project
+        .implemented
+        .entry(iface)
+        .or_default()
+        .insert(0, BTreeSet::from([key(0x10), key(0x20)]));
+    project.outside.closed = vec![1];
+    typed_with(&mut project, true);
+    assert_eq!(project.slot_width(iface, 0), Some(&Kind::I32));
+    assert_eq!(
+        project.slot_width(TypeKey(0x0000_0001_0000_00D1), 0),
+        Some(&Kind::I32)
+    );
+}
+
 /// What `functions` of program 1 show the layouts and the rounds, settled, then read again with the project as an export reads every program, `READINGS` times.
 fn read_jointly(functions: &[String], types: &[(u64, u32)]) -> (Project, Vec<cfg::Function>) {
     read_built(functions, types, None, false)

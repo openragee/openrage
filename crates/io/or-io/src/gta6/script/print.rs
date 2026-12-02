@@ -619,8 +619,8 @@ pub(super) fn header(
         false => STATED_BY_LIST,
     };
     // ⚠ The places stay on the natives' line, as many as fit, else their count: the conventions
-    // say what a place so named is.
-    say(match stated {
+    // say what a place so named is. Emitted unwrapped so a long natives line never pushes the header past six lines.
+    let single = match stated {
         Some(places) => {
             let head = format!("{line};{by}: ");
             let more = match places.len() {
@@ -629,12 +629,18 @@ pub(super) fn header(
             };
             let limit = (lay::WIDTH - 3).max(head.len() + 48);
             match head.len() + places[0].len() + more <= limit {
-                true => fitted(head, &places, limit),
-                false => format!("{line}; {} place(s){by}", places.len()),
+                true => Some(fitted(head, &places, limit)),
+                false => {
+                    say(format!("{line}; {} place(s){by}", places.len()));
+                    None
+                }
             }
         }
-        None => line,
-    });
+        None => {
+            say(line);
+            None
+        }
+    };
     let slots = names.slots.of(program);
     let slots = match slots.named {
         0 => String::new(),
@@ -643,10 +649,17 @@ pub(super) fn header(
             format!("; {named} slots named, {likely} of them by a likely reading")
         }
     };
-    say(format!(
+    let counts = format!(
         "{} function(s), {} with no body, {} goto(s) left{slots}",
         stats.functions, stats.incomplete, stats.gotos_out
-    ));
+    );
+    drop(say);
+    if let Some(fitted) = single {
+        out.push_str("// ");
+        out.push_str(&fitted);
+        out.push('\n');
+    }
+    out.push_str(&lay::comment(&counts, 0));
     if !imports.is_empty() {
         let imports: Vec<String> = imports
             .iter()
@@ -1827,7 +1840,9 @@ impl<'a> Writer<'a> {
                 // ⚠ The field's own type is said where it is declared: a reading of its bytes
                 // as anything else is said here, as it is of any place.
                 let declared = self.project.field(owner, *offset);
-                let own = declared.is_some_and(|field| field.kind == ty.kind());
+                let own = declared.is_some_and(|field| {
+                    field.kind == ty.kind() || (field.kind == Kind::Hash && *ty == Scalar::U32)
+                });
                 let own = own || declared.is_some_and(|field| unkinded(field, *ty));
                 let own = own || self.truth_field(owner, e);
                 return match own {

@@ -366,14 +366,28 @@ impl Project {
         self.signatures.get(&function).map(|held| held.returns)
     }
 
+    /// A representative function of virtual slot `slot` on `ty`: the type's own slot function, else an implementation of a script interface's slot.
+    pub fn slot_target(&self, ty: TypeKey, slot: u32) -> Option<FunctionKey> {
+        if let Some(held) = self.slot(ty, slot) {
+            return Some(held);
+        }
+        if ty.builtin().is_some() || !self.types.contains_key(&ty) {
+            return None;
+        }
+        self.implemented
+            .get(&ty)
+            .and_then(|slots| slots.get(&slot))
+            .and_then(|fns| fns.first().copied())
+    }
+
     /// The kind of the one cell a call of virtual slot `slot` on an object of type `ty` yields, where every function the call may reach proves it.
     pub fn slot_result(&self, ty: TypeKey, slot: u32) -> Option<&Kind> {
-        self.slot_results.get(&self.slot(ty, slot)?)
+        self.slot_results.get(&self.slot_target(ty, slot)?)
     }
 
     /// The plain width every function of virtual slot `slot` on an object of type `ty` widens its one returned cell as.
     pub fn slot_width(&self, ty: TypeKey, slot: u32) -> Option<&Kind> {
-        self.slot_widths.get(&self.slot(ty, slot)?)
+        self.slot_widths.get(&self.slot_target(ty, slot)?)
     }
 
     /// The interface whose slot range holds virtual `slot` on type `ty`, if recorded.

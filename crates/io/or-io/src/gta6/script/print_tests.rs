@@ -1699,6 +1699,17 @@ fn a_header_names_the_places_a_natives_list_typed_on_its_one_line_of_natives() {
     // With `native-types` off no place is named.
     let off = Context::new(&names, &project, options.without(Pass::NativeTypes));
     assert!(!header(0x1122_3344, &[], &read, &off, &stats).contains("stated"));
+    // Even with a long natives line, stated places stay on one line so the header stays <= 6 lines.
+    let many_natives: BTreeMap<u64, bool> = (1..=40u64).map(|h| (h, false)).collect();
+    let busy = Read {
+        front: Some(PROGRAM),
+        natives: &many_natives,
+        by_address: 5,
+        counted: "called",
+    };
+    let busy_head = header(0x1122_3344, &[0x0A0B_0C0D], &busy, &cx, &stats);
+    assert!(busy_head.lines().count() <= 6, "{busy_head}");
+    assert!(busy_head.contains("func_001000 p0"), "{busy_head}");
 }
 
 #[test]

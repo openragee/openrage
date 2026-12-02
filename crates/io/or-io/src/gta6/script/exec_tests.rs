@@ -1349,7 +1349,7 @@ impl<'f> Machine<'f> {
         // ⚠ Not what only a natives list states: its word proves nothing a run may make up.
         let slot = match callee {
             Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
-                .and_then(|ty| self.project.slot(ty, *slot))
+                .and_then(|ty| self.project.slot_target(ty, *slot))
                 .and_then(|held| {
                     (!self.project.stated.slots.contains(&held))
                         .then(|| self.project.slot_results.get(&held))

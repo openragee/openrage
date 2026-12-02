@@ -280,8 +280,8 @@ jobs:
         run: cargo build -p or-io --target wasm32-unknown-unknown
 
       # ⚠ **A documentation-only change still runs every test that reads a
-      # document.** `src/doc_counts.rs`, `src/doc_citations.rs` and
-      # `src/doc_comments.rs` are in the `openrage` package; the other five
+      # document.** `src/repo_tests/doc_counts.rs`, `src/repo_tests/doc_citations.rs` and
+      # `src/repo_tests/doc_comments.rs` are in the `openrage` package; the other five
       # read `docs/reference/Plugin_ABI.md`, `docs/reference/CLI_Server_Protocol.md`,
       # `AGENTS.md`, and `docs/guides/In_Game_Acceptance.md`, one with the Roadmap
       # and one for the commands of its recipe.

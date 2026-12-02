@@ -396,7 +396,7 @@ still has children, and a child whose form no orphan of the build has.
 ## The keys
 
 The view reads its keys as the GTA V World view does ([the keys](GTA_V_World_Viewer.md#the-keys)),
-through the same code (`src/ui/panels/world_viewer_keys.rs`):
+through the same code (`src/ui/panels/world_viewer/keys.rs`):
 
 - A field that holds the keyboard takes its keys. The view reads one only while it holds the
   keyboard itself, or the pointer is over it and nothing else does, so a letter typed into a field

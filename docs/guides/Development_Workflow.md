@@ -616,7 +616,7 @@ folder is read again.
 The Project and Wardrobe screens are also held by a record, which a test can compare and a script cannot:
 `the_task_screens_draw_as_they_did_before_the_table` draws them, the start page and the
 New project dialog at 1280 by 720 and compares every named widget and its rectangle with
-`src/ui/screens_before_the_table_of_task_screens.txt`. A change that means to draw them
+`src/ui/tests/screens_before_the_table_of_task_screens.txt`. A change that means to draw them
 differently records it again with `OPENRAGE_RECORD_SCREENS=1 just --command cargo nextest run --bin openrage the_task_screens_draw_as_they_did`,
 and the pull request says what the new record shows. The record holds no text of the machine: a
 message that names a path says `<path>`, the comparison ignores CRLF line ends, and the rows
@@ -781,7 +781,7 @@ link, which neither option touches.
   The config keeps the crates that use or call one on LLVM; a new dependency
   with its own SIMD can add to that list, and the symptom is `is not yet
   supported` followed by `non-unwinding panic`.
-- `ui::every_menu_item_is_in_the_palette` fails on this nightly with LLVM or
+- `ui::tests::every_menu_item_is_in_the_palette` fails on this nightly with LLVM or
   Cranelift (the walk does not reach the Project menu) and passed on 1.95.0.
 - Moving the pin means the date in `rust-toolchain.toml`, in every workflow and
   in AGENTS.md; `toolchain_pin.rs` holds them together.
@@ -976,7 +976,7 @@ ones a brief most often needs.
   empty.
 - A count travels with its denominator, and a capped list is not a total.
   Prefer a generated assertion to a written-down number: recompute and assert
-  the relationship, as `src/shell_budget.rs` does.
+  the relationship, as `src/repo_tests/shell_budget.rs` does.
 - The first unresolved name in a bind error is a lower bound on the
   difference; diff the field sets before costing work. A grep for an
   attribute also matches the prose quoting it, so it is a floor and the

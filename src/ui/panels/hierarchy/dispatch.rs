@@ -120,13 +120,13 @@ pub(crate) mod outline {
             Some(DocPayload::Gta6Drawable(r)) if matches!(&**r, Resource::Bound(_))
         );
         match bound {
-            true => super::gta6_bound::draw_gta6_bound(ui, state, doc_id),
-            false => super::super::gta6_drawable::draw_gta6_drawable(ui, state, doc_id),
+            true => super::super::gta6::bound::draw_gta6_bound(ui, state, doc_id),
+            false => super::super::gta6::drawable::draw_gta6_drawable(ui, state, doc_id),
         }
     }
 
     pub(crate) fn gta6_anim(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
-        gta6_anim::draw_gta6_anim(ui, state, doc_id);
+        super::super::gta6::anim::draw_gta6_anim(ui, state, doc_id);
     }
 }
 
@@ -151,7 +151,7 @@ pub(crate) mod children {
                     crate::state::gta6_resource::dictionary_drawables(r)
                         .next()
                         .is_some()
-                        || super::super::gta6_filters::holds_filters(r)
+                        || super::super::gta6::filters::holds_filters(r)
                 }
             },
             _ => false,

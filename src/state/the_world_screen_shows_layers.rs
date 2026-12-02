@@ -17,7 +17,9 @@ use super::world_session::layers::{LayerPicture, SCREEN_MOST};
 use super::world_session::Picking;
 use super::AppState;
 use crate::hand_built::layers::{NODES, REGION};
-use crate::ui::panels::world_viewer_layers::{count_line, counts_of, legend_rows, selection_lines};
+use crate::ui::panels::world_viewer::layers::{
+    count_line, counts_of, legend_rows, selection_lines,
+};
 
 /// Where the camera stands over the yard: 20 m south of the first road node and 10 m over it, looking at it.
 const EYE: Vec3 = Vec3::new(-5000.0, -20.0, 13.0);

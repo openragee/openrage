@@ -246,7 +246,7 @@ state_only_panel!(
     PluginsPanel,
     ids::PLUGINS,
     tr_key!("Plugins"),
-    panels::settings_plugins::draw_panel
+    panels::settings::plugins::draw_panel
 );
 
 pub struct Viewport3D;

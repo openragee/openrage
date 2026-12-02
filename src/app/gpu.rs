@@ -600,7 +600,8 @@ mod tests {
     fn every_symbol_the_shell_writes_is_in_its_fonts() {
         let (definitions, _) = font_definitions(&FontChoice::Default);
         let mut fonts = egui::epaint::text::Fonts::new(Default::default(), definitions);
-        let (scanned, literals) = crate::edition_strings::user_facing_literals(&["src"]);
+        let (scanned, literals) =
+            crate::repo_tests::edition_strings::user_facing_literals(&["src"]);
         let mut symbols = std::collections::BTreeMap::new();
         for (file, line, text) in &literals {
             for c in spelled(text).into_iter().filter(|c| !c.is_ascii()) {

@@ -1,5 +1,5 @@
 //! The file half of the D16 target in the engine's names, holding only the
-//! lines built today; `src/doc_target_sample.rs` names the package owing each of the rest.
+//! lines built today; `src/repo_tests/doc_target_sample.rs` names the package owing each of the rest.
 
 use std::path::Path;
 

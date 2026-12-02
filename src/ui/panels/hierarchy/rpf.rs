@@ -5,9 +5,6 @@ use crate::state::gltf::Model;
 use crate::ui::commands::{self, Action, Command, Hits, Target};
 use crate::ui::panels::search;
 
-#[path = "gta6_batch_export.rs"]
-mod gta6_batch_export;
-
 pub(super) fn draw_rpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     super::defrag::draw_defrag(ui.ctx(), state);
     let pattern = super::ui_state(state).filter.clone();
@@ -329,7 +326,7 @@ pub(super) fn rpf_context_menu(
             }
             ui.close_kind(egui::UiKind::Menu);
         }
-        super::files_menu::add_items(ui, state, &target, asked);
+        super::files::menu::add_items(ui, state, &target, asked);
         // ⚠ The three comparisons are one row that opens them, so the menu fits the smallest window.
         if !node.is_dir() || matches!(node.backing, RpfNodeBacking::Archive { .. }) {
             crate::ui::commands::submenu(ui, tr!("Compare"), |ui| {
@@ -481,7 +478,7 @@ pub(super) fn rpf_context_menu(
             }
         });
         let at = Location::archive_node(doc_id, node_id);
-        let favourite = super::files_menu::favourite_action(state, at);
+        let favourite = super::files::menu::favourite_action(state, at);
         commands::offer(ui, state, favourite, &target, asked);
         ui.separator();
         commands::offer(ui, state, Action::Properties, &target, asked);
@@ -625,9 +622,9 @@ fn more_extract_menu(
             chosen = Some((BodyForm::AsStored, TypeFilter::All));
             ui.close_kind(egui::UiKind::Menu);
         }
-        gta6_dds = gta6_batch_export::items(ui, state, doc_id, &nodes);
+        gta6_dds = super::gta6::batch_export::items(ui, state, doc_id, &nodes);
     });
-    gta6_batch_export::run(state, doc_id, &nodes, gta6_dds);
+    super::gta6::batch_export::run(state, doc_id, &nodes, gta6_dds);
 
     let Some((form, filter)) = chosen else {
         return;

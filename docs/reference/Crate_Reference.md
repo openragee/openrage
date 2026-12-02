@@ -42,7 +42,7 @@ lists the edges.
   whose Rust front ends translate a GTA VI program for `rpf scan-shaders` and for the app's Shaded. The app depends on `or-cli` (its
   `or_cli::run` is all of `src/cli_main.rs`; `openrage-cli photo` draws with the
   editor's renderer, so it starts the `openrage` beside it as `openrage --photo`,
-  `src/photo.rs`, rather than `or-cli` depending on a renderer) and on `or-shader-tool`, which
+  `src/photo/mod.rs`, rather than `or-cli` depending on a renderer) and on `or-shader-tool`, which
   `src/state/game_pack.rs` drives so that no rendering crate depends on a
   build tool. The app depends on every domain crate, `or-wardrobe` among them: the Wardrobe
   workspace plans and edits clothing through it (`src/state/workbench/wardrobe.rs`), and it reads
@@ -2788,8 +2788,8 @@ values and the canonical writer.
 `src/platform/` holds file dialogs, drag and drop, file associations, the
 Recycle Bin, the clipboard's file list and the probe for the libraries the app
 loads on Linux,
-`src/video.rs` previews a `.bik` and plays its sound, Bink 1 and Bink 2 alike, through
-`or-media`'s own decoders, `src/bink.rs` reads a movie's header and holds the install's
+`src/video/mod.rs` previews a `.bik` and plays its sound, Bink 1 and Bink 2 alike, through
+`or-media`'s own decoders, `src/video/bink.rs` reads a movie's header and holds the install's
 DLL that the Windows test comparing the Bink 2 decoder to it loads, and
 `src/audio.rs` plays, through `rodio` on every platform, exports and replaces an
 `.awc`'s streams, decoding them through `or-media` and re-encoding a
@@ -2895,7 +2895,7 @@ and `presets` the three sets.
   when a layer is first switched on, and keeps the last answer (`Layers`), less a layer since
   switched off, which leaves the picture at once and not with the next answer
   (`a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_again`);
-  `src/ui/panels/world_viewer_layers.rs` is the section, the painting over the frame, the legend
+  `src/ui/panels/world_viewer/layers.rs` is the section, the painting over the frame, the legend
   and the pick in pixels (`src/state/the_world_screen_shows_layers.rs`).
 - **The verb.** `openrage-cli world layers <install> --at <x,y,z> [--radius <m>] [--layers
   <word>,...] [--json]` answers through the registry for any title that states layers
@@ -2922,17 +2922,17 @@ and opens the next.
 | `src/state/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
 | `src/state/gta6_world_delete.rs` | an entity taken out from the World screen, a submodule of `gta6_map`: `delete_gta6_world_selection` asks the session which maps the removal renumbers (`WorldSession::renumbered_with`, from the index's parent names), reads those no document holds on a worker (`WorldRemoval`, a job the list shows and stops), and `poll_world_removal` makes `or_world_gta6::edit::entities`' removal a step of each document, kept as one group (`MapsWork::world_groups`) that `world_step_follows` steps together from `AppState::step` |
 | `src/state/gta6_world_fits.rs` | whether the map document the World screen last changed still fits its archive: `world_fit_is_asked` plans its save on a worker with `AppState::archive_copy_plan`, the plan File ▸ Save into a copy of the archive… makes, writing nothing; `world_fit` gives the `Fit` of the document's revision and asks again where it changed |
-| `src/ui/panels/world_viewer_keys.rs` | the keys of a World view, shared by GTA V's and GTA VI's: `holds_keys` (a field that holds the keyboard takes its keys), `fly`, `world_command`, `edit_key` and `run`, which runs Undo, Redo and Delete for a view that holds the keyboard and the view's own command |
+| `src/ui/panels/world_viewer/keys.rs` | the keys of a World view, shared by GTA V's and GTA VI's: `holds_keys` (a field that holds the keyboard takes its keys), `fly`, `world_command`, `edit_key` and `run`, which runs Undo, Redo and Delete for a view that holds the keyboard and the view's own command |
 | `src/render/viewport/world_plain.rs` | the bridge's path for a feed: each mesh in the renderer's store as its file lays it, one material a colour map and bucket, every other map a material binds brought to the device where the budgets say so, instances culled by their spheres and laid a run a model and level, drawn in the plain mode chosen for the world under the viewport's own lights and background |
 | `src/render/viewport/world_host.rs` | what that path and GTA VI's bridge both call ([the store](#what-the-store-holds-and-what-it-measured)): the budgets, a mesh of the store as the renderer draws it, a material made again, a frame's draws handed over, and the overlay's draws of what is picked (`marks`) |
-| `src/ui/panels/world_viewer_plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
-| `src/ui/panels/world_viewer_shaded.rs` | the panel's Shaded section of a fed world: what the frame of the game's own shaders drew by each material's own effect, by the default effect and not at all, the switch that marks those, and what is not fed yet; or why the frame is Material |
+| `src/ui/panels/world_viewer/plain.rs` | the view and the panel of a fed world; `sections` lists what it shows from the capabilities, the options and where the world stands, and the Selection section holds the fields that move what is picked and the button that deletes it where the world states an edit store |
+| `src/ui/panels/world_viewer/shaded.rs` | the panel's Shaded section of a fed world: what the frame of the game's own shaders drew by each material's own effect, by the default effect and not at all, the switch that marks those, and what is not fed yet; or why the frame is Material |
 | `src/state/workbench/world_edit.rs` | the World screen's edits: `move_world_selection`, `turn_world_selection` and `delete_world_selection` apply an envelope of GTA V's store over the session the Map workspace holds the project's maps in, keep the step in that workspace's Undo, record an import as a step of History, and hand the changed bodies to the world session |
 | `src/state/workbench/world_tool.rs` | the World screen's manipulator: `WorldTool` (the tool, the handle under the pointer and the drag under way), `world_gizmo`, and a drag as `world_drag_begins`, `world_drag_moves`, `world_drag_ends` and `world_drag_given_up` |
 | `src/state/workbench/world_add.rs` | adding and copying on the World screen: `WorldAdd` (the Add field's text, the model chosen and the add that waits for its place), `world_add_suggestions` over `or_world_gta5::find::models_typed`, `add_world_object`, `world_add_settles` and `duplicate_world_selection`, each an envelope of `store::ADD` into the map `store::added_map` gives |
-| `src/ui/panels/world_viewer_change.rs` | the fields of the Selection section that change what is picked: the tool, the position, the turn, the scale and the deletion; several fields typed before one Enter are one change of each part typed (`TypedPose`), which `src/state/workbench/world_edit.rs` applies part by part and joins into one step |
-| `src/ui/panels/world_viewer_add.rs` | the Add row of the Selection section: the field, the models listed under it with the arrows' choice, Duplicate, and the note of what a build ships |
-| `src/ui/panels/world_viewer_gizmo.rs` | the manipulator in the World view: the pointer handed to the tool, the handles painted over the frame, and the row of tools with the keys they are on |
+| `src/ui/panels/world_viewer/change.rs` | the fields of the Selection section that change what is picked: the tool, the position, the turn, the scale and the deletion; several fields typed before one Enter are one change of each part typed (`TypedPose`), which `src/state/workbench/world_edit.rs` applies part by part and joins into one step |
+| `src/ui/panels/world_viewer/add.rs` | the Add row of the Selection section: the field, the models listed under it with the arrows' choice, Duplicate, and the note of what a build ships |
+| `src/ui/panels/world_viewer/gizmo.rs` | the manipulator in the World view: the pointer handed to the tool, the handles painted over the frame, and the row of tools with the keys they are on |
 | `src/ui/commands/world.rs` | the commands the World view reads while it takes the keys (`Place::World`): the three tools by where a key sits, the copy and letting the selection go; Edit ▸ Delete reaches the selection as `Target::WorldObject`; GTA VI's view reads the tools and letting go too |
 | `src/state/world_session/driven/building.rs` | `Building`: one build a kept index file, so a session opened on a file another still reads into waits for it; `src/state/world_session/driven/counted.rs` stops reading archives once its session is let go |
 | `src/state/world_session/driven/opening.rs` | how a session's thread opens its world and takes its index from the kept file, why it did not as the core's sentence with what the error names, and `Refusals`, what the thread counts as unread |
@@ -2962,8 +2962,8 @@ and opens the next.
 - **GTA VI's edits.** The session states `Capability::Edits` in the app's shell too, and
   the edit goes through the tools GTA V's selection has: `selection` and `change` of the shared
   panel files draw Move, Turn, Scale and Delete in GTA VI's panel
-  (`selection_drawn` with `Edits`), `world_viewer_change::done` applies what either panel asked,
-  and `world_viewer_gizmo` drives and paints the manipulator over GTA VI's view. What is
+  (`selection_drawn` with `Edits`), `world_viewer::change::done` applies what either panel asked,
+  and `world_viewer::gizmo` drives and paints the manipulator over GTA VI's view. What is
   GTA V's alone is behind `AppState::world_is_of_documents`: `world_edit_refused` asks for no
   project, `edit_world_selection` hands the change to `src/state/gta6_world_edit.rs`, and the
   tool's target takes GTA VI's address as it is.
@@ -3045,7 +3045,7 @@ and opens the next.
   names the body as the Map screen opens it, and `open_world_selection_on_the_map` opens it and
   selects the place once the map is shown; a body that never opens is let go
   (`what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_where_it_never_opens`). GTA VI's panel draws the section of
-  `world_viewer_plain` through `src/ui/panels/world_viewer_selection.rs`: `selection_drawn`
+  `world_viewer::plain` through `src/ui/panels/world_viewer/selection.rs`: `selection_drawn`
   draws it, with the button that opens the Map screen where the session names a document, and
   `selection_done` does what it asked once the panel no longer holds the viewer. Held by
   `a_ray_meets_the_entity_it_points_at_which_is_named_by_its_archive_its_body_and_its_place`,
@@ -3294,7 +3294,7 @@ the format-agnostic timeline both previews use.
   ⚠ `prefs.json` keeps a user's binding under the command's id, so an id is
   never renamed.
 - Every workspace has one job per region: on the left Files
-  (`src/ui/panels/hierarchy/files.rs`, each install, folder and archive open as
+  (`src/ui/panels/hierarchy/files/mod.rs`, each install, folder and archive open as
   a tree) above the Outline (`src/ui/panels/hierarchy/outline_panel.rs`, the
   active document's own tree), its own centre, and Details on the right: the one panel of what is selected on the screen
   in front, a task screen's row naming what it draws there (`src/ui/task_screens.rs`). A rail at the
@@ -3306,7 +3306,7 @@ the format-agnostic timeline both previews use.
   (`activate_if_shown`), so moving through Files never switches the workspace;
   a click on a file of a kind the workspace shows opens it in the preview tab,
   except in Browse, whose centre is the Files view
-  (`src/ui/panels/hierarchy/files_view.rs`): the folder where the user last went
+  (`src/ui/panels/hierarchy/files/view.rs`): the folder where the user last went
   in Files (`AppState::files_view_folder`, a file's being its folder), in
   Details or Icons, beside the preview pane. Its pictures, a texture's image and
   a model's render, are read and decoded off the UI thread
@@ -3396,7 +3396,7 @@ inspector then shows only that document's facts
 `Yed`, `Yfd`, `Ynd`, `Ynv`, `Ypdb`, `Fxc`, `Gxt2`, `Bik`, `Awc`, `HeightMap`,
 `DistantLights`, `WaterMap`, `WorldBlanket`, `NavPrecalc`, `DatTable`, `Rel`, `NameTable`, `Gfx`, `MoveNetwork`, `Dds`, `Ttpf`, `Rpf`, `Rpf9`, `Gta6Anim`, `Gta6Drawable`, `Gta6Text`, `Gta6AudioData`, `Gta6Expressions`, `Gta6Save`, `Gta6Script`, `GameRoot`, `Folder`, `Text`, `Meta`, `Hex` and `Compare`, and `Registered`
 carries the `ResourceType` of a detected format the enum does not name
-(`src/doc_counts.rs` holds the list). Only the format's own
+(`src/repo_tests/doc_counts.rs` holds the list). Only the format's own
 rows look inside `DocPayload::Registered`, by downcasting to the reader's type
 (a `.ysc`'s `ScriptDocument` holds the listing the inspector shows and
 its decompiled source in the Data workspace), and the generic panels read the
@@ -3617,7 +3617,7 @@ asks for needs its entry too. It reads `crates/domain/or-world/src` and the
 app cannot call `tr!`, so it returns the key and the app shows it through
 `crate::i18n::tr` (`a_sentence_a_world_adapter_names_that_no_catalog_holds_fails_the_gate`).
 The macros check at compile time that a text and its names agree. The control inventory and the figure gates
-(`src/ui/the_task_screens_draw_as_they_did_before_the_table.rs` among them)
+(`src/ui/tests/the_task_screens_draw_as_they_did_before_the_table.rs` among them)
 pin English, so a language never changes what they read.
 
 When a French sentence is too long for a control, shorten the French, not the
@@ -3629,7 +3629,7 @@ A menu is as wide as its widest row in every language but English
 ## The src/ code-line gate
 
 What the app crate's own suites hold about its size and shape:
-`src/shell_budget.rs`, `src/suppressions.rs` and `src/state/tests.rs`, each a
+`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs` and `src/state/tests.rs`, each a
 `#[cfg(test)]` module run by `cargo test --bin openrage`.
 
 ### No file in src/ is over 900 code lines
@@ -3644,7 +3644,7 @@ stops breaching has to leave (`the_not_yet_split_list_shrinks_and_never_lies`).
 
 The gate counts code because a raw-line gate points backwards. It would split
 `src/state/capabilities.rs`, mostly documentation and tests, and pass
-`src/ui/panels/inspector/ypt.rs` and `src/ui/panels/hierarchy/ypt/mod.rs`,
+`src/ui/panels/inspector/ypt/mod.rs` and `src/ui/panels/hierarchy/ypt/mod.rs`,
 almost all code and untested: it taxes documentation and tests and rewards a
 file for having neither. `src/state/kinds.rs` was the second example until its
 one table row per document kind outgrew its notes.

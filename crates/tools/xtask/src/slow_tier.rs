@@ -25,12 +25,8 @@ const APP: &str = "openrage::bin/openrage";
 /// gates over the documents, the sentences and the source, which most changes
 /// can fail, and the self-check, which the gate runs nowhere else.
 const ALWAYS_DEFAULT: &[&str] = &[
-    "doc_",
-    "default_view_strings",
-    "edition_strings",
+    "repo_tests::",
     "i18n::",
-    "shell_budget",
-    "suppressions",
     "state::vfs_session::tests",
     "self_check::judged_without_an_install",
 ];
@@ -360,14 +356,22 @@ mod tests {
     #[test]
     fn a_gate_over_the_documents_stays_in_the_default_tier_whatever_it_costs() {
         let tests = vec![
-            timed(APP, "doc_counts::every_figure_is_computed", 60.0),
+            timed(
+                APP,
+                "repo_tests::doc_counts::every_figure_is_computed",
+                60.0,
+            ),
             timed(APP, "state::walks::every_file", 30.0),
-            timed("lib", "doc_counts::a_module_of_another_binary", 50.0),
+            timed(
+                "lib",
+                "repo_tests::doc_counts::a_module_of_another_binary",
+                50.0,
+            ),
         ];
         let slow = slow_modules(&tests, 0.0);
-        assert!(!slow.contains(&(APP.to_string(), "doc_counts".to_string())));
+        assert!(!slow.contains(&(APP.to_string(), "repo_tests::doc_counts".to_string())));
         assert!(slow.contains(&(APP.to_string(), "state::walks".to_string())));
-        assert!(slow.contains(&("lib".to_string(), "doc_counts".to_string())));
+        assert!(slow.contains(&("lib".to_string(), "repo_tests::doc_counts".to_string())));
     }
 
     #[test]

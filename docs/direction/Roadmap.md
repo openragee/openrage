@@ -14,7 +14,7 @@ outside it ([Phase 7](#phase-7--plugins-and-open-with)).
   row is closed: done in the tree unless its line says replaced, obsolete, withdrawn or declined.
 - The checkbox list is the index. Every box links to a detail section, and a number decomposed into
   lettered parts keeps its heading as a programme header, listed with its parts indented under it.
-  `the_roadmap_is_an_index_of_itself` in `src/doc_counts.rs` holds both, so the number of items is
+  `the_roadmap_is_an_index_of_itself` in `src/repo_tests/doc_counts.rs` holds both, so the number of items is
   written nowhere.
 - A new item takes a letter suffix (`R0b`, `R25b`), never the next number, because other documents
   link to its anchor. An item decomposes into lettered parts only when each can be finished alone
@@ -673,7 +673,7 @@ it is left to state. The first clause stays open as a universal, and
 `every_count_a_document_states_is_asserted_or_a_named_measurement` reads what a check can of it:
 every numeral or number word from eleven up that is a percentage or is followed by `of` or a plural
 noun, in `docs/`, the crate READMEs, `README.md` and `AGENTS.md`. Each is held by a test (`ASSERTED`
-in `src/doc_counts/figures.rs`), by a revision, date, pull request, command or existing suite named
+in `src/repo_tests/doc_counts/figures.rs`), by a revision, date, pull request, command or existing suite named
 in its paragraph (its item, in the Roadmap and the Project context), or by a waiver that says why
 (`WAIVED`: the Standard's own budgets and one illustration).
 `the_count_check_can_tell_its_shapes_apart` and `the_anchor_check_can_tell_its_shapes_apart` hold the
@@ -829,9 +829,9 @@ moment it is quoted: quote the test that holds it.
 
 [↑ checklist](#phase-1--the-or-io-crate-the-critical-path)
 
-**Done** (#40, #48). The shell passes its code-line budget (`src/shell_budget.rs`; quote its
+**Done** (#40, #48). The shell passes its code-line budget (`src/repo_tests/shell_budget.rs`; quote its
 `report_the_tree_by_code_lines`, since raw line counts and the gate disagree), and
-`src/suppressions.rs` requires every surviving unused-surface suppression to say why. The name
+`src/repo_tests/suppressions.rs` requires every surviving unused-surface suppression to say why. The name
 index has a producer per category (`src/state/name_index.rs`), and `PRODUCER_OF` makes a category
 without one fail to compile: the install walk supplies file names, and opened documents supply
 `.ypt` rule names, which no listing can see. Mip fitting is in
@@ -1196,7 +1196,7 @@ also holds the files its rows sit in or are, as
 archive's row, so an archive already open under the rows is held as well.
 `src/state/an_extraction_holds_back_only_the_files_it_reads.rs` holds the drag, the save, the defragment
 and refresh, the count that reads nothing and the mended archive, and
-`src/ui/the_counts_of_only_one_type_read_nothing_until_clicked.rs` drives the real menu; each failed
+`src/ui/tests/the_counts_of_only_one_type_read_nothing_until_clicked.rs` drives the real menu; each failed
 before its fix, or with the fix taken out. What is left: a drag out of a very large selection, an
 install's root, now opens everything under it in the background before the size check refuses it,
 and Extract takes it either way; the count of Only one type advances only while its submenu is
@@ -1436,7 +1436,7 @@ type-ahead); and a context menu with Open, Open with, Reveal in Windows Explorer
 Replace, Export as and Properties. New folder asks for its name.
 
 **Where it stands.** Every clause but Open with and Replace is in the tree; the owner's session
-remains. Browse's centre is the Files view (`src/ui/panels/hierarchy/files_view.rs`) of the folder
+remains. Browse's centre is the Files view (`src/ui/panels/hierarchy/files/view.rs`) of the folder
 last gone to in Files, which stays the tree: an address bar of steps that takes a typed path
 (`Ctrl+L`); Back, Forward, Up, and Refresh for a folder on disk; Details with the eight columns,
 each sorting from its header; Icons with each name wrapped whole and a picture made off the UI
@@ -2761,7 +2761,7 @@ with the box unticked and no skeleton file open or chosen the mesh section still
 the skeleton file's own model is hidden.", for a box the panel does not draw then
 (`draw_skeleton_section` returns early); with a skeleton chosen, the box unticked and Show bones off
 the corner box says "Nothing to draw · choose a mesh or a skeleton in Preview" (`preview_lines` in
-`src/ui/panels/viewport_layout.rs`), which tells the user to choose what is chosen, and
+`src/ui/panels/viewport/layout.rs`), which tells the user to choose what is chosen, and
 `docs/features/Animation_Preview.md` says the viewport draws only the bones there, which holds with Show
 bones on alone ([R27t](#r27t-a-skeleton-is-seen-without-an-animation) turns Show bones on by
 default, so the sentence now takes the user unticking it as well as the box, and holds then; while
@@ -2867,7 +2867,7 @@ moves its line with nothing to invalidate, while the Bones box is ticked
 the skeleton source's, posed by the clip where one binds and else at rest, built the same way: a
 session with no clip, or cleared because the clip does not fit, has no pose, and the bones of the
 source's document are drawn as they stand. `PreviewScene::show_bones`, the box Show bones, starts
-ticked. The Bones box in the viewport's row, which `src/ui/panels/viewport_drawable_row.rs` draws
+ticked. The Bones box in the viewport's row, which `src/ui/panels/viewport/drawable_row.rs` draws
 whenever there is a skeleton to draw, beside the switch and Collision, is that flag in the Animation
 workspace and `show_rest_bones` elsewhere: ⚠ the two keep the choice apart, so a drawable opened in
 Model does not show its bones until Bones is ticked there. The bone whose Outline row (`Named::bone`) is the
@@ -3935,13 +3935,13 @@ every shipped Bink 2 movie.
 
 **Where it stands.** Done. The app opens a `.bik` as
 `DocumentKind::Bik`, read-only, and its
-inspector plays it: `src/video.rs` opens the movie through `or-media` (`or_media::open`), decodes its
+inspector plays it: `src/video/mod.rs` opens the movie through `or-media` (`or_media::open`), decodes its
 picture on a thread to RGBA frames at 640×360, the movie's own frame rate, with play, pause and seek,
 and decodes its first sound track whole on another and hands it to the speaker
 (`AppState::sound_the_movie`), started where the picture stands and moved with a seek. The movie's
 length is its header's frames over its frame rate, which `or-media` reads. No FFmpeg is run, found
 on the PATH or set in Settings; the preference and its Games-page field are gone. No library is
-loaded either: `src/bink.rs` reads a movie's header, and the DLL is a Windows test's.
+loaded either: `src/video/bink.rs` reads a movie's header, and the DLL is a Windows test's.
 
 `or-media`'s table decodes Bink 1 and both Bink audio codecs, ported from FFmpeg n7.0 rather than
 from NihAV's `nihav-rad`: FFmpeg's LGPL is the weaker licence of the two, the C is a flat run of
@@ -4949,7 +4949,7 @@ the rows drawn after it, in a `.ybn`'s Outline and in a drawable's Bound
 `a_picked_drawable_bound_node_after_a_closed_composite_is_the_row_the_outline_selects`); and a bone
 while every chosen mesh source draws nothing, which `pick` used to return from
 (`a_bone_is_picked_while_every_mesh_the_preview_was_given_draws_nothing`). The Alt click is
-`select_on_click` in `src/ui/panels/viewport.rs`, which `draw` calls with the panel's response, so
+`select_on_click` in `src/ui/panels/viewport/mod.rs`, which `draw` calls with the panel's response, so
 `an_alt_click_in_the_viewport_panel_selects_the_model_and_a_click_the_geometry` holds it with a
 frame's own modifiers; the gesture stays Alt and a click (owner, 2026-10-05). A script's click takes
 the modifiers a key does, `click X Y alt` (`a_click_takes_the_modifiers_a_key_does`). The tests that
@@ -4989,7 +4989,7 @@ ones, and the tests that hold them cannot pass on a literal.
 (#560): the pin rail is live over an Enhanced `.ypt`, since a Ctrl or Cmd click on an effect in the
 Enhanced Outline reaches `toggle_pin` and `draw_pin_rail` in `src/ui/panels/timeline.rs` then draws
 an unpin button and a live "Start offset for this pinned effect" DragValue under a greyed transport
-that says nothing plays; the viewport toolbar's Exposure (`src/ui/panels/viewport.rs`) shares
+that says nothing plays; the viewport toolbar's Exposure (`src/ui/panels/viewport/mod.rs`) shares
 `drivers.exposure` with the greyed Drivers rail and stays live; the format, quality, mip and sRGB
 controls stay live over an Enhanced texture though nothing they set can be applied; and the
 timeline's summary still reads "(no effect) · 0 live" and the Live Evolutions sliders are absent,
@@ -5096,7 +5096,7 @@ cache keyed by the document and its `payload_epoch` (`built` in `src/render/view
 skeleton with a rest pose and a bone above another, so the Enhanced drawable route is held by a
 synthetic rig alone, where the staged Enhanced `.yft` is covered. Found while closing
 [R27t](#r27t-a-skeleton-is-seen-without-an-animation) (#583): no test clicks the Bones box in the
-Animation workspace, where `draw` in `src/ui/panels/viewport_drawable_row.rs` binds it to
+Animation workspace, where `draw` in `src/ui/panels/viewport/drawable_row.rs` binds it to
 `show_bones` and not to `show_rest_bones`, since
 `the_viewport_offers_a_bones_toggle_beside_a_skeleton_and_not_beside_none` clicks it outside that
 workspace and the Animation test sets `show_bones` by hand; the row takes 336 points with all three
@@ -5550,7 +5550,7 @@ the other edition is named and counts for nothing
 (`crates/title/or-title/tests/an_install_says_whether_the_game_reads_its_overlay.rs`).
 Settings ▸ Editing ▸ Mods overlay says in a line whether the game reads this install's overlay, and
 when it will not, what is missing, where it goes and each project's page, with Check again once a file
-is added (`src/ui/panels/settings_overlay_loader.rs`). A write the edit gate permits into the overlay
+is added (`src/ui/panels/settings/overlay_loader.rs`). A write the edit gate permits into the overlay
 of an install the game would not read warns once for that install until it is checked again
 (`a_write_into_the_overlay_of_an_install_the_game_will_not_read_warns_once`). ⚠ Every name comes from
 the projects' own pages and no run of the game has confirmed a verdict, which is the owner's: a
@@ -6616,7 +6616,7 @@ case) all read it, where the CLI ignored the variable in four of its five places
 asks winit for a Wayland application id and an X11 class, `openrage`, on Linux and the BSDs, which a
 package's `.desktop` file ([R58g](#r58g-packages-for-linux-and-macos)) matches; that code was
 type-checked against winit for a Linux target and has run on no Linux machine. Open: some words a
-user reads still say Ctrl, among them the default views' hints in `src/default_view_strings.rs`; the
+user reads still say Ctrl, among them the default views' hints in `src/repo_tests/default_view_strings.rs`; the
 font search is a fixed list of file names and directories in `src/app/gpu.rs`; the wording says
 Explorer and "your Windows account"; the executable and folder matches are case-sensitive on Linux;
 and wgpu's Metal backend does not offer `CLIP_DISTANCES`, which the renderer requests when offered,
@@ -6771,7 +6771,7 @@ are [R68](#r68-shell-faults-after-r59z)'s.
 [↑ checklist](#phase-10--the-application)
 
 Done in #119. No file in `src/` suppresses `deprecated`, and
-`no_file_in_src_suppresses_a_deprecation` in `src/suppressions.rs` refuses one coming back.
+`no_file_in_src_suppresses_a_deprecation` in `src/repo_tests/suppressions.rs` refuses one coming back.
 
 ⚠ `show(ctx, …)` → `show_inside(ui, …)` is not a rename: it moves who owns screen space. The
 top-level panels become children of one root `Ui` per window, built by hand in `src/ui/root.rs`
@@ -6801,7 +6801,7 @@ against a loose upper bound of 1,954 capitalised string literals across `src/` a
 rest of Phase 10 adds strings, so extracting first means extracting twice; the rule that users read
 Legacy and Enhanced, never Gen8 and Gen9, was prose then, so a sweep would bake whatever it caught
 into every language at once; and without a catalogue nothing fails on a string that bypassed it.
-That rule is a test now: `no_user_facing_literal_names_gen8_or_gen9` in `src/edition_strings.rs`
+That rule is a test now: `no_user_facing_literal_names_gen8_or_gen9` in `src/repo_tests/edition_strings.rs`
 refuses a string literal outside test code in `src/` or `or-cli` that names `Gen8` or `Gen9`. The
 catalogue and the translation pipeline stay declined.
 
@@ -7058,7 +7058,7 @@ layout schema change already does. Workspaces stay layout presets and cameras st
 
 **Where it stands.** Done. Every workspace puts Files above the Outline on the left, its own centre
 in the middle and the Inspector on the right (`src/ui/dock.rs`). Files
-(`src/ui/panels/hierarchy/files.rs`) holds each install, folder and archive open as a tree, with the
+(`src/ui/panels/hierarchy/files/mod.rs`) holds each install, folder and archive open as a tree, with the
 filter, history, breadcrumbs and ★ Places, which lists the favourites, recent projects and
 recent files; an archive entry open as a document of its own is a leaf there. Its Details and Icons
 views are Browse's centre since [R25d](#r25d-the-files-view-in-the-centre). The Outline
@@ -7201,7 +7201,7 @@ panel that shows another file; a status bar with the game and edition (a switche
 background jobs and the selection; and the product's own name everywhere, never "Particle Effects
 Editor".
 
-**Where it stands.** Done. `src/default_view_strings.rs` reads every string literal the app writes
+**Where it stands.** Done. `src/repo_tests/default_view_strings.rs` reads every string literal the app writes
 outside its tests, log lines included and byte strings not, and finds none naming RSC7, PSC, TOC or
 WGSL (`no_default_view_string_names_rsc7_psc_toc_or_wgsl`), "pack file", three dots for an
 ellipsis, a menu path with another separator than ▸, or "Particle Effects Editor"; the About pages
@@ -8916,7 +8916,7 @@ either; when the focused widget is no longer built (a dialog dismissed with Ente
 panel or workspace switched, a tab closed) the focus ring is drawn for one frame at its old rect in
 the dead widget's layer; `moves_focus` in `src/ui/focus_ring.rs` ignores modifiers, so a Ctrl, Alt
 or Shift chord on Tab, an arrow, Space or Enter that no handler consumes turns the keyboard mode on
-and rings whatever has focus; the Files view's key readers (`src/ui/panels/hierarchy/files_keys.rs`)
+and rings whatever has focus; the Files view's key readers (`src/ui/panels/hierarchy/files/keys.rs`)
 consume arrows, Space and Enter with no focus lock, so egui can move the keyboard to a neighbour
 while the selection moves separately, and the ring now marks the one egui chose; each tab of the
 dock is a button with a name and no selected state (`on_tab_button` in `src/ui/dock.rs`), so a
@@ -8926,7 +8926,7 @@ node with no name, or the empty bounds of a `Ui` allocated with a sense, at ever
 table cell and column handle, and its name is the first one to three labels inside the rect in
 reading order, so a stop over a toast or a changing counter is named after it and a stop with four
 labels or more stays unnamed; the accent swatches of the Settings window
-(`src/ui/panels/settings_appearance.rs`) are 20-point regions with `Sense::click()` and only hover
+(`src/ui/panels/settings/appearance.rs`) are 20-point regions with `Sense::click()` and only hover
 text, which `name_the_focus` cannot name; `ctx.accesskit_node_builder` runs for the focused id even
 where the id has no node that pass, so egui makes an empty node under the root and the code gives it
 bounds, a phantom for a frame; a negative gizmo bubble with no letter is marked by its ring alone;
@@ -9123,7 +9123,7 @@ them checks.
 directory are exercised by no test, it passed on its first run and was never seen failing, and the
 `#[path]` module that `src/render/meshes.rs` declared into `or-interchange`'s baseline
 (now `crates/foundation/or-test-support/src/baseline.rs`) left that directory unjudged;
-`src/doc_counts.rs` and `src/state/tests.rs` read `src/state/mod.rs` as text, so another move out of
+`src/repo_tests/doc_counts.rs` and `src/state/tests.rs` read `src/state/mod.rs` as text, so another move out of
 it can break them as `every_confirmable_action_can_be_applied` was broken;
 `no_file_in_src_exceeds_the_code_line_gate` asserts only a count over the gate, so no test failed
 before the move that gave `src/state/mod.rs` its room, which the ignored
@@ -9148,7 +9148,7 @@ window and the window's own wiring, and say what they measured.
 were never seen failing (the ring's scroll and menu tests, both glyph tests, both italics tests, the
 gizmo's, the naming test, the disabled-fade test and the 10-point test), and the only failing-first
 evidence for its Done-when test is a count of 112 pairs that cannot be run again; `ringed()` in
-`src/ui/the_keyboard_is_always_seen.rs` accepts any `ACCENT_TEXT` stroke of width 2 or more whose
+`src/ui/tests/the_keyboard_is_always_seen.rs` accepts any `ACCENT_TEXT` stroke of width 2 or more whose
 rect contains the widget and does not check the ring's own rect, and the dialog test takes the
 dialog's frame for the first rect filled with `window_fill` that contains the button, though the
 theme sets `window_fill` and `panel_fill` to one colour; every ring test presses Tab in the editor
@@ -9228,9 +9228,9 @@ off the tree at `6f032310`, not run, the first floor stands against the 18 panel
 lists under `crates` and `src`, before the walk drops the envelope's own folder and its own file, so
 neither is about to be crossed, as R68h found of the floor it took out as a precaution. The same
 shape stands in the app's document gates and was seen, not measured:
-`the_roadmap_is_an_index_of_itself` in `src/doc_counts.rs` asks for more than 50 checkboxes and more
+`the_roadmap_is_an_index_of_itself` in `src/repo_tests/doc_counts.rs` asks for more than 50 checkboxes and more
 than 50 sections, and `every_count_a_document_states_is_asserted_or_a_named_measurement` in
-`src/doc_counts/figures.rs` for more than 20 documents and more than 300 counts. The tree was not
+`src/repo_tests/doc_counts/figures.rs` for more than 20 documents and more than 300 counts. The tree was not
 searched for the rest.
 
 **Done when.** Every floor of this shape in a test under `src/` and `crates/` is listed with the
@@ -9247,7 +9247,7 @@ with no `.rs` file, each branch of its parser is proved on a fixture, and its do
 the code holds.
 
 **Where it stands.** Found while closing [R68h](#r68h-a-test-floor-that-a-deletion-crossed) (#581),
-whose review read the merged check at `6f032310`: `scan` in `src/suppressions.rs` refuses a folder
+whose review read the merged check at `6f032310`: `scan` in `src/repo_tests/suppressions.rs` refuses a folder
 that holds no `.rs` file, but a file that fails `read_to_string`, for a permission or for bytes that
 are not UTF-8, is skipped, so a scan in which every file failed to read returns no suppression and
 every check passes on it, the case the doc comment of `scan` says the guard rules out when it says
@@ -9390,7 +9390,7 @@ with what shows it, and a test fails on one that is neither
 gallery and on the picture of the texture preview offers Replace from image… and Export texture…
 from the registry, and an image dropped on a tile replaces that texture
 (`src/ui/panels/gallery.rs`, `src/state/os_drop.rs`). A right-click in the viewport offers its
-framing and a model's glTF commands (`src/ui/panels/viewport.rs`), one on the timeline plays, goes
+framing and a model's glTF commands (`src/ui/panels/viewport/mod.rs`), one on the timeline plays, goes
 to the start and shows the whole length, and a Files row's menu opens its edits and what it copies
 from Edit and Copy as. The key of Go to File puts the focus in the field of Files, and what the
 words name is listed under it with the scopes, the arrows and Enter the box of the palette has
@@ -9484,9 +9484,9 @@ what the screen in front selects: what the row of a task screen names (`details`
 (`src/ui/panels/registry.rs`). A saved layout or a plugin that names one of the five ids gets it
 (`current` in `src/ui/panel_registry.rs`), and a workspace whose saved arrangement held two of them
 starts over (`src/ui/dock_layout.rs`). The Properties of a row of Files draw at the top of Details
-and no longer in a window (`src/ui/panels/hierarchy/files_menu.rs`). The options of a playback are
+and no longer in a window (`src/ui/panels/hierarchy/files/menu.rs`). The options of a playback are
 behind a Preview options button at the viewport's top left and are no tab of the Animation
-workspace (`src/ui/panels/viewport.rs`). The panel that drew them is gone, and a saved layout that
+workspace (`src/ui/panels/viewport/mod.rs`). The panel that drew them is gone, and a saved layout that
 names it comes back without that tab
 (`a_layout_naming_a_panel_that_is_gone_comes_back_without_its_tab`). It follows
 [R69e](#r69e-a-tab-for-each-thing-and-no-workspace-strip).
@@ -9540,7 +9540,7 @@ Automate ▸ Batch… runs Extract and Convert edition over the rows selected in
 their models to glTF or their textures to PNG as one job (`src/state/batch.rs`), with the
 `openrage-cli bulk` line beside them. The plugins are run, installed and set from a Plugins panel
 Automate opens, and Settings has neither their page nor a page of a plugin's own
-(`src/ui/panels/settings_plugins.rs`). A batch walks a folder selected down the rows Files lists
+(`src/ui/panels/settings/plugins.rs`). A batch walks a folder selected down the rows Files lists
 under it, and runs over the results selected in Search or in a search of every archive, each read
 as its export reaches it (`batch_inputs`).
 
@@ -9635,7 +9635,7 @@ the game is held back ([Workbench_Plan.md](Workbench_Plan.md#held-back)).
 a resource or a pack a build wrote (`a_folder_no_build_wrote_is_refused`). The Build tab says which
 kinds of file of a build nobody saw the game load for its edition, with a link to the guide, and
 `openrage-cli project build` and `wardrobe build` print the same (`Sheet::seen`,
-`src/ui/the_build_tab_says_what_was_seen_in_game_on_screen.rs`). The guide's table is the data
+`src/ui/tests/the_build_tab_says_what_was_seen_in_game_on_screen.rs`). The guide's table is the data
 file's lines (`the_guide_lists_the_lines_of_the_sheet`), and the recipe's `openrage-cli project`
 commands are read from the guide and run over synthetic files
 (`the_recipe_builds_a_resource_and_the_command_names_the_lines_about_its_files`); a line whose kind

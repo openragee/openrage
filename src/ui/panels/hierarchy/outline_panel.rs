@@ -50,7 +50,7 @@ fn has_outline(state: &AppState, doc_id: DocumentId) -> bool {
             && (capabilities::for_payload(&doc.payload).is_some_and(|row| row.outline.is_some())
                 || described_outline(doc).is_some()
                 || crate::ui::panels::gta6_anim_scene::holds_one(doc)
-                || gta6_mission::has_tables(&doc.payload))
+                || gta6::mission::has_tables(&doc.payload))
     })
 }
 

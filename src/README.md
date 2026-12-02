@@ -14,7 +14,7 @@ The `openrage` package: the desktop editor, and the entry point of the `openrage
 | `src/platform/` | what differs per operating system, such as file associations |
 | `src/self_check.rs` | every panel drawn through real frames with no window |
 
-The files named `doc_*.rs`, `src/shell_budget.rs` and `src/suppressions.rs` are tests that read the documents and the shape of this folder.
+The files under `src/repo_tests/` (`doc_*.rs`, `src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs`, and the string checks) are tests that read the documents and the shape of this folder.
 
 ⚠ `just dev` opens a window and takes the desktop's focus. To check a change with no window, run `just self-check`, and to see what it draws, `just shots SCRIPT DIR`.
 

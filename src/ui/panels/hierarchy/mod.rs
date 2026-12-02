@@ -2,24 +2,13 @@ mod defrag;
 mod dispatch;
 mod drawable;
 mod files;
-mod files_keys;
-mod files_menu;
-mod files_view;
-mod folder_view;
 mod fxc;
 mod gen9;
-mod gta6_anim;
-mod gta6_anim_scene;
-mod gta6_bound;
-mod gta6_drawable;
-pub(crate) mod gta6_expressions;
-pub(crate) mod gta6_filters;
-mod gta6_fragment;
-mod gta6_install;
-mod gta6_mission;
-pub(crate) mod gta6_save;
-mod gta6_save_text;
-pub(crate) mod gta6_script;
+mod gta6;
+pub(crate) use gta6::{
+    expressions as gta6_expressions, filters as gta6_filters, save as gta6_save,
+    script as gta6_script,
+};
 mod navigation;
 mod outline_panel;
 pub(crate) mod pictures;
@@ -46,8 +35,8 @@ pub(crate) use dispatch::{children, outline};
 pub(crate) use drawable::LOD_LABELS;
 use drawable::*;
 pub use files::draw;
-pub(crate) use files_menu::{draw_properties, new_folder};
-pub(crate) use files_view::{draw_files_view, go_into, FilesViewUi};
+pub(crate) use files::menu::{draw_properties, new_folder};
+pub(crate) use files::view::{draw_files_view, go_into, FilesViewUi};
 use fxc::*;
 use gen9::*;
 use navigation::escalate_button;
@@ -406,7 +395,7 @@ fn document_row(
             );
         }
         ui.separator();
-        let favourite = files_menu::favourite_action(state, Location::document(doc_id));
+        let favourite = files::menu::favourite_action(state, Location::document(doc_id));
         commands::offer(ui, state, favourite, &target, &mut outcome.command);
         if matches!(kind, DocumentKind::Folder) {
             for action in [
@@ -472,8 +461,8 @@ fn draw_doc_body(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     match outline {
         Some(draw) => draw(ui, state, doc_id),
         None => {
-            if !gta6_anim_scene::draw_gta6_anim_scene(ui, state, doc_id)
-                && !gta6_mission::draw(ui, state, doc_id)
+            if !gta6::anim_scene::draw_gta6_anim_scene(ui, state, doc_id)
+                && !gta6::mission::draw(ui, state, doc_id)
             {
                 draw_described_outline(ui, state, doc_id);
             }
@@ -489,7 +478,7 @@ fn doc_has_outline_children(state: &AppState, doc_id: DocumentId) -> bool {
     {
         return has(&doc.payload);
     }
-    if crate::ui::panels::gta6_anim_scene::holds_one(doc) || gta6_mission::has_tables(&doc.payload)
+    if crate::ui::panels::gta6_anim_scene::holds_one(doc) || gta6::mission::has_tables(&doc.payload)
     {
         return true;
     }

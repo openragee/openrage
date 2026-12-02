@@ -19,7 +19,7 @@ use crate::state::prefs::Game;
 use crate::state::rpf9_scan::{body_path, View};
 use crate::state::world_session::gta6::Gta6Session;
 use crate::state::world_session::{ray_through, Picking, WorldKey, WorldSession};
-use crate::ui::panels::world_viewer_plain::selection_lines;
+use crate::ui::panels::world_viewer::plain::selection_lines;
 
 pub(super) const TREE: u64 = 100;
 pub(super) const LAMP: u64 = 200;

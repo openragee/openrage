@@ -13,7 +13,7 @@ use super::viewport_basics_for_inspecting_assets::the_outline_shows;
 use super::{AppState, DocumentId, SelectionKey, Workspace};
 use crate::render::viewport::pick::{select_model_under, select_under};
 use crate::ui::panels::viewport::draw_viewport_overlay;
-use crate::ui::panels::viewport_layout::column;
+use crate::ui::panels::viewport::layout::column;
 
 /// The viewport's box, drawn as the editor draws it over a viewport of its own.
 struct TheBox {

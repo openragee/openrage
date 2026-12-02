@@ -348,7 +348,7 @@ impl RenderBridge {
         ground: bool,
     ) -> Result<(image::RgbaImage, image::RgbaImage), String> {
         let forward_pair = ground && self.gta6_has_forward();
-        crate::photo_timing::time("12a cap: meshes", || {
+        crate::photo::timing::time("12a cap: meshes", || {
             if self.gta6_needs_material_meshes() {
                 self.refresh_meshes(state);
                 self.refresh_skinning(state);
@@ -371,7 +371,7 @@ impl RenderBridge {
             self.set_desired_size(px, px);
             self.mode = ShadingMode::Shaded;
             let mut enc_whole = self.device.create_command_encoder(&Default::default());
-            crate::photo_timing::time("12b cap: end_frame", || {
+            crate::photo::timing::time("12b cap: end_frame", || {
                 self.end_frame(&mut enc_whole, state);
             });
             {
@@ -384,7 +384,7 @@ impl RenderBridge {
                     px,
                 );
             }
-            crate::photo_timing::time("12c cap: submit", || {
+            crate::photo::timing::time("12c cap: submit", || {
                 self.queue.submit(std::iter::once(enc_whole.finish()));
             });
 
@@ -395,7 +395,7 @@ impl RenderBridge {
             self.set_desired_size(px, px);
             self.mode = ShadingMode::Shaded;
             let mut enc_pic = self.device.create_command_encoder(&Default::default());
-            crate::photo_timing::time("12b cap: end_frame", || {
+            crate::photo::timing::time("12b cap: end_frame", || {
                 self.end_frame(&mut enc_pic, state);
             });
             state.drivers.world_background.ground = was;
@@ -409,17 +409,17 @@ impl RenderBridge {
                     px,
                 );
             }
-            crate::photo_timing::time("12c cap: submit", || {
+            crate::photo::timing::time("12c cap: submit", || {
                 self.queue.submit(std::iter::once(enc_pic.finish()));
             });
 
-            if let Some(error) = crate::photo_timing::time("12d cap: refused_pop", || {
+            if let Some(error) = crate::photo::timing::time("12d cap: refused_pop", || {
                 pollster::block_on(refused.pop())
             }) {
                 return Err(format!("the readback was refused: {error}"));
             }
             let (_, buf_whole, buf_pic) = self.photo_readback.as_ref().unwrap();
-            let mut imgs = crate::photo_timing::time("12e cap: map_and_read", || {
+            let mut imgs = crate::photo::timing::time("12e cap: map_and_read", || {
                 crate::render::read_back::map_and_read(
                     &self.device,
                     &[(buf_whole, px, px), (buf_pic, px, px)],
@@ -427,7 +427,7 @@ impl RenderBridge {
             })?;
             let mut picture = imgs.pop().unwrap();
             let mut whole = imgs.pop().unwrap();
-            crate::photo_timing::time("12f cap: srgb_alpha", || {
+            crate::photo::timing::time("12f cap: srgb_alpha", || {
                 decode_srgb_inplace(&mut whole);
                 decode_srgb_inplace(&mut picture);
                 unpremultiply_gta6_alpha(&mut picture);
@@ -440,7 +440,7 @@ impl RenderBridge {
         self.set_desired_size(px, px);
         self.mode = ShadingMode::Shaded;
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        crate::photo_timing::time("12b cap: end_frame", || {
+        crate::photo::timing::time("12b cap: end_frame", || {
             self.end_frame(&mut encoder, state);
         });
         {
@@ -466,17 +466,17 @@ impl RenderBridge {
                 px,
             );
         }
-        crate::photo_timing::time("12c cap: submit", || {
+        crate::photo::timing::time("12c cap: submit", || {
             self.queue.submit(std::iter::once(encoder.finish()));
         });
         if let Some(error) =
-            crate::photo_timing::time("12d cap: refused_pop", || pollster::block_on(refused.pop()))
+            crate::photo::timing::time("12d cap: refused_pop", || pollster::block_on(refused.pop()))
         {
             return Err(format!("the readback was refused: {error}"));
         }
         let (_, buf_whole, buf_solid) = self.photo_readback.as_ref().unwrap();
         let (mut whole, covered) =
-            crate::photo_timing::time("12e cap: map_and_read", || -> Result<_, String> {
+            crate::photo::timing::time("12e cap: map_and_read", || -> Result<_, String> {
                 if ground {
                     let mut imgs = crate::render::read_back::map_and_read(
                         &self.device,
@@ -495,7 +495,7 @@ impl RenderBridge {
             })?;
         // The frame's texture encodes what is written to it, and the game's tone curve has encoded
         // it already: the second encoding is taken off, or every picture is pale.
-        let picture = crate::photo_timing::time("12f cap: srgb_alpha", || {
+        let picture = crate::photo::timing::time("12f cap: srgb_alpha", || {
             decode_srgb_inplace(&mut whole);
             let mut picture = whole.clone();
             if let Some(covered) = covered {
@@ -551,7 +551,7 @@ impl RenderBridge {
             (Some(surfaces), Some(pack)) if !surfaces.is_empty() => {
                 // A pass the device refuses is reported by its error scope and not by a panic
                 let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let scene = crate::photo_timing::time("30 prepare game scene", || {
+                let scene = crate::photo::timing::time("30 prepare game scene", || {
                     MeshScene::prepare_with(
                         &mut self.game_pipelines,
                         &self.device,
@@ -571,31 +571,31 @@ impl RenderBridge {
             _ => ShadingMode::Material,
         };
         let mut picture =
-            crate::photo_timing::time("31 key pass", || self.render_pass(camera, colour, px));
+            crate::photo::timing::time("31 key pass", || self.render_pass(camera, colour, px));
         if colour == ShadingMode::Shaded {
             picture = picture.and_then(|key| {
                 let fill =
-                    crate::photo_timing::time("32 fill pass", || self.fill_pass(camera, px))?;
-                Ok(crate::photo_timing::time("33 add light", || {
+                    crate::photo::timing::time("32 fill pass", || self.fill_pass(camera, px))?;
+                Ok(crate::photo::timing::time("33 add light", || {
                     add_light(key, fill)
                 }))
             });
         }
-        let covered = crate::photo_timing::time("34 solid pass", || {
+        let covered = crate::photo::timing::time("34 solid pass", || {
             self.render_pass(camera, ShadingMode::Solid, px)
         });
         // ⚠ A cut is the textures' alpha as Material draws it: the game's passes for a ped write none.
         let kept = match (alpha, game) {
             (Alpha::Cut, _) if colour == ShadingMode::Shaded => {
-                Some(crate::photo_timing::time("35 kept pass", || {
+                Some(crate::photo::timing::time("35 kept pass", || {
                     self.render_pass(camera, ShadingMode::Material, px)
                 }))
             }
             (Alpha::Worn, Some(surfaces)) => {
                 let draws =
-                    crate::photo_timing::time("35 coverage draws", || self.coverage_of(surfaces));
+                    crate::photo::timing::time("35 coverage draws", || self.coverage_of(surfaces));
                 self.renderer.set_meshes(draws);
-                Some(crate::photo_timing::time("35 kept pass", || {
+                Some(crate::photo::timing::time("35 kept pass", || {
                     self.render_pass(camera, ShadingMode::Material, px)
                 }))
             }

@@ -3,7 +3,7 @@
 What each of the viewport's five shading modes draws, how a frame is made, and
 what the viewport deliberately does not do.
 
-The pills are `draw_shading_mode_pills` in `src/ui/panels/viewport.rs`, the
+The pills are `draw_shading_mode_pills` in `src/ui/panels/viewport/mod.rs`, the
 bridge is `src/render/viewport/mod.rs`, the frame is in
 `crates/runtime/or-renderer/src/viewport.rs`, and the particles are in
 [Particle_Preview.md](Particle_Preview.md).
@@ -130,7 +130,7 @@ self-check draws each view and the bones through the viewport.
 ## The World screens
 
 Both World screens take the same pills, drawn by `world_mode_pills` in
-`src/ui/panels/viewport_mode_pills.rs`. The mode is the bridge's (`world_mode` and `set_world_mode` in
+`src/ui/panels/viewport/mode_pills.rs`. The mode is the bridge's (`world_mode` and `set_world_mode` in
 `src/render/viewport/world.rs`): Material until one is chosen, and kept in no preference. Channel
 is not offered.
 

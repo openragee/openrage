@@ -355,14 +355,10 @@ const VIEWER: &[&str] = &[
     "src/state/textures.rs",
     "src/ui/panels/gallery.rs",
     "src/ui/panels/hierarchy/ypt",
-    "src/ui/panels/inspector/ypt.rs",
-    "src/ui/panels/inspector/ypt_behaviour.rs",
-    "src/ui/panels/inspector/ypt_model.rs",
-    "src/ui/panels/inspector/ypt_selected.rs",
-    "src/ui/panels/inspector/ypt_steps.rs",
+    "src/ui/panels/inspector/ypt",
     "src/ui/panels/preview_settings.rs",
     "src/ui/panels/timeline.rs",
-    "src/ui/panels/viewport.rs",
+    "src/ui/panels/viewport/mod.rs",
 ];
 
 /// The paths in those files that match a Legacy asset and that the viewer never runs, with whose they are.
@@ -391,7 +387,7 @@ const NOT_THE_VIEWERS: &[(&str, &str, &str)] = &[
 
 /// Each function outside test code in `src`, by its module path, with the `Asset` variants its body names.
 fn variants_named(src: &str) -> BTreeMap<String, BTreeSet<String>> {
-    use crate::edition_strings::{is_ident, lex, test_items};
+    use crate::repo_tests::edition_strings::{is_ident, lex, test_items};
 
     let code = lex(src).code;
     let (tests, _) = test_items(&code);
@@ -457,7 +453,7 @@ fn variants_named(src: &str) -> BTreeMap<String, BTreeSet<String>> {
 
 /// Each Legacy `Asset` variant with its Enhanced twin, as `or_io::Asset` declares them.
 fn twins() -> Vec<(String, String)> {
-    use crate::edition_strings::{is_ident, lex};
+    use crate::repo_tests::edition_strings::{is_ident, lex};
 
     let asset = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/io/or-io/src/asset.rs");
     let src =

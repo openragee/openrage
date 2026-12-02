@@ -136,7 +136,7 @@ pub(super) fn draw_rpf9(ui: &mut egui::Ui, state: &mut AppState, doc_id: Documen
         scan.scan_again();
     }
     if !nested && scan.header.is_some() {
-        super::gta6_dialogue::draw_dialogue(ui, state);
+        super::gta6::dialogue::draw_dialogue(ui, state);
     }
 }
 

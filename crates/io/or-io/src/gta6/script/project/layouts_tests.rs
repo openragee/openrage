@@ -1395,3 +1395,229 @@ fn object(key: TypeKey) -> Expr {
         flags: 0x22,
     })
 }
+
+#[test]
+fn delegate_fields_settle_to_system_delegate_and_degrade_on_script_class_conflict() {
+    let named_delegate = Expr::NewObject(VmType {
+        name: "System.Delegate".to_owned(),
+        byte_size: 48,
+        id: 0x8000_000B,
+        flags: 0x000C_2000,
+    });
+    let builtin_delegate = Expr::NewObject(VmType {
+        name: "type_8000000B".to_owned(),
+        byte_size: 48,
+        id: 0x8000_000B,
+        flags: 0x000C_2000,
+    });
+    let ctor_call = Expr::Call {
+        callee: Callee::Builtin {
+            path: "type_8000000B.Method_0".to_owned(),
+            ty: 0x0B,
+            method: 0,
+        },
+        args: vec![
+            local(1),
+            param(0),
+            Expr::FunctionRef {
+                program: PROGRAM,
+                at: 0x200,
+            },
+        ],
+        returns: Some(0),
+    };
+    let combine = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Combine".to_owned(),
+            ty: 0x0B,
+            method: 1,
+        },
+        args: vec![load(Scalar::U64, local(0), 0x18), local(1)],
+        returns: Some(1),
+    };
+    let compare_exchange = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Threading.Interlocked.CompareExchange".to_owned(),
+            ty: 0x0C,
+            method: 2,
+        },
+        args: vec![
+            Expr::ByteOffset {
+                addr: Box::new(local(0)),
+                offset: Box::new(int(0x20)),
+            },
+            combine,
+            load(Scalar::U64, local(0), 0x20),
+        ],
+        returns: Some(1),
+    };
+    let invoke = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "invoke_delegate".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![load(Scalar::U64, local(0), 0x28)],
+        returns: Some(0),
+    };
+    let body = vec![
+        set(Var::Local(0), made()),
+        // f_8: named `System.Delegate` store.
+        store(StoreKind::Ref, local(0), 8, named_delegate.clone()),
+        // f_10: unnamed builtin delegate proved structurally via Ctor + FunctionRef.
+        set(Var::Local(1), builtin_delegate),
+        Stmt::Eval(ctor_call),
+        store(StoreKind::Ref, local(0), 0x10, local(1)),
+        // f_18: passed to `Delegate.Combine`; f_20: updated via `CompareExchange` with a delegate.
+        Stmt::Eval(compare_exchange),
+        // f_28: invoked via `invoke_delegate`.
+        Stmt::Eval(invoke),
+        // f_30: conflict between delegate and script class -> stays `Kind::Pointer`.
+        store(StoreKind::Ref, local(0), 0x30, named_delegate),
+        store(StoreKind::Ref, local(0), 0x30, object(LOWER)),
+    ];
+    let project = read_twice(classes(), &[function(0x40, body)]);
+    let del = Some(Kind::Object("System.Delegate".to_owned()));
+    let kind = |offset: u32| project.field(MADE, offset).map(|f| f.kind.clone());
+    assert_eq!(kind(8), del);
+    assert_eq!(kind(0x10), del);
+    assert_eq!(kind(0x18), del);
+    assert_eq!(kind(0x20), del);
+    assert_eq!(kind(0x28), del);
+    assert_eq!(kind(0x30), Some(Kind::Pointer));
+}
+
+#[test]
+fn managed_reference_fields_promote_to_system_object_only_when_never_raw_dereferenced() {
+    use crate::gta6::script::project::Signature;
+
+    const OTHER: TypeKey = TypeKey(0x0A0A_0000_0000_0099);
+    let mut base_project = classes();
+    base_project.types.insert(
+        OTHER,
+        TypeFacts {
+            byte_size: 24,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    // `func_000090(void* p0)` expects a raw pointer.
+    base_project.signatures.insert(
+        FunctionKey::new(PROGRAM, 0x90),
+        Signature {
+            params: vec![Param {
+                kind: Kind::Pointer,
+                cells: 1,
+            }],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+
+    let body = vec![
+        set(Var::Local(0), made()),
+        // f_8: conflicting unrelated script classes, never raw-dereferenced -> `System.Object`.
+        store(StoreKind::Ref, local(0), 8, object(LOWER)),
+        store(StoreKind::Ref, local(0), 8, object(OTHER)),
+        // f_10: `StoreKind::Ref` of unknown param, never raw-dereferenced -> `System.Object`.
+        store(StoreKind::Ref, local(0), 0x10, param(1)),
+        // f_18: directly raw-dereferenced via Load -> must stay `Kind::Pointer`.
+        store(StoreKind::Ref, local(0), 0x18, param(1)),
+        set(
+            Var::Local(1),
+            load(Scalar::I32, load(Scalar::U64, local(0), 0x18), 0x10),
+        ),
+        // f_20: raw-dereferenced through a local copy -> must stay `Kind::Pointer`.
+        store(StoreKind::Ref, local(0), 0x20, param(1)),
+        set(Var::Local(2), load(Scalar::U64, local(0), 0x20)),
+        store(StoreKind::I32, local(2), 8, int(1)),
+        // f_28: stored a raw stack address -> must stay `Kind::Pointer`.
+        store(
+            StoreKind::Ref,
+            local(0),
+            0x28,
+            Expr::AddrOf {
+                var: Var::Local(3),
+                cell: 0,
+            },
+        ),
+        // f_30: passed to a callee taking `void*` (`Kind::Pointer`) -> must stay `Kind::Pointer`.
+        store(StoreKind::Ref, local(0), 0x30, param(1)),
+        Stmt::Eval(call_of(0x90, vec![load(Scalar::U64, local(0), 0x30)])),
+    ];
+    let mut project = read_twice(base_project, &[function(0x40, body)]);
+    apply_stated_fields(&mut project);
+    let obj = Some(Kind::Object("System.Object".to_owned()));
+    let kind = |offset: u32| project.field(MADE, offset).map(|f| f.kind.clone());
+    assert_eq!(kind(8), obj);
+    assert_eq!(kind(0x10), obj);
+    assert_eq!(kind(0x18), Some(Kind::Pointer));
+    assert_eq!(kind(0x20), Some(Kind::Pointer));
+    assert_eq!(kind(0x28), Some(Kind::Pointer));
+    assert_eq!(kind(0x30), Some(Kind::Pointer));
+}
+
+#[test]
+fn concrete_array_fields_settle_from_new_array_and_array_intrinsics_despite_blind_stores() {
+    let entry_array = Expr::NewArray {
+        ty: VmType {
+            name: VALUE.to_string(),
+            byte_size: 24,
+            id: 12,
+            flags: 0x04,
+        },
+        len: Box::new(int(8)),
+        wrapper: "NewArray".to_owned(),
+    };
+    let int_array = Expr::NewArray {
+        ty: VmType {
+            name: "type_80000005".to_owned(),
+            byte_size: 4,
+            id: 0x8000_0005,
+            flags: 0x04,
+        },
+        len: Box::new(int(8)),
+        wrapper: "NewArray".to_owned(),
+    };
+    let float_read = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "array_get_f32".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![load(Scalar::U64, local(0), 0x18), int(0)],
+        returns: Some(1),
+    };
+    let body = vec![
+        set(Var::Local(0), made()),
+        // f_8: struct array `VALUE[]`, with an untyped store at offset 8 shutting down `flows`.
+        store(StoreKind::Ref, local(0), 8, entry_array.clone()),
+        store(StoreKind::Ref, param(0), 8, param(1)),
+        // f_10: builtin primitive array `int[]` stored via a local.
+        set(Var::Local(1), int_array),
+        store(StoreKind::Ref, local(0), 0x10, local(1)),
+        // f_18: primitive `float[]` proved from `array_get_f32` with no `NewArray` store.
+        set(Var::Local(2), float_read),
+        // f_20: conflict between `NewArray` and `NewObject(LOWER)` -> stays `Kind::Pointer`.
+        store(StoreKind::Ref, local(0), 0x20, entry_array),
+        store(StoreKind::Ref, local(0), 0x20, object(LOWER)),
+    ];
+    let project = read_twice(classes(), &[function(0x40, body)]);
+    let kind = |offset: u32| project.field(MADE, offset).map(|f| f.kind.clone());
+    assert_eq!(
+        kind(8),
+        Some(Kind::Array(Box::new(Kind::Value {
+            ty: VALUE.to_string(),
+            cells: 3,
+        })))
+    );
+    assert_eq!(
+        kind(0x10),
+        Some(Kind::Array(Box::new(Kind::Value {
+            ty: "type_80000005".to_owned(),
+            cells: 1,
+        })))
+    );
+    assert_eq!(kind(0x18), Some(Kind::Array(Box::new(Kind::F32))));
+    assert_eq!(kind(0x20), Some(Kind::Pointer));
+}

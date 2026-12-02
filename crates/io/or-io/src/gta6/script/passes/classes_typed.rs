@@ -4,30 +4,64 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::gta6::script::class::{Carried, Role};
-use crate::gta6::script::ir::{Callee, Expr, FunctionKey, Head, Kind, TypeKey, Var, Width};
+use crate::gta6::script::ir::{
+    Callee, Expr, ExprSugar, FunctionKey, Head, Kind, TypeKey, Var, Width,
+};
 use crate::gta6::script::project::signatures::settled;
 use crate::gta6::script::project::{Member, Project};
 
 use super::{hands, whole};
 
-/// Whether a call's first argument is a value of one cell whose kind the caller's own reading states: a variable of its frame, the result of one call, an object made.
-// ⚠ Only of these does the signatures' join over the calls say what each one hands: a parameter
-// passed on is what that function's callers hand, which the join takes only where its kind is
-// known; a global any code may write; a choice is joined only on those of its ways whose kind is
-// known; a value of several cells lands in more than the first parameter.
-pub(super) fn handed_value(args: &[Expr], head: &Head) -> bool {
-    let Some(first) = args.first() else {
+/// Maximum nesting depth when inspecting a call's first argument in [`handed_value`].
+const MAX_HANDED_DEPTH: usize = 8;
+
+/// Whether `e` is a zero/null constant under 64-bit casts.
+fn is_null(e: &Expr) -> bool {
+    matches!(whole(e), Expr::Const(c) if c.bits == 0 && !c.kind.is_float())
+}
+
+/// Whether `e` is a one-cell value whose kind the caller's own reading states: a variable of its frame, the result of one call, an object made, or a `Select` / coalesce / null-conditional / method / property sugar over them.
+fn handed_expr(e: &Expr, head: &Head, depth: usize) -> bool {
+    if depth >= MAX_HANDED_DEPTH {
         return false;
-    };
-    match whole(first) {
+    }
+    match whole(e) {
         Expr::Var(var @ (Var::Local(_) | Var::Value { .. } | Var::Stack { .. })) => head
             .vars
             .get(var)
             .is_none_or(|info| info.width == Width::Cell),
         Expr::Call { returns, .. } => matches!(returns, None | Some(1)),
         Expr::NewObject(_) => true,
+        Expr::Sugar {
+            kind:
+                ExprSugar::Method
+                | ExprSugar::Property
+                | ExprSugar::Coalesce
+                | ExprSugar::NullConditional,
+            e: inner,
+        } => handed_expr(inner, head, depth + 1),
+        Expr::Select { then, els, .. } => match (is_null(then), is_null(els)) {
+            (true, true) => false,
+            (true, false) => handed_expr(els, head, depth + 1),
+            (false, true) => handed_expr(then, head, depth + 1),
+            (false, false) => {
+                handed_expr(then, head, depth + 1) && handed_expr(els, head, depth + 1)
+            }
+        },
         _ => false,
     }
+}
+
+/// Whether a call's first argument is a value of one cell whose kind the caller's own reading states: a variable of its frame, the result of one call, an object made, or a choice of them.
+// ⚠ Only of these does the signatures' join over the calls say what each one hands: a parameter
+// passed on is what that function's callers hand, which the join takes only where its kind is
+// known; a global any code may write; a value of several cells lands in more than the first
+// parameter.
+pub(super) fn handed_value(args: &[Expr], head: &Head) -> bool {
+    let Some(first) = args.first() else {
+        return false;
+    };
+    handed_expr(first, head, 0)
 }
 
 /// Notes the type of each slot `top` calls on `receiver` itself.

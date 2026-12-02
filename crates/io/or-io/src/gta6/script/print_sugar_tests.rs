@@ -1132,6 +1132,231 @@ fn field_store_and_initialiser_into_i32_field_wrap_high_bit_hex_in_unchecked_int
         .expect("unchecked((int)0x...) in field_store and object initialiser reads back");
 }
 
+#[test]
+fn switch_on_bytes4_and_cell_casts_scrutinee_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x124,
+            bytes: 4,
+            kind: Kind::Unknown,
+        }],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::Unknown),
+    ]);
+    h.params = 2;
+    let field_read = Expr::sugar(
+        ExprSugar::Field { owner },
+        load(Scalar::I32, param(0), 0x124),
+    );
+    let arm_for = |at: Kind, subject: Expr, label: Expr| Arm {
+        test: Expr::Binary {
+            op: BinOp::Eq,
+            at,
+            l: Box::new(subject),
+            r: Box::new(label),
+        },
+        body: vec![used(vec![]), tree::Stmt::Return(None)],
+    };
+    let body = vec![
+        sugar(Sugar::SwitchOn {
+            arms: vec![
+                arm_for(Kind::I32, field_read.clone(), int(0)),
+                arm_for(Kind::I32, field_read.clone(), int(1)),
+                arm_for(Kind::I32, field_read, int(2)),
+            ],
+            default: Vec::new(),
+        }),
+        sugar(Sugar::SwitchOn {
+            arms: vec![
+                arm_for(Kind::U64, param(1), constant_of(0, Kind::U64)),
+                arm_for(Kind::U64, param(1), constant_of(1, Kind::U64)),
+                arm_for(Kind::U64, param(1), constant_of(0x8000_0001, Kind::U64)),
+            ],
+            default: Vec::new(),
+        }),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("switch ((int)p0.f_124)"), "{text}");
+    assert!(text.contains("switch ((uint)p1)"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("SwitchOn casts on Bytes4/Cell scrutinees read back");
+}
+
+#[test]
+fn compound_bitwise_ulong_with_long_rhs_casts_and_reads_back() {
+    use crate::gta6::script::ir::UnOp;
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0xF0,
+            bytes: 8,
+            kind: Kind::U64,
+        }],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::I32),
+    ]);
+    h.params = 2;
+    let field_read = Expr::sugar(
+        ExprSugar::Field { owner },
+        load(Scalar::U64, param(0), 0xF0),
+    );
+    let to_i64 = builtin("System.Convert.ToInt64", vec![param(1)]);
+    let not_i64 = Expr::Unary {
+        op: UnOp::BitNot,
+        e: Box::new(to_i64.clone()),
+    };
+    let body = vec![
+        group(
+            Group::Compound,
+            vec![store(
+                StoreKind::U64,
+                param(0),
+                0xF0,
+                Expr::Binary {
+                    op: BinOp::Or,
+                    at: Kind::U64,
+                    l: Box::new(field_read.clone()),
+                    r: Box::new(to_i64),
+                },
+            )],
+        ),
+        group(
+            Group::Compound,
+            vec![store(
+                StoreKind::U64,
+                param(0),
+                0xF0,
+                Expr::Binary {
+                    op: BinOp::And,
+                    at: Kind::U64,
+                    l: Box::new(field_read),
+                    r: Box::new(not_i64),
+                },
+            )],
+        ),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("p0.f_F0 |= (ulong)System.Convert.ToInt64(p1);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("p0.f_F0 &= (ulong)~System.Convert.ToInt64(p1);"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("compound ulong |= / &= long casts read back");
+}
+
+#[test]
+fn field_store_and_initialiser_int_to_uint_and_enum_array_initialiser_read_back() {
+    use crate::gta6::script::project::TypeFacts;
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let enum_ty = TypeKey(0xE2);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x138,
+            bytes: 4,
+            kind: Kind::U32,
+        }],
+    );
+    project.types.insert(
+        enum_ty,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x08,
+            constants: vec![0xC3D2_E1F0],
+            ..TypeFacts::default()
+        },
+    );
+    let mut names = Names::default();
+    names.texts.insert(0xC3D2_E1F0, "zq_intro".to_owned());
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::I32),
+    ]);
+    h.params = 2;
+    let enum_vm = VmType {
+        name: enum_ty.to_string(),
+        byte_size: 4,
+        id: 8,
+        flags: 0x08,
+    };
+    let field_set = group(
+        Group::Field { owner },
+        vec![store(StoreKind::I32, param(0), 0x138, param(1))],
+    );
+    let init_parts = vec![
+        assign(Var::Local(0), Expr::NewObject(object())),
+        store(StoreKind::I32, local(0), 0x138, param(1)),
+    ];
+    let enum_arr_parts = vec![
+        assign(
+            Var::Local(1),
+            Expr::NewArray {
+                ty: enum_vm,
+                len: Box::new(int(4)),
+                wrapper: "new_arr".to_owned(),
+            },
+        ),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(1), int(0), local_call(0x9A, vec![])],
+        )),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(1), int(1), constant_of(0xC3D2_E1F0, Kind::U32)],
+        )),
+        Stmt::Eval(intrinsic("array_set_u32", vec![local(1), int(2), int(0)])),
+        Stmt::Eval(intrinsic("array_set_u32", vec![local(1), int(3), int(5)])),
+    ];
+    let f = function_of(
+        h,
+        vec![
+            field_set,
+            group(Group::Construct, init_parts),
+            group(Group::Collection, enum_arr_parts),
+            used(vec![local(0), local(1)]),
+        ],
+    );
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("    p0.f_138 = (uint)p1;\n"), "{text}");
+    assert!(
+        text.contains("new type_00000000000000AB { f_138 = (uint)p1 }"),
+        "{text}"
+    );
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains(
+            "new type_00000000000000E2[] { (type_00000000000000E2)(uint)func_00009A(), type_00000000000000E2.zq_intro, 0, (type_00000000000000E2)5 }"
+        ),
+        "{text}"
+    );
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("int->uint field/initialiser stores and enum array initialiser read back");
+}
+
 /// An enumerator taken from `p0` and gone through, each item handed to a function.
 fn enumerated() -> Sugar {
     Sugar::Foreach {

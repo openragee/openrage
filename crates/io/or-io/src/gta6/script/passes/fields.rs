@@ -222,6 +222,64 @@ fn referred(project: &Project, ty: TypeKey, offset: u32) -> Option<TypeKey> {
     }
 }
 
+/// The script value type embedded in place at `offset` of `ty`, where the layouts give that field one.
+fn embedded_value(project: &Project, ty: TypeKey, offset: u32) -> Option<TypeKey> {
+    let mut at = ty;
+    for _ in 0..BASES {
+        let rows = project.fields.get(&at).into_iter().flatten();
+        let mut here = rows.filter(|field| field.offset == offset);
+        if let Some(first) = here.next() {
+            let Kind::Value { ty: name, .. } = &first.kind else {
+                return None;
+            };
+            if !here.all(|field| field.kind == first.kind) {
+                return None;
+            }
+            let key = TypeKey::of_name(name).filter(|key| key.builtin().is_none())?;
+            return project
+                .types
+                .get(&key)
+                .is_some_and(|facts| facts.is_value())
+                .then_some(key);
+        }
+        let facts = project.types.get(&at)?;
+        if facts.is_value() {
+            return None;
+        }
+        at = facts.base?;
+    }
+    None
+}
+
+/// The nearest common script class that both `a` and `b` derive from, where `project.types` states it.
+fn common_class(project: &Project, a: TypeKey, b: TypeKey) -> Option<TypeKey> {
+    if a == b {
+        return Some(a);
+    }
+    let mut above = Vec::new();
+    let mut ty = a;
+    for _ in 0..BASES {
+        above.push(ty);
+        match project.types.get(&ty).and_then(|facts| facts.base) {
+            Some(base) => ty = base,
+            None => break,
+        }
+    }
+    let mut ty = b;
+    for _ in 0..BASES {
+        if above.contains(&ty) {
+            let class = ty.builtin().is_none()
+                && project
+                    .types
+                    .get(&ty)
+                    .is_some_and(|facts| !facts.is_value());
+            return class.then_some(ty);
+        }
+        ty = project.types.get(&ty)?.base?;
+    }
+    None
+}
+
 /// `e` without the 64-bit integer casts around it, which change no bit of a cell.
 fn uncast64(mut e: &Expr) -> &Expr {
     while let Expr::Cast {
@@ -232,6 +290,27 @@ fn uncast64(mut e: &Expr) -> &Expr {
         e = &**inner;
     }
     e
+}
+
+/// `e` without 64-bit integer casts or transparent call/null-op sugars around it.
+fn unwrap_transparent(mut e: &Expr) -> &Expr {
+    loop {
+        match e {
+            Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            }
+            | Expr::Sugar {
+                kind:
+                    ExprSugar::Method
+                    | ExprSugar::Property
+                    | ExprSugar::Coalesce
+                    | ExprSugar::NullConditional,
+                e: inner,
+            } => e = &**inner,
+            _ => return e,
+        }
+    }
 }
 
 /// Whether `e` is a zero/null constant, bare or under 64-bit integer casts.
@@ -266,9 +345,73 @@ fn global_kind(project: &Project, var: Var) -> Option<&Kind> {
     }
 }
 
-/// The script object type held by an array expression (`array_get_u64` base), whether a variable, a global, or a typed field.
-fn array_object_type(project: &Project, bases: &Bases, array: &Expr) -> Option<TypeKey> {
-    match uncast64(array) {
+/// The settled one-cell result kind of a local, imported, or virtual call.
+fn call_result<'a>(
+    project: &'a Project,
+    bases: &Bases,
+    callee: &ir::Callee,
+    args: &[Expr],
+    depth: usize,
+) -> Option<&'a Kind> {
+    match callee {
+        ir::Callee::Local { at, .. } => project
+            .signatures
+            .get(&FunctionKey::new(bases.program, *at))
+            .filter(|sig| sig.returns == 1)
+            .map(|sig| &sig.result),
+        ir::Callee::Import { program, at, .. } => project
+            .signatures
+            .get(&FunctionKey::new(*program, *at))
+            .filter(|sig| sig.returns == 1)
+            .map(|sig| &sig.result),
+        ir::Callee::Virtual { ty, slot, .. } => {
+            let declared = TypeKey::of_name(ty);
+            let direct = declared.and_then(|t| project.slot_result(t, *slot));
+            direct.or_else(|| {
+                if depth >= CHAIN {
+                    return None;
+                }
+                let recv = pointee_at(project, bases, args.first()?, true, depth + 1)?;
+                let declared = declared?;
+                let is_interface = project
+                    .types
+                    .get(&declared)
+                    .is_some_and(|facts| facts.base.is_none() && !facts.is_value());
+                if is_interface {
+                    let mut at = recv;
+                    for _ in 0..BASES {
+                        if let Some((first, _)) = project
+                            .interface_slots
+                            .get(&at)
+                            .and_then(|list| list.iter().find(|(_, iface)| *iface == declared))
+                        {
+                            if let Some(result) = first
+                                .checked_add(*slot)
+                                .and_then(|s| project.slot_result(recv, s))
+                            {
+                                return Some(result);
+                            }
+                        }
+                        at = project.types.get(&at)?.base?;
+                    }
+                    None
+                } else {
+                    project.slot_result(recv, *slot)
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The script object type held by an array expression (`array_get_u64` base), whether a variable, a global, a typed field, or a call returning an array.
+fn array_object_type(
+    project: &Project,
+    bases: &Bases,
+    array: &Expr,
+    depth: usize,
+) -> Option<TypeKey> {
+    match unwrap_transparent(array) {
         Expr::Var(var) => bases.object_arrays.get(var).copied().or_else(|| {
             let Kind::Array(inner) = global_kind(project, *var)? else {
                 return None;
@@ -287,6 +430,27 @@ fn array_object_type(project: &Project, bases: &Bases, array: &Expr) -> Option<T
             };
             layouts::object_of(project, inner)
         }
+        Expr::Load {
+            ty: Scalar::U64,
+            addr,
+            offset,
+        } if depth < CHAIN => {
+            let ty = pointee_at(project, bases, addr, true, depth + 1)?;
+            let Kind::Array(inner) = &project.field(ty, *offset)?.kind else {
+                return None;
+            };
+            layouts::object_of(project, inner)
+        }
+        Expr::Call {
+            callee,
+            args,
+            returns: None | Some(1),
+        } if depth < CHAIN => {
+            let Kind::Array(inner) = call_result(project, bases, callee, args, depth + 1)? else {
+                return None;
+            };
+            layouts::object_of(project, inner)
+        }
         _ => None,
     }
 }
@@ -298,7 +462,7 @@ fn root_object_type(
     expr: &Expr,
     depth: usize,
 ) -> Option<TypeKey> {
-    match expr {
+    match unwrap_transparent(expr) {
         Expr::NewObject(ty) => {
             let key = TypeKey::of(ty)?;
             (key.builtin().is_none()
@@ -317,7 +481,7 @@ fn root_object_type(
                 let [array, _] = args.as_slice() else {
                     return None;
                 };
-                return array_object_type(project, bases, array);
+                return array_object_type(project, bases, array, depth);
             }
             let target = name
                 .strip_prefix("cast<")
@@ -333,25 +497,10 @@ fn root_object_type(
         }
         Expr::Call {
             callee,
+            args,
             returns: None | Some(1),
-            ..
         } => {
-            let result = match callee {
-                ir::Callee::Local { at, .. } => project
-                    .signatures
-                    .get(&FunctionKey::new(bases.program, *at))
-                    .filter(|sig| sig.returns == 1)
-                    .map(|sig| &sig.result),
-                ir::Callee::Import { program, at, .. } => project
-                    .signatures
-                    .get(&FunctionKey::new(*program, *at))
-                    .filter(|sig| sig.returns == 1)
-                    .map(|sig| &sig.result),
-                ir::Callee::Virtual { ty, slot, .. } => {
-                    TypeKey::of_name(ty).and_then(|t| project.slot_result(t, *slot))
-                }
-                _ => None,
-            }?;
+            let result = call_result(project, bases, callee, args, depth)?;
             layouts::object_of(project, result)
         }
         Expr::Select { then, els, .. } if depth < CHAIN => {
@@ -367,7 +516,7 @@ fn root_object_type(
                 (false, false) => {
                     let a = resolve(then)?;
                     let b = resolve(els)?;
-                    (a == b).then_some(a)
+                    common_class(project, a, b)
                 }
                 (true, true) => None,
             }
@@ -376,7 +525,14 @@ fn root_object_type(
     }
 }
 
-/// The type of the object `addr` points at: a base of known type, or what a field loaded through such a reference refers to.
+/// One step traversed upward from a field access base to its root object or value.
+#[derive(Clone, Copy)]
+enum Step {
+    Load(u32),
+    ByteOffset(u32),
+}
+
+/// The type of the object `addr` points at: a base of known type, or what a field loaded or addressed through such a reference refers to.
 fn pointee(project: &Project, bases: &Bases, addr: &Expr, layouts: bool) -> Option<TypeKey> {
     pointee_at(project, bases, addr, layouts, 0)
 }
@@ -388,8 +544,8 @@ fn pointee_at(
     layouts: bool,
     depth: usize,
 ) -> Option<TypeKey> {
-    // The offsets `addr` is loaded through, the last load first.
-    let mut through: Vec<u32> = Vec::new();
+    // The steps `addr` goes through, outermost first.
+    let mut through: Vec<Step> = Vec::new();
     let mut at = addr;
     let mut ty = loop {
         match at {
@@ -419,7 +575,12 @@ fn pointee_at(
                 e,
             } => at = &**e,
             Expr::Sugar {
-                kind: ExprSugar::Field { .. } | ExprSugar::Method | ExprSugar::Property,
+                kind:
+                    ExprSugar::Field { .. }
+                    | ExprSugar::Method
+                    | ExprSugar::Property
+                    | ExprSugar::Coalesce
+                    | ExprSugar::NullConditional,
                 e,
             } => at = &**e,
             Expr::Load {
@@ -427,15 +588,39 @@ fn pointee_at(
                 addr: under,
                 offset,
             } if through.len() < CHAIN => {
-                through.push(*offset);
+                through.push(Step::Load(*offset));
                 at = &**under;
             }
-            other if layouts => break root_object_type(project, bases, other, depth)?,
+            Expr::ByteOffset {
+                addr: under,
+                offset,
+            } if layouts && through.len() < CHAIN => {
+                let Expr::Const(c) = uncast64(offset) else {
+                    return None;
+                };
+                let off = u32::try_from(c.bits).ok()?;
+                if off > 0 {
+                    through.push(Step::ByteOffset(off));
+                }
+                at = &**under;
+            }
+            other if layouts => {
+                if !through.is_empty() {
+                    if let Some(elem) = element_value_type(project, bases, other) {
+                        break elem;
+                    }
+                }
+                break root_object_type(project, bases, other, depth)?;
+            }
+            other if !through.is_empty() => break element_value_type(project, bases, other)?,
             _ => return None,
         }
     };
-    for offset in through.iter().rev() {
-        ty = referred(project, ty, *offset)?;
+    for step in through.iter().rev() {
+        ty = match step {
+            Step::Load(offset) => referred(project, ty, *offset)?,
+            Step::ByteOffset(offset) => embedded_value(project, ty, *offset)?,
+        };
     }
     Some(ty)
 }
@@ -549,18 +734,70 @@ fn declared(
     }
 }
 
-/// The type that declares the field a store writes, where it writes one whole.
+/// Whether `addr` (under 64-bit casts and field sugar) is a `ByteOffset` expression.
+// ⚠ `print::field_base` formats a `ByteOffset` as `addr(ref ...)` or `(&...)`, which cannot take
+// `.field` in C#; leaving a load/store whose direct base is `ByteOffset` unwrapped lets
+// `print::place_of` peel the offset chain into `base.f_off1.f_off2`.
+fn is_byte_offset(mut addr: &Expr) -> bool {
+    loop {
+        match addr {
+            Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e,
+            }
+            | Expr::Sugar {
+                kind: ExprSugar::Field { .. },
+                e,
+            } => addr = &**e,
+            Expr::ByteOffset { .. } => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// Whether `addr` is a base expression `print::field_store_addr` accepts for `Group::Field`.
+fn store_addr_accepted(addr: &Expr) -> bool {
+    if is_byte_offset(addr) {
+        return false;
+    }
+    match uncast64(addr) {
+        Expr::Var(_)
+        | Expr::AddrOf { cell: 0, .. }
+        | Expr::NewObject(_)
+        | Expr::Sugar {
+            kind: ExprSugar::Field { .. } | ExprSugar::Method | ExprSugar::Property,
+            ..
+        } => true,
+        Expr::Call { callee, .. } => match callee {
+            ir::Callee::Local { .. } | ir::Callee::Import { .. } | ir::Callee::Virtual { .. } => {
+                true
+            }
+            ir::Callee::Intrinsic { name, .. } => {
+                name == "array_get_u64"
+                    || name == "array_element_address"
+                    || name.starts_with("try_cast<")
+                    || name.starts_with("cast<")
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The type that declares the field a store writes, where it writes one whole and the printer accepts its base.
 fn stored(project: &Project, bases: &Bases, s: &ir::Stmt, layouts: bool) -> Option<TypeKey> {
     match s {
         ir::Stmt::Store {
             kind, addr, offset, ..
-        } => declared(project, bases, addr, *offset, kind.bytes(), layouts),
+        } if store_addr_accepted(addr) => {
+            declared(project, bases, addr, *offset, kind.bytes(), layouts)
+        }
         ir::Stmt::StoreBytes {
             addr,
             offset,
             bytes,
             ..
-        } => declared(project, bases, addr, *offset, *bytes, layouts),
+        } if store_addr_accepted(addr) => declared(project, bases, addr, *offset, *bytes, layouts),
         _ => None,
     }
 }
@@ -668,43 +905,124 @@ fn fold(stmt: &mut tree::Stmt, project: &Project, bases: &Bases) {
     }
 }
 
-/// Reads each load in `top` of a field the layouts have as the field, and field addresses `&f_X.f_Y` through a typed reference field; returns how many.
+/// Reads each load in `top` of a field the layouts have as the field, and standing field addresses `&f_X.f_Y` through a typed reference field; returns how many.
 fn loads(top: &mut Expr, project: &Project, bases: &Bases, layouts: bool) -> usize {
+    loads_in(top, false, project, bases, layouts)
+}
+
+/// Recursive implementation of [`loads`]; `in_place` is `true` when `e` is the address base of a `Load`/`LoadBytes`/`Store`/`ByteOffset`, where wrapping a `ByteOffset` in `ExprSugar::Field` would prevent `print::place_of` from peeling it cleanly.
+fn loads_in(
+    e: &mut Expr,
+    in_place: bool,
+    project: &Project,
+    bases: &Bases,
+    layouts: bool,
+) -> usize {
     let mut read = 0;
-    top.walk_mut(&mut |e| {
-        let owner = match &*e {
-            Expr::Load { ty, addr, offset } => {
-                declared(project, bases, addr, *offset, ty.bytes(), layouts)
+    match e {
+        Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::GuidEmpty
+        | Expr::AddrOf { .. }
+        | Expr::ZeroSlots(_)
+        | Expr::NewObject(_)
+        | Expr::FunctionRef { .. }
+        | Expr::BuiltinFunctionRef { .. }
+        | Expr::StringConstant { .. }
+        | Expr::BuiltinGlobal(_) => return 0,
+        Expr::Sugar {
+            kind: ExprSugar::Field { .. },
+            e: inner,
+        } => {
+            match &mut **inner {
+                Expr::Load { addr, .. } | Expr::LoadBytes { addr, .. } => {
+                    read += loads_in(addr, true, project, bases, layouts);
+                }
+                Expr::ByteOffset { addr, offset } => {
+                    read += loads_in(addr, true, project, bases, layouts);
+                    read += loads_in(offset, false, project, bases, layouts);
+                }
+                other => {
+                    read += loads_in(other, false, project, bases, layouts);
+                }
             }
-            Expr::LoadBytes {
-                addr,
-                offset,
-                bytes,
-            } => declared(project, bases, addr, *offset, *bytes, layouts),
-            Expr::ByteOffset { addr, offset }
-                if layouts
-                    && !matches!(
-                        &**addr,
-                        Expr::Var(_) | Expr::AddrOf { .. } | Expr::ByteOffset { .. }
-                    ) =>
-            {
-                let off = match &**offset {
-                    Expr::Const(c) => u32::try_from(c.bits).ok(),
-                    _ => None,
-                };
-                off.and_then(|off| {
-                    let ty = pointee(project, bases, addr, true)?;
-                    field_at(project, ty, off)
-                })
-            }
-            _ => None,
-        };
-        if let Some(owner) = owner {
-            let load = std::mem::replace(e, Expr::GuidEmpty);
-            *e = Expr::sugar(ExprSugar::Field { owner }, load);
-            read += 1;
+            return read;
         }
-    });
+        Expr::Cast { to, e: inner } => {
+            let propagate = in_place && matches!(to, Scalar::I64 | Scalar::U64);
+            return loads_in(inner, propagate, project, bases, layouts);
+        }
+        Expr::Sugar { e: inner, .. }
+        | Expr::Cell { base: inner, .. }
+        | Expr::Truth(inner)
+        | Expr::Unary { e: inner, .. }
+        | Expr::ExtractBytes { value: inner, .. }
+        | Expr::NewArray { len: inner, .. }
+        | Expr::VirtualFunctionRef {
+            receiver: inner, ..
+        } => return loads_in(inner, false, project, bases, layouts),
+        Expr::Binary { l, r, .. } => {
+            read += loads_in(l, false, project, bases, layouts);
+            read += loads_in(r, false, project, bases, layouts);
+            return read;
+        }
+        Expr::Select { cond, then, els } => {
+            read += loads_in(cond, false, project, bases, layouts);
+            read += loads_in(then, false, project, bases, layouts);
+            read += loads_in(els, false, project, bases, layouts);
+            return read;
+        }
+        Expr::Cells(items) | Expr::Call { args: items, .. } => {
+            for item in items {
+                read += loads_in(item, false, project, bases, layouts);
+            }
+            return read;
+        }
+        Expr::Vector3(items) => {
+            for item in items.iter_mut() {
+                read += loads_in(item, false, project, bases, layouts);
+            }
+            return read;
+        }
+        Expr::Load { addr, .. } | Expr::LoadBytes { addr, .. } => {
+            read += loads_in(addr, true, project, bases, layouts);
+        }
+        Expr::ByteOffset { addr, offset } => {
+            read += loads_in(addr, true, project, bases, layouts);
+            read += loads_in(offset, false, project, bases, layouts);
+        }
+    }
+    let owner = match &*e {
+        Expr::Load { ty, addr, offset } if !is_byte_offset(addr) => {
+            declared(project, bases, addr, *offset, ty.bytes(), layouts)
+        }
+        Expr::LoadBytes {
+            addr,
+            offset,
+            bytes,
+        } if !is_byte_offset(addr) => declared(project, bases, addr, *offset, *bytes, layouts),
+        Expr::ByteOffset { addr, offset }
+            if !in_place
+                && layouts
+                && !is_byte_offset(addr)
+                && !matches!(&**addr, Expr::Var(_) | Expr::AddrOf { .. }) =>
+        {
+            let off = match &**offset {
+                Expr::Const(c) => u32::try_from(c.bits).ok(),
+                _ => None,
+            };
+            off.and_then(|off| {
+                let ty = pointee(project, bases, addr, true)?;
+                field_at(project, ty, off)
+            })
+        }
+        _ => None,
+    };
+    if let Some(owner) = owner {
+        let load = std::mem::replace(e, Expr::GuidEmpty);
+        *e = Expr::sugar(ExprSugar::Field { owner }, load);
+        read += 1;
+    }
     read
 }
 
@@ -750,9 +1068,24 @@ fn apply_with(f: &mut tree::Function, project: &Project, layouts: bool) -> Found
             if layouts {
                 fold(stmt, project, &bases);
             }
-            tree::own_exprs_mut(stmt, &mut |top| {
-                done.loads += loads(top, project, &bases, layouts)
-            });
+            match &mut *stmt {
+                tree::Stmt::Simple(
+                    ir::Stmt::Store { addr, value, .. }
+                    | ir::Stmt::StoreBytes { addr, value, .. }
+                    | ir::Stmt::StoreF32Slots { addr, value, .. },
+                ) => {
+                    done.loads += loads_in(addr, true, project, &bases, layouts);
+                    done.loads += loads_in(value, false, project, &bases, layouts);
+                }
+                tree::Stmt::Simple(ir::Stmt::StepI32 { addr, .. }) => {
+                    done.loads += loads_in(addr, true, project, &bases, layouts);
+                }
+                other => {
+                    tree::own_exprs_mut(other, &mut |top| {
+                        done.loads += loads(top, project, &bases, layouts)
+                    });
+                }
+            }
             let owner = match &*stmt {
                 tree::Stmt::Simple(s) => stored(project, &bases, s, layouts),
                 _ => None,

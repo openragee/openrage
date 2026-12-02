@@ -52,6 +52,8 @@ pub struct Used {
     hashed: BTreeSet<String>,
     /// Call-site argument shapes for `_0x` hashed natives that pass at least one pointer or `ref` argument.
     hashed_calls: BTreeMap<String, BTreeSet<Vec<ArgShape>>>,
+    /// Call-site argument shapes for qualified named native calls (`SPACE.NAME(...)`) that pass at least one pointer or `ref` argument.
+    named_calls: BTreeMap<(String, String), BTreeSet<Vec<ArgShape>>>,
     /// The types the sources declare, which the prelude leaves to them: a list may name one `Vector3`.
     declared: BTreeSet<String>,
 }
@@ -101,7 +103,7 @@ impl Used {
                 && name[3..].bytes().all(|b| b.is_ascii_hexdigit())
             {
                 self.hashed.insert(name.to_owned());
-                if let Some(shape) = hashed_call_shape(&text[end..])
+                if let Some(shape) = call_shape(&text[end..])
                     .filter(|shape| shape.iter().any(|s| *s != ArgShape::Value))
                 {
                     self.hashed_calls
@@ -113,6 +115,24 @@ impl Used {
                 let args = arguments(&text[end..]);
                 let most = self.barriers.entry(n).or_default();
                 *most = (*most).max(args);
+            } else if is_native_space(name) && bytes.get(end) == Some(&b'.') {
+                let member_start = end + 1;
+                if member_start < bytes.len()
+                    && (bytes[member_start].is_ascii_alphabetic() || bytes[member_start] == b'_')
+                {
+                    let member_end = (member_start..bytes.len())
+                        .find(|&i| !word(bytes[i]))
+                        .unwrap_or(bytes.len());
+                    let member = &text[member_start..member_end];
+                    if let Some(shape) = call_shape(&text[member_end..])
+                        .filter(|shape| shape.iter().any(|s| *s != ArgShape::Value))
+                    {
+                        self.named_calls
+                            .entry((name.to_owned(), member.to_owned()))
+                            .or_default()
+                            .insert(shape);
+                    }
+                }
             }
             at = end;
         }
@@ -131,6 +151,12 @@ impl Used {
                 .or_default()
                 .extend(shapes.iter().cloned());
         }
+        for (key, shapes) in &other.named_calls {
+            self.named_calls
+                .entry(key.clone())
+                .or_default()
+                .extend(shapes.iter().cloned());
+        }
         self.declared.extend(other.declared.iter().cloned());
         for (n, args) in &other.barriers {
             let most = self.barriers.entry(*n).or_default();
@@ -139,8 +165,17 @@ impl Used {
     }
 }
 
+/// Whether `name` looks like a native namespace identifier (uppercase ASCII letters, digits, or `_`, with at least one letter).
+fn is_native_space(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && name.bytes().any(|b| b.is_ascii_uppercase())
+}
+
 /// Classifies the top-level arguments of a call whose `(` `rest` starts with.
-fn hashed_call_shape(rest: &str) -> Option<Vec<ArgShape>> {
+fn call_shape(rest: &str) -> Option<Vec<ArgShape>> {
     let inner = rest.strip_prefix('(')?;
     let bytes = inner.as_bytes();
     let mut i = 0usize;
@@ -185,9 +220,12 @@ fn hashed_call_shape(rest: &str) -> Option<Vec<ArgShape>> {
     None
 }
 
-/// Classifies one trimmed argument expression of a hashed native call.
+/// Classifies one trimmed argument expression of a native call.
 fn classify_arg(raw: &str) -> ArgShape {
-    if raw.starts_with("ref ") || raw.starts_with("ref\t") {
+    if raw
+        .strip_prefix("ref")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    {
         return ArgShape::Ref;
     }
     if raw.starts_with('&')
@@ -455,7 +493,7 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
     public static void store_f32_slots(object at, int offset, object value) { }
     public static void initialize_from_constant(Cell array, int constant) { }
     public static void initialize_from_constant(object array, int constant) { }
-    public static void* addr<T>(ref T v) => default;
+    public static Cell addr<T>(ref T v) => default;
     public static Cell* stack_alloc_zeroed(int count, int align) => default;
     public static Cell* stack_address(int offset) => default;
     public static Cell* byte_offset(Cell at, Cell by) => default;
@@ -794,22 +832,39 @@ struct RefParam {
     void_ptr: String,
 }
 
-/// Generates the full overload set for a native whose signature is known from a natives list.
+struct TypedParam {
+    declared: String,
+    name: String,
+    accepts_ptr: bool,
+    pointer: Option<RefParam>,
+}
+
+/// Generates the full overload set for a native, combining its natives-list signature (if any) with observed pointer/`ref` call-site shapes.
 fn native_overloads(
     name: &str,
     signature: Option<&NativeSignature>,
+    scanned: Option<&BTreeSet<Vec<ArgShape>>>,
     own: &impl Fn(&str) -> bool,
 ) -> String {
     let result = signature
         .and_then(|signature| signature.result.as_ref())
         .map_or_else(|| "Cell".to_owned(), |ty| native_type(ty, false));
     let Some(params) = signature.and_then(|signature| signature.params.as_ref()) else {
-        return stub_line(&result, name, None, "params object[] args");
+        let mut overloads: Vec<String> = Vec::new();
+        if let Some(shapes) = scanned {
+            let refs: Vec<&Vec<ArgShape>> = shapes.iter().collect();
+            push_call_site_overloads(&mut overloads, name, &result, &refs);
+        }
+        push_unique(
+            &mut overloads,
+            stub_line(&result, name, None, "params object[] args"),
+        );
+        return overloads.join("\n");
     };
     // ⚠ The source hands a stated pointer as `ref x` where x holds what it reaches, as `&x` where
     // it does not, and as `void*` / `Cell*` where the pointee is not proved; a `params object[]`
     // fallback catches arity or type drift in GTA VI.
-    let typed: Vec<(String, Option<RefParam>)> = params
+    let typed: Vec<TypedParam> = params
         .iter()
         .enumerate()
         .map(|(n, p)| {
@@ -828,30 +883,33 @@ fn native_overloads(
                 typed_ptr: format!("{under}* {pname}"),
                 void_ptr: format!("void* {pname}"),
             });
-            (format!("{ty} {pname}"), pointer)
+            let accepts_ptr = pointer.is_some() || ty == "void*" || ty == "Cell";
+            TypedParam {
+                declared: format!("{ty} {pname}"),
+                name: pname,
+                accepts_ptr,
+                pointer,
+            }
         })
         .collect();
-    let refs = typed
-        .iter()
-        .filter(|(_, pointer)| pointer.is_some())
-        .count();
+    let refs = typed.iter().filter(|tp| tp.pointer.is_some()).count();
     let forms = if refs <= 3 { 1usize << refs } else { 1 };
     let mut overloads: Vec<String> = Vec::new();
     for form in 0..forms {
         let mut k = 0;
         let written: Vec<&str> = typed
             .iter()
-            .map(|(declared, pointer)| match pointer {
+            .map(|tp| match &tp.pointer {
                 Some(rp) => {
                     let bit = form >> k & 1;
                     k += 1;
                     if bit == 1 {
                         rp.typed_ptr.as_str()
                     } else {
-                        declared.as_str()
+                        tp.declared.as_str()
                     }
                 }
-                None => declared.as_str(),
+                None => tp.declared.as_str(),
             })
             .collect();
         push_unique(
@@ -864,17 +922,17 @@ fn native_overloads(
             let mut k = 0;
             let written: Vec<&str> = typed
                 .iter()
-                .map(|(declared, pointer)| match pointer {
+                .map(|tp| match &tp.pointer {
                     Some(rp) => {
                         let bit = form >> k & 1;
                         k += 1;
                         if bit == 1 {
                             rp.void_ptr.as_str()
                         } else {
-                            declared.as_str()
+                            tp.declared.as_str()
                         }
                     }
-                    None => declared.as_str(),
+                    None => tp.declared.as_str(),
                 })
                 .collect();
             push_unique(
@@ -885,9 +943,9 @@ fn native_overloads(
     } else if refs > 3 {
         let written: Vec<&str> = typed
             .iter()
-            .map(|(declared, pointer)| match pointer {
+            .map(|tp| match &tp.pointer {
                 Some(rp) => rp.void_ptr.as_str(),
-                None => declared.as_str(),
+                None => tp.declared.as_str(),
             })
             .collect();
         push_unique(
@@ -898,7 +956,7 @@ fn native_overloads(
     if refs == 1 {
         let ref_under = typed
             .iter()
-            .find_map(|(_, pointer)| pointer.as_ref().map(|rp| rp.under.as_str()))
+            .find_map(|tp| tp.pointer.as_ref().map(|rp| rp.under.as_str()))
             .unwrap_or_default();
         let mut loose: Vec<&str> = vec!["Cell", "Bytes4"];
         if HANDLES.contains(&ref_under) || ref_under == "Handle" {
@@ -915,9 +973,9 @@ fn native_overloads(
         for loose_ty in loose {
             let written: Vec<String> = typed
                 .iter()
-                .map(|(declared, pointer)| match pointer {
+                .map(|tp| match &tp.pointer {
                     Some(rp) => format!("ref {loose_ty} {}", rp.name),
-                    None => declared.clone(),
+                    None => tp.declared.clone(),
                 })
                 .collect();
             push_unique(
@@ -934,20 +992,20 @@ fn native_overloads(
             let mut tparams: Vec<String> = Vec::new();
             let written: Vec<String> = typed
                 .iter()
-                .map(|(declared, pointer)| match pointer {
+                .map(|tp| match &tp.pointer {
                     Some(rp) => {
                         let bit = form >> k & 1;
                         k += 1;
                         if bit == 1 {
                             rp.void_ptr.clone()
                         } else {
-                            let tp = format!("TRef{}", tparams.len());
-                            let param = format!("ref {tp} {}", rp.name);
-                            tparams.push(tp);
+                            let tp_name = format!("TRef{}", tparams.len());
+                            let param = format!("ref {tp_name} {}", rp.name);
+                            tparams.push(tp_name);
                             param
                         }
                     }
-                    None => declared.clone(),
+                    None => tp.declared.clone(),
                 })
                 .collect();
             push_unique(
@@ -961,6 +1019,47 @@ fn native_overloads(
             );
         }
     }
+    // Add call-site overloads only for shapes not covered by the DB overloads above, keeping
+    // disjoint arities and mismatched/`>3` `ref` sets separate from same-arity extra pointers
+    // so no DB-typed native ever introduces `CS0121` ambiguity.
+    if let Some(shapes) = scanned {
+        let mut disjoint: Vec<&Vec<ArgShape>> = Vec::new();
+        let mut same_arity_extra_ptr: Vec<&Vec<ArgShape>> = Vec::new();
+        for shape in shapes {
+            if shape.len() != typed.len() {
+                disjoint.push(shape);
+                continue;
+            }
+            let has_mismatched_ref = shape
+                .iter()
+                .enumerate()
+                .any(|(i, kind)| *kind == ArgShape::Ref && typed[i].pointer.is_none());
+            let has_uncovered_many_ref = refs > 3 && shape.contains(&ArgShape::Ref);
+            if has_mismatched_ref || has_uncovered_many_ref {
+                disjoint.push(shape);
+                continue;
+            }
+            let has_extra_ptr = shape
+                .iter()
+                .enumerate()
+                .any(|(i, kind)| *kind == ArgShape::Ptr && !typed[i].accepts_ptr);
+            if has_extra_ptr {
+                same_arity_extra_ptr.push(shape);
+            }
+        }
+        if !disjoint.is_empty() {
+            push_call_site_overloads(&mut overloads, name, &result, &disjoint);
+        }
+        if !same_arity_extra_ptr.is_empty() {
+            push_same_arity_ptr_overloads(
+                &mut overloads,
+                name,
+                &result,
+                &typed,
+                &same_arity_extra_ptr,
+            );
+        }
+    }
     push_unique(
         &mut overloads,
         stub_line(&result, name, None, "params object[] args"),
@@ -968,86 +1067,144 @@ fn native_overloads(
     overloads.join("\n")
 }
 
-/// Generates overloads for a `_0xHASH` native with no DB parameter list, matching observed pointer and `ref` call sites.
-fn hashed_overloads(name: &str, result: &str, shapes: Option<&BTreeSet<Vec<ArgShape>>>) -> String {
-    let mut overloads: Vec<String> = Vec::new();
-    if let Some(shapes) = shapes {
-        // Group call sites by `(arity, ref_positions)` and close pointer masks under bitwise OR
-        // so that multiple pointer call sites of the same arity form a join-semilattice with
-        // zero C# overload ambiguity (`Cell` strictly beats `object` for every `Cell`/pointer/number).
-        let mut groups: BTreeMap<(usize, Vec<usize>), BTreeSet<u128>> = BTreeMap::new();
-        for shape in shapes {
-            let arity = shape.len();
-            if arity > 128 {
-                continue;
-            }
-            let mut ref_positions = Vec::new();
-            let mut ptr_mask = 0u128;
-            for (i, kind) in shape.iter().enumerate() {
-                match kind {
-                    ArgShape::Ref => ref_positions.push(i),
-                    ArgShape::Ptr => ptr_mask |= 1u128 << i,
-                    ArgShape::Value => {}
+/// Closes a non-empty set of pointer bitmasks under bitwise OR when the union has at most 4 bits, else collapses to the union.
+fn close_ptr_masks(ptr_masks: BTreeSet<u128>) -> BTreeSet<u128> {
+    let union = ptr_masks.iter().copied().fold(0u128, |a, b| a | b);
+    if union.count_ones() <= 4 {
+        let mut set = ptr_masks;
+        loop {
+            let mut extra = Vec::new();
+            for &a in &set {
+                for &b in &set {
+                    let m = a | b;
+                    if !set.contains(&m) {
+                        extra.push(m);
+                    }
                 }
             }
-            if ref_positions.is_empty() && ptr_mask == 0 {
-                continue;
+            if extra.is_empty() {
+                break;
             }
-            groups
-                .entry((arity, ref_positions))
-                .or_default()
-                .insert(ptr_mask);
+            set.extend(extra);
         }
-        for ((arity, ref_positions), ptr_masks) in groups {
-            let union = ptr_masks.iter().copied().fold(0u128, |a, b| a | b);
-            let closed: BTreeSet<u128> = if union.count_ones() <= 4 {
-                let mut set = ptr_masks;
-                loop {
-                    let mut extra = Vec::new();
-                    for &a in &set {
-                        for &b in &set {
-                            let m = a | b;
-                            if !set.contains(&m) {
-                                extra.push(m);
-                            }
-                        }
-                    }
-                    if extra.is_empty() {
-                        break;
-                    }
-                    set.extend(extra);
-                }
-                set
-            } else {
-                BTreeSet::from([union])
-            };
-            for ptr_mask in closed {
-                let mut params = Vec::with_capacity(arity);
-                let mut tparams = Vec::with_capacity(ref_positions.len());
-                for i in 0..arity {
-                    if ref_positions.contains(&i) {
-                        let tp = format!("TRef{}", tparams.len());
-                        params.push(format!("ref {tp} a{i}"));
-                        tparams.push(tp);
-                    } else if (ptr_mask >> i) & 1 == 1 {
-                        params.push(format!("Cell a{i}"));
-                    } else {
-                        params.push(format!("object a{i}"));
-                    }
-                }
-                let generics = (!tparams.is_empty()).then(|| tparams.join(", "));
-                push_unique(
-                    &mut overloads,
-                    stub_line(result, name, generics.as_deref(), &params.join(", ")),
-                );
+        set
+    } else {
+        BTreeSet::from([union])
+    }
+}
+
+/// Appends `(Cell / object / ref TRef{k})` overloads matching observed pointer and `ref` call-site shapes.
+fn push_call_site_overloads(
+    overloads: &mut Vec<String>,
+    name: &str,
+    result: &str,
+    shapes: &[&Vec<ArgShape>],
+) {
+    // Group call sites by `(arity, ref_positions)` and close pointer masks under bitwise OR
+    // so that multiple pointer call sites of the same arity form a join-semilattice with
+    // zero C# overload ambiguity (`Cell` strictly beats `object` for every `Cell`/pointer/number).
+    let mut groups: BTreeMap<(usize, Vec<usize>), BTreeSet<u128>> = BTreeMap::new();
+    for shape in shapes {
+        let arity = shape.len();
+        if arity > 128 {
+            continue;
+        }
+        let mut ref_positions = Vec::new();
+        let mut ptr_mask = 0u128;
+        for (i, kind) in shape.iter().enumerate() {
+            match kind {
+                ArgShape::Ref => ref_positions.push(i),
+                ArgShape::Ptr => ptr_mask |= 1u128 << i,
+                ArgShape::Value => {}
             }
+        }
+        if ref_positions.is_empty() && ptr_mask == 0 {
+            continue;
+        }
+        groups
+            .entry((arity, ref_positions))
+            .or_default()
+            .insert(ptr_mask);
+    }
+    for ((arity, ref_positions), ptr_masks) in groups {
+        for ptr_mask in close_ptr_masks(ptr_masks) {
+            let mut params = Vec::with_capacity(arity);
+            let mut tparams = Vec::with_capacity(ref_positions.len());
+            for i in 0..arity {
+                if ref_positions.contains(&i) {
+                    let tp = format!("TRef{}", tparams.len());
+                    params.push(format!("ref {tp} a{i}"));
+                    tparams.push(tp);
+                } else if (ptr_mask >> i) & 1 == 1 {
+                    params.push(format!("Cell a{i}"));
+                } else {
+                    params.push(format!("object a{i}"));
+                }
+            }
+            let generics = (!tparams.is_empty()).then(|| tparams.join(", "));
+            push_unique(
+                overloads,
+                stub_line(result, name, generics.as_deref(), &params.join(", ")),
+            );
         }
     }
-    push_unique(
-        &mut overloads,
-        stub_line(result, name, None, "params object[] args"),
-    );
-    overloads.join("\n")
+}
+
+/// Appends same-arity overloads for DB-typed natives that receive a pointer at a non-pointer parameter slot,
+/// preserving the DB parameter types at non-pointer slots so existing typed calls never become `CS0121` ambiguous.
+fn push_same_arity_ptr_overloads(
+    overloads: &mut Vec<String>,
+    name: &str,
+    result: &str,
+    typed: &[TypedParam],
+    shapes: &[&Vec<ArgShape>],
+) {
+    let arity = typed.len();
+    if arity > 128 {
+        return;
+    }
+    let mut groups: BTreeMap<Vec<usize>, BTreeSet<u128>> = BTreeMap::new();
+    for shape in shapes {
+        let mut ref_positions = Vec::new();
+        let mut extra_ptr_mask = 0u128;
+        for (i, kind) in shape.iter().enumerate() {
+            match kind {
+                ArgShape::Ref => ref_positions.push(i),
+                ArgShape::Ptr if !typed[i].accepts_ptr => extra_ptr_mask |= 1u128 << i,
+                ArgShape::Ptr | ArgShape::Value => {}
+            }
+        }
+        if extra_ptr_mask != 0 {
+            groups
+                .entry(ref_positions)
+                .or_default()
+                .insert(extra_ptr_mask);
+        }
+    }
+    for (ref_positions, ptr_masks) in groups {
+        for ptr_mask in close_ptr_masks(ptr_masks) {
+            let mut params = Vec::with_capacity(arity);
+            let mut tparams = Vec::with_capacity(ref_positions.len());
+            for (i, tp) in typed.iter().enumerate() {
+                if ref_positions.contains(&i) {
+                    let tp_name = format!("TRef{}", tparams.len());
+                    params.push(format!("ref {tp_name} {}", tp.name));
+                    tparams.push(tp_name);
+                } else if (ptr_mask >> i) & 1 == 1 {
+                    params.push(format!("Cell {}", tp.name));
+                } else if let Some(rp) = &tp.pointer {
+                    params.push(rp.void_ptr.clone());
+                } else {
+                    params.push(tp.declared.clone());
+                }
+            }
+            let generics = (!tparams.is_empty()).then(|| tparams.join(", "));
+            push_unique(
+                overloads,
+                stub_line(result, name, generics.as_deref(), &params.join(", ")),
+            );
+        }
+    }
 }
 
 /// A stub of each native the natives list of `names` names, in a class of its namespace; `Natives` holds those of none and those `used` calls by hash, and a source calls them bare.
@@ -1068,7 +1225,12 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
                 continue;
             }
             let signature = names.native_signature(hash);
-            let lines = native_overloads(&native.name, signature, &own);
+            let scanned = if used.named_calls.is_empty() {
+                None
+            } else {
+                used.named_calls.get(&(space.clone(), native.name.clone()))
+            };
+            let lines = native_overloads(&native.name, signature, scanned, &own);
             spaces
                 .entry(space)
                 .or_default()
@@ -1082,20 +1244,12 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
             .strip_prefix("_0x")
             .and_then(|hex| u64::from_str_radix(hex, 16).ok())
             .and_then(|hash| names.native_signature(hash));
-        let has_params = signature.and_then(|s| s.params.as_ref()).is_some();
-        if has_params {
-            bare.entry(name.clone())
-                .or_insert_with(|| native_overloads(name, signature, &own));
+        let scanned = used.hashed_calls.get(name);
+        let lines = native_overloads(name, signature, scanned, &own);
+        if scanned.is_some() {
+            bare.insert(name.clone(), lines);
         } else {
-            let result = signature
-                .and_then(|s| s.result.as_ref())
-                .map_or_else(|| "Cell".to_owned(), |ty| native_type(ty, false));
-            let lines = hashed_overloads(name, &result, used.hashed_calls.get(name));
-            if used.hashed_calls.contains_key(name) {
-                bare.insert(name.clone(), lines);
-            } else {
-                bare.entry(name.clone()).or_insert(lines);
-            }
+            bare.entry(name.clone()).or_insert(lines);
         }
     }
     for (space, stubs) in spaces {

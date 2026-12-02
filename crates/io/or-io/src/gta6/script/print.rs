@@ -911,6 +911,14 @@ enum Labels {
     Read(TypeKey),
 }
 
+/// The C# signedness of a 32-bit store destination when known (`int`, `uint`/`Hash`, or untyped).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StoreTarget {
+    Plain,
+    SignedI32,
+    UnsignedU32,
+}
+
 struct Writer<'a> {
     out: &'a mut String,
     /// The listing's own syntax when set, the readable form otherwise.
@@ -1185,7 +1193,9 @@ impl<'a> Writer<'a> {
 
     /// What a `return` hands back, as it is written after the word.
     fn handed_back(&mut self, value: &Expr) -> String {
-        let signed_i32 = self.sharp && self.yields_kind() == Some(&Kind::I32);
+        let yields = self.yields_kind().cloned();
+        let signed_i32 = self.sharp && yields == Some(Kind::I32);
+        let unsigned_u32 = self.sharp && matches!(yields, Some(Kind::U32 | Kind::Hash));
         let narrow = match self.yields_narrow() {
             true => self.narrow_for(value, true, signed_i32),
             false => None,
@@ -1193,7 +1203,11 @@ impl<'a> Writer<'a> {
         let narrow = narrow.or_else(|| self.returned_whole(value));
         let narrow = narrow.or_else(|| self.returned_zero(value));
         let narrow = narrow.or_else(|| self.returned_implied(value));
-        let text = narrow.unwrap_or_else(|| self.value(value));
+        let text = match narrow {
+            Some(text) => text,
+            None if unsigned_u32 && self.prints_i32(value) => self.cast(Scalar::U32, bits(value)).0,
+            None => self.value(value),
+        };
         match signed_i32 {
             true => spell::unchecked_int(text),
             false => text,
@@ -1439,7 +1453,7 @@ impl<'a> Writer<'a> {
                 let labels = self.labels(value, cases);
                 let value = match labels {
                     Labels::Decimal if self.plain => self.value(value),
-                    Labels::Decimal => self.switched(value),
+                    Labels::Decimal => self.switched_for(value, cases),
                     // Labels an `int` holds every one of are compared with the `int` itself.
                     Labels::Hex | Labels::Hashes if self.implies() && csharp::int_labels(cases) => {
                         self.switched(value)
@@ -1451,7 +1465,7 @@ impl<'a> Writer<'a> {
                                 let base = self.expr(addr, POSTFIX);
                                 format!("{base}.{}", self.field_name(Some(owner), offset))
                             }
-                            None => self.switched(value),
+                            None => self.switched_for(value, cases),
                         }
                     }
                     Labels::Members(_) | Labels::Read(_) => self.enum_subject(value, labels),
@@ -1500,14 +1514,37 @@ impl<'a> Writer<'a> {
     /// The value a switch goes by, under the `int` its labels are compared with it as unless C# reads it as one already.
     // ⚠ Bare, a whole cell would be compared whole: another test than the one the code makes.
     fn switched(&mut self, value: &Expr) -> String {
+        self.switched_as(value, Scalar::I32)
+    }
+
+    /// [`Writer::switched`], picking `int`, `uint`, or `long` from `cases` in true C# so every case label fits the governing type.
+    fn switched_for(&mut self, value: &Expr, cases: &[tree::Case]) -> String {
+        if !self.sharp {
+            return self.switched_as(value, Scalar::I32);
+        }
+        let all: Vec<i64> = cases
+            .iter()
+            .flat_map(|c| &c.labels)
+            .flatten()
+            .copied()
+            .collect();
+        self.switched_as(value, switch_scalar(&all))
+    }
+
+    /// The value a switch goes by, cast to `target` whenever C# would otherwise see a non-switchable `Cell`, `Bytes4`, `void*`, or wider type.
+    fn switched_as(&mut self, value: &Expr, target: Scalar) -> String {
         let value = bits(value);
-        let widens = matches!(
-            self.kind_of(value),
-            Kind::I8 | Kind::U8 | Kind::I16 | Kind::U16
-        );
+        if self.sharp && self.prints_non_primitive_switch(value) {
+            return format!("({}){}", target.keyword(), self.expr(value, UNARY));
+        }
+        let widens = target == Scalar::I32
+            && matches!(
+                self.kind_of(value),
+                Kind::I8 | Kind::U8 | Kind::I16 | Kind::U16
+            );
         match widens {
             true => self.expr(value, 0),
-            false => self.cast(Scalar::I32, value).0,
+            false => self.cast(target, value).0,
         }
     }
 
@@ -1918,12 +1955,29 @@ impl<'a> Writer<'a> {
                 return (self.function_ref(*program, *at), POSTFIX);
             }
             (ExprSugar::Coalesce, Expr::Select { then, els, .. }) => {
-                let text = format!(
-                    "{} ?? {}",
-                    self.expr(bits(then), 2),
-                    self.expr(bits(els), 2)
-                );
-                return (text, 1);
+                let lhs = bits(then);
+                let rhs = bits(els);
+                let left = self.expr(lhs, 2);
+                let right = if self.sharp && reference(&self.kind_of(lhs)) {
+                    if is_zero(rhs) {
+                        "null".to_owned()
+                    } else {
+                        match self.kind_of(rhs) {
+                            Kind::Pointer => {
+                                let (operand, binds) = self.spelled(rhs);
+                                format!("(object)(Cell){}", cast_wrap("Cell", operand, binds))
+                            }
+                            Kind::Unknown => {
+                                let (operand, binds) = self.spelled(rhs);
+                                format!("(object){}", cast_wrap("object", operand, binds))
+                            }
+                            _ => self.expr(rhs, 2),
+                        }
+                    }
+                } else {
+                    self.expr(rhs, 2)
+                };
+                return (format!("{left} ?? {right}"), 1);
             }
             (ExprSugar::NullConditional, Expr::Select { then, .. }) => {
                 let (mut field, mut owner) = (bits(then), None);
@@ -1968,10 +2022,7 @@ impl<'a> Writer<'a> {
                     None => generic.and_then(|(_, rest)| rest.strip_suffix('>')),
                 };
                 if let (Some(to), [value]) = (to, args.as_slice()) {
-                    let to = self.type_name(to);
-                    let (operand, binds) = self.spelled(value);
-                    let text = format!("({to}){}", cast_wrap(&to, operand, binds));
-                    return (text, UNARY);
+                    return self.enum_cast(to, value);
                 }
             }
             (ExprSugar::Out | ExprSugar::Ref, Expr::AddrOf { var, cell: 0 }) => {
@@ -2121,15 +2172,39 @@ impl<'a> Writer<'a> {
 
     /// The right-hand side of a `Stmt::Store` of `kind` writing `value`, when no field-specific spelling replaced it; keeps `unchecked((int)0x...)` where `signed_i32` says the target field is C# `int`.
     fn store_rhs_for(&mut self, kind: StoreKind, value: &Expr, signed_i32: bool) -> String {
+        let target = match signed_i32 {
+            true => StoreTarget::SignedI32,
+            false => StoreTarget::Plain,
+        };
+        self.store_rhs_target(kind, value, target)
+    }
+
+    /// [`Writer::store_rhs_for`], distinguishing untyped, `int` (`SignedI32`), and `uint`/`Hash` (`UnsignedU32`) 32-bit targets.
+    fn store_rhs_target(&mut self, kind: StoreKind, value: &Expr, target: StoreTarget) -> String {
         let narrow = match kind {
             StoreKind::U8 => Some(Scalar::U8),
             StoreKind::U16 => Some(Scalar::U16),
+            StoreKind::I32 if target == StoreTarget::UnsignedU32 => Some(Scalar::U32),
             StoreKind::I32 => Some(Scalar::I32),
             StoreKind::U64 | StoreKind::Ref => None,
         };
         match (narrow, kind, bits(value)) {
-            (Some(Scalar::I32), ..) if self.kind_of(value) == Kind::Bool => self.expr(value, 0),
-            (Some(to), ..) => self.stored_for(to, value, signed_i32),
+            (Some(Scalar::I32 | Scalar::U32), ..) if self.kind_of(value) == Kind::Bool => {
+                self.expr(value, 0)
+            }
+            (Some(Scalar::U32), ..) if target == StoreTarget::UnsignedU32 => {
+                if let Some(float) = self.likely(value) {
+                    return float;
+                }
+                if let Some(text) = self.narrow_for(value, true, false) {
+                    return text;
+                }
+                if self.prints_i32(value) {
+                    return self.cast(Scalar::U32, bits(value)).0;
+                }
+                self.stored_for(Scalar::U32, value, false)
+            }
+            (Some(to), ..) => self.stored_for(to, value, target == StoreTarget::SignedI32),
             // Eight bytes of a number: a bare one would read as the four an `int` takes.
             (None, StoreKind::U64, Expr::Const(c)) if c.kind.is_integer() => {
                 let text = self.value(value);
@@ -2217,11 +2292,23 @@ impl<'a> Writer<'a> {
                 Some(c) => ((c.bits & 0xFF) == 1).to_string(),
                 None => self.expr(unread(value), 0),
             },
-            Kind::I8 => self.stored(Scalar::I8, value),
-            Kind::U8 => self.stored(Scalar::U8, value),
-            Kind::I16 => self.stored(Scalar::I16, value),
-            Kind::U16 => self.stored(Scalar::U16, value),
-            Kind::U32 | Kind::Hash => self.stored(Scalar::U32, value),
+            Kind::I8 | Kind::U8 | Kind::I16 | Kind::U16 => {
+                if self.implies() {
+                    if let Some(text) = narrow_const_for_kind(&declared, kind.bytes(), value) {
+                        return Some(format!("{} = {text}", self.var(var)));
+                    }
+                }
+                let scalar = match declared {
+                    Kind::I8 => Scalar::I8,
+                    Kind::U8 => Scalar::U8,
+                    Kind::I16 => Scalar::I16,
+                    _ => Scalar::U16,
+                };
+                self.stored(scalar, value)
+            }
+            Kind::U32 | Kind::Hash => {
+                self.store_rhs_target(StoreKind::I32, value, StoreTarget::UnsignedU32)
+            }
             Kind::I32 => self.stored_for(Scalar::I32, value, true),
             _ => return None,
         };
@@ -2335,8 +2422,27 @@ impl<'a> Writer<'a> {
                 {
                     return format!("{place} = {text}");
                 }
-                let signed_i32 = *kind == StoreKind::I32 && self.store_target_is_i32(addr, *offset);
-                let value = self.store_rhs_for(*kind, value, signed_i32);
+                if self.implies()
+                    && self.options.on(Pass::Fields)
+                    && matches!(kind, StoreKind::U8 | StoreKind::U16)
+                {
+                    let declared = self
+                        .field_owner_of(addr, *offset)
+                        .and_then(|owner| self.project.field(owner, *offset))
+                        .filter(|field| field.bytes == kind.bytes());
+                    if let Some(field) = declared {
+                        if let Some(text) = narrow_const_for_kind(&field.kind, kind.bytes(), value)
+                        {
+                            return format!("{place} = {text}");
+                        }
+                    }
+                }
+                let target = if *kind == StoreKind::I32 {
+                    self.store_target_32(addr, *offset)
+                } else {
+                    StoreTarget::Plain
+                };
+                let value = self.store_rhs_target(*kind, value, target);
                 format!("{place} = {value}")
             }
             // Whole cells of a value as wide as the store are the field assigned.
@@ -2452,11 +2558,19 @@ impl<'a> Writer<'a> {
                     return text;
                 }
                 let signed_i32 = self.sharp && kind.as_ref() == Some(&Kind::I32);
+                let unsigned_u32 =
+                    self.sharp && matches!(kind.as_ref(), Some(Kind::U32 | Kind::Hash));
                 let narrow = match kind.as_ref().is_some_and(spell::narrow_kind) {
                     true => self.narrow_for(value, true, signed_i32),
                     false => None,
                 };
-                let text = narrow.unwrap_or_else(|| self.value(value));
+                let text = match narrow {
+                    Some(text) => text,
+                    None if unsigned_u32 && self.prints_i32(value) => {
+                        self.cast(Scalar::U32, bits(value)).0
+                    }
+                    None => self.value(value),
+                };
                 match signed_i32 {
                     true => spell::unchecked_int(text),
                     false => text,
@@ -2544,11 +2658,17 @@ impl<'a> Writer<'a> {
             let given = given.or_else(|| self.assigned_implied(takers.get(n), arg));
             let signed_i32 =
                 takers.get(n) == Some(&Kind::I32) || self.native_param_is_i32(callee, args, n);
+            let unsigned_u32 = matches!(takers.get(n), Some(Kind::U32 | Kind::Hash))
+                || self.native_param_is_u32(callee, args, n);
             let narrow = match (&given, slots.get(n)) {
                 (None, Some(Some(exact))) => self.narrow_for(arg, *exact, signed_i32),
                 _ => None,
             };
-            let item = given.or(narrow).unwrap_or_else(|| self.value(arg));
+            let item = match given.or(narrow) {
+                Some(item) => item,
+                None if unsigned_u32 && self.prints_i32(arg) => self.cast(Scalar::U32, bits(arg)).0,
+                None => self.value(arg),
+            };
             let item = match signed_i32 {
                 true => spell::unchecked_int(item),
                 false => item,
@@ -2560,6 +2680,24 @@ impl<'a> Writer<'a> {
 
     /// Whether argument `n` of a listed native call answers a parameter typed `int` (`Kind::I32`).
     fn native_param_is_i32(&self, callee: &Callee, args: &[Expr], n: usize) -> bool {
+        self.native_param_matches(callee, args, n, |kind| *kind == Kind::I32)
+    }
+
+    /// Whether argument `n` of a listed native call answers a parameter typed `uint` (`Kind::U32 | Kind::Hash`).
+    fn native_param_is_u32(&self, callee: &Callee, args: &[Expr], n: usize) -> bool {
+        self.native_param_matches(callee, args, n, |kind| {
+            matches!(kind, Kind::U32 | Kind::Hash)
+        })
+    }
+
+    /// Whether argument `n` of a listed native call answers a 1-cell parameter whose kind satisfies `pred`.
+    fn native_param_matches(
+        &self,
+        callee: &Callee,
+        args: &[Expr],
+        n: usize,
+        pred: impl FnOnce(&Kind) -> bool,
+    ) -> bool {
         if !self.options.on(Pass::NativeTypes) {
             return false;
         }
@@ -2580,7 +2718,7 @@ impl<'a> Writer<'a> {
                 .all(|(p, a)| cells_of(a, self.head) == Some(p.ty.cells))
             && params
                 .get(n)
-                .is_some_and(|p| p.ty.kind == Kind::I32 && p.ty.cells == 1)
+                .is_some_and(|p| p.ty.cells == 1 && pred(&p.ty.kind))
     }
 
     /// The proved single-cell return kind of this function, if its signature states one.
@@ -2767,7 +2905,7 @@ impl<'a> Writer<'a> {
     }
 
     /// The type that declares the field at `offset` reached through `addr` in true C# with `fields` on; `None` where no typed base is proved or where `offset == 0` is dereferenced as `*addr`.
-    fn field_owner_of(&self, addr: &Expr, offset: u32) -> Option<TypeKey> {
+    pub(super) fn field_owner_of(&self, addr: &Expr, offset: u32) -> Option<TypeKey> {
         let base = bits(addr);
         match base {
             Expr::AddrOf { var, cell: 0 } => {
@@ -2818,14 +2956,23 @@ impl<'a> Writer<'a> {
         (field.bytes == 8 && held).then(|| field.kind.clone())
     }
 
-    /// Whether a 32-bit store through `addr` at `offset` targets a field declared `int` (`Kind::I32`).
-    fn store_target_is_i32(&self, addr: &Expr, offset: u32) -> bool {
-        self.sharp
-            && self.options.on(Pass::Fields)
-            && self
-                .field_owner_of(addr, offset)
-                .and_then(|owner| self.project.field(owner, offset))
-                .is_some_and(|field| field.bytes == 4 && field.kind == Kind::I32)
+    /// The 32-bit target signedness of a store through `addr` at `offset` when its declared field is 4-byte `int` or `uint`/`Hash`.
+    fn store_target_32(&self, addr: &Expr, offset: u32) -> StoreTarget {
+        if !(self.sharp && self.options.on(Pass::Fields)) {
+            return StoreTarget::Plain;
+        }
+        let Some(field) = self
+            .field_owner_of(addr, offset)
+            .and_then(|owner| self.project.field(owner, offset))
+            .filter(|field| field.bytes == 4)
+        else {
+            return StoreTarget::Plain;
+        };
+        match field.kind {
+            Kind::I32 => StoreTarget::SignedI32,
+            Kind::U32 | Kind::Hash => StoreTarget::UnsignedU32,
+            _ => StoreTarget::Plain,
+        }
     }
 
     fn kind_of(&self, e: &Expr) -> Kind {
@@ -2866,12 +3013,14 @@ impl<'a> Writer<'a> {
                 _ => Kind::Unknown,
             },
             Expr::Sugar { e: inner, .. } => self.kind_of(inner),
-            // A global that the project states, or every access of which agrees, holds a reference.
-            Expr::Var(Var::Global {
-                program,
-                offset,
-                statics,
-            }) if self.sharp => {
+            // A global that the project states, or every access of which agrees, holds a reference or pointer.
+            Expr::Var(
+                var @ Var::Global {
+                    program,
+                    offset,
+                    statics,
+                },
+            ) if self.sharp => {
                 let info = self.project.programs.get(program);
                 let stated = info.and_then(|info| match statics {
                     true => info.statics.get(offset),
@@ -2879,8 +3028,9 @@ impl<'a> Writer<'a> {
                 });
                 let cell = self.project.cell(*program, *offset, *statics);
                 let seen = cell.filter(|cell| cell.bytes == 8).map(|cell| &cell.kind);
-                match stated.or(seen) {
-                    Some(kind) if reference(kind) => kind.clone(),
+                let from_head = self.head.vars.get(var).map(|i| &i.kind);
+                match stated.or(seen).or(from_head) {
+                    Some(kind) if reference(kind) || *kind == Kind::Pointer => kind.clone(),
                     _ => Kind::Unknown,
                 }
             }
@@ -3517,6 +3667,24 @@ impl<'a> Writer<'a> {
             };
             Some(format!("{helper}({})", this.expr(printed, 0)))
         };
+        // In true C#, bitwise `&`/`|`/`^` refuses mixed `ulong` and `long` operands (CS0019).
+        let (cast_l_64, cast_r_64): (Option<&'static str>, Option<&'static str>) =
+            if self.sharp && matches!(op, BinOp::And | BinOp::Or | BinOp::Xor) {
+                let (l_in, r_in) = if whole { (bits(l), bits(r)) } else { (l, r) };
+                match (self.printed_64_kind(l_in), self.printed_64_kind(r_in)) {
+                    (Some(Kind::U64), Some(Kind::I64)) => match at {
+                        Kind::I64 => (Some("long"), None),
+                        _ => (None, Some("ulong")),
+                    },
+                    (Some(Kind::I64), Some(Kind::U64)) => match at {
+                        Kind::U64 => (Some("ulong"), None),
+                        _ => (None, Some("long")),
+                    },
+                    _ => (None, None),
+                }
+            } else {
+                (None, None)
+            };
         let (left, right) = match op {
             BinOp::LogicalAnd | BinOp::LogicalOr => {
                 // `a || (b || c)` tests `a`, `b` and `c` in that order with or without the
@@ -3541,19 +3709,23 @@ impl<'a> Writer<'a> {
                 let marked = sums && self.thin(bits(l)) && self.thin(bits(r));
                 let left = bool_coerced(self, l, r)
                     .or_else(|| unsigned_complement(self, l, r))
+                    .or_else(|| cast_l_64.map(|kw| self.cast_64(kw, bits(l))))
                     .unwrap_or_else(|| self.whole_operand(l, marked, p));
                 let unmarked = !left.starts_with("(long)");
                 let right = bool_coerced(self, r, l)
                     .or_else(|| unsigned_complement(self, r, l))
+                    .or_else(|| cast_r_64.map(|kw| self.cast_64(kw, bits(r))))
                     .unwrap_or_else(|| self.whole_operand(r, marked && unmarked, p + 1));
                 (left, right)
             }
             _ => (
                 bool_coerced(self, l, r)
                     .or_else(|| unsigned_complement(self, l, r))
+                    .or_else(|| cast_l_64.map(|kw| self.cast_64(kw, l)))
                     .unwrap_or_else(|| self.expr(l, p)),
                 bool_coerced(self, r, l)
                     .or_else(|| unsigned_complement(self, r, l))
+                    .or_else(|| cast_r_64.map(|kw| self.cast_64(kw, r)))
                     .unwrap_or_else(|| self.expr(r, p + 1)),
             ),
         };
@@ -3599,6 +3771,300 @@ impl<'a> Writer<'a> {
             }
         }
         false
+    }
+
+    /// Whether `e`, printed as-is by `self.expr`, has a C# type (`Cell`, `Bytes4`, or `void*`) that C# cannot use directly as a `switch` governing type or in a direct single-step cast to an enum.
+    pub(super) fn prints_non_primitive_switch(&self, e: &Expr) -> bool {
+        let mut inner = bits(e);
+        loop {
+            match inner {
+                Expr::Sugar {
+                    kind: ExprSugar::Field { owner },
+                    e: load,
+                } if self.options.on(Pass::Fields) => {
+                    if let Expr::Load { ty, offset, .. } = &**load {
+                        if let Some(field) = self.project.field(*owner, *offset) {
+                            if unkinded(field, *ty)
+                                || (*ty == Scalar::U64
+                                    && field.bytes == 8
+                                    && field.kind == Kind::Unknown)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                    return matches!(self.kind_of(inner), Kind::Unknown | Kind::Pointer);
+                }
+                Expr::Load { ty, addr, offset } => {
+                    if let Some(field) = self.named_field(addr, *offset, ty.bytes()) {
+                        if unkinded(field, *ty)
+                            || (*ty == Scalar::U64 && field.kind == Kind::Unknown)
+                        {
+                            return true;
+                        }
+                    }
+                    return matches!(self.kind_of(inner), Kind::Unknown | Kind::Pointer);
+                }
+                Expr::Cast { to, e: under } => {
+                    let kind = self.kind_of(under);
+                    if kind == to.kind() || (kind == Kind::Hash && *to == Scalar::U32) {
+                        inner = bits(under);
+                        continue;
+                    }
+                    return false;
+                }
+                Expr::Binary { op, l, r, .. } if !op.is_logical() && !op.is_comparison() => {
+                    return self.prints_non_primitive_switch(l)
+                        || self.prints_non_primitive_switch(r);
+                }
+                Expr::Unary {
+                    op: UnOp::Neg | UnOp::BitNot,
+                    e: under,
+                } => {
+                    inner = bits(under);
+                    continue;
+                }
+                Expr::Select { then, els, .. } => {
+                    return self.prints_non_primitive_switch(then)
+                        || self.prints_non_primitive_switch(els);
+                }
+                _ => return matches!(self.kind_of(inner), Kind::Unknown | Kind::Pointer),
+            }
+        }
+    }
+
+    /// Casts a 64-bit operand to `kw` (`"ulong"` or `"long"`), wrapping high-bit `ulong` constants cast to `long` in `unchecked(...)` so C# accepts them.
+    pub(super) fn cast_64(&mut self, kw: &str, e: &Expr) -> String {
+        let text = self.expr(e, UNARY);
+        if kw == "long" && matches!(e, Expr::Const(c) if c.bits > i64::MAX as u64) {
+            format!("unchecked((long){text})")
+        } else {
+            format!("({kw}){text}")
+        }
+    }
+
+    /// Whether `e`, printed as-is by `self.expr`, has C# type `long` (`Kind::I64`) or `ulong` (`Kind::U64`).
+    pub(super) fn printed_64_kind(&self, e: &Expr) -> Option<Kind> {
+        match e {
+            Expr::Const(c) => {
+                if !matches!(c.kind, Kind::I64 | Kind::U64 | Kind::Unknown) {
+                    return None;
+                }
+                let widened_i32 = c.bits >> 32 == 0xFFFF_FFFF && (c.bits as i32) < -0x1_0000;
+                if widened_i32 {
+                    return None;
+                }
+                if c.bits > i64::MAX as u64 {
+                    if c.kind == Kind::I64 && (-0x1_0000..=0x1_0000).contains(&(c.bits as i64)) {
+                        None
+                    } else {
+                        Some(Kind::U64)
+                    }
+                } else if c.bits > u64::from(u32::MAX) {
+                    Some(Kind::I64)
+                } else {
+                    None
+                }
+            }
+            Expr::Var(Var::Global {
+                program,
+                offset,
+                statics,
+            }) => {
+                let info = self.project.programs.get(program);
+                let stated = info.and_then(|info| match statics {
+                    true => info.statics.get(offset),
+                    false => info.globals.get(offset),
+                });
+                let cell = self.project.cell(*program, *offset, *statics);
+                let held = cell.and_then(crate::gta6::script::emit::held);
+                match stated.or(held) {
+                    Some(k @ (Kind::I64 | Kind::U64)) => Some(k.clone()),
+                    _ => None,
+                }
+            }
+            Expr::Var(var) => match self.head.vars.get(var).map(|i| &i.kind) {
+                Some(k @ (Kind::I64 | Kind::U64)) => Some(k.clone()),
+                _ => None,
+            },
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e: inner,
+            } if self.options.on(Pass::Fields) => match &**inner {
+                Expr::Load {
+                    ty: Scalar::I64, ..
+                } => Some(Kind::I64),
+                Expr::Load {
+                    ty: Scalar::U64,
+                    offset,
+                    ..
+                } => self
+                    .project
+                    .field(*owner, *offset)
+                    .filter(|f| f.bytes == 8 && matches!(f.kind, Kind::I64 | Kind::U64))
+                    .map(|f| f.kind.clone()),
+                _ => None,
+            },
+            Expr::Sugar { e: inner, .. } => self.printed_64_kind(inner),
+            Expr::Load {
+                ty: Scalar::I64, ..
+            } => Some(Kind::I64),
+            Expr::Load {
+                ty: Scalar::U64,
+                addr,
+                offset,
+            } => self
+                .named_field(addr, *offset, 8)
+                .filter(|f| matches!(f.kind, Kind::I64 | Kind::U64))
+                .map(|f| f.kind.clone()),
+            Expr::Cast {
+                to: Scalar::I64, ..
+            } => Some(Kind::I64),
+            Expr::Cast {
+                to: Scalar::U64, ..
+            } => Some(Kind::U64),
+            Expr::Call {
+                callee,
+                args,
+                returns,
+            } => match callee {
+                Callee::Builtin { path, .. } if path == "System.Convert.ToInt64" => Some(Kind::I64),
+                Callee::Builtin { path, .. } if path == "System.Convert.ToUInt64" => {
+                    Some(Kind::U64)
+                }
+                Callee::Intrinsic { name, .. } => match name.as_str() {
+                    "i32_to_i64" | "f32_to_i64" | "f64_to_i64" | "max_i64" | "min_i64"
+                    | "array_get_i64" => Some(Kind::I64),
+                    "u32_to_u64" => Some(Kind::U64),
+                    "array_get_u64" if args.len() == 2 => match self.kind_of(bits(&args[0])) {
+                        Kind::Array(of) if matches!(&*of, Kind::I64 | Kind::U64) => Some(*of),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                Callee::Local { at, .. } if matches!(*returns, None | Some(1)) => self
+                    .project
+                    .signatures
+                    .get(&FunctionKey::new(self.head.program, *at))
+                    .filter(|sig| sig.returns == 1 && matches!(sig.result, Kind::I64 | Kind::U64))
+                    .map(|sig| sig.result.clone()),
+                Callee::Import { program, at, .. } if matches!(*returns, None | Some(1)) => self
+                    .project
+                    .signatures
+                    .get(&FunctionKey::new(*program, *at))
+                    .filter(|sig| sig.returns == 1 && matches!(sig.result, Kind::I64 | Kind::U64))
+                    .map(|sig| sig.result.clone()),
+                Callee::Virtual { ty, slot, .. } if matches!(*returns, None | Some(1)) => {
+                    TypeKey::of_name(ty)
+                        .and_then(|ty| self.project.slot_result(ty, *slot))
+                        .filter(|k| matches!(k, Kind::I64 | Kind::U64))
+                        .cloned()
+                }
+                _ => None,
+            },
+            Expr::Unary {
+                op: UnOp::BitNot | UnOp::Neg,
+                e: inner,
+            } => self.printed_64_kind(inner),
+            Expr::Binary {
+                op: BinOp::Shl | BinOp::Shr,
+                at,
+                l,
+                ..
+            } => {
+                if matches!(at, Kind::I64 | Kind::U64 | Kind::Unknown)
+                    && matches!(bits(l), Expr::Const(c) if c.kind.is_integer() || c.kind == Kind::Unknown)
+                {
+                    return Some(if *at == Kind::U64 {
+                        Kind::U64
+                    } else {
+                        Kind::I64
+                    });
+                }
+                self.printed_64_kind(l)
+            }
+            Expr::Binary { op, l, r, .. } if !op.is_logical() && !op.is_comparison() => {
+                match (self.printed_64_kind(l), self.printed_64_kind(r)) {
+                    (Some(Kind::U64), None | Some(Kind::U64)) | (None, Some(Kind::U64)) => {
+                        Some(Kind::U64)
+                    }
+                    (Some(Kind::I64), None | Some(Kind::I64)) | (None, Some(Kind::I64)) => {
+                        Some(Kind::I64)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `e` is a non-constant expression that prints with C# type `int` (which C# refuses to implicitly convert to `uint`).
+    pub(super) fn prints_i32(&self, e: &Expr) -> bool {
+        let inner = bits(e);
+        if spell::folded(inner).is_some() || self.prints_non_primitive_switch(inner) {
+            return false;
+        }
+        if self.kind_of(inner) == Kind::I32 {
+            return true;
+        }
+        match inner {
+            Expr::Sugar { e: under, .. } => self.prints_i32(under),
+            Expr::Select { then, els, .. } => self.prints_i32(then) || self.prints_i32(els),
+            Expr::Call {
+                callee, returns, ..
+            } if matches!(*returns, None | Some(1)) => match callee {
+                Callee::Builtin { path, .. } => {
+                    path == "System.Convert.ToInt32"
+                        || path.ends_with(".GetHashCode")
+                        || path.ends_with(".CompareTo")
+                }
+                Callee::Intrinsic { name, .. } => matches!(
+                    name.as_str(),
+                    "array_length"
+                        | "f32_to_i32"
+                        | "f64_to_i32"
+                        | "abs_i32"
+                        | "max_i32"
+                        | "min_i32"
+                        | "clamp_i32"
+                        | "integer_power_rounded"
+                        | "array_get_i32"
+                ),
+                Callee::Local { at, .. } => self
+                    .project
+                    .signatures
+                    .get(&FunctionKey::new(self.head.program, *at))
+                    .is_some_and(|sig| sig.returns == 1 && sig.result == Kind::I32),
+                Callee::Import { program, at, .. } => self
+                    .project
+                    .signatures
+                    .get(&FunctionKey::new(*program, *at))
+                    .is_some_and(|sig| sig.returns == 1 && sig.result == Kind::I32),
+                Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
+                    .and_then(|ty| self.project.slot_result(ty, *slot))
+                    .is_some_and(|k| *k == Kind::I32),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Formats a conversion `(T)value`, inserting an intermediate primitive cast `(int)`/`(uint)`/... when `T` is a script enum and `value` prints as `Cell`, `Bytes4`, or `void*` (C# does not chain user-defined `Cell -> int` + explicit `int -> Enum` in one cast).
+    fn enum_cast(&mut self, raw_to: &str, value: &Expr) -> (String, u8) {
+        let to = self.type_name(raw_to);
+        let (operand, binds) = self.spelled(value);
+        let via = self
+            .sharp
+            .then(|| TypeKey::of_name(raw_to))
+            .flatten()
+            .and_then(|key| crate::gta6::script::project::types::enumeration(self.project, key))
+            .filter(|_| self.prints_non_primitive_switch(value))
+            .map(|of| enum_underlying_keyword(&of.underlying));
+        let text = match via {
+            Some(via) => format!("({to})({via}){}", cast_wrap(via, operand, binds)),
+            None => format!("({to}){}", cast_wrap(&to, operand, binds)),
+        };
+        (text, UNARY)
     }
 
     /// Whether `place`, a field reached from `addr` via `Expr::ByteOffset`, lives on the heap or in a static field (unfixed in C# so `&place` triggers CS0212 and must be written `addr(ref place)`).
@@ -4139,10 +4605,7 @@ impl<'a> Writer<'a> {
             // A cast that must hold; ⚠ never the `as` below, which yields null where this faults.
             [value] if name.starts_with("cast<") => {
                 let ty = name.strip_prefix("cast<")?.strip_suffix('>')?;
-                let ty = self.type_name(ty);
-                let (operand, binds) = self.spelled(value);
-                let text = format!("({ty}){}", cast_wrap(&ty, operand, binds));
-                Some((text, UNARY))
+                Some(self.enum_cast(ty, value))
             }
             [value] => {
                 let ty = name.strip_prefix("try_cast<")?.strip_suffix('>')?;
@@ -4199,15 +4662,55 @@ impl<'a> Writer<'a> {
         let [array, index, cells @ ..] = args.as_slice() else {
             return None;
         };
+        let elem_kind = if self.sharp {
+            match self.kind_of(bits(array)) {
+                Kind::Array(of) => Some(*of),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let value = match (name.strip_prefix("array_set_")?, cells) {
             ("ref" | "u64" | "slots", [value]) => self.value(value),
-            ("u32", [value]) => {
-                let signed_i32 = self.sharp
-                    && matches!(self.kind_of(bits(array)), Kind::Array(of) if *of == Kind::I32);
-                self.stored_for(Scalar::U32, value, signed_i32)
-            }
-            ("u16", [value]) => self.stored(Scalar::U16, value),
-            ("u8", [value]) => self.stored(Scalar::U8, value),
+            ("u32", [value]) => match elem_kind.as_ref() {
+                Some(Kind::I32) => self.stored_for(Scalar::I32, value, true),
+                Some(Kind::U32 | Kind::Hash) => {
+                    self.store_rhs_target(StoreKind::I32, value, StoreTarget::UnsignedU32)
+                }
+                _ => self.stored_for(Scalar::U32, value, false),
+            },
+            ("u16", [value]) => match elem_kind.as_ref() {
+                Some(kind @ (Kind::U16 | Kind::I16)) => {
+                    if self.implies() {
+                        if let Some(text) = narrow_const_for_kind(kind, 2, value) {
+                            return Some(format!("{} = {text}", self.element(array, index)));
+                        }
+                    }
+                    let scalar = if *kind == Kind::I16 {
+                        Scalar::I16
+                    } else {
+                        Scalar::U16
+                    };
+                    self.stored(scalar, value)
+                }
+                _ => self.stored(Scalar::U16, value),
+            },
+            ("u8", [value]) => match elem_kind.as_ref() {
+                Some(kind @ (Kind::U8 | Kind::I8 | Kind::Bool)) => {
+                    if self.implies() {
+                        if let Some(text) = narrow_const_for_kind(kind, 1, value) {
+                            return Some(format!("{} = {text}", self.element(array, index)));
+                        }
+                    }
+                    let scalar = if *kind == Kind::I8 {
+                        Scalar::I8
+                    } else {
+                        Scalar::U8
+                    };
+                    self.stored(scalar, value)
+                }
+                _ => self.stored(Scalar::U8, value),
+            },
             ("slots", [_, _, ..]) if self.sharp => format!("({})", self.list(cells)),
             ("slots", [_, _, ..]) => format!("{{ {} }}", self.list(cells)),
             _ => return None,
@@ -4683,6 +5186,56 @@ pub(super) fn reads_through_expr(head: &Head, project: &Project, e: &Expr) -> bo
             e: inner,
         } => reads_through_expr(head, project, inner),
         _ => false,
+    }
+}
+
+/// The integer scalar type wide enough to hold every `switch` case label in `labels`.
+pub(super) fn switch_scalar(labels: &[i64]) -> Scalar {
+    if labels
+        .iter()
+        .any(|&v| v < i64::from(i32::MIN) || v > i64::from(u32::MAX))
+    {
+        Scalar::I64
+    } else if labels.iter().any(|&v| v > i64::from(i32::MAX)) {
+        Scalar::U32
+    } else {
+        Scalar::I32
+    }
+}
+
+/// The C# keyword for a script enum's underlying integer kind.
+pub(super) fn enum_underlying_keyword(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::I8 => "sbyte",
+        Kind::U8 => "byte",
+        Kind::I16 => "short",
+        Kind::U16 => "ushort",
+        Kind::I32 => "int",
+        Kind::U32 => "uint",
+        Kind::I64 => "long",
+        Kind::U64 => "ulong",
+        _ => "int",
+    }
+}
+
+/// A 1-byte or 2-byte constant formatted without a redundant `(byte)`/`(sbyte)`/`(ushort)`/`(short)` cast when the destination is declared of `kind` and `bytes`.
+pub(super) fn narrow_const_for_kind(kind: &Kind, bytes: u32, value: &Expr) -> Option<String> {
+    if bytes > 2 {
+        return None;
+    }
+    let c = spell::folded(bits(value))?;
+    if !(c.kind.is_integer() || c.kind == Kind::Unknown) {
+        return None;
+    }
+    let low = c.bits & ((1u64 << (bytes * 8)) - 1);
+    match (kind, bytes) {
+        (Kind::Bool, 1) if low <= 1 => Some((low == 1).to_string()),
+        (Kind::U8, 1) => Some(low.to_string()),
+        (Kind::I8, 1) => Some((low as u8 as i8).to_string()),
+        (Kind::U16, 2) => Some(low.to_string()),
+        (Kind::I16, 2) => Some((low as u16 as i16).to_string()),
+        (Kind::Unknown, 1 | 2) => Some(low.to_string()),
+        _ => None,
     }
 }
 

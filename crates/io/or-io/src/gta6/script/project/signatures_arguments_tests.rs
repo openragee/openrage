@@ -2015,3 +2015,182 @@ fn switched_reverts_one_byte_stated_bool_field_to_u8() {
     assert_eq!(fields[1].kind, Kind::Unknown);
     assert!(project.stated.fields.is_empty());
 }
+
+#[test]
+fn intra_block_reaching_values_type_multi_assigned_locals_without_leaking_across_blocks_or_escapes()
+{
+    let caller = format!(
+        "local_0 = {}; func_000010(local_0); \
+         local_0 = {}; func_000020(local_0); \
+         local_0 = Native.DEMO.GET(1); func_000030(local_0); \
+         if (((as_i32(p0) == 0))) {{ local_1 = {}; }} else {{ local_1 = Native.DEMO.GET(1); }} \
+         func_000040(local_1); \
+         local_2 = {}; Native.DEMO.USE(Vm.Address(locals, 2)); func_000050(local_2); \
+         return;",
+        new(0xA1),
+        new(0xA2),
+        new(0xA1),
+        new(0xA1),
+    );
+    let functions = [
+        takes(0x10, 1),
+        takes(0x20, 1),
+        takes(0x30, 1),
+        takes(0x40, 1),
+        takes(0x50, 1),
+        function("void", 0x100, 1, &caller),
+    ];
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xA1, None), (0xA2, None)]);
+    let project = solved(&mut project);
+    assert_eq!(param(project, 0x10, 0), object(0xA1));
+    assert_eq!(param(project, 0x20, 0), object(0xA2));
+    assert_eq!(param(project, 0x30, 0), Kind::Unknown);
+    assert_eq!(param(project, 0x40, 0), Kind::Unknown);
+    assert_eq!(param(project, 0x50, 0), Kind::Unknown);
+}
+
+#[test]
+fn box_at_and_zero_bytes_do_not_lower_lowest_local_while_zero_bytes_clears_its_target_cell() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function};
+    use crate::gta6::script::ir::VmType;
+
+    let make = |n: u64| {
+        Expr::NewObject(VmType {
+            name: invented(n).to_string(),
+            byte_size: 24,
+            id: 7,
+            flags: 0x22,
+        })
+    };
+    let call_local = |at: u32, arg: Expr| {
+        Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                at,
+                name: format!("func_{at:06X}"),
+            },
+            args: vec![arg],
+            returns: Some(0),
+        })
+    };
+    let callee_fn = |at: u32| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Void,
+            params: 1,
+            locals: 0,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts: vec![Stmt::Eval(Expr::Call {
+                    callee: Callee::Native {
+                        namespace: Some("DEMO".to_owned()),
+                        name: "USE".to_owned(),
+                        hash: 1,
+                        rva: 0,
+                    },
+                    args: vec![Expr::Var(Var::Param(0))],
+                    returns: Some(0),
+                })],
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+    let box_call = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "box_at".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![Expr::AddrOf {
+            var: Var::Local(0),
+            cell: 0,
+        }],
+        returns: Some(1),
+    };
+    let caller = Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at: 0x100,
+            name: "func_000100".to_owned(),
+            returns: Returns::Void,
+            params: 0,
+            locals: 4,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![
+                Block {
+                    at: None,
+                    stmts: vec![
+                        // `box_at(&local_0)` is read-only: neither `local_0` nor higher `local_1` is poisoned.
+                        Stmt::Assign {
+                            target: Var::Local(0),
+                            value: make(0xA1),
+                        },
+                        Stmt::Assign {
+                            target: Var::Local(1),
+                            value: make(0xA2),
+                        },
+                        Stmt::Eval(box_call),
+                        call_local(0x10, Expr::Var(Var::Local(0))),
+                        // `ZeroBytes(&local_0, 8)` clears `local_0` itself, but does NOT poison `local_1`.
+                        Stmt::ZeroBytes {
+                            addr: Expr::AddrOf {
+                                var: Var::Local(0),
+                                cell: 0,
+                            },
+                            bytes: 8,
+                        },
+                        call_local(0x20, Expr::Var(Var::Local(1))),
+                        call_local(0x30, Expr::Var(Var::Local(0))),
+                        // Re-assigning `local_0` after `ZeroBytes` propagates cleanly in the same block.
+                        Stmt::Assign {
+                            target: Var::Local(0),
+                            value: make(0xA1),
+                        },
+                        call_local(0x40, Expr::Var(Var::Local(0))),
+                    ],
+                    term: Terminator::Jump(1),
+                },
+                Block {
+                    at: None,
+                    stmts: vec![
+                        // Cross-block read of `local_1`: proves `local_1` remained sealed function-wide.
+                        call_local(0x50, Expr::Var(Var::Local(1))),
+                    ],
+                    term: Terminator::Return(None),
+                },
+            ],
+        },
+    };
+    let mut project = Project::default();
+    let fns = [
+        callee_fn(0x10),
+        callee_fn(0x20),
+        callee_fn(0x30),
+        callee_fn(0x40),
+        callee_fn(0x50),
+        caller,
+    ];
+    for f in &fns {
+        let first = first_read(f);
+        of_function_read(&mut project, f, first);
+    }
+    project.arguments.compiled.insert(1);
+    classes(&mut project, &[(0xA1, None), (0xA2, None)]);
+    let project = solved(&mut project);
+    assert_eq!(param(project, 0x10, 0), object(0xA1));
+    assert_eq!(param(project, 0x20, 0), object(0xA2));
+    assert_eq!(param(project, 0x30, 0), Kind::Unknown);
+    assert_eq!(param(project, 0x40, 0), object(0xA1));
+    assert_eq!(param(project, 0x50, 0), object(0xA2));
+}

@@ -121,22 +121,44 @@ fn returning() -> Member {
     provisional(NO_OWNER, Role::Getter)
 }
 
+/// Demotes a constructor claim to a method on the same owner when the function returns a value; any other non-disputed claim stands.
+fn demote_returning(other: &Member) -> Member {
+    if other.owner == NO_OWNER {
+        return disputed();
+    }
+    if other.role == Role::Constructor && !other.is_static {
+        provisional(other.owner, Role::Method)
+    } else {
+        other.clone()
+    }
+}
+
 /// What two things said of one function say together.
 // A least upper bound, so the order the parts of a project arrive in changes nothing.
 fn join(a: &Member, b: &Member) -> Member {
     if a == b {
         return a.clone();
     }
-    // A value returned rules out a constructor and nothing else.
-    let other = match (*a == returning(), *b == returning()) {
-        (true, _) => b,
-        (_, true) => a,
-        _ => return disputed(),
-    };
-    match other.owner != NO_OWNER && other.role != Role::Constructor {
-        true => other.clone(),
-        false => disputed(),
+    // A value returned rules out a constructor, demoting a `NewObject` constructor claim to a
+    // method on the same owner (which `settle_from` still checks through `declarer`).
+    match (*a == returning(), *b == returning()) {
+        (true, _) => return demote_returning(b),
+        (_, true) => return demote_returning(a),
+        _ => {}
     }
+    if a.owner != NO_OWNER
+        && a.owner == b.owner
+        && !a.is_static
+        && !b.is_static
+        && a.slot == b.slot
+        && matches!(
+            (a.role, b.role),
+            (Role::Constructor, Role::Method) | (Role::Method, Role::Constructor)
+        )
+    {
+        return provisional(a.owner, Role::Method);
+    }
+    disputed()
 }
 
 fn note(project: &mut Project, function: FunctionKey, said: Member) {
@@ -600,7 +622,14 @@ fn site<'a>(
     stmt: &'a ir::Stmt,
 ) -> Option<(FunctionKey, Said, &'a Expr)> {
     let program = head.program;
-    let ir::Stmt::Eval(call @ Expr::Call { callee, args, .. }) = stmt else {
+    let ir::Stmt::Eval(
+        call @ Expr::Call {
+            callee,
+            args,
+            returns,
+        },
+    ) = stmt
+    else {
         return None;
     };
     match (callee, args.as_slice()) {
@@ -628,7 +657,7 @@ fn site<'a>(
                 }
             }
             // Bound to a reference field of the receiver: the function runs on that field's object.
-            if let Some(offset) = fields::handed(std::slice::from_ref(target), receiver) {
+            if let Some(offset) = fields::handed_ref(std::slice::from_ref(target), receiver) {
                 return Some((function, Said::Field(offset), bound));
             }
             // Bound to a one-cell value the caller holds: the signature says what object it is.
@@ -637,7 +666,8 @@ fn site<'a>(
             }
             None
         }
-        // The first thing run on an object just made, or on one made in the call itself: its constructor.
+        // The first thing run on an object just made, or on one made in the call itself: its constructor
+        // (or a method if the call explicitly returns a value).
         (Callee::Local { .. } | Callee::Import { .. }, [first, passed @ ..]) => {
             let ty = match (first, fresh) {
                 (Expr::NewObject(ty), _) => ty,
@@ -648,8 +678,12 @@ fn site<'a>(
                 }
                 _ => return None,
             };
-            let constructor = provisional(TypeKey::of(ty)?, Role::Constructor);
-            Some((callee_key(program, callee)?, Said::Note(constructor), call))
+            let role = match returns {
+                None | Some(0) => Role::Constructor,
+                Some(_) => Role::Method,
+            };
+            let claim = provisional(TypeKey::of(ty)?, role);
+            Some((callee_key(program, callee)?, Said::Note(claim), call))
         }
         _ => None,
     }
@@ -1387,13 +1421,18 @@ pub fn settle(project: &mut Project) {
     }
     unseen(project, &carried, &mut gathered);
     // ⚠ A function handed a value its caller holds of its own, or a field of its receiver, is
-    // called like any function: it is no constructor and no lambda, whatever another mention says.
+    // no constructor and no lambda: a constructor claim from `new T()` demotes to a method claim
+    // so `received` can still attach it when every call agrees on `T`, while lambdas and static
+    // constructors stay disputed.
     for function in carried.typed.keys().chain(carried.fields.keys()) {
-        if gathered
-            .get(function)
-            .is_some_and(|said| said.owner != NO_OWNER)
-        {
-            gathered.insert(*function, disputed());
+        if let Some(said) = gathered.get_mut(function) {
+            if said.owner != NO_OWNER {
+                if said.role == Role::Constructor && !said.is_static {
+                    said.role = Role::Method;
+                } else if said.role != Role::Method {
+                    *said = disputed();
+                }
+            }
         }
     }
     settle_from(project, &carried, &gathered);
@@ -1464,8 +1503,21 @@ fn settle_from(project: &mut Project, carried: &Carried, gathered: &BTreeMap<Fun
     }
     for (function, said) in gathered {
         // A function of a virtual table is no constructor and no lambda, whichever type holds it.
-        let handed = carried.handed.contains_key(function);
-        if said.owner != NO_OWNER && !handed && !holders.contains_key(function) {
+        let mentioned = carried.handed.contains_key(function)
+            || carried.typed.contains_key(function)
+            || carried.fields.contains_key(function);
+        if said.owner == NO_OWNER || holders.contains_key(function) || mentioned {
+            continue;
+        }
+        if !said.is_static && said.role == Role::Method {
+            open.insert(
+                *function,
+                Claim {
+                    seed: Some(said.owner),
+                    role: Role::Method,
+                },
+            );
+        } else {
             members.insert(*function, said.clone());
         }
     }
@@ -1546,14 +1598,17 @@ fn construct(
 
 /// The type the receiver of a call is declared to hold: a variable's, that of the field it is loaded from, or what the script's function it is the result of returns.
 fn declared_type<'a>(receiver: &'a Expr, head: &'a Head, project: &'a Project) -> Option<&'a str> {
-    let mut e = whole(receiver);
-    // A call already read as a method call is the call still.
-    if let Expr::Sugar {
-        kind: ExprSugar::Method,
-        e: inner,
-    } = e
-    {
-        e = &**inner;
+    let mut e = receiver;
+    // A call already read as a method or property call is the call still.
+    loop {
+        e = whole(e);
+        match e {
+            Expr::Sugar {
+                kind: ExprSugar::Method | ExprSugar::Property,
+                e: inner,
+            } => e = &**inner,
+            _ => break,
+        }
     }
     let kind = match e {
         Expr::Var(var) => head.vars.get(var).map(|info| &info.kind),
@@ -1568,10 +1623,15 @@ fn declared_type<'a>(receiver: &'a Expr, head: &'a Head, project: &'a Project) -
             }
             _ => None,
         },
-        Expr::Call { callee, .. } => {
-            let key = callee_key(head.program, callee)?;
-            project.signatures.get(&key).map(|held| &held.result)
-        }
+        Expr::Call { callee, .. } => match callee {
+            Callee::Virtual { ty, slot, .. } => {
+                TypeKey::of_name(ty).and_then(|t| project.slot_result(t, *slot))
+            }
+            _ => {
+                let key = callee_key(head.program, callee)?;
+                project.signatures.get(&key).map(|held| &held.result)
+            }
+        },
         _ => None,
     };
     match kind? {

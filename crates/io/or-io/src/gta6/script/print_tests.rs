@@ -2983,3 +2983,424 @@ fn unfixed_address_of_global_array_element_and_object_field_uses_addr_ref_and_re
     reparse::agrees_source_with(&f, &text, cx.options, false, &project)
         .expect("addr(ref ...) for unfixed globals, fields and array elements reads back");
 }
+
+#[test]
+fn switch_on_bytes4_and_cell_casts_scrutinee_by_label_range_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x124,
+            bytes: 4,
+            kind: Kind::Unknown,
+        }],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::Unknown),
+        (Var::Param(2), Kind::Unknown),
+    ]);
+    h.params = 3;
+    let case = |label: i64| tree::Case {
+        labels: vec![Some(label)],
+        body: vec![simple(Stmt::Eval(native("USE", vec![]))), tree::Stmt::Break],
+    };
+    let field_read = Expr::sugar(
+        ExprSugar::Field { owner },
+        load(Scalar::I32, param(0), 0x124),
+    );
+    let body = vec![
+        tree::Stmt::Switch {
+            value: field_read,
+            cases: vec![case(0), case(1)],
+        },
+        tree::Stmt::Switch {
+            value: param(1),
+            cases: vec![case(0), case(0x8000_0001)],
+        },
+        tree::Stmt::Switch {
+            value: param(2),
+            cases: vec![case(0), case(0x1_0000_0001)],
+        },
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("switch ((int)p0.f_124)"), "{text}");
+    assert!(text.contains("switch ((uint)p1)"), "{text}");
+    assert!(text.contains("switch ((long)p2)"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("switch casts on Bytes4/Cell scrutinees read back");
+}
+
+#[test]
+fn pointer_global_compares_with_null_and_coalesce_boxes_cell_or_pointer_and_reads_back() {
+    use crate::gta6::script::project::ProgramInfo;
+    use crate::gta6::script::reparse;
+    let mut project = Project::default();
+    project.programs.insert(
+        0x1122_3344,
+        ProgramInfo {
+            program: 0x1122_3344,
+            global_cells: vec![
+                FieldFacts {
+                    offset: 0x0,
+                    bytes: 8,
+                    kind: Kind::Pointer,
+                },
+                FieldFacts {
+                    offset: 0xD0,
+                    bytes: 8,
+                    kind: Kind::Pointer,
+                },
+            ],
+            ..ProgramInfo::default()
+        },
+    );
+    let mut h = kinds(&[
+        (
+            Var::Param(0),
+            Kind::Object("type_00000000000000AB".to_owned()),
+        ),
+        (Var::Param(1), Kind::Unknown),
+    ]);
+    h.params = 2;
+    h.locals = 3;
+    let g_0 = Expr::Var(Var::Global {
+        program: 0x1122_3344,
+        offset: 0x0,
+        statics: false,
+    });
+    let g_d0 = Expr::Var(Var::Global {
+        program: 0x1122_3344,
+        offset: 0xD0,
+        statics: false,
+    });
+    let coalesce = |rhs: Expr| {
+        Expr::sugar(
+            ExprSugar::Coalesce,
+            Expr::Select {
+                cond: Box::new(Expr::binary(BinOp::Ne, param(0), int(0))),
+                then: Box::new(param(0)),
+                els: Box::new(rhs),
+            },
+        )
+    };
+    let body = vec![
+        tree::Stmt::If {
+            cond: Expr::Binary {
+                op: BinOp::Ne,
+                at: Kind::Unknown,
+                l: Box::new(g_d0),
+                r: Box::new(int(0)),
+            },
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        simple(assign(Var::Local(0), coalesce(param(1)))),
+        simple(assign(Var::Local(1), coalesce(g_0))),
+        simple(assign(Var::Local(2), coalesce(int(0)))),
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![local(0), local(1), local(2)],
+        ))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("if (Global_D0 != null)"), "{text}");
+    assert!(text.contains("p0 ?? (object)p1;"), "{text}");
+    assert!(text.contains("p0 ?? (object)(Cell)Global_0;"), "{text}");
+    assert!(text.contains("p0 ?? null;"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("pointer global null comparison and boxed coalesce read back");
+}
+
+#[test]
+fn bitwise_64_bit_sign_mismatch_casts_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::U64),
+        (Var::Param(1), Kind::I64),
+        (Var::Param(2), Kind::I32),
+        (Var::Local(0), Kind::U64),
+        (Var::Local(1), Kind::I64),
+        (Var::Local(2), Kind::U64),
+    ]);
+    h.params = 3;
+    h.locals = 3;
+    let to_i64 = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Convert.ToInt64".to_owned(),
+            ty: 1,
+            method: 0,
+        },
+        args: vec![param(2)],
+        returns: Some(1),
+    };
+    let shl_i64 = Expr::Binary {
+        op: BinOp::Shl,
+        at: Kind::I64,
+        l: Box::new(int(1)),
+        r: Box::new(param(2)),
+    };
+    let body = vec![
+        simple(assign(
+            Var::Local(0),
+            Expr::Binary {
+                op: BinOp::Or,
+                at: Kind::U64,
+                l: Box::new(param(0)),
+                r: Box::new(to_i64),
+            },
+        )),
+        simple(assign(
+            Var::Local(1),
+            Expr::Binary {
+                op: BinOp::And,
+                at: Kind::I64,
+                l: Box::new(param(1)),
+                r: Box::new(param(0)),
+            },
+        )),
+        simple(assign(
+            Var::Local(2),
+            Expr::Binary {
+                op: BinOp::Or,
+                at: Kind::U64,
+                l: Box::new(param(0)),
+                r: Box::new(shl_i64),
+            },
+        )),
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![local(0), local(1), local(2)],
+        ))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("p0 | (ulong)System.Convert.ToInt64(p2);"),
+        "{text}"
+    );
+    assert!(text.contains("p1 & (long)p0;"), "{text}");
+    assert!(text.contains("p0 | (ulong)(1L << p2);"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("64-bit bitwise sign-mismatch casts read back");
+}
+
+#[test]
+fn enum_convert_and_cast_of_cell_or_bytes4_inserts_primitive_cast_and_reads_back() {
+    use crate::gta6::script::project::TypeFacts;
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let signed_enum = TypeKey(0xE1);
+    let unsigned_enum = TypeKey(0xE2);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x10,
+            bytes: 4,
+            kind: Kind::Unknown,
+        }],
+    );
+    project.types.insert(
+        signed_enum,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x08,
+            constants: vec![0, 1, 2],
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        unsigned_enum,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x08,
+            constants: vec![0xC3D2_E1F0],
+            ..TypeFacts::default()
+        },
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::Unknown),
+        (Var::Param(2), Kind::I32),
+    ]);
+    h.params = 3;
+    let conv_field = Expr::sugar(
+        ExprSugar::Convert,
+        intrinsic(
+            &format!("cast<{signed_enum}>"),
+            vec![Expr::sugar(
+                ExprSugar::Field { owner },
+                load(Scalar::I32, param(0), 0x10),
+            )],
+        ),
+    );
+    let cast_cell = intrinsic(&format!("cast<{unsigned_enum}>"), vec![param(1)]);
+    let cast_int = intrinsic(&format!("cast<{signed_enum}>"), vec![param(2)]);
+    let body = vec![simple(Stmt::Eval(native(
+        "USE",
+        vec![conv_field, cast_cell, cast_int],
+    )))];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("(type_00000000000000E1)(int)p0.f_10"),
+        "{text}"
+    );
+    assert!(text.contains("(type_00000000000000E2)(uint)p1"), "{text}");
+    assert!(text.contains("(type_00000000000000E1)p2"), "{text}");
+    assert!(!text.contains("(type_00000000000000E1)(int)p2"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("two-step enum casts on Cell/Bytes4 read back");
+}
+
+#[test]
+fn int_to_uint_targets_and_narrow_typed_stores_read_back() {
+    use crate::gta6::script::project::{Param, Signature, TypeFacts};
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.types.insert(
+        owner,
+        TypeFacts {
+            byte_size: 16,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        owner,
+        vec![
+            FieldFacts {
+                offset: 0,
+                bytes: 1,
+                kind: Kind::U8,
+            },
+            FieldFacts {
+                offset: 2,
+                bytes: 2,
+                kind: Kind::U16,
+            },
+            FieldFacts {
+                offset: 4,
+                bytes: 4,
+                kind: Kind::U32,
+            },
+        ],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::I32),
+        (Var::Param(1), Kind::Array(Box::new(Kind::I32))),
+        (Var::Param(2), Kind::Array(Box::new(Kind::U8))),
+        (Var::Param(3), Kind::Array(Box::new(Kind::U32))),
+        (Var::Param(4), Kind::Unknown),
+        (Var::Local(0), Kind::U32),
+    ]);
+    let mut struct_var = VarInfo::new(Width::Cells);
+    struct_var.kind = Kind::Value {
+        ty: owner.to_string(),
+        cells: 2,
+    };
+    h.vars.insert(Var::Local(1), struct_var);
+    h.params = 5;
+    h.locals = 3;
+    h.returns = Returns::Cell;
+    project.signatures.insert(
+        FunctionKey::new(h.program, h.at),
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::I32,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Array(Box::new(Kind::I32)),
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Array(Box::new(Kind::U8)),
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Array(Box::new(Kind::U32)),
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                },
+            ],
+            returns: 1,
+            result: Kind::U32,
+        },
+    );
+    let body = vec![
+        simple(assign(Var::Local(0), param(0))),
+        simple(Stmt::Store {
+            kind: StoreKind::U8,
+            addr: address(Var::Local(1), 0),
+            offset: 0,
+            value: int(1),
+        }),
+        simple(Stmt::Store {
+            kind: StoreKind::U16,
+            addr: address(Var::Local(1), 0),
+            offset: 2,
+            value: int(258),
+        }),
+        simple(Stmt::Store {
+            kind: StoreKind::I32,
+            addr: address(Var::Local(1), 0),
+            offset: 4,
+            value: param(0),
+        }),
+        simple(Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![param(1), int(0), param(4)],
+        ))),
+        simple(Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![param(3), int(0), param(0)],
+        ))),
+        simple(Stmt::Eval(intrinsic(
+            "array_set_u8",
+            vec![param(2), int(0), int(1)],
+        ))),
+        simple(Stmt::Eval(native("USE", vec![local(0), local(1)]))),
+        tree::Stmt::Return(Some(param(0))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("uint local_0 = (uint)p0;"), "{text}");
+    assert!(text.contains("local_1.f_0 = 1;"), "{text}");
+    assert!(text.contains("local_1.f_2 = 258;"), "{text}");
+    assert!(text.contains("local_1.f_4 = (uint)p0;"), "{text}");
+    assert!(text.contains("p1[0] = (int)p4;"), "{text}");
+    assert!(text.contains("p3[0] = (uint)p0;"), "{text}");
+    assert!(text.contains("p2[0] = 1;"), "{text}");
+    assert!(text.contains("return (uint)p0;"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("int->uint targets and narrow typed stores read back");
+
+    let no_implied = Options::default().without(Pass::ImpliedCasts);
+    let off_cx = Context::new(&names, &project, no_implied);
+    let off_text = written_in(&f, &off_cx);
+    assert!(off_text.contains("local_1.f_0 = (byte)1;"), "{off_text}");
+    assert!(off_text.contains("p2[0] = (byte)1;"), "{off_text}");
+    reparse::agrees_source_with(&f, &off_text, no_implied, false, &project)
+        .expect("narrow stores with Pass::ImpliedCasts off read back");
+}

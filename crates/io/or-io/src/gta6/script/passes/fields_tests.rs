@@ -763,3 +763,255 @@ fn calls_with_none_returns_and_selects_of_one_class_resolve_fields() {
         set(Var::Local(3), load(Scalar::I32, select_mixed, 0x10))
     );
 }
+
+#[test]
+fn embedded_value_struct_byte_offset_resolves_nested_fields_and_reads_back() {
+    use crate::gta6::script::{print, reparse, Level};
+
+    const OUTER_STRUCT: TypeKey = TypeKey(0x0C0C_0000_0000_0006);
+
+    let mut project = project();
+    project.types.insert(
+        STRUCT,
+        TypeFacts {
+            byte_size: 16,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        OUTER_STRUCT,
+        TypeFacts {
+            byte_size: 32,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        HELD,
+        TypeFacts {
+            byte_size: 32,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        MADE,
+        vec![typed(
+            0x10,
+            16,
+            Kind::Value {
+                ty: STRUCT.to_string(),
+                cells: 2,
+            },
+        )],
+    );
+    project.fields.insert(
+        OUTER_STRUCT,
+        vec![typed(
+            0x10,
+            16,
+            Kind::Value {
+                ty: STRUCT.to_string(),
+                cells: 2,
+            },
+        )],
+    );
+    project.fields.insert(
+        STRUCT,
+        vec![
+            typed(0, 4, Kind::I32),
+            typed(4, 4, Kind::I32),
+            typed(8, 8, Kind::Object(HELD.to_string())),
+        ],
+    );
+    project.fields.insert(HELD, vec![typed(0x18, 4, Kind::I32)]);
+
+    let embedded_on_obj = || Expr::ByteOffset {
+        addr: Box::new(param(0)),
+        offset: Box::new(Expr::Const(Const::i32(0x10))),
+    };
+    let embedded_on_local = || Expr::ByteOffset {
+        addr: Box::new(Expr::AddrOf {
+            var: Var::Local(0),
+            cell: 0,
+        }),
+        offset: Box::new(Expr::Const(Const::i32(0x10))),
+    };
+
+    let direct_in_embedded = load(Scalar::I32, embedded_on_obj(), 4);
+    let ref_through_embedded = load(Scalar::I32, load(Scalar::U64, embedded_on_obj(), 8), 0x18);
+    let ref_through_local_embedded =
+        load(Scalar::I32, load(Scalar::U64, embedded_on_local(), 8), 0x18);
+
+    let mut f = function(vec![
+        set(Var::Local(1), direct_in_embedded),
+        set(Var::Local(2), ref_through_embedded),
+        set(Var::Local(3), ref_through_local_embedded),
+    ]);
+    let mut obj_var = VarInfo::new(ir::Width::Cell);
+    obj_var.kind = Kind::Object(MADE.to_string());
+    f.head.vars.insert(Var::Param(0), obj_var);
+    let mut outer_var = VarInfo::new(ir::Width::Cells);
+    outer_var.kind = Kind::Value {
+        ty: OUTER_STRUCT.to_string(),
+        cells: 4,
+    };
+    f.head.vars.insert(Var::Local(0), outer_var);
+
+    let options = Options::at(Level::Source);
+    let done = read(f, &project, options);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, options);
+    let mut text = String::new();
+    print::function_in(&mut text, &done, &cx);
+    assert!(text.contains("p0.f_10.f_4"), "{text}");
+    assert!(text.contains("p0.f_10.f_8.f_18"), "{text}");
+    assert!(text.contains("local_0.f_10.f_8.f_18"), "{text}");
+    assert!(!text.contains("->"), "{text}");
+    assert!(!text.contains("addr(ref"), "{text}");
+    reparse::agrees_source_named(&done, &text, options, &project, &names)
+        .unwrap_or_else(|why| panic!("{why} in {text}"));
+}
+
+#[test]
+fn property_method_coalesce_and_null_conditional_bases_resolve_fields_and_read_back() {
+    use crate::gta6::script::ir::Callee;
+    use crate::gta6::script::project::Signature;
+    use crate::gta6::script::{print, reparse, Level};
+
+    const IFACE: TypeKey = TypeKey(0x0D0D_0000_0000_0007);
+    const ENUMERATOR: TypeKey = TypeKey(0x0E0E_0000_0000_0008);
+
+    let mut project = project();
+    project.types.insert(
+        HELD,
+        TypeFacts {
+            byte_size: 32,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(IFACE, TypeFacts::default());
+    let fn_current = FunctionKey::new(PROGRAM, 0x90);
+    project.types.insert(
+        ENUMERATOR,
+        TypeFacts {
+            byte_size: 16,
+            base: Some(BASE),
+            slots: BTreeMap::from([(4, fn_current)]),
+            ..TypeFacts::default()
+        },
+    );
+    project.interface_slots.insert(ENUMERATOR, vec![(4, IFACE)]);
+    project
+        .slot_results
+        .insert(fn_current, Kind::Object(HELD.to_string()));
+    project
+        .fields
+        .insert(BASE, vec![typed(8, 8, Kind::Object(HELD.to_string()))]);
+    project.fields.insert(HELD, vec![typed(0x18, 4, Kind::I32)]);
+
+    let fn_get_item = FunctionKey::new(PROGRAM, 0x98);
+    project.signatures.insert(
+        fn_get_item,
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::Object(HELD.to_string()),
+        },
+    );
+
+    let current = Expr::sugar(
+        ExprSugar::Property,
+        Expr::Call {
+            callee: Callee::Virtual {
+                class: IFACE.to_string(),
+                method: "Method_0".to_owned(),
+                ty: IFACE.to_string(),
+                slot: 0,
+            },
+            args: vec![local(0)],
+            returns: Some(1),
+        },
+    );
+    let get_item = Expr::sugar(
+        ExprSugar::Method,
+        Expr::Call {
+            callee: Callee::Local {
+                at: 0x98,
+                name: "func_000098".to_owned(),
+            },
+            args: vec![param(0), Expr::Const(Const::i32(0))],
+            returns: Some(1),
+        },
+    );
+    let coal = Expr::sugar(
+        ExprSugar::Coalesce,
+        Expr::Select {
+            cond: Box::new(Expr::Binary {
+                op: ir::BinOp::Ne,
+                at: Kind::Unknown,
+                l: Box::new(param(0)),
+                r: Box::new(Expr::Const(Const::i32(0))),
+            }),
+            then: Box::new(param(0)),
+            els: Box::new(param(1)),
+        },
+    );
+    let null_cond = Expr::sugar(
+        ExprSugar::NullConditional,
+        Expr::Select {
+            cond: Box::new(Expr::Binary {
+                op: ir::BinOp::Ne,
+                at: Kind::Unknown,
+                l: Box::new(param(0)),
+                r: Box::new(Expr::Const(Const::i32(0))),
+            }),
+            then: Box::new(of(BASE, load(Scalar::U64, param(0), 8))),
+            els: Box::new(Expr::Const(Const::i32(0))),
+        },
+    );
+    let coal_store = tree::Stmt::Simple(ir::Stmt::Store {
+        kind: StoreKind::U64,
+        addr: coal.clone(),
+        offset: 8,
+        value: Expr::Const(Const::i32(0)),
+    });
+
+    let mut f = function(vec![
+        set(Var::Local(1), load(Scalar::I32, current, 0x18)),
+        set(Var::Local(2), load(Scalar::I32, get_item, 0x18)),
+        set(Var::Local(3), load(Scalar::U64, coal, 8)),
+        set(Var::Local(1), load(Scalar::I32, null_cond, 0x18)),
+        coal_store,
+    ]);
+    let mut made_var = VarInfo::new(ir::Width::Cell);
+    made_var.kind = Kind::Object(MADE.to_string());
+    f.head.vars.insert(Var::Param(0), made_var);
+    let mut base_var = VarInfo::new(ir::Width::Cell);
+    base_var.kind = Kind::Object(BASE.to_string());
+    f.head.vars.insert(Var::Param(1), base_var);
+    let mut enum_var = VarInfo::new(ir::Width::Cell);
+    enum_var.kind = Kind::Object(ENUMERATOR.to_string());
+    f.head.vars.insert(Var::Local(0), enum_var);
+
+    let options = Options::at(Level::Source);
+    let done = read(f, &project, options);
+    // Store through `Coalesce` is NOT wrapped in `Group::Field` because `field_store_addr` rejects it.
+    assert!(matches!(
+        done.body[4],
+        tree::Stmt::Simple(ir::Stmt::Store { .. })
+    ));
+
+    let mut names = Names::default();
+    names.methods.insert((IFACE, 0), "get_Current".to_owned());
+    names.functions.insert(fn_get_item, "get_Item".to_owned());
+    let cx = Context::new(&names, &project, options);
+    let mut text = String::new();
+    print::function_in(&mut text, &done, &cx);
+    assert!(text.contains("local_0.Current.f_18"), "{text}");
+    assert!(text.contains("p0.get_Item(0).f_18"), "{text}");
+    assert!(text.contains("(p0 ?? p1).f_8"), "{text}");
+    assert!(text.contains("p0?.f_8.f_18"), "{text}");
+    reparse::agrees_source_named(&done, &text, options, &project, &names)
+        .unwrap_or_else(|why| panic!("{why} in {text}"));
+}

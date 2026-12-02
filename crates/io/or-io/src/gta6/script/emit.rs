@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use super::class::{Class, ClassKind, Field, Method, Role, Unit};
-use super::ir::{Callee, Expr, Kind, TypeKey, Var};
+use super::ir::{Callee, Expr, Kind, Returns, TypeKey, Var};
+use super::passes::classes;
 use super::print::{self, Lambdas, ListingWriter, Read};
 use super::project::{types, FieldFacts};
 use super::tree;
@@ -143,17 +144,45 @@ fn unsafe_where_pointed(text: &str) -> String {
     out
 }
 
-/// The names `lines` declare a member of a pointer's type: a field or a global, `void* f_8;`, `static void* a, b;`.
+/// The names `lines` declare a member of a pointer's type: a field or a global, `void* f_8;`,
+/// `static void* a, b;`, including declarations laid across multiple lines.
 // ⚠ Another type's code reads such a member with no pointer in sight, and still needs an unsafe context.
 fn pointer_names(lines: &[&str]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for line in lines {
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
         let code = line.split(" //").next().unwrap_or(line).trim_end();
         let member = line.starts_with("    ") && !line.starts_with("            ");
-        if !member || code.contains(['(', '=']) || !code.ends_with(';') {
+        if !member
+            || code.contains(['(', '='])
+            || !code.contains("* ")
+            || (!code.ends_with(';') && !code.ends_with(','))
+        {
+            i += 1;
             continue;
         }
-        let Some((ty, list)) = code.trim_start().rsplit_once("* ") else {
+        let mut full = code.trim_start().to_owned();
+        let mut ended = full.ends_with(';');
+        let mut j = i;
+        while !ended && j + 1 < lines.len() {
+            j += 1;
+            let next = lines[j].split(" //").next().unwrap_or(lines[j]).trim();
+            if next.is_empty() || next.contains(['(', '=']) {
+                break;
+            }
+            full.push(' ');
+            full.push_str(next);
+            ended = next.ends_with(';');
+            if !ended && !next.ends_with(',') {
+                break;
+            }
+        }
+        i = if ended { j + 1 } else { i + 1 };
+        if !ended {
+            continue;
+        }
+        let Some((ty, list)) = full.rsplit_once("* ") else {
             continue;
         };
         if !ty.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '>') {
@@ -429,6 +458,21 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                                     &hidden,
                                 );
                                 seen_explicit.insert((iface, sig));
+                            } else {
+                                // No valid C# explicit interface target exists (e.g. a BCL interface
+                                // whose signature differs, a `get_*`/`set_*` accessor method, or an
+                                // undeclared/generic interface). Disambiguate the duplicate member
+                                // name by slot/offset so it triggers neither `CS0539`/`CS0538`/`CS0683`
+                                // nor `CS0111`.
+                                let disambiguated =
+                                    disambiguate_member_sig(&sig, method, &seen_sigs);
+                                text = rename_emitted_member(
+                                    &text,
+                                    &sig,
+                                    disambiguated.name(),
+                                    depth + 1,
+                                );
+                                seen_sigs.insert(disambiguated);
                             }
                         } else {
                             seen_sigs.insert(sig);
@@ -483,8 +527,28 @@ enum MemberSig {
     Property { name: String },
 }
 
-/// Picks an interface from `project.interface_slots` (then `class.interfaces`) to explicitly
-/// qualify a duplicate member `sig` when it has not already been used for `sig`.
+impl MemberSig {
+    fn name(&self) -> &str {
+        match self {
+            MemberSig::Method { name, .. } | MemberSig::Property { name } => name,
+        }
+    }
+
+    fn with_name(&self, name: String) -> MemberSig {
+        match self {
+            MemberSig::Method { params, .. } => MemberSig::Method {
+                name,
+                params: params.clone(),
+            },
+            MemberSig::Property { .. } => MemberSig::Property { name },
+        }
+    }
+}
+
+/// Picks a validated interface from `project.interface_slots` to explicitly qualify a duplicate
+/// member `sig` when it has not already been used for `sig`. Never guesses from `class.interfaces`,
+/// never qualifies `get_*`/`set_*` methods, and rejects BCL interfaces whose C# signature differs
+/// as well as non-interface or generic script types.
 fn fallback_explicit_interface(
     class: &Class,
     method: &Method,
@@ -492,25 +556,160 @@ fn fallback_explicit_interface(
     seen_explicit: &BTreeSet<(TypeKey, MemberSig)>,
     cx: &Context<'_>,
 ) -> Option<TypeKey> {
-    let usable = |iface: TypeKey| {
-        if seen_explicit.contains(&(iface, sig.clone())) {
+    let iface = method
+        .slot
+        .and_then(|slot| cx.project.interface_of(class.key, slot))?;
+    if seen_explicit.contains(&(iface, sig.clone())) {
+        return None;
+    }
+    valid_fallback_explicit_target(iface, sig, method, cx).then_some(iface)
+}
+
+/// Whether `iface` is a valid C# explicit interface target for `sig` without triggering `CS0538`/`CS0539`/`CS0683`.
+fn valid_fallback_explicit_target(
+    iface: TypeKey,
+    sig: &MemberSig,
+    method: &Method,
+    cx: &Context<'_>,
+) -> bool {
+    let display = types::display(cx.project, cx.names, iface);
+    if display.is_empty() || display.contains('\n') {
+        return false;
+    }
+    if let MemberSig::Method { name, params } = sig {
+        if classes::accessor(name).is_some() {
             return false;
         }
-        let display = types::display(cx.project, cx.names, iface);
-        !display.is_empty() && !display.contains('\n')
-    };
-    if let Some(iface) = method
-        .slot
-        .and_then(|slot| cx.project.interface_of(class.key, slot))
-        .filter(|iface| usable(*iface))
-    {
-        return Some(iface);
+        if display.starts_with("System.") {
+            return matches!(
+                (
+                    display.as_str(),
+                    name.as_str(),
+                    params.len(),
+                    method.function.head.returns
+                ),
+                ("System.IDisposable", "Dispose", 0, Returns::Void)
+                    | ("System.Collections.IEnumerator", "Reset", 0, Returns::Void)
+                    | (
+                        "System.Collections.IDictionary" | "System.Collections.IList",
+                        "Clear",
+                        0,
+                        Returns::Void
+                    )
+            );
+        }
+    } else if display.starts_with("System.") {
+        // BCL interface properties (e.g. `IEnumerator.Current`) require exact BCL return types.
+        return false;
     }
-    class
-        .interfaces
+    let Some(facts) = cx.project.types.get(&iface) else {
+        return false;
+    };
+    !facts.is_value()
+        && facts.base.is_none()
+        && facts.flags & 0x2_0000 != 0
+        && facts.generic.is_none()
+}
+
+/// Picks a disambiguated member signature not yet in `seen_sigs` using `method`'s slot or offset.
+fn disambiguate_member_sig(
+    sig: &MemberSig,
+    method: &Method,
+    seen_sigs: &BTreeSet<MemberSig>,
+) -> MemberSig {
+    let stem = sig.name().trim_start_matches('@');
+    if let Some(slot) = method.slot {
+        let candidate = sig.with_name(format!("{stem}_{slot}"));
+        if !seen_sigs.contains(&candidate) {
+            return candidate;
+        }
+    }
+    let by_offset = sig.with_name(format!("{stem}_{:06X}", method.function.head.at));
+    if !seen_sigs.contains(&by_offset) {
+        return by_offset;
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = sig.with_name(format!("{stem}_{:06X}_{n}", method.function.head.at));
+        if !seen_sigs.contains(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Removes a standalone `override ` modifier from a member head prefix so a disambiguated name does not trigger `CS0115`.
+fn strip_override(prefix: &str) -> String {
+    if let Some(rest) = prefix.strip_prefix("override ") {
+        rest.to_owned()
+    } else {
+        prefix.replacen(" override ", " ", 1)
+    }
+}
+
+/// Renames the declared member name in an emitted member's head to `new_name` and re-lays it at `depth`.
+fn rename_emitted_member(text: &str, sig: &MemberSig, new_name: &str, depth: usize) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let Some(first) = lines.iter().position(|line| {
+        let code = line.trim_start();
+        !code.is_empty() && !code.starts_with("//")
+    }) else {
+        return text.to_owned();
+    };
+    let mut last = first;
+    while lines[last].trim_end().ends_with(',') && last + 1 < lines.len() {
+        last += 1;
+    }
+    let full_head = lines[first..=last]
         .iter()
-        .copied()
-        .find(|iface| usable(*iface))
+        .map(|line| line.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (code, comment) = match full_head.split_once(" //") {
+        Some((code, comment)) => (code.trim_end(), Some(comment)),
+        None => (full_head.trim_end(), None),
+    };
+    let old_name = sig.name();
+    let new_code = match sig {
+        MemberSig::Method { .. } => {
+            let Some(inner) = code.strip_suffix(')') else {
+                return text.to_owned();
+            };
+            let Some(open) = matching_open(inner, b'(', b')') else {
+                return text.to_owned();
+            };
+            let before = code[..open].trim_end();
+            let Some(prefix) = before.strip_suffix(old_name) else {
+                return text.to_owned();
+            };
+            let prefix = strip_override(prefix);
+            format!("{prefix}{new_name}{}", &code[open..])
+        }
+        MemberSig::Property { .. } => {
+            let (decl, expr_tail) = match code.split_once(" => ") {
+                Some((decl, tail)) => (decl.trim_end(), Some(tail)),
+                None => (code, None),
+            };
+            let Some(prefix) = decl.strip_suffix(old_name) else {
+                return text.to_owned();
+            };
+            let prefix = strip_override(prefix);
+            match expr_tail {
+                Some(tail) => format!("{prefix}{new_name} => {tail}"),
+                None => format!("{prefix}{new_name}"),
+            }
+        }
+    };
+    let new_head = match comment {
+        Some(comment) => format!("{new_code} //{comment}"),
+        None => new_code,
+    };
+    let mut out: String = lines[..first].concat();
+    indent(&mut out, depth);
+    out.push_str(&print::laid(&new_head, depth));
+    out.push('\n');
+    out.push_str(&lines[last + 1..].concat());
+    out
 }
 
 /// Extracts the emitted C# signature and whether its name is already explicitly interface-qualified.

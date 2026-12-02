@@ -1171,3 +1171,109 @@ fn closed_generic_struct_and_own_closed_generic_class_declare_while_open_and_for
     assert_eq!(project.members.get(&key(0x230)), None);
     assert_eq!(project.members.get(&key(0x240)), None);
 }
+
+#[test]
+fn a_regular_method_called_on_new_object_demotes_from_constructor_instead_of_dropping() {
+    use crate::gta6::script::project::Param;
+
+    let types = [(T1, sized(OBJECT, 24, &[])), (T2, sized(OBJECT, 24, &[]))];
+    let t1_vm = vm_type(T1, 0);
+
+    // 1. Value-returning function called right after `NewObject(T1)` demotes to `Role::Method`
+    // regardless of the order the functions arrive in.
+    let alloc_call = blocks(
+        0x100,
+        Returns::Void,
+        vec![
+            make(temp(1), &t1_vm),
+            ir::Stmt::Eval(call(0x200, vec![value(temp(1)), p(1)])),
+        ],
+    );
+    let returning_method = blocks(0x200, Returns::Cell, vec![writes(8)]);
+    for order in [
+        [alloc_call.clone(), returning_method.clone()],
+        [returning_method.clone(), alloc_call.clone()],
+    ] {
+        let project = settled(&types, &order);
+        assert_eq!(project.members.get(&key(0x200)), Some(&method(T1, None)));
+    }
+
+    // 2. Void function called both right after `NewObject(T1)` and with a local variable typed as
+    // T1 demotes from constructor to a T1 method; an unrelated local type still leaves it free.
+    let void_method = blocks(0x200, Returns::Void, vec![writes(8)]);
+    let local_call = hands_on(0x110, 0x200, Expr::Var(Var::Local(0)));
+    let settle_typed = |param_ty: TypeKey| {
+        let mut project = Project::default();
+        project.types.insert(OBJECT, TypeFacts::default());
+        project.types.extend(types.iter().cloned());
+        project.signatures.insert(
+            key(0x200),
+            Signature {
+                params: vec![
+                    Param {
+                        kind: Kind::Object(param_ty.to_string()),
+                        cells: 1,
+                    },
+                    Param {
+                        kind: Kind::Unknown,
+                        cells: 1,
+                    },
+                ],
+                returns: 0,
+                result: Kind::Unknown,
+            },
+        );
+        of_function(&mut project, &alloc_call);
+        of_function(&mut project, &local_call);
+        of_function(&mut project, &void_method);
+        settle(&mut project);
+        project.members.get(&key(0x200)).cloned()
+    };
+    assert_eq!(settle_typed(T1), Some(method(T1, None)));
+    assert_eq!(settle_typed(T2), None);
+
+    // 3. Call with explicit `returns: Some(1)` directly on `NewObject(T1)` yields `Role::Method`.
+    let non_void_eval = blocks(
+        0x120,
+        Returns::Void,
+        vec![ir::Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                at: 0x200,
+                name: "func_000200".to_owned(),
+            },
+            args: vec![Expr::NewObject(t1_vm), p(1)],
+            returns: Some(1),
+        })],
+    );
+    let project = settled(&types, &[non_void_eval, void_method]);
+    assert_eq!(project.members.get(&key(0x200)), Some(&method(T1, None)));
+}
+
+#[test]
+fn interface_slot_on_property_wrapped_virtual_call_reads_as_method() {
+    let mut project = Project::default();
+    project.types.insert(OBJECT, TypeFacts::default());
+    // T1 is an interface (no base); T2 is a class whose slot 4 returns T1.
+    project.types.insert(T1, facts(None, &[]));
+    project.types.insert(T2, sized(OBJECT, 24, &[(4, 0x150)]));
+    project
+        .slot_results
+        .insert(key(0x150), Kind::Object(T1.to_string()));
+
+    let prop_call = Expr::sugar(ExprSugar::Property, virtual_call(T2, 4, vec![p(1)]));
+    let iface_call = virtual_call(T1, 0, vec![prop_call]);
+    let done = ran(
+        &[eval(iface_call.clone())],
+        &project,
+        Options::default().without(Pass::Properties),
+    );
+    let expected = virtual_call(
+        T1,
+        0,
+        vec![Expr::sugar(
+            ExprSugar::Property,
+            Expr::sugar(ExprSugar::Method, virtual_call(T2, 4, vec![p(1)])),
+        )],
+    );
+    assert_eq!(done, [eval(Expr::sugar(ExprSugar::Method, expected))]);
+}

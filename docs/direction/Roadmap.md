@@ -3471,7 +3471,7 @@ with the edges, special links and cells it would break.
 that reference it, enforced by the API, with the three measurements below reported first.
 
 **Where it stands.** The three measurements are taken and the API is built on them.
-`openrage-cli navmesh` (`crates/tools/or-cli/src/navmesh_census.rs`) reads every `.ynv` the mounted
+`openrage-cli navmesh` (`crates/tools/or-cli/src/census/navmesh.rs`) reads every `.ynv` the mounted
 game loads, the last copy of each name the mount enumerates, and prints three tables; `--index`
 adds every cell's references. At `a439029e` with that census, a Legacy install mounts 10,583 copies
 of 4,477 names: 4,440 grid cells and 37 vehicle meshes that all state cell 10000, so 4,441 cell
@@ -4613,7 +4613,7 @@ Done in #68; the codec lives in `or-io` since #300. `or_io::codec::mesh` holds t
 (`VertexLayout` and `VertexReader`, over any `VertexSource`; `encode` writes a channel in place, and
 adding one changes the stride, which is a rebuild); `or_anim::skin` and `src/render/meshes.rs` adapt
 it, and `every_nibble_names_an_encoding` holds the FVF nibble decode. `openrage-cli channels`
-(`crates/tools/or-cli/src/vertex_census.rs`) counts which channels ship, beside a control.
+(`crates/tools/or-cli/src/census/vertex.rs`) counts which channels ship, beside a control.
 ⚠ Widening `or_renderer::MeshVertex` for a per-channel view costs 2.7× per vertex of every mesh for
 channels almost no buffer carries; repack the buffer for the selected channel instead.
 
@@ -4626,7 +4626,7 @@ Done in #91, #96 and #97. `or_io::codec::mesh` states the box rules (`model_aabb
 with `prefixed_above_one` ([the field types](OR_IO_Specification.md#field-types)). An import
 recomputes the boxes of every model it rewrites and keeps each shipped box's fourth lanes, which
 carry engine scratch no vertex reproduces. The drawable's own box is authored, so nothing rewrites it
-unasked; `openrage-cli bounds` (`crates/tools/or-cli/src/bounds_census.rs`) compares a recompute
+unasked; `openrage-cli bounds` (`crates/tools/or-cli/src/census/bounds.rs`) compares a recompute
 against what shipped, which is the only evidence a recompute is safe to offer. BVH construction is
 R41c's.
 
@@ -11322,7 +11322,7 @@ copies whose tables stay byte for byte, the only form of changed archive the gam
 accept. Since a console game cannot be hooked at runtime from the editor, OpenRage itself is the
 loader: applying the folder writes the archives the game reads.
 
-**Where it stands.** Built, in `crates/io/or-io/src/container/rpf/gta6_mods.rs` and the
+**Where it stands.** Built, in `crates/domain/or-project/src/gta6_mods.rs` and the
 `openrage-cli mod` verb. The manifest is read and written (unknown elements of another dialect
 skipped whole; a `GamePath` naming no archive, a `FilePath` leaving its mod folder, a nested
 archive as a row, and a manifest with no replacement refused); the mods of a folder are listed by

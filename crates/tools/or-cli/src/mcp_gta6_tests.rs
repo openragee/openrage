@@ -335,7 +335,7 @@ impl Fixture {
 fn in_process(line: &[String]) -> Result<(bool, String), String> {
     assert_eq!(line[0], "rpf9");
     Ok((
-        crate::rpf9::run(&line[1..]) == ExitCode::SUCCESS,
+        crate::rpf::rpf9::run(&line[1..]) == ExitCode::SUCCESS,
         line.join(" "),
     ))
 }

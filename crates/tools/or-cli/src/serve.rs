@@ -10,13 +10,13 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use or_io::container::rpf::crypto::RpfCryptoProvider;
 use or_title::{build_mounted_game, GtaInstall, MountedGame};
 
-use super::census_cap::{Cap, CapUnit};
 use super::keys::resolve_crypto;
 use super::search::{
     apply_filter, pack_infos, query_mounted, resolve_cutoff, resolve_game_root, search_raw,
     split_exts, HitFilter, Matcher, DEFAULT_MAX_HITS,
 };
-use super::wardrobe_exchange;
+use crate::census::cap::{Cap, CapUnit};
+use crate::wardrobe::exchange as wardrobe_exchange;
 
 pub(super) const MAX_INLINE_BYTES: usize = 8 * 1024 * 1024;
 

@@ -3320,6 +3320,7 @@ dependencies = [
  "or-job",
  "or-test-support",
  "or-title",
+ "quick-xml",
  "schemars",
  "serde",
  "serde_json",

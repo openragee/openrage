@@ -215,7 +215,7 @@ fn cmd_info(args: &[String]) -> Result<(), String> {
             _ if !entry.on_disk => "not on disk".to_string(),
             Some(name) => name.clone(),
             // A texture with no name is said with the model a harvest found to name it by key.
-            None => match super::gta6_names::texture_uses().get(&entry.key) {
+            None => match crate::gta6::names::texture_uses().get(&entry.key) {
                 Some(used) => format!("hash_{:016X} ({})", entry.key, use_label(used)),
                 None => format!("hash_{:016X}", entry.key),
             },
@@ -1008,7 +1008,7 @@ fn cmd_replace(args: &[String]) -> Result<(), String> {
     if let Some(kind) = coded {
         println!(
             "{}",
-            crate::gta6_texture_replace::coded_note(kind, pack.recoded(index))
+            crate::gta6::texture_replace::coded_note(kind, pack.recoded(index))
         );
     }
     if pack.is_relaid() {

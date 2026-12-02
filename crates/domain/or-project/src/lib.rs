@@ -23,6 +23,7 @@ mod dlc;
 pub mod extension;
 pub mod gta6;
 pub mod gta6_mod;
+pub mod gta6_mods;
 mod left_out;
 pub mod links;
 pub mod lock;

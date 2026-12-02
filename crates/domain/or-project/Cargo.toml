@@ -28,6 +28,8 @@ or-title.workspace = true
 or-job.workspace = true
 # The zip a mapping comes in as, listed from its directory and unpacked only when it is adopted; such a zip is deflated.
 zip = { workspace = true, features = ["deflate-flate2"] }
+# The `install.xml` manifest a GTA VI mods folder holds.
+quick-xml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -18,9 +18,9 @@
 //!
 //! Neither file is ours to redistribute: both are gitignored and a clean clone
 //! has neither. [`installed`] finds them through [`CORPUS_DIR_ENV`], then takes
-//! the 32-bit rows of the table `hashes mine` keeps in the configuration folder
-//! a host named with [`use_config_dir`], then the bundled name list
-//! (`data/gta6_parser_names.txt`, names only, hashed here) for what is left.
+//! the 32-bit rows of the table a host named with [`load_from`], then the bundled
+//! name list (`data/gta6_parser_names.txt`, names only, hashed here) for what is
+//! left.
 //!
 //! ⚠ A member or enum-value clear name carries no numeric hash in the file, and
 //! the engine hashes those either literally or case-folded (both occur). The
@@ -39,7 +39,8 @@ use serde::Deserialize;
 /// The directory holding `schema-named.json` and `resolved-names.tsv`.
 pub const CORPUS_DIR_ENV: &str = "OPENRAGE_PARSER_NAMES";
 const SCHEMA_NAMED_FILE: &str = "schema-named.json";
-const RESOLVED_NAMES_FILE: &str = "resolved-names.tsv";
+/// The flat `0xHHHHHHHH<TAB>name` file of recovered and mined names.
+pub const RESOLVED_NAMES_FILE: &str = "resolved-names.tsv";
 
 /// Why the recovered-name corpus could not be loaded.
 #[derive(Debug, thiserror::Error)]
@@ -272,30 +273,25 @@ impl ParserNames {
     }
 }
 
-/// The configuration folder [`installed`] reads the mined table of.
-static CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
+/// The mined names table [`installed`] reads.
+static MINED_TABLE: OnceLock<PathBuf> = OnceLock::new();
 
-/// Has [`installed`] read the class and member rows of [`mined_table`] under `config`; false, with a warning, after the first read or another folder.
-pub fn use_config_dir(config: &Path) -> bool {
-    if CONFIG_DIR.get().is_some_and(|dir| dir == config)
-        || (INSTALLED.get().is_none() && CONFIG_DIR.set(config.to_path_buf()).is_ok())
+/// Has [`installed`] read the class and member rows of `file`; false, with a warning, after the first read or another path.
+pub fn load_from(file: &Path) -> bool {
+    if MINED_TABLE.get().is_some_and(|path| path == file)
+        || (INSTALLED.get().is_none() && MINED_TABLE.set(file.to_path_buf()).is_ok())
     {
         return true;
     }
     tracing::warn!(
-        config = %config.display(),
-        "the parser names are already fixed, so the mined names under this folder are not read"
+        file = %file.display(),
+        "the parser names are already fixed, so the mined names at this file are not read"
     );
     false
 }
 
-/// The table `hashes mine` merges its rows into under the configuration folder `config`, which the GTA VI names cache reads too.
-pub fn mined_table(config: &Path) -> PathBuf {
-    config.join("gta6_names").join(RESOLVED_NAMES_FILE)
-}
-
-/// The recovered names of [`CORPUS_DIR_ENV`], of the configuration folder's
-/// mined table and of the bundled name list.
+/// The recovered names of [`CORPUS_DIR_ENV`], of the mined table named with
+/// [`load_from`], and of the bundled name list.
 ///
 /// ⚠ Resolved once: the hash index caches what this returns.
 pub fn installed() -> Option<&'static ParserNames> {
@@ -306,7 +302,7 @@ static INSTALLED: OnceLock<Option<ParserNames>> = OnceLock::new();
 
 fn discover() -> Option<ParserNames> {
     let corpus = std::env::var_os(CORPUS_DIR_ENV).map(PathBuf::from);
-    let mut names = match load_from(corpus.as_deref(), CONFIG_DIR.get().map(PathBuf::as_path)) {
+    let mut names = match load_sources(corpus.as_deref(), MINED_TABLE.get().map(PathBuf::as_path)) {
         Ok(names) => names,
         Err(error) => {
             tracing::warn!("the recovered parser names are unusable: {error}");
@@ -317,16 +313,19 @@ fn discover() -> Option<ParserNames> {
     (!names.is_empty()).then_some(names)
 }
 
-/// The names of the corpus folder `corpus`, then the 32-bit rows of [`mined_table`] under `config` for the hashes it leaves unnamed.
-pub fn load_from(corpus: Option<&Path>, config: Option<&Path>) -> Result<ParserNames, LoadError> {
+/// The names of the corpus folder `corpus`, then the 32-bit rows of `mined_table` for the hashes it leaves unnamed.
+fn load_sources(
+    corpus: Option<&Path>,
+    mined_table: Option<&Path>,
+) -> Result<ParserNames, LoadError> {
     let mut names = match corpus {
         Some(dir) => ParserNames::load_dir(dir)?,
         None => ParserNames::default(),
     };
     // Its 64-bit rows are entry names, which `parse_hash` reads as no hash; a 32-bit row is taken
     // only where its name hashes to it, so a stale or foreign row names nothing.
-    if let Some(config) = config {
-        if let Some(bytes) = read_optional(&mined_table(config))? {
+    if let Some(table) = mined_table {
+        if let Some(bytes) = read_optional(table)? {
             let text = String::from_utf8_lossy(&bytes);
             let hashed = |line: &&str| {
                 let mut cols = line.splitn(2, '\t');
@@ -449,9 +448,21 @@ mod tests {
     }
 
     #[test]
-    fn a_config_dir_named_after_the_names_are_read_is_refused() {
+    fn a_mined_table_named_after_the_names_are_read_is_refused() {
         let _ = installed();
-        assert!(!use_config_dir(Path::new("a folder named too late")));
+        assert!(!load_from(Path::new("a table named too late")));
+    }
+
+    #[test]
+    fn load_sources_reads_a_caller_supplied_file_directly() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("custom.tsv");
+        let hash = crate::hash::string_hash(b"widget_param");
+        let content = format!("0x{hash:08x}\twidget_param\n0xdeadbeef\tnot_matching\n");
+        std::fs::write(&file, content).unwrap();
+        let names = load_sources(None, Some(&file)).expect("custom table loads");
+        assert_eq!(names.name(hash), Some("widget_param"));
+        assert_eq!(names.name(0xdead_beef), None);
     }
 
     #[test]

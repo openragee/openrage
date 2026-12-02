@@ -136,11 +136,11 @@ fn try_cached_keys(cache_path: &Path, exe: Option<&Path>) -> Option<ResolvedCryp
 
 /// A GTA VI build's keys, which its own executable unlocks, with the names its hashes stand for: the provider its archives open with.
 fn resolve_gta6(exe: Option<&Path>) -> ResolvedCrypto {
-    match crate::gta6_keys::load(None, exe) {
+    match crate::gta6::keys::load(None, exe) {
         Ok(keys) => ResolvedCrypto {
             provider: Arc::new(or_io::container::rpf::Gta6Context {
                 keys: Arc::new(keys),
-                names: Arc::new(crate::rpf9::load_resolver(None)),
+                names: Arc::new(crate::rpf::rpf9::load_resolver(None)),
             }),
             awc_key: AwcKey::default(),
             notes: Vec::new(),

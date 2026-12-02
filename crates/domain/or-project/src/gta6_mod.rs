@@ -383,6 +383,13 @@ fn journal_path(install: &Path) -> PathBuf {
     install.join(STATE_DIR).join(JOURNAL_FILE)
 }
 
+/// Whether `install` holds any package-installer state or kept originals under `.openrage`.
+pub(crate) fn has_state(install: &Path) -> bool {
+    state_path(install).exists()
+        || journal_path(install).exists()
+        || install.join(STATE_DIR).join(ORIGINALS).exists()
+}
+
 /// Refused while a run that did not end has left its journal.
 fn not_interrupted(install: &Path) -> Result<(), ModError> {
     let at = journal_path(install);
@@ -641,6 +648,22 @@ fn no_leftovers(in_place: &Path) -> Result<(), ModError> {
     Ok(())
 }
 
+/// Refused where the mods-folder installer keeps a `.orp` original beside `archive`.
+fn no_sidecar_backup(install: &Path, archive: &str) -> Result<(), ModError> {
+    let backup = beside(&install.join(archive), crate::gta6_mods::BACKUP_SUFFIX);
+    if backup.exists() {
+        return Err(ModError::Archive {
+            archive: archive.to_owned(),
+            why: format!(
+                "{} is kept by `openrage-cli mod apply`; revert it with `openrage-cli mod \
+                 revert` first so neither installer overwrites the other's originals",
+                backup.display()
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// A row as the ordered list leaves it: the package that wins it, its parts and its new body.
 struct Row {
     package: String,
@@ -700,6 +723,7 @@ pub fn uninstall_all(install: &Path) -> Result<(), ModError> {
     no_unlisted(install, &state)?;
     for kept in state.archives.values() {
         check_installed(install, kept)?;
+        no_sidecar_backup(install, &kept.path)?;
         no_leftovers(&install.join(&kept.path))?;
     }
     let restores: Vec<Kept> = state.archives.values().cloned().collect();
@@ -728,6 +752,7 @@ fn prepare(
     no_unlisted(install, &old)?;
     for kept in old.archives.values() {
         check_installed(install, kept)?;
+        no_sidecar_backup(install, &kept.path)?;
     }
 
     // The last package to change a row wins it.
@@ -763,6 +788,9 @@ fn prepare(
         report.rows += rows.len();
         let applied = applied_digest(&rows);
         let previous = old.archives.get(&key);
+        // An archive installed before keeps the spelling its kept original is stored under.
+        let path = previous.map_or(path, |prev| prev.path.clone());
+        no_sidecar_backup(install, &path)?;
         let unchanged =
             previous.filter(|prev| prev.applied == applied && copy_in_place(install, prev));
         if let Some(prev) = unchanged {
@@ -770,8 +798,6 @@ fn prepare(
             state.archives.insert(key, prev.clone());
             continue;
         }
-        // An archive installed before keeps the spelling its kept original is stored under.
-        let path = previous.map_or(path, |prev| prev.path.clone());
         let in_place = install.join(&path);
         no_leftovers(&in_place)?;
         let kept = match previous {
@@ -1310,5 +1336,20 @@ mod tests {
         assert!(undo(&[(a.clone(), old.clone())]).is_empty());
         assert_eq!(std::fs::read(&a).unwrap(), b"original");
         assert_eq!(std::fs::read(&old).unwrap(), b"patched");
+    }
+
+    #[test]
+    fn a_sidecar_orp_backup_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let install = root.path();
+        let a = install.join("x64/a.rpf");
+        std::fs::create_dir_all(a.parent().unwrap()).unwrap();
+        std::fs::write(&a, b"modded").unwrap();
+        no_sidecar_backup(install, "x64/a.rpf").expect("no .orp beside archive");
+        std::fs::write(beside(&a, crate::gta6_mods::BACKUP_SUFFIX), b"original").unwrap();
+        let err = no_sidecar_backup(install, "x64/a.rpf")
+            .expect_err("a .orp backup kept by mod apply refuses the package installer");
+        assert!(matches!(err, ModError::Archive { .. }), "{err}");
+        assert!(err.to_string().contains("openrage-cli mod revert"), "{err}");
     }
 }

@@ -14,7 +14,11 @@ pub struct ParsedMeta {
 /// Has the metadata reader read the user's mined names; ⚠ called before any panel builds the hash index, which reads them once.
 pub fn read_the_mined_names() {
     if let Some(config) = crate::state::prefs::config_root() {
-        or_io::meta::binary::ragepar_names::use_config_dir(&config);
+        or_io::meta::binary::ragepar_names::load_from(
+            &config
+                .join("gta6_names")
+                .join(or_io::meta::binary::ragepar_names::RESOLVED_NAMES_FILE),
+        );
     }
 }
 

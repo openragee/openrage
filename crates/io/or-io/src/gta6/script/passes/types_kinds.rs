@@ -35,6 +35,8 @@ impl Lat {
                 false => Lat::Conflict,
             },
             (Lat::Is(a), Lat::Is(b)) if a == b => Lat::Is(a.clone()),
+            (Lat::Is(Kind::Hash), Lat::Is(Kind::U32))
+            | (Lat::Is(Kind::U32), Lat::Is(Kind::Hash)) => Lat::Is(Kind::Hash),
             // Of two integers that hold the same values, the wider is the one to declare.
             (Lat::Is(a), Lat::Is(b)) if takes_in(b, a) => Lat::Is(b.clone()),
             (Lat::Is(a), Lat::Is(b)) if takes_in(a, b) => Lat::Is(a.clone()),
@@ -144,6 +146,7 @@ pub(super) fn narrow(kind: &Kind) -> bool {
             | Kind::U16
             | Kind::I32
             | Kind::U32
+            | Kind::Hash
             | Kind::F32
     )
 }
@@ -153,7 +156,7 @@ pub(super) fn number_bytes(kind: &Kind) -> Option<u32> {
     match kind {
         Kind::I8 | Kind::U8 => Some(1),
         Kind::I16 | Kind::U16 => Some(2),
-        Kind::I32 | Kind::U32 | Kind::F32 => Some(4),
+        Kind::I32 | Kind::U32 | Kind::Hash | Kind::F32 => Some(4),
         _ => None,
     }
 }
@@ -194,7 +197,7 @@ pub(super) fn normal(kind: &Kind, bits: u64) -> bool {
         Kind::I16 => bits == bits as i16 as i64 as u64,
         Kind::U16 => bits <= u64::from(u16::MAX),
         Kind::I32 => bits == bits as i32 as i64 as u64,
-        Kind::U32 | Kind::F32 => bits <= u64::from(u32::MAX),
+        Kind::U32 | Kind::Hash | Kind::F32 => bits <= u64::from(u32::MAX),
         Kind::I64 | Kind::U64 | Kind::F64 => true,
         _ => false,
     }

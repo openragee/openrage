@@ -592,9 +592,16 @@ fn flow(
 
 /// Adds what one function's code shows of what each of its parameter cells reaches.
 pub fn of_function(project: &mut Project, f: &cfg::Function) {
+    if let Some((key, cells)) = read_function(f) {
+        project.reach.insert(key, cells);
+    }
+}
+
+/// What one function's code shows of what each of its parameter cells reaches, without mutating a project.
+pub(super) fn read_function(f: &cfg::Function) -> Option<(FunctionKey, BTreeMap<u32, Reach>)> {
     let params = f.head.params;
     if params == 0 || params > MAX_PARAMS || f.head.incomplete.is_some() {
-        return;
+        return None;
     }
     let holds = holders(f, params);
     let mut reading = Reading {
@@ -676,9 +683,7 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
         };
         cells.insert(cell, reach);
     }
-    project
-        .reach
-        .insert(FunctionKey::new(f.head.program, f.head.at), cells);
+    Some((FunctionKey::new(f.head.program, f.head.at), cells))
 }
 
 /// Moves the reaches of `from` into `into`: a function both hold keeps the first.

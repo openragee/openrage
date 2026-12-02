@@ -497,6 +497,12 @@ pub fn count_folder(folder: &Path, threads: usize) -> Result<(Constants, usize),
         .filter(|p| p.extension().is_some_and(|x| x == "cs"))
         .collect();
     files.sort();
+    if files.is_empty() {
+        return Err(format!(
+            "{}: no exported .cs files found (expected a folder written by `script export -o`)",
+            folder.display()
+        ));
+    }
     let next = AtomicUsize::new(0);
     let parts: Vec<Constants> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..threads.max(1))

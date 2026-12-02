@@ -845,11 +845,13 @@ fn a_field_of_four_bytes_stored_and_read_within_them_reads_as_a_variable_of_its_
     let (hides, text) = shaped_hidden(binder, shaped_lambda(narrow(Scalar::I32)), int.clone());
     assert!(hides, "{text}");
     // The variable is declared of the field's kind, so the cell given it is its low bytes unasked.
-    assert!(text.contains("int f_8 = p2;"), "{text}");
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
-    assert!(text.contains("func_000091((uint)f_8);"), "{text}");
+    assert!(text.contains("int local_4 = p2;"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("func_000091((uint)local_4);"), "{text}");
     assert!(
-        !text.contains("local_0") && !text.contains("type_00000000000000CD"),
+        !text.contains("local_0")
+            && !text.contains("f_8")
+            && !text.contains("type_00000000000000CD"),
         "{text}"
     );
 
@@ -899,9 +901,9 @@ fn a_field_of_two_cells_stored_and_read_whole_or_by_its_cells_reads_as_a_variabl
     let binder = shaped_maker(store.clone(), after);
     let (hides, text) = shaped_hidden(binder, shaped_lambda(whole), pair.clone());
     assert!(hides, "{text}");
-    assert!(text.contains("f_8 = func_000070();"), "{text}");
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
-    assert!(text.contains("func_000091(f_8[1]);"), "{text}");
+    assert!(text.contains("local_4 = func_000070();"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("func_000091(local_4[1]);"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
 
     // ⚠ Eight bytes of it read from its fourth byte on: the class stays.
@@ -1027,9 +1029,9 @@ fn a_field_whose_address_a_call_bounded_to_its_cell_is_handed_reads_as_a_variabl
     let bounded = reaching(8, false);
     assert!(hidden(&bounded));
     let text = written(&unit, &bounded, 0x40, None, true);
-    assert!(text.contains("f_8 = p2;"), "{text}");
-    assert!(text.contains("func_000095(&f_8);"), "{text}");
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("local_4 = p2;"), "{text}");
+    assert!(text.contains("func_000095(&local_4);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ A callee that may touch past the cell, one that keeps the address, and one no table bounds.
     assert!(!hidden(&reaching(16, false)));
@@ -1218,14 +1220,14 @@ fn a_closure_object_made_anew_each_round_of_a_loop_in_its_own_variable_has_its_l
     let (hides, text) = hidden(local(5));
     assert!(hides, "{text}");
     assert!(
-        text.contains("f_8 = local_5;") && text.contains("=> func_000080(f_8, p1);"),
+        text.contains("local_6 = local_5;") && text.contains("=> func_000080(local_6, p1);"),
         "{text}"
     );
     // ⚠ Declared in the loop's body: each round's lambda holds a variable of its own.
     let (before, within) = text.split_once("while (p1)").unwrap_or_default();
-    assert!(!before.contains("f_8"), "{text}");
+    assert!(!before.contains("local_6"), "{text}");
     assert!(within.trim_start().starts_with('{'), "{text}");
-    assert!(within.contains("Cell f_8 = local_5;"), "{text}");
+    assert!(within.contains("Cell local_6 = local_5;"), "{text}");
 }
 
 #[test]
@@ -1251,8 +1253,8 @@ fn a_narrow_field_of_the_outer_object_read_through_the_inner_one_reads_as_its_va
     unit.functions[0].function.body.insert(2, store);
     let (hidden, text) = hidden_and_written(&unit);
     assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{text}");
-    assert!(text.contains("int f_10 = p1;"), "{text}");
-    assert!(text.contains("func_000082(f_10);"), "{text}");
+    assert!(text.contains("int local_4 = p1;"), "{text}");
+    assert!(text.contains("func_000082(local_4);"), "{text}");
 }
 
 #[test]
@@ -1296,10 +1298,10 @@ fn a_making_that_builds_what_a_field_is_given_reads_as_the_field_given_what_it_b
     assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
     let text = written(&unit, &project, 0x40, None, true);
     assert!(
-        text.contains("f_8 = new type_00000000000000AB { f_8 = p2 };"),
+        text.contains("local_4 = new type_00000000000000AB { f_8 = p2 };"),
         "{text}"
     );
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ What it builds holds the object itself.
     let unit = unit_with_field(vec![making(local(0))], lambda_body());
@@ -1400,19 +1402,19 @@ fn a_narrow_field_reads_as_a_variable_that_holds_its_bytes_as_its_own_kind_widen
     // A uint read as a signed int: the variable is the uint, read as an int where the code does.
     let (hides, text) = narrow_of_kind(Kind::U32, Scalar::I32, Scalar::U32);
     assert!(hides, "{text}");
-    assert!(text.contains("uint f_8 = p2;"), "{text}");
-    assert!(text.contains("func_000091((int)f_8);"), "{text}");
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("uint local_4 = p2;"), "{text}");
+    assert!(text.contains("func_000091((int)local_4);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
     // A float: its bits, read as the float the lambda reads.
     let (hides, text) = narrow_of_kind(Kind::F32, Scalar::F32, Scalar::F32);
     assert!(hides, "{text}");
-    assert!(text.contains("f_8 = as_f32(p2);"), "{text}");
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("local_4 = as_f32(p2);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
     // Of no stated kind: the bytes widened by their sign, an int's.
     let (hides, text) = narrow_of_kind(Kind::Unknown, Scalar::U32, Scalar::I32);
     assert!(hides, "{text}");
-    assert!(text.contains("int f_8 = p2;"), "{text}");
-    assert!(text.contains("func_000091((uint)f_8);"), "{text}");
+    assert!(text.contains("int local_4 = p2;"), "{text}");
+    assert!(text.contains("func_000091((uint)local_4);"), "{text}");
 }
 
 #[test]
@@ -1456,8 +1458,8 @@ fn a_four_byte_int_field_stepped_reads_as_its_variable_stepped() {
     };
     let (hides, text) = stepped(Kind::I32);
     assert!(hides, "{text}");
-    assert!(text.contains("f_8++;"), "{text}");
-    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("local_4++;"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ A step of a float's four bytes works on its bits as an int: the class stays.
     let (hides, text) = stepped(Kind::F32);

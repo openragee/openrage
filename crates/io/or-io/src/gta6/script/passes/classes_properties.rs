@@ -1,8 +1,8 @@
 //! Properties: the accessors `get_X` and `set_X` of the runtime's types, of a slot and of a
 //! script's method, used as `receiver.X` and `receiver.X = value`, and `get_Item` and `set_Item`
 //! as `receiver[i]` and `receiver[i] = value`.
-//!
-//! ⚠ A name is the whole proof: a function of any other name is a method, whatever it does.
+
+// ⚠ A name is the whole proof: a function of any other name is a method, whatever it does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,7 @@ use crate::gta6::script::ir::{
     self, Callee, Expr, ExprSugar, FunctionKey, Head, Kind, Returns, TypeKey, Var, Width,
 };
 use crate::gta6::script::tree::{self, Stmt};
-use crate::gta6::script::{Context, Names, Project};
+use crate::gta6::script::{Context, Names, Pass, Project};
 
 use super::{slot_name, whole};
 use crate::gta6::script::passes::closures;
@@ -305,6 +305,51 @@ fn indexed(method: &Method, project: &Project) -> Option<(Accessor, Index, Writt
 // interface it implements each have, would be two members of one name too. An accessor that
 // makes a closure object stays a method, which may write the closure's lambdas where it binds
 // them.
+/// The interface `method` should be written as an explicit interface implementation of, when `class` has two or more non-static methods sharing the same declared name and parameter count (e.g., `IEnumerator<T>.get_Current` and `IEnumerator.get_Current`).
+pub(crate) fn explicit_interface(
+    class: &Class,
+    method: &Method,
+    cx: &Context<'_>,
+) -> Option<TypeKey> {
+    if !cx.options.on(Pass::Accessors)
+        || class.kind == crate::gta6::script::class::ClassKind::Interface
+        || method.is_static
+    {
+        return None;
+    }
+    let slot = method.slot?;
+    let iface = cx.project.interface_of(class.key, slot)?;
+    let my_name = declared_name(method, class.key, cx)?;
+    let my_params = method.function.head.params;
+    let mut earlier_same = false;
+    let mut earlier_same_iface = false;
+    for other in &class.methods {
+        if other.is_static || other.function.head.params != my_params {
+            continue;
+        }
+        if declared_name(other, class.key, cx) != Some(my_name) {
+            continue;
+        }
+        if other.function.head.at == method.function.head.at {
+            continue;
+        }
+        let other_slot = other.slot.unwrap_or(u32::MAX);
+        if other_slot < slot
+            || (other_slot == slot && other.function.head.at < method.function.head.at)
+        {
+            earlier_same = true;
+            if other
+                .slot
+                .and_then(|s| cx.project.interface_of(class.key, s))
+                == Some(iface)
+            {
+                earlier_same_iface = true;
+            }
+        }
+    }
+    (earlier_same && !earlier_same_iface).then_some(iface)
+}
+
 pub(super) fn declared(class: &mut Class, cx: &Context<'_>) {
     let owner = class.key;
     let accessors: Vec<Option<(Accessor, String)>> = (class.methods.iter())
@@ -320,8 +365,19 @@ pub(super) fn declared(class: &mut Class, cx: &Context<'_>) {
             continue;
         };
         let indexer = property == "Item";
-        let named = (accessors.iter().flatten()).filter(|(_, p)| p == property);
-        let alone = indexer || named.count() == 1;
+        let same_prop: Vec<&Method> = class
+            .methods
+            .iter()
+            .zip(&accessors)
+            .filter_map(|(m, a)| a.as_ref().filter(|(_, p)| p == property).map(|_| m))
+            .collect();
+        let all_getters_distinct_explicit = same_prop.len() > 1
+            && same_prop.iter().all(|m| {
+                *accessor == Accessor::Get
+                    && (m.function.head.at == same_prop[0].function.head.at
+                        || explicit_interface(class, m, cx).is_some())
+            });
+        let alone = indexer || same_prop.len() == 1 || all_getters_distinct_explicit;
         let head = &method.function.head;
         let received = u32::from(!method.is_static && head.params > 0);
         let passed = head.params - received;

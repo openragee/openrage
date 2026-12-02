@@ -1350,13 +1350,18 @@ impl<'f> Machine<'f> {
         let slot = match callee {
             Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
                 .and_then(|ty| self.project.slot(ty, *slot))
-                .filter(|held| !self.project.stated.slots.contains(held))
-                .and_then(|held| self.project.slot_results.get(&held))
+                .and_then(|held| {
+                    (!self.project.stated.slots.contains(&held))
+                        .then(|| self.project.slot_results.get(&held))
+                        .flatten()
+                        .or_else(|| self.project.slot_widths.get(&held))
+                })
                 .cloned(),
             _ => None,
         };
         let stated =
             stated.filter(|_| script.is_none_or(|key| !self.project.stated.results.contains(&key)));
+        let result_width = script.and_then(|key| self.project.result_widths.get(&key));
         // ⚠ The result of a native proved only ever tested for zero is another nonzero cell where
         // a run holds that proof to the code: a function that reads more of it does otherwise.
         let truth = self.proving == Proving::Truths
@@ -1364,6 +1369,9 @@ impl<'f> Machine<'f> {
         match (stated, self.yielded(mix2(mix2(self.seed, id), n), returns)) {
             (Some(stated), Val::One(cell)) if stated.result != Kind::Unknown => {
                 Val::One(widened(&stated.result, cell))
+            }
+            (_, Val::One(cell)) if result_width.is_some() => {
+                Val::One(result_width.map_or(cell, |kind| widened(kind, cell)))
             }
             (None, Val::One(cell)) if slot.is_some() => {
                 Val::One(slot.map_or(cell, |kind| widened(&kind, cell)))
@@ -2467,8 +2475,11 @@ fn proofs_held(
     }
     // A call through a slot yields what every function of the slot's line is said to return.
     let own = FunctionKey::new(read.head.program, read.head.at);
-    let slot = project.slot_results.get(&own);
-    if let Some(kind) = slot.filter(|_| !project.stated.slots.contains(&own)) {
+    let slot = (!project.stated.slots.contains(&own))
+        .then(|| project.slot_results.get(&own))
+        .flatten()
+        .or_else(|| project.slot_widths.get(&own));
+    if let Some(kind) = slot {
         for (input, run) in was {
             let one = run.events.iter().find_map(|event| match event {
                 Event::Return(cells) if cells.len() == 1 => cells.first().copied(),
@@ -2660,16 +2671,20 @@ pub(crate) fn check_blocks(
     // ⚠ A callee's result is made up as its signature says it widens, so the signature of this
     // function is held to what its own code returned: a proof that is wrong is found here.
     let own = FunctionKey::new(read.head.program, read.head.at);
-    let signature = cx.project.signatures.get(&own);
-    if let Some(stated) = signature.filter(|_| !cx.project.stated.results.contains(&own)) {
+    let result_kind = (!cx.project.stated.results.contains(&own))
+        .then(|| cx.project.signatures.get(&own))
+        .flatten()
+        .map(|s| &s.result)
+        .filter(|k| **k != Kind::Unknown)
+        .or_else(|| cx.project.result_widths.get(&own));
+    if let Some(kind) = result_kind {
         for (input, run) in &was {
             let one = run.events.iter().find_map(|event| match event {
                 Event::Return(cells) if cells.len() == 1 => cells.first().copied(),
                 _ => None,
             });
-            let told = |cell: &u64| widened(&stated.result, *cell) == *cell;
+            let told = |cell: &u64| widened(kind, *cell) == *cell;
             if let Some(cell) = one.filter(|cell| !told(cell) && !run.unstated.contains(cell)) {
-                let kind = &stated.result;
                 return Err(format!(
                     "signature, {input}: {cell:X} is returned, and is no {kind:?}"
                 ));

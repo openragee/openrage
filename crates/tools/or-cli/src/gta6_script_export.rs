@@ -161,12 +161,31 @@ enum Against<'a> {
     File(&'a str),
 }
 
-/// What the first pass keeps of one program.
-pub(super) struct Stated {
+/// What the first pass keeps of one program during project build.
+struct Parsed {
     /// The program's tables; its code is dropped.
     program: Program,
     /// Why the program gave no part of the project, where it gave none.
     left_out: Option<String>,
+}
+
+/// The minimal per-program metadata retained after project build for reporting and `scripts.json`.
+pub(super) struct Stated {
+    program: u32,
+    functions: usize,
+    imports: Vec<u32>,
+    left_out: Option<String>,
+}
+
+impl Stated {
+    fn from_parsed(parsed: Parsed) -> Self {
+        Stated {
+            program: parsed.program.program,
+            functions: parsed.program.functions.len(),
+            imports: parsed.program.imports.iter().map(|i| i.program).collect(),
+            left_out: parsed.left_out,
+        }
+    }
 }
 
 pub(super) fn run(asked: &Asked) -> Result<(String, bool), String> {
@@ -250,7 +269,17 @@ pub fn exported(
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     }
 
-    let (mut project, stated) = built(bodies, &mut names, &options, threads, asks.unread, &|_| {});
+    let (mut project, stated) = built(
+        bodies,
+        &mut names,
+        &options,
+        threads,
+        asks.unread,
+        &|line| {
+            super::super::note(&line);
+        },
+    );
+    let lift_index = or_io::gta6::script::lift::Index::of(&project);
     // The `async` methods programs call across each other: what each shows, then what all agree on,
     // before any is written.
     let shown = largest_first(
@@ -258,8 +287,16 @@ pub fn exported(
         |body| body.bytes.len(),
         threads,
         |body| {
-            guarded(|| Ok(super::across(&body.bytes, &names, &project, options)))
-                .unwrap_or_default()
+            guarded(|| {
+                Ok(super::across_with(
+                    &body.bytes,
+                    &names,
+                    &project,
+                    options,
+                    &lift_index,
+                ))
+            })
+            .unwrap_or_default()
         },
     );
     let unshown = shown.iter().filter(|shown| shown.is_none()).count();
@@ -293,7 +330,7 @@ pub fn exported(
     let mut used = BTreeSet::new();
     let files: Vec<Option<String>> = (stated.iter())
         .map(|stated| {
-            let stem = stem_of(&names, stated.as_ref().ok()?.program.program);
+            let stem = stem_of(&names, stated.as_ref().ok()?.program);
             // A second program of one name takes `_2`, in the order the programs were found.
             let (mut file, mut n) = (format!("{stem}.cs"), 1);
             while !used.insert(file.to_ascii_lowercase()) {
@@ -311,7 +348,7 @@ pub fn exported(
     };
     let now: Vec<(Option<String>, Option<&str>)> = (stated.iter().zip(&files))
         .map(|(stated, file)| {
-            let program = stated.as_ref().ok().map(|s| super::hex(s.program.program));
+            let program = stated.as_ref().ok().map(|s| super::hex(s.program));
             (program, file.as_deref())
         })
         .collect();
@@ -351,7 +388,7 @@ pub fn exported(
                 said: asks.said,
                 conventions: out.map(|_| CONVENTIONS_FILE),
             };
-            let (text, stats) = super::decompiled(&job.body.bytes, &ask)?;
+            let (text, stats) = super::decompiled_with(&job.body.bytes, &ask, &lift_index)?;
             let change = compared(asks.since, job.against, &text);
             // A source the earlier export wrote alike is not written again.
             if let (Some(file), false) = (job.file.as_deref(), change == Some(Change::Same)) {
@@ -401,10 +438,11 @@ pub fn exported(
                 format!("failed: {why}")
             }
         };
-        let program = stated.map(|stated| &stated.program);
-        let imports = |p: &Program| -> Vec<String> {
-            let imports = p.imports.iter();
-            imports.map(|import| super::hex(import.program)).collect()
+        let imports = |s: &Stated| -> Vec<String> {
+            s.imports
+                .iter()
+                .map(|program| super::hex(*program))
+                .collect()
         };
         let wrote = outcome.as_ref().ok();
         let change = wrote.and_then(|wrote| wrote.change.as_ref());
@@ -413,17 +451,17 @@ pub fn exported(
         }
         rows.push(Row {
             file: file.clone().filter(|_| outcome.is_ok()),
-            program: program.map(|p| super::hex(p.program)),
-            name: program
-                .and_then(|p| names.program(u64::from(p.program)))
+            program: stated.map(|s| super::hex(s.program)),
+            name: stated
+                .and_then(|s| names.program(u64::from(s.program)))
                 .map(str::to_owned),
             read: body.label.clone(),
             archive: body.archive.clone(),
             entry: (body.entry.as_ref()).map(|entry| format!("0x{:016x}", entry.name64)),
-            functions: program.map_or(0, |p| p.functions.len()),
+            functions: stated.map_or(0, |s| s.functions),
             classes: wrote.map_or(0, |wrote| wrote.classes),
             not_lifted: wrote.map_or_else(Vec::new, |wrote| wrote.unlifted.clone()),
-            imports: program.map_or_else(Vec::new, imports),
+            imports: stated.map_or_else(Vec::new, imports),
             status,
             since: change.map(Change::key),
         });
@@ -714,17 +752,24 @@ fn table(programs: usize, failed: usize, alone: usize, classes: usize, s: &Stats
         .collect()
 }
 
-/// Reads one program, and its part of the project where it gives one.
+/// Reads one program once, and its part of the project where it gives one.
 // A program whose part is refused is still decompiled, with what the other programs state.
-fn first(bytes: &[u8], tables: &index::Tables) -> Result<(Stated, Option<Project>), String> {
+fn first(
+    bytes: &[u8],
+    tables: &index::Tables,
+    lift_index: &or_io::gta6::script::lift::Index,
+) -> Result<(Parsed, Option<Project>), String> {
     let mut program = Program::read(bytes).map_err(|e| e.to_string())?;
-    // Only its tables are kept: the code of every program at once is the size of the build's scripts.
+    let part = index::of_program_in_program(&mut program, tables, lift_index);
+    // Only its tables are kept until slot derivation: the code of every program at once is the size of the build's scripts.
     program.code = Vec::new();
-    let (part, left_out) = match index::of_program_in(bytes, tables) {
-        Ok(part) => (Some(part), None),
-        Err(why) => (None, Some(why.to_string())),
-    };
-    Ok((Stated { program, left_out }, part))
+    Ok((
+        Parsed {
+            program,
+            left_out: None,
+        },
+        Some(part),
+    ))
 }
 
 /// One program of the second pass: its body, what the first pass kept of it, the file its source goes to, and what that source is compared with.
@@ -940,87 +985,107 @@ pub(super) fn built(
     said: &(dyn Fn(String) + Sync),
 ) -> (Project, Vec<Result<Stated, String>>) {
     let size = |body: &Body| body.bytes.len();
-    // The first pass: what the programs state of each other, then what the code of each shows.
-    let tables = or_io::gta6::script::par::pooled(threads, || {
-        index::tables(bodies.iter().map(|body| body.bytes.as_slice()))
-    });
-    let counted = Counted::new("first reading", bodies.len(), said);
-    let firsts = pooled_largest_first(bodies, size, threads, |body| {
-        let one = guarded(|| first(&body.bytes, &tables));
-        counted.one();
-        one
-    });
-    let mut parts = Vec::new();
-    let mut stated = Vec::with_capacity(bodies.len());
-    for (one, body) in firsts.into_iter().zip(bodies.iter()) {
-        // ⚠ A program that gives no part still runs its code, which may call into any other.
-        if !matches!(&one, Ok((_, Some(_)))) {
-            let unread = guarded(|| Ok(index::unread_part(&body.bytes)));
-            parts.extend(unread.ok().flatten());
-        }
-        stated.push(one.map(|(kept, part)| {
-            // A type's members are named in every program that uses the type, so all are bound before any is written.
-            super::bind(names, &kept.program);
-            // A word with no hash names a program only where the entry's 64-bit hash is of the same name.
-            if let Some(entry) = &body.entry {
-                names.bind_program(kept.program.program, entry.name64);
-            }
-            parts.extend(part);
-            kept
-        }));
-    }
-    if unread {
-        let programs: Vec<u32> = parts
-            .iter()
-            .flat_map(|p| p.programs.keys().copied())
-            .collect();
-        parts.push(index::unread_entry(&programs));
-    }
-    let mut project = index::merge(parts);
-    if options.on(or_io::gta6::script::Pass::NativeTypes) {
-        or_io::gta6::script::project::signatures::state_natives(&mut project, names);
-    }
-    // What the code shows through the variables and receivers the whole project types.
-    for pass in READINGS {
-        let counted = Counted::new(pass, bodies.len(), said);
-        let reading = index::for_reading(&project);
-        let typed = pooled_largest_first(bodies, size, threads, |body| {
-            let one = guarded(|| {
-                index::typed_part(&body.bytes, &tables, &reading).map_err(|e| e.to_string())
-            });
+    // Share one worker pool across tables, first reading and every typed reading.
+    or_io::gta6::script::par::pooled(threads, || {
+        // The first pass: what the programs state of each other, then what the code of each shows.
+        let tables = index::tables(bodies.iter().map(|body| body.bytes.as_slice()));
+        let table_index = or_io::gta6::script::lift::Index::of(tables.project());
+        let counted = Counted::new("first reading", bodies.len(), said);
+        let firsts = in_pool_largest_first(bodies, size, |body| {
+            let one = guarded(|| first(&body.bytes, &tables, &table_index));
             counted.one();
             one
         });
-        drop(reading);
-        index::refine(
-            &mut project,
-            typed.into_iter().filter_map(Result::ok).collect(),
+        drop(table_index);
+        let mut parts = Vec::new();
+        let mut parsed = Vec::with_capacity(bodies.len());
+        for (one, body) in firsts.into_iter().zip(bodies.iter()) {
+            // ⚠ A program that gives no part still runs its code, which may call into any other.
+            if !matches!(&one, Ok((_, Some(_)))) {
+                let unread = guarded(|| Ok(index::unread_part(&body.bytes)));
+                parts.extend(unread.ok().flatten());
+            }
+            parsed.push(one.map(|(kept, part)| {
+                // A type's members are named in every program that uses the type, so all are bound before any is written.
+                super::bind(names, &kept.program);
+                // A word with no hash names a program only where the entry's 64-bit hash is of the same name.
+                if let Some(entry) = &body.entry {
+                    names.bind_program(kept.program.program, entry.name64);
+                }
+                parts.extend(part);
+                kept
+            }));
+        }
+        if unread {
+            let programs: Vec<u32> = parts
+                .iter()
+                .flat_map(|p| p.programs.keys().copied())
+                .collect();
+            parts.push(index::unread_entry(&programs));
+        }
+        let mut project = index::merge(parts);
+        if options.on(or_io::gta6::script::Pass::NativeTypes) {
+            or_io::gta6::script::project::signatures::state_natives(&mut project, names);
+        }
+        // What the code shows through the variables and receivers the whole project types.
+        if options.on(or_io::gta6::script::Pass::FieldLayouts) {
+            for pass in READINGS {
+                let counted = Counted::new(pass, bodies.len(), said);
+                let reading = index::for_reading(&project);
+                let reading_index = or_io::gta6::script::lift::Index::of(&reading);
+                let typed = in_pool_largest_first(bodies, size, |body| {
+                    let one = guarded(|| {
+                        index::typed_part_with_index(
+                            &body.bytes,
+                            &tables,
+                            &reading,
+                            &project,
+                            names,
+                            &reading_index,
+                        )
+                        .map_err(|e| e.to_string())
+                    });
+                    counted.one();
+                    one
+                });
+                drop(reading_index);
+                drop(reading);
+                index::refine(
+                    &mut project,
+                    typed.into_iter().filter_map(Result::ok).collect(),
+                );
+            }
+        }
+        // Nothing is proved out of reach of a program that did not read.
+        if unread {
+            index::left_unread(&mut project);
+        }
+        or_io::gta6::script::project::signatures::switched(&mut project, options);
+        let held = parsed.iter().filter_map(|one| one.as_ref().ok());
+        let derived = or_io::gta6::script::names::slots::derive(
+            names,
+            held.map(|k| &k.program),
+            &project,
+            options,
         );
-    }
-    // Nothing is proved out of reach of a program that did not read.
-    if unread {
-        index::left_unread(&mut project);
-    }
-    or_io::gta6::script::project::signatures::switched(&mut project, options);
-    let held = stated.iter().filter_map(|one| one.as_ref().ok());
-    let derived = or_io::gta6::script::names::slots::derive(
-        names,
-        held.map(|k| &k.program),
-        &project,
-        options,
-    );
-    if derived.named > 0 {
-        said(format!("slots: {derived}"));
-    }
-    let handed: usize = project.handed.values().map(|cells| cells.len()).sum();
-    let listed: usize = project.stated.cells.values().map(|cells| cells.len()).sum();
-    said(format!(
-        "parameters typed by their calls: {handed} cell(s), {listed} of them on a natives list's word; results by their returns: {}, {} of them on the list's word; in {} round(s)",
-        project.returned.len(),
-        project.stated.results.len(),
-        project.arguments.rounds()
-    ));
-    (project, stated)
+        if derived.named > 0 {
+            said(format!("slots: {derived}"));
+        }
+        let handed: usize = project.handed.values().map(|cells| cells.len()).sum();
+        let listed: usize = project.stated.cells.values().map(|cells| cells.len()).sum();
+        said(format!(
+            "parameters typed by their calls: {handed} cell(s), {listed} of them on a natives list's word; results by their returns: {}, {} of them on the list's word; in {} round(s)",
+            project.returned.len(),
+            project.stated.results.len(),
+            project.arguments.rounds()
+        ));
+        project.trim_scratch();
+        let stated = parsed
+            .into_iter()
+            .map(|one| one.map(Stated::from_parsed))
+            .collect();
+        (project, stated)
+    })
 }
 
 /// The project of `bodies` built as [`built`] builds it, kept in memory, with how many of the bodies gave it no part.
@@ -1092,27 +1157,24 @@ fn largest_first<I: Sync, T: Send>(
     placed.into_iter().flatten().collect()
 }
 
-/// What `each` gives for every item, in the items' order, the items of most `size` started first on a pool of `threads` threads, which the functions of one item spread over too.
-fn pooled_largest_first<I: Sync, T: Send>(
+/// What `each` gives for every item, in the items' order, the items of most `size` started first on the caller's pool, which the functions of one item spread over too.
+fn in_pool_largest_first<I: Sync, T: Send>(
     items: &[I],
     size: impl Fn(&I) -> usize + Sync + Send,
-    threads: usize,
     each: impl Fn(&I) -> T + Sync + Send,
 ) -> Vec<T> {
-    or_io::gta6::script::par::pooled(threads, || {
-        let mut order: Vec<usize> = (0..items.len()).collect();
-        // Stable, so that items of one size keep their own order.
-        order.sort_by_key(|n| Reverse(items.get(*n).map_or(0, &size)));
-        let done = or_io::gta6::script::par::map(order.clone(), |n| items.get(n).map(&each));
-        let mut placed: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
-        for (n, result) in order.iter().zip(done) {
-            if let Some(place) = placed.get_mut(*n) {
-                *place = result;
-            }
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    // Stable, so that items of one size keep their own order.
+    order.sort_by_key(|n| Reverse(items.get(*n).map_or(0, &size)));
+    let done = or_io::gta6::script::par::map(order.clone(), |n| items.get(n).map(&each));
+    let mut placed: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
+    for (n, result) in order.iter().zip(done) {
+        if let Some(place) = placed.get_mut(*n) {
+            *place = result;
         }
-        // Every place was given its item's result once, so none is left out.
-        placed.into_iter().flatten().collect()
-    })
+    }
+    // Every place was given its item's result once, so none is left out.
+    placed.into_iter().flatten().collect()
 }
 
 /// What `work` gives, a fault in it turned into its body's failure.

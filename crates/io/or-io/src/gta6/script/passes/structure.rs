@@ -1,32 +1,32 @@
 //! Structure: blocks back into ifs, loops and switches.
-//!
-//! `graph` rewrites the blocks where a compiler spread one construct over several, `layout` puts
-//! them in the order a source would state them, and `region` writes each jump as the construct
-//! that explains it or as a `goto`.
-//!
-//! ⚠ No block is copied and none that holds a statement is dropped, so every statement comes out
-//! once. `Stats::gotos_out` counts the jumps left as `goto`, on the finished tree.
-//!
-//! The pass `gotos` adds the rules that take out a `goto` the above leaves: a sparse switch whose
-//! halves each end in a `return` of their own in `graph`, four choices of region in `region`,
-//! and the rewrites of the finished statements in `cases`, `exits` and `tails`. ⚠ With it on, a tail of a
-//! few statements that leaves is written at each `goto` to it, so a statement may come out more
-//! than once, which `Stats::statements_out` then counts. So may a `switch` body of a few
-//! assignments and a statement that leaves, written again at the end of a body that runs into it,
-//! and one or two assignments with no call that an `if` runs on into, written at the end of each
-//! of its arms. ⚠ A loop's test with no effect may be evaluated once more after the loop, to
-//! tell a jump out of it from running out.
-//!
-//! With the pass `tails` on, a `goto` to code of a few simple statements with no call that then
-//! leaves alike from where the `goto` stands is written as a copy of that code: ⚠ those
-//! statements come out more than once, which the header says, and code no jump reaches any more
-//! is dropped.
-//!
-//! With the pass `for` on, a loop whose last `if` steps its counter in one arm and leaves in the
-//! other puts the arm that leaves first, so that the source level reads the loop as a `for`.
-//!
-//! The pass `conditions` writes an `if` whose two arms only give one variable a truth as that
-//! assignment (`x = a || b`, `x = c ? 1 : 0`), and an `if` that holds only an `if` as `a && b`.
+
+// `graph` rewrites the blocks where a compiler spread one construct over several, `layout` puts
+// them in the order a source would state them, and `region` writes each jump as the construct
+// that explains it or as a `goto`.
+//
+// ⚠ No block is copied and none that holds a statement is dropped, so every statement comes out
+// once. `Stats::gotos_out` counts the jumps left as `goto`, on the finished tree.
+//
+// The pass `gotos` adds the rules that take out a `goto` the above leaves: a sparse switch whose
+// halves each end in a `return` of their own in `graph`, four choices of region in `region`,
+// and the rewrites of the finished statements in `cases`, `exits` and `tails`. ⚠ With it on, a tail of a
+// few statements that leaves is written at each `goto` to it, so a statement may come out more
+// than once, which `Stats::statements_out` then counts. So may a `switch` body of a few
+// assignments and a statement that leaves, written again at the end of a body that runs into it,
+// and one or two assignments with no call that an `if` runs on into, written at the end of each
+// of its arms. ⚠ A loop's test with no effect may be evaluated once more after the loop, to
+// tell a jump out of it from running out.
+//
+// With the pass `tails` on, a `goto` to code of a few simple statements with no call that then
+// leaves alike from where the `goto` stands is written as a copy of that code: ⚠ those
+// statements come out more than once, which the header says, and code no jump reaches any more
+// is dropped.
+//
+// With the pass `for` on, a loop whose last `if` steps its counter in one arm and leaves in the
+// other puts the arm that leaves first, so that the source level reads the loop as a `for`.
+//
+// The pass `conditions` writes an `if` whose two arms only give one variable a truth as that
+// assignment (`x = a || b`, `x = c ? 1 : 0`), and an `if` that holds only an `if` as `a && b`.
 
 #[path = "structure_cases.rs"]
 mod cases;

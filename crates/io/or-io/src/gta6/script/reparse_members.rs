@@ -38,9 +38,46 @@ impl Parser<'_> {
             }
             false => {
                 self.ident()?;
+                while self.is("<") || self.is(".") {
+                    if self.is("<") {
+                        let mut depth = 0u32;
+                        loop {
+                            if self.eat("<")? {
+                                depth += 1;
+                            } else if self.eat(">")? {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            } else if self.tok == Tok::End {
+                                return Err(ReparseError::Syntax {
+                                    line: self.line,
+                                    what: "unterminated generic interface name".to_owned(),
+                                });
+                            } else {
+                                self.bump()?;
+                            }
+                        }
+                    }
+                    self.expect(".")?;
+                    if self.word("this") {
+                        self.bump()?;
+                        self.expect("[")?;
+                        self.modifiers()?;
+                        self.ty()?;
+                        let index = self.ident()?.to_owned();
+                        self.expect("]")?;
+                        return self.declaration_body(Some(index));
+                    }
+                    self.ident()?;
+                }
                 None
             }
         };
+        self.declaration_body(index)
+    }
+
+    fn declaration_body(&mut self, index: Option<String>) -> Result<Declared, ReparseError> {
         let (mut get, mut set) = (None, None);
         if self.eat("=>")? {
             let line = self.line;

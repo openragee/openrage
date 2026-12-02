@@ -254,6 +254,56 @@ fn unrowed(project: &Project, ty: TypeKey, offset: u32, bytes: u32) -> Option<Ty
     layouts::declarer(&project.types, ty, &row)
 }
 
+/// The type that declares the field starting at `offset` of an object of type `ty`, regardless of width.
+fn field_at(project: &Project, ty: TypeKey, offset: u32) -> Option<TypeKey> {
+    let mut ty = ty;
+    for _ in 0..BASES {
+        let rows = project.fields.get(&ty).into_iter().flatten();
+        if rows.into_iter().any(|field| field.offset == offset) {
+            return Some(ty);
+        }
+        let facts = project.types.get(&ty)?;
+        if facts.is_value() {
+            return None;
+        }
+        ty = facts.base?;
+    }
+    None
+}
+
+/// The script value type held in place by an array element address `addr`, whether the array is a local variable or a field load.
+fn element_value_type(project: &Project, bases: &Bases, addr: &Expr) -> Option<TypeKey> {
+    if let Some(array) = layouts::element_array(addr) {
+        return bases.elements.get(&array).copied();
+    }
+    let Expr::Call {
+        callee: ir::Callee::Intrinsic { name, .. },
+        args,
+        ..
+    } = addr
+    else {
+        return None;
+    };
+    let [array, _] = args.as_slice() else {
+        return None;
+    };
+    if name != "array_element_address" {
+        return None;
+    }
+    let Expr::Sugar {
+        kind: ExprSugar::Field { owner },
+        e,
+    } = array
+    else {
+        return None;
+    };
+    let Expr::Load { offset, .. } = &**e else {
+        return None;
+    };
+    let field = project.field(*owner, *offset)?;
+    layouts::element_of(project, &field.kind)
+}
+
 /// The type that declares the field an access of `bytes` bytes at `offset` through `addr` is of, where `addr` points at an object of known type or at an element of an array of values of one.
 fn declared(
     project: &Project,
@@ -262,10 +312,10 @@ fn declared(
     offset: u32,
     bytes: u32,
 ) -> Option<TypeKey> {
-    let element = layouts::element_array(addr).and_then(|array| bases.elements.get(&array));
+    let element = element_value_type(project, bases, addr);
     let ty = match element {
         // ⚠ All of an element is the element, which is no field of it: an enum's value is one.
-        Some(ty) if layouts::within_element(project, *ty, offset, bytes) => *ty,
+        Some(ty) if layouts::within_element(project, ty, offset, bytes) => ty,
         Some(_) => return None,
         None => pointee(project, &bases.objects, addr)?,
     };
@@ -393,8 +443,8 @@ fn fold(stmt: &mut tree::Stmt, project: &Project, bases: &Bases) {
     }
 }
 
-/// Reads each load in `top` of a field the layouts have as the field; returns how many.
-fn loads(top: &mut Expr, project: &Project, bases: &Bases) -> usize {
+/// Reads each load in `top` of a field the layouts have as the field, and field addresses `&f_X.f_Y` through a typed reference field; returns how many.
+fn loads(top: &mut Expr, project: &Project, bases: &Bases, layouts: bool) -> usize {
     let mut read = 0;
     top.walk_mut(&mut |e| {
         let owner = match &*e {
@@ -404,6 +454,25 @@ fn loads(top: &mut Expr, project: &Project, bases: &Bases) -> usize {
                 offset,
                 bytes,
             } => declared(project, bases, addr, *offset, *bytes),
+            Expr::ByteOffset { addr, offset }
+                if layouts
+                    && matches!(
+                        &**addr,
+                        Expr::Sugar {
+                            kind: ExprSugar::Field { .. },
+                            ..
+                        }
+                    ) =>
+            {
+                let off = match &**offset {
+                    Expr::Const(c) => u32::try_from(c.bits).ok(),
+                    _ => None,
+                };
+                off.and_then(|off| {
+                    let ty = pointee(project, &bases.objects, addr)?;
+                    field_at(project, ty, off)
+                })
+            }
             _ => None,
         };
         if let Some(owner) = owner {
@@ -428,7 +497,7 @@ pub fn run(f: &mut tree::Function, cx: &Context<'_>, _stats: &mut Stats) {
     if !cx.options.on(Pass::Fields) || f.head.incomplete.is_some() {
         return;
     }
-    let done = apply(f, cx.project);
+    let done = apply_with(f, cx.project, cx.options.on(Pass::FieldLayouts));
     tracing::trace!(
         function = %f.head.name,
         loads = done.loads,
@@ -437,8 +506,7 @@ pub fn run(f: &mut tree::Function, cx: &Context<'_>, _stats: &mut Stats) {
     );
 }
 
-/// [`run`] whatever the options say, with the count of what it did.
-pub(crate) fn apply(f: &mut tree::Function, project: &Project) -> Found {
+fn apply_with(f: &mut tree::Function, project: &Project, layouts: bool) -> Found {
     let mut done = Found::default();
     if project.fields.is_empty() {
         return done;
@@ -450,8 +518,12 @@ pub(crate) fn apply(f: &mut tree::Function, project: &Project) -> Found {
     let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
     while let Some(list) = work.pop() {
         for stmt in list {
-            fold(stmt, project, &bases);
-            tree::own_exprs_mut(stmt, &mut |top| done.loads += loads(top, project, &bases));
+            if layouts {
+                fold(stmt, project, &bases);
+            }
+            tree::own_exprs_mut(stmt, &mut |top| {
+                done.loads += loads(top, project, &bases, layouts)
+            });
             let owner = match &*stmt {
                 tree::Stmt::Simple(s) => stored(project, &bases, s),
                 _ => None,

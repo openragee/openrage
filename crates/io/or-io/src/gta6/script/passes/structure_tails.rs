@@ -1,13 +1,13 @@
 //! The `gotos` rules over the finished statements: a `goto` that says nothing goes, and a `goto`
 //! to a short tail that leaves is that tail.
-//!
-//! ⚠ The second writes statements twice, which nothing else in the pass does: a tail of at most
-//! [`TAIL`] simple statements and the statement that leaves, copied to each `goto` that names it.
-//! Each path still runs one copy and then leaves as the tail did, so what runs is what ran.
-//!
-//! The pass `tails` adds [`landed`]: a `goto` to code that leaves after at most [`LANDED`] simple
-//! statements with no call, followed through the ends of lists, `break`s of other constructs and
-//! jumps, is that code.
+
+// ⚠ The second writes statements twice, which nothing else in the pass does: a tail of at most
+// [`TAIL`] simple statements and the statement that leaves, copied to each `goto` that names it.
+// Each path still runs one copy and then leaves as the tail did, so what runs is what ran.
+//
+// The pass `tails` adds [`landed`]: a `goto` to code that leaves after at most [`LANDED`] simple
+// statements with no call, followed through the ends of lists, `break`s of other constructs and
+// jumps, is that code.
 
 use std::collections::HashMap;
 

@@ -522,24 +522,23 @@ pub fn across(
         }
     }
     // What the program's text names with every call of another program's method out of sight.
-    let mut shown = unit.clone();
     let mut copies: BTreeMap<u32, crate::gta6::script::tree::Function> = BTreeMap::new();
     for method in every(unit) {
         if let Some(copy) = called(&method.function, &ways, &foreign) {
             copies.insert(method.function.head.at, copy.whole);
         }
     }
-    for methods in super::methods_mut(&mut shown) {
+    for methods in super::methods_mut(unit) {
         for method in methods.iter_mut() {
-            if let Some(copy) = copies.get(&method.function.head.at) {
-                method.function = copy.clone();
+            if let Some(copy) = copies.remove(&method.function.head.at) {
+                method.function = copy;
             }
         }
     }
-    facts.types = named_types(&shown, &BTreeSet::new());
+    facts.types = named_types(unit, &BTreeSet::new());
     facts.types.extend(facts.unlifted_types.iter().copied());
     // ⚠ A head is written with the kinds the project proves of its function, which its body need not name.
-    for method in every(&shown) {
+    for method in every(unit) {
         let at = FunctionKey::new(program, method.function.head.at);
         if let Some(signature) = cx.project.signatures.get(&at) {
             crate::gta6::script::print::kind_types(&signature.result, &mut facts.types);

@@ -241,11 +241,24 @@ pub fn inline(body: &tree::Function) -> Option<Inline<'_>> {
 // in the loop's body. A jump back may close a loop no statement shows, so a function that holds
 // one gives none.
 pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
+    inlinable_sites(binder, false, true).into_keys().collect()
+}
+
+/// [`inlinable`], returning each inlinable lambda's binding-site count in `binder`; when `allow_multi` is set, a lambda bound at several steady sites in the same binder is admitted, and `allow_per_round` admits loop-body allocations.
+pub(crate) fn inlinable_sites(
+    binder: &tree::Function,
+    allow_multi: bool,
+    allow_per_round: bool,
+) -> BTreeMap<u32, u32> {
     let program = binder.head.program;
     if !forward_only(&binder.body) {
-        return BTreeSet::new();
+        return BTreeMap::new();
     }
-    let rounds = per_round(binder);
+    let rounds = if allow_per_round {
+        per_round(binder)
+    } else {
+        BTreeSet::new()
+    };
     let mut looped: BTreeSet<Var> = BTreeSet::new();
     let mut work: Vec<(&[Stmt], bool)> = vec![(binder.body.as_slice(), false)];
     while let Some((list, within)) = work.pop() {
@@ -272,9 +285,8 @@ pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
             );
         }
     }
-    // Each body with the times it is bound and what it is bound to the last time: a variable,
-    // nothing, or something else.
-    let mut bound: BTreeMap<u32, (u32, Option<Option<Var>>)> = BTreeMap::new();
+    // Each body with its binding-site count and whether every site is steady.
+    let mut bound: BTreeMap<u32, (u32, bool)> = BTreeMap::new();
     tree::each_expr(&binder.body, &mut |top| {
         top.walk(&mut |e| {
             let Expr::Call { args, .. } = e else {
@@ -294,28 +306,24 @@ pub fn inlinable(binder: &tree::Function) -> BTreeSet<u32> {
                 return;
             }
             // A body bound to nothing reads no object: what it was bound to was read away.
-            let held = match bare(target) {
-                Expr::Var(var) => Some(Some(*var)),
-                Expr::Const(zero) if zero.bits == 0 => Some(None),
-                _ => None,
+            let steady = match bare(target) {
+                Expr::Var(var) => {
+                    matches!(var, Var::Global { .. })
+                        || !looped.contains(var)
+                        || rounds.contains(var)
+                }
+                Expr::Const(zero) if zero.bits == 0 => true,
+                _ => false,
             };
-            let entry = bound.entry(*at).or_insert((0, held));
-            *entry = (entry.0 + 1, held);
+            let entry = bound.entry(*at).or_insert((0, true));
+            entry.0 += 1;
+            entry.1 &= steady;
         });
     });
     bound
         .into_iter()
-        .filter(|(_, (times, held))| {
-            let steady = held.is_some_and(|held| {
-                held.is_none_or(|var| {
-                    matches!(var, Var::Global { .. })
-                        || !looped.contains(&var)
-                        || rounds.contains(&var)
-                })
-            });
-            *times == 1 && steady
-        })
-        .map(|(at, _)| at)
+        .filter(|(_, (times, steady))| *steady && (*times == 1 || allow_multi))
+        .map(|(at, (times, _))| (at, times))
         .collect()
 }
 

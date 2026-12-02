@@ -570,7 +570,8 @@ fn a_parameter_the_calls_type_is_sealed_as_its_kind_or_one_it_widens_into_and_ne
     let options = Options::baseline()
         .with(Pass::Kinds)
         .with(Pass::Signs)
-        .with(Pass::Interproc);
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let typed = |kind: Kind, stated: bool, stmt: Stmt| {
         let mut project = Project::default();
         let unknown = Param {
@@ -622,7 +623,8 @@ fn a_parameter_every_call_of_which_the_project_proves_widens_as_a_plain_kind_is_
     let options = Options::baseline()
         .with(Pass::Kinds)
         .with(Pass::Signs)
-        .with(Pass::Interproc);
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let typed = |handed: bool| {
         let mut project = Project::default();
         let signature = Signature {
@@ -688,7 +690,8 @@ fn a_parameter_proved_widened_is_not_sealed_where_an_address_of_a_lower_paramete
     let options = Options::baseline()
         .with(Pass::Kinds)
         .with(Pass::Signs)
-        .with(Pass::Interproc);
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let typed = |filled: bool| {
         let mut f = function(reads(filled));
         run_in(

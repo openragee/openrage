@@ -77,7 +77,7 @@ pub(super) fn build(
     let (bodies, unread) = programs(archive, &keys, building, progress)?;
     // The natives lists the names folder holds, whose word types what they state, graded so.
     let shipped = or_io::container::rpf::shipped_script_names_dir();
-    let names = super::lists::supplied_over(shipped.as_deref(), Some(folder)).names;
+    let mut names = super::lists::supplied_over(shipped.as_deref(), Some(folder)).names;
     let built = Built {
         unread,
         names: &names,
@@ -87,11 +87,33 @@ pub(super) fn build(
     if progress.stopped() {
         return Err(stopped());
     }
+    let parsed: Vec<Program> = bodies
+        .iter()
+        .filter_map(|bytes| Program::read(bytes).ok())
+        .collect();
+    let derived = or_io::gta6::script::names::slots::derive(
+        &mut names,
+        parsed.iter(),
+        &project,
+        &or_io::gta6::script::Options::default(),
+    );
+    if progress.stopped() {
+        return Err(stopped());
+    }
     let bytes = index::save(&project).map_err(|e| e.to_string())?;
     if progress.stopped() {
         return Err(stopped());
     }
     let written = put(folder, &bytes)?;
+    if derived.named > 0 || !names.methods.is_empty() {
+        let slots = or_io::gta6::script::names::slots::table(&names);
+        let _ = put_file(
+            folder,
+            "slot-names.tsv",
+            ".slot-names.tsv.part",
+            slots.as_bytes(),
+        );
+    }
     building.built.store(true, Ordering::Relaxed);
     Ok(written)
 }
@@ -181,8 +203,7 @@ struct Built<'a> {
 
 /// The project of the programs `bodies` are, as an export builds it: what they state of each other, the natives lists' word on what natives yield, then what their code shows once that is settled.
 // ⚠ A program whose part does not read, or faults, gives the project only that its code may call
-// anything; the rest are read. An export also derives the names of slots, which a build leaves to
-// a names list of slots in the folder.
+// anything; the rest are read. Slot names are derived and written beside `project.json` in `build`.
 fn project_of(
     bodies: &[Vec<u8>],
     built: Built<'_>,
@@ -209,9 +230,16 @@ fn pooled_project_of(
         .all
         .store(bodies.len() * (1 + index::READINGS), Ordering::Relaxed);
     let tables = index::tables(bodies.iter().map(Vec::as_slice));
+    let table_index = or_io::gta6::script::lift::Index::of(tables.project());
     let parts = each(bodies, building, progress, |bytes| {
-        index::of_program_in(bytes, &tables).ok()
+        let mut program = or_io::gta6::script::program::Program::read(bytes).ok()?;
+        Some(index::of_program_in_program(
+            &mut program,
+            &tables,
+            &table_index,
+        ))
     });
+    drop(table_index);
     if progress.stopped() {
         return Err(stopped());
     }
@@ -235,9 +263,19 @@ fn pooled_project_of(
     signatures::state_natives(&mut project, built.names);
     for _ in 0..index::READINGS {
         let reading = index::for_reading(&project);
+        let reading_index = or_io::gta6::script::lift::Index::of(&reading);
         let typed = each(bodies, building, progress, |bytes| {
-            index::typed_part(bytes, &tables, &reading).ok()
+            index::typed_part_with_index(
+                bytes,
+                &tables,
+                &reading,
+                &project,
+                built.names,
+                &reading_index,
+            )
+            .ok()
         });
+        drop(reading_index);
         drop(reading);
         if progress.stopped() {
             return Err(stopped());
@@ -247,6 +285,7 @@ fn pooled_project_of(
     if built.unread {
         index::left_unread(&mut project);
     }
+    project.trim_scratch();
     Ok(project)
 }
 
@@ -281,10 +320,15 @@ fn each<T: Send>(
 
 /// Writes `bytes` into `folder` as `project.json` in place of the one there, through a file the folder's reader passes over, so that no reader sees half of it.
 fn put(folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    put_file(folder, PROJECT_FILE, PART_FILE, bytes)
+}
+
+/// Writes `bytes` into `folder` as `name` atomically via `part`.
+fn put_file(folder: &Path, name: &str, part_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let failed = |at: &Path, e: std::io::Error| format!("{}: {e}", at.display());
     std::fs::create_dir_all(folder).map_err(|e| failed(folder, e))?;
-    let (part, file) = (folder.join(PART_FILE), folder.join(PROJECT_FILE));
+    let (part, file) = (folder.join(part_name), folder.join(name));
     std::fs::write(&part, bytes).map_err(|e| failed(&part, e))?;
     if let Err(e) = std::fs::rename(&part, &file) {
         let _ = std::fs::remove_file(&part);

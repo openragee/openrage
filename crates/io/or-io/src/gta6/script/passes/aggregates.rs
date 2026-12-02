@@ -446,10 +446,55 @@ fn loaded_whole(addr: &Expr, offset: u32, bytes: u32) -> Option<(u32, u32)> {
     (offset == 0 && bytes.is_multiple_of(8) && cells >= 2).then_some((*first, cells))
 }
 
-/// The runs of locals the code uses as one value: gathered into a group whole, loaded whole through the first one's address, cleared through it, or copied cell by cell to or from another row.
+/// Records the span in cells of a local accessed past one cell through its address.
+fn note_wide_span(
+    wide_end: &mut BTreeMap<u32, u32>,
+    locals: u32,
+    addr: &Expr,
+    offset: u32,
+    bytes: u32,
+) {
+    let mut cur = addr;
+    let mut total = u64::from(offset);
+    for _ in 0..NESTED {
+        let Expr::ByteOffset {
+            addr: inner,
+            offset: by,
+        } = cur
+        else {
+            break;
+        };
+        match &**by {
+            Expr::Const(c) if c.bits <= u64::from(u32::MAX) => total += c.bits,
+            _ => return,
+        }
+        cur = &**inner;
+    }
+    let Expr::AddrOf {
+        var: Var::Local(first),
+        cell: 0,
+    } = cur
+    else {
+        return;
+    };
+    let end = total.saturating_add(u64::from(bytes.max(1)));
+    if end > 8 {
+        if let Ok(cells) = u32::try_from(end.div_ceil(8)) {
+            if u64::from(*first) + u64::from(cells) <= u64::from(locals) {
+                let entry = wide_end.entry(*first).or_insert(0);
+                *entry = (*entry).max(cells);
+            }
+        }
+    }
+}
+
+/// The runs of locals the code uses as one value: gathered into a group whole, loaded whole through the first one's address, cleared through it, accessed past one cell through its address, or copied cell by cell to or from another row.
 // ⚠ A copy says no more of the row copied into than the row copied from holds: such a run is tied.
-fn suggested(f: &cfg::Function, stated: &Wanted) -> Hints {
+fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
     let mut hints = Hints::new();
+    let mut wide_end: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut skip_wide: BTreeSet<u32> = BTreeSet::new();
+    let locals = f.head.locals;
     each_top(&f.cfg, &mut |top| {
         top.walk(&mut |e| {
             let used = match e {
@@ -458,7 +503,85 @@ fn suggested(f: &cfg::Function, stated: &Wanted) -> Hints {
                     addr,
                     offset,
                     bytes,
-                } => loaded_whole(addr, *offset, *bytes),
+                } => {
+                    note_wide_span(&mut wide_end, locals, addr, *offset, *bytes);
+                    loaded_whole(addr, *offset, *bytes)
+                }
+                Expr::Load { ty, addr, offset } => {
+                    note_wide_span(&mut wide_end, locals, addr, *offset, ty.bytes());
+                    None
+                }
+                Expr::ByteOffset { addr, offset } => {
+                    if let Expr::Const(c) = &**offset {
+                        if let Ok(off) = u32::try_from(c.bits) {
+                            note_wide_span(&mut wide_end, locals, addr, off, 1);
+                        }
+                    }
+                    None
+                }
+                Expr::Call { callee, args, .. } => {
+                    // A value-type member call or a known callee whose reach exceeds one cell
+                    // reveals the span of a struct-wide local passed by address.
+                    if let Some(Expr::AddrOf {
+                        var: Var::Local(first),
+                        cell: 0,
+                    }) = args.first()
+                    {
+                        let owner = match callee {
+                            Callee::Virtual { ty, .. } => {
+                                crate::gta6::script::ir::TypeKey::of_name(ty)
+                            }
+                            _ => super::super::project::signatures::key_of(f.head.program, callee)
+                                .and_then(|key| project.members.get(&key))
+                                .filter(|m| !m.is_static)
+                                .map(|m| m.owner),
+                        };
+                        if let Some(facts) = owner.and_then(|k| project.types.get(&k)) {
+                            // ⚠ Leave compiler-generated value types (async state machines) alone so kick-offs hide their machine cleanly.
+                            const GENERATED: u32 = 0x10_0000;
+                            if facts.is_value() && facts.flags & GENERATED != 0 {
+                                skip_wide.insert(*first);
+                            } else if facts.is_value() && facts.byte_size > 8 {
+                                let cells = facts.byte_size.div_ceil(8);
+                                if u64::from(*first) + u64::from(cells) <= u64::from(f.head.locals)
+                                {
+                                    let entry = wide_end.entry(*first).or_insert(0);
+                                    *entry = (*entry).max(cells);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(key) =
+                        super::super::project::signatures::key_of(f.head.program, callee)
+                    {
+                        let mut cell = 0u32;
+                        for arg in args {
+                            if let Expr::AddrOf {
+                                var: Var::Local(first),
+                                cell: 0,
+                            } = arg
+                            {
+                                if let Some(reach) =
+                                    project.reach.get(&key).and_then(|m| m.get(&cell))
+                                {
+                                    if reach.bytes != super::super::project::reach::UNBOUNDED
+                                        && reach.bytes > 8
+                                    {
+                                        let cells = reach.bytes.div_ceil(8);
+                                        if u64::from(*first) + u64::from(cells)
+                                            <= u64::from(f.head.locals)
+                                        {
+                                            let entry = wide_end.entry(*first).or_insert(0);
+                                            *entry = (*entry).max(cells);
+                                        }
+                                    }
+                                }
+                            }
+                            cell = cell.saturating_add(1);
+                        }
+                    }
+                    None
+                }
                 _ => None,
             };
             if let Some((first, cells)) = used {
@@ -466,6 +589,18 @@ fn suggested(f: &cfg::Function, stated: &Wanted) -> Hints {
             }
         });
     });
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            if let Some((addr, offset, Some(bytes))) = stored(stmt) {
+                note_wide_span(&mut wide_end, locals, addr, offset, bytes);
+            }
+        }
+    }
+    for (first, cells) in wide_end {
+        if !skip_wide.contains(&first) {
+            hint(&mut hints, first, cells, false);
+        }
+    }
     let known = |key: (bool, u32)| stated.runs.get(&key).map(|(cells, _)| *cells);
     for block in &f.cfg.blocks {
         let mut at = 0;
@@ -1403,7 +1538,7 @@ pub(crate) fn apply(f: &mut cfg::Function, project: &Project) -> Made {
     own_parameters(f, project, &mut wanted);
     written_whole(f, &widths, &mut wanted);
     passed_whole(f, project, &widths, &mut wanted);
-    let hints = suggested(f, &wanted);
+    let hints = suggested(f, project, &wanted);
     take_hints(&mut wanted, hints);
     let made = sound(f, &widths, wanted);
     done.bytes = plainer_all(f, &widths);

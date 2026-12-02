@@ -235,10 +235,15 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
     let shared = access
         .as_ref()
         .is_some_and(|access| access.globals(unit.program, cx));
-    let globals = globals(unit, cx, parts.len(), if shared { "internal " } else { "" });
-    let wrapped = print::true_csharp(&cx.options)
-        && cx.options.on(Pass::FileClass)
-        && !(free.is_empty() && globals.is_empty());
+    let wrap = print::true_csharp(&cx.options) && cx.options.on(Pass::FileClass);
+    let globals = globals(
+        unit,
+        cx,
+        if wrap { parts.len() } else { 0 },
+        if wrap && shared { "internal " } else { "" },
+        wrap,
+    );
+    let wrapped = wrap && !(free.is_empty() && globals.is_empty());
     let depth = match wrapped {
         true => parts.len(),
         false => 0,
@@ -357,14 +362,17 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
             }
             let start = out.len();
             let mut text = String::new();
+            let explicit =
+                crate::gta6::script::passes::classes::explicit_interface(class, method, cx);
             match part {
                 print::IndexerPart::Getter(setter) => {
                     print::indexer(&mut text, method, setter, &name, depth + 1, cx)
                 }
-                _ => print::method_hiding(
+                _ => print::method_hiding_as(
                     &mut text,
                     method,
                     Some((class.key, name.as_str())),
+                    explicit,
                     depth + 1,
                     cx,
                     &lambdas,
@@ -422,6 +430,7 @@ fn member_access(
             print::written_role(method),
             Role::StaticConstructor | Role::Finalizer
         )
+        || crate::gta6::script::passes::classes::explicit_interface(class, method, cx).is_some()
     {
         return None;
     }
@@ -458,7 +467,7 @@ fn modified(text: &str, depth: usize, words: &str) -> String {
 }
 
 /// The globals and statics of the program its own code names, under a blank line and a comment, each declared `depth` levels in as a static field of the kind the project holds of it; nothing where none is named or `kinds` is off.
-fn globals(unit: &Unit, cx: &Context<'_>, depth: usize, word: &str) -> String {
+fn globals(unit: &Unit, cx: &Context<'_>, depth: usize, word: &str, is_static: bool) -> String {
     if !(cx.options.on(Pass::Kinds) && print::true_csharp(&cx.options)) {
         return String::new();
     }
@@ -506,10 +515,11 @@ fn globals(unit: &Unit, cx: &Context<'_>, depth: usize, word: &str) -> String {
     }
     let mut out = String::from("\n");
     out.push_str(&print::comment(GLOBALS, depth));
+    let static_word = if is_static { "static " } else { "" };
     for (ty, names) in lines {
         indent(&mut out, depth);
         out.push_str(&print::laid(
-            &format!("{word}static {ty} {};", names.join(", ")),
+            &format!("{word}{static_word}{ty} {};", names.join(", ")),
             depth,
         ));
         out.push('\n');

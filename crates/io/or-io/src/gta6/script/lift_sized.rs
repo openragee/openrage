@@ -755,18 +755,36 @@ pub(super) fn elements(insns: &[Insn], sizes: &Sizes, strict: bool, spent: &mut 
                     return Elements::Broken;
                 }
             }
+            // A store pops [addr, value..]: the stored value starts a value of its own, never a
+            // tail of the cell holding the address.
+            if matches!(
+                op,
+                Op::Store { .. } | Op::StoreBytes { .. } | Op::StoreF32Slots { .. }
+            ) && stack.get(floor + 1).is_some_and(|m| m.part != 0)
+            {
+                return Elements::Broken;
+            }
             if let (true, Some(mark)) = (floor < lowest.0, stack.get(floor)) {
                 lowest = (floor, *mark);
             }
             let mut made = vec![Mark::default(); pushes as usize];
             match op {
-                Op::Unsized {
-                    callee: Callee::Intrinsic { name, .. },
-                    ..
-                } if name == "array_get_value" => {
-                    if !agrees(stack.get(floor).and_then(|array| array.leaf), pushes) {
+                Op::Unsized { callee, .. } => {
+                    if matches!(
+                        callee,
+                        Callee::Intrinsic { name, .. } if name == "array_get_value"
+                    ) && !agrees(stack.get(floor).and_then(|array| array.leaf), pushes)
+                    {
                         return Elements::Broken;
                     }
+                    for (part, mark) in made.iter_mut().enumerate() {
+                        mark.part = part as u32;
+                    }
+                }
+                Op::Push {
+                    e: Expr::ZeroSlots(_),
+                    ..
+                } => {
                     for (part, mark) in made.iter_mut().enumerate() {
                         mark.part = part as u32;
                     }

@@ -130,7 +130,9 @@ impl<'a> Around<'a> {
             let own = FunctionKey::new(head.program, head.at);
             around.widened = cx.project.widened.get(&own);
             let signature = cx.project.signatures.get(&own);
-            around.handed = cx.project.handed.get(&own).zip(signature);
+            if cx.options.on(Pass::CallKinds) {
+                around.handed = cx.project.handed.get(&own).zip(signature);
+            }
             around.stated = cx.project.stated.cells.get(&own);
         }
         let own = around.held(FunctionKey::new(head.program, head.at));
@@ -182,7 +184,14 @@ impl<'a> Around<'a> {
                     && proved
                     && kinds::narrow(&own.result)
                     && !own.result.is_float();
-                let shape = widened.then(|| own.result.clone());
+                let shape = match widened {
+                    true => Some(own.result.clone()),
+                    false if self.interproc && own.result == Kind::Unknown => key
+                        .and_then(|key| self.project.result_widths.get(&key))
+                        .filter(|w| kinds::narrow(w) && !w.is_float())
+                        .cloned(),
+                    false => None,
+                };
                 (kinds::stated(&own.result), shape)
             }
             None => yields(self.names, callee, returns, self.natives),

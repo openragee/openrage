@@ -402,7 +402,7 @@ fn integer(kind: &Kind) -> Option<Scalar> {
         Kind::I16 => Some(Scalar::I16),
         Kind::U16 => Some(Scalar::U16),
         Kind::I32 => Some(Scalar::I32),
-        Kind::U32 => Some(Scalar::U32),
+        Kind::U32 | Kind::Hash => Some(Scalar::U32),
         Kind::I64 => Some(Scalar::I64),
         Kind::U64 => Some(Scalar::U64),
         _ => None,
@@ -532,6 +532,7 @@ impl Writer<'_> {
                 };
                 match listed {
                     Some("int") => Some(Kind::I32),
+                    Some("Hash") => Some(Kind::U32),
                     Some(ty) if !cell(ty) => None,
                     _ => Some(Kind::Unknown),
                 }

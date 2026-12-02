@@ -1432,7 +1432,31 @@ impl<'a> Parser<'a> {
         self.own_locals.clear();
         self.modifiers()?;
         self.ty()?;
-        let name = self.ident()?.to_owned();
+        let mut name = self.ident()?.to_owned();
+        while self.is("<") || self.is(".") {
+            if self.is("<") {
+                let mut depth = 0u32;
+                loop {
+                    if self.eat("<")? {
+                        depth += 1;
+                    } else if self.eat(">")? {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else if self.tok == Tok::End {
+                        return Err(ReparseError::Syntax {
+                            line: self.line,
+                            what: "unterminated generic interface name".to_owned(),
+                        });
+                    } else {
+                        self.bump()?;
+                    }
+                }
+            }
+            self.expect(".")?;
+            name = self.ident()?.to_owned();
+        }
         self.expect("(")?;
         while !self.is(")") {
             self.modifiers()?;
@@ -2921,7 +2945,9 @@ impl Held<'_> {
         }
         match callee {
             // The type the slot is of, never the listing's wrapper class.
-            Callee::Virtual { ty, method, .. } => format!("{}.{method}", self.type_name(ty)),
+            Callee::Virtual { ty, .. } => {
+                format!("{}.{}", self.type_name(ty), self.called_name(callee))
+            }
             Callee::Builtin { path, .. } => match path.rsplit_once('.') {
                 Some((owner, member)) => format!("{}.{member}", self.type_name(owner)),
                 None => listed,
@@ -3658,6 +3684,12 @@ impl Held<'_> {
             (ExprSugar::Field { .. }, Expr::LoadBytes { addr, offset, .. }) => {
                 self.field_sk(addr, *offset, d)?
             }
+            (ExprSugar::Field { .. }, Expr::ByteOffset { addr, offset }) => match &**offset {
+                Expr::Const(c) if c.bits <= u64::from(u32::MAX) => {
+                    Sk::Op("&", vec![self.field_sk(addr, c.bits as u32, d)?])
+                }
+                _ => self.sk(e, d)?,
+            },
             (
                 ExprSugar::Operator,
                 Expr::Call {
@@ -4036,12 +4068,22 @@ impl Held<'_> {
         }
     }
 
-    /// Whether `array` is a variable the function declares an array of a value type held in place.
+    /// Whether `array` is a variable or typed field declared an array of a value type held in place.
     fn values_array(&self, array: &Expr) -> bool {
-        let Expr::Var(array) = array else {
-            return false;
+        let kind = match array {
+            Expr::Var(array) => self.head.vars.get(array).map(|info| &info.kind),
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e,
+            } => match &**e {
+                Expr::Load { offset, .. } => self
+                    .project
+                    .and_then(|project| project.field(*owner, *offset))
+                    .map(|f| &f.kind),
+                _ => None,
+            },
+            _ => None,
         };
-        let kind = self.head.vars.get(array).map(|info| &info.kind);
         let of = match kind {
             Some(Kind::Array(of)) => &**of,
             _ => return false,

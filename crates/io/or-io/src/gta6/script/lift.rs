@@ -11,7 +11,7 @@
 //! write, and which cells are plain enough to stay, was measured against the listings and is
 //! stated at `simple`, `called` and `floor_of_object` below.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::cfg::{self, Block, BlockId, Cfg, Terminator};
@@ -229,10 +229,48 @@ fn again(
     waiting
 }
 
+/// Precomputed project lookups shared across lifting every program of an export.
+pub struct Index {
+    children: sizing::Children,
+    starts: HashMap<u32, BTreeSet<u32>>,
+}
+
+impl Index {
+    /// Builds [`Index`] once for `project`: type-hierarchy children and per-program function starts.
+    pub fn of(project: &Project) -> Self {
+        let children = sizing::children(project);
+        let mut starts: HashMap<u32, BTreeSet<u32>> = HashMap::new();
+        for key in project.signatures.keys() {
+            starts.entry(key.program()).or_default().insert(key.at());
+        }
+        for key in project.calls.values().flatten() {
+            starts.entry(key.program()).or_default().insert(key.at());
+        }
+        Index { children, starts }
+    }
+}
+
 /// Lifts every function of a program as [`functions`] does: those that fail for want of a count again, with what the others were found to take of their slots.
 pub fn program_in(program: &Program, project: &Project) -> Vec<Result<Lifted, LiftError>> {
     let children = sizing::children(project);
-    let slots = Slots::sharing(project, &children);
+    program_in_children(program, project, &children)
+}
+
+/// [`program_in`], reusing precomputed `index` across programs.
+pub fn program_in_with(
+    program: &Program,
+    project: &Project,
+    index: &Index,
+) -> Vec<Result<Lifted, LiftError>> {
+    program_in_children(program, project, &index.children)
+}
+
+fn program_in_children(
+    program: &Program,
+    project: &Project,
+    children: &sizing::Children,
+) -> Vec<Result<Lifted, LiftError>> {
+    let slots = Slots::sharing(project, children);
     let mut learned = Learned::new();
     let mut lifted = Vec::with_capacity(program.functions.len());
     let mut waiting = Vec::new();
@@ -240,7 +278,7 @@ pub fn program_in(program: &Program, project: &Project) -> Vec<Result<Lifted, Li
     let rows: Vec<&FunctionRow> = program.functions.iter().collect();
     let firsts = super::par::map_with(
         rows,
-        || Slots::sharing(project, &children),
+        || Slots::sharing(project, children),
         |slots, row| function_counted(program, slots, row),
     );
     for (place, first) in firsts.into_iter().enumerate() {
@@ -293,6 +331,17 @@ pub fn read(bytes: &[u8], project: &Project) -> Result<Program, ProgramError> {
     for at in starts(program.program, project) {
         // An offset that starts no instruction is of another build of the program: the project says nothing of this one there.
         let _ = program.add_function(at);
+    }
+    Ok(program)
+}
+
+/// [`read`], looking up function starts in a precomputed [`Index`].
+pub fn read_with(bytes: &[u8], index: &Index) -> Result<Program, ProgramError> {
+    let mut program = Program::read(bytes)?;
+    if let Some(starts) = index.starts.get(&program.program) {
+        for &at in starts {
+            let _ = program.add_function(at);
+        }
     }
     Ok(program)
 }
@@ -368,6 +417,20 @@ pub fn functions(program: &Program, rows: &[FunctionRow], cx: &Context<'_>) -> O
     functions_in(program, rows, cx, None)
 }
 
+/// [`functions`], reusing a precomputed [`Index`] across programs.
+pub fn functions_with(
+    program: &Program,
+    rows: &[FunctionRow],
+    cx: &Context<'_>,
+    index: &Index,
+) -> Output {
+    let (mut unit, steps, stats) = unit_in_children(program, rows, cx, None, Some(&index.children));
+    super::machines_hidden(&mut unit, &steps, cx);
+    unit.front = Some(super::print::PROGRAM);
+    let files = super::emit::unit(&unit, cx, &stats);
+    Output { files, stats }
+}
+
 /// [`functions`], counting each function written in `progress` and stopping before the next once it is asked to; what a stopped decompile writes holds the functions written by then.
 pub fn functions_in(
     program: &Program,
@@ -389,6 +452,27 @@ pub fn unit_in(
     cx: &Context<'_>,
     progress: Option<&Progress>,
 ) -> (super::class::Unit, BTreeSet<u32>, Stats) {
+    unit_in_children(program, rows, cx, progress, None)
+}
+
+/// [`unit_in`], reusing a precomputed [`Index`] across programs.
+pub fn unit_in_with(
+    program: &Program,
+    rows: &[FunctionRow],
+    cx: &Context<'_>,
+    progress: Option<&Progress>,
+    index: &Index,
+) -> (super::class::Unit, BTreeSet<u32>, Stats) {
+    unit_in_children(program, rows, cx, progress, Some(&index.children))
+}
+
+fn unit_in_children(
+    program: &Program,
+    rows: &[FunctionRow],
+    cx: &Context<'_>,
+    progress: Option<&Progress>,
+    children: Option<&sizing::Children>,
+) -> (super::class::Unit, BTreeSet<u32>, Stats) {
     let imports = program
         .imports
         .iter()
@@ -402,7 +486,10 @@ pub fn unit_in(
     let mut stats = Stats::default();
     let mut done = Vec::with_capacity(rows.len());
     // One for the program: a slot looked up for one function is not looked up again for the next.
-    let slots = Slots::new(cx.project);
+    let slots = match children {
+        Some(children) => Slots::sharing(cx.project, children),
+        None => Slots::new(cx.project),
+    };
     let mut learned = Learned::new();
     // The places of the functions that failed for want of a count, written as not lifted until they lift.
     let mut waiting = Vec::new();

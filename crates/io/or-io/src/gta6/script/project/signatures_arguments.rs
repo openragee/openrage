@@ -107,6 +107,7 @@ pub(super) enum Plain {
     U16,
     I32,
     U32,
+    Hash,
     F32,
 }
 
@@ -121,6 +122,7 @@ impl Plain {
             Kind::U16 => Plain::U16,
             Kind::I32 => Plain::I32,
             Kind::U32 => Plain::U32,
+            Kind::Hash => Plain::Hash,
             Kind::F32 => Plain::F32,
             _ => return None,
         })
@@ -135,6 +137,7 @@ impl Plain {
             Plain::U16 => Kind::U16,
             Plain::I32 => Kind::I32,
             Plain::U32 => Kind::U32,
+            Plain::Hash => Kind::Hash,
             Plain::F32 => Kind::F32,
         }
     }
@@ -143,7 +146,7 @@ impl Plain {
 /// The plain kind an operator that works at `kind` yields its cell as; `None` for one that yields a whole cell.
 fn computed_plain(kind: &Kind) -> Option<Plain> {
     match kind {
-        Kind::Bool | Kind::I32 | Kind::U32 | Kind::F32 => Plain::of(kind),
+        Kind::Bool | Kind::I32 | Kind::U32 | Kind::Hash | Kind::F32 => Plain::of(kind),
         _ => None,
     }
 }
@@ -1590,7 +1593,19 @@ impl Round<'_> {
                 };
                 Value::Known(Found::of(kind), width)
             }
-            None => Value::Vague,
+            None => {
+                let width = match source {
+                    Source::Result(key) => self.project.result_widths.get(key).and_then(Plain::of),
+                    Source::Slot(ty, slot) => {
+                        self.project.slot_width(*ty, *slot).and_then(Plain::of)
+                    }
+                    _ => None,
+                };
+                match width {
+                    Some(wide) => Value::Known(Found::default(), Some(wide)),
+                    None => Value::Vague,
+                }
+            }
         }
     }
 
@@ -1660,7 +1675,13 @@ impl Round<'_> {
                     mine.join(&Found::of(kind));
                 }
                 None => {
-                    graph.vague.insert(node);
+                    if let Some(width) =
+                        self.project.result_widths.get(function).and_then(Plain::of)
+                    {
+                        graph.widths.entry(node).or_default().insert(width);
+                    } else {
+                        graph.vague.insert(node);
+                    }
                 }
             }
         }
@@ -1830,14 +1851,14 @@ impl Round<'_> {
             }
             Node::Result(_) | Node::Line(_) => false,
         };
-        // A parameter of no kind whose cell is widened alike holds its widening on as well, since
-        // `widened` says so of it; a result or a line's result of no kind is any cell to a run of
-        // its caller, which no signature tells how it is widened.
+        // A node of no single kind whose cell is widened alike holds its widening on as well:
+        // parameters through `widened`, results through `result_widths`, and slot lines through
+        // `slot_widths`.
         loop {
             let plain = |node: &Node| typed.get(node).and_then(Plain::of);
             let held = |node: &Node, kind: Plain| {
                 plain(node).is_some()
-                    || (matches!(node, Node::Cell(..)) && wides.contains_key(node))
+                    || wides.contains_key(node)
                     || (kind == Plain::I32 && widened(node))
             };
             let narrow = (typed.keys())
@@ -1878,7 +1899,12 @@ impl Round<'_> {
 
 /// Whether a cell widened as `wide` is what a value of `kind` widens to: alike, or one that reads as the same value through it.
 fn fits(wide: Plain, kind: Plain) -> bool {
-    wide == kind || crate::gta6::script::passes::types::widens(&wide.kind(), &kind.kind())
+    wide == kind
+        || matches!(
+            (wide, kind),
+            (Plain::U32, Plain::Hash) | (Plain::Hash, Plain::U32)
+        )
+        || crate::gta6::script::passes::types::widens(&wide.kind(), &kind.kind())
 }
 
 /// Takes out of `widened` the cells [`by_calls`] put there.
@@ -1974,8 +2000,14 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         };
     }
     unwiden(project);
+    project.result_widths.clear();
+    project.slot_widths.clear();
     let live = live(project, &arguments);
-    project.stated = crate::gta6::script::project::Stated::default();
+    let stated_fields = std::mem::take(&mut project.stated.fields);
+    project.stated = crate::gta6::script::project::Stated {
+        fields: stated_fields,
+        ..Default::default()
+    };
     project.slots_typed.clear();
     let mut typed: BTreeMap<Node, Kind> = BTreeMap::new();
     let mut stated: BTreeSet<Node> = BTreeSet::new();
@@ -2001,27 +2033,50 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         stated = next.stated;
     }
     // ⚠ A cell every way into which is an `int` widened by its sign, or a narrower number or a
-    // truth, which widen alike, is proved so as `widened` proves the cells of named calls; the
-    // next typing takes back what this one adds.
+    // truth, which widen alike, is proved so as `widened` proves the cells of named calls; results
+    // and kept slot lines carry their proved widening in `result_widths` and `slot_widths`.
     for (node, wide) in &wides {
-        let Node::Cell(key, cell) = *node else {
-            continue;
-        };
-        let int = matches!(
-            wide,
-            Plain::Bool | Plain::I8 | Plain::U8 | Plain::I16 | Plain::U16 | Plain::I32
-        );
-        let functions = match arguments.members.get(&key) {
-            Some(line) => line.functions.as_slice(),
-            None => std::slice::from_ref(&key),
-        };
-        for function in functions.iter().filter(|_| int) {
-            if project.widened.entry(*function).or_default().insert(cell) {
-                project
-                    .widened_by_calls
-                    .entry(*function)
-                    .or_default()
-                    .insert(cell);
+        match *node {
+            Node::Cell(key, cell) => {
+                let int = matches!(
+                    wide,
+                    Plain::Bool | Plain::I8 | Plain::U8 | Plain::I16 | Plain::U16 | Plain::I32
+                );
+                let functions = match arguments.members.get(&key) {
+                    Some(line) => line.functions.as_slice(),
+                    None => std::slice::from_ref(&key),
+                };
+                for function in functions.iter().filter(|_| int) {
+                    if project.widened.entry(*function).or_default().insert(cell) {
+                        project
+                            .widened_by_calls
+                            .entry(*function)
+                            .or_default()
+                            .insert(cell);
+                    }
+                }
+            }
+            Node::Result(key) => {
+                if !typed.contains_key(node) && !wide.kind().is_float() {
+                    let unknown = project
+                        .signatures
+                        .get(&key)
+                        .is_some_and(|sig| sig.returns == 1 && sig.result == Kind::Unknown);
+                    if unknown {
+                        project.result_widths.insert(key, wide.kind());
+                    }
+                }
+            }
+            Node::Line(root) => {
+                if !typed.contains_key(node) && !wide.kind().is_float() {
+                    if let Some(line) = arguments.members.get(&root) {
+                        for function in &line.functions {
+                            if !project.slot_results.contains_key(function) {
+                                project.slot_widths.insert(*function, wide.kind());
+                            }
+                        }
+                    }
+                }
             }
         }
     }

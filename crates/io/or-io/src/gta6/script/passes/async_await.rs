@@ -1,28 +1,28 @@
 //! Async: a state machine's step function back to the body of the `async` method it was compiled
 //! from, each `await` one statement.
-//!
-//! Two steps around `structure`. `untangle` works on the blocks: where the whole machine is
-//! proved it takes the dispatch, the suspend paths, the resume points and the end out, so that
-//! loops structure as the source had them, and leaves a call of the piece intrinsic where each
-//! stood. `run` puts every piece in the place of its call as a `Sugar::Await` or a
-//! `Sugar::Hidden`, so that `tree::desugar` gives a body that runs as the step function did.
-//!
-//! The proof reads no name. A machine is known by its protocol: the state at offset 0 tested where
-//! the function starts, state `k` stored and the awaiter kept in a field before control is handed
-//! back, and a resume point that only the dispatch reaches, takes the awaiter back and goes on
-//! where a ready awaiter goes.
-//!
-//! A kick-off that holds its machine in a local and runs the step function's code in line is
-//! read the same way, through the variable it keeps the machine's address in (`kick`), and a
-//! kick-off that calls its step function takes that function's body where the call stood
-//! (`joined`). How a machine ends, and what that says the method hands its caller, is in `ends`;
-//! an await of the task the statement before it makes, and how an await reads, in `place`.
-//!
-//! ⚠ Between `untangle` and `run` the blocks hold those calls and no dispatch: they run as the
-//! function did only once `run` has put the pieces back.
-//! An enumerator's `MoveNext` is read the same way, its dispatch and yields taken out (`yields`),
-//! where `iterators` is on.
-//! ⚠ `wait` switches nothing: a script's wait is an await like any other.
+
+// Two steps around `structure`. `untangle` works on the blocks: where the whole machine is
+// proved it takes the dispatch, the suspend paths, the resume points and the end out, so that
+// loops structure as the source had them, and leaves a call of the piece intrinsic where each
+// stood. `run` puts every piece in the place of its call as a `Sugar::Await` or a
+// `Sugar::Hidden`, so that `tree::desugar` gives a body that runs as the step function did.
+//
+// The proof reads no name. A machine is known by its protocol: the state at offset 0 tested where
+// the function starts, state `k` stored and the awaiter kept in a field before control is handed
+// back, and a resume point that only the dispatch reaches, takes the awaiter back and goes on
+// where a ready awaiter goes.
+//
+// A kick-off that holds its machine in a local and runs the step function's code in line is
+// read the same way, through the variable it keeps the machine's address in (`kick`), and a
+// kick-off that calls its step function takes that function's body where the call stood
+// (`joined`). How a machine ends, and what that says the method hands its caller, is in `ends`;
+// an await of the task the statement before it makes, and how an await reads, in `place`.
+//
+// ⚠ Between `untangle` and `run` the blocks hold those calls and no dispatch: they run as the
+// function did only once `run` has put the pieces back.
+// An enumerator's `MoveNext` is read the same way, its dispatch and yields taken out (`yields`),
+// where `iterators` is on.
+// ⚠ `wait` switches nothing: a script's wait is an await like any other.
 
 #[path = "async_await_assigned.rs"]
 mod assigned;

@@ -1206,6 +1206,7 @@ fn plain_kind(kind: &Kind) -> bool {
             | Kind::U16
             | Kind::I32
             | Kind::U32
+            | Kind::Hash
             | Kind::F32
     )
 }
@@ -1221,7 +1222,7 @@ fn bits_fit(bits: u64, kind: &Kind) -> bool {
         Kind::I16 => within(i16::MIN.into(), i16::MAX.into()),
         Kind::U16 => bits <= u16::MAX.into(),
         Kind::I32 => within(i32::MIN.into(), i32::MAX.into()),
-        Kind::U32 | Kind::F32 => bits <= u32::MAX.into(),
+        Kind::U32 | Kind::Hash | Kind::F32 => bits <= u32::MAX.into(),
         _ => true,
     }
 }

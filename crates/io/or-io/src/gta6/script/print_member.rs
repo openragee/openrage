@@ -130,9 +130,18 @@ impl Writer<'_> {
             true => (value, interface),
             false => (false, false),
         };
-        let slot = match (method.slot, method.overrides, method.is_static) {
-            (Some(_), true, false) if !interface => "override ",
-            (Some(_), false, false) if !value && !interface => "virtual ",
+        let explicit = self
+            .explicit_iface
+            .map(|iface| self.type_name(&iface.to_string()));
+        let slot = match (
+            explicit.is_some(),
+            method.slot,
+            method.overrides,
+            method.is_static,
+        ) {
+            (true, ..) => "",
+            (false, Some(_), true, false) if !interface => "override ",
+            (false, Some(_), false, false) if !value && !interface => "virtual ",
             _ => "",
         };
         // The user's name for the function; else the name its slot goes by wherever it is called.
@@ -151,6 +160,10 @@ impl Writer<'_> {
             Some((_, property)) => property.to_owned(),
             None => name.clone(),
         };
+        let qualify = |base: &str| match &explicit {
+            Some(iface) => format!("{iface}.{base}"),
+            None => base.to_owned(),
+        };
         // ⚠ By the one rule the class orders its members by.
         match written_role(method) {
             Role::Constructor => {
@@ -164,13 +177,18 @@ impl Writer<'_> {
                 self.bodied(format!("~{class}()"), class, body);
             }
             Role::Getter => {
-                self.property(method, slot, &property, None, body);
+                let prop = qualify(&property);
+                self.property(method, slot, &prop, None, body);
             }
             Role::Setter => {
+                let prop = qualify(&property);
                 let value = Some(Var::Param(received));
-                self.property(method, slot, &property, value, body);
+                self.property(method, slot, &prop, value, body);
             }
-            _ => self.function_as(&format!("{fixed}{slot}{waits}"), &name, body),
+            _ => {
+                let qualified = qualify(&name);
+                self.function_as(&format!("{fixed}{slot}{waits}"), &qualified, body);
+            }
         }
     }
 

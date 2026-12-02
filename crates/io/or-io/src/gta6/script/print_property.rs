@@ -39,7 +39,7 @@ impl Writer<'_> {
                 _ => return None,
             },
             Some(receiver) => {
-                let typed = matches!(self.kind_of(receiver), Kind::Object(_));
+                let typed = matches!(self.kind_of(receiver), Kind::Object(_) | Kind::Value { .. });
                 let text = self.expr(receiver, POSTFIX);
                 if property == "Item" && !typed {
                     let passed = self.arguments(callee, args, 1);

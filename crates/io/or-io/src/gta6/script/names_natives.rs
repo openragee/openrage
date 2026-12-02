@@ -96,11 +96,23 @@ impl NativeType {
     }
 }
 
+/// The engine's handles of 16 bytes (two cells) a natives list may spell, and `Entity` holding any world handle.
+pub(crate) const WIDE_HANDLES: [&str; 7] = [
+    "Ped", "Vehicle", "Object", "Pickup", "PersChar", "PropSet", "Entity",
+];
+
 /// The types a script hands and takes in two cells: a vector, and the engine's handles of 16 bytes.
 // ⚠ Measured on the GTA VI code: every other type a list spells, a pointer, a string, a player, a
 // camera or a blip among them, is one cell.
 const WIDE: [&str; 8] = [
-    "Vector3", "Entity", "Ped", "Vehicle", "Object", "Pickup", "PersChar", "PropSet",
+    "Vector3",
+    WIDE_HANDLES[6],
+    WIDE_HANDLES[0],
+    WIDE_HANDLES[1],
+    WIDE_HANDLES[2],
+    WIDE_HANDLES[3],
+    WIDE_HANDLES[4],
+    WIDE_HANDLES[5],
 ];
 
 /// The types a list spells for the engine's handles that a script holds in one cell, as an `int`.

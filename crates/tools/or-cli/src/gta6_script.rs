@@ -1388,26 +1388,38 @@ fn header(program: &Program, ask: &Decompile<'_>, only: &[FunctionRow]) -> Strin
 }
 
 /// `text` with `lines` after the facts of its header and before its legend, the legend given up for the line that names `conventions` where it names a file.
-fn before_legend(text: &str, lines: &str, conventions: Option<&str>) -> String {
+fn before_legend(mut text: String, lines: &str, conventions: Option<&str>) -> String {
     let header = text
         .split_inclusive('\n')
         .take_while(|line| line.starts_with("//"));
     let end: usize = header.map(str::len).sum();
-    let (header, rest) = text.split_at(end);
-    let (facts, legend) = match header.find("\n// words: ") {
-        Some(at) => header.split_at(at + 1),
-        None => (header, ""),
+    let header = &text[..end];
+    let (facts_end, legend_range) = match header.find("\n// words: ") {
+        Some(at) => (at + 1, (at + 1)..end),
+        None => (end, end..end),
     };
+    let facts = &header[..facts_end];
     // A header that is the whole text may end on no line break.
     let gap = match facts.is_empty() || facts.ends_with('\n') {
         true => "",
         false => "\n",
     };
-    let legend = match conventions {
-        Some(file) => or_io::gta6::script::print::conventions_line(file),
-        None => legend.to_owned(),
-    };
-    format!("{facts}{gap}{lines}{legend}{rest}")
+    match conventions {
+        Some(file) => {
+            let mut insert = String::with_capacity(gap.len() + lines.len() + 64);
+            insert.push_str(gap);
+            insert.push_str(lines);
+            insert.push_str(&or_io::gta6::script::print::conventions_line(file));
+            text.replace_range(facts_end..legend_range.end, &insert);
+        }
+        None => {
+            let mut insert = String::with_capacity(gap.len() + lines.len());
+            insert.push_str(gap);
+            insert.push_str(lines);
+            text.insert_str(facts_end, &insert);
+        }
+    }
+    text
 }
 
 /// The first lines of a source at the lowest level, where the printer writes a listing and no header.
@@ -1523,22 +1535,33 @@ fn without_data_types(text: &str, marks: &[String]) -> (String, usize) {
 pub fn decompiled(bytes: &[u8], ask: &Decompile<'_>) -> Result<(String, Stats), String> {
     let held = ask.project.unwrap_or(Project::empty());
     let program = lift::read(bytes, held).map_err(|e| e.to_string())?;
-    written(&program, ask)
+    written_with(&program, ask, None)
+}
+
+/// [`decompiled`], reusing a precomputed [`lift::Index`] across programs.
+pub(super) fn decompiled_with(
+    bytes: &[u8],
+    ask: &Decompile<'_>,
+    index: &lift::Index,
+) -> Result<(String, Stats), String> {
+    let program = lift::read_with(bytes, index).map_err(|e| e.to_string())?;
+    written_with(&program, ask, Some(index))
 }
 
 /// What one compiled program shows of the `async` methods programs call across each other, read with the project and the options a decompile of it is; `None` where it does not read.
-pub(super) fn across(
+pub(super) fn across_with(
     bytes: &[u8],
     names: &Names,
     project: &Project,
     options: Options,
+    index: &lift::Index,
 ) -> Option<(
     or_io::gta6::script::passes::async_await::Across,
     or_io::gta6::script::passes::names::across::Roles,
 )> {
-    let program = lift::read(bytes, project).ok()?;
+    let program = lift::read_with(bytes, index).ok()?;
     let cx = Context::new(names, project, options);
-    let (mut unit, steps, _) = lift::unit_in(&program, &program.functions, &cx, None);
+    let (mut unit, steps, _) = lift::unit_in_with(&program, &program.functions, &cx, None, index);
     let roles = or_io::gta6::script::passes::names::across::Roles::of(&unit, &cx);
     let unlifted =
         or_io::gta6::script::passes::async_await::unlifted_names(&program, project, &unit);
@@ -1550,7 +1573,16 @@ pub(super) fn across(
 }
 
 /// The source of `program` as `ask` asks it, under one header: the printer's, then this command's lines.
+#[cfg(test)]
 fn written(program: &Program, ask: &Decompile<'_>) -> Result<(String, Stats), String> {
+    written_with(program, ask, None)
+}
+
+fn written_with(
+    program: &Program,
+    ask: &Decompile<'_>,
+    index: Option<&lift::Index>,
+) -> Result<(String, Stats), String> {
     let held = ask.project.unwrap_or(Project::empty());
     let rows = chosen(program, ask.names, ask.only, ask.classes)?;
     let cx = Context::new(ask.names, held, ask.options);
@@ -1558,8 +1590,19 @@ fn written(program: &Program, ask: &Decompile<'_>) -> Result<(String, Stats), St
         true => program.functions.as_slice(),
         false => rows.as_slice(),
     };
-    let output = lift::functions(program, asked, &cx);
-    let mut body: String = output.files.iter().map(|file| file.text.as_str()).collect();
+    let output = match index {
+        Some(index) => lift::functions_with(program, asked, &cx, index),
+        None => lift::functions(program, asked, &cx),
+    };
+    let mut body = match output.files.len() {
+        1 => output
+            .files
+            .into_iter()
+            .next()
+            .map(|file| file.text)
+            .unwrap_or_default(),
+        _ => output.files.iter().map(|file| file.text.as_str()).collect(),
+    };
     let mut own = header(program, ask, &rows);
     if ask.project.is_none() {
         own.push_str(&left_out(program, ask.names, asked));
@@ -1587,8 +1630,13 @@ fn written(program: &Program, ask: &Decompile<'_>) -> Result<(String, Stats), St
         }
     }
     let text = match lifted {
-        true => format!("{}{own}{body}", intro(program, ask.names)),
-        false => before_legend(&body, &own, ask.conventions),
+        true => {
+            let mut prefix = intro(program, ask.names);
+            prefix.push_str(&own);
+            body.insert_str(0, &prefix);
+            body
+        }
+        false => before_legend(body, &own, ask.conventions),
     };
     Ok((text, output.stats))
 }

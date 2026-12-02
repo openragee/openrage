@@ -1055,3 +1055,93 @@ fn binding() -> Unit {
         front: None,
     }
 }
+
+#[test]
+fn globals_without_file_class_are_not_static_and_explicit_interface_methods_qualify() {
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), Vec::new());
+    let g = Var::Global {
+        program: PROGRAM,
+        offset: 0x10,
+        statics: false,
+    };
+    let body = vec![tree::Stmt::Simple(Stmt::Assign {
+        target: g,
+        value: Expr::Const(Const::i32(1)),
+    })];
+    unit.functions = vec![Method::free(function(0x40, 0, Returns::Void, body))];
+    let text = file(
+        &unit,
+        &Names::default(),
+        &Project::default(),
+        unworded().without(Pass::FileClass),
+    )
+    .text;
+    assert!(text.contains("\nCell Global_10;\n"), "{text}");
+    assert!(!text.contains("static Cell Global_10"), "{text}");
+
+    let iface = TypeKey(0xAA00_0000_0000_0001);
+    let cls_key = TypeKey(0xAA00_0000_0000_0002);
+    let mut project = Project::default();
+    project.types.insert(
+        iface,
+        TypeFacts {
+            flags: 0x20,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        cls_key,
+        TypeFacts {
+            interfaces: vec![iface],
+            ..TypeFacts::default()
+        },
+    );
+    project.interface_slots.insert(cls_key, vec![(2, iface)]);
+    let mut names = Names::default();
+    names
+        .types
+        .insert(iface.0, "System.Collections.IEnumerator".to_owned());
+    names.methods.insert((cls_key, 1), "get_Current".to_owned());
+    names.methods.insert((cls_key, 2), "get_Current".to_owned());
+    let m1 = Method {
+        slot: Some(1),
+        ..member(
+            Role::Method,
+            false,
+            function(
+                0x80,
+                1,
+                Returns::Cell,
+                vec![tree::Stmt::Return(Some(Expr::Const(Const::i32(1))))],
+            ),
+        )
+    };
+    let m2 = Method {
+        slot: Some(2),
+        ..member(
+            Role::Method,
+            false,
+            function(
+                0x90,
+                1,
+                Returns::Cell,
+                vec![tree::Stmt::Return(Some(Expr::Const(Const::i32(2))))],
+            ),
+        )
+    };
+    let mut cls = class(cls_key.0, ClassKind::Class);
+    cls.interfaces = vec![iface];
+    cls.methods = vec![m1, m2];
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![cls],
+        functions: Vec::new(),
+        front: None,
+    };
+    let text = file(&unit, &names, &project, unworded()).text;
+    assert!(
+        text.contains("IEnumerator.get_Current()"),
+        "expected explicit interface qualification:\n{text}"
+    );
+}

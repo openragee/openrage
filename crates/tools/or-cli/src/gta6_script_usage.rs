@@ -21,19 +21,25 @@ Usage: openrage-cli script <src> [--natives|--strings|--statics|--functions] [--
                                            [--level <name>] [--profile <name>]
                                            [--no <pass>]...
                                            [--project <file>|auto | --alone]
+                                           [--names <file>]... [--natives-db <file>]...
                                            [--labels <file>]... [-o <file>]
        openrage-cli script check <file-or-folder>...
        openrage-cli script list <archive.rpf> [inner/path] [--json]
        openrage-cli script export <build-folder|archive.rpf|folder> [-o <folder>]
                                   [--level <name>] [--profile <name>] [--no <pass>]...
                                   [--threads <n>]
+                                  [--names <file>]... [--natives-db <file>]...
                                   [--labels <file>]... [--summary]
                                   [--changed-since <folder>]
        openrage-cli script passes
        openrage-cli script names-search <program|folder>... [--words <file>]... [-o <file>]
-       openrage-cli script names-rank <export-folder> [--programs <folder>] [-o <file>]
-       openrage-cli script names-texts <export-folder> [--by-place] [-o <file>]
-       openrage-cli script natives --unnamed <program|folder>... [--project <file>]
+       openrage-cli script names-rank <export-folder> [--programs <folder>] [--project <file>]
+                                      [--names <file>]... [--natives-db <file>]...
+                                      [--threads <n>] [-o <file>]
+       openrage-cli script names-texts <export-folder> [--by-place] [--threads <n>] [-o <file>]
+       openrage-cli script natives --unnamed <program|folder>... [--names <file>]...
+                                             [--natives-db <file>]... [--project <file>]
+                                             [--threads <n>] [--json] [-o <file>]
        openrage-cli script download-natives
        openrage-cli script lifted <listing.ysc.cs> [--level <name>] [--no <pass>]... [-o <file>]
        openrage-cli script lifted --census <folder> [-o <folder>]
@@ -78,8 +84,9 @@ Usage: openrage-cli script <src> [--natives|--strings|--statics|--functions] [--
               then writes one otherwise than the code it was read from.
               With -o <folder> it writes there project.json (what the programs state of
               each other: types, fields, signatures, calls), one .cs per program written
-              with it, scripts.json (what was read, where each program is, with which
-              lists, level and passes), and index.md, a table for a person to read: each
+              with it, CONVENTIONS.md, prelude/Prelude.cs, scripts.csproj, slot-names.tsv
+              (where slots are named), scripts.json (what was read, where each program is,
+              with which lists, level and passes), and index.md, a table for a person to read: each
               source with its program, its name where a list gives one, its functions and
               classes, and what was not lifted. A program that fails is reported and the
               export goes on; it exits non-zero if any did. --summary prints, in place of

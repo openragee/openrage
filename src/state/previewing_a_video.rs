@@ -18,7 +18,7 @@ use or_title::game::Game;
 use super::{AppState, DocPayload, DocumentId, DocumentKind, LoadingState};
 use crate::audio::{AudioOut, NullSink};
 #[cfg(windows)]
-use crate::bink;
+use crate::video::bink;
 use crate::video::{PREVIEW_HEIGHT, PREVIEW_WIDTH, ROUTE};
 
 /// The smallest Bink 1 movie a Legacy install ships, and the archive holding it.

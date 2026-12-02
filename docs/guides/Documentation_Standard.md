@@ -102,7 +102,7 @@ this on every count: a numeral or a number word from eleven up that is a
 percentage or is followed by `of` or by a plural noun. Its paragraph (its item,
 in the Roadmap and the Project context) names a revision, a date, a pull
 request, a command or a suite that exists, or a test asserts it, or the ledger
-in `src/doc_counts/figures.rs` waives it with a reason. It does not read a
+in `src/repo_tests/doc_counts/figures.rs` waives it with a reason. It does not read a
 figure that names a place or a version, a decimal, a quoted message, a bare
 number in a table cell, or a number word below eleven, which prose uses for a
 pair as often as for a count.
@@ -173,10 +173,10 @@ same before pushing.
 
 | Gate | Reads | Fails when |
 |---|---|---|
-| `src/doc_citations.rs` | every `.md` outside `external/`, docs/extra/ and symlinks | a backticked path under `src/`, `crates/`, `docs/`, `tools/`, `scripts/`, `assets/`, `plugins/`, `.github/` or `external/` does not exist; a backticked `snake_case` name with two or more underscores appears in no Rust, TOML, PowerShell, shell, YAML or WGSL source outside a comment, nor as a `.rs` file's name; an `ELSEWHERE` or `IN_A_COMMENT_ONLY` permit resolves or is no longer cited; the whole set cites too few paths or names to be a working parse |
-| `src/doc_counts.rs` | `docs/direction/Roadmap.md`, [Crate_Reference.md](../reference/Crate_Reference.md) | the Roadmap's checkboxes and `Rnn` headings are not one set (a decomposed number keeps its heading while a lettered part is scheduled); a `FormatCapabilities` field is not named in backticks |
-| `src/doc_counts/figures.rs` | every `.md` in `docs/` and the crates, `README.md`, `AGENTS.md` | a count is asserted by no test, anchored in its paragraph (its item, for the Roadmap and the Project context) to no revision, date, pull request, command or suite that exists, and waived by no ledger entry; a ledger entry excuses nothing; a document's figure and the code's constant it states differ |
-| `src/doc_comments.rs` | Rust doc comments | one carries `# Features`, `# Usage`, `# Arguments`, `# Panics` or `# Returns` |
+| `src/repo_tests/doc_citations.rs` | every `.md` outside `external/`, docs/extra/ and symlinks | a backticked path under `src/`, `crates/`, `docs/`, `tools/`, `scripts/`, `assets/`, `plugins/`, `.github/` or `external/` does not exist; a backticked `snake_case` name with two or more underscores appears in no Rust, TOML, PowerShell, shell, YAML or WGSL source outside a comment, nor as a `.rs` file's name; an `ELSEWHERE` or `IN_A_COMMENT_ONLY` permit resolves or is no longer cited; the whole set cites too few paths or names to be a working parse |
+| `src/repo_tests/doc_counts.rs` | `docs/direction/Roadmap.md`, [Crate_Reference.md](../reference/Crate_Reference.md) | the Roadmap's checkboxes and `Rnn` headings are not one set (a decomposed number keeps its heading while a lettered part is scheduled); a `FormatCapabilities` field is not named in backticks |
+| `src/repo_tests/doc_counts/figures.rs` | every `.md` in `docs/` and the crates, `README.md`, `AGENTS.md` | a count is asserted by no test, anchored in its paragraph (its item, for the Roadmap and the Project context) to no revision, date, pull request, command or suite that exists, and waived by no ledger entry; a ledger entry excuses nothing; a document's figure and the code's constant it states differ |
+| `src/repo_tests/doc_comments.rs` | Rust doc comments | one carries `# Features`, `# Usage`, `# Arguments`, `# Panics` or `# Returns` |
 | `crates/foundation/or-test-support/tests/toolchain_pin.rs` | `AGENTS.md`, the workflows | `AGENTS.md` does not name the channel `rust-toolchain.toml` pins, or a job builds on another |
 | `crates/tools/or-cli/tests/the_external_surface_is_what_it_documents.rs` | `docs/reference/CLI_Server_Protocol.md` | a served route is not named, a `"cmd":` example names a route the server lacks, or a route is not a tool of `crates/tools/or-cli/src/mcp.rs` |
 | `crates/domain/or-project/tests/the_acceptance_sheet_is_what_its_guide_and_the_roadmap_say.rs` | `docs/guides/In_Game_Acceptance.md`, `docs/direction/Roadmap.md` | the guide's table of lines is not the lines of `crates/domain/or-project/src/acceptance.json`, word for word and in order, a line names a row with no heading in the Roadmap, or the guide's example of a result is not one the sheet reads |
@@ -191,12 +191,12 @@ text; requires the declarations it compares, since a job on `@stable` declares
 nothing; finds another tree with `or_test_support::openrage_root`; and joins
 the documentation-only steps of `.github/workflows/ci.yml` and this table.
 
-⚠ An odd number of backticks outside a fence blinds `src/doc_citations.rs` to
+⚠ An odd number of backticks outside a fence blinds `src/repo_tests/doc_citations.rs` to
 the rest of that file. It splits the text on single backticks and skips a
 token that spans a line or holds a space, wildcard or bracket, so an inline
 triple backtick leaves every later citation unchecked while the gate passes.
 
-`src/shell_budget.rs`, `src/suppressions.rs`, `src/state/tests.rs` and
+`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs`, `src/state/tests.rs` and
 `the_shell_is_flat_rather_than_deep` hold what [Crate_Reference.md](../reference/Crate_Reference.md)
 argues about the shell (a code-line budget per file in `src/`, a reason beside
 every suppression that hides unused code or covers a module, a flat `AppState`

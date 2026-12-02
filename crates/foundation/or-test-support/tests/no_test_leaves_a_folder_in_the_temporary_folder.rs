@@ -26,7 +26,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "the folder a self-check names for its scratch, which the run removes however it ends",
     ),
     (
-        "src/photo_serve.rs",
+        "src/photo/serve.rs",
         "the folder a served run names for its scratch, which the run removes when it ends",
     ),
     (
@@ -42,7 +42,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "the scratch clothing project of the self-check, which its units remove when they end",
     ),
     (
-        "src/photo.rs",
+        "src/photo/mod.rs",
         "the scratch folder of a photograph run, which its drop guard removes however the run ends",
     ),
     (

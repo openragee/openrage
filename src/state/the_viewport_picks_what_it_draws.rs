@@ -516,7 +516,7 @@ pub(super) fn click_on_the_bone() -> Ray {
 
 #[test]
 fn a_pick_in_the_animation_workspace_leaves_the_clip_selected_and_the_box_names_it() {
-    use crate::ui::panels::viewport_layout::overlay_text;
+    use crate::ui::panels::viewport::layout::overlay_text;
     let clip_row = SelectionKey::dict_entry(CLIP);
     for holder in Holder::ALL {
         let (mut state, mesh, clips) = previewing_a_triangle(holder, None);

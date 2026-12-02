@@ -248,7 +248,7 @@ mod tests {
     /// of a file in the mods overlay through an `ArchiveDevice` over the
     /// install's archive, and `state/compare/archive.rs` lists the entries of two
     /// archives, a nested one among them, and reads each both hold through the
-    /// same device. `photo.rs` matches names in an install's archives for the garments
+    /// same device. `photo/mod.rs` matches names in an install's archives for the garments
     /// it draws, `state/workbench/dressed.rs` and `state/workbench/dressed/read.rs`
     /// mount the game to dress a ped, `state/workbench/game_collections.rs` mounts it
     /// with every DLC to list the collections a pack may replace, and
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(
             naming,
             vec![
-                "photo.rs",
+                "photo/mod.rs",
                 "state/clip_regions.rs",
                 "state/compare/archive.rs",
                 "state/compare/mod.rs",

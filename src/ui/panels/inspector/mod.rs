@@ -20,18 +20,12 @@ mod field_menu;
 mod fxc;
 mod gen9;
 mod gfx;
-mod gta6_anim;
-pub(crate) use gta6_anim::{
+mod gta6;
+pub(crate) use gta6::anim::{
     choice_count as gta6_choice_count, choice_label as gta6_choice_label,
     draw_timeline as gta6_timeline, model_drawn as gta6_model_drawn,
 };
-mod gta6_dialogue;
-mod gta6_drawable;
-mod gta6_meta_ids;
-mod gta6_move;
-mod gta6_particles;
-mod gta6_refs;
-pub(crate) mod gta6_text;
+pub(crate) use gta6::text as gta6_text;
 mod height_map_cell;
 mod hex;
 mod material;
@@ -54,10 +48,7 @@ mod yft;
 mod yld;
 mod ypdb;
 mod ypt;
-mod ypt_behaviour;
-mod ypt_model;
-mod ypt_selected;
-pub(crate) mod ypt_steps;
+pub(crate) use ypt::steps as ypt_steps;
 mod ysc;
 mod ytd;
 
@@ -88,10 +79,7 @@ use ydr::*;
 use yft::*;
 use yld::*;
 use ypdb::*;
-use ypt::*;
-use ypt_behaviour::*;
-use ypt_model::*;
-use ypt_selected::*;
+use ypt::{draw_ypt, draw_ypt_evolution_sliders};
 use ysc::*;
 use ytd::*;
 
@@ -320,7 +308,7 @@ pub(crate) mod rows {
                 draw_ypt_evolution_sliders(ui, state);
             }
         }
-        super::gta6_particles::draw_scanned(ui, state, doc_id);
+        super::gta6::particles::draw_scanned(ui, state, doc_id);
     }
 
     pub(crate) fn ytd(
@@ -420,7 +408,7 @@ pub(crate) mod rows {
         selection: Option<SelectionKey>,
     ) {
         draw_rpf(ui, state, doc_id, selection);
-        super::gta6_refs::draw(ui, state, doc_id, selection);
+        super::gta6::refs::draw(ui, state, doc_id, selection);
     }
 
     pub(crate) fn bik(
@@ -556,7 +544,7 @@ pub(crate) mod rows {
         doc_id: crate::state::DocumentId,
         _selection: Option<SelectionKey>,
     ) {
-        super::gta6_anim::draw_gta6_anim(ui, state, doc_id);
+        super::gta6::anim::draw_gta6_anim(ui, state, doc_id);
     }
 
     pub(crate) fn gta6_drawable(
@@ -565,7 +553,7 @@ pub(crate) mod rows {
         doc_id: crate::state::DocumentId,
         selection: Option<SelectionKey>,
     ) {
-        super::gta6_drawable::draw_gta6_drawable(ui, state, doc_id, selection);
+        super::gta6::drawable::draw_gta6_drawable(ui, state, doc_id, selection);
     }
 
     /// A navigation mesh's described root, after what a scanned GTA VI cell states beside it.
@@ -575,7 +563,7 @@ pub(crate) mod rows {
         doc_id: crate::state::DocumentId,
         selection: Option<SelectionKey>,
     ) {
-        let cell = super::gta6_drawable::draw_gta6_cell(ui, state, doc_id, selection);
+        let cell = super::gta6::drawable::draw_gta6_cell(ui, state, doc_id, selection);
         // A cell's model is GTA V's, built from it: its root holds a GTA V edition and a header the
         // cell does not fill, so only a node of it is described.
         let node = (state.selection.described(doc_id)).is_some_and(|path| !path.is_root());
@@ -608,7 +596,7 @@ pub(crate) mod rows {
         doc_id: crate::state::DocumentId,
         _selection: Option<SelectionKey>,
     ) {
-        super::gta6_text::draw_text_table(ui, state, doc_id);
+        super::gta6::text::draw_text_table(ui, state, doc_id);
     }
 
     pub(crate) fn gta6_audio_data(
@@ -617,7 +605,7 @@ pub(crate) mod rows {
         doc_id: crate::state::DocumentId,
         _selection: Option<SelectionKey>,
     ) {
-        super::gta6_text::draw_audio_data(ui, state, doc_id);
+        super::gta6::text::draw_audio_data(ui, state, doc_id);
     }
 
     pub(crate) fn text(

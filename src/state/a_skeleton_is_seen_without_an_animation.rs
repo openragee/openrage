@@ -25,7 +25,7 @@ use crate::render::skeleton_lines::{BONE, SELECTED};
 use crate::render::viewport::bones;
 use crate::render::viewport::pick::select_under;
 use crate::state::Workspace;
-use crate::ui::panels::viewport_layout::overlay_text;
+use crate::ui::panels::viewport::layout::overlay_text;
 
 /// How far, in metres, a line's end may be from the rest pose a file states.
 const EPS: f32 = 1e-3;

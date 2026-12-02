@@ -136,19 +136,19 @@ pub(super) fn capture_shaded(
     state.drivers.world_background.ground = shadow;
     crate::render::viewport::light_as_a_studio();
     let mut aimed = false;
-    crate::photo_timing::time("11 gta6: settle", || {
+    super::timing::time("11 gta6: settle", || {
         settle_shaded(state, bridge, px, limit, look, &mut aimed);
     });
     before_gpu_capture(state);
     let capture = |state: &mut AppState,
                    bridge: &mut RenderBridge|
      -> Result<(image::RgbaImage, image::RgbaImage), String> {
-        crate::photo_timing::time("12 gta6: capture", || {
+        super::timing::time("12 gta6: capture", || {
             bridge.capture_gta6_frame(state, px, shadow)
         })
     };
     let (mut large, mut whole) = capture(state, bridge)?;
-    let (empty, brightness) = crate::photo_timing::time("13 gta6: brightness", || {
+    let (empty, brightness) = super::timing::time("13 gta6: brightness", || {
         let b = mean_brightness(&large);
         let e = large.as_raw().as_chunks::<4>().0.iter().all(|p| p[3] == 0);
         (e, b)

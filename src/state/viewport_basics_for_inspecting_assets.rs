@@ -286,7 +286,7 @@ fn the_row(
         ..Default::default()
     };
     let output = ctx.run_ui(input, |ui| {
-        crate::ui::panels::viewport_drawable_row::draw(ui, rect, rect.top() + 36.0, state)
+        crate::ui::panels::viewport::drawable_row::draw(ui, rect, rect.top() + 36.0, state)
     });
     let nodes = output.platform_output.accesskit_update.map(|u| u.nodes);
     (nodes.unwrap_or_default().iter())
@@ -349,10 +349,10 @@ fn drawn_rects(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
 #[test]
 fn the_overlays_leave_the_axis_gizmo_clear_and_fit_a_narrow_viewport() {
     use crate::render::debug_channel::DebugChannel;
+    use crate::ui::panels::viewport::layout::column;
     use crate::ui::panels::viewport::{
         draw_channel_selector, draw_shaded_hud_bar, draw_viewport_overlay, mode_bar_height,
     };
-    use crate::ui::panels::viewport_layout::column;
     let mut state = AppState::from_prefs(Prefs::default());
     let offered = [DebugChannel::Normal];
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));

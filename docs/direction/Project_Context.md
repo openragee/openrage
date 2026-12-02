@@ -573,7 +573,7 @@ Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recom
 
 ### D16's sample stays as approved, and an engine-named twin compiles (2026-09-26)
 
-Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recommendation-2026-09-26) (OD-SAMPLE). The sample the owner approved on 2026-09-25 stays verbatim as dated, though it names Ymap, Texture and ytd.textures, which are not engine names, and mixes `or-io` calls with `or-title` calls. The acceptance check compiles an engine-named twin (`CMapData`, `GrcTexture`, entries) line for line, as an `or-io` example for the file half and an `or-title` example for the install half, because `or-io` cannot depend on `or-title`, with a ratchet in `src/doc_counts.rs`. The specification already says engine names win, so this changes no decision. Rewriting the sample, and aliases, which D15 and D16 forbid, were not taken.
+Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recommendation-2026-09-26) (OD-SAMPLE). The sample the owner approved on 2026-09-25 stays verbatim as dated, though it names Ymap, Texture and ytd.textures, which are not engine names, and mixes `or-io` calls with `or-title` calls. The acceptance check compiles an engine-named twin (`CMapData`, `GrcTexture`, entries) line for line, as an `or-io` example for the file half and an `or-title` example for the install half, because `or-io` cannot depend on `or-title`, with a ratchet in `src/repo_tests/doc_counts.rs`. The specification already says engine names win, so this changes no decision. Rewriting the sample, and aliases, which D15 and D16 forbid, were not taken.
 
 ### World metadata roots may be declared by hand (2026-09-26)
 
@@ -799,7 +799,7 @@ Superseded in part on 2026-10-01 by [the owner's ruling on R3](#no-provenance-re
 
 ### Documentation counts become assertions (2026-09-20)
 
-Hand-maintained numbers in documents go stale by default. Derivable counts become generated assertions in the style of `src/shell_budget.rs`, definitional ones are deleted rather than corrected, and corpus-backed ones stay prose that names its suite and corpus revision. [Documentation_Standard.md](../guides/Documentation_Standard.md) applies the rule to every document.
+Hand-maintained numbers in documents go stale by default. Derivable counts become generated assertions in the style of `src/repo_tests/shell_budget.rs`, definitional ones are deleted rather than corrected, and corpus-backed ones stay prose that names its suite and corpus revision. [Documentation_Standard.md](../guides/Documentation_Standard.md) applies the rule to every document.
 
 ### `feat/v2-overhaul` is the source of truth (2026-09-19)
 

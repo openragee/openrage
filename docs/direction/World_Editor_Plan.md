@@ -218,7 +218,7 @@ Checks ([R70d](Roadmap.md#r70d-the-day-sky-water-and-shadows-of-the-world)): the
 
 ### Find anything and go there (R70e)
 
-Read [R59j](Roadmap.md#r59j-one-command-registry) and [R24b](Roadmap.md#r24b-go-to-file), `src/ui/panels/command_palette.rs`, `src/ui/panels/hierarchy/navigation.rs`, which sends the key of Go to File to the field of Files while a file is open, and `src/ui/panels/world_viewer_places.rs`.
+Read [R59j](Roadmap.md#r59j-one-command-registry) and [R24b](Roadmap.md#r24b-go-to-file), `src/ui/panels/command_palette.rs`, `src/ui/panels/hierarchy/navigation.rs`, which sends the key of Go to File to the field of Files while a file is open, and `src/ui/panels/world_viewer/places.rs`.
 
 Build places in the palette: a position in the forms scripts write, a hash in each spelling, a model, a map, a type, in the box and under the field of Files, a position or a hash first; on a world tab the key of Go to File opens the box. A model's row carries its count of placements, goes to the nearest and steps through the rest. Add Show in world to a file's row, an archetype's row and a row of Uses and Placed by. Add bookmarks, places a person saves from the box, each with a key to go to it, and one to set it once R70i's binding honours Shift with a digit; Ctrl with a digit is the tabs. Add Copy for script in Lua, JSON and C#, as templates in data: a position, with or without its heading, a model's name, its hash in both spellings, a list of a selection, the lines that spawn an object or a vehicle; the button keeps the form used last. Two numbers take their height from the ground of R70g. Add `openrage-cli world find`.
 

@@ -395,7 +395,7 @@ arboard = { version = "3.6.1", default-features = false }
 # after OpenRage did (`platform::clipboard`).
 # `Win32_Globalization` is the language Windows shows its own interface in (`platform::locale`).
 # `Win32_System_LibraryLoader` loads the `bink2w64.dll` of the user's install in the test that
-# holds the Bink 2 decoder to it (`src/bink.rs`), never bundled.
+# holds the Bink 2 decoder to it (`src/video/bink.rs`), never bundled.
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Globalization",

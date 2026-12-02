@@ -24,7 +24,7 @@ fn draw_preview(
     ui: &mut egui::Ui,
     preview: &mut crate::video::Preview,
     bytes: &std::sync::Arc<[u8]>,
-    header: Option<&crate::bink::Header>,
+    header: Option<&crate::video::bink::Header>,
 ) {
     ui.heading("Bink Video");
     ui.separator();

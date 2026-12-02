@@ -15,7 +15,7 @@ use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::skeleton_lines::build_pose_comparison;
 use crate::render::viewport::MeshCacheKey;
 use crate::state::Workspace;
-use crate::ui::panels::viewport_layout::overlay_text;
+use crate::ui::panels::viewport::layout::overlay_text;
 
 const THE_BOX: &str = "Draw the skeleton file's own model";
 

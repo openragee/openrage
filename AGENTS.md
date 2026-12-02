@@ -402,10 +402,10 @@ the corpus. The Linux job starts on every push to a pull request and to `main`, 
   and [docs/README.md](docs/README.md) indexes them.
 - [Documentation_Standard.md](docs/guides/Documentation_Standard.md) says how a
   document is written, including figures; one document owns each topic.
-- The doc gates run under `cargo nextest run --bin openrage`: `src/doc_citations.rs`
+- The doc gates run under `cargo nextest run --bin openrage`: `src/repo_tests/doc_citations.rs`
   (backticked in-tree paths exist, backticked `snake_case` names with two or
-  more underscores are in code), `src/doc_counts.rs` and
-  `src/doc_comments.rs`. Tests also read the CLI protocol, the plugin ABI and
+  more underscores are in code), `src/repo_tests/doc_counts.rs` and
+  `src/repo_tests/doc_comments.rs`. Tests also read the CLI protocol, the plugin ABI and
   this file's toolchain line.
 - Link documents with plain Markdown links, never an `@path` import, which
   loads the whole file into every session.
@@ -430,7 +430,7 @@ that belongs in the commit and the pull request.
   description data: it is what renders a value as `Geometry (4)`
   (`every_declared_enum_variant_carries_its_note`). A record field's note
   comes from `#[note("…")]` instead.
-- `src/doc_citations.rs` accepts a cited name only while code, not just a
+- `src/repo_tests/doc_citations.rs` accepts a cited name only while code, not just a
   comment, carries it. When a comment or item goes, fix the document citing
   it; the `ELSEWHERE` list there is only for names nothing in the tree
   carries.
@@ -473,7 +473,7 @@ that belongs in the commit and the pull request.
 
 - `AppState`'s methods are split by concern across `src/state/`, and the
   struct is deliberately flat (`the_shell_is_flat_rather_than_deep` in
-  `src/doc_counts.rs`).
+  `src/repo_tests/doc_counts.rs`).
 - A format enters the app as a `FormatHandler` in `src/state/format_handlers.rs`,
   a `PayloadHandler` in `src/state/payload_handlers.rs` and a
   `FormatCapabilities` row in `src/state/capabilities.rs`; a named kind adds a

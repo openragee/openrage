@@ -189,7 +189,7 @@ pub(super) fn photograph(
         ),
         None => None,
     };
-    let (models, kits) = crate::photo_timing::time("04 gta6: models", || {
+    let (models, kits) = super::timing::time("04 gta6: models", || {
         crate::state::gta6_models_and_kits(&root, under, only.as_ref(), ctx.kits.as_ref())
     })?;
     println!(
@@ -243,7 +243,7 @@ pub(super) fn photograph(
                     guard.recv()
                 };
                 let Ok(job) = job else { break };
-                let result = crate::photo_timing::time("15 gta6: worker post+webp", || {
+                let result = super::timing::time("15 gta6: worker post+webp", || {
                     let out = finalize_shaded(job.large, job.whole, job.size, job.shadow);
                     save(&out, &job.target)
                 });
@@ -296,7 +296,7 @@ pub(super) fn photograph(
         crate::render::gta6_paint::finish_with(finished.into_iter().collect());
         let held = match prefetched.remove(&idx) {
             Some(held) => held,
-            None => crate::photo_timing::time("10 gta6: hold_model", || {
+            None => super::timing::time("10 gta6: hold_model", || {
                 state.hold_gta6_model(model, &root)
             }),
         };
@@ -333,10 +333,9 @@ pub(super) fn photograph(
                                 if options.out.join(format!("{}.webp", upcoming.name)).exists() {
                                     continue;
                                 }
-                                let held_next =
-                                    crate::photo_timing::time("10 gta6: hold_model", || {
-                                        state.hold_gta6_model(upcoming, &root)
-                                    });
+                                let held_next = super::timing::time("10 gta6: hold_model", || {
+                                    state.hold_gta6_model(upcoming, &root)
+                                });
                                 if let Ok(next_id) = held_next {
                                     state.active_document = Some(next_id);
                                     let _ = state.try_open_texture_pack();

@@ -54,7 +54,7 @@ A sketch of a Map tab, not a screenshot: no such screen is drawn today. The colu
 
 ### The smallest window (R70c)
 
-The smallest window is today `SMALLEST` in `src/ui/the_builds_read_plainly_on_screen.rs`, and the French screens are held to it by `the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at_the_smallest_window`, which R70c extends to the world. At that size:
+The smallest window is today `SMALLEST` in `src/ui/tests/the_builds_read_plainly_on_screen.rs`, and the French screens are held to it by `the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at_the_smallest_window`, which R70c extends to the world. At that size:
 
 - the bottom strip is closed to its row of tabs until one is clicked, and Layers is a tab behind the Outline;
 - the stack line shows the edition, the project and the map that receives, and folds the rest under one button whose hover says the whole line;
@@ -116,7 +116,7 @@ Stage 2 is the first thing handed to a mapper, and this flow uses only its rows.
 
 The world has one camera with two states. With flying off, the state for editing, a letter is a command and never a movement. With flying on, a drag turns and the keys move. A World tab opens flying, a Map tab opens with flying off, and the status bar says which.
 
-This replaces two pointer models that exist today. The GTA VI viewer today turns on a drag of any button and flies on its keys with no button held (`src/ui/panels/world_viewer.rs`). The Map scene today orbits on a drag, pans with the middle button or Shift and zooms with the wheel, and a double click there opens the model of a scanned GTA VI entity (`src/ui/panels/maps/scene.rs`). The model viewport today keeps the right button for its menu (`src/ui/panels/viewport.rs`). The choice is the ruling on the keys and the camera, whose default the rows take.
+This replaces two pointer models that exist today. The GTA VI viewer today turns on a drag of any button and flies on its keys with no button held (`src/ui/panels/world_viewer/mod.rs`). The Map scene today orbits on a drag, pans with the middle button or Shift and zooms with the wheel, and a double click there opens the model of a scanned GTA VI entity (`src/ui/panels/maps/scene.rs`). The model viewport today keeps the right button for its menu (`src/ui/panels/viewport/mod.rs`). The choice is the ruling on the keys and the camera, whose default the rows take.
 
 ### The pointer (R70c, R70i)
 
@@ -299,7 +299,7 @@ The browser lists the game's object types and vehicles with filters by class, by
 
 ### Building (R70q)
 
-After a build for a FiveM server the Build tab shows the line to add to the server's configuration, with Copy. After a story build it states the line the DLC list needs, as it does today (`src/ui/panels/project/build_part.rs`), and Settings says today whether the game reads a mods folder (`src/ui/panels/settings_overlay_loader.rs`). Installing the pack into the game's mods folder waits for the owner: the build writes the pack and says where it goes.
+After a build for a FiveM server the Build tab shows the line to add to the server's configuration, with Copy. After a story build it states the line the DLC list needs, as it does today (`src/ui/panels/project/build_part.rs`), and Settings says today whether the game reads a mods folder (`src/ui/panels/settings/overlay_loader.rs`). Installing the pack into the game's mods folder waits for the owner: the build writes the pack and says where it goes.
 
 ### The server folder (R70r)
 

@@ -70,7 +70,7 @@ Seeing the map, moving through it and finding a thing in it. The world drawn is 
 | The install found with nothing to set up, and a second install offered | Installs are discovered today (`crates/title/or-title/src/install/discovery.rs`) and chosen under Settings | | Have | |
 | Life on scenario points: what a point would spawn, drawn on it | Shows what a point does without starting the game | A simulation of the game's own choice, which nothing here can check | Later | R70t |
 | An archive explorer | Files reads and writes the install's archives today | | Have: a row gains Show in world | R70e |
-| Camera bookmarks | The GTA VI viewer lists places to go to and copies the camera as a line today | Its places are computed from the index, the densest cells of the maps (`src/ui/panels/world_viewer_places.rs`), and none is saved by a person | Take | R70e |
+| Camera bookmarks | The GTA VI viewer lists places to go to and copies the camera as a line today | Its places are computed from the index, the densest cells of the maps (`src/ui/panels/world_viewer/places.rs`), and none is saved by a person | Take | R70e |
 | GTA IV, its episodes and the first trilogy, read only | Their archives read in `or-io` | The owner asked for GTA V, and [R57b](Roadmap.md#r57b-earlier-rage-titles) holds the earlier titles unscheduled | Leave | |
 
 ## Editing objects
@@ -286,7 +286,7 @@ A project, its build and the server it is built for. The build is R70q and the s
 | Any resource folder checked as the server will read it | Useful with no project | | Take, as a verb of `openrage-cli` first: [the checks](#the-checks-of-a-resource-as-a-server-reads-it) | R70r |
 | A story pack | Built today: a Map content is laid out as the packs of two installs were measured to keep theirs, its type files and models ship, and a content with a map is still locked, for the change set that turns maps on, which no pack of the installs shows for the story (`the_cell_of_a_singleplayer_dlc_says_yes_to_type_files_and_models_and_no_to_a_map_for_what_turns_it_on`) | The game streams a pack's maps from a nested archive, and the Map content hands its maps over at the stream folder; the nested map archive was put to the owner on the sheet of 2026-10-21 and not answered (ruling 15) | Take: the Map content hands its maps over inside the archive, and the cell unlocks | R70q |
 | After a story build, the line the DLC list needs, to copy | Built today: the Build tab states it (`src/ui/panels/project/build_part.rs`) | | Have | |
-| Whether the install reads a mods folder at all, with the steps when it does not | Built today: Settings reports the loader and what is missing (`src/ui/panels/settings_overlay_loader.rs`) | | Have | |
+| Whether the install reads a mods folder at all, with the steps when it does not | Built today: Settings reports the loader and what is missing (`src/ui/panels/settings/overlay_loader.rs`) | | Have | |
 | A mods copy of an archive that the game has since updated | Built today: found when an install opens (`src/state/overlay_refresh.rs`) | | Have | |
 | The pack installed into the mods folder with the DLC list edited, refused while the game runs; the packs installed listed, and one removed | One action to test in story mode | It writes into the install; installing an `.oiv` was left undecided on 2026-11-21 | Waits (ruling 7): the build writes the pack and says where it goes | |
 | A world shown from an install of one edition and a build for the other | An Enhanced install ships what a Legacy server cannot load as it is | A build converts a model and a texture to its target and ships a cooked map as it is, and the members the world family states differ by title | Add: models and textures convert at the build; a map taken from the other title's install is refused for editing, with a sentence | R70h |
@@ -408,7 +408,7 @@ Keys, hints, settings and the windows around the world. [World_Editor_UX_Design.
 
 ### The settings, page by page
 
-What NodeRunner's settings hold, against what OpenRage keeps today. The World screen's preferences are an hour, a weather, the modes, a scale of the levels of detail and a speed (`src/ui/panels/world_viewer_prefs.rs`).
+What NodeRunner's settings hold, against what OpenRage keeps today. The World screen's preferences are an hour, a weather, the modes, a scale of the levels of detail and a speed (`src/ui/panels/world_viewer/prefs.rs`).
 
 | Setting | In the tree today | Verdict | Row |
 |---|---|---|---|

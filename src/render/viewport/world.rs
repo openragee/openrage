@@ -435,10 +435,11 @@ impl RenderBridge {
         world.release_whole(viewer.reads_textures());
         world.cost.taking = taking.elapsed();
 
-        let selected = viewer.selected(&mut world.told);
-        let (picked, shift) = (viewer.picked, viewer.picked_shift);
         let (width, height) = self.desired_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
+        viewer.aspect = aspect;
+        let selected = viewer.selected(&mut world.told);
+        let (picked, shift) = (viewer.picked, viewer.picked_shift);
         let view_proj = viewer.camera.view_proj(aspect);
         let (lod_scale, fov_y) = (viewer.lod_scale, viewer.camera.fov_y);
         drop(viewer);

@@ -149,6 +149,8 @@ pub struct Viewer {
     /// Why there is no index, where a build failed.
     pub failed: Option<String>,
     pub camera: FlyCamera,
+    /// The width over the height of the frame the camera is seen in.
+    pub aspect: f32,
     /// The scale every level-of-detail distance is multiplied by.
     pub lod_scale: f32,
     /// The hour of the day, from 0 to 24: what is placed for some hours alone draws inside them.
@@ -205,6 +207,7 @@ impl Default for Viewer {
                 near: 0.5,
                 far: 20_000.0,
             },
+            aspect: 16.0 / 9.0,
             lod_scale: 1.0,
             hour: NOON,
             enabled: Enabled::default(),
@@ -499,7 +502,14 @@ impl Viewer {
         }
         self.last_eye = Some(eye);
         let world = self.world.as_ref()?;
-        world.look(eye, self.distance_scale());
+        let sight = or_world_gta6::interior_rooms::sight_of(
+            eye,
+            self.camera.forward(),
+            self.camera.right(),
+            self.camera.fov_y,
+            self.aspect,
+        );
+        world.look(eye, self.distance_scale(), sight);
         if let Some(tables) = self.root.as_deref().and_then(sky::tables) {
             world.set_fade(stream::fade_of(&tables.visual_settings));
         }

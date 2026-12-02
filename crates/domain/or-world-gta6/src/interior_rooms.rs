@@ -9,7 +9,7 @@ use crate::streaming_rules::{
     camera_portal_factor, portal_is_shut, portal_leads_outside, uses_interior_ambient, PortalDoor,
     PORTAL_LINK, PORTAL_MIRROR,
 };
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use or_io::gta6::timecycle::ARTIFICIAL_AMBIENT_LUX;
 use or_world::interior_portals::{self as rules, LinkTarget, RoomRef};
 
@@ -208,11 +208,48 @@ fn link(interiors: &mut [rules::Interior]) {
     }
 }
 
-/// What a camera at `eye` sees of `shells`: from the room it stands in, through its open portals and the links into the shells they join; each other shell from outside, through its open portals to the outside; all of it with no test of where the camera looks.
-// ponytail: the world's thread is told where the camera stands and not where it looks, so each
-// portal passes the frustum's test, as though the camera looked every way; narrow it with the
-// view's planes if the rooms drawn cost.
-pub fn walk(shells: &[Shell<'_>], eye: Vec3) -> Walked {
+/// How far the camera may turn before what it sees of the interiors is walked again, in radians:
+/// the walk's view is widened by as much each way.
+// ponytail: a turn of more than this reselects everything, not the interiors alone; keep the walk apart if turning costs.
+pub const TURN: f32 = 15.0 * std::f32::consts::PI / 180.0;
+/// The widest half angle a widened view keeps sides at, in radians; past it a view sees every way across or up.
+const WIDEST: f32 = 89.0 * std::f32::consts::PI / 180.0;
+
+/// What a camera at `eye`, looking along `forward` with `right` to its right, sees in a frame of
+/// vertical angle `fov_y` and `aspect` for the walk, its view [`TURN`] wider each way.
+pub fn sight_of(eye: Vec3, forward: Vec3, right: Vec3, fov_y: f32, aspect: f32) -> rules::Sight {
+    let half_up = fov_y / 2.0;
+    let half_across = (half_up.tan() * aspect).atan();
+    let widened = |half: f32| match half + TURN {
+        h if h < WIDEST => h.tan(),
+        _ => f32::INFINITY,
+    };
+    let edge = Vec2::new(widened(half_across), widened(half_up));
+    rules::Sight {
+        eye,
+        forward,
+        right,
+        up: right.cross(forward),
+        within: rules::Rect {
+            min: -edge,
+            max: edge,
+        },
+    }
+}
+
+/// Whether the camera turned by more than [`TURN`], or its view changed its width, from `was` to `now`.
+pub fn turned(was: &rules::Sight, now: &rules::Sight) -> bool {
+    let least = TURN.cos();
+    was.forward.dot(now.forward) < least
+        || was.right.dot(now.right) < least
+        || was.within != now.within
+}
+
+/// What a camera at `eye` sees of `shells`: from the room it stands in, through its open portals
+/// and the links into the shells they join; each other shell from outside, through its open
+/// portals to the outside; each portal clipped to what of `sight`'s view the portals before it
+/// leave, or every way with no sight.
+pub fn walk(shells: &[Shell<'_>], eye: Vec3, sight: Option<&rules::Sight>) -> Walked {
     let mut interiors: Vec<rules::Interior> = shells.iter().map(walked).collect();
     link(&mut interiors);
     let standing = (shells.iter().enumerate())
@@ -230,14 +267,19 @@ pub fn walk(shells: &[Shell<'_>], eye: Vec3) -> Walked {
             _ => 0,
         };
         let start = RoomRef { interior: i, room };
-        let found = rules::visible_rooms(&interiors, start, &[], DEPTH);
+        let found = rules::visible_rooms(&interiors, start, sight, DEPTH);
         // ⚠ Inferred: the walk ends at the outside, and the build's scan of every shell's portals from the outside, its own among them, is a start of its own.
         let again = (room != 0 && found.exterior_seen).then(|| {
             let outside = RoomRef {
                 interior: i,
                 room: 0,
             };
-            rules::visible_rooms(&interiors, outside, &[], DEPTH)
+            // What of the outside the room's portals show is all the scan from the outside sees.
+            let through = sight.map(|s| rules::Sight {
+                within: found.exterior_within.unwrap_or(s.within),
+                ..*s
+            });
+            rules::visible_rooms(&interiors, outside, through.as_ref(), DEPTH)
         });
         let rooms = found
             .rooms

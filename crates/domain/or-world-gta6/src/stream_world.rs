@@ -6,6 +6,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use glam::Vec3;
+use or_world::interior_portals::Sight;
 use or_world::streaming::{Level, View, FADE};
 
 use or_io::gta6::map::stream::StreamMap;
@@ -62,6 +63,8 @@ pub(super) fn velocity_at(
 struct Told {
     eye: Vec3,
     scale: f32,
+    /// Where the camera looks, which the interiors' walk clips their portals by.
+    sight: Option<Sight>,
     hour: f32,
     /// The band past its distance each level fades out over, by `Level as usize`, in metres.
     fade: [f32; Level::COUNT],
@@ -236,11 +239,11 @@ impl World {
         }
     }
 
-    /// Say where the camera is and the scale of its distances.
-    pub fn look(&self, eye: Vec3, scale: f32) {
+    /// Say where the camera is, where it looks and the scale of its distances.
+    pub fn look(&self, eye: Vec3, scale: f32, sight: Sight) {
         self.tell_of(|told| {
-            let changed = (told.eye, told.scale) != (eye, scale);
-            (told.eye, told.scale) = (eye, scale);
+            let changed = (told.eye, told.scale, told.sight) != (eye, scale, Some(sight));
+            (told.eye, told.scale, told.sight) = (eye, scale, Some(sight));
             changed
         });
     }
@@ -325,11 +328,11 @@ fn run(
         streamer.take_in(&View::at(eye, scale), made_up);
     }
     let mut ready: HashMap<ModelRef, Option<bool>> = HashMap::new();
-    let mut selected_at: Option<(Vec3, f32, [f32; Level::COUNT])> = None;
+    let mut selected_at: Option<(Vec3, f32, [f32; Level::COUNT], Option<Sight>)> = None;
     let mut moved_at: Option<(Vec3, Instant)> = None;
     let (mut velocity, mut fading, mut version) = (Vec3::ZERO, false, 0);
     loop {
-        let (eye, scale, hour, fade, enabled, models, times, relaid) = {
+        let (eye, scale, sight, hour, fade, enabled, models, times, relaid) = {
             let mut told = shared.told.lock().unwrap_or_else(|p| p.into_inner());
             // What was told while the last selection was made is taken at once.
             if !told.changed && !told.stopped {
@@ -343,7 +346,8 @@ fn run(
             let (enabled, models) = (told.enabled.take(), std::mem::take(&mut told.models));
             let relaid = std::mem::take(&mut told.relaid);
             (
-                told.eye, told.scale, told.hour, told.fade, enabled, models, told.times, relaid,
+                told.eye, told.scale, told.sight, told.hour, told.fade, enabled, models,
+                told.times, relaid,
             )
         };
         let began = Instant::now();
@@ -365,10 +369,15 @@ fn run(
         view.velocity = velocity;
         view.fade = fade;
         stale |= streamer.stream(&view);
-        stale |= selected_at.is_none_or(|(at, by, faded)| {
-            at.distance(eye) >= RESELECT || by != scale || faded != fade
+        let turned = |was: Option<Sight>| match (was, sight) {
+            (Some(was), Some(now)) => crate::interior_rooms::turned(&was, &now),
+            (was, now) => was.is_some() != now.is_some(),
+        };
+        stale |= selected_at.is_none_or(|(at, by, faded, seen)| {
+            at.distance(eye) >= RESELECT || by != scale || faded != fade || turned(seen)
         });
         if stale {
+            streamer.sight = sight;
             let state = |model: ModelRef| ready.get(&model).copied().unwrap_or(Some(false));
             version += 1;
             let mut ask = |wanted: &HashMap<ModelRef, f32>, bands: &HashMap<ModelRef, f32>| {
@@ -383,7 +392,7 @@ fn run(
             let mut selected = streamer.select_asking(&view, &state, &mut ask);
             (selected.version, selected.took) = (version, began.elapsed());
             fading = selected.fading;
-            selected_at = Some((eye, scale, fade));
+            selected_at = Some((eye, scale, fade, sight));
             *shared.latest.lock().unwrap_or_else(|p| p.into_inner()) = Arc::new(selected);
             // What was taken in has been through a whole selection.
             (shared.unproven.lock().unwrap_or_else(|p| p.into_inner())).clear();

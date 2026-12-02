@@ -552,22 +552,120 @@ fn joined(stmt: &mut Stmt) -> bool {
     true
 }
 
-/// Writes each test of `body` that holds only a test as the two joined, and each that only gives one variable a truth as that assignment, the innermost first.
-pub(super) fn truths(body: &mut [Stmt]) {
-    truths_in(body, 0);
+/// The one expression a list returns, where returning it is all the list does.
+fn lone_return(list: &[Stmt]) -> Option<&Expr> {
+    match list {
+        [Stmt::Return(Some(value))] => Some(value),
+        _ => None,
+    }
 }
 
-fn truths_in(list: &mut [Stmt], depth: usize) {
+/// Whether every `return` in `list` returns either a truth expression or a 0/1 integer constant.
+fn all_returns_bit(list: &[Stmt], depth: usize) -> bool {
+    if depth > MAX_NEST {
+        return false;
+    }
+    for stmt in list {
+        match stmt {
+            Stmt::Return(Some(value)) => {
+                if !yields_bit(value) && bit(value).is_none() {
+                    return false;
+                }
+            }
+            Stmt::Return(None) => return false,
+            Stmt::If { then, els, .. } => {
+                if !all_returns_bit(then, depth + 1) || !all_returns_bit(els, depth + 1) {
+                    return false;
+                }
+            }
+            Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => {
+                if !all_returns_bit(body, depth + 1) {
+                    return false;
+                }
+            }
+            Stmt::Switch { cases, .. }
+                if cases.iter().any(|c| !all_returns_bit(&c.body, depth + 1)) =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// The value an `if` that returns `yes` or `no` gives back: a truth expression when `returns_truth` or both arms are `bool`, else `c ? yes : no`.
+fn return_truth_of(cond: &Expr, yes: &Expr, no: &Expr, returns_truth: bool) -> Option<Expr> {
+    if let Some(value) = truth_of(cond, yes, no) {
+        if returns_truth {
+            if let (Some(Bit::Int(a)), Some(Bit::Int(b))) = (bit(yes), bit(no)) {
+                if a != b {
+                    let direct = match a {
+                        true => as_truth(cond.clone()),
+                        false => as_truth(negate(cond.clone())),
+                    };
+                    return (tests_in(&direct) <= MAX_TESTS).then_some(direct);
+                }
+            }
+        }
+        return Some(value);
+    }
+    None
+}
+
+/// `if (c) { return yes; } else { return no; }` and `if (c) { return yes; } return no;` as `return ..`.
+fn returned_truths(list: &mut Vec<Stmt>, returns_truth: bool) {
+    let mut i = 0;
+    while i < list.len() {
+        // Case 1: `if (c) { return yes; } else { return no; }`
+        let replaced_if = match &list[i] {
+            Stmt::If { cond, then, els } => match (lone_return(then), lone_return(els)) {
+                (Some(yes), Some(no)) => return_truth_of(cond, yes, no, returns_truth),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(value) = replaced_if {
+            list[i] = Stmt::Return(Some(value));
+            i += 1;
+            continue;
+        }
+        // Case 2: `if (c) { return yes; } return no;` (empty else, followed immediately by return).
+        let replaced_pair = match (list.get(i), list.get(i + 1)) {
+            (Some(Stmt::If { cond, then, els }), Some(Stmt::Return(Some(no))))
+                if els.is_empty() =>
+            {
+                lone_return(then).and_then(|yes| return_truth_of(cond, yes, no, returns_truth))
+            }
+            _ => None,
+        };
+        if let Some(value) = replaced_pair {
+            list[i] = Stmt::Return(Some(value));
+            list.remove(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+}
+
+/// Writes each test of `body` that holds only a test as the two joined, each that only gives one variable a truth as that assignment, and each `if`/`return` of a truth as one `return`, the innermost first.
+pub(super) fn truths(body: &mut Vec<Stmt>, may_return_truth: bool) {
+    let returns_truth = may_return_truth && all_returns_bit(body, 0);
+    truths_in(body, 0, returns_truth);
+}
+
+fn truths_in(list: &mut Vec<Stmt>, depth: usize, returns_truth: bool) {
     if depth > MAX_NEST {
         return;
     }
     for stmt in list.iter_mut() {
         for inner in super::nested(stmt) {
-            truths_in(inner, depth + 1);
+            truths_in(inner, depth + 1, returns_truth);
         }
         joined(stmt);
         assigned_truth(stmt);
     }
+    returned_truths(list, returns_truth);
 }
 
 #[cfg(test)]

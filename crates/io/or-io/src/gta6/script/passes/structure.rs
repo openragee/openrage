@@ -157,7 +157,15 @@ fn finished(
         exits::fallen(&mut body);
     }
     if cx.options.on(Pass::Conditions) {
-        cond::truths(&mut body);
+        let key = crate::gta6::script::ir::FunctionKey::new(head.program, head.at);
+        let returns_truth = head.returns == Returns::Cell
+            && cx.project.signatures.get(&key).is_none_or(|sig| {
+                matches!(
+                    sig.result,
+                    crate::gta6::script::ir::Kind::Bool | crate::gta6::script::ir::Kind::Unknown
+                )
+            });
+        cond::truths(&mut body, returns_truth);
     }
     // Only for the `for` it lets the source level read: the loop is no nearer the source without one.
     if cx.options.on(Pass::For) {

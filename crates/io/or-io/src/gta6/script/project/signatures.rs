@@ -134,7 +134,7 @@ pub fn of_function_read(project: &mut Project, f: &cfg::Function, first: FirstRe
         unread(project, f, &first.taken);
         return;
     };
-    arguments::of_function(project, f, &body, &first.delegates);
+    arguments::of_function(project, f, &body, &first.delegates, &first.ref_counts);
     let names = Names::default();
     let reader = Reader::of(f, &names, &body);
     let mut result = Kind::Unknown;

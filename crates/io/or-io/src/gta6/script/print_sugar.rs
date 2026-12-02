@@ -134,9 +134,6 @@ pub(in crate::gta6::script) fn made_in_place(
     if !(var.is_temporary() || matches!(var, Var::Local(_))) || tally.reached(head, var) {
         return None;
     }
-    if matches!(kind, Group::Delegate) && bound_lambda(parts, head.program).is_some() {
-        return None;
-    }
     let count = |held: &BTreeMap<Var, u32>| held.get(&var).copied().unwrap_or_default();
     let once = count(&tally.writes) == 1
         && count(&tally.reads) == reads_in(parts, var).saturating_add(1)
@@ -232,7 +229,7 @@ fn put_in(user: &str, name: &str, value: &str) -> Option<String> {
         .iter()
         .any(|open| before.ends_with(open));
     let closes = after.is_empty() || after.starts_with(',') || after.starts_with(')');
-    (opens && closes && !value.contains('\n')).then(|| format!("{before}{value}{after}"))
+    (opens && closes).then(|| format!("{before}{value}{after}"))
 }
 
 /// The most elements a collection is written in one statement with.
@@ -318,34 +315,51 @@ fn fills(call: &Stmt, var: Var) -> bool {
 }
 
 impl Writer<'_> {
-    /// The one statement a group and the statement after it are, where that statement is the one reader of what the group makes and `in-place` is on: without its semicolon.
+    /// The one statement a group and the statement after it are, where that statement is the one reader of what the group makes and `in-place` is on: with its semicolon.
     pub(super) fn made_into(
         &mut self,
         made: &tree::Stmt,
         next: Option<&tree::Stmt>,
+        indent: usize,
     ) -> Option<String> {
         let next = next?;
         let var = made_in_place(made, next, self.tally.as_ref()?, self.head)?;
-        let (text, name) = match made {
-            tree::Stmt::Simple(alone) => (self.statement(alone), self.target(alone, var)),
+        let value = match made {
+            tree::Stmt::Simple(alone) => {
+                let text = self.statement(alone);
+                let name = self.target(alone, var);
+                text.strip_prefix(&format!("{name} = "))?.to_owned()
+            }
             tree::Stmt::Sugar(sugar) => {
                 let tree::Sugar::Group { kind, parts } = &**sugar else {
                     return None;
                 };
-                let (text, held) = match kind {
-                    Group::Construct => self.construction(parts),
-                    Group::Collection => self.collection(parts),
-                    Group::Delegate => self.delegate(parts),
-                    _ => None,
-                }?;
-                if held != parts.len() {
-                    return None;
+                if matches!(kind, Group::Delegate) {
+                    if let Some(lambda) = self.lambda_expr(parts, indent) {
+                        lambda
+                    } else {
+                        let (text, held) = self.delegate(parts)?;
+                        if held != parts.len() {
+                            return None;
+                        }
+                        let name = self.target(parts.first()?, var);
+                        text.strip_prefix(&format!("{name} = "))?.to_owned()
+                    }
+                } else {
+                    let (text, held) = match kind {
+                        Group::Construct => self.construction(parts),
+                        Group::Collection => self.collection(parts),
+                        _ => None,
+                    }?;
+                    if held != parts.len() {
+                        return None;
+                    }
+                    let name = self.target(parts.first()?, var);
+                    text.strip_prefix(&format!("{name} = "))?.to_owned()
                 }
-                (text, self.target(parts.first()?, var))
             }
             _ => return None,
         };
-        let value = text.strip_prefix(&format!("{name} = "))?.to_owned();
         let user = match next {
             tree::Stmt::Simple(user) => self.statement(user),
             tree::Stmt::Return(Some(value)) => format!("return {}", self.handed_back(value)),
@@ -363,6 +377,51 @@ impl Writer<'_> {
             _ => return None,
         };
         put_in(&user, &self.var(var), &value).map(|text| format!("{text};"))
+    }
+
+    /// Formats a delegate bound to a sited lambda as an expression `(args) => body`, indented at `self.depth + indent`.
+    fn lambda_expr(&mut self, parts: &[Stmt], indent: usize) -> Option<String> {
+        let (held, at) = bound_lambda(parts, self.head.program)?;
+        let body = self
+            .lambdas
+            .and_then(|all| all.get(&at))
+            .copied()
+            .filter(|_| self.sited.contains(&at))?;
+        let ([Stmt::Assign { .. }, _], Some(form)) = (parts, closures::inline(body)) else {
+            return None;
+        };
+        let object = match underneath(held) {
+            Expr::Var(var) => self.var(*var),
+            _ => String::new(),
+        };
+        let cx = Context::new(self.names, self.project, self.options);
+        let mut text = String::new();
+        let (params, value) = {
+            let mut inner = Writer::in_context(&mut text, &cx, &body.head);
+            inner.this = Some(Var::Param(0));
+            inner.bound = Some(object);
+            inner.lambdas = self.lambdas;
+            inner.sited = (self.lambdas).map_or_else(BTreeSet::new, |all| {
+                crate::gta6::script::print::bound_in_place(body, all, &cx)
+            });
+            inner.depth = self.depth + indent;
+            let params = inner.params(&body.body);
+            let value = match form {
+                Inline::Value(value) => Some(inner.value(value)),
+                Inline::Block(stmts) => {
+                    inner.block(stmts, 1);
+                    None
+                }
+            };
+            (params, value)
+        };
+        Some(match value {
+            Some(value) => format!("({params}) => {value}"),
+            None => {
+                let pad = "    ".repeat(self.depth + indent);
+                format!("({params}) =>\n{pad}{{\n{text}{pad}}}")
+            }
+        })
     }
 
     /// Writes a group as the one statement it reads as, then whatever of it that statement does not hold.

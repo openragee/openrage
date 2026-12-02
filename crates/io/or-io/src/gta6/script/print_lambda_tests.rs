@@ -478,7 +478,7 @@ fn a_field_given_a_variable_whose_name_the_lambda_has_reads_as_it_with_the_lambd
     assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
     let text = written(&unit, &project, 0x40, None, true);
     assert!(!text.contains("f_8"), "{text}");
-    let lambda = "Cell local_1 = (Cell p1_000200) => func_000080(p1, p1_000200);";
+    let lambda = "func_000090((Cell p1_000200) => func_000080(p1, p1_000200));";
     assert!(text.contains(lambda), "{text}");
 }
 
@@ -641,12 +641,8 @@ fn a_lambda_bound_inside_a_lambda_written_in_place_is_written_in_place_in_it_and
     let method = Method::free(binder.clone());
     let mut text = String::new();
     method_in(&mut text, &method, None, 0, &cx, &lambdas);
-    let shown = "local_3 = (Cell p1) => func_000080(local_2.f_8, p1);";
+    let shown = "func_000090((Cell p1) => func_000080(local_2.f_8, p1), local_0.f_8);";
     assert!(text.contains(shown), "{text}");
-    assert!(
-        text.contains("func_000090(local_3, local_0.f_8);"),
-        "{text}"
-    );
     let read = |text: &str| {
         crate::gta6::script::reparse::agrees_source_binding(
             &binder, text, cx.options, cx.project, &lambdas, &sited, &names,
@@ -655,7 +651,7 @@ fn a_lambda_bound_inside_a_lambda_written_in_place_is_written_in_place_in_it_and
     assert_eq!(read(&text), Ok(()), "{text}");
     let changed = text.replace(
         shown,
-        "local_3 = (Cell p1) => func_000080(local_2.f_10, p1);",
+        "func_000090((Cell p1) => func_000080(local_2.f_10, p1), local_0.f_8);",
     );
     assert_ne!(read(&changed), Ok(()), "{changed}");
     // The lambda written as a member of its class writes what it binds in place too.
@@ -665,7 +661,10 @@ fn a_lambda_bound_inside_a_lambda_written_in_place_is_written_in_place_in_it_and
     };
     let mut text = String::new();
     method_in(&mut text, &member, None, 0, &cx, &lambdas);
-    assert!(text.contains(shown), "{text}");
+    assert!(
+        text.contains("func_000090((Cell p1) => func_000080(local_2.f_8, p1), p0.f_8);"),
+        "{text}"
+    );
 
     // The export puts both bodies in place: the inner one is bound by a lambda.
     let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![binder.clone()]);
@@ -759,7 +758,7 @@ fn a_closure_class_nested_in_another_is_written_nowhere_with_it_reading_through_
     assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{text}");
     // The inner lambda reads the outer object's field as the variable the binder gave it, and
     // its own parameter goes by another name than the outer lambda's it reads.
-    let inner = "local_3 = (Cell p1_000300) => func_000080(p2, p1, p1_000300);";
+    let inner = "func_000090((Cell p1_000300) => func_000080(p2, p1, p1_000300));";
     assert!(text.contains(inner), "{text}");
     assert!(!text.contains("type_00000000000000C"), "{text}");
     assert!(
@@ -846,7 +845,7 @@ fn a_field_of_four_bytes_stored_and_read_within_them_reads_as_a_variable_of_its_
     assert!(hides, "{text}");
     // The variable is declared of the field's kind, so the cell given it is its low bytes unasked.
     assert!(text.contains("int local_4 = p2;"), "{text}");
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     assert!(text.contains("func_000091((uint)local_4);"), "{text}");
     assert!(
         !text.contains("local_0")
@@ -902,7 +901,7 @@ fn a_field_of_two_cells_stored_and_read_whole_or_by_its_cells_reads_as_a_variabl
     let (hides, text) = shaped_hidden(binder, shaped_lambda(whole), pair.clone());
     assert!(hides, "{text}");
     assert!(text.contains("local_4 = func_000070();"), "{text}");
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     assert!(text.contains("func_000091(local_4[1]);"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
 
@@ -1031,7 +1030,7 @@ fn a_field_whose_address_a_call_bounded_to_its_cell_is_handed_reads_as_a_variabl
     let text = written(&unit, &bounded, 0x40, None, true);
     assert!(text.contains("local_4 = p2;"), "{text}");
     assert!(text.contains("func_000095(&local_4);"), "{text}");
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ A callee that may touch past the cell, one that keeps the address, and one no table bounds.
     assert!(!hidden(&reaching(16, false)));
@@ -1216,11 +1215,11 @@ fn a_closure_object_made_anew_each_round_of_a_loop_in_its_own_variable_has_its_l
         (hides, written(&unit, &project, 0x40, None, true))
     };
     let (hides, text) = hidden(param(2));
-    assert!(hides && text.contains("=> func_000080(p2, p1);"), "{text}");
+    assert!(hides && text.contains("=> func_000080(p2, p1));"), "{text}");
     let (hides, text) = hidden(local(5));
     assert!(hides, "{text}");
     assert!(
-        text.contains("local_6 = local_5;") && text.contains("=> func_000080(local_6, p1);"),
+        text.contains("local_6 = local_5;") && text.contains("=> func_000080(local_6, p1));"),
         "{text}"
     );
     // ⚠ Declared in the loop's body: each round's lambda holds a variable of its own.
@@ -1301,7 +1300,7 @@ fn a_making_that_builds_what_a_field_is_given_reads_as_the_field_given_what_it_b
         text.contains("local_4 = new type_00000000000000AB { f_8 = p2 };"),
         "{text}"
     );
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ What it builds holds the object itself.
     let unit = unit_with_field(vec![making(local(0))], lambda_body());
@@ -1315,8 +1314,8 @@ fn a_variable_of_the_outer_lambda_reads_by_the_name_the_outer_lambda_is_written_
     // each by the name it is written with.
     let (hidden, text) = hidden_and_written(&chained_from(param(1), Vec::new()));
     assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{text}");
-    assert!(text.contains("local_1 = (Cell p1_000200) =>"), "{text}");
-    let inner = "local_3 = (Cell p1_000300) => func_000080(p1, p1_000200, p1_000300);";
+    assert!(text.contains("func_000090((Cell p1_000200) =>"), "{text}");
+    let inner = "func_000090((Cell p1_000300) => func_000080(p1, p1_000200, p1_000300));";
     assert!(text.contains(inner), "{text}");
 }
 
@@ -1404,12 +1403,12 @@ fn a_narrow_field_reads_as_a_variable_that_holds_its_bytes_as_its_own_kind_widen
     assert!(hides, "{text}");
     assert!(text.contains("uint local_4 = p2;"), "{text}");
     assert!(text.contains("func_000091((int)local_4);"), "{text}");
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     // A float: its bits, read as the float the lambda reads.
     let (hides, text) = narrow_of_kind(Kind::F32, Scalar::F32, Scalar::F32);
     assert!(hides, "{text}");
     assert!(text.contains("local_4 = as_f32(p2);"), "{text}");
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     // Of no stated kind: the bytes widened by their sign, an int's.
     let (hides, text) = narrow_of_kind(Kind::Unknown, Scalar::U32, Scalar::I32);
     assert!(hides, "{text}");
@@ -1459,7 +1458,7 @@ fn a_four_byte_int_field_stepped_reads_as_its_variable_stepped() {
     let (hides, text) = stepped(Kind::I32);
     assert!(hides, "{text}");
     assert!(text.contains("local_4++;"), "{text}");
-    assert!(text.contains("=> func_000080(local_4, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ A step of a float's four bytes works on its bits as an int: the class stays.
     let (hides, text) = stepped(Kind::F32);
@@ -1493,7 +1492,7 @@ fn a_making_before_labels_only_what_follows_it_jumps_to_reads_its_object_away() 
     let unit = unit_with_field(vec![jumping(Vec::new())], lambda_body());
     assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
     let text = written(&unit, &project, 0x40, None, true);
-    assert!(text.contains("=> func_000080(p2, p1);"), "{text}");
+    assert!(text.contains("=> func_000080(p2, p1));"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ A jump from ahead of the making to the label below it skips the making.
     let ahead = vec![tree::Stmt::If {

@@ -260,6 +260,7 @@ pub fn refine(project: &mut Project, parts: Vec<Project>) {
     signatures::by_calls(project);
     layouts::settle_again(project);
     layouts::apply_stated_fields(project);
+    passes::classes::settle_again(project);
     // A field settled again, or a parameter typed, may hold a type another program now reads it as.
     outside::close(project);
 }
@@ -569,6 +570,7 @@ pub fn merge(parts: Vec<Project>) -> Project {
     // project then sees each cell so typed, and `refine` types the rest by the fields it settles.
     // After `outside`: a line of slots is typed only where every program of it was read whole.
     signatures::by_calls_before_fields(&mut project);
+    passes::classes::settle_again(&mut project);
     // Last: a parameter typed may hold a type another program now reads it as.
     outside::close(&mut project);
     project
@@ -752,6 +754,7 @@ pub fn view(project: &Project, program: u32) -> Project {
         slots_typed: project.slots_typed.iter().copied().filter(reads).collect(),
         widened_by_calls: cut(&project.widened_by_calls, reads),
         natives_stated: BTreeMap::new(),
+        classes_state: None,
     }
 }
 

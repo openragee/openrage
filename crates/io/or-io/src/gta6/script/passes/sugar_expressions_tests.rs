@@ -700,5 +700,69 @@ fn a_chain_stays_ifs_where_a_switch_would_run_otherwise() {
     assert_eq!(switched_alone(body.clone()), body);
 }
 
+#[test]
+fn a_bitwise_store_through_a_typed_or_four_byte_unknown_field_reads_as_compound() {
+    use crate::gta6::script::ir::{Scalar, StoreKind};
+    use crate::gta6::script::project::FieldFacts;
+    let owner = TypeKey(0xAA);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![
+            FieldFacts {
+                offset: 0x334,
+                bytes: 4,
+                kind: Kind::Unknown,
+            },
+            FieldFacts {
+                offset: 0x338,
+                bytes: 4,
+                kind: Kind::I32,
+            },
+        ],
+    );
+    let mk_store = |offset: u32, rhs: Expr| {
+        let load = Expr::Load {
+            ty: Scalar::U32,
+            addr: Box::new(p(0)),
+            offset,
+        };
+        let value = Expr::Binary {
+            op: BinOp::Or,
+            at: Kind::U32,
+            l: Box::new(Expr::Cast {
+                to: Scalar::U32,
+                e: Box::new(load),
+            }),
+            r: Box::new(rhs),
+        };
+        ir::Stmt::Store {
+            kind: StoreKind::I32,
+            addr: p(0),
+            offset,
+            value,
+        }
+    };
+    let head = Head {
+        value_types: Default::default(),
+        program: 1,
+        at: 0x10,
+        name: "func_000010".to_owned(),
+        returns: Returns::Void,
+        params: 1,
+        locals: 0,
+        vars: BTreeMap::new(),
+        incomplete: None,
+    };
+    // 4-byte unknown (`Bytes4`) field and `int` field with small constant both compound.
+    let s_bytes4 = mk_store(0x334, int(16));
+    assert!(compound(&s_bytes4, &head, &project, Some(owner)).is_some());
+    let s_int = mk_store(0x338, int(8));
+    assert!(compound(&s_int, &head, &project, Some(owner)).is_some());
+    // An `int` field OR'd with a non-constant U32 expression does not compound cross-signedness.
+    let s_int_var = mk_store(0x338, p(0));
+    assert!(compound(&s_int_var, &head, &project, Some(owner)).is_none());
+}
+
 #[path = "sugar_expressions_nested_tests.rs"]
 mod inside;

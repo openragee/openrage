@@ -1022,3 +1022,82 @@ fn methods(class: &Class) -> Vec<(u32, Role, bool)> {
     let method = |m: &Method| (m.function.head.at, m.role, m.overrides);
     class.methods.iter().map(method).collect()
 }
+
+#[test]
+fn a_struct_helper_handed_this_by_its_struct_methods_attaches_and_rewrites_calls_on_this() {
+    let mut project = Project::default();
+    let struct_ty = TypeFacts {
+        byte_size: 0x28,
+        flags: STRUCT,
+        home: PROGRAM,
+        slots: BTreeMap::from([(8, key(0x100))]),
+        ..TypeFacts::default()
+    };
+    project.types.insert(T1, struct_ty);
+
+    // Slot method 0x100 on struct T1 calls helper 0x200 passing `this` (p0) and p1.
+    let slot_fn = blocks(
+        0x100,
+        Returns::Void,
+        vec![ir::Stmt::Eval(call(0x200, vec![p(0), p(1)]))],
+    );
+    // Helper 0x200 writes offset 0x20 (within 0x28 struct byte_size, no header).
+    let helper_fn = blocks(
+        0x200,
+        Returns::Void,
+        vec![ir::Stmt::Store {
+            kind: StoreKind::I32,
+            addr: p(0),
+            offset: 0x20,
+            value: p(1),
+        }],
+    );
+    of_function(&mut project, &slot_fn);
+    of_function(&mut project, &helper_fn);
+    settle(&mut project);
+    assert_eq!(
+        project.members.get(&key(0x200)),
+        Some(&provisional(T1, Role::Method))
+    );
+
+    // Inside slot method 0x100 of the same struct, `func_000200(this, p1)` becomes `this.func_000200(p1)`.
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let mut tree_fn = tree::Function {
+        head: head(0x100, 2, Returns::Void),
+        body: vec![Stmt::Simple(ir::Stmt::Eval(call(0x200, vec![p(0), p(1)])))],
+    };
+    let mut stats = Stats::default();
+    run(&mut tree_fn, &cx, &mut stats);
+    assert_eq!(
+        tree_fn.body,
+        vec![Stmt::Simple(ir::Stmt::Eval(Expr::sugar(
+            ExprSugar::Method,
+            call(0x200, vec![p(0), p(1)]),
+        )))]
+    );
+
+    // A helper reaching past `byte_size` does not attach to the struct.
+    let mut too_big = project.clone();
+    too_big.members.clear();
+    too_big.classes_state = None;
+    let oob_helper = blocks(
+        0x210,
+        Returns::Void,
+        vec![ir::Stmt::Store {
+            kind: StoreKind::I32,
+            addr: p(0),
+            offset: 0x28,
+            value: p(1),
+        }],
+    );
+    let slot_oob = blocks(
+        0x100,
+        Returns::Void,
+        vec![ir::Stmt::Eval(call(0x210, vec![p(0), p(1)]))],
+    );
+    of_function(&mut too_big, &slot_oob);
+    of_function(&mut too_big, &oob_helper);
+    settle(&mut too_big);
+    assert_eq!(too_big.members.get(&key(0x210)), None);
+}

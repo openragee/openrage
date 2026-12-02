@@ -710,6 +710,8 @@ pub(super) struct Firsts {
     pub(super) widening: Vec<Widening>,
     /// The functions the code takes a reference to, in key order.
     pub(super) taken: Vec<FunctionKey>,
+    /// How many `FunctionRef` expressions name each function as first read.
+    pub(super) ref_counts: Vec<(FunctionKey, u32)>,
     /// The slots the code takes a delegate of, in order.
     pub(super) delegates: Vec<Slot>,
 }
@@ -721,12 +723,14 @@ impl Firsts {
     pub(super) fn of(f: &cfg::Function) -> Firsts {
         let first = First::of(f);
         let mut cells: BTreeMap<(FunctionKey, u32), Option<Rests>> = BTreeMap::new();
-        let mut taken: BTreeSet<FunctionKey> = BTreeSet::new();
+        let mut ref_counts: BTreeMap<FunctionKey, u32> = BTreeMap::new();
         let mut delegates: BTreeSet<Slot> = BTreeSet::new();
         let mut visit = |e: &Expr| match e {
             Expr::Call { callee, args, .. } => first.call(callee, args, &mut cells),
             Expr::FunctionRef { program, at } => {
-                taken.insert(FunctionKey::new(*program, *at));
+                *ref_counts
+                    .entry(FunctionKey::new(*program, *at))
+                    .or_default() += 1;
             }
             Expr::VirtualFunctionRef { ty, slot, .. } => {
                 delegates.insert((TypeKey::of(ty), *slot));
@@ -752,9 +756,11 @@ impl Firsts {
                 results: rests.results.into_iter().collect(),
             }
         });
+        let taken: Vec<FunctionKey> = ref_counts.keys().copied().collect();
         Firsts {
             widening: widening.collect(),
-            taken: taken.into_iter().collect(),
+            taken,
+            ref_counts: ref_counts.into_iter().collect(),
             delegates: delegates.into_iter().collect(),
         }
     }

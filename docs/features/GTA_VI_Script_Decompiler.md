@@ -148,9 +148,12 @@ was.
   of it hands back, where each is one of those or null, whoever calls it; a `return` of what may
   be anything, or of a constant other than null, leaves it untyped. A call through a slot of
   such a kept line hands back the nearest type every function of the line does. The same
-  rounds carry plain kinds: a parameter cell, a result or a kept line's result every way into
-  which hands a value of one plain kind (a truth, an integer of 8, 16 or 32 bits of one sign, a
-  float) is of that kind, and its function reads it as that kind without a cast. A value is of a
+  rounds carry plain kinds (switched by `call-kinds`, beside `interproc`): a parameter cell, a
+  result or a kept line's result every way into which hands a value of one plain kind (a truth, an
+  integer of 8, 16 or 32 bits of one sign, a hash, a float) is of that kind, and its function reads
+  it as that kind without a cast. A result or kept line of no single plain kind whose values widen
+  their cell alike carries its proved width apart from its return type, so a caller drops the
+  matching cast. A value is of a
   plain kind by what its form proves (an operator at that kind, a truth, a runtime call of one
   answer), or as a parameter or a result so typed. A load, a cast or an element read of fewer than
   eight bytes says only how the cell is widened, since a float's four bytes are moved as an
@@ -162,11 +165,12 @@ was.
   result or a slot result of no kind before, in every function of its line, and never to a cell
   its own function assigns; only where everything passed on to it is of it too (a parameter no
   call reaches, or one nothing types, may hold any cell); and through a slot only where the type
-  called through holds a function of the one line the call runs. `--no interproc` takes every
-  plain kind back, as a project built with it off holds. With `native-types` and a natives list
-  that states result types, a native's stated result enters the rounds as the list's word: what
-  is typed so is kept apart in the project, named place by place in the header, proves nothing of
-  the cell above 32 bits, and goes with `--no native-types`. A
+  called through holds a function of the one line the call runs. `--no interproc` or `--no call-kinds`
+  takes every plain kind back, as a project built with it off holds. With `native-types` and a
+  natives list that states result types, a native's stated result enters the rounds as the list's
+  word, and a field stored only values stated so carries that stated kind apart from proved fields:
+  what is typed so is kept apart in the project, named place by place in the header, proves nothing
+  of the cell above 32 bits, and goes with `--no native-types`. A
   constant of no proved kind whose bits are those of a round float keeps its bits and has the
   float written beside it as a comment, `0x3F800000 /* 1.0f */`: the bits alone prove no kind.
   `floats` writes such a constant as the float itself, `35.0f` or `0.3f`, where it is assigned,
@@ -335,7 +339,9 @@ was.
   kind.
   `slot-names` and `slot-likely` name virtual slots no list names, as below; an export writes
   every slot name it used to `slot-names.tsv`, a names list another run reads.
-- **Classes**: `fields`, `classes`, `receivers`, `constructors`, `operators`. An access through a
+- **Classes**: `fields`, `field-layouts`, `classes`, `receivers`, `constructors`, `operators`.
+  `field-layouts` switches the extra project readings over typed variables, chained field folding
+  and `&f_X.f_Y` field-address sugar (`--no field-layouts` leaves base `fields` alone). An access through a
   variable the kinds pass proves holds an object of a script type is a field of that type, where
   the bytes lie in the type and no field the layouts state overlaps them; such a field is
   declared in its class with the width every access of it takes and no proved kind. One of
@@ -451,19 +457,21 @@ was.
   other is written by its function's name, and so is one, in a program another imports, that the
   project does not prove unreached from other programs. A closure class every lambda of which is
   written in place, or that has none, and whose object reaches nothing but those lambdas, is left
-  out with the classes nested in it where the project holds the program, and, in a program
-  another imports, only where the project proves no other program names its type or reaches its
-  lambdas. A field given once a variable that keeps its value reads as that variable; any other
-  field the class states of one cell, of one, two or four bytes each store writes whole and each
-  load reads within (and of an int's four bytes, each step steps), or of several whole cells, is a
-  local of its own (one of one, two or four
-  bytes of the field's kind where that kind is a number of that width, else of the integer a load
-  of that width reads, and read as another width by a cast), named as the field, or by a
-  new slot past the frame's where that name is taken, that the function and its lambdas read and
-  write, and whose address goes where the field's went to a function the project bounds to the
-  cell and that keeps nothing; a field given the object of the lambda that binds the inner one
-  reads its fields as that lambda's binder reads them, and what the making builds before a field is
-  given it moves with it; `--no lambdas` writes it. A lambda's variable that would hide its
+  out with the classes nested in it (`closure-bodies`, beside `lambdas`, which also switches
+  loop-body allocations, multi-site bounded copies and bare method delegates) where the project
+  holds the program, and, in a program another imports, only where the project proves no other
+  program names its type or reaches its lambdas. A field given once a variable that keeps its value
+  reads as that variable; any other field the class states of one cell, of one, two or four bytes
+  each store writes whole and each load reads within (and of an int's four bytes, each step steps),
+  or of several whole cells, is a local of its own (one of one, two or four bytes of the field's
+  kind where that kind is a number of that width, else of the integer a load of that width reads,
+  and read as another width by a cast), named as a list names the field, or by a new slot past the
+  frame's where no list names it or the name is taken, that the function and its lambdas read and
+  write, and whose address goes where the field's went to a function the project bounds to the cell
+  and that keeps nothing; a field given the object of the lambda that binds the inner one reads its
+  fields as that lambda's binder reads them (or as `this` when the outer class stays written), and
+  what the making builds before a field is given it moves with it; `--no lambdas` or
+  `--no closure-bodies` writes it. A lambda's variable that would hide its
   binder's object, or a variable it reads in place, is written as its name followed by the
   lambda's offset, `local_0_00277D`. Another program's function bound to an object is written
   `x.func_X` where the project proves it a member its program writes in a class, this program
@@ -485,6 +493,12 @@ was.
 These names are accepted and rebuild nothing yet: `wait`,
 `local-functions`, `nullable`, `tuples`, `try`. Their constructs print in the lower form; `try`
 waits for a front end that states regions, and a compiled program states none.
+
+A few fixes stay active even when every pass above is switched off because they prevent wrong code
+rather than reshape valid code: an `async` state machine is kept raw unless every field read at
+entry is accounted for (which hoisting undeclared fields through `field-refs` enables), a variable
+mentioned in two switch sections is declared at the top of the function so C# scoping holds, and
+names that no longer appear in a written body are not declared.
 
 ## The project
 
@@ -700,15 +714,15 @@ with the key snapshot `rpf9` takes).
 |---|---|
 | `script <src> [--functions\|--natives\|--strings] [--json] [--offset <n> --limit <n>]` | the facts of one program; `--functions` by pages |
 | `script disasm <src> [--function <f>] [--class <c>]` | an instruction listing with targets resolved |
-| `script decompile <src> [--function <f>] [--class <c>] [--level <l>] [--profile <p>] [--no <pass>] [--project <file>\|auto\|--alone] [--labels <file>] [--with-classes]` | source; with `--function` or `--class`, the types that hold no code of what is asked are left out unless `--with-classes` |
+| `script decompile <src> [--function <f>] [--class <c>] [--level <l>] [--profile <p>] [--no <pass>] [--project <file>\|auto\|--alone] [--names <file>]... [--natives-db <file>]... [--labels <file>] [--with-classes]` | source; with `--function` or `--class`, the types that hold no code of what is asked are left out unless `--with-classes` |
 | `script check <file-or-folder>` | decodes each program and fails on one that does not |
 | `script list <archive.rpf>` | the programs an archive holds |
-| `script export <build\|archive\|folder> [-o <folder>] [--threads <n>] [--labels <file>] [--summary] [--changed-since <folder>]` | every program, with its project and an index; with `--changed-since`, only the sources that differ from an earlier export's, and a list of them |
+| `script export <build\|archive\|folder> [-o <folder>] [--level <l>] [--profile <p>] [--no <pass>] [--threads <n>] [--names <file>]... [--natives-db <file>]... [--labels <file>] [--summary] [--changed-since <folder>]` | every program, with its project and an index; with `--changed-since`, only the sources that differ from an earlier export's, and a list of them |
 | `script passes` | the passes and their levels |
 | `script names-search <program\|folder>... [--words <file>]... [-o <file>]` | a names list of the type, field and program names a word search proves, each by two hashes of the name |
-| `script names-rank <export-folder> [--programs <folder>] [--names <file>]...` | every id an export still writes as a number (a type, a native, a function, a program, a slot, a field), by kind and by how many places use it; with `--programs`, each slot no list names by the type that declares it and each method record no list names |
-| `script names-texts <export-folder> [--by-place]` | every constant of eight hex digits an export writes that may be a name's hash (not below 65,536, not from `0xFFFF0000`, not four set bits or fewer, not four runs of equal bits or fewer, not a float's bits), by uses and by the places it stands in (a native's argument by position, under a cast or as a branch of a choice too, a case of a switch, `goto case` too, a comparison, a store, an element, a return); with `--by-place`, the places by those uses, with the uses each writes as `Hash("..")` already |
-| `script natives --unnamed <program\|folder>... [--project <file>]` | each native no list names, with its calls and the kinds of their arguments, so that a list can be written where it names most |
+| `script names-rank <export-folder> [--programs <folder>] [--project <file>] [--names <file>]... [--natives-db <file>]... [--threads <n>] [-o <file>]` | every id an export still writes as a number (a type, a native, a function, a program, a slot, a field), by kind and by how many places use it; with `--programs`, each slot no list names by the type that declares it and each method record no list names |
+| `script names-texts <export-folder> [--by-place] [--threads <n>] [-o <file>]` | every constant of eight hex digits an export writes that may be a name's hash (not below 65,536, not from `0xFFFF0000`, not four set bits or fewer, not four runs of equal bits or fewer, not a float's bits), by uses and by the places it stands in (a native's argument by position, under a cast or as a branch of a choice too, a case of a switch, `goto case` too, a comparison, a store, an element, a return); with `--by-place`, the places by those uses, with the uses each writes as `Hash("..")` already |
+| `script natives --unnamed <program\|folder>... [--names <file>]... [--natives-db <file>]... [--project <file>] [--threads <n>] [--json] [-o <file>]` | each native no list names, with its calls and the kinds of their arguments, so that a list can be written where it names most |
 | `script lifted <listing.ysc.cs>` | source from a lifted listing |
 | `script compiled <file>` | the instruction listing read with none of the program's tables |
 | `script compiled <file> --disasm-function <f>` and `--replace-function <f> --from <listing> --out <new>` | one function as a listing, and a listing assembled in its place; see [Editing a compiled program](#editing-a-compiled-program) |
@@ -734,8 +748,7 @@ Over the first script read from an archive and decompiled alone, the editor asks
 whether to build that archive's project. A build is the script's job: on a thread of its own it
 reads every program of that archive and of the archives nested in it, builds their project as
 `script export` does with the natives lists of the names folder, writes it as the names folder's
-`project.json` in place of the one there, and decompiles the script again with it. It derives no
-names of slots: an export's `slot-names.tsv` put in the names folder names them. The inspector counts the programs found and read, and
+`project.json` in place of the one there, derives slot names into `slot-names.tsv` beside it, and decompiles the script again with them. The inspector counts the programs found and read, and
 **Stop building the project** stops it before anything is written. Once the answer was to build,
 a script of another archive decompiled alone has that archive's project built the same way; after
 **Not now** nothing is built until **Build project from this archive** is pressed. One build runs

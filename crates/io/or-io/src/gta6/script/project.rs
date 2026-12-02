@@ -176,6 +176,15 @@ pub struct Project {
     /// The kind of the one cell a call through a virtual slot yields, by each function the slot holds, where every function the slot holds down its line proves that kind.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub slot_results: BTreeMap<FunctionKey, Kind>,
+    /// The plain width every function of a virtual slot's line widens its one returned cell as, where its result is of no single proved kind.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slot_widths: BTreeMap<FunctionKey, Kind>,
+    /// The plain width every `return` of a function widens its one returned cell as, where its result is of no single proved kind.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub result_widths: BTreeMap<FunctionKey, Kind>,
+    /// The starting virtual slot of each interface a type implements, by type, in rising slot order.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub interface_slots: BTreeMap<TypeKey, Vec<(u32, TypeKey)>>,
     /// The parameters a call through a virtual slot passes, by each function the slot holds: each of the kind every function of its line that mentions it states, else `Unknown`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub slot_params: BTreeMap<FunctionKey, Vec<Param>>,
@@ -243,7 +252,7 @@ pub struct Project {
     pub natives_stated: BTreeMap<u64, (Kind, u32)>,
 }
 
-/// The parameter cells and results typed by what some way into them a natives list states, by function: a grade of their own.
+/// The parameter cells, results, slots and fields typed by what some way into them a natives list states: a grade of their own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stated {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -253,11 +262,17 @@ pub struct Stated {
     /// The functions whose slot result is so typed.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub slots: BTreeSet<FunctionKey>,
+    /// The fields whose kind rests only on a natives list's word, by declaring type and byte offset.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<TypeKey, BTreeSet<u32>>,
 }
 
 impl Stated {
     pub fn is_empty(&self) -> bool {
-        self.cells.is_empty() && self.results.is_empty() && self.slots.is_empty()
+        self.cells.is_empty()
+            && self.results.is_empty()
+            && self.slots.is_empty()
+            && self.fields.is_empty()
     }
 
     /// Whether anything of the functions of `program` is so typed.
@@ -273,6 +288,20 @@ impl Project {
     /// The project that holds nothing: what a program decompiled alone is given.
     pub fn empty() -> &'static Project {
         &EMPTY
+    }
+
+    /// Frees build-time scratch tables that are neither serialized nor read after the project settles.
+    pub fn trim_scratch(&mut self) {
+        self.native_uses.clear();
+        self.implemented.clear();
+        self.cells = index::Cells::default();
+        self.truths.clear();
+        self.rows = layouts::Rows::default();
+        self.unseen.clear();
+        self.unseen_slots.clear();
+        self.naming = outside::Naming::default();
+        self.arguments = signatures::Arguments::default();
+        self.natives_stated.clear();
     }
 
     /// The type a program means by one of its type ids: its own, an import's through the import's range, or a builtin.
@@ -337,9 +366,37 @@ impl Project {
         self.signatures.get(&function).map(|held| held.returns)
     }
 
+    /// A representative function of virtual slot `slot` on `ty`: the type's own slot function, else an implementation of a script interface's slot.
+    pub fn slot_target(&self, ty: TypeKey, slot: u32) -> Option<FunctionKey> {
+        if let Some(held) = self.slot(ty, slot) {
+            return Some(held);
+        }
+        if ty.builtin().is_some() || !self.types.contains_key(&ty) {
+            return None;
+        }
+        self.implemented
+            .get(&ty)
+            .and_then(|slots| slots.get(&slot))
+            .and_then(|fns| fns.first().copied())
+    }
+
     /// The kind of the one cell a call of virtual slot `slot` on an object of type `ty` yields, where every function the call may reach proves it.
     pub fn slot_result(&self, ty: TypeKey, slot: u32) -> Option<&Kind> {
-        self.slot_results.get(&self.slot(ty, slot)?)
+        self.slot_results.get(&self.slot_target(ty, slot)?)
+    }
+
+    /// The plain width every function of virtual slot `slot` on an object of type `ty` widens its one returned cell as.
+    pub fn slot_width(&self, ty: TypeKey, slot: u32) -> Option<&Kind> {
+        self.slot_widths.get(&self.slot_target(ty, slot)?)
+    }
+
+    /// The interface whose slot range holds virtual `slot` on type `ty`, if recorded.
+    pub fn interface_of(&self, ty: TypeKey, slot: u32) -> Option<TypeKey> {
+        let list = self.interface_slots.get(&ty)?;
+        list.iter()
+            .rev()
+            .find(|(first, _)| *first <= slot)
+            .map(|(_, iface)| *iface)
     }
 
     /// The parameters a call of virtual slot `slot` on an object of type `ty` passes, as every function the call may reach that mentions each agrees.
@@ -404,6 +461,7 @@ impl Project {
                         | Kind::U16
                         | Kind::I32
                         | Kind::U32
+                        | Kind::Hash
                         | Kind::F32
                 )
             });

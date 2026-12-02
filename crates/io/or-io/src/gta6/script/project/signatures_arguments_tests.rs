@@ -997,6 +997,7 @@ fn a_pass_switched_off_takes_back_the_plain_kinds_the_rounds_gave_and_what_rests
     };
     let all = Options::baseline()
         .with(Pass::Interproc)
+        .with(Pass::CallKinds)
         .with(Pass::NativeTypes);
     let mut project = typed();
     // A line's cell and result, a cell, a result, a cell on a list's word and an object.
@@ -1013,7 +1014,12 @@ fn a_pass_switched_off_takes_back_the_plain_kinds_the_rounds_gave_and_what_rests
 
     // With `native-types` off what rests on the list's word goes, and what the code proves stays.
     let mut project = typed();
-    switched(&mut project, &Options::baseline().with(Pass::Interproc));
+    switched(
+        &mut project,
+        &Options::baseline()
+            .with(Pass::Interproc)
+            .with(Pass::CallKinds),
+    );
     assert_eq!(param(&project, 0x40, 0), Kind::Unknown);
     assert!(handed(&project, 0x40).is_empty() && project.stated.is_empty());
     assert_eq!(param(&project, 0x30, 0), Kind::I32);
@@ -1152,9 +1158,9 @@ fn a_cell_every_way_into_which_is_an_int_widened_by_its_sign_is_proved_widened_t
 }
 
 #[test]
-fn a_result_of_no_kind_proves_no_widening_of_what_it_is_handed_to() {
+fn a_result_of_no_kind_carries_its_proved_width_into_result_and_slot_widths() {
     let caller = format!(
-        "func_000030(Virtual.type_00000001000000C1.Method_6({}, 0)); func_000040(func_000050(p0)); func_000060(load_i32(p0, 0x8)); return;",
+        "local_0 = Virtual.type_00000001000000C1.Method_6({}, 0); func_000030(local_0); func_000030(local_0); local_1 = func_000050(p0); func_000040(local_1); func_000040(local_1); func_000060(load_i32(p0, 0x8)); return;",
         new(0xC1)
     );
     let functions = [
@@ -1171,11 +1177,67 @@ fn a_result_of_no_kind_proves_no_widening_of_what_it_is_handed_to() {
     a_line_types(&mut project, 6);
     typed_with(&mut project, true);
     let widened =
-        |at: u32| (project.widened_by_calls.get(&key(at))).is_some_and(|c| c.contains(&0));
-    // A run of the caller makes up what a call hands back where no signature says how it is widened.
-    assert!(!widened(0x30) && !widened(0x40));
+        |p: &Project, at: u32| (p.widened_by_calls.get(&key(at))).is_some_and(|c| c.contains(&0));
+    // Result and slot widths carry proved 32-bit widening without giving the head a false return type.
+    assert_eq!(project.slot_widths.get(&key(0x10)), Some(&Kind::I32));
+    assert_eq!(project.slot_widths.get(&key(0x20)), Some(&Kind::I32));
+    assert_eq!(project.result_widths.get(&key(0x50)), Some(&Kind::I32));
+    assert!(widened(&project, 0x30) && widened(&project, 0x40));
     // Four bytes the caller loads itself are widened as an `int`'s.
-    assert!(widened(0x60) || (project.widened.get(&key(0x60))).is_some_and(|c| c.contains(&0)));
+    assert!(
+        widened(&project, 0x60)
+            || (project.widened.get(&key(0x60))).is_some_and(|c| c.contains(&0))
+    );
+    // With `interproc` off, proved widths clear cleanly.
+    switched(&mut project, &Options::default().without(Pass::Interproc));
+    assert!(project.slot_widths.is_empty());
+    assert!(project.result_widths.is_empty());
+}
+
+#[test]
+fn a_closed_interface_slot_or_low_slot_line_carries_its_proved_width() {
+    let functions = [
+        function("VmValue", 0x10, 2, "return load_i32(p0, 0x8);"),
+        function("VmValue", 0x20, 2, "return load_i32(p0, 0xC);"),
+    ];
+    let mut project = parts(&functions);
+    let iface = TypeKey(0x0000_0001_0000_00D0);
+    project.types.insert(
+        iface,
+        TypeFacts {
+            home: 1,
+            flags: 0x2_0000,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        TypeKey(0x0000_0001_0000_00D1),
+        TypeFacts {
+            home: 1,
+            slots: BTreeMap::from([(0, key(0x10))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        TypeKey(0x0000_0001_0000_00D2),
+        TypeFacts {
+            home: 1,
+            slots: BTreeMap::from([(0, key(0x20))]),
+            ..TypeFacts::default()
+        },
+    );
+    project
+        .implemented
+        .entry(iface)
+        .or_default()
+        .insert(0, BTreeSet::from([key(0x10), key(0x20)]));
+    project.outside.closed = vec![1];
+    typed_with(&mut project, true);
+    assert_eq!(project.slot_width(iface, 0), Some(&Kind::I32));
+    assert_eq!(
+        project.slot_width(TypeKey(0x0000_0001_0000_00D1), 0),
+        Some(&Kind::I32)
+    );
 }
 
 /// What `functions` of program 1 show the layouts and the rounds, settled, then read again with the project as an export reads every program, `READINGS` times.
@@ -1239,7 +1301,10 @@ fn read_again(mut project: Project, functions: &[cfg::Function]) -> Project {
     use crate::gta6::script::Context;
     let names = Names::default();
     let mut stats = Stats::default();
-    let options = Options::baseline().with(Pass::Kinds).with(Pass::Interproc);
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let mut part = Project::default();
     {
         let reading = index::for_reading(&project);
@@ -1361,4 +1426,53 @@ fn an_entry_that_did_not_read_leaves_typed_nothing_every_call_typed_and_no_pass_
     assert_eq!(param(&off, 0x40, 0), Kind::Unknown);
     index::left_unread(&mut off);
     assert_eq!(param(&off, 0x40, 0), Kind::Unknown);
+}
+
+#[test]
+fn a_stated_field_from_natives_is_graded_in_stated_fields_and_reverts_with_native_types_off() {
+    use crate::gta6::script::project::{index, layouts};
+    let caller = format!(
+        "local_0 = {}; local_1 = Native.DEMO.GET(1); func_000040(local_0, local_1); return;",
+        new(0xC1)
+    );
+    let functions = [
+        function("void", 0x40, 2, "store_i32(p0, 0x8, p1); return;"),
+        function("void", 0x200, 0, &caller),
+    ];
+    let native = native_of(&functions);
+    let field = |p: &Project| p.field(invented(0xC1), 0x8).map(|f| f.kind.clone());
+    let (mut listed, lowered) = read_built(
+        &functions,
+        &[(0xC1, 0x20)],
+        Some((native, Kind::U32)),
+        false,
+    );
+    let reading = index::for_reading(&listed);
+    let names = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
+    let cx = crate::gta6::script::Context::new(&names, &reading, options);
+    let mut part = Project::default();
+    for f in &lowered {
+        let mut f = f.clone();
+        let mut stats = Stats::default();
+        values::run_in(&mut f, &cx, &mut stats);
+        crate::gta6::script::passes::interproc::run(&mut f, &cx, &mut stats);
+        types::run_in(&mut f, &cx, &mut stats);
+        layouts::of_typed_function_stated(&mut part, &f, &reading, &listed, &names);
+    }
+    drop(reading);
+    index::refine(&mut listed, vec![part]);
+    assert_eq!(field(&listed), Some(Kind::U32));
+    assert!(listed
+        .stated
+        .fields
+        .get(&invented(0xC1))
+        .is_some_and(|offs| offs.contains(&8)));
+    let mut off = listed.clone();
+    switched(&mut off, &Options::default().without(Pass::NativeTypes));
+    assert_eq!(field(&off), Some(Kind::Unknown));
+    assert!(off.stated.fields.is_empty());
 }

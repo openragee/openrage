@@ -272,3 +272,31 @@ fn what_the_code_suggests_gives_way_to_what_something_states() {
         Some((Width::Cells, Kind::Aggregate(3)))
     );
 }
+
+#[test]
+fn a_local_addressed_past_its_first_cell_is_widened_to_a_multi_cell_aggregate() {
+    use crate::gta6::script::ir::StoreKind;
+    let addr = Expr::AddrOf {
+        var: Var::Local(4),
+        cell: 0,
+    };
+    let body = vec![
+        Stmt::Store {
+            kind: StoreKind::I32,
+            addr: addr.clone(),
+            offset: 0,
+            value: Expr::Const(Const::i32(1)),
+        },
+        Stmt::Store {
+            kind: StoreKind::I32,
+            addr,
+            offset: 8,
+            value: Expr::Const(Const::i32(2)),
+        },
+    ];
+    let made = grouped(function(1, body, leaves()), Project::empty(), on());
+    assert_eq!(
+        shape(&made, Var::Local(4)),
+        Some((Width::Cells, Kind::Aggregate(2)))
+    );
+}

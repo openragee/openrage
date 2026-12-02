@@ -204,9 +204,7 @@ fn whole(ty: &str) -> String {
 }
 
 /// The engine's handles a natives list types a value of two cells as, and the one that holds any of the world's kinds.
-const HANDLES: [&str; 7] = [
-    "Ped", "Vehicle", "Object", "Pickup", "PersChar", "PropSet", "Entity",
-];
+const HANDLES: &[&str] = &crate::gta6::script::names::natives::WIDE_HANDLES;
 
 /// The helpers a source calls by name, each with the signature its uses take; one of a numbered family is written for each number the sources use.
 const HELPERS: &str = r#"    public static float as_f32(Cell v) => default;

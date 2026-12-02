@@ -390,7 +390,7 @@ pub const STATED_SAID: &str = "a place the natives' line of a header names as st
 // ⚠ A plain kind is given only to a cell, a result or a slot result of no kind before, so what
 // is taken back is `Unknown` again, as a project built with the pass off holds.
 pub fn switched(project: &mut Project, options: &Options) {
-    let plain = !options.on(Pass::Interproc);
+    let plain = !options.on(Pass::Interproc) || !options.on(Pass::CallKinds);
     if !plain && options.on(Pass::NativeTypes) {
         return;
     }
@@ -432,6 +432,17 @@ pub fn switched(project: &mut Project, options: &Options) {
     }
     if plain {
         arguments::unwiden(project);
+        project.result_widths.clear();
+        project.slot_widths.clear();
+    }
+    for (owner, offsets) in stated.fields {
+        if let Some(fields) = project.fields.get_mut(&owner) {
+            for field in fields.iter_mut() {
+                if offsets.contains(&field.offset) {
+                    field.kind = Kind::Unknown;
+                }
+            }
+        }
     }
     for function in std::mem::take(&mut project.slots_typed) {
         match plain || stated.slots.contains(&function) {

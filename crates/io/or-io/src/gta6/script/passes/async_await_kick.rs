@@ -1201,7 +1201,7 @@ pub(super) fn hide_reached(
     let gone = |method: &Method| starts.contains(&method.function.head.at) && starter(method);
     unit.functions.retain(|method| !gone(method));
     for method in &mut unit.functions {
-        unfielded(&mut method.function.body, &hide);
+        unfielded_fn(&mut method.function, &hide);
     }
     let mut hidden = 0usize;
     // An explicit stack: classes nest as deep as their programs state.
@@ -1222,7 +1222,7 @@ pub(super) fn hide_reached(
         for class in list {
             class.methods.retain(|method| !gone(method));
             for method in &mut class.methods {
-                unfielded(&mut method.function.body, &hide);
+                unfielded_fn(&mut method.function, &hide);
             }
             work.push(&mut class.nested);
         }
@@ -1407,10 +1407,23 @@ fn through_fields(method: &Method, receiver: bool, key: TypeKey) -> bool {
         return false;
     }
     let mut bare = written(&method.function);
-    unfielded(&mut bare.body, &BTreeSet::from([key]));
+    unfielded_fn(&mut bare, &BTreeSet::from([key]));
     let mut found = BTreeSet::new();
     print::types_of(&bare, receiver, &mut found);
     !found.contains(&key)
+}
+
+/// [`unfielded`] on `f`, also demoting any local typed as a value of a hidden owner back to an aggregate of its cells.
+fn unfielded_fn(f: &mut tree::Function, owners: &BTreeSet<TypeKey>) {
+    use crate::gta6::script::ir::Kind;
+    unfielded(&mut f.body, owners);
+    for info in f.head.vars.values_mut() {
+        if let Kind::Value { ty, cells } = &info.kind {
+            if TypeKey::of_name(ty).is_some_and(|key| owners.contains(&key)) {
+                info.kind = Kind::Aggregate(*cells);
+            }
+        }
+    }
 }
 
 /// Whether a body holds an await.

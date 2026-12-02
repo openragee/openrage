@@ -638,3 +638,69 @@ fn operated(name: &str, args: Vec<Expr>, returns: u32) -> Expr {
         returns: Some(returns),
     }
 }
+
+#[test]
+fn a_vector_store_takes_the_unsized_call_result_whole() {
+    let ty = TypeKey(0x101A_0001).to_string();
+    let vcall = |slot: u32| Op::Unsized {
+        callee: Callee::Virtual {
+            class: ty.clone(),
+            method: format!("Method_{slot}"),
+            ty: ty.clone(),
+            slot,
+        },
+        args: Some(1),
+        returns: None,
+    };
+    let store_vec = |offset: u32| Op::StoreBytes {
+        offset,
+        bytes: 16,
+        cells: 2,
+    };
+    let f = lifted(vec![
+        vec![push(p(0))],
+        vec![push(p(1))],
+        vec![
+            Op::Push {
+                e: Expr::ZeroSlots(4),
+                cells: 4,
+            },
+            Op::AddrOfTop { cells: 4 },
+            Op::Raise { depth: 6 },
+        ],
+        vec![Op::Set(Var::Local(1))],
+        vec![Op::Copy { depth: 0, cells: 1 }, Op::Set(Var::Local(0))],
+        vec![push(local(1))],
+        vec![vcall(3)],
+        vec![store_vec(0x10)],
+        vec![push(local(0)), push(local(1))],
+        vec![vcall(4)],
+        vec![store_vec(0x20)],
+        vec![
+            Op::Set(Var::Local(5)),
+            Op::Set(Var::Local(4)),
+            Op::Set(Var::Local(3)),
+            Op::Set(Var::Local(2)),
+        ],
+        vec![Op::Drop { cells: 1 }],
+        done(),
+    ])
+    .expect("each store_vector forces its virtual call to return two cells");
+    let calls: Vec<Option<u32>> = block(&f, 0)
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Assign {
+                value:
+                    Expr::Call {
+                        callee: Callee::Virtual { slot: 3 | 4, .. },
+                        returns,
+                        ..
+                    },
+                ..
+            } => Some(*returns),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, vec![Some(2), Some(2)]);
+}

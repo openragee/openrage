@@ -79,6 +79,19 @@ pub fn of_program(project: &mut Project, program: &Program) {
         state(&mut project.types, home(own, id), said);
         // The slots of an interface are empty in its own table: a type that implements it holds
         // its methods from the slot the type's base list states for it.
+        if !row.interfaces.is_empty() && row.interfaces.len() == row.first_slots.len() {
+            let mut ranges: Vec<(u32, TypeKey)> = row
+                .interfaces
+                .iter()
+                .zip(&row.first_slots)
+                .map(|(iface, first)| (*first, at(*iface)))
+                .collect();
+            ranges.sort_by_key(|(first, _)| *first);
+            project
+                .interface_slots
+                .entry(home(own, id))
+                .or_insert(ranges);
+        }
         for (interface, first) in row.interfaces.iter().zip(&row.first_slots) {
             let next = row.first_slots.iter().filter(|other| *other > first).min();
             let end = next.map_or(row.vtable.len(), |next| *next as usize);
@@ -142,6 +155,9 @@ pub fn absorb(into: &mut Project, from: &mut Project) {
             held.entry(slot).or_default().extend(functions);
         }
     }
+    for (ty, ranges) in std::mem::take(&mut from.interface_slots) {
+        into.interface_slots.entry(ty).or_insert(ranges);
+    }
 }
 
 /// Once every part is in: keys every type by its name, resolves what one program states by another's ids, and leaves out what its homes disagree on.
@@ -150,8 +166,22 @@ pub fn absorb(into: &mut Project, from: &mut Project) {
 pub fn settle(project: &mut Project) {
     name_imports(project);
     let homes = std::mem::take(&mut project.types);
+    let raw_iface_slots = std::mem::take(&mut project.interface_slots);
     let programs = &project.programs;
     let resolved = |key: TypeKey| named(programs, key).unwrap_or(key);
+    for (key, ranges) in raw_iface_slots {
+        let Some(name) = (match key.builtin() {
+            Some(_) => Some(key),
+            None => named(programs, key),
+        }) else {
+            continue;
+        };
+        let mapped: Vec<(u32, TypeKey)> = ranges
+            .into_iter()
+            .map(|(first, iface)| (first, resolved(iface)))
+            .collect();
+        project.interface_slots.entry(name).or_insert(mapped);
+    }
     // `None` once the homes of a name disagree.
     let mut settled: BTreeMap<TypeKey, Option<TypeFacts>> = BTreeMap::new();
     for (key, mut said) in homes {

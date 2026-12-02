@@ -1471,7 +1471,7 @@ fn a_parameter_and_a_result_the_project_proves_32_bits_take_an_int_without_its_c
     let f = function_of(head, body);
     let text = written_in(&f, &cx);
     let expected = "\
-Hash func_000040(Cell p0)
+uint func_000040(Cell p0)
 {
     func_000100(unchecked((int)0x9A3B5C7D), 0x9A3B5C7D);
     func_000100(default(Cells2), unchecked((int)0x9A3B5C7D));
@@ -1640,7 +1640,13 @@ fn a_header_names_the_places_a_natives_list_typed_on_its_one_line_of_natives() {
         let key = FunctionKey::new(0x1122_3344, 0x1000 + at * 0x10);
         project.stated.cells.insert(key, BTreeSet::from([0]));
     }
-    let names = Names::default();
+    let names = Names {
+        natives: Some(crate::gta5::script::natives::NativeDb::from_names(
+            "n.json",
+            Vec::new(),
+        )),
+        ..Names::default()
+    };
     let read = Read {
         front: None,
         natives: &BTreeMap::new(),
@@ -1665,7 +1671,13 @@ fn a_header_names_the_places_a_natives_list_typed_on_its_one_line_of_natives() {
     );
     assert!(line.ends_with(" more"), "{line}");
     // Where not one place fits, the line counts them.
-    let mut long_names = Names::default();
+    let mut long_names = Names {
+        natives: Some(crate::gta5::script::natives::NativeDb::from_names(
+            "n.json",
+            Vec::new(),
+        )),
+        ..Names::default()
+    };
     let first = FunctionKey::new(0x1122_3344, 0x1000);
     (long_names.functions).insert(
         first,
@@ -1687,6 +1699,17 @@ fn a_header_names_the_places_a_natives_list_typed_on_its_one_line_of_natives() {
     // With `native-types` off no place is named.
     let off = Context::new(&names, &project, options.without(Pass::NativeTypes));
     assert!(!header(0x1122_3344, &[], &read, &off, &stats).contains("stated"));
+    // Even with a long natives line, stated places stay on one line so the header stays <= 6 lines.
+    let many_natives: BTreeMap<u64, bool> = (1..=40u64).map(|h| (h, false)).collect();
+    let busy = Read {
+        front: Some(PROGRAM),
+        natives: &many_natives,
+        by_address: 5,
+        counted: "called",
+    };
+    let busy_head = header(0x1122_3344, &[0x0A0B_0C0D], &busy, &cx, &stats);
+    assert!(busy_head.lines().count() <= 6, "{busy_head}");
+    assert!(busy_head.contains("func_001000 p0"), "{busy_head}");
 }
 
 #[test]
@@ -2200,4 +2223,174 @@ fn a_local_declared_at_the_top_is_given_its_zero_and_reads_back_as_no_statement(
         text.contains("    Cell local_1 = 0, local_5 = 0;\n"),
         "{text}"
     );
+}
+
+#[test]
+fn indexing_a_new_array_parenthesizes_the_creation_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let mut h = head();
+    h.vars.insert(
+        Var::Local(0),
+        VarInfo {
+            kind: Kind::I32,
+            ..VarInfo::new(Width::Cell)
+        },
+    );
+    let new_arr = Expr::NewArray {
+        ty: VmType {
+            name: "int".to_owned(),
+            byte_size: 4,
+            id: 0,
+            flags: 0,
+        },
+        len: Box::new(int(1)),
+        wrapper: "new_array".to_owned(),
+    };
+    let elem_store = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "array_set_u32".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![new_arr.clone(), int(0), int(42)],
+        returns: Some(0),
+    };
+    let elem_read = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "array_get_i32".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![new_arr, int(0)],
+        returns: Some(1),
+    };
+    let body = vec![
+        simple(Stmt::Eval(elem_store)),
+        simple(Stmt::Assign {
+            target: Var::Local(0),
+            value: elem_read,
+        }),
+    ];
+    let f = function_of(h, body);
+    let text = written_in(&f, &cx);
+    assert!(text.contains("(new int[1])[0] = 42;"), "{text}");
+    assert!(text.contains("local_0 = (int)(new int[1])[0];"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("parenthesized new-array indexing reads back");
+}
+
+#[test]
+fn header_without_natives_list_does_not_say_stated_by_it() {
+    let mut project = Project::default();
+    let key = FunctionKey::new(0x1122_3344, 0x1000);
+    project.stated.cells.entry(key).or_default().insert(0);
+    let names = Names::default();
+    let options = Options::at(Level::Source).with(Pass::NativeTypes);
+    let cx = Context::new(&names, &project, options);
+    let stats = Stats::default();
+    let read = Read {
+        front: None,
+        natives: &BTreeMap::new(),
+        by_address: 0,
+        counted: "called",
+    };
+    let head = header(0x1122_3344, &[], &read, &cx, &stats);
+    let line = head.lines().nth(2).unwrap_or_default();
+    assert!(!line.contains("stated by it"), "{head}");
+    assert!(
+        line.contains("stated by a natives list: func_001000 p0"),
+        "{head}"
+    );
+    let said = legend(&options, &names, &head, "void f()\n{\n}\n").replace("\n//   ", " ");
+    assert!(said.contains("by the natives list (func_X"), "{said}");
+}
+
+#[test]
+fn try_get_value_writes_out_and_dotnet_bool_methods_omit_zero_test_and_read_back() {
+    use crate::gta6::script::reparse;
+    let mut names = Names::default();
+    let ty = TypeKey(0x1111_2222_3333_4444);
+    names.methods.insert((ty, 1), "TryGetValue".to_owned());
+    names.methods.insert((ty, 2), "Contains".to_owned());
+    let cx = at(&names, Level::Source);
+    let mut h = head();
+    h.vars.insert(
+        Var::Param(0),
+        VarInfo {
+            kind: Kind::Object(ty.to_string()),
+            ..VarInfo::new(Width::Cell)
+        },
+    );
+    h.vars.insert(
+        Var::Local(0),
+        VarInfo {
+            kind: Kind::I32,
+            ..VarInfo::new(Width::Cell)
+        },
+    );
+    let try_get = Expr::Call {
+        callee: Callee::Virtual {
+            class: ty.to_string(),
+            method: "Method_1".to_owned(),
+            ty: ty.to_string(),
+            slot: 1,
+        },
+        args: vec![
+            param(0),
+            int(5),
+            Expr::Sugar {
+                kind: ExprSugar::Ref,
+                e: Box::new(Expr::AddrOf {
+                    var: Var::Local(0),
+                    cell: 0,
+                }),
+            },
+        ],
+        returns: Some(1),
+    };
+    let contains = Expr::sugar(
+        ExprSugar::Method,
+        Expr::Call {
+            callee: Callee::Virtual {
+                class: ty.to_string(),
+                method: "Method_2".to_owned(),
+                ty: ty.to_string(),
+                slot: 2,
+            },
+            args: vec![param(0), int(7)],
+            returns: Some(1),
+        },
+    );
+    let cond = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::I32,
+        l: Box::new(try_get),
+        r: Box::new(int(0)),
+    };
+    let neg = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::I32,
+        l: Box::new(contains),
+        r: Box::new(int(0)),
+    };
+    let body = vec![
+        tree::Stmt::If {
+            cond,
+            then: vec![simple(Stmt::Eval(native("USE", vec![local(0)])))],
+            els: Vec::new(),
+        },
+        tree::Stmt::If {
+            cond: neg,
+            then: vec![simple(Stmt::Eval(native("USE", vec![int(1)])))],
+            els: Vec::new(),
+        },
+    ];
+    let f = function_of(h, body);
+    let text = written_in(&f, &cx);
+    assert!(text.contains(".TryGetValue(p0, 5, out local_0))"), "{text}");
+    assert!(text.contains("if (!p0.Contains(7))"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, cx.project, &names)
+        .expect("TryGetValue out and bool-method tests read back");
 }

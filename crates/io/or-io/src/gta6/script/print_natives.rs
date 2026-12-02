@@ -6,11 +6,11 @@
 // the list is another title's claim of what the cell holds, so the code's own casts and tests
 // stay in the function where the read-back and the before/after check hold them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use crate::gta6::script::ir::{BinOp, Callee, Const, Expr, Kind, Stmt, TypeKey, Var, Width};
-use crate::gta6::script::names::{NativeParameter, NativeType};
-use crate::gta6::script::{tree, Pass};
+use crate::gta6::script::ir::{BinOp, Callee, Const, Expr, Kind, TypeKey, Var};
+use crate::gta6::script::names::NativeParameter;
+use crate::gta6::script::{passes, tree, Pass};
 
 use super::{bits, cells_of, flat_cells, is_zero, kind_bytes, Writer, POSTFIX, UNARY};
 
@@ -247,149 +247,16 @@ impl Writer<'_> {
     }
 }
 
-/// The handles of the world a list may name: of two of them a variable holds an `Entity`.
-const ENTITIES: [&str; 5] = ["Entity", "Ped", "Vehicle", "Object", "Pickup"];
-
-/// The rounds a name is carried from one variable to another it is copied to.
-const ROUNDS: usize = 8;
-
-/// What one way a variable is given a value says it is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Way<'a> {
-    /// A handle of the type the list names.
-    Named(&'a str),
-    /// The value of another variable.
-    Copy(Var),
-    /// Zero cells, which any handle may be.
-    Zero,
-    /// Anything else.
-    Other,
-}
-
 impl Writer<'_> {
     /// The type a natives list names of each local handle of `body` whose every value comes from a native the list states that type of, copied or not, or is zero.
-    // ⚠ The ways in are counted: an assignment, and an address handed to a native's stated
-    // pointer of that type. Any other address taken, and any other value, names nothing.
     pub(super) fn native_handles(&self, body: &[tree::Stmt]) -> HashMap<Var, String> {
         if !(self.sharp && self.options.on(Pass::NativeTypes)) {
             return HashMap::new();
         }
-        let handle = |var: &Var| {
-            let own = matches!(var, Var::Local(_) | Var::Value { .. } | Var::Stack { .. });
-            let info = self.head.vars.get(var);
-            own && info.is_some_and(|info| info.width == Width::Cells && info.kind == Kind::Handle)
-        };
-        let mut ways: HashMap<Var, Vec<Way<'_>>> = HashMap::new();
-        tree::each_simple(body, &mut |s| match s {
-            Stmt::Assign { target, value } if handle(target) => {
-                let way = self.way_in(value);
-                ways.entry(*target).or_default().push(way);
-            }
-            s => {
-                for target in s.targets() {
-                    if handle(target) {
-                        ways.entry(*target).or_default().push(Way::Other);
-                    }
-                }
-            }
-        });
-        // The addresses a native's call hands, which its parameter's type says what of.
-        let mut handed: HashSet<*const Expr> = HashSet::new();
-        tree::each_expr(body, &mut |top| {
-            top.walk(&mut |e| match e {
-                Expr::Call { callee, args, .. } => {
-                    for (n, arg) in args.iter().enumerate() {
-                        if let Expr::AddrOf { var, cell: 0 } = arg {
-                            let named = self.pointed_handle(callee, args, n);
-                            let way = named.map_or(Way::Other, Way::Named);
-                            ways.entry(*var).or_default().push(way);
-                            handed.insert(std::ptr::from_ref(arg));
-                        }
-                    }
-                }
-                Expr::AddrOf { var, .. } if !handed.contains(&std::ptr::from_ref(e)) => {
-                    ways.entry(*var).or_default().push(Way::Other);
-                }
-                _ => {}
-            })
-        });
-        let mut named: HashMap<Var, String> = HashMap::new();
-        for _ in 0..ROUNDS {
-            let mut grew = false;
-            for (var, ways) in &ways {
-                if !handle(var) || named.contains_key(var) {
-                    continue;
-                }
-                if let Some(name) = agreed(ways, &named).map(str::to_owned) {
-                    named.insert(*var, name);
-                    grew = true;
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
-        named
+        passes::names::stated::handle_types(body, self.head, self.names, true)
+            .into_iter()
+            .collect()
     }
-
-    /// What a value assigned to a handle says of it.
-    fn way_in(&self, value: &Expr) -> Way<'_> {
-        match bits(value) {
-            Expr::ZeroSlots(_) | Expr::GuidEmpty => Way::Zero,
-            Expr::Var(var) => Way::Copy(*var),
-            Expr::Call {
-                callee: Callee::Native { hash, .. },
-                returns: Some(2),
-                ..
-            } => {
-                let result = self
-                    .names
-                    .native_signature(*hash)
-                    .and_then(|sig| sig.result.as_ref());
-                match result
-                    .filter(|ty| ty.cells == 2)
-                    .and_then(NativeType::handle)
-                {
-                    Some(name) => Way::Named(name),
-                    None => Way::Other,
-                }
-            }
-            _ => Way::Other,
-        }
-    }
-
-    /// The handle a native's stated pointer parameter `n` points at, where every argument fills the cells of its parameter.
-    fn pointed_handle(&self, callee: &Callee, args: &[Expr], n: usize) -> Option<&str> {
-        let pointer = self
-            .fitted(callee, args)?
-            .get(n)?
-            .ty
-            .ty
-            .strip_suffix('*')?
-            .trim();
-        let pointee = NativeType::of(pointer);
-        (pointee.cells == 2 && pointee.handle().is_some()).then_some(pointer)
-    }
-}
-
-/// The one name every way in agrees on, the names of copies as they stand; `None` while a copy is of no name yet, or where nothing names one.
-fn agreed<'a>(ways: &[Way<'a>], named: &'a HashMap<Var, String>) -> Option<&'a str> {
-    let mut found: Option<&str> = None;
-    for way in ways {
-        let name = match way {
-            Way::Named(name) => *name,
-            Way::Copy(var) => named.get(var)?.as_str(),
-            Way::Zero => continue,
-            Way::Other => return None,
-        };
-        found = match found {
-            None => Some(name),
-            Some(held) if held == name => Some(held),
-            Some(held) if ENTITIES.contains(&held) && ENTITIES.contains(&name) => Some("Entity"),
-            Some(_) => return None,
-        };
-    }
-    found
 }
 
 #[cfg(test)]

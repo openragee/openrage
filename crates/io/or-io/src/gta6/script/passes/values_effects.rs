@@ -1044,6 +1044,22 @@ impl Facts {
         }
     }
 
+    /// Whether `var` is a single-cell local that no escaping address or lower local's direct offset reaches.
+    pub fn direct_only(&self, var: Var) -> bool {
+        match self.place(var) {
+            Some(Place::Frame {
+                params: false,
+                lo,
+                hi,
+            }) if lo == hi => {
+                let from_below =
+                    (self.direct_locals.iter()).any(|(from, to)| *from < lo && lo <= *to);
+                !within(&self.reach, lo, hi) && !from_below
+            }
+            _ => false,
+        }
+    }
+
     /// Whether nothing reads `var`, by its name or through an address, so that assigning it does nothing.
     pub fn unread(&self, var: Var) -> bool {
         let read = self.uses.get(&var).is_some_and(|uses| uses.reads > 0);

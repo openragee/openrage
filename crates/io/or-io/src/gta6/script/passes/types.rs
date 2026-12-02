@@ -64,6 +64,7 @@ pub fn run_in(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
         past: RefCell::new(HashSet::new()),
         loose: HashSet::new(),
         frame: around.kinds.then(|| Frame::of(f)),
+        zero_upper: HashMap::new(),
     };
     let first = around.widened_ints.then(|| Consumed::of(&typing.facts));
     typing.infer(&f.cfg);
@@ -71,6 +72,7 @@ pub fn run_in(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
         typing.likely_ints(&f.cfg, &first);
     }
     typing.settle(&f.cfg);
+    typing.find_zero_upper(&f.cfg);
     typing.loosen(&f.cfg);
     for block in &mut f.cfg.blocks {
         for stmt in &mut block.stmts {
@@ -130,7 +132,9 @@ impl<'a> Around<'a> {
             let own = FunctionKey::new(head.program, head.at);
             around.widened = cx.project.widened.get(&own);
             let signature = cx.project.signatures.get(&own);
-            around.handed = cx.project.handed.get(&own).zip(signature);
+            if cx.options.on(Pass::CallKinds) {
+                around.handed = cx.project.handed.get(&own).zip(signature);
+            }
             around.stated = cx.project.stated.cells.get(&own);
         }
         let own = around.held(FunctionKey::new(head.program, head.at));
@@ -182,7 +186,14 @@ impl<'a> Around<'a> {
                     && proved
                     && kinds::narrow(&own.result)
                     && !own.result.is_float();
-                let shape = widened.then(|| own.result.clone());
+                let shape = match widened {
+                    true => Some(own.result.clone()),
+                    false if self.interproc && own.result == Kind::Unknown => key
+                        .and_then(|key| self.project.result_widths.get(&key))
+                        .filter(|w| kinds::narrow(w) && !w.is_float())
+                        .cloned(),
+                    false => None,
+                };
                 (kinds::stated(&own.result), shape)
             }
             None => yields(self.names, callee, returns, self.natives),
@@ -1417,6 +1428,8 @@ struct Typing<'a> {
     loose: HashSet<Var>,
     /// What the function's accesses and the locals proved one cell wide say each address reaches, where `kinds` is on.
     frame: Option<Rc<Frame>>,
+    /// Single-cell locals whose upper bytes past the recorded width (`1` or `2`) are proved zero at every point.
+    zero_upper: HashMap<Var, u32>,
 }
 
 impl Typing<'_> {
@@ -2143,10 +2156,103 @@ impl Typing<'_> {
         }
     }
 
+    /// Finds single-cell locals whose upper bytes past `1` or `2` bytes are zero at every point, so narrow offset-0 stores into them equal assignments.
+    fn find_zero_upper(&mut self, cfg: &cfg::Cfg) {
+        if !self.around.kinds {
+            return;
+        }
+        // `Some(w)` is the widest byte width (`0`, `1`, or `2`) any write touches; `None` disqualifies the local.
+        let mut widths: HashMap<Var, Option<u32>> = HashMap::new();
+        let mut note = |var: Var, w: Option<u32>| {
+            let slot = widths.entry(var).or_insert(Some(0));
+            *slot = match (*slot, w) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                _ => None,
+            };
+        };
+        for block in &cfg.blocks {
+            for stmt in &block.stmts {
+                match stmt {
+                    Stmt::Store {
+                        kind,
+                        addr: Expr::AddrOf { var, cell: 0 },
+                        offset: 0,
+                        ..
+                    } if matches!(var, Var::Local(_)) => {
+                        let w = match kind {
+                            StoreKind::U8 => Some(1),
+                            StoreKind::U16 => Some(2),
+                            _ => None,
+                        };
+                        note(*var, w);
+                    }
+                    Stmt::Store {
+                        addr: Expr::AddrOf { var, .. },
+                        ..
+                    }
+                    | Stmt::StoreBytes {
+                        addr: Expr::AddrOf { var, .. },
+                        ..
+                    }
+                    | Stmt::StoreF32Slots {
+                        addr: Expr::AddrOf { var, .. },
+                        ..
+                    }
+                    | Stmt::StepI32 {
+                        addr: Expr::AddrOf { var, .. },
+                        ..
+                    } if matches!(var, Var::Local(_)) => note(*var, None),
+                    Stmt::ZeroBytes {
+                        addr: Expr::AddrOf { var, cell: 0 },
+                        bytes,
+                    } if matches!(var, Var::Local(_)) => {
+                        note(*var, (*bytes <= 8).then_some(0));
+                    }
+                    Stmt::ZeroBytes {
+                        addr: Expr::AddrOf { var, .. },
+                        ..
+                    } if matches!(var, Var::Local(_)) => note(*var, None),
+                    Stmt::Assign { target, value } if matches!(target, Var::Local(_)) => {
+                        let w = if is_zero(value) {
+                            Some(0)
+                        } else if self.norm(value, &Kind::U8, 0) {
+                            Some(1)
+                        } else if self.norm(value, &Kind::U16, 0) {
+                            Some(2)
+                        } else {
+                            None
+                        };
+                        note(*target, w);
+                    }
+                    Stmt::AssignMany { targets, .. } => {
+                        for target in targets {
+                            if matches!(target, Var::Local(_)) {
+                                note(*target, None);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (var, width) in widths {
+            if let Some(w) = width {
+                if w <= 2 && self.plain(var) {
+                    self.zero_upper.insert(var, w);
+                }
+            }
+        }
+    }
+
     /// Whether only accesses of its one cell go through an address that reaches the variable.
     fn plain(&self, var: Var) -> bool {
         let reached = match var {
-            Var::Local(n) => self.facts.locals_escape.is_some_and(|low| n >= low),
+            Var::Local(n) => {
+                let escaped = self.facts.locals_escape.is_some_and(|low| n >= low);
+                let direct = self.around.kinds
+                    && (self.frame.as_ref()).is_some_and(|frame| frame.direct_only(var));
+                escaped && !direct
+            }
             Var::Param(n) => self.facts.params_escape.is_some_and(|low| n >= low),
             Var::Value { .. } | Var::Stack { .. } | Var::Global { .. } => true,
         };
@@ -2206,8 +2312,39 @@ impl Typing<'_> {
                         Some(Stmt::Assign { target: var, value })
                     }
                     None => {
-                        self.expr(addr, &Read::Base, 0);
-                        None
+                        let zero_up = matches!(kind, StoreKind::U8 | StoreKind::U16)
+                            .then(|| self.own_read(addr, *offset))
+                            .flatten()
+                            .filter(|var| {
+                                self.zero_upper.get(var).is_some_and(|w| *w <= kind.bytes())
+                            });
+                        match zero_up {
+                            Some(var) => {
+                                let to = match kind {
+                                    StoreKind::U8 => Scalar::U8,
+                                    _ => Scalar::U16,
+                                };
+                                let mut value = take(value);
+                                match &mut value {
+                                    Expr::Const(c) => {
+                                        c.bits = kinds::cast_bits(to, c.bits);
+                                        self.constant(c, &Read::Hint(self.lat(var)));
+                                    }
+                                    other if !self.norm(other, &to.kind(), 0) => {
+                                        value = Expr::Cast {
+                                            to,
+                                            e: Box::new(value),
+                                        };
+                                    }
+                                    _ => {}
+                                }
+                                Some(Stmt::Assign { target: var, value })
+                            }
+                            None => {
+                                self.expr(addr, &Read::Base, 0);
+                                None
+                            }
+                        }
                     }
                 }
             }

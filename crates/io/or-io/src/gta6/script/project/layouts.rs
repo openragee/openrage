@@ -1,23 +1,23 @@
 //! Field layouts: the fields of each type, from a program's member tables where it has them and
 //! from every load and store through a base of known type.
-//!
-//! A base is of known type where it only ever holds an object the function itself makes of one
-//! type, or is the receiver of a function one type's virtual slots are the first to hold; once
-//! every program is in, also a variable the kinds pass types and a member's receiver, which for a
-//! value type points at the value's first byte, and the address of an element of an array the
-//! kinds pass types as one of values of a script value type, for a part of the element. A
-//! type's rows are evidence, one for each width and kind seen at an offset, until [`settle`]
-//! makes one field of the rows that agree, under the base type that holds it. A field's kind is
-//! the one every access of it in every program agrees on, and none where two disagree. One byte
-//! whose every store is a truth and whose every load is only tested for zero or kept in a `bool`
-//! is a `bool`. A reference field is of the most derived type every call on it is made as, where
-//! every object a store seen puts in it derives from that type; a class's field no call names a
-//! type of is of what every way into it puts, where the second reading sees them all (`flows`),
-//! since a store through a base of no known type may write it. Read again with a settled project,
-//! an access through a field the project types as an object is that type's, for as long as the
-//! field, settled again with it, still refers to that type. A field of a generic instance that
-//! code reaches through past the bytes of that type is of the one argument of the instance that
-//! holds every byte reached, and the access is that argument's.
+
+// A base is of known type where it only ever holds an object the function itself makes of one
+// type, or is the receiver of a function one type's virtual slots are the first to hold; once
+// every program is in, also a variable the kinds pass types and a member's receiver, which for a
+// value type points at the value's first byte, and the address of an element of an array the
+// kinds pass types as one of values of a script value type, for a part of the element. A
+// type's rows are evidence, one for each width and kind seen at an offset, until [`settle`]
+// makes one field of the rows that agree, under the base type that holds it. A field's kind is
+// the one every access of it in every program agrees on, and none where two disagree. One byte
+// whose every store is a truth and whose every load is only tested for zero or kept in a `bool`
+// is a `bool`. A reference field is of the most derived type every call on it is made as, where
+// every object a store seen puts in it derives from that type; a class's field no call names a
+// type of is of what every way into it puts, where the second reading sees them all (`flows`),
+// since a store through a base of no known type may write it. Read again with a settled project,
+// an access through a field the project types as an object is that type's, for as long as the
+// field, settled again with it, still refers to that type. A field of a generic instance that
+// code reaches through past the bytes of that type is of the one argument of the instance that
+// holds every byte reached, and the access is that argument's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,6 +57,8 @@ pub struct Rows {
     pub unread: BTreeSet<u32>,
     /// What is reached through parameters, and the fields and parameters calls hand them, as the second reading sees them.
     pub calls: Calls,
+    /// Scalar, bool, hash and handle kinds stored from stated-grade sources, by `(base_type, offset)`; `None` on conflict.
+    pub stated_signs: BTreeMap<(TypeKey, u32), Option<Kind>>,
 }
 
 /// What code reaches through the parameters a function leaves as they were handed, and what calls hand those parameters.
@@ -1272,6 +1274,7 @@ impl Seen<'_> {
         match self.head.vars.get(var).map(|info| &info.kind) {
             Some(Kind::I32) => Kind::I32,
             Some(Kind::U32) => Kind::U32,
+            Some(Kind::Hash) => Kind::Hash,
             _ => Kind::Unknown,
         }
     }
@@ -1492,6 +1495,290 @@ pub fn of_typed_function(part: &mut Project, f: &cfg::Function, project: &Projec
         }
     }
     seen_through(part, f, &bases, &elements, &values, Some(project));
+}
+
+/// [`of_typed_function`], also recording stated-grade stores into fields from `full` and `names` in `part.rows.stated_signs`.
+pub fn of_typed_function_stated(
+    part: &mut Project,
+    f: &cfg::Function,
+    project: &Project,
+    full: &Project,
+    names: &crate::gta6::script::Names,
+) {
+    of_typed_function(part, f, project);
+    if full.stated.is_empty() && !names.natives_typed() {
+        return;
+    }
+    let own = FunctionKey::new(f.head.program, f.head.at);
+    let object = |key: TypeKey| project.types.get(&key).is_some_and(|ty| !ty.is_value());
+    let receiver = (project.members.get(&own))
+        .filter(|member| !member.is_static && f.head.params > 0)
+        .map(|member| member.owner)
+        .filter(|owner| project.types.contains_key(owner));
+    let sets = Sets::of(f, Some(project));
+    let mut bases = sets.bases(receiver);
+    for (var, info) in &f.head.vars {
+        let Kind::Object(name) = &info.kind else {
+            continue;
+        };
+        let typed = TypeKey::of_name(name).filter(|key| key.builtin().is_none() && object(*key));
+        if let (Some(key), false) = (typed, sets.frame.reaches(*var)) {
+            bases.entry(*var).or_insert(key);
+        }
+    }
+    if bases.is_empty() {
+        return;
+    }
+    // Seed stated kinds from parameters graded stated in `full` and direct native/stated-result assignments.
+    let mut stated_vars: BTreeMap<Var, Option<Kind>> = BTreeMap::new();
+    if let (Some(cells), Some(sig)) = (full.stated.cells.get(&own), full.signatures.get(&own)) {
+        for cell in cells {
+            if let Some(n) = signatures::param_at(sig, *cell) {
+                if let Some(param) = sig.params.get(n) {
+                    if stated_field_bytes(&param.kind).is_some() {
+                        stated_vars.insert(Var::Param(*cell), Some(param.kind.clone()));
+                    }
+                }
+            }
+        }
+    }
+    let expr_stated = |e: &Expr, vars: &BTreeMap<Var, Option<Kind>>| -> Option<Kind> {
+        match uncast(e) {
+            Expr::Var(var) => vars.get(var).and_then(Clone::clone),
+            Expr::Call {
+                callee: Callee::Native { hash, rva, .. },
+                returns: Some(cells),
+                ..
+            } => {
+                let hash = match *hash {
+                    0 => names.native_hashes.get(rva).copied().unwrap_or(0),
+                    h => h,
+                };
+                let result = names.native_signature(hash)?.result.as_ref()?;
+                (result.cells == *cells && stated_field_bytes(&result.kind).is_some())
+                    .then(|| result.kind.clone())
+            }
+            Expr::Call {
+                callee: callee @ (Callee::Local { .. } | Callee::Import { .. }),
+                returns: Some(1),
+                ..
+            } => {
+                let key = signatures::key_of(f.head.program, callee)?;
+                full.stated.results.contains(&key).then_some(())?;
+                let kind = &full.signatures.get(&key)?.result;
+                stated_field_bytes(kind).map(|_| kind.clone())
+            }
+            Expr::Call {
+                callee: Callee::Virtual { ty, slot, .. },
+                returns: Some(1),
+                ..
+            } => {
+                let held = full.slot(TypeKey::of_name(ty)?, *slot)?;
+                full.stated.slots.contains(&held).then_some(())?;
+                let kind = full.slot_results.get(&held)?;
+                stated_field_bytes(kind).map(|_| kind.clone())
+            }
+            _ => None,
+        }
+    };
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            match stmt {
+                Stmt::Assign { target, value }
+                    if matches!(target, Var::Local(_) | Var::Value { .. }) =>
+                {
+                    let got = expr_stated(value, &stated_vars);
+                    match (stated_vars.get_mut(target), got) {
+                        (None, Some(k)) => {
+                            stated_vars.insert(*target, Some(k));
+                        }
+                        (None, None) => {
+                            stated_vars.insert(*target, None);
+                        }
+                        (Some(slot @ Some(_)), Some(k)) if slot.as_ref() != Some(&k) => {
+                            *slot = None;
+                        }
+                        (Some(slot @ Some(_)), None) => {
+                            *slot = None;
+                        }
+                        _ => {}
+                    }
+                }
+                other => {
+                    for target in other.targets() {
+                        stated_vars.insert(*target, None);
+                    }
+                }
+            }
+        }
+    }
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            let (addr, offset, bytes, value) = match stmt {
+                Stmt::Store {
+                    kind,
+                    addr,
+                    offset,
+                    value,
+                } => (addr, *offset, kind.bytes(), value),
+                Stmt::StoreBytes {
+                    addr,
+                    offset,
+                    bytes,
+                    value,
+                } => (addr, *offset, *bytes, value),
+                _ => continue,
+            };
+            let Expr::Var(base_var) = uncast(addr) else {
+                continue;
+            };
+            let Some(&base_ty) = bases.get(base_var) else {
+                continue;
+            };
+            let Some(kind) = expr_stated(value, &stated_vars) else {
+                continue;
+            };
+            if stated_field_bytes(&kind) == Some(bytes) {
+                note_stated_sign(&mut part.rows.stated_signs, (base_ty, offset), Some(kind));
+            }
+        }
+    }
+    // Also note field loads passed directly as single-cell arguments to a typed native.
+    if names.natives_typed() {
+        let mut visit_native = |e: &Expr| {
+            let Expr::Call {
+                callee: Callee::Native { hash, rva, .. },
+                args,
+                ..
+            } = e
+            else {
+                return;
+            };
+            let hash = match *hash {
+                0 => names.native_hashes.get(rva).copied().unwrap_or(0),
+                h => h,
+            };
+            let Some(params) = names.native_signature(hash).and_then(|s| s.params.as_ref()) else {
+                return;
+            };
+            if params.len() != args.len() {
+                return;
+            }
+            for (arg, param) in args.iter().zip(params) {
+                if param.ty.cells != 1 {
+                    continue;
+                }
+                let Some(wanted) = stated_field_bytes(&param.ty.kind) else {
+                    continue;
+                };
+                let Expr::Load { ty, addr, offset } = uncast(arg) else {
+                    continue;
+                };
+                if ty.bytes() != wanted {
+                    continue;
+                }
+                let Expr::Var(base_var) = uncast(addr) else {
+                    continue;
+                };
+                let Some(&base_ty) = bases.get(base_var) else {
+                    continue;
+                };
+                note_stated_sign(
+                    &mut part.rows.stated_signs,
+                    (base_ty, *offset),
+                    Some(param.ty.kind.clone()),
+                );
+            }
+        };
+        for block in &f.cfg.blocks {
+            for stmt in &block.stmts {
+                stmt.each_expr(&mut |top| top.walk(&mut visit_native));
+            }
+            if let Some(e) = block.term.expr() {
+                e.walk(&mut visit_native);
+            }
+        }
+    }
+}
+
+/// The exact field width a stated-grade kind may type on a `Kind::Unknown` field.
+fn stated_field_bytes(kind: &Kind) -> Option<u32> {
+    match kind {
+        Kind::Bool => Some(1),
+        Kind::I32 | Kind::U32 | Kind::F32 | Kind::Hash => Some(4),
+        Kind::Vector | Kind::Handle => Some(16),
+        _ => None,
+    }
+}
+
+/// Merges one stated-grade field kind observation; conflicting kinds poison to `None`.
+fn note_stated_sign(
+    map: &mut BTreeMap<(TypeKey, u32), Option<Kind>>,
+    place: (TypeKey, u32),
+    kind: Option<Kind>,
+) {
+    match map.get_mut(&place) {
+        None => {
+            map.insert(place, kind);
+        }
+        Some(slot @ Some(_)) if *slot != kind => *slot = None,
+        Some(_) => {}
+    }
+}
+
+/// Applies unanimous stated-grade field kinds onto fields that remain `Kind::Unknown` after proved settling, grading each in `project.stated.fields`.
+pub fn apply_stated_fields(project: &mut Project) {
+    project.stated.fields.clear();
+    if project.rows.stated_signs.is_empty() {
+        return;
+    }
+    let mut by_owner: BTreeMap<(TypeKey, u32), Option<Kind>> = BTreeMap::new();
+    for ((ty, offset), kind) in &project.rows.stated_signs {
+        let Some(kind) = kind else {
+            let row = FieldFacts {
+                offset: *offset,
+                bytes: 1,
+                kind: Kind::Unknown,
+            };
+            if let Some(owner) = declarer(&project.types, *ty, &row) {
+                note_stated_sign(&mut by_owner, (owner, *offset), None);
+            }
+            continue;
+        };
+        let Some(bytes) = stated_field_bytes(kind) else {
+            continue;
+        };
+        let row = FieldFacts {
+            offset: *offset,
+            bytes,
+            kind: Kind::Unknown,
+        };
+        if let Some(owner) = declarer(&project.types, *ty, &row) {
+            note_stated_sign(&mut by_owner, (owner, *offset), Some(kind.clone()));
+        }
+    }
+    for ((owner, offset), kind) in by_owner {
+        let Some(kind) = kind else {
+            continue;
+        };
+        let Some(bytes) = stated_field_bytes(&kind) else {
+            continue;
+        };
+        if let Some(fields) = project.fields.get_mut(&owner) {
+            if let Some(field) = fields
+                .iter_mut()
+                .find(|f| f.offset == offset && f.bytes == bytes && f.kind == Kind::Unknown)
+            {
+                field.kind = kind;
+                project
+                    .stated
+                    .fields
+                    .entry(owner)
+                    .or_default()
+                    .insert(offset);
+            }
+        }
+    }
 }
 
 /// The parameters `f` leaves as they were handed, and what each variable only its assignments write is made of, as `seen` reads values: `None` where it may be anything.
@@ -1932,6 +2219,9 @@ pub fn absorb(into: &mut Project, from: &mut Project) {
     into.rows.flows.append(&mut from.rows.flows);
     into.rows.calls.absorb(std::mem::take(&mut from.rows.calls));
     into.rows.unread.append(&mut from.rows.unread);
+    for (place, kind) in std::mem::take(&mut from.rows.stated_signs) {
+        note_stated_sign(&mut into.rows.stated_signs, place, kind);
+    }
 }
 
 /// What a member table's field of another program's type holds, where a settled project knows that type: the value in place, or a reference to an object.
@@ -2086,6 +2376,21 @@ struct Through {
 
 /// [`settle`], with what code reaches through the fields: each field of a generic instance `through` argues holds the instance's argument, as long as every call and every object stored agrees, and a field no call or way in types that code reaches through holds a type that holds what it reaches.
 fn settle_argued(project: &mut Project, through: &Through) {
+    let flows = std::mem::take(&mut project.rows.flows);
+    let unread = std::mem::take(&mut project.rows.unread);
+    settle_core(project, through, &flows, &unread, true);
+    project.rows.flows = flows;
+    project.rows.unread = unread;
+}
+
+/// Core layout settling against `flows` and `unread`; when `keep_rows` is false, scratch rows are not copied back into `project.rows`.
+fn settle_core(
+    project: &mut Project,
+    through: &Through,
+    flows: &[Flow],
+    unread: &BTreeSet<u32>,
+    keep_rows: bool,
+) {
     let argued = &through.argued;
     // A member table's field of another program's type, now that the type is known.
     for stated in std::mem::take(&mut project.rows.stated) {
@@ -2102,17 +2407,20 @@ fn settle_argued(project: &mut Project, through: &Through) {
     let stored = std::mem::take(&mut project.rows.made);
     let proved = std::mem::take(&mut project.rows.held);
     let chained = std::mem::take(&mut project.rows.chained);
-    project.rows = Rows {
-        fields: project.fields.clone(),
-        truths: project.truths.clone(),
-        made: stored.clone(),
-        held: proved.clone(),
-        stated: Vec::new(),
-        chained,
-        flows: std::mem::take(&mut project.rows.flows),
-        unread: std::mem::take(&mut project.rows.unread),
-        calls: std::mem::take(&mut project.rows.calls),
-    };
+    if keep_rows {
+        project.rows = Rows {
+            fields: project.fields.clone(),
+            truths: project.truths.clone(),
+            made: stored.clone(),
+            held: proved.clone(),
+            stated: Vec::new(),
+            chained,
+            flows: Vec::new(),
+            unread: BTreeSet::new(),
+            calls: std::mem::take(&mut project.rows.calls),
+            stated_signs: std::mem::take(&mut project.rows.stated_signs),
+        };
+    }
     // The objects stored in each field, under the type that declares it.
     let mut made: BTreeMap<(TypeKey, u32), BTreeSet<TypeKey>> = BTreeMap::new();
     for ((key, offset), types) in stored {
@@ -2214,8 +2522,7 @@ fn settle_argued(project: &mut Project, through: &Through) {
             settled.insert(owner, fields);
         }
     }
-    let rows = &known.rows;
-    let solved = flows::solve(known, &rows.flows, &rows.unread, &called, &open);
+    let solved = flows::solve(known, flows, unread, &called, &open);
     for (owner, fields) in &mut settled {
         for field in fields.iter_mut() {
             let place = (*owner, field.offset);
@@ -2273,9 +2580,11 @@ pub fn refine(project: &mut Project, parts: Vec<Project>) {
         flows,
         unread,
         calls,
+        stated_signs,
     } = std::mem::take(&mut project.rows);
     project.rows.unread = unread;
     project.rows.calls = calls;
+    project.rows.stated_signs = stated_signs;
     // ⚠ The parts are a whole reading: what an earlier one saw of the ways into the fields,
     // through bases it typed less, is read again.
     if parts.is_empty() {
@@ -2335,9 +2644,6 @@ fn settle_with<'a>(
     project.truths = plain.truths.clone();
     project.rows.made = plain.made.clone();
     project.rows.held = plain.held.clone();
-    project.rows.flows = plain.flows.clone();
-    project.rows.unread = plain.unread.clone();
-    project.rows.calls = plain.calls.clone();
     for fact in facts {
         match fact {
             Fact::Row(key, row) => note(project, *key, row.clone()),
@@ -2352,7 +2658,7 @@ fn settle_with<'a>(
             }
         }
     }
-    settle_argued(project, through);
+    settle_core(project, through, &plain.flows, &plain.unread, false);
 }
 
 /// The field each fact read through a field last went through, as the declaring type and the offset, and the bytes the fact reaches past the start of what that field refers to.

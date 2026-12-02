@@ -35,8 +35,21 @@ pub(crate) fn method_in(
     cx: &Context<'_>,
     lambdas: &Lambdas<'_>,
 ) {
+    method_in_as(out, method, class, None, depth, cx, lambdas);
+}
+
+fn method_in_as(
+    out: &mut String,
+    method: &Method,
+    class: Option<(TypeKey, &str)>,
+    explicit_iface: Option<TypeKey>,
+    depth: usize,
+    cx: &Context<'_>,
+    lambdas: &Lambdas<'_>,
+) {
     let mut writer = Writer::in_context(out, cx, &method.function.head);
     writer.depth = depth;
+    writer.explicit_iface = explicit_iface;
     // ⚠ A lambda's own body binds in place what it binds wherever it is written: as a member
     // here, or where it is bound, by the writer of its binder.
     writer.sited = bound_in_place(&method.function, lambdas, cx);
@@ -54,8 +67,23 @@ pub(crate) fn method_hiding(
     lambdas: &Lambdas<'_>,
     hidden: &Hidden,
 ) {
+    method_hiding_as(out, method, class, None, depth, cx, lambdas, hidden);
+}
+
+/// [`method_hiding`], optionally written as an explicit interface implementation of `explicit_iface`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn method_hiding_as(
+    out: &mut String,
+    method: &Method,
+    class: Option<(TypeKey, &str)>,
+    explicit_iface: Option<TypeKey>,
+    depth: usize,
+    cx: &Context<'_>,
+    lambdas: &Lambdas<'_>,
+    hidden: &Hidden,
+) {
     let Some((written, sited)) = hidden.binders.get(&method.function.head.at) else {
-        return method_in(out, method, class, depth, cx, lambdas);
+        return method_in_as(out, method, class, explicit_iface, depth, cx, lambdas);
     };
     // The lambdas of a hidden class read what their object held as the variables it was given.
     let mut bodies: Lambdas<'_> = lambdas
@@ -75,6 +103,7 @@ pub(crate) fn method_hiding(
     }
     let mut writer = Writer::in_context(out, cx, &written.function.head);
     writer.depth = depth;
+    writer.explicit_iface = explicit_iface;
     // ⚠ What the original binds in place: the object a body was bound to is gone from `written`.
     writer.sited = sited.clone();
     writer.lambdas = Some(&bodies);
@@ -116,7 +145,8 @@ impl Hidden {
         let on = cx.options.level == Level::Source
             && true_csharp(&cx.options)
             && cx.options.on(Pass::Delegates)
-            && cx.options.on(Pass::Lambdas);
+            && cx.options.on(Pass::Lambdas)
+            && cx.options.on(Pass::ClosureBodies);
         if !on || !cx.project.programs.contains_key(&unit.program) {
             return Hidden::default();
         }
@@ -187,6 +217,7 @@ impl Hidden {
             plans: &plans,
             program: unit.program,
             apart: &apart,
+            in_place: lambdas.keys().copied().collect(),
         };
         // Each round leaves out the classes some part of whose writing failed.
         for _ in 0..ROUNDS {
@@ -300,10 +331,10 @@ struct Sites<'s, 'l> {
     extra: &'s Lambdas<'l>,
 }
 
-/// What the fields of a closure class are where one is read away: each field of one cell by offset with the kind it holds and the name it is written under, each of another shape the same way, the fields its lambdas store, and the names its lambdas' own variables go by.
+/// What the fields of a closure class are where one is read away: each field of one cell by offset with the kind it holds and the name a list gives it, each of another shape the same way, the fields its lambdas store, and the names its lambdas' own variables go by.
 struct Plan {
-    cells: BTreeMap<u32, (Kind, String)>,
-    shaped: BTreeMap<u32, (Shape, Kind, String)>,
+    cells: BTreeMap<u32, (Kind, Option<String>)>,
+    shaped: BTreeMap<u32, (Shape, Kind, Option<String>)>,
     stored: BTreeSet<u32>,
     /// The fields of `cells` whose address its lambdas hand to a function bounded to the cell.
     handed: BTreeSet<u32>,
@@ -319,10 +350,7 @@ impl Plan {
                 Kind::Aggregate(_) | Kind::Value { .. } | Kind::Vector | Kind::Handle
             )
         };
-        let name = |field: &Field| match names.field(class.key, field.offset) {
-            Some(name) => name.to_owned(),
-            None => format!("f_{:X}", field.offset),
-        };
+        let name = |field: &Field| names.field(class.key, field.offset).map(str::to_owned);
         let cells = (class.fields.iter())
             .filter(|field| !field.is_static && field.bytes == 8 && !several(&field.kind))
             .map(|field| (field.offset, (field.kind.clone(), name(field))))
@@ -632,6 +660,8 @@ struct Found<'f, 'u> {
     program: u32,
     /// The lambdas named at several places that each binder may read apart.
     apart: &'f BTreeSet<u32>,
+    /// The lambdas already written in place before `Hidden::of`.
+    in_place: BTreeSet<u32>,
 }
 
 impl Found<'_, '_> {
@@ -683,14 +713,24 @@ impl Found<'_, '_> {
                 };
                 dissolved.insert(key);
                 let head = &written.function.head;
-                // A lambda's own object is read away by the binder of the lambda, or not at all.
-                let lambda = binder.method.role == Role::Lambda;
+                // A lambda's own object is read away by the binder of the lambda when its class is
+                // hidden; when its class stays visible as a kept member, `Param(0)` is `this`.
+                let binder_at = binder.method.function.head.at;
+                let outer_hidden = self
+                    .owned
+                    .iter()
+                    .any(|(c, ats)| keep.contains(c) && ats.contains(&binder_at));
+                let outer_kept_method = binder.method.role == Role::Lambda
+                    && !outer_hidden
+                    && !self.in_place.contains(&binder_at);
+                let lambda = binder.method.role == Role::Lambda && !outer_kept_method;
                 let read: Vec<Given> = (captured.held.iter())
                     .map(|(offset, var)| {
                         let receiver = lambda && *var == Var::Param(0);
-                        let from = lambda.then_some((binder.method.function.head.at, *var));
-                        match (captured.hoisted.contains(offset), receiver) {
-                            (true, _) => Given {
+                        let kept_this = outer_kept_method && *var == Var::Param(0);
+                        let from = lambda.then_some((binder_at, *var));
+                        match (captured.hoisted.contains(offset), receiver, kept_this) {
+                            (true, ..) => Given {
                                 offset: *offset,
                                 name: label(head, *var),
                                 info: (head.vars.get(var).cloned())
@@ -700,16 +740,25 @@ impl Found<'_, '_> {
                                 shape: captured.shapes.get(offset).copied(),
                                 from,
                             },
-                            (false, true) => Given {
+                            (false, true, _) => Given {
                                 offset: *offset,
                                 name: String::new(),
                                 info: VarInfo::new(Width::Cell),
                                 hoisted: false,
-                                chain: Some(binder.method.function.head.at),
+                                chain: Some(binder_at),
                                 shape: None,
                                 from: None,
                             },
-                            (false, false) => Given {
+                            (false, false, true) => Given {
+                                offset: *offset,
+                                name: "this".to_owned(),
+                                info: binder.info(*var),
+                                hoisted: false,
+                                chain: None,
+                                shape: None,
+                                from: None,
+                            },
+                            (false, false, false) => Given {
                                 offset: *offset,
                                 name: binder.spoken(*var),
                                 info: binder.info(*var),
@@ -1239,6 +1288,35 @@ fn dissolve_in(
     }
     let mut hoisted: BTreeMap<u32, Var> = BTreeMap::new();
     let mut declared: Vec<(Var, VarInfo)> = Vec::new();
+    let mut pick = |listed: Option<&str>, slots: u32| -> Option<(Var, Option<String>)> {
+        let name = listed
+            .filter(|n| !plan.reserved.contains(*n) && !fresh.taken.contains(*n))
+            .map(str::to_owned);
+        let local = match &name {
+            Some(_) => {
+                let first = fresh.local()?;
+                for _ in 1..slots {
+                    fresh.local()?;
+                }
+                first
+            }
+            None => loop {
+                let candidate = fresh.local()?;
+                let spoken = candidate.to_string();
+                if !plan.reserved.contains(&spoken) && !fresh.taken.contains(&spoken) {
+                    for _ in 1..slots {
+                        fresh.local()?;
+                    }
+                    break candidate;
+                }
+            },
+        };
+        let spoken = name.clone().unwrap_or_else(|| local.to_string());
+        if plan.reserved.contains(&spoken) || !fresh.taken.insert(spoken) {
+            return None;
+        }
+        Some((local, name))
+    };
     for offset in (stores.keys().chain(&loaded))
         .chain(pointing.values())
         .chain(&handed)
@@ -1247,17 +1325,9 @@ fn dissolve_in(
             continue;
         }
         let (kind, listed) = plan.cells.get(offset)?;
-        let local = fresh.local()?;
-        // A name a variable already goes by, such as the same field of another object the binder
-        // makes: the variable is written by its slot.
-        let name = match plan.reserved.contains(listed) || fresh.taken.contains(listed) {
-            true => None,
-            false => Some(listed.clone()),
-        };
-        let spoken = name.clone().unwrap_or_else(|| local.to_string());
-        if plan.reserved.contains(&spoken) || !fresh.taken.insert(spoken) {
-            return None;
-        }
+        // An unnamed closure field takes a fresh local slot rather than a field name `f_N` that
+        // reads like a field and collides with instance fields.
+        let (local, name) = pick(listed.as_deref(), 1)?;
         hoisted.insert(*offset, local);
         let info = VarInfo {
             kind: kind.clone(),
@@ -1272,18 +1342,7 @@ fn dissolve_in(
     let mut shaped: BTreeMap<u32, (Var, Shape)> = BTreeMap::new();
     for offset in widths::touched(list.get(i..)?, var, &shapes) {
         let (shape, kind, listed) = plan.shaped.get(&offset)?;
-        let local = fresh.local()?;
-        for _ in 1..shape.slots() {
-            fresh.local()?;
-        }
-        let name = match plan.reserved.contains(listed) || fresh.taken.contains(listed) {
-            true => None,
-            false => Some(listed.clone()),
-        };
-        let spoken = name.clone().unwrap_or_else(|| local.to_string());
-        if plan.reserved.contains(&spoken) || !fresh.taken.insert(spoken) {
-            return None;
-        }
+        let (local, name) = pick(listed.as_deref(), shape.slots())?;
         shaped.insert(offset, (local, *shape));
         declared.push((
             local,
@@ -1947,20 +2006,30 @@ pub(crate) fn in_place_of<'u>(unit: &'u Unit, cx: &Context<'_>) -> Lambdas<'u> {
             candidates.insert(at, body);
         }
     }
-    // Each body with the binders that write it in place; each binds it once, by `inlinable`.
+    // Each body with the binding sites that write it in place.
     let mut sites: BTreeMap<u32, u32> = BTreeMap::new();
     for binder in &all {
-        for at in bound_in_place(&binder.function, &candidates, cx) {
-            *sites.entry(at).or_default() += 1;
+        for (at, count) in bound_in_place_counts(&binder.function, &candidates, cx) {
+            *sites.entry(at).or_default() += count;
         }
     }
+    let copied_cap = if cx.options.on(Pass::ClosureBodies) {
+        COPIED
+    } else {
+        2
+    };
     // ⚠ A block written at each place would be the copy the compiler made of its helper: only a
-    // body of one value, or of `COPIED` statements at most, is written at more than one.
+    // body of one value, or of `copied_cap` statements at most, is written at more than one.
     for (at, times) in sites {
         let Some(body) = candidates.get(&at).copied() else {
             continue;
         };
-        if named.get(&at) == Some(&times) && (times == 1 || short(body)) {
+        let fits = match closures::inline(body) {
+            Some(closures::Inline::Value(_)) => true,
+            Some(closures::Inline::Block(stmts)) => written_statements(stmts) <= copied_cap,
+            None => false,
+        };
+        if named.get(&at) == Some(&times) && (times == 1 || fits) {
             bodies.insert(at, body);
         }
     }
@@ -2009,6 +2078,62 @@ pub(crate) fn bound_in_place_with(
     )
 }
 
+/// [`bound_in_place`], returning how many binding sites in `binder` bind each in-place lambda.
+fn bound_in_place_counts(
+    binder: &tree::Function,
+    bodies: &Lambdas<'_>,
+    cx: &Context<'_>,
+) -> BTreeMap<u32, u32> {
+    let mut counts: BTreeMap<u32, u32> = BTreeMap::new();
+    let on =
+        true_csharp(&cx.options) && cx.options.on(Pass::Delegates) && cx.options.on(Pass::Lambdas);
+    if !on || bodies.is_empty() || binder.head.incomplete.is_some() {
+        return counts;
+    }
+    let closure_bodies = cx.options.on(Pass::ClosureBodies);
+    let steady = closures::inlinable_sites(binder, closure_bodies, closure_bodies);
+    if steady.is_empty() {
+        return counts;
+    }
+    let mut work: Vec<&[tree::Stmt]> = vec![binder.body.as_slice()];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                tree::Stmt::If { then, els, .. } => {
+                    work.extend([then.as_slice(), els.as_slice()]);
+                }
+                tree::Stmt::While { body, .. }
+                | tree::Stmt::DoWhile { body, .. }
+                | tree::Stmt::For { body, .. } => work.push(body.as_slice()),
+                tree::Stmt::Switch { cases, .. } => {
+                    work.extend(cases.iter().map(|case| case.body.as_slice()));
+                }
+                tree::Stmt::Sugar(sugar) => {
+                    let tree::Sugar::Group {
+                        kind: tree::Group::Delegate,
+                        parts,
+                    } = &**sugar
+                    else {
+                        work.extend(written_bodies(sugar));
+                        continue;
+                    };
+                    let Some((held, at)) = bound_lambda(parts, binder.head.program) else {
+                        continue;
+                    };
+                    let Some(body) = bodies.get(&at).copied() else {
+                        continue;
+                    };
+                    if steady.contains_key(&at) && reads_as_bound(binder, held, body) {
+                        *counts.entry(at).or_default() += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    counts
+}
+
 /// [`bound_in_place`], asking where `named` that the body reads its object by the name of the binder's variable, and no own variable of it goes by that name.
 // ⚠ Unasked only for a body whose class is hidden: there it names no object at all.
 fn bound_in_place_by(
@@ -2023,7 +2148,8 @@ fn bound_in_place_by(
     if !on || bodies.is_empty() || binder.head.incomplete.is_some() {
         return found;
     }
-    let steady = closures::inlinable(binder);
+    let closure_bodies = cx.options.on(Pass::ClosureBodies);
+    let steady = closures::inlinable_sites(binder, closure_bodies, closure_bodies);
     if steady.is_empty() {
         return found;
     }
@@ -2056,7 +2182,7 @@ fn bound_in_place_by(
                     let Some(body) = bodies.get(&at).copied() else {
                         continue;
                     };
-                    if steady.contains(&at) && (!named || reads_as_bound(binder, held, body)) {
+                    if steady.contains_key(&at) && (!named || reads_as_bound(binder, held, body)) {
                         found.insert(at);
                     }
                 }
@@ -2126,7 +2252,7 @@ pub(crate) fn bare_elsewhere(
         .chain(imports)
         .filter(|of| *of != program);
     let alone = others.all(|of| !project.signatures.contains_key(&FunctionKey::new(of, at)));
-    let classes = options.on(Pass::Classes);
+    let classes = options.on(Pass::Classes) && options.on(Pass::ClosureBodies);
     classes && member && imported && alone && names.function(key).is_none()
 }
 

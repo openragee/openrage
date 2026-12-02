@@ -1,8 +1,8 @@
 //! Breaking a statement that passes the width into lines, and a comment into lines of words.
-//!
-//! ⚠ Only a space becomes a line end, or the place just inside the bracket of a call or of an
-//! initialiser a statement with no other place to cut is cut at, never one inside a string or
-//! inside the comment a statement ends with, so the text reads the same broken or not.
+
+// ⚠ Only a space becomes a line end, or the place just inside the bracket of a call or of an
+// initialiser a statement with no other place to cut is cut at, never one inside a string or
+// inside the comment a statement ends with, so the text reads the same broken or not.
 
 /// The widest line written, counted in characters with its indentation.
 pub(super) const WIDTH: usize = 120;

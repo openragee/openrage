@@ -107,6 +107,7 @@ pub(super) enum Plain {
     U16,
     I32,
     U32,
+    Hash,
     F32,
 }
 
@@ -121,6 +122,7 @@ impl Plain {
             Kind::U16 => Plain::U16,
             Kind::I32 => Plain::I32,
             Kind::U32 => Plain::U32,
+            Kind::Hash => Plain::Hash,
             Kind::F32 => Plain::F32,
             _ => return None,
         })
@@ -135,6 +137,7 @@ impl Plain {
             Plain::U16 => Kind::U16,
             Plain::I32 => Kind::I32,
             Plain::U32 => Kind::U32,
+            Plain::Hash => Kind::Hash,
             Plain::F32 => Kind::F32,
         }
     }
@@ -143,7 +146,7 @@ impl Plain {
 /// The plain kind an operator that works at `kind` yields its cell as; `None` for one that yields a whole cell.
 fn computed_plain(kind: &Kind) -> Option<Plain> {
     match kind {
-        Kind::Bool | Kind::I32 | Kind::U32 | Kind::F32 => Plain::of(kind),
+        Kind::Bool | Kind::I32 | Kind::U32 | Kind::Hash | Kind::F32 => Plain::of(kind),
         _ => None,
     }
 }
@@ -1590,7 +1593,19 @@ impl Round<'_> {
                 };
                 Value::Known(Found::of(kind), width)
             }
-            None => Value::Vague,
+            None => {
+                let width = match source {
+                    Source::Result(key) => self.project.result_widths.get(key).and_then(Plain::of),
+                    Source::Slot(ty, slot) => {
+                        self.project.slot_width(*ty, *slot).and_then(Plain::of)
+                    }
+                    _ => None,
+                };
+                match width {
+                    Some(wide) => Value::Known(Found::default(), Some(wide)),
+                    None => Value::Vague,
+                }
+            }
         }
     }
 
@@ -1660,7 +1675,13 @@ impl Round<'_> {
                     mine.join(&Found::of(kind));
                 }
                 None => {
-                    graph.vague.insert(node);
+                    if let Some(width) =
+                        self.project.result_widths.get(function).and_then(Plain::of)
+                    {
+                        graph.widths.entry(node).or_default().insert(width);
+                    } else {
+                        graph.vague.insert(node);
+                    }
                 }
             }
         }
@@ -1830,14 +1851,14 @@ impl Round<'_> {
             }
             Node::Result(_) | Node::Line(_) => false,
         };
-        // A parameter of no kind whose cell is widened alike holds its widening on as well, since
-        // `widened` says so of it; a result or a line's result of no kind is any cell to a run of
-        // its caller, which no signature tells how it is widened.
+        // A node of no single kind whose cell is widened alike holds its widening on as well:
+        // parameters through `widened`, results through `result_widths`, and slot lines through
+        // `slot_widths`.
         loop {
             let plain = |node: &Node| typed.get(node).and_then(Plain::of);
             let held = |node: &Node, kind: Plain| {
                 plain(node).is_some()
-                    || (matches!(node, Node::Cell(..)) && wides.contains_key(node))
+                    || wides.contains_key(node)
                     || (kind == Plain::I32 && widened(node))
             };
             let narrow = (typed.keys())
@@ -1878,7 +1899,12 @@ impl Round<'_> {
 
 /// Whether a cell widened as `wide` is what a value of `kind` widens to: alike, or one that reads as the same value through it.
 fn fits(wide: Plain, kind: Plain) -> bool {
-    wide == kind || crate::gta6::script::passes::types::widens(&wide.kind(), &kind.kind())
+    wide == kind
+        || matches!(
+            (wide, kind),
+            (Plain::U32, Plain::Hash) | (Plain::Hash, Plain::U32)
+        )
+        || crate::gta6::script::passes::types::widens(&wide.kind(), &kind.kind())
 }
 
 /// Takes out of `widened` the cells [`by_calls`] put there.
@@ -1974,8 +2000,14 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         };
     }
     unwiden(project);
+    project.result_widths.clear();
+    project.slot_widths.clear();
     let live = live(project, &arguments);
-    project.stated = crate::gta6::script::project::Stated::default();
+    let stated_fields = std::mem::take(&mut project.stated.fields);
+    project.stated = crate::gta6::script::project::Stated {
+        fields: stated_fields,
+        ..Default::default()
+    };
     project.slots_typed.clear();
     let mut typed: BTreeMap<Node, Kind> = BTreeMap::new();
     let mut stated: BTreeSet<Node> = BTreeSet::new();
@@ -2001,27 +2033,50 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         stated = next.stated;
     }
     // ⚠ A cell every way into which is an `int` widened by its sign, or a narrower number or a
-    // truth, which widen alike, is proved so as `widened` proves the cells of named calls; the
-    // next typing takes back what this one adds.
+    // truth, which widen alike, is proved so as `widened` proves the cells of named calls; results
+    // and kept slot lines carry their proved widening in `result_widths` and `slot_widths`.
     for (node, wide) in &wides {
-        let Node::Cell(key, cell) = *node else {
-            continue;
-        };
-        let int = matches!(
-            wide,
-            Plain::Bool | Plain::I8 | Plain::U8 | Plain::I16 | Plain::U16 | Plain::I32
-        );
-        let functions = match arguments.members.get(&key) {
-            Some(line) => line.functions.as_slice(),
-            None => std::slice::from_ref(&key),
-        };
-        for function in functions.iter().filter(|_| int) {
-            if project.widened.entry(*function).or_default().insert(cell) {
-                project
-                    .widened_by_calls
-                    .entry(*function)
-                    .or_default()
-                    .insert(cell);
+        match *node {
+            Node::Cell(key, cell) => {
+                let int = matches!(
+                    wide,
+                    Plain::Bool | Plain::I8 | Plain::U8 | Plain::I16 | Plain::U16 | Plain::I32
+                );
+                let functions = match arguments.members.get(&key) {
+                    Some(line) => line.functions.as_slice(),
+                    None => std::slice::from_ref(&key),
+                };
+                for function in functions.iter().filter(|_| int) {
+                    if project.widened.entry(*function).or_default().insert(cell) {
+                        project
+                            .widened_by_calls
+                            .entry(*function)
+                            .or_default()
+                            .insert(cell);
+                    }
+                }
+            }
+            Node::Result(key) => {
+                if !typed.contains_key(node) && !wide.kind().is_float() {
+                    let unknown = project
+                        .signatures
+                        .get(&key)
+                        .is_some_and(|sig| sig.returns == 1 && sig.result == Kind::Unknown);
+                    if unknown {
+                        project.result_widths.insert(key, wide.kind());
+                    }
+                }
+            }
+            Node::Line(root) => {
+                if !typed.contains_key(node) && !wide.kind().is_float() {
+                    if let Some(line) = arguments.members.get(&root) {
+                        for function in &line.functions {
+                            if !project.slot_results.contains_key(function) {
+                                project.slot_widths.insert(*function, wide.kind());
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2098,6 +2153,143 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         rounds,
         ..arguments
     };
+    fill_slot_widths(project);
+}
+
+/// Fills `project.slot_widths` across every closed virtual slot line whose members all prove a compatible non-float plain return widening.
+fn fill_slot_widths(project: &mut Project) {
+    let closed = |program: u32| project.outside.closed.binary_search(&program).is_ok();
+    let mut parent: BTreeMap<FunctionKey, FunctionKey> = BTreeMap::new();
+    let find = |parent: &mut BTreeMap<FunctionKey, FunctionKey>, mut x: FunctionKey| {
+        let mut root = x;
+        while let Some(&up) = parent.get(&root) {
+            if up == root {
+                break;
+            }
+            root = up;
+        }
+        while let Some(&up) = parent.get(&x) {
+            if up == root {
+                break;
+            }
+            parent.insert(x, root);
+            x = up;
+        }
+        root
+    };
+    let join = |parent: &mut BTreeMap<FunctionKey, FunctionKey>, a: FunctionKey, b: FunctionKey| {
+        let (ra, rb) = (find(parent, a), find(parent, b));
+        if ra != rb {
+            let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+            parent.insert(hi, lo);
+        }
+    };
+    let mut homes: BTreeMap<FunctionKey, BTreeSet<u32>> = BTreeMap::new();
+    for facts in project.types.values() {
+        for (slot, function) in &facts.slots {
+            parent.entry(*function).or_insert(*function);
+            homes.entry(*function).or_default().insert(facts.home);
+            if let Some(above) = facts.base.and_then(|base| project.slot(base, *slot)) {
+                parent.entry(above).or_insert(above);
+                join(&mut parent, *function, above);
+            }
+        }
+    }
+    for (iface, slots) in &project.implemented {
+        let iface_home = iface
+            .builtin()
+            .is_none()
+            .then(|| project.types.get(iface).map(|facts| facts.home))
+            .flatten();
+        for functions in slots.values() {
+            let Some(&first) = functions.first() else {
+                continue;
+            };
+            parent.entry(first).or_insert(first);
+            if let Some(h) = iface_home {
+                homes.entry(first).or_default().insert(h);
+            }
+            for &function in functions {
+                parent.entry(function).or_insert(function);
+                join(&mut parent, first, function);
+            }
+        }
+    }
+    let keys: Vec<FunctionKey> = parent.keys().copied().collect();
+    let mut lines: BTreeMap<FunctionKey, Vec<FunctionKey>> = BTreeMap::new();
+    let mut line_homes: BTreeMap<FunctionKey, BTreeSet<u32>> = BTreeMap::new();
+    for member in keys {
+        let root = find(&mut parent, member);
+        lines.entry(root).or_default().push(member);
+        let entry = line_homes.entry(root).or_default();
+        entry.insert(member.program());
+        if let Some(member_homes) = homes.get(&member) {
+            entry.extend(member_homes.iter().copied());
+        }
+    }
+    for (root, members) in lines {
+        if !line_homes
+            .get(&root)
+            .is_some_and(|hs| hs.iter().all(|h| closed(*h)))
+        {
+            continue;
+        }
+        let mut widths: Vec<Plain> = Vec::with_capacity(members.len());
+        let mut ok = true;
+        for member in &members {
+            if project.stated.results.contains(member) {
+                ok = false;
+                break;
+            }
+            let Some(sig) = project
+                .signatures
+                .get(member)
+                .filter(|s| settled(s) && s.returns == 1)
+            else {
+                ok = false;
+                break;
+            };
+            let plain = Plain::of(&sig.result)
+                .filter(|p| *p != Plain::F32)
+                .or_else(|| {
+                    (sig.result == Kind::Unknown)
+                        .then(|| project.result_widths.get(member).and_then(Plain::of))
+                        .flatten()
+                        .filter(|p| *p != Plain::F32)
+                });
+            match plain {
+                Some(p) => widths.push(p),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok || widths.is_empty() {
+            continue;
+        }
+        let first = widths[0];
+        let common = if widths.iter().all(|w| *w == first) {
+            Some(first)
+        } else if widths.iter().all(|w| fits(*w, Plain::I32)) {
+            Some(Plain::I32)
+        } else if widths.iter().all(|w| fits(*w, Plain::U32)) {
+            Some(Plain::U32)
+        } else {
+            None
+        };
+        let Some(common) = common else {
+            continue;
+        };
+        for member in &members {
+            if !project.slot_results.contains_key(member) {
+                project
+                    .slot_widths
+                    .entry(*member)
+                    .or_insert_with(|| common.kind());
+            }
+        }
+    }
 }
 
 #[cfg(test)]

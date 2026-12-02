@@ -1,12 +1,12 @@
 //! A struct enumerator read back as `foreach`: a value zeroed, made from the collection by one
 //! script function, copied into a frame variable, advanced each round by a method of its value
 //! type and read for the item at the top of the round.
-//!
-//! ⚠ Nothing names the members: what proves the pair is the project's word that the advance is a
-//! virtual method of a value type, that it and the make touch only the enumerator's bytes and keep
-//! no address, and that every such loop of the function over that type takes the same pair.
-//! ⚠ The code calls no `Dispose` of the enumerator, which C# would of a disposable one:
-//! [`UNDISPOSED`] says so in the header.
+
+// ⚠ Nothing names the members: what proves the pair is the project's word that the advance is a
+// virtual method of a value type, that it and the make touch only the enumerator's bytes and keep
+// no address, and that every such loop of the function over that type takes the same pair.
+// ⚠ The code calls no `Dispose` of the enumerator, which C# would of a disposable one:
+// [`UNDISPOSED`] says so in the header.
 
 /// What a header says of a `foreach` over a struct enumerator, where `foreach` is on.
 pub(crate) const UNDISPOSED: &str = "foreach over an enumerator held in place, a value \

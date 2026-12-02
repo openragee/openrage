@@ -1,8 +1,8 @@
 //! Properties: the accessors `get_X` and `set_X` of the runtime's types, of a slot and of a
 //! script's method, used as `receiver.X` and `receiver.X = value`, and `get_Item` and `set_Item`
 //! as `receiver[i]` and `receiver[i] = value`.
-//!
-//! ⚠ A name is the whole proof: a function of any other name is a method, whatever it does.
+
+// ⚠ A name is the whole proof: a function of any other name is a method, whatever it does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,7 @@ use crate::gta6::script::ir::{
     self, Callee, Expr, ExprSugar, FunctionKey, Head, Kind, Returns, TypeKey, Var, Width,
 };
 use crate::gta6::script::tree::{self, Stmt};
-use crate::gta6::script::{Context, Names, Project};
+use crate::gta6::script::{Context, Names, Pass, Project};
 
 use super::{slot_name, whole};
 use crate::gta6::script::passes::closures;
@@ -305,6 +305,92 @@ fn indexed(method: &Method, project: &Project) -> Option<(Accessor, Index, Writt
 // interface it implements each have, would be two members of one name too. An accessor that
 // makes a closure object stays a method, which may write the closure's lambdas where it binds
 // them.
+/// The written parameter types of a non-static method (excluding `this`).
+fn written_params(head: &Head) -> Vec<Written> {
+    (1..head.params).map(|n| written_param(head, n)).collect()
+}
+
+/// Whether `iface` is emitted as a C# `interface` (never a `class` or undefined generic instantiation), and whether qualifying `name` with it is a valid explicit interface member.
+fn valid_explicit_target(iface: TypeKey, name: &str, method: &Method, cx: &Context<'_>) -> bool {
+    // Reject accessor-method names (`get_*`/`set_*`) unless rewritten into a property, because C# interfaces declare properties rather than `get_*` methods.
+    if method.role == Role::Method && accessor(name).is_some() {
+        return false;
+    }
+    let display = crate::gta6::script::project::types::display(cx.project, cx.names, iface);
+    // For known .NET BCL interfaces, only qualify exact zero-arg members whose C# signatures match.
+    if let Some(short) = display
+        .strip_prefix("System.Collections.")
+        .or_else(|| display.strip_prefix("System."))
+    {
+        let arity = method.function.head.params.saturating_sub(1);
+        return matches!(
+            (short, name, arity, method.function.head.returns),
+            ("IDisposable", "Dispose", 0, Returns::Void)
+                | ("IEnumerator", "Reset", 0, Returns::Void)
+                | ("IDictionary" | "IList", "Clear", 0, Returns::Void)
+        );
+    }
+    // Otherwise require a non-generic script interface that is actually declared as `interface`.
+    let Some(facts) = cx.project.types.get(&iface) else {
+        return false;
+    };
+    !facts.is_value()
+        && facts.base.is_none()
+        && facts.flags & 0x2_0000 != 0
+        && facts.generic.is_none()
+}
+
+/// The interface `method` should be written as an explicit interface implementation of, when `class` has two or more non-static methods sharing the same declared name and written parameter types and `iface` is a valid explicit interface target.
+pub(crate) fn explicit_interface(
+    class: &Class,
+    method: &Method,
+    cx: &Context<'_>,
+) -> Option<TypeKey> {
+    if !cx.options.on(Pass::Accessors)
+        || class.kind == crate::gta6::script::class::ClassKind::Interface
+        || method.is_static
+    {
+        return None;
+    }
+    let slot = method.slot?;
+    let iface = cx.project.interface_of(class.key, slot)?;
+    let my_name = declared_name(method, class.key, cx)?;
+    if !valid_explicit_target(iface, my_name, method, cx) {
+        return None;
+    }
+    let my_params = written_params(&method.function.head);
+    let mut earlier_same = false;
+    let mut earlier_same_iface = false;
+    for other in &class.methods {
+        if other.is_static || other.function.head.params != method.function.head.params {
+            continue;
+        }
+        if declared_name(other, class.key, cx) != Some(my_name) {
+            continue;
+        }
+        if other.function.head.at == method.function.head.at {
+            continue;
+        }
+        if written_params(&other.function.head) != my_params {
+            continue;
+        }
+        let other_slot = other.slot.unwrap_or(u32::MAX);
+        if other_slot < slot
+            || (other_slot == slot && other.function.head.at < method.function.head.at)
+        {
+            earlier_same = true;
+            if other
+                .slot
+                .and_then(|s| cx.project.interface_of(class.key, s))
+                == Some(iface)
+            {
+                earlier_same_iface = true;
+            }
+        }
+    }
+    (earlier_same && !earlier_same_iface).then_some(iface)
+}
+
 pub(super) fn declared(class: &mut Class, cx: &Context<'_>) {
     let owner = class.key;
     let accessors: Vec<Option<(Accessor, String)>> = (class.methods.iter())
@@ -320,8 +406,19 @@ pub(super) fn declared(class: &mut Class, cx: &Context<'_>) {
             continue;
         };
         let indexer = property == "Item";
-        let named = (accessors.iter().flatten()).filter(|(_, p)| p == property);
-        let alone = indexer || named.count() == 1;
+        let same_prop: Vec<&Method> = class
+            .methods
+            .iter()
+            .zip(&accessors)
+            .filter_map(|(m, a)| a.as_ref().filter(|(_, p)| p == property).map(|_| m))
+            .collect();
+        let all_getters_distinct_explicit = same_prop.len() > 1
+            && same_prop.iter().all(|m| {
+                *accessor == Accessor::Get
+                    && (m.function.head.at == same_prop[0].function.head.at
+                        || explicit_interface(class, m, cx).is_some())
+            });
+        let alone = indexer || same_prop.len() == 1 || all_getters_distinct_explicit;
         let head = &method.function.head;
         let received = u32::from(!method.is_static && head.params > 0);
         let passed = head.params - received;

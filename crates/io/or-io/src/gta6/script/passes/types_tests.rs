@@ -570,7 +570,8 @@ fn a_parameter_the_calls_type_is_sealed_as_its_kind_or_one_it_widens_into_and_ne
     let options = Options::baseline()
         .with(Pass::Kinds)
         .with(Pass::Signs)
-        .with(Pass::Interproc);
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let typed = |kind: Kind, stated: bool, stmt: Stmt| {
         let mut project = Project::default();
         let unknown = Param {
@@ -622,7 +623,8 @@ fn a_parameter_every_call_of_which_the_project_proves_widens_as_a_plain_kind_is_
     let options = Options::baseline()
         .with(Pass::Kinds)
         .with(Pass::Signs)
-        .with(Pass::Interproc);
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let typed = |handed: bool| {
         let mut project = Project::default();
         let signature = Signature {
@@ -688,7 +690,8 @@ fn a_parameter_proved_widened_is_not_sealed_where_an_address_of_a_lower_paramete
     let options = Options::baseline()
         .with(Pass::Kinds)
         .with(Pass::Signs)
-        .with(Pass::Interproc);
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
     let typed = |filled: bool| {
         let mut f = function(reads(filled));
         run_in(
@@ -807,6 +810,36 @@ fn a_parameter_every_call_hands_an_int_widened_by_its_sign_and_read_as_no_kind_i
         &mut Stats::default(),
     );
     assert_eq!(kind_of(&f, Var::Param(1)), Kind::Unknown);
+}
+
+#[test]
+fn a_narrow_byte_store_into_a_zero_upper_local_becomes_an_assignment() {
+    let addr = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let mut f = function(vec![
+        store(StoreKind::U8, addr, 0, param(0)),
+        used(vec![local(0)]),
+    ]);
+    let names = Names::default();
+    let cx = Context::new(
+        &names,
+        Project::empty(),
+        Options::baseline().with(Pass::Kinds),
+    );
+    run_in(&mut f, &cx, &mut Stats::default());
+    assert!(
+        matches!(
+            &f.cfg.blocks[0].stmts[0],
+            Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::Cast { to: Scalar::U8, .. }
+            }
+        ),
+        "{:?}",
+        f.cfg.blocks[0].stmts[0]
+    );
 }
 
 /// A project that knows the function at `at` of the tests' program: one cell a parameter, and one cell yielded.

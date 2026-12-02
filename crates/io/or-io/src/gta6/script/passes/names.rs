@@ -1479,7 +1479,12 @@ fn role(
         _ => (facts.parameter.clone(), facts.passed, facts.disagree),
     };
     let always = facts.read > 0 && facts.read == passes && !disagree;
-    if let Some(role) = parameter.as_ref().filter(|_| always) {
+    if let Some(role) = parameter.as_ref().filter(|role| {
+        always
+            && !handle.as_ref().is_some_and(|h| {
+                local && stated::is_handle_word(role) && role.as_str() != h.as_str()
+            })
+    }) {
         return Some(role.clone());
     }
     // Every value given is a handle of one stated type: the printer declares it of that type.
@@ -1834,7 +1839,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 #[path = "names_stated.rs"]
-mod stated;
+pub(crate) mod stated;
 
 #[path = "names_across.rs"]
 pub mod across;

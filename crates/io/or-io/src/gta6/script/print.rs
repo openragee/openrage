@@ -79,7 +79,7 @@ pub(crate) use iterators::filled_said;
 use lambda::*;
 pub(super) use lambda::{
     bare_elsewhere, bound_in_place, bound_in_place_with, in_place_of, kind_types, method_hiding,
-    method_in, types_of, unimported, Hidden, Lambdas,
+    method_hiding_as, method_in, types_of, unimported, Hidden, Lambdas,
 };
 
 /// The strength a unary operator and a cast bind at, above every binary operator.
@@ -283,7 +283,7 @@ pub(super) fn legend(options: &Options, names: &Names, header: &str, text: &str)
     }
     // The places a natives list typed are named in the header, whatever list this run holds.
     said.retain(|said| *said != super::project::signatures::STATED_SAID);
-    if header.contains(STATED_BY) {
+    if header.contains(STATED_BY) || header.contains(STATED_BY_LIST) {
         said.push(super::project::signatures::STATED_SAID);
     }
     // ⚠ A text read alone has no conventions file: it says itself what each list named, and how.
@@ -614,22 +614,33 @@ pub(super) fn header(
     };
     let line = format!("{lists}{natives}");
     let stated = super::project::signatures::stated_places(cx.project, names, &cx.options, program);
+    let by = match names.natives.is_some() {
+        true => STATED_BY,
+        false => STATED_BY_LIST,
+    };
     // ⚠ The places stay on the natives' line, as many as fit, else their count: the conventions
-    // say what a place so named is.
-    say(match stated {
+    // say what a place so named is. Emitted unwrapped so a long natives line never pushes the header past six lines.
+    let single = match stated {
         Some(places) => {
-            let head = format!("{line};{STATED_BY}: ");
+            let head = format!("{line};{by}: ");
             let more = match places.len() {
                 1 => 0,
                 n => format!(" and {} more", n - 1).len(),
             };
-            match head.len() + places[0].len() + more <= lay::WIDTH - 3 {
-                true => fitted(head, &places, lay::WIDTH - 3),
-                false => format!("{line}; {} place(s){STATED_BY}", places.len()),
+            let limit = (lay::WIDTH - 3).max(head.len() + 48);
+            match head.len() + places[0].len() + more <= limit {
+                true => Some(fitted(head, &places, limit)),
+                false => {
+                    say(format!("{line}; {} place(s){by}", places.len()));
+                    None
+                }
             }
         }
-        None => line,
-    });
+        None => {
+            say(line);
+            None
+        }
+    };
     let slots = names.slots.of(program);
     let slots = match slots.named {
         0 => String::new(),
@@ -638,10 +649,17 @@ pub(super) fn header(
             format!("; {named} slots named, {likely} of them by a likely reading")
         }
     };
-    say(format!(
+    let counts = format!(
         "{} function(s), {} with no body, {} goto(s) left{slots}",
         stats.functions, stats.incomplete, stats.gotos_out
-    ));
+    );
+    drop(say);
+    if let Some(fitted) = single {
+        out.push_str("// ");
+        out.push_str(&fitted);
+        out.push('\n');
+    }
+    out.push_str(&lay::comment(&counts, 0));
     if !imports.is_empty() {
         let imports: Vec<String> = imports
             .iter()
@@ -662,6 +680,9 @@ fn short_import(hash: u32, names: &Names) -> String {
 
 /// The words after which the natives' line of a header names the places a natives list typed, or counts them.
 const STATED_BY: &str = " stated by it";
+
+/// The same words where no natives list is loaded in this run and the project carries stated places.
+const STATED_BY_LIST: &str = " stated by a natives list";
 
 /// The header's one line of imports: as many as fit the width, and how many more.
 fn imports_line(imports: &[String]) -> String {
@@ -937,6 +958,8 @@ struct Writer<'a> {
     tail_exits: HashMap<tree::Label, String>,
     /// What a `return` is written as in the local function of an inlined call that also returns: the call's truth.
     returned: Option<&'static str>,
+    /// The interface this member is written as an explicit interface implementation of.
+    explicit_iface: Option<TypeKey>,
 }
 
 impl<'a> Writer<'a> {
@@ -968,6 +991,7 @@ impl<'a> Writer<'a> {
             exits: HashMap::new(),
             tail_exits: HashMap::new(),
             returned: None,
+            explicit_iface: None,
         }
     }
 
@@ -1816,7 +1840,9 @@ impl<'a> Writer<'a> {
                 // ⚠ The field's own type is said where it is declared: a reading of its bytes
                 // as anything else is said here, as it is of any place.
                 let declared = self.project.field(owner, *offset);
-                let own = declared.is_some_and(|field| field.kind == ty.kind());
+                let own = declared.is_some_and(|field| {
+                    field.kind == ty.kind() || (field.kind == Kind::Hash && *ty == Scalar::U32)
+                });
                 let own = own || declared.is_some_and(|field| unkinded(field, *ty));
                 let own = own || self.truth_field(owner, e);
                 return match own {
@@ -1828,6 +1854,15 @@ impl<'a> Writer<'a> {
                 let base = self.field_base(addr);
                 let name = self.field_name(Some(owner), *offset);
                 return (format!("{base}{name}"), POSTFIX);
+            }
+            (ExprSugar::Field { owner }, Expr::ByteOffset { addr, offset }) => {
+                if let Expr::Const(c) = &**offset {
+                    if let Ok(off) = u32::try_from(c.bits) {
+                        let base = self.field_base(addr);
+                        let name = self.field_name(Some(owner), off);
+                        return (format!("&{base}{name}"), UNARY);
+                    }
+                }
             }
             (
                 ExprSugar::Operator,
@@ -2094,8 +2129,8 @@ impl<'a> Writer<'a> {
             Kind::U8 => self.stored(Scalar::U8, value),
             Kind::I16 => self.stored(Scalar::I16, value),
             Kind::U16 => self.stored(Scalar::U16, value),
-            Kind::U32 => self.stored(Scalar::U32, value),
-            Kind::I32 | Kind::Hash => self.stored(Scalar::I32, value),
+            Kind::U32 | Kind::Hash => self.stored(Scalar::U32, value),
+            Kind::I32 => self.stored(Scalar::I32, value),
             _ => return None,
         };
         Some(format!("{} = {text}", self.var(var)))
@@ -2376,6 +2411,29 @@ impl<'a> Writer<'a> {
         let takers = self.taken_kinds(callee, args);
         let mut items = Vec::with_capacity(passed.len());
         for (n, arg) in args.iter().enumerate().skip(from) {
+            // `TryGetValue(k, out v)`: printer-only `out` keeps `v = 0` intact for the oracle and reads back identically.
+            if self.options.on(Pass::RefOut)
+                && self.options.on(Pass::Accessors)
+                && args.len() == 3
+                && n == 2
+                && self.called(callee) == "TryGetValue"
+            {
+                let out_var = match arg {
+                    Expr::Sugar {
+                        kind: ExprSugar::Ref,
+                        e,
+                    } => match &**e {
+                        Expr::AddrOf { var, cell: 0 } => Some(*var),
+                        _ => None,
+                    },
+                    Expr::AddrOf { var, cell: 0 } => Some(*var),
+                    _ => None,
+                };
+                if let Some(var) = out_var {
+                    items.push(format!("out {}", self.var(var)));
+                    continue;
+                }
+            }
             // What the parameter is said first: a float it takes is no `int` without its cast.
             let given = takers.get(n).and_then(|kind| self.given(kind, arg));
             let given = given.or_else(|| self.native_argument(callee, args, n));
@@ -2629,7 +2687,37 @@ impl<'a> Writer<'a> {
                 };
                 match element {
                     Some(ty) => ty.kind(),
-                    None => yielded_shape(self.names, callee, *returns),
+                    None => {
+                        let shaped = yielded_shape(self.names, callee, *returns);
+                        if shaped != Kind::Unknown || *returns != Some(1) {
+                            shaped
+                        } else {
+                            let from_project = match callee {
+                                Callee::Local { at, .. } => self
+                                    .project
+                                    .signatures
+                                    .get(&FunctionKey::new(self.head.program, *at))
+                                    .map(|sig| &sig.result),
+                                Callee::Import { program, at, .. } => self
+                                    .project
+                                    .signatures
+                                    .get(&FunctionKey::new(*program, *at))
+                                    .map(|sig| &sig.result),
+                                Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
+                                    .and_then(|ty| self.project.slot_result(ty, *slot)),
+                                _ => None,
+                            };
+                            match from_project {
+                                Some(
+                                    k @ (Kind::Object(_)
+                                    | Kind::Value { .. }
+                                    | Kind::Array(_)
+                                    | Kind::String),
+                                ) => k.clone(),
+                                _ => Kind::Unknown,
+                            }
+                        }
+                    }
                 }
             }
             // C# reads a field written for bytes taken out of a value as the number it is written as.
@@ -2642,8 +2730,54 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Whether `callee` with `argc` arguments is a known .NET bool-returning method (`TryGetValue`, `Contains`, `ContainsKey`, `Remove`, `MoveNext`, `Equals`).
+    fn dotnet_bool_call(&self, callee: &Callee, argc: usize, returns: Option<u32>) -> bool {
+        self.sharp
+            && self.options.on(Pass::TruthOps)
+            && self.options.on(Pass::Accessors)
+            && matches!(returns, None | Some(1))
+            && matches!(
+                callee,
+                Callee::Virtual { .. }
+                    | Callee::Builtin { .. }
+                    | Callee::Local { .. }
+                    | Callee::Import { .. }
+            )
+            && matches!(
+                (self.called(callee).as_str(), argc),
+                ("MoveNext", 1)
+                    | ("Contains" | "ContainsKey" | "Remove" | "Equals", 2)
+                    | ("TryGetValue", 3)
+            )
+    }
+
+    /// The inner call expression of `e` (preserving `Expr::Sugar` for method syntax) when `e` is a known .NET bool-returning call, optionally under integer widening casts.
+    fn dotnet_bool_expr<'e>(&self, mut e: &'e Expr) -> Option<&'e Expr> {
+        while let Expr::Cast { to, e: inner } = e {
+            if !to.kind().is_integer() {
+                return None;
+            }
+            e = inner;
+        }
+        let call = match e {
+            Expr::Sugar {
+                kind: ExprSugar::Method,
+                e: inner,
+            } => &**inner,
+            other => other,
+        };
+        match call {
+            Expr::Call {
+                callee,
+                args,
+                returns,
+            } if self.dotnet_bool_call(callee, args.len(), *returns) => Some(e),
+            _ => None,
+        }
+    }
+
     fn is_truth(&self, e: &Expr) -> bool {
-        self.kind_of(e) == Kind::Bool
+        self.kind_of(e) == Kind::Bool || self.dotnet_bool_expr(e).is_some()
     }
 
     /// [`Self::is_truth`], or under `truth-ops` a bitwise operator of two truths, which C# writes as a `bool` of `bool`s.
@@ -2910,6 +3044,17 @@ impl<'a> Writer<'a> {
                     l,
                     r,
                     ..
+                } if is_zero(r) && self.dotnet_bool_expr(l).is_some() => {
+                    not ^= *op == BinOp::Eq;
+                    if let Some(call) = self.dotnet_bool_expr(l) {
+                        e = call;
+                    }
+                }
+                Expr::Binary {
+                    op: op @ (BinOp::Eq | BinOp::Ne),
+                    l,
+                    r,
+                    ..
                 } if is_zero(r) && self.truthy(unread(l)) => {
                     not ^= *op == BinOp::Eq;
                     e = unread(l);
@@ -2977,6 +3122,14 @@ impl<'a> Writer<'a> {
             false => None,
         };
         let l = retyped.as_ref().unwrap_or(l);
+        if tested && is_zero(r) {
+            if let Some(call) = self.dotnet_bool_expr(l) {
+                return match op {
+                    BinOp::Eq => (format!("!{}", self.expr(call, POSTFIX)), UNARY),
+                    _ => (self.expr(call, POSTFIX), POSTFIX),
+                };
+            }
+        }
         let typed = match self.sharp {
             true => self.typed(op, at, l, r),
             false => None,
@@ -3182,7 +3335,12 @@ impl<'a> Writer<'a> {
     }
 
     fn element(&mut self, array: &Expr, index: &Expr) -> String {
-        format!("{}[{}]", self.expr(array, POSTFIX), self.value(index))
+        let base = self.expr(array, POSTFIX);
+        let base = match !self.plain && matches!(unread(array), Expr::NewArray { .. }) {
+            true => format!("({base})"),
+            false => base,
+        };
+        format!("{base}[{}]", self.value(index))
     }
 
     /// Whether `callee` is the function the project proves the constructor of `ty`.
@@ -3865,6 +4023,7 @@ pub(super) fn kind_text(kind: &Kind, names: &Names, sharp: bool) -> String {
         Kind::U64 => "ulong",
         Kind::F32 => "float",
         Kind::F64 => "double",
+        Kind::Hash if sharp => "uint",
         Kind::Hash => "Hash",
         Kind::Pointer => "void*",
         Kind::Object(name) => return type_name(name, names, sharp),
@@ -4549,16 +4708,44 @@ pub(super) fn whole_store(
     (*declared != Kind::Bool || truth).then_some(*var)
 }
 
-/// The script value type `addr` is the address of an element of: `addr` is `array_element_address(a, i)` of a variable `a` the kinds pass declares an array of values of that type.
+/// The declared kind of the array expression in `array_element_address(array, index)`: a variable's kind or a typed field's kind.
+fn element_array_kind<'a>(head: &'a Head, project: &'a Project, addr: &Expr) -> Option<&'a Kind> {
+    let Expr::Call {
+        callee: Callee::Intrinsic { name, .. },
+        args,
+        ..
+    } = addr
+    else {
+        return None;
+    };
+    let [array, _] = args.as_slice() else {
+        return None;
+    };
+    if name != "array_element_address" {
+        return None;
+    }
+    match array {
+        Expr::Var(var) => head.vars.get(var).map(|info| &info.kind),
+        Expr::Sugar {
+            kind: ExprSugar::Field { owner },
+            e,
+        } => match &**e {
+            Expr::Load { offset, .. } => project.field(*owner, *offset).map(|f| &f.kind),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The script value type `addr` is the address of an element of: `addr` is `array_element_address(a, i)` of a variable or field typed as an array of values of that type.
 // ⚠ By the declared kind alone, as the fields pass reads it: an array of references holds a
 // reference at the address, whose field `a[i].f_N` would read through it.
 pub(super) fn element_type(head: &Head, project: &Project, addr: &Expr) -> Option<TypeKey> {
-    let array = layouts::element_array(addr)?;
-    let info = head.vars.get(&array)?;
-    layouts::element_of(project, &info.kind)
+    let kind = element_array_kind(head, project, addr)?;
+    layouts::element_of(project, kind)
 }
 
-/// Whether an access of `bytes` bytes at byte `offset` from `addr` lies in one element of an array of values [`element_type`] types and is less than all of it, where the source level writes it the element's field in place: `a[i].f_8`.
+/// Whether an access of `bytes` bytes at byte `offset` from `addr` lies in one element of an array of values held in place and is less than all of it, where the source level writes it the element's field in place: `a[i].f_8`.
 pub(super) fn in_element(
     head: &Head,
     project: &Project,
@@ -4566,11 +4753,22 @@ pub(super) fn in_element(
     offset: u64,
     bytes: u32,
 ) -> bool {
-    let typed = element_type(head, project, addr);
-    let (Some(ty), Ok(offset)) = (typed, u32::try_from(offset)) else {
+    let Ok(offset) = u32::try_from(offset) else {
         return false;
     };
-    layouts::within_element(project, ty, offset, bytes)
+    if let Some(ty) = element_type(head, project, addr) {
+        return layouts::within_element(project, ty, offset, bytes);
+    }
+    let Some(Kind::Array(of)) = element_array_kind(head, project, addr) else {
+        return false;
+    };
+    let total = match &**of {
+        Kind::Aggregate(cells) => cells.saturating_mul(8),
+        Kind::Vector | Kind::Handle => 16,
+        _ => return false,
+    };
+    let end = u64::from(offset) + u64::from(bytes);
+    bytes > 0 && bytes < total && end <= u64::from(total)
 }
 
 /// Whether `e` is a constant with no bit set, under any reading of it.

@@ -1,13 +1,12 @@
-//! `script names-search`, `script names-rank` and `script natives --unnamed`: what the names of
-//! compiled GTA VI programs a word search proves, which ids an export still writes as numbers by
-//! how often, and which unnamed natives a list would name the most calls of.
-//!
-//! ⚠ **A search names nothing by 32 bits.** A type, a field and a program state two hashes of one
-//! name, and a join of words is kept only where both are its own; the list written proves each
-//! of its rows again when it is read.
-//!
-//! ⚠ **No native is named here.** A native's hash is no function of its name: the report says
-//! where a list would pay most, and how its calls use their arguments.
+//! `script names-search`, `script names-rank`, `script names-texts` and `script natives --unnamed`:
+//! word search, unnamed-id ranking, hash-constant ranking, and unnamed native call analysis.
+
+// ⚠ **A search names nothing by 32 bits.** A type, a field and a program state two hashes of one
+// name, and a join of words is kept only where both are its own; the list written proves each
+// of its rows again when it is read.
+//
+// ⚠ **No native is named here.** A native's hash is no function of its name: the report says
+// where a list would pay most, and how its calls use their arguments.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -41,8 +40,8 @@ const TOP: usize = 200;
 
 const USAGE: &str = "usage: openrage-cli script names-search <program|folder>... [--words <file>]... \
      [--names <file>]... [--join <n>] [--candidates <n>] [--rounds <n>] [--threads <n>] [-o <file>]\n       \
-     openrage-cli script names-rank <export-folder> [--programs <folder>] [--names <file>]... \
-     [--threads <n>] [-o <file>]\n       \
+     openrage-cli script names-rank <export-folder> [--programs <folder>] [--project <file>] \
+     [--names <file>]... [--natives-db <file>]... [--threads <n>] [-o <file>]\n       \
      openrage-cli script names-texts <export-folder> [--by-place] [--threads <n>] [-o <file>]\n       \
      openrage-cli script natives --unnamed <program|folder>... [--names <file>]... \
      [--natives-db <file>]... [--project <file>] [--threads <n>] [--json] [-o <file>]";
@@ -67,7 +66,7 @@ struct Asked {
     by_place: bool,
 }
 
-/// Runs the verb where the arguments name one of the two; `None` leaves them to the rest of `script`.
+/// Runs the verb where the arguments name one of the four; `None` leaves them to the rest of `script`.
 pub fn run(args: &[String]) -> Option<ExitCode> {
     let verb = args.first().map(String::as_str)?;
     let named = matches!(verb, "names-search" | "names-rank" | "names-texts");

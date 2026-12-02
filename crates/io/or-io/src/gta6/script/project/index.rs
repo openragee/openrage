@@ -126,6 +126,11 @@ pub struct Tables {
 }
 
 impl Tables {
+    /// The settled types and function rows across all programs.
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
     /// Starts a function of `program` wherever another program calls one, as nothing of the program itself may show.
     fn start(&self, program: &mut Program) {
         for at in self.called.get(&program.program).into_iter().flatten() {
@@ -176,14 +181,54 @@ pub fn typed_part(
     tables: &Tables,
     project: &Project,
 ) -> Result<Project, ProjectError> {
+    typed_part_with(bytes, tables, project, project, &Names::default())
+}
+
+/// [`typed_part`], also recording stated-grade scalar, bool, hash and handle stores from `full` and `names` without polluting proved fields.
+pub fn typed_part_with(
+    bytes: &[u8],
+    tables: &Tables,
+    project: &Project,
+    full: &Project,
+    names: &Names,
+) -> Result<Project, ProjectError> {
+    typed_part_inner(bytes, tables, project, full, names, None)
+}
+
+/// [`typed_part_with`], reusing a precomputed [`lift::Index`] across programs.
+pub fn typed_part_with_index(
+    bytes: &[u8],
+    tables: &Tables,
+    project: &Project,
+    full: &Project,
+    names: &Names,
+    index: &lift::Index,
+) -> Result<Project, ProjectError> {
+    typed_part_inner(bytes, tables, project, full, names, Some(index))
+}
+
+fn typed_part_inner(
+    bytes: &[u8],
+    tables: &Tables,
+    project: &Project,
+    full: &Project,
+    names: &Names,
+    index: Option<&lift::Index>,
+) -> Result<Project, ProjectError> {
     let mut program = Program::read(bytes)?;
     tables.start(&mut program);
-    let names = Names::default();
-    let options = Options::baseline().with(Pass::Kinds).with(Pass::Interproc);
-    let cx = Context::new(&names, project, options);
+    let empty = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Interproc)
+        .with(Pass::CallKinds);
+    let cx = Context::new(&empty, project, options);
     let mut part = Project::default();
     // Lifted as the decompiler lifts the program: what one function settles of a slot sizes the rest.
-    let lifted = lift::program_in(&program, project);
+    let lifted = match index {
+        Some(index) => lift::program_in_with(&program, project, index),
+        None => lift::program_in(&program, project),
+    };
     // A function that faults to a handler is left out: no pass understands its way there.
     let mut whole = layouts::read_whole(&mut part, &program, project, lifted).into_iter();
     // A run of functions at a time: the passes of each on the caller's threads, the part told of
@@ -202,7 +247,7 @@ pub fn typed_part(
             f
         });
         for f in typed {
-            layouts::of_typed_function(&mut part, &f, project);
+            layouts::of_typed_function_stated(&mut part, &f, project, full, names);
         }
     }
     Ok(part)
@@ -214,6 +259,7 @@ pub fn refine(project: &mut Project, parts: Vec<Project>) {
     // ⚠ After the fields: a field read through an object of a known type is of the type they now say.
     signatures::by_calls(project);
     layouts::settle_again(project);
+    layouts::apply_stated_fields(project);
     // A field settled again, or a parameter typed, may hold a type another program now reads it as.
     outside::close(project);
 }
@@ -226,24 +272,46 @@ pub fn of_program(bytes: &[u8]) -> Result<Project, ProjectError> {
 /// The part of a project one compiled program gives, with the tables of the programs it is installed with.
 pub fn of_program_in(bytes: &[u8], tables: &Tables) -> Result<Project, ProjectError> {
     let mut program = Program::read(bytes)?;
-    tables.start(&mut program);
+    Ok(of_program_inner(&mut program, tables, None))
+}
+
+/// [`of_program_in`] on an already-parsed `program`, reusing a precomputed [`lift::Index`].
+pub fn of_program_in_program(
+    program: &mut Program,
+    tables: &Tables,
+    index: &lift::Index,
+) -> Project {
+    of_program_inner(program, tables, Some(index))
+}
+
+fn of_program_inner(
+    program: &mut Program,
+    tables: &Tables,
+    index: Option<&lift::Index>,
+) -> Project {
+    tables.start(program);
     let mut project = Project::default();
     project.programs.insert(program.program, program.info());
-    types::of_program(&mut project, &program);
-    layouts::of_program(&mut project, &program);
-    signatures::of_program(&mut project, &program);
-    passes::classes::of_program(&mut project, &program);
-    outside::of_program(&mut project, &program, &tables.project, tables.unread);
+    types::of_program(&mut project, program);
+    layouts::of_program(&mut project, program);
+    signatures::of_program(&mut project, program);
+    passes::classes::of_program(&mut project, program);
+    outside::of_program(&mut project, program, &tables.project, tables.unread);
 
     let names = Names::default();
     let cx = Context::baseline(&names);
     // Lifted as the decompiler lifts the program: what one function settles of a slot sizes the rest.
-    let lifted = lift::program_in(&program, &tables.project);
+    let lifted = match index {
+        Some(index) => lift::program_in_with(program, &tables.project, index),
+        None => lift::program_in(program, &tables.project),
+    };
     let mut functions = program.functions.iter().zip(lifted);
     let work = |lifted: Result<lift::Lifted, lift::LiftError>| {
         lifted.map(|lifted| {
-            let before = lifted.function.clone();
             let mut f = lifted.function;
+            // Read accesses and parameter reach off the lifted code before passes rewrite it, without cloning `f`.
+            let rows = accesses_of(&f);
+            let reached = reach::read_function(&f);
             let first = signatures::first_read(&f);
             // No pass understands a fault's way to its handler.
             if lifted.regions.is_empty() {
@@ -251,7 +319,7 @@ pub fn of_program_in(bytes: &[u8], tables: &Tables) -> Result<Project, ProjectEr
                 passes::values::run_in(&mut f, &cx, &mut stats);
                 passes::types::run_in(&mut f, &cx, &mut stats);
             }
-            (before, f, first)
+            (rows, reached, f, first)
         })
     };
     // A run of functions at a time: the passes of each on the caller's threads while the project is
@@ -263,7 +331,7 @@ pub fn of_program_in(bytes: &[u8], tables: &Tables) -> Result<Project, ProjectEr
         let ((), next) = crate::gta6::script::par::join(
             || {
                 for (row, one) in std::mem::take(&mut read) {
-                    told(&mut project, &program, tables, row, one);
+                    told(&mut project, program, tables, row, one);
                 }
             },
             || crate::gta6::script::par::map(run, work),
@@ -273,11 +341,19 @@ pub fn of_program_in(bytes: &[u8], tables: &Tables) -> Result<Project, ProjectEr
         }
         read = rows.into_iter().zip(next).collect();
     }
-    Ok(project)
+    project
 }
 
-/// The functions whose passes run at once before the project is told of them: each is held twice meanwhile.
-const RUN: usize = 1024;
+/// The functions whose passes run at once before the project is told of them.
+const RUN: usize = 512;
+
+/// What one lifted function yields to [`told`]: pre-pass accesses and reach, post-pass function, and first signature read.
+type ReadFunction = (
+    Vec<(Place, u32, Kind)>,
+    Option<(FunctionKey, BTreeMap<u32, reach::Reach>)>,
+    cfg::Function,
+    signatures::FirstRead,
+);
 
 /// Tells `project` what one function of `program` shows: the code as lifted and after the passes, and what was first read of it; or, where it did not lift, what the tables state of it.
 fn told(
@@ -285,10 +361,10 @@ fn told(
     program: &Program,
     tables: &Tables,
     row: &FunctionRow,
-    read: Result<(cfg::Function, cfg::Function, signatures::FirstRead), lift::LiftError>,
+    read: Result<ReadFunction, lift::LiftError>,
 ) {
     // A function that does not lift shows nothing: what the tables state of it stands, and the rest of the program is read.
-    let Ok((before, f, first)) = read else {
+    let Ok((rows, reached, f, first)) = read else {
         let named = named_by(program, &tables.project, row);
         let imported: Vec<u32> = program
             .imports
@@ -311,10 +387,12 @@ fn told(
         return;
     };
     outside::of_function(project, program, &tables.project, row, true);
-    accessed(project, &before);
-    // ⚠ What a parameter's address reaches is read off the code as it is: a pass may leave out
-    // a read no later code takes, which the code still makes.
-    reach::of_function(project, &before);
+    for (place, bytes, kind) in rows {
+        project.cells.note(place, bytes, kind);
+    }
+    if let Some((key, cells)) = reached {
+        project.reach.insert(key, cells);
+    }
     gather(project, &f, first);
 }
 
@@ -356,11 +434,30 @@ pub fn left_unread(project: &mut Project) {
 /// The project a reading ([`typed_part`]) reads the code with: `project` with every kind that rests on a natives list's word taken back.
 // ⚠ What a reading settles of a field has no grade of its own, so it may rest on no list.
 pub fn for_reading(project: &Project) -> std::borrow::Cow<'_, Project> {
-    let stated = &project.stated;
-    if stated.cells.is_empty() && stated.results.is_empty() && stated.slots.is_empty() {
+    if project.stated.is_empty() {
         return std::borrow::Cow::Borrowed(project);
     }
-    let mut reading = project.clone();
+    // Clone only the settled tables `typed_part` and `signatures::switched` read, leaving large scratch tables empty.
+    let mut reading = Project {
+        programs: project.programs.clone(),
+        types: project.types.clone(),
+        fields: project.fields.clone(),
+        signatures: project.signatures.clone(),
+        members: project.members.clone(),
+        slot_results: project.slot_results.clone(),
+        slot_widths: project.slot_widths.clone(),
+        result_widths: project.result_widths.clone(),
+        slot_params: project.slot_params.clone(),
+        native_truths: project.native_truths.clone(),
+        widened: project.widened.clone(),
+        reach: project.reach.clone(),
+        handed: project.handed.clone(),
+        returned: project.returned.clone(),
+        stated: project.stated.clone(),
+        slots_typed: project.slots_typed.clone(),
+        widened_by_calls: project.widened_by_calls.clone(),
+        ..Project::default()
+    };
     signatures::switched(&mut reading, &Options::default().without(Pass::NativeTypes));
     std::borrow::Cow::Owned(reading)
 }
@@ -620,6 +717,9 @@ pub fn view(project: &Project, program: u32) -> Project {
         calls: cut(&project.calls, reads),
         members: cut(&project.members, reads),
         slot_results: cut(&project.slot_results, reads),
+        slot_widths: cut(&project.slot_widths, reads),
+        result_widths: cut(&project.result_widths, reads),
+        interface_slots: cut(&project.interface_slots, holds),
         slot_params: cut(&project.slot_params, reads),
         reach: cut(&project.reach, reads),
         widened: cut(&project.widened, reads),
@@ -647,6 +747,7 @@ pub fn view(project: &Project, program: u32) -> Project {
                 .filter(reads)
                 .collect(),
             slots: project.stated.slots.iter().copied().filter(reads).collect(),
+            fields: cut(&project.stated.fields, holds),
         },
         slots_typed: project.slots_typed.iter().copied().filter(reads).collect(),
         widened_by_calls: cut(&project.widened_by_calls, reads),
@@ -854,7 +955,7 @@ impl<'a> Accesses<'a> {
 /// Adds the width each access of a global or a static in one function takes, as the front end wrote the access.
 // ⚠ Before any pass: an access is as wide as the cast it stands under, and a pass takes a cast
 // off wherever what is around it says as much.
-fn accessed(project: &mut Project, f: &cfg::Function) {
+fn accesses_of(f: &cfg::Function) -> Vec<(Place, u32, Kind)> {
     let mut seen = Accesses::default();
     for block in &f.cfg.blocks {
         for stmt in &block.stmts {
@@ -864,7 +965,11 @@ fn accessed(project: &mut Project, f: &cfg::Function) {
             seen.expr(e);
         }
     }
-    for (place, bytes, kind) in seen.rows {
+    seen.rows
+}
+
+fn accessed(project: &mut Project, f: &cfg::Function) {
+    for (place, bytes, kind) in accesses_of(f) {
         project.cells.note(place, bytes, kind);
     }
 }

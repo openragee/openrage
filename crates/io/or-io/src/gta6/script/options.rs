@@ -113,10 +113,13 @@ pub enum Pass {
     FileClass,
     ListForeach,
     Accessors,
+    ClosureBodies,
+    CallKinds,
+    FieldLayouts,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 79] = [
+    pub const ALL: [Pass; 82] = [
         Pass::Values,
         Pass::Escape,
         Pass::Forward,
@@ -196,6 +199,9 @@ impl Pass {
         Pass::FileClass,
         Pass::ListForeach,
         Pass::Accessors,
+        Pass::ClosureBodies,
+        Pass::CallKinds,
+        Pass::FieldLayouts,
     ];
 
     /// The four passes `decompile` has always run.
@@ -283,6 +289,9 @@ impl Pass {
             Pass::FileClass => "file-class",
             Pass::ListForeach => "list-foreach",
             Pass::Accessors => "accessors",
+            Pass::ClosureBodies => "closure-bodies",
+            Pass::CallKinds => "call-kinds",
+            Pass::FieldLayouts => "field-layouts",
         }
     }
 

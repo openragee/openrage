@@ -310,7 +310,8 @@ fn function_head(head: &str) -> Option<&str> {
         return None;
     }
     let mut words = before.split_whitespace();
-    let name = words.next_back()?;
+    let raw_name = words.next_back()?;
+    let name = raw_name.rsplit('.').next().unwrap_or(raw_name);
     let typed = |word: &str| {
         let plain = |c: char| c.is_alphanumeric() || "_<>[],.?".contains(c);
         word.chars().all(plain) && !NOT_A_HEAD.contains(&word)
@@ -324,10 +325,11 @@ fn member_head(head: &str) -> Option<&str> {
         return None;
     }
     if head.ends_with(']') {
-        return head.contains(" this[").then_some("this");
+        return (head.contains(" this[") || head.contains(".this[")).then_some("this");
     }
     let mut words = head.split_whitespace();
-    let name = words.next_back()?;
+    let raw_name = words.next_back()?;
+    let name = raw_name.rsplit('.').next().unwrap_or(raw_name);
     let typed = |word: &str| {
         let plain = |c: char| c.is_alphanumeric() || "_<>[],.?*".contains(c);
         word.chars().all(plain) && !NOT_A_HEAD.contains(&word)

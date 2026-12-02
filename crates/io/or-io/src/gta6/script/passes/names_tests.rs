@@ -901,3 +901,59 @@ fn delegate(d: Var, function: Expr) -> tree::Stmt {
         parts: vec![made, Stmt::Eval(intrinsic("delegate_ctor", args))],
     }))
 }
+
+#[test]
+fn a_vehicle_handle_local_passed_to_a_ped_parameter_keeps_vehicle() {
+    let mut create_sig = listed("CREATE_VEHICLE", &[]);
+    create_sig.returns = Some("Vehicle".to_owned());
+    let mut check_sig = listed(
+        "IS_TRACKED_PED_VISIBILITY_PERCENTAGE_NOT_LESS_THAN",
+        &[("Ped", "ped")],
+    );
+    check_sig.returns = Some("BOOL".to_owned());
+    let names = list(vec![(0x101, create_sig), (0x102, check_sig)]);
+    let (v0, v) = (Var::Local(0), Var::Local(2));
+    let mut h = head(0, 4);
+    for local in [v0, v] {
+        h.vars.insert(
+            local,
+            VarInfo {
+                kind: Kind::Handle,
+                ..VarInfo::new(Width::Cells)
+            },
+        );
+    }
+    let create = Expr::Call {
+        callee: Callee::Native {
+            namespace: Some("DEMO".to_owned()),
+            name: "CREATE_VEHICLE".to_owned(),
+            hash: 0x101,
+            rva: 0,
+        },
+        args: Vec::new(),
+        returns: Some(2),
+    };
+    let check = Expr::Call {
+        callee: Callee::Native {
+            namespace: Some("DEMO".to_owned()),
+            name: "IS_TRACKED_PED_VISIBILITY_PERCENTAGE_NOT_LESS_THAN".to_owned(),
+            hash: 0x102,
+            rva: 0,
+        },
+        args: vec![var(v)],
+        returns: Some(1),
+    };
+    let body = vec![assign(v0, create), assign(v, var(v0)), eval(check)];
+    let cx = with(
+        &names,
+        &[
+            Pass::RoleNames,
+            Pass::NativeParams,
+            Pass::NativeTypes,
+            Pass::StatedRoles,
+        ],
+    );
+    let (f, _) = applied(h, body, &cx);
+    assert_eq!(name_of(&f, v0), Some("vehicle"));
+    assert_eq!(name_of(&f, v), Some("vehicle_2"));
+}

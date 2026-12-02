@@ -56,7 +56,7 @@ mod fields;
 
 use properties::{accessed, Stands};
 pub use properties::{accessor, Accessor};
-pub(crate) use properties::{called_accessor, indexer_pairs, may_set};
+pub(crate) use properties::{called_accessor, explicit_interface, indexer_pairs, may_set};
 
 /// The names this file's rewrites are switched by; `Pass::Classes` switches the grouping `unit` does.
 pub const PASSES: &[Pass] = &[

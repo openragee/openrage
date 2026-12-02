@@ -210,19 +210,35 @@ impl Around<'_> {
         let Callee::Virtual { ty, slot, .. } = callee else {
             return None;
         };
-        if !self.kinds || returns != Some(1) {
+        if !self.kinds || returns.is_some_and(|cells| cells != 1) {
             return None;
         }
-        let held = self.project.slot(TypeKey::of_name(ty)?, *slot)?;
-        let kind = self.project.slot_results.get(&held)?;
-        let lat = kinds::stated(kind);
-        if lat == Lat::None {
+        let ty = TypeKey::of_name(ty)?;
+        let held = self.project.slot_target(ty, *slot)?;
+        if returns.is_none()
+            && self
+                .project
+                .signatures
+                .get(&held)
+                .is_none_or(|sig| sig.returns != 1)
+        {
             return None;
         }
-        // ⚠ A list's word on a native's result says nothing of the cell's upper half.
-        let proved = !self.project.stated.slots.contains(&held);
-        let widened = self.interproc && proved && kinds::narrow(kind) && !kind.is_float();
-        Some((lat, widened.then(|| kind.clone())))
+        if let Some(kind) = self.project.slot_results.get(&held) {
+            let lat = kinds::stated(kind);
+            if lat != Lat::None {
+                // ⚠ A list's word on a native's result says nothing of the cell's upper half.
+                let proved = !self.project.stated.slots.contains(&held);
+                let widened = self.interproc && proved && kinds::narrow(kind) && !kind.is_float();
+                return Some((lat, widened.then(|| kind.clone())));
+            }
+        }
+        let wide = self
+            .interproc
+            .then(|| self.project.slot_widths.get(&held))
+            .flatten()
+            .filter(|w| kinds::narrow(w) && !w.is_float())?;
+        Some((Lat::None, Some(wide.clone())))
     }
 }
 

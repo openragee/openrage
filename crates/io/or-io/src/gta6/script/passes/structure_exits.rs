@@ -1,27 +1,27 @@
 //! The `gotos` rules that read a `goto` of the finished statements as the way out it is: the
 //! end of an arm, a `break`, a `continue`, the test in front of the code it passes over, a
 //! guard that returns, the one exit of a loop.
-//!
-//! Each rule holds only where the label a `goto` names stands at the place control reaches by
-//! what is written instead, so what runs is what ran. ⚠ One rule writes a statement twice: a
-//! `return` of a small value with no call, a `break` or a `continue`, in front of the arm it
-//! followed. Two write a statement that says where running off already went: a `continue` at the
-//! end of an arm that ran off the end of a loop's body, and a `break` at the end of a switch's
-//! last body. ⚠ One rule moves one: the assignment of a constant to a variable no address
-//! reaches, from behind a construct whose jumps past it each assign that variable first, to in
-//! front of the construct. ⚠ One copies at most [`PUSHED`] assignments with no call: those an
-//! `if` both arms of which run off runs on into, written at the end of each arm. No other simple
-//! statement is copied and none is dropped. ⚠ One evaluates a test a second time: a loop's test,
-//! written after the loop over what its jumps passed over, where it has no effect and nothing run
-//! since it was evaluated in the loop may change what it reads. Where it may, the code its test
-//! leaves into moves into the loop, under that test at its top, and the loop has no test of its own.
-//! ⚠ So may the test of a `return` at the top of a loop with no test: the loop is then of the
-//! opposite test, and the return under that test after it.
-//!
-//! Two rules run once over the finished statements, apart from the rounds: [`fallen`] writes the
-//! body a `switch` body runs into at its end where that body is a few assignments with no call
-//! and a statement that leaves, so ⚠ those are written twice; [`steps_last`] puts the arm of a
-//! loop's last `if` that leaves first, so that the body ends in the step of its counter.
+
+// Each rule holds only where the label a `goto` names stands at the place control reaches by
+// what is written instead, so what runs is what ran. ⚠ One rule writes a statement twice: a
+// `return` of a small value with no call, a `break` or a `continue`, in front of the arm it
+// followed. Two write a statement that says where running off already went: a `continue` at the
+// end of an arm that ran off the end of a loop's body, and a `break` at the end of a switch's
+// last body. ⚠ One rule moves one: the assignment of a constant to a variable no address
+// reaches, from behind a construct whose jumps past it each assign that variable first, to in
+// front of the construct. ⚠ One copies at most [`PUSHED`] assignments with no call: those an
+// `if` both arms of which run off runs on into, written at the end of each arm. No other simple
+// statement is copied and none is dropped. ⚠ One evaluates a test a second time: a loop's test,
+// written after the loop over what its jumps passed over, where it has no effect and nothing run
+// since it was evaluated in the loop may change what it reads. Where it may, the code its test
+// leaves into moves into the loop, under that test at its top, and the loop has no test of its own.
+// ⚠ So may the test of a `return` at the top of a loop with no test: the loop is then of the
+// opposite test, and the return under that test after it.
+//
+// Two rules run once over the finished statements, apart from the rounds: [`fallen`] writes the
+// body a `switch` body runs into at its end where that body is a few assignments with no call
+// and a statement that leaves, so ⚠ those are written twice; [`steps_last`] puts the arm of a
+// loop's last `if` that leaves first, so that the body ends in the step of its counter.
 
 use std::collections::{HashMap, HashSet};
 

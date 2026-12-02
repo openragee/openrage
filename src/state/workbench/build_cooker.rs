@@ -22,7 +22,7 @@ pub fn describe_all(folders: &[PathBuf]) -> Vec<SourceFolder> {
             folder: folder.clone(),
             cooks: describe(folder)
                 .map(|said| Cooks {
-                    kind: said.kind,
+                    kind: said.kind.as_str().to_string(),
                     name: said.name,
                     extension: said.extension,
                     bytes: said.bytes,

@@ -171,8 +171,12 @@ fn a_split_pack_builds_and_every_collection_reads_back_with_the_metadata_of_its_
     let project = common::project(dir.path(), &w, "demo_pack");
     let plan = plans(&project, "fivem").unwrap().remove(0);
     assert!(plan.problems.is_empty(), "{:?}", plan.problems);
-    let built =
-        or_project::build(&plan, &or_project::build_root(&project.path)).expect("it builds");
+    let built = or_project::build(
+        &plan,
+        &or_project::build_root(&project.path),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("it builds");
 
     let reloaded: Vec<&str> = (built.verification.reloaded.iter())
         .map(|r| r.path.as_str())
@@ -256,7 +260,14 @@ fn a_split_pack_ships_in_a_singleplayer_dlc_with_a_folder_and_a_shop_file_for_ea
     );
 
     let out = tempfile::tempdir().unwrap();
-    let (mut built, stopped) = or_project::build_all(std::slice::from_ref(&plan), out.path());
+    let or_project::BatchBuilt {
+        mut built,
+        error: stopped,
+    } = or_project::build_all(
+        std::slice::from_ref(&plan),
+        out.path(),
+        &or_project::BuildOptions::default(),
+    );
     assert!(stopped.is_none(), "{stopped:?}");
     let one = built.remove(0);
     assert!(

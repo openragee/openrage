@@ -88,7 +88,7 @@ fn an_unsupported_file_in_a_tree_is_marked_by_more_than_colour() {
         ("thing.xyz", RpfSessionNodeKind::ResourceFile),
     ] {
         let node = RpfSessionNode {
-            id: 1,
+            id: crate::state::RpfNodeId(1),
             parent: None,
             name: name.to_string(),
             kind,

@@ -57,7 +57,8 @@ fn a_ped_made_of_staged_files_builds_to_the_places_its_layout_names_and_reads_ba
     assert_eq!(planned.items[0].name, "my_ped");
 
     let root = dir.path().join("build");
-    let built = build(&planned, &root).expect("the build writes and reads back");
+    let built = build(&planned, &root, &or_project::BuildOptions::default())
+        .expect("the build writes and reads back");
     assert_eq!(built.verification.problems, Vec::<String>::new());
     let readers: Vec<&str> = built
         .verification
@@ -99,7 +100,12 @@ fn two_builds_of_one_module_are_byte_identical_and_an_edited_file_is_reported_by
     let container = container(&["peds"]);
     let root = dir.path().join("build");
 
-    let first = build(&plan(&container, dir.path()), &root).expect("the first build");
+    let first = build(
+        &plan(&container, dir.path()),
+        &root,
+        &or_project::BuildOptions::default(),
+    )
+    .expect("the first build");
     let bytes_of = |folder: &std::path::Path| -> Vec<(String, Vec<u8>)> {
         let mut found = Vec::new();
         fn walk(base: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(String, Vec<u8>)>) {
@@ -123,7 +129,12 @@ fn two_builds_of_one_module_are_byte_identical_and_an_edited_file_is_reported_by
         found
     };
     let before = bytes_of(&first.folder);
-    let second = build(&plan(&container, dir.path()), &root).expect("the second build");
+    let second = build(
+        &plan(&container, dir.path()),
+        &root,
+        &or_project::BuildOptions::default(),
+    )
+    .expect("the second build");
     assert_eq!(
         before,
         bytes_of(&second.folder),

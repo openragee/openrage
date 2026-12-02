@@ -16,13 +16,48 @@ pub(super) const GRID_LEN: usize = 0x50;
 pub(super) const LOOP_WORD: usize = 0x54;
 pub(super) const LOOPED: u32 = 1;
 
+/// The layout kind of a GTA VI motion object, lossless over unmeasured codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MotionKind {
+    /// `1`: one curve and range for the whole motion.
+    Whole,
+    /// `2`: one curve and range for each group of clips.
+    Grouped,
+    /// Any other raw motion kind code.
+    Other(u32),
+}
+
+impl MotionKind {
+    pub const fn from_raw(raw: u32) -> Self {
+        match raw {
+            1 => Self::Whole,
+            2 => Self::Grouped,
+            other => Self::Other(other),
+        }
+    }
+
+    pub const fn raw(self) -> u32 {
+        match self {
+            Self::Whole => 1,
+            Self::Grouped => 2,
+            Self::Other(other) => other,
+        }
+    }
+}
+
+impl std::fmt::Display for MotionKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.raw())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Motion {
     pub name: String,
     /// The hash of the name without `pack:/` and `.motion`.
     pub key: u32,
     /// 1: one curve and range for the whole motion; 2: one for each group of its clips.
-    pub kind: u32,
+    pub kind: MotionKind,
     /// Bit 0 of the word at 0x54: set, the game wraps each of its clips' time across the clip's duration.
     pub looped: bool,
     /// Each clip it draws on, by clip key: the leaf name's hash low, its clip dictionary's key high.
@@ -55,12 +90,51 @@ pub struct ArrayHead {
     pub word: u32,
 }
 
+/// The type of a grouped motion's parameter object, lossless over unmeasured codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ParameterObjectKind {
+    /// `1`: type-1 parameter object (heads only).
+    Type1,
+    /// `2`: type-2 parameter object (heads only).
+    Type2,
+    /// `4`: type-4 parameter object holding lists of words and hashes.
+    Lists,
+    /// Any other raw parameter object type code.
+    Other(u32),
+}
+
+impl ParameterObjectKind {
+    pub const fn from_raw(raw: u32) -> Self {
+        match raw {
+            1 => Self::Type1,
+            2 => Self::Type2,
+            4 => Self::Lists,
+            other => Self::Other(other),
+        }
+    }
+
+    pub const fn raw(self) -> u32 {
+        match self {
+            Self::Type1 => 1,
+            Self::Type2 => 2,
+            Self::Lists => 4,
+            Self::Other(other) => other,
+        }
+    }
+}
+
+impl std::fmt::Display for ParameterObjectKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.raw())
+    }
+}
+
 /// A kind-2 motion's typed object: its type, its array heads at 0x10 and 0x20, a type 4's lists.
 // ⚠ A type-1 or type-2 object here is not a group's constants or phase curves, so only its heads
 // are read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParameterObject {
-    pub kind: u32,
+    pub kind: ParameterObjectKind,
     pub heads: [ArrayHead; 2],
     /// Type 4's lists of words at 0x20 and hashes at 0x30.
     pub lists: Option<(Vec<Vec<u32>>, Vec<u32>)>,
@@ -394,9 +468,9 @@ impl Section<'_> {
             }
             for e in self.array("motion parameter objects", at + 0x130, 8)? {
                 let object = self.target("motion parameter object", e)?;
-                let kind = self.typed_head(object, &name)?;
+                let kind = ParameterObjectKind::from_raw(self.typed_head(object, &name)?);
                 let lists = match kind {
-                    4 => Some(self.type_four(object)?),
+                    ParameterObjectKind::Lists => Some(self.type_four(object)?),
                     _ => None,
                 };
                 parameter_objects.push(ParameterObject {
@@ -423,7 +497,7 @@ impl Section<'_> {
         Ok(Motion {
             name,
             key: key as u32,
-            kind,
+            kind: MotionKind::from_raw(kind),
             looped: self.u32("motion", at + LOOP_WORD)? & LOOPED != 0,
             clips,
             time_warps,

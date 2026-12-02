@@ -5,6 +5,7 @@
 use super::*;
 use crate::state::dependencies::{Answer, Listed};
 use crate::state::navigation::Arrival;
+use crate::state::RpfNodeId;
 
 /// Uses and Used by under the row of the file `selection` names, where it is a file of a GTA VI archive.
 pub(super) fn draw(
@@ -13,7 +14,10 @@ pub(super) fn draw(
     doc_id: DocumentId,
     selection: Option<u64>,
 ) {
-    let Some(row) = selection.filter(|&s| s != DOC_ROOT_SEL && s != u64::MAX) else {
+    let Some(row) = selection
+        .filter(|&s| s != DOC_ROOT_SEL && s != u64::MAX)
+        .map(RpfNodeId)
+    else {
         return;
     };
     if !state.is_gta6_file(doc_id, row) {

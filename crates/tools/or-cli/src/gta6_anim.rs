@@ -260,7 +260,7 @@ fn quaternions(animation: &Animation) -> Result<(usize, usize), String> {
     let (mut samples, mut off) = (0, 0);
     let chunk = usize::from(animation.frames_per_chunk);
     for (d, dof) in animation.dofs.iter().enumerate() {
-        if dof.kind != 0 {
+        if dof.kind != or_io::gta6::anim::DofKind::Rotation {
             continue;
         }
         // In block order, so a block's last frame, which lies in the next, walks that one once.
@@ -411,7 +411,11 @@ fn print_motion(motion: &Motion) -> usize {
             )
         })
         .collect();
-    let objects: Vec<u32> = motion.parameter_objects.iter().map(|o| o.kind).collect();
+    let objects: Vec<u32> = motion
+        .parameter_objects
+        .iter()
+        .map(|o| o.kind.raw())
+        .collect();
     println!(
         "    motion {:?}  key {:#010X}, kind {}, {}, {} clip(s) by key, {} weight list(s), {} parameter(s), parameter objects of types {objects:?}; groups: {}",
         motion.name,
@@ -755,7 +759,7 @@ fn report(resource: &AnimResource) -> serde_json::Value {
     };
     let animation = |a: &Animation| {
         let dofs: Vec<_> = (a.dofs.iter().enumerate())
-            .map(|(d, dof)| json!({ "id": dof.id, "track": dof.track_label(), "type": dof.kind, "section_10": a.in_delta_section(d) }))
+            .map(|(d, dof)| json!({ "id": dof.id, "track": dof.track_label(), "type": dof.kind.raw(), "section_10": a.in_delta_section(d) }))
             .collect();
         json!({
             "name": a.name, "key": a.key, "references": a.references, "flags": a.flags,
@@ -790,7 +794,7 @@ fn report(resource: &AnimResource) -> serde_json::Value {
         })
         .collect();
     let motions: Vec<_> = (resource.motions.iter())
-        .map(|m| json!({ "name": m.name, "key": m.key, "kind": m.kind, "looped": m.looped, "clips": m.clips, "parameters": m.parameters.len(), "groups": m.groups.len(), "read": crate::gta6_motion_detail::report(m) }))
+        .map(|m| json!({ "name": m.name, "key": m.key, "kind": m.kind.raw(), "looped": m.looped, "clips": m.clips, "parameters": m.parameters.len(), "groups": m.groups.len(), "read": crate::gta6_motion_detail::report(m) }))
         .collect();
     json!({
         "root": root, "name": resource.name, "key": resource.key, "root_word": resource.root_word,

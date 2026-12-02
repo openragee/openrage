@@ -108,10 +108,10 @@ pub fn tracks_of(animation: &Animation, times: &[f32]) -> Result<Vec<ReplaceTrac
 }
 
 /// The type a DOF added for `track` takes: a rotation's, or a three-float vector's.
-fn kind_of(track: u32) -> Option<u32> {
+fn kind_of(track: u32) -> Option<super::super::DofKind> {
     match track_name(track)? {
-        "boneRotation" => Some(0),
-        "boneTranslation" | "boneScale" => Some(2),
+        "boneRotation" => Some(super::super::DofKind::Rotation),
+        "boneTranslation" | "boneScale" => Some(super::super::DofKind::Vector3),
         _ => None,
     }
 }
@@ -489,7 +489,7 @@ pub fn replace_animation(
     let mut tally = Tally::default();
     let name = animation.name.as_str();
     let plan = |d: usize, values: &[[f32; 4]], tally: &mut Tally| {
-        planned(d, dofs[d].kind, values, tol, tally)
+        planned(d, dofs[d].kind.raw(), values, tol, tally)
             .map_err(|why| unwritten(format!("DOF {d} of animation {name:?}: {why}")))
     };
     let set_at = *(s.set_offsets(resource)?.get(at.set))
@@ -631,7 +631,7 @@ pub fn replace_animation(
         let mut list = Vec::with_capacity(DOF_LEN * dofs.len());
         for d in &dofs {
             list.extend(
-                [d.id, d.track, d.kind]
+                [d.id, d.track, d.kind.raw()]
                     .into_iter()
                     .flat_map(u32::to_le_bytes),
             );
@@ -754,7 +754,7 @@ fn verify(
             continue;
         };
         let want = &with.tracks[*t].values;
-        let kind = animation.dofs[d].kind;
+        let kind = animation.dofs[d].kind.raw();
         let n = components(kind);
         let got = animation.sample_each(d, times.iter().copied())?;
         for (f, (w, g)) in want.iter().zip(&got).enumerate() {

@@ -239,7 +239,7 @@ pub fn handler_for(resource: ResourceType, target: Generation) -> Option<Payload
 
 pub(super) fn handler_for_payload(payload: &DocPayload) -> Option<PayloadHandler> {
     let resource = payload.kind().resource_type()?;
-    handler_for(resource, payload.generation())
+    handler_for(resource, payload.generation()?)
 }
 
 /// The owned root or-io reads: `id` names the format and the file's RSC7 version its target.
@@ -477,7 +477,7 @@ mod tests {
                     panic!("{}: did not open as an owned value", path.display());
                 };
                 assert!(
-                    payload.generation().is_gen9() && payload.kind() == kind,
+                    payload.is_enhanced() && payload.kind() == kind,
                     "{}: opened as a {:?} {:?}",
                     path.display(),
                     payload.generation(),

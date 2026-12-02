@@ -7,7 +7,7 @@ use crate::render::thumbnails::ThumbKey;
 use crate::render::RenderBridge;
 use crate::state::files_view::pictures::{Made, PictureKey, Pictures};
 use crate::state::models::{self, ModelListing};
-use crate::state::{AppState, DocPayload, Document, DocumentId, DocumentKind, RpfNodeId};
+use crate::state::{AppState, DocPayload, Document, DocumentId, RpfNodeId};
 
 /// A row's picture, as a view draws it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,7 +46,7 @@ impl crate::ui::panel_state::PanelState for PictureCache {
 const KEPT: usize = 512;
 
 /// The document id a model is read into to build its geometry; no document has it.
-const PROBE: DocumentId = DocumentId::MAX - 1;
+const PROBE: DocumentId = DocumentId(u64::MAX - 1);
 
 /// Row `node`'s picture, at most `side` pixels on its longer side, asked for on the first look.
 pub fn picture(
@@ -142,16 +142,17 @@ impl PictureCache {
                     let label = format!("files-picture:{}:{}:{}", key.doc, key.node, key.side);
                     Held::Image(ctx.load_texture(label, image, egui::TextureOptions::LINEAR))
                 }
-                Made::Model { payload, kind } => {
-                    match bridge.as_deref_mut().and_then(|bridge| {
-                        render_model(state, bridge, key.doc, key.node, *payload, kind)
-                    }) {
+                Made::Model(payload) => {
+                    match bridge
+                        .as_deref_mut()
+                        .and_then(|bridge| render_model(state, bridge, key.doc, key.node, *payload))
+                    {
                         Some(thumb) => Held::Render(thumb),
                         None => Held::Failed,
                     }
                 }
                 Made::Failed(why) => {
-                    tracing::debug!(node = key.node, why, "no picture for a Files view row");
+                    tracing::debug!(node = %key.node, why, "no picture for a Files view row");
                     Held::Failed
                 }
             };
@@ -167,13 +168,12 @@ fn render_model(
     doc: DocumentId,
     node: RpfNodeId,
     payload: DocPayload,
-    kind: DocumentKind,
 ) -> Option<ThumbKey> {
-    let uploads = model_geometry(state, payload, kind);
+    let uploads = model_geometry(state, payload);
     if uploads.is_empty() {
         return None;
     }
-    let key = bridge.thumbnail_key(state, state.document(doc)?, node);
+    let key = bridge.thumbnail_key(state, state.document(doc)?, node.raw());
     bridge.request_thumbnail_with(key, uploads);
     Some(key)
 }
@@ -182,10 +182,8 @@ fn render_model(
 pub fn model_geometry(
     state: &AppState,
     payload: DocPayload,
-    kind: DocumentKind,
 ) -> Vec<crate::render::meshes::MeshUpload> {
-    let mut probe = Document::new(PROBE, None, payload);
-    probe.kind = kind;
+    let probe = Document::new(PROBE, None, payload);
     let ModelListing::Models(listed) = models::models_in(&probe.payload) else {
         return Vec::new();
     };

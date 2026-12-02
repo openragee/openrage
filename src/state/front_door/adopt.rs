@@ -36,7 +36,7 @@ impl AppState {
             return None;
         }
         let doc = self.active_document()?;
-        if doc.kind != DocumentKind::Folder {
+        if doc.kind() != DocumentKind::Folder {
             return None;
         }
         let folder = doc.path.clone()?;

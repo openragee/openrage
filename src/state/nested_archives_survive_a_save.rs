@@ -49,7 +49,7 @@ pub(super) fn open(
             let tree = state
                 .documents
                 .iter()
-                .find(|d| d.kind == DocumentKind::GameRoot)
+                .find(|d| d.kind() == DocumentKind::GameRoot)
                 .expect("the install's tree")
                 .id;
             (tree, path, "outer.rpf/")

@@ -239,7 +239,7 @@ fn searched_for(root: &Path, hits: usize) -> (AppState, DocumentId) {
     let install = state
         .documents
         .iter()
-        .find(|d| d.kind == DocumentKind::GameRoot)
+        .find(|d| d.kind() == DocumentKind::GameRoot)
         .expect("the install's tree")
         .id;
     let request = SearchRequest {

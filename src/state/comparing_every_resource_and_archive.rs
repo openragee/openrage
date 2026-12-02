@@ -574,7 +574,7 @@ fn a_comparison_waits_for_a_defragment_of_an_archive_it_reads() {
         state
             .documents
             .iter()
-            .all(|d| d.kind != DocumentKind::Compare),
+            .all(|d| d.kind() != DocumentKind::Compare),
         "a comparison read an archive a defragment may rewrite"
     );
     let said: Vec<&str> = state.toasts.iter().map(|t| t.message.as_str()).collect();

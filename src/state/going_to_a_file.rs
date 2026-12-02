@@ -227,7 +227,7 @@ fn cold(root: &Path) -> (AppState, DocumentId) {
     let tree = state
         .documents
         .iter()
-        .find(|d| d.kind == DocumentKind::GameRoot)
+        .find(|d| d.kind() == DocumentKind::GameRoot)
         .expect("the install's tree")
         .id;
     assert!(

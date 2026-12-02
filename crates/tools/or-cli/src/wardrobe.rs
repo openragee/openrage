@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_project::{build_all_watched, since_last_build, ModuleKind, Project};
+use or_project::{build_all, since_last_build, BatchBuilt, BuildOptions, ModuleKind, Project};
 use or_wardrobe::import::{self, Options};
 use or_wardrobe::{Depth, Finding, Severity};
 use serde_json::{json, Value};
@@ -260,13 +260,16 @@ fn build_of(args: &[String]) -> Result<ExitCode, Failure> {
         false => Default::default(),
     };
     let watch = crate::jobs::BuildWatch::start();
-    let (built, stopped) = build_all_watched(
+    let BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
         &plans,
         &root,
-        &remap,
-        Some(&crate::project::build_cook),
-        &|_| {},
-        &watch.watch,
+        &BuildOptions::default()
+            .with_remap(&remap)
+            .with_cook(&crate::project::build_cook)
+            .with_watch(&watch.watch),
     );
     watch.finish();
     for (plan, one) in plans.iter().zip(&built) {

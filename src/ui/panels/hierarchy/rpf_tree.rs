@@ -381,11 +381,11 @@ fn row_clicked(
         return;
     }
     let now = ui.ctx().input(|i| i.time);
-    let real_multi =
-        is_multi_click(resp) && super::ui_state(state).previous_click_was_on(doc_id, node_id, now);
+    let real_multi = is_multi_click(resp)
+        && super::ui_state(state).previous_click_was_on(doc_id, node_id.raw(), now);
     if real_multi {
-        if super::ui_state(state).allow_multi_click(doc_id, node_id, now) {
-            super::ui_state(state).note_multi_click(doc_id, node_id, now);
+        if super::ui_state(state).allow_multi_click(doc_id, node_id.raw(), now) {
+            super::ui_state(state).note_multi_click(doc_id, node_id.raw(), now);
             super::ui_state(state).cancel_pending_rename();
             select_and_visit(state, doc_id, node_id);
             open(state);
@@ -399,7 +399,7 @@ fn row_clicked(
             super::ui_state(state).cancel_pending_rename();
         }
     }
-    super::ui_state(state).note_click(doc_id, node_id, now);
+    super::ui_state(state).note_click(doc_id, node_id.raw(), now);
 }
 
 /// One row of the tree, in the strip `ui` is.
@@ -461,8 +461,8 @@ pub(super) fn draw_row(
     else {
         return;
     };
-    let selected = state.selection.is_selected(doc_id, node_id);
-    let sole = state.selection.selected_ids(doc_id) == [node_id];
+    let selected = state.selection.is_selected(doc_id, node_id.raw());
+    let sole = state.selection.selected_ids(doc_id) == [node_id.raw()];
     let in_flight = state.expander.is_in_flight(doc_id, node_id);
 
     let mut taken_rename: Option<RenameState> =

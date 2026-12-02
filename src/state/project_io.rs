@@ -13,10 +13,10 @@ impl AppState {
         for doc in &self.documents {
             let Some(path) = &doc.path else { continue };
             // The install is the app's own mount, kept across projects, and an opened folder is a place to look in.
-            if super::workbench::is_a_place(doc.kind) {
+            if super::workbench::is_a_place(doc.kind()) {
                 continue;
             }
-            let index = carried.member(path, doc.kind);
+            let index = carried.member(path, doc.kind());
             if !open.contains(&index) {
                 open.push(index);
             }

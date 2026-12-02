@@ -290,7 +290,7 @@ fn comparisons(state: &super::AppState) -> (usize, usize) {
         .filter(|job| job.kind == JobKind::Compare)
         .count();
     let tabs = (state.documents.iter())
-        .filter(|d| d.kind == DocumentKind::Compare)
+        .filter(|d| d.kind() == DocumentKind::Compare)
         .count();
     (running, tabs)
 }

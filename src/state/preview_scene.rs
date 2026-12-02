@@ -687,17 +687,20 @@ mod tests {
     #[test]
     fn selecting_a_clip_keeps_the_skeleton_and_meshes() {
         let mut scene = PreviewScene {
-            skeleton_source: Some(SkeletonSource::Fragment(2)),
+            skeleton_source: Some(SkeletonSource::Fragment(crate::state::DocumentId(2))),
             mesh_sources: vec![MeshSource {
-                document: 3,
+                document: crate::state::DocumentId(3),
                 entry: Some(0),
             }],
             ..PreviewScene::default()
         };
-        scene.set_clip(1, 0xAAAA);
-        scene.set_clip(1, 0xBBBB);
+        scene.set_clip(crate::state::DocumentId(1), 0xAAAA);
+        scene.set_clip(crate::state::DocumentId(1), 0xBBBB);
         assert_eq!(scene.clip.unwrap().clip_key, 0xBBBB);
-        assert_eq!(scene.skeleton_source, Some(SkeletonSource::Fragment(2)));
+        assert_eq!(
+            scene.skeleton_source,
+            Some(SkeletonSource::Fragment(crate::state::DocumentId(2)))
+        );
         assert_eq!(scene.mesh_sources.len(), 1);
     }
 
@@ -708,8 +711,8 @@ mod tests {
         let dict = dictionary_driving(&[100, 200]);
         let skeleton = skeleton_with(&[100, 200]);
         let mut scene = PreviewScene::default();
-        scene.set_clip(1, 0x1234);
-        scene.skeleton_source = Some(SkeletonSource::Fragment(2));
+        scene.set_clip(crate::state::DocumentId(1), 0x1234);
+        scene.skeleton_source = Some(SkeletonSource::Fragment(crate::state::DocumentId(2)));
         let bind = || or_anim::bind(&dict, 0x1234, &skeleton).expect("bound");
 
         let mut session = AnimSession::default();
@@ -731,15 +734,15 @@ mod tests {
         session.clear(&scene, Some(8));
         assert!(session.holds_the_transport_for(&scene));
 
-        scene.skeleton_source = Some(SkeletonSource::Fragment(3));
+        scene.skeleton_source = Some(SkeletonSource::Fragment(crate::state::DocumentId(3)));
         assert!(!session.holds_the_transport_for(&scene));
-        scene.skeleton_source = Some(SkeletonSource::Fragment(2));
-        scene.set_clip(1, 0x5678);
+        scene.skeleton_source = Some(SkeletonSource::Fragment(crate::state::DocumentId(2)));
+        scene.set_clip(crate::state::DocumentId(1), 0x5678);
         assert!(!session.holds_the_transport_for(&scene));
 
         // Clearing for another choice lets go of it for good: the first one is a new choice when it comes back.
         session.clear(&scene, Some(8));
-        scene.set_clip(1, 0x1234);
+        scene.set_clip(crate::state::DocumentId(1), 0x1234);
         assert!(!session.holds_the_transport_for(&scene));
         let (player, binding) = bind();
         session.install(&scene, Some(8), player, binding);
@@ -751,8 +754,8 @@ mod tests {
         let dict = dictionary_driving(&[100, 200]);
         let skeleton = skeleton_with(&[100, 200]);
         let mut scene = PreviewScene::default();
-        scene.set_clip(1, 0x1234);
-        scene.skeleton_source = Some(SkeletonSource::Fragment(2));
+        scene.set_clip(crate::state::DocumentId(1), 0x1234);
+        scene.skeleton_source = Some(SkeletonSource::Fragment(crate::state::DocumentId(2)));
         let mut session = AnimSession::default();
         let (player, binding) = or_anim::bind(&dict, 0x1234, &skeleton).expect("bound");
         session.install(&scene, Some(7), player, binding);

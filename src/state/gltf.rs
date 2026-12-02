@@ -171,7 +171,7 @@ pub(super) fn model_name(document: &Document) -> String {
     let stem = Path::new(&file)
         .file_stem()
         .map_or_else(|| file.clone(), |s| s.to_string_lossy().into_owned());
-    format!("{stem}.{}", document.kind.extension())
+    format!("{stem}.{}", document.kind().extension())
 }
 
 /// Each drawable `payload` holds, by its `--entry` number; empty for a `.ydr`.
@@ -247,7 +247,7 @@ impl AppState {
                 }
                 Ok(node.name.clone())
             }
-            Model::Document(doc) => match self.document(doc).map(|d| (d, d.kind)) {
+            Model::Document(doc) => match self.document(doc).map(|d| (d, d.kind())) {
                 Some((document, DocumentKind::Ydr | DocumentKind::Ydd | DocumentKind::Yft)) => {
                     Ok(model_name(document))
                 }

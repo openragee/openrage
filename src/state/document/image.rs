@@ -43,7 +43,7 @@ impl Document {
             .ok_or_else(|| "no writer is registered for it".to_string())
             .and_then(|handler| handler.save(&self.payload))
             .and_then(|bytes| {
-                crate::state::document_io::resource_image_for(self.kind, &bytes)
+                crate::state::document_io::resource_image_for(self.kind(), &bytes)
                     .ok_or_else(|| "what its writer wrote is not a resource".to_string())
             });
         match built {

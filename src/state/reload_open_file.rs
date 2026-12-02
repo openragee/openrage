@@ -32,9 +32,9 @@ impl AppState {
         over_edits: impl Fn(DocumentId) -> bool,
     ) -> Result<usize, String> {
         let open: Vec<(DocumentId, DocumentKind, bool)> = (self.documents.iter())
-            .filter(|d| d.rpf_entry_binding.is_none() && d.kind != DocumentKind::Ypt)
+            .filter(|d| d.rpf_entry_binding.is_none() && d.kind() != DocumentKind::Ypt)
             .filter(|d| d.path.as_deref().is_some_and(|open| same_file(open, path)))
-            .map(|d| (d.id, d.kind, d.dirty))
+            .map(|d| (d.id, d.kind(), d.dirty))
             .collect();
         let mut reloaded = 0;
         for (id, kind, dirty) in open {
@@ -62,7 +62,7 @@ impl AppState {
         let Some((doc_id, dirty)) = self
             .documents
             .iter()
-            .find(|d| matches!(d.kind, DocumentKind::Ypt) && d.path.as_deref() == Some(path))
+            .find(|d| matches!(d.kind(), DocumentKind::Ypt) && d.path.as_deref() == Some(path))
             .map(|d| (d.id, d.dirty))
         else {
             return;

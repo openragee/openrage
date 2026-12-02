@@ -454,7 +454,7 @@ pub fn compile(source: &Source) -> Result<textures::Compiled, Vec<Problem>> {
 /// written when the list is what the source already compiles to.
 pub fn write_back(dir: &Path, ypt: &[u8]) -> Result<(), Vec<Problem>> {
     let source = Source::open(dir).map_err(|p| vec![p])?;
-    if source.manifest.kind != KIND {
+    if source.manifest.kind != crate::SourceKind::Particles {
         return Err(vec![Problem::new(format!(
             "{} is not a particles source",
             dir.display()

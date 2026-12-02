@@ -49,7 +49,7 @@ pub(super) fn run(state: &mut AppState, action: Action, doc: DocumentId, row: Rp
 pub(super) fn shown(state: &AppState) -> (Comparison, String) {
     let doc = state.active_document().expect("a document is active");
     assert_eq!(
-        doc.kind,
+        doc.kind(),
         DocumentKind::Compare,
         "the active tab is not a comparison"
     );

@@ -26,7 +26,7 @@ use or_maps::verify::verify;
 use or_maps::{inspect, Depth, MapPack};
 use or_project::content::Content;
 use or_project::{
-    build_with, cannot_ship, plan_with, Container, Contribution, Module, Origin, Output,
+    build, cannot_ship, plan_with, BuildOptions, Container, Contribution, Module, Origin, Output,
     OutputKind, Plan,
 };
 use or_source::sample::{drawable_dictionary, texture_dictionary};
@@ -148,7 +148,8 @@ fn a_build_writes_a_manifest_that_reads_back_naming_the_type_file_its_map_needs(
     );
 
     let root = dir.path().join("build");
-    let built = build_with(&planned, &root, &Default::default(), Some(&cooker)).expect("it builds");
+    let built =
+        build(&planned, &root, &BuildOptions::default().with_cook(&cooker)).expect("it builds");
     assert_eq!(built.verification.problems, Vec::<String>::new());
     let reloaded = (built.verification.reloaded.iter())
         .find(|r| r.path == MANIFEST)
@@ -168,11 +169,10 @@ fn a_build_writes_a_manifest_that_reads_back_naming_the_type_file_its_map_needs(
     assert!(found.is_clean(), "{:?}", found.problems());
 
     // A second build of the same sources writes the same manifest.
-    let again = build_with(
+    let again = build(
         &plan(&container, dir.path()),
         &root,
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the second build");
     assert_eq!(std::fs::read(again.folder.join(MANIFEST)).unwrap(), written);
@@ -349,11 +349,10 @@ fn a_story_pack_keeps_its_maps_and_its_type_files_in_the_archives_the_packs_of_t
         "{lock}"
     );
 
-    let built = build_with(
+    let built = build(
         &planned,
         &dir.path().join("build"),
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the pack is written and read back");
     assert_eq!(built.verification.problems, Vec::<String>::new());
@@ -431,11 +430,10 @@ fn install_of(pack: &Path, name: &str) -> (tempfile::TempDir, GtaInstall) {
 fn a_story_pack_reads_back_as_the_packs_of_an_install_read_but_for_what_turns_its_maps_on() {
     let dir = tempfile::tempdir().unwrap();
     let (planned, _) = story_pack(dir.path());
-    let built = build_with(
+    let built = build(
         &planned,
         &dir.path().join("build"),
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the pack is written");
     let (_scratch, install) = install_of(&built.folder.join("dlc.rpf"), "harbour");
@@ -599,11 +597,10 @@ fn a_content_of_type_files_and_models_plans_and_builds_as_a_singleplayer_dlc() {
         Vec::<String>::new(),
         "nothing locks a pack of type files and models"
     );
-    let built = build_with(
+    let built = build(
         &planned,
         &dir.path().join("build"),
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the pack is written and read back");
     assert_eq!(built.verification.problems, Vec::<String>::new());

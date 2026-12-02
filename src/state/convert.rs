@@ -349,14 +349,14 @@ impl AppState {
                 "A GTA VI body is of neither GTA V edition, so it does not convert"
             ));
         }
-        match document.kind {
+        match document.kind() {
             DocumentKind::Ytd | DocumentKind::Ydr | DocumentKind::Ydd | DocumentKind::Yft => {}
             _ => return Err(ONLY),
         }
-        Ok(if document.payload.generation().is_gen9() {
-            Generation::Gen8
-        } else {
-            Generation::Gen9
+        Ok(match document.payload.generation() {
+            Some(g) if g.is_gen9() => Generation::Gen8,
+            Some(_) => Generation::Gen9,
+            None => return Err(ONLY),
         })
     }
 

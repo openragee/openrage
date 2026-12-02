@@ -8,7 +8,7 @@ fn history(state: &AppState) -> &EditHistory {
 fn state_with_clip() -> (AppState, DocumentId) {
     let mut state = AppState::new();
     state.documents.clear();
-    let id: DocumentId = 1;
+    let id: DocumentId = crate::state::DocumentId(1);
     state.documents.push(Document::new(
         id,
         Some(PathBuf::from("anim.ycd")),
@@ -66,7 +66,7 @@ fn viewing_a_clip_whose_rate_is_past_its_fields_range_edits_nothing() {
     }
     let mut state = AppState::new();
     state.documents.clear();
-    let id: DocumentId = 1;
+    let id: DocumentId = crate::state::DocumentId(1);
     state.documents.push(Document::new(
         id,
         Some(PathBuf::from("anim.ycd")),

@@ -48,7 +48,6 @@ fn saved_after_typing(every_field: bool) -> (Vec<u8>, bool) {
     let meta = crate::state::MetaDocument::from_gta_vi_xml(XML.as_bytes().to_vec(), instance, None);
     let opened = state.document_mut(doc).expect("the document");
     opened.payload = DocPayload::Meta(meta);
-    opened.kind = DocumentKind::Meta;
     state.set_active_document(doc);
 
     let ctx = egui::Context::default();

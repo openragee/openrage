@@ -70,7 +70,10 @@ mod tests {
     use super::*;
 
     fn list_of<T: ParticleTarget>(state: &mut AppState) -> &mut PtxFxList<T> {
-        let payload = &mut state.document_mut(1).expect("open").payload;
+        let payload = &mut state
+            .document_mut(crate::state::DocumentId(1))
+            .expect("open")
+            .payload;
         particles::<T>(payload).expect("the list")
     }
 
@@ -89,17 +92,22 @@ mod tests {
         state.documents.clear();
         let payload = DocPayload::Resource(wrap(fx));
         state.documents.push(crate::state::Document::new(
-            1,
+            crate::state::DocumentId(1),
             Some("fx.ypt".into()),
             payload,
         ));
-        state.active_document = Some(1);
+        state.active_document = Some(crate::state::DocumentId(1));
         let shown = |state: &mut AppState| format!("{:?}", list_of::<T>(state));
         let opened = shown(&mut state);
 
         let before = list::effect_rules(list_of::<T>(&mut state)).next().cloned();
         list::effect_rules_mut(list_of::<T>(&mut state)).for_each(|e| e.duration_min += 1.0);
-        effect(&mut state, 1, 0, before.expect("an effect"));
+        effect(
+            &mut state,
+            crate::state::DocumentId(1),
+            0,
+            before.expect("an effect"),
+        );
 
         let before = list::emitter_rules(list_of::<T>(&mut state))
             .next()
@@ -110,13 +118,22 @@ mod tests {
                 .entries
                 .push(Default::default());
         }
-        emitter::<T>(&mut state, 1, 0, before.expect("an emitter rule"));
+        emitter::<T>(
+            &mut state,
+            crate::state::DocumentId(1),
+            0,
+            before.expect("an emitter rule"),
+        );
 
         let before = list::particle_rules(list_of::<T>(&mut state))
             .next()
             .cloned();
         list::particle_rules_mut(list_of::<T>(&mut state)).for_each(|r| r.tex_frame_id_min += 1);
-        particle(&mut state, 1, before.expect("a particle rule"));
+        particle(
+            &mut state,
+            crate::state::DocumentId(1),
+            before.expect("a particle rule"),
+        );
 
         let edited = shown(&mut state);
         assert_ne!(edited, opened, "the edits changed nothing");

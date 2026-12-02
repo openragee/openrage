@@ -79,7 +79,7 @@ fn a_dof_list_that_takes_a_second_block_map_slot_moves_every_pointer_past_the_ma
         let new = Dof {
             id: 7,
             track: hash("boneScale"),
-            kind: 2,
+            kind: DofKind::Vector3,
         };
         let add = AnimEdit::AddDof {
             animation: AT,
@@ -121,7 +121,7 @@ fn a_metadata_word_that_reads_as_an_address_past_the_slots_is_kept_as_data_by_th
         dof: Dof {
             id: 7,
             track: hash("boneScale"),
-            kind: 2,
+            kind: DofKind::Vector3,
         },
         value: [1.0, 1.0, 1.0, 0.0],
     };

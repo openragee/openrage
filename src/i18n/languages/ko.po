@@ -12720,9 +12720,6 @@ msgstr[1] "헤더 내용: 항목 {count}개, {toc_end} 바이트 위치에서 �
 msgid "The table's parts start at 0x40, {part_b} and {part_c}, and its index at {index}; its layout byte is {layout} and its index kind {kind}. Kind 1 indexes the entry rows alone; what the layout byte and the other kinds select is not known."
 msgstr "테이블의 각 부분은 0x40, {part_b}, {part_c}에서 시작하고 인덱스는 {index}에서 시작합니다. 레이아웃 바이트는 {layout}이고 인덱스 종류는 {kind}입니다. 종류 1은 항목 행만 인덱싱하며, 레이아웃 바이트와 다른 종류가 무엇을 선택하는지는 알 수 없습니다."
 
-msgid "its archives are RPF9, whose tables of contents are encrypted with a key OpenRage does not have, so none of them can be listed"
-msgstr "이 아카이브는 RPF9이며 목차가 OpenRage에 없는 키로 암호화되어 있으므로, 어떤 것도 나열할 수 없습니다"
-
 msgid "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}."
 msgstr "{folder}은(는) {title}이며 OpenRage가 아직 지원하지 않으므로 게임 설치로 열지 않았습니다: {why}."
 

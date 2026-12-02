@@ -177,7 +177,7 @@ pub(super) fn long_lines() -> String {
 pub(super) fn editing(name: &str, text: &str) -> AppState {
     let mut state = AppState::from_prefs(Prefs::default());
     state.documents.clear();
-    let id: DocumentId = 4243;
+    let id: DocumentId = crate::state::DocumentId(4243);
     state.documents.push(Document::new(
         id,
         Some(PathBuf::from(format!("C:/mods/{name}"))),
@@ -223,7 +223,7 @@ pub(super) fn a_texture_on_screen() -> AppState {
     });
     let mut state = AppState::from_prefs(Prefs::default());
     state.documents.clear();
-    let id: DocumentId = 4242;
+    let id: DocumentId = crate::state::DocumentId(4242);
     state.documents.push(Document::new(
         id,
         Some(PathBuf::from("C:/mods/props.ytd")),

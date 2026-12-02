@@ -110,7 +110,10 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     let doc = state
         .active_document
         .expect("the .awc opened as a document");
-    assert_eq!(state.document(doc).map(|d| d.kind), Some(DocumentKind::Awc));
+    assert_eq!(
+        state.document(doc).map(|d| d.kind()),
+        Some(DocumentKind::Awc)
+    );
     doc
 }
 

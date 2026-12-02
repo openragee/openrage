@@ -12720,9 +12720,6 @@ msgstr[1] "Su encabezado indica: {count} entradas, una tabla de contenido que te
 msgid "The table's parts start at 0x40, {part_b} and {part_c}, and its index at {index}; its layout byte is {layout} and its index kind {kind}. Kind 1 indexes the entry rows alone; what the layout byte and the other kinds select is not known."
 msgstr "Las partes de la tabla empiezan en 0x40, {part_b} y {part_c}, y su índice en {index}; su byte de disposición es {layout} y su tipo de índice {kind}. El tipo 1 indexa solo las filas de las entradas; lo que seleccionan el byte de disposición y los demás tipos se desconoce."
 
-msgid "its archives are RPF9, whose tables of contents are encrypted with a key OpenRage does not have, so none of them can be listed"
-msgstr "sus archivos comprimidos son RPF9, cuyas tablas de contenido están cifradas con una clave que OpenRage no tiene, así que ninguno se puede listar"
-
 msgid "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}."
 msgstr "{folder} es {title}, que OpenRage aún no admite, así que no se abrió como instalación: {why}."
 

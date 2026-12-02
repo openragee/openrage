@@ -80,7 +80,7 @@ fn the_pack_builds_reads_back_and_builds_the_same_twice() {
     let plan = plans(&project, "fivem").unwrap().remove(0);
     let out = or_project::build_root(&project.path);
 
-    let built = build(&plan, &out).expect("the pack builds");
+    let built = build(&plan, &out, &or_project::BuildOptions::default()).expect("the pack builds");
     // Every file reloaded through a reader: the drawables, the textures and the metadata.
     let reloaded: Vec<&str> = built
         .verification
@@ -112,7 +112,12 @@ fn the_pack_builds_reads_back_and_builds_the_same_twice() {
     );
 
     let first = snapshot(&built.folder);
-    let again = build(&plans(&project, "fivem").unwrap().remove(0), &out).expect("it builds again");
+    let again = build(
+        &plans(&project, "fivem").unwrap().remove(0),
+        &out,
+        &or_project::BuildOptions::default(),
+    )
+    .expect("it builds again");
     assert_eq!(
         snapshot(&again.folder),
         first,

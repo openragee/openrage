@@ -920,7 +920,7 @@ impl AppState {
                 continue;
             };
             let unsaved = rpf.session.dirty_archive_ids().len();
-            let archive = !matches!(doc.kind, DocumentKind::GameRoot | DocumentKind::Folder);
+            let archive = !matches!(doc.kind(), DocumentKind::GameRoot | DocumentKind::Folder);
             wanted.push(Wanted {
                 path: path.clone(),
                 doc: Some(doc.id),

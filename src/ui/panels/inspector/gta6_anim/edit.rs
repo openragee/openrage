@@ -360,7 +360,8 @@ fn draw_add_track(
     animation: &Animation,
     at: AnimAt,
 ) {
-    let mut kinds: Vec<(u32, u32)> = animation.dofs.iter().map(|d| (d.track, d.kind)).collect();
+    let mut kinds: Vec<(u32, or_io::gta6::anim::DofKind)> =
+        animation.dofs.iter().map(|d| (d.track, d.kind)).collect();
     kinds.sort_unstable();
     kinds.dedup_by_key(|(track, _)| *track);
     let Some(&(first, _)) = kinds.first() else {
@@ -406,9 +407,9 @@ fn dof_id(text: &str) -> Option<u32> {
 }
 
 /// The value a track takes when added: no rotation, a unit scale, else zero.
-fn rest(kind: u32, track: &str) -> [f32; 4] {
+fn rest(kind: or_io::gta6::anim::DofKind, track: &str) -> [f32; 4] {
     match kind {
-        0 => [0.0, 0.0, 0.0, 1.0],
+        or_io::gta6::anim::DofKind::Rotation => [0.0, 0.0, 0.0, 1.0],
         _ if track.ends_with("Scale") => [1.0, 1.0, 1.0, 0.0],
         _ => [0.0; 4],
     }

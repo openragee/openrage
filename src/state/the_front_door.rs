@@ -25,7 +25,7 @@ fn install(state: &AppState) -> Option<&Document> {
     state
         .documents
         .iter()
-        .find(|d| d.kind == DocumentKind::GameRoot)
+        .find(|d| d.kind() == DocumentKind::GameRoot)
 }
 
 /// Every labelled widget one frame of `draw` lays out on a 1600×900 screen, and its centre.
@@ -195,7 +195,7 @@ fn switching_the_game_asks_before_it_closes_a_file_opened_from_the_old_install()
         DocPayload::Text(TextDocument::decode(b"-windowed")),
         Some(RpfEntryBinding {
             parent_doc_id: old,
-            entry_id: 1,
+            entry_id: crate::state::RpfNodeId(1),
         }),
         None,
     );

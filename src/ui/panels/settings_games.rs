@@ -30,8 +30,7 @@ pub fn draw_games_page(ui: &mut egui::Ui, state: &mut AppState) {
             .selected_text(selected_text)
             .show_ui(ui, |ui| {
                 for game in Game::all() {
-                    let supported =
-                        game.profile().is_supported() || crate::state::gta_vi::read_by_scan(game);
+                    let supported = game.profile().is_supported();
                     let row = ui.add_enabled(
                         supported,
                         egui::Button::selectable(current == Some(game), name_with_platform(game)),
@@ -76,24 +75,18 @@ fn draw_game_row(ui: &mut egui::Ui, state: &mut AppState, game: Game) {
             if is_active {
                 ui.colored_label(theme::SUCCESS, tr!("(active)"));
             }
-            if !supported {
-                let (colour, note, hover) = if crate::state::gta_vi::read_by_scan(game) {
-                    let keys = crate::state::rpf9_scan::rpf9_table::gta6_keys_held::gta6_keys();
-                    if keys == crate::state::rpf9_scan::rpf9_table::gta6_keys_held::Gta6Keys::Asking
-                    {
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_millis(200));
-                    }
-                    gta6_note(&keys, game.profile().description())
-                } else {
-                    let note = tr!("(not readable yet)").to_string();
-                    (
-                        theme::WARNING,
-                        note,
-                        game.profile().description().to_string(),
-                    )
-                };
+            if crate::state::gta_vi::read_by_scan(game) {
+                let keys = crate::state::rpf9_scan::rpf9_table::gta6_keys_held::gta6_keys();
+                if keys == crate::state::rpf9_scan::rpf9_table::gta6_keys_held::Gta6Keys::Asking {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(200));
+                }
+                let (colour, note, hover) = gta6_note(&keys, game.profile().description());
                 ui.colored_label(colour, note).on_hover_text(hover);
+            } else if !supported {
+                let note = tr!("(not readable yet)").to_string();
+                ui.colored_label(theme::WARNING, note)
+                    .on_hover_text(game.profile().description());
             }
         });
         ui.add_space(theme::SPACING_HAIR);
@@ -140,12 +133,9 @@ fn draw_game_row(ui: &mut egui::Ui, state: &mut AppState, game: Game) {
                 }
             }
             if let (Some(dir), false) = (&path, supported) {
-                let label = if crate::state::gta_vi::read_by_scan(game) {
-                    tr!("Open")
-                } else {
-                    tr!("Open as a folder")
-                };
-                let open = ui.button(label).on_hover_text(game.profile().description());
+                let open = ui
+                    .button(tr!("Open as a folder"))
+                    .on_hover_text(game.profile().description());
                 if open.clicked() {
                     state.open_title_folder(game, dir.clone());
                 }

@@ -836,7 +836,7 @@ fn build_extraction_failure_hint(
          (mostly `.ysc` scripts inside `update.rpf`) stay locked until a \
          key snapshot that decodes supplies the NG material.\n  \
          GUI:  Settings -> 'Re-extract (AES only)'\n  \
-         CLI:  rpf extract-keys <gta5.exe> <out.bin> --aes-only"
+         CLI:  keys gta5 <gta5.exe> <out.bin> --aes-only"
             .into(),
     );
     lines.join("\n")

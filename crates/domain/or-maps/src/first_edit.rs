@@ -466,7 +466,7 @@ pub(crate) fn held_as(folder: &Path, model: &Maps, game: &dyn Game, map: &str) -
                 .and_then(|text| AssetManifest::parse(&text).ok())
                 .is_some_and(|manifest| {
                     let at = manifest.origin.virtual_path.as_deref();
-                    manifest.kind == or_source::metadata::KIND
+                    manifest.kind == or_source::SourceKind::Metadata
                         && manifest.origin.from_game
                         && at.is_some_and(|at| at.eq_ignore_ascii_case(&lies_at))
                 })

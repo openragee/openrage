@@ -819,7 +819,7 @@ pub(crate) fn packs_epoch(state: &super::AppState) -> u64 {
         .iter()
         .filter(|d| matches!(d.payload, DocPayload::Ttpf(_)));
     packs.fold(state.texture_packs_indexed(), |sum, d| {
-        sum.wrapping_add(d.id.wrapping_mul(31).wrapping_add(d.payload_epoch()))
+        sum.wrapping_add(d.id.raw().wrapping_mul(31).wrapping_add(d.payload_epoch()))
     })
 }
 

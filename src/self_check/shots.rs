@@ -141,7 +141,12 @@ impl Shell {
                 let doc = state
                     .active_document
                     .ok_or("nothing is open to extract from")?;
-                let rows = state.selection.selected_ids(doc);
+                let rows: Vec<_> = state
+                    .selection
+                    .selected_ids(doc)
+                    .into_iter()
+                    .map(crate::state::RpfNodeId)
+                    .collect();
                 if rows.is_empty() {
                     return Err("no row is selected to extract".into());
                 }

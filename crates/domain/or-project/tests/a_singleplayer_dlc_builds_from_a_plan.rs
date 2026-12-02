@@ -74,7 +74,10 @@ fn a_dlc_output_writes_a_pack_that_reads_back_and_registers_each_file_with_its_t
     );
 
     let root = dir.path().join("out");
-    let (built, stopped) = build_all(&plans, &root);
+    let or_project::BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(&plans, &root, &or_project::BuildOptions::default());
     assert!(stopped.is_none(), "{stopped:?}");
 
     assert_eq!(
@@ -129,8 +132,18 @@ fn two_builds_of_a_dlc_output_are_byte_identical() {
     let project = declare(&dir.path().join("pack"), &files, typed(), output("mypack"));
     let plans = planned(&project);
 
-    let one = build(&plans[0], &dir.path().join("one")).expect("builds");
-    let two = build(&plans[0], &dir.path().join("two")).expect("builds again");
+    let one = build(
+        &plans[0],
+        &dir.path().join("one"),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("builds");
+    let two = build(
+        &plans[0],
+        &dir.path().join("two"),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("builds again");
 
     assert_eq!(snapshot(&one.folder), snapshot(&two.folder));
 }
@@ -242,7 +255,14 @@ fn a_path_through_an_archives_name_is_packed_as_that_nested_archive() {
     let plans = planned(&project);
     assert!(plans[0].is_buildable(), "{:?}", plans[0].problems);
 
-    let (built, stopped) = build_all(&plans, &dir.path().join("out"));
+    let or_project::BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
+        &plans,
+        &dir.path().join("out"),
+        &or_project::BuildOptions::default(),
+    );
     assert!(stopped.is_none(), "{stopped:?}");
 
     let held = contents(&open(&built[0].folder.join("dlc.rpf")));
@@ -287,14 +307,24 @@ fn verification_notices_a_pack_that_is_not_the_plan() {
         output("mypack"),
     );
     let plans = planned(&project);
-    let built = build(&plans[0], &dir.path().join("out")).expect("builds");
+    let built = build(
+        &plans[0],
+        &dir.path().join("out"),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("builds");
     let other = declare(
         &dir.path().join("other"),
         &[("data/props.ityp", vec![9, 9, 9])],
         Value::Null,
         output("mypack"),
     );
-    let swapped = build(&planned(&other)[0], &dir.path().join("swapped")).expect("builds");
+    let swapped = build(
+        &planned(&other)[0],
+        &dir.path().join("swapped"),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("builds");
 
     std::fs::copy(swapped.folder.join("dlc.rpf"), built.folder.join("dlc.rpf")).unwrap();
     let found = verify(&plans[0], &built.folder);

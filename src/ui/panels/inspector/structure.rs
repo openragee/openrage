@@ -51,7 +51,10 @@ pub(crate) fn declared_for(extension: &str, version: u32) -> Option<Arc<Declared
 
 /// What `doc`'s format, at the target its version names, declares of each type it reaches.
 fn declared_in(doc: &crate::state::Document) -> Option<Arc<Declared>> {
-    declared_for(doc.kind.extension(), doc.resource.as_ref()?.seal.version())
+    declared_for(
+        doc.kind().extension(),
+        doc.resource.as_ref()?.seal.version(),
+    )
 }
 
 /// The declared fields of the `type_name` at `at` in `doc`, internal where its owned value keeps them to itself.
@@ -406,7 +409,7 @@ mod tests {
         let mut state = AppState::default();
         let id = 1;
         let doc = crate::state::Document::new(
-            id,
+            crate::state::DocumentId(id),
             None,
             DocPayload::Resource(or_io::Asset::Drawable(Default::default())),
         )
@@ -417,7 +420,7 @@ mod tests {
             virtual_size: 0x10,
         })));
         state.documents.push(doc);
-        state.set_active_document(id);
+        state.set_active_document(crate::state::DocumentId(id));
         state
     }
 

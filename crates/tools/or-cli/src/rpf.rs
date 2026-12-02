@@ -33,7 +33,6 @@ pub fn run(args: &[String]) -> ExitCode {
         "import" => cmd_import(&args[1..]).map_err(Run),
         "mv" => cmd_mv(&args[1..]).map_err(Run),
         "rm" => cmd_rm(&args[1..]).map_err(Run),
-        "extract-keys" => cmd_extract_keys(&args[1..]).map_err(Run),
         "scan" => cmd_scan(&args[1..]),
         "scan-body" => cmd_scan_body(&args[1..]),
         "scan-open" => cmd_scan_open(&args[1..]),
@@ -120,7 +119,6 @@ fn print_usage() {
          openrage-cli rpf import <archive.rpf> <src_file> <dest_path> [--keys <keys.bin>]\n  \
          openrage-cli rpf mv <archive.rpf> <from_path> <to_path> [--keys <keys.bin>]\n  \
          openrage-cli rpf rm <archive.rpf> <path> [--keys <keys.bin>]\n  \
-         openrage-cli rpf extract-keys <gta5.exe> <out_keys.bin> [--aes-only] [--magic <magic.dat>]\n  \
          openrage-cli rpf scan <archive.rpf> [--from <offset>] [--to <offset>]   (RPF9: the bodies found without the table, those that start in the range; what the headers before --from state is not carried)\n  \
          openrage-cli rpf scan-body <archive.rpf> <offset> <out_file> [--limit <bytes>] [--stored | --xml | --gxt2 | --rewrite]   (--stored writes a resource as it is stored, which scan-open reads at offset 0; --xml writes a metadata body's XML; --gxt2 a text table's plain texts as GTA V's text table; --rewrite a text table as OpenRage writes it again)\n  \
          openrage-cli rpf scan-from-xml <archive.rpf|file> <offset> <edited.xml> <out> [--limit <bytes>]   (a scanned or loose GTA VI headerless metadata body with the tree of the XML scan-body --xml wrote, edited, written in, an array of structures, pointers or values whose size their type gives grown or shrunk to it; written as a loose resource that scan-open reads at offset 0)\n  \
@@ -2247,23 +2245,23 @@ fn cmd_create(args: &[String]) -> Result<(), String> {
     }
     if encryption.needs_crypto() && !provider.supports(encryption) {
         return Err(format!(
-            "--encryption {:?} requires --keys; pass `--keys <path>` to a cache built by `extract-keys`",
+            "--encryption {:?} requires --keys; pass `--keys <path>` to a cache built by `keys gta5`",
             encryption
         ));
     }
 
-    // An AES-only key cache (`extract-keys --aes-only`) has no NG decrypt
+    // An AES-only key cache (`keys gta5 --aes-only`) has no NG decrypt
     // tables, so it passes `supports` and still cannot encrypt NG.
     if matches!(encryption, RpfEncryption::Ng | RpfEncryption::Other(_)) {
         let retail = keys.as_ref().ok_or_else(|| {
             "--encryption ng requires --keys; pass `--keys <path>` to a cache built by \
-             `extract-keys`"
+             `keys gta5`"
                 .to_string()
         })?;
         if !retail.has_ng() {
             return Err(
                 "--encryption ng requires NG decrypt tables, and your --keys cache has none. \
-                 No shipped executable carries them: re-run `openrage-cli rpf extract-keys`, \
+                 No shipped executable carries them: re-run `openrage-cli keys gta5`, \
                  which takes them from your magic.dat beside the keys cache or else the key \
                  snapshot bundled with OpenRage, or pass `--magic <magic.dat>` to name one."
                     .to_string(),
@@ -2387,7 +2385,7 @@ fn cmd_defrag(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_extract_keys(args: &[String]) -> Result<(), String> {
+pub(crate) fn cmd_extract_keys(args: &[String]) -> Result<(), String> {
     let mut positional: Vec<&String> = Vec::new();
     let mut mode = ExtractionMode::Full;
     let mut magic: Option<PathBuf> = None;

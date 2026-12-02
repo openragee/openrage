@@ -201,7 +201,7 @@ pub(crate) fn report(motion: &Motion) -> Value {
         "weight_lists": motion.weight_lists.iter().map(|l| l.iter().map(|w| json!({ "clip": w.clip, "values": w.values })).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "parameter_words": motion.parameters.iter().map(|p| json!({ "hash": p.hash, "words": p.words, "word": p.word, "min": p.min, "max": p.max })).collect::<Vec<_>>(),
         "parameter_items": motion.parameter_items.iter().map(|items| items.iter().map(|i| json!({ "points": i.points, "floats": i.floats })).collect::<Vec<_>>()).collect::<Vec<_>>(),
-        "parameter_objects": motion.parameter_objects.iter().map(|o| json!({ "type": o.kind, "heads": o.heads.iter().map(head_json).collect::<Vec<_>>(), "lists": o.lists.as_ref().map(|(l, _)| l), "hashes": o.lists.as_ref().map(|(_, h)| h) })).collect::<Vec<_>>(),
+        "parameter_objects": motion.parameter_objects.iter().map(|o| json!({ "type": o.kind.raw(), "heads": o.heads.iter().map(head_json).collect::<Vec<_>>(), "lists": o.lists.as_ref().map(|(l, _)| l), "hashes": o.lists.as_ref().map(|(_, h)| h) })).collect::<Vec<_>>(),
         "group_objects": motion.groups.iter().map(|g| json!({ "curve": typed_json(&g.curve), "range": typed_json(&g.range) })).collect::<Vec<_>>(),
     })
 }

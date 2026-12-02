@@ -1,12 +1,12 @@
 //! `asset.json`: the file every source folder holds, and how a folder is recognised as a source.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use or_io::Generation;
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -20,6 +20,99 @@ pub const SCHEMA: u32 = 1;
 /// The marker file inside every source folder.
 pub const MANIFEST: &str = "asset.json";
 
+/// The compiler kind of a source folder, stored in `asset.json`'s `kind` field.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SourceKind {
+    Textures,
+    Drawable,
+    Drawables,
+    Fragment,
+    Metadata,
+    Particles,
+    Bounds,
+    Paths,
+    /// A kind a newer build wrote: carried without loss, and refused by compilers.
+    Unknown(String),
+}
+
+impl SourceKind {
+    /// The lowercase word stored in `asset.json` and the `<name>.<kind>.src` folder name.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Textures => crate::textures::KIND,
+            Self::Drawable => crate::models::DRAWABLE,
+            Self::Drawables => crate::models::DRAWABLES,
+            Self::Fragment => crate::fragment::KIND,
+            Self::Metadata => crate::metadata::KIND,
+            Self::Particles => crate::particles::KIND,
+            Self::Bounds => crate::bounds::KIND,
+            Self::Paths => crate::paths::KIND,
+            Self::Unknown(other) => other.as_str(),
+        }
+    }
+
+    /// Parse a kind word, keeping any unrecognised word in [`Self::Unknown`].
+    pub fn from_word(word: &str) -> Self {
+        match word {
+            crate::textures::KIND => Self::Textures,
+            crate::models::DRAWABLE => Self::Drawable,
+            crate::models::DRAWABLES => Self::Drawables,
+            crate::fragment::KIND => Self::Fragment,
+            crate::metadata::KIND => Self::Metadata,
+            crate::particles::KIND => Self::Particles,
+            crate::bounds::KIND => Self::Bounds,
+            crate::paths::KIND => Self::Paths,
+            other => Self::Unknown(other.to_string()),
+        }
+    }
+
+    /// Whether this kind cooks to a model (a drawable, drawable dictionary, or fragment).
+    pub fn is_model(&self) -> bool {
+        matches!(self, Self::Drawable | Self::Drawables | Self::Fragment)
+    }
+}
+
+impl fmt::Display for SourceKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl From<&str> for SourceKind {
+    fn from(word: &str) -> Self {
+        Self::from_word(word)
+    }
+}
+
+impl From<String> for SourceKind {
+    fn from(word: String) -> Self {
+        match word.as_str() {
+            crate::textures::KIND => Self::Textures,
+            crate::models::DRAWABLE => Self::Drawable,
+            crate::models::DRAWABLES => Self::Drawables,
+            crate::fragment::KIND => Self::Fragment,
+            crate::metadata::KIND => Self::Metadata,
+            crate::particles::KIND => Self::Particles,
+            crate::bounds::KIND => Self::Bounds,
+            crate::paths::KIND => Self::Paths,
+            _ => Self::Unknown(word),
+        }
+    }
+}
+
+impl Serialize for SourceKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for SourceKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        Ok(Self::from(word))
+    }
+}
+
 /// The contents of `asset.json`; nothing in it changes when the payload does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(title = "asset.json")]
@@ -28,7 +121,8 @@ pub struct AssetManifest {
     pub format: String,
     pub schema: u32,
     /// A word with no platform letter that chooses the compiler, such as `textures`.
-    pub kind: String,
+    #[schemars(with = "String")]
+    pub kind: SourceKind,
     /// Made once and never changed, so a rename or a move breaks no reference to the asset.
     pub id: String,
     /// One plain file name: the folder is `<name>.<kind>.src` and the cook writes `<name>.ytd`.
@@ -118,7 +212,7 @@ fn edition<'de, D: Deserializer<'de>>(d: D) -> Result<Generation, D::Error> {
 impl AssetManifest {
     /// A manifest for a new asset, with an id of its own.
     pub fn new(
-        kind: &str,
+        kind: impl Into<SourceKind>,
         name: &str,
         target: Generation,
         origin: Origin,
@@ -129,7 +223,7 @@ impl AssetManifest {
         Ok(Self {
             format: FORMAT.to_string(),
             schema: SCHEMA,
-            kind: kind.to_string(),
+            kind: kind.into(),
             id: new_id()?,
             name: name.to_string(),
             target,
@@ -176,10 +270,10 @@ impl AssetManifest {
                 return Err(format!("{field}: {bad}"));
             }
         }
-        if !is_kind_word(&manifest.kind) {
+        if !is_kind_word(manifest.kind.as_str()) {
             return Err(format!(
                 "kind: {:?} is not a lowercase word, which is what the folder `<name>.<kind>.src` spells",
-                manifest.kind
+                manifest.kind.as_str()
             ));
         }
         if manifest.platform != "win64" {
@@ -319,14 +413,18 @@ pub fn reid(dir: &Path) -> Result<String, Problem> {
 }
 
 /// The file besides `asset.json` that a source of `kind` always holds, for the kinds this build knows.
-fn fixed_file(kind: &str) -> Option<&'static str> {
-    (kind == crate::textures::KIND)
-        .then_some(crate::textures::RULES)
-        .or_else(|| (kind == crate::metadata::KIND).then_some(crate::metadata::XML))
-        .or_else(|| (kind == crate::particles::KIND).then_some(crate::particles::RULES))
-        .or_else(|| (kind == crate::bounds::KIND).then_some(crate::bounds::RULES))
-        .or_else(|| (kind == crate::paths::KIND).then_some(crate::paths::RULES))
-        .or_else(|| crate::models::fixed_file(kind))
+fn fixed_file(kind: &SourceKind) -> Option<&'static str> {
+    match kind {
+        SourceKind::Textures => Some(crate::textures::RULES),
+        SourceKind::Metadata => Some(crate::metadata::XML),
+        SourceKind::Particles => Some(crate::particles::RULES),
+        SourceKind::Bounds => Some(crate::bounds::RULES),
+        SourceKind::Paths => Some(crate::paths::RULES),
+        SourceKind::Drawable | SourceKind::Drawables | SourceKind::Fragment => {
+            crate::models::fixed_file(kind.as_str())
+        }
+        SourceKind::Unknown(_) => None,
+    }
 }
 
 /// Why `name` cannot be one file's or folder's name: a separator, `.` or `..`, a control or reserved character, a trailing dot or space, or a Windows device name.

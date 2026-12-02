@@ -95,7 +95,7 @@ fn in_every_file(asset: or_io::Asset) -> Vec<(&'static str, DocPayload, Option<u
 /// A state with `payload` as its active document and `selection` selected in it.
 fn showing(payload: DocPayload, selection: Option<u64>) -> (AppState, DocumentId) {
     let mut state = AppState::new();
-    let doc = Document::new(0, None, payload);
+    let doc = Document::new(crate::state::DocumentId(0), None, payload);
     let id = doc.id;
     state.documents.push(doc);
     state.active_document = Some(id);
@@ -203,8 +203,8 @@ fn the_animation_workspace_offers_an_enhanced_drawable_and_skeleton_as_a_legacy_
         in_every_file(asset)
             .into_iter()
             .map(|(file, payload, _)| {
-                let meshes = mesh_sources_in(7, &payload, "rig").len();
-                let skeletons = skeleton_sources_in(7, &payload);
+                let meshes = mesh_sources_in(crate::state::DocumentId(7), &payload, "rig").len();
+                let skeletons = skeleton_sources_in(crate::state::DocumentId(7), &payload);
                 let bones = skeletons
                     .iter()
                     .filter_map(|source| skeleton_data_from(&payload, *source))
@@ -219,9 +219,27 @@ fn the_animation_workspace_offers_an_enhanced_drawable_and_skeleton_as_a_legacy_
     assert_eq!(
         legacy,
         [
-            (".ydr", 1, vec![SkeletonSource::Drawable(7)], 1),
-            (".ydd", 2, vec![SkeletonSource::DictionaryEntry(7, 0)], 1),
-            (".yft", 1, vec![SkeletonSource::Fragment(7)], 1),
+            (
+                ".ydr",
+                1,
+                vec![SkeletonSource::Drawable(crate::state::DocumentId(7))],
+                1
+            ),
+            (
+                ".ydd",
+                2,
+                vec![SkeletonSource::DictionaryEntry(
+                    crate::state::DocumentId(7),
+                    0
+                )],
+                1
+            ),
+            (
+                ".yft",
+                1,
+                vec![SkeletonSource::Fragment(crate::state::DocumentId(7))],
+                1
+            ),
             (".ypt", 0, vec![], 0),
         ],
         "what the workspace offers of a Legacy drawable"

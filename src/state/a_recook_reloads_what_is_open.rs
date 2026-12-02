@@ -40,7 +40,7 @@ fn a_cooked_tab() -> Cooked {
         state,
         source,
         output,
-        tab: 0,
+        tab: crate::state::DocumentId(0),
         _dir: dir,
     };
     cooked.save("textures/logo.png");

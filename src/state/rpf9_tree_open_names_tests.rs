@@ -16,7 +16,7 @@ use crate::state::rpf_archive_open::tree_verbs::tests::{rbm_section, synthetic_k
 use crate::state::rpf_session::RpfDocument;
 use crate::state::Document;
 
-const DOC: DocumentId = 9_400;
+const DOC: DocumentId = crate::state::DocumentId(9_400);
 const FIRST: &str = "a/model.ydr";
 
 use crate::state::rpf_archive_open::gta6_session;

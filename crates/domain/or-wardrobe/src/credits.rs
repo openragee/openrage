@@ -66,7 +66,7 @@ pub fn entries(wardrobe: &Wardrobe, folder: &Path) -> Vec<Entry> {
             let manifest = Source::open(&dir).ok()?.manifest;
             Some(Entry {
                 name: manifest.name,
-                kind: manifest.kind,
+                kind: manifest.kind.as_str().to_string(),
                 id: manifest.id,
                 used_by,
                 credit: manifest.credit.filter(|c| !c.is_empty()),

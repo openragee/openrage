@@ -591,7 +591,7 @@ mod tests {
     fn dictionary_document(state: &mut AppState, texture: gen8::GrcTexture) -> DocumentId {
         let mut dictionary = or_io::gta5::PgDictionary::default();
         dictionary.insert(texture);
-        let id = state.documents.len() as DocumentId + 1;
+        let id = DocumentId(state.documents.len() as u64 + 1);
         state.documents.push(Document::new(
             id,
             Some(std::path::PathBuf::from("C:/a/paint.ytd")),

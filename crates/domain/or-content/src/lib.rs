@@ -13,6 +13,7 @@ pub mod template;
 use std::path::Path;
 
 use or_project::adopt::Recogniser;
+pub use or_project::content::PlanInputs;
 use or_project::content::{self, Content};
 use or_project::{
     Container, Contribution, Module, NoSuchOutput, Plan, Project, Source, SourceFolder,
@@ -43,17 +44,10 @@ pub fn contributions(
     content::contributions(&kinds(), container, project_folder, made)
 }
 
-/// The plans of `output` of a project given as its parts, with the contributions in `made` already
-/// made by a screen that planned those modules.
-pub fn plans_given(
-    container: &Container,
-    output: &str,
-    folder: &Path,
-    held: &[Source],
-    folders: &[SourceFolder],
-    made: Vec<Contribution>,
-) -> Result<Vec<Plan>, NoSuchOutput> {
-    content::plans_given(&kinds(), container, output, folder, held, folders, made)
+/// The plans of `inputs.output` of a project given as its parts, with the contributions in
+/// `inputs.made` already made by a screen that planned those modules.
+pub fn plans_given(inputs: PlanInputs<'_>) -> Result<Vec<Plan>, NoSuchOutput> {
+    content::plans_given(&kinds(), inputs)
 }
 
 /// The same with nothing made yet.

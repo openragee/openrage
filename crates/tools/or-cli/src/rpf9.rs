@@ -1,7 +1,6 @@
 //! `rpf9`: the GTA VI (RPF9) archive explorer, over the decrypted table of contents.
 //!
 //!   `rpf9 list <archive> [inner/path]`     one row per entry: index, name64, size, kind, name
-//!   `rpf9 tree …`                          an alias of `list`, kept for the earlier name
 //!   `rpf9 extract <archive> <dest> …`      write entry bodies to disk, inflated, at their exact extent
 //!                                          (with `--decrypt`, a content-ciphered body is deciphered first);
 //!                                          a nested archive is written as its row's extent;
@@ -58,7 +57,7 @@ mod verify;
 
 pub(crate) fn run(args: &[String]) -> ExitCode {
     match args.first().map(String::as_str) {
-        Some("list" | "tree") => list(&args[1..]),
+        Some("list") => list(&args[1..]),
         Some("extract") => extract(&args[1..]),
         Some("export") => export::cmd_export(&args[1..]),
         Some("find") => find::run(&args[1..]),

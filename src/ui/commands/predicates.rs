@@ -29,7 +29,7 @@ pub(super) fn not_busy(state: &AppState) -> Result<(), &'static str> {
 
 pub(super) fn a_document(state: &AppState) -> Result<(), &'static str> {
     none_if(state.active_document.is_none(), tr!("No document is open"))?;
-    let compared = (state.active_document()).is_some_and(|d| d.kind == DocumentKind::Compare);
+    let compared = (state.active_document()).is_some_and(|d| d.kind() == DocumentKind::Compare);
     none_if(compared, tr!("A comparison is shown, never saved"))?;
     not_busy(state)
 }
@@ -37,7 +37,7 @@ pub(super) fn a_document(state: &AppState) -> Result<(), &'static str> {
 /// A document in front of a kind OpenRage writes: what Save as… needs.
 pub(super) fn a_document_that_is_written(state: &AppState) -> Result<(), &'static str> {
     a_document(state)?;
-    let never = (state.active_document()).and_then(|d| crate::state::never_written(d.kind));
+    let never = (state.active_document()).and_then(|d| crate::state::never_written(d.kind()));
     never.map_or(Ok(()), Err)
 }
 

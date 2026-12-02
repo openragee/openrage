@@ -94,7 +94,7 @@ fn a_heightmap_opens_from_disk_and_saves_its_bytes() {
     let mut state = AppState::new();
     let doc = open(&mut state, path);
     let Some(DocPayload::HeightMap(map)) = state.document(doc).map(|d| &d.payload) else {
-        panic!("opened as {:?}", state.document(doc).map(|d| d.kind));
+        panic!("opened as {:?}", state.document(doc).map(|d| d.kind()));
     };
     assert_eq!((map.num_cols, map.num_rows, map.max[2]), (3, 2, 90));
     assert_eq!(saved_as(&mut state, &dir.path().join("saved.dat")), bytes);
@@ -125,7 +125,7 @@ fn distant_lights_open_from_an_archive_and_from_disk_and_save_their_bytes() {
         let Some(DocPayload::Rpf(rpf)) = state.document(archive_doc).map(|d| &d.payload) else {
             panic!(
                 "the archive opened as {:?}",
-                state.document(archive_doc).map(|d| d.kind)
+                state.document(archive_doc).map(|d| d.kind())
             );
         };
         let mut stack = vec![rpf.session.root_id()];
@@ -150,7 +150,7 @@ fn distant_lights_open_from_an_archive_and_from_disk_and_save_their_bytes() {
     }
     let from_archive = state.active_document.expect("the entry opened");
     assert_eq!(
-        state.document(from_archive).map(|d| d.kind),
+        state.document(from_archive).map(|d| d.kind()),
         Some(DocumentKind::DistantLights),
         "{}",
         state.error_dialog_message
@@ -160,7 +160,7 @@ fn distant_lights_open_from_an_archive_and_from_disk_and_save_their_bytes() {
     std::fs::write(&path, &bytes).expect("written");
     let doc = open(&mut state, path);
     let Some(DocPayload::DistantLights(lights)) = state.document(doc).map(|d| &d.payload) else {
-        panic!("opened as {:?}", state.document(doc).map(|d| d.kind));
+        panic!("opened as {:?}", state.document(doc).map(|d| d.kind()));
     };
     assert_eq!(lights.blocks(), BLOCKS_HD);
     assert_eq!(lights.groups[0].random_seed, 42);

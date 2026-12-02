@@ -158,7 +158,11 @@ fn a_drawable_some_passes_drew_and_none_can_once_all_are_built_ends_as_one_they_
     };
     // What the pack's passes draw of it, as a report keeps it, and the key its scene was made by.
     let kept = (3, vec![("held".to_string(), "kept".to_string())]);
-    let key = MeshCacheKey::of(&crate::state::AppState::default(), 7, 0);
+    let key = MeshCacheKey::of(
+        &crate::state::AppState::default(),
+        crate::state::DocumentId(7),
+        0,
+    );
     bridge.game_scene_key = Some(key);
 
     bridge.gta6_pipelines.hold(&surfaces[0], true);

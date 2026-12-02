@@ -272,32 +272,54 @@ pub enum BuildError {
 ///
 /// ⚠ A plan is data a caller may have built by hand, so this is where a path that climbs out of
 /// the resource is refused: nothing is written before it is.
-///
-/// ⚠ A build deletes and replaces folders, so it refuses to put any of the three where the project
-/// is, inside it (but for `build/`) or where a file it copies is, and to replace a folder that
-/// OpenRage did not build: a hidden `.<resource>.openrage-build` beside the live folder says it did.
-///
-/// ⚠ This cooks no source: a plan that holds one is refused, since no cooker was handed in (see [`build_with`]).
-pub fn build(plan: &Plan, root: &Path) -> Result<Built, BuildError> {
-    build_with(plan, root, &ParamRemap::default(), None)
+/// Optional configuration for [`build`] and [`build_all`]: shader parameter remap, source cooker,
+/// step observer, and cancellation/progress watch.
+#[derive(Default)]
+pub struct BuildOptions<'a> {
+    pub remap: Option<&'a ParamRemap>,
+    pub cook: Option<&'a Cook<'a>>,
+    pub observe: Option<&'a Observe<'a>>,
+    pub watch: Option<&'a Watch>,
 }
 
-/// [`build`], respelling the material parameters of a drawable that moves to another target through `remap`, and cooking the source folders of the plan through `cook`.
-///
-/// ⚠ With no database in it, every parameter of such a drawable is dropped and named in [`Built::losses`].
-///
-/// ⚠ **The cook comes before anything is written.** Each source is cooked into a hidden `.cook` folder
-/// beside the build, and one that fails stops the build with the live one untouched and every failure
-/// named. A source of the game's own content whose cook is the game's file is not shipped
-/// ([`Built::unchanged`]) unless the plan says to ship it, and a cooked file moves to the plan's
-/// target as a retarget does. The `.cook` folder is removed whatever happens.
-pub fn build_with(
-    plan: &Plan,
-    root: &Path,
-    remap: &ParamRemap,
-    cook: Option<&Cook>,
-) -> Result<Built, BuildError> {
-    build_observed(plan, root, remap, cook, &|_| {})
+impl<'a> BuildOptions<'a> {
+    pub fn with_remap(mut self, remap: &'a ParamRemap) -> Self {
+        self.remap = Some(remap);
+        self
+    }
+
+    pub fn with_cook(mut self, cook: &'a Cook<'a>) -> Self {
+        self.cook = Some(cook);
+        self
+    }
+
+    pub fn with_observe(mut self, observe: &'a Observe<'a>) -> Self {
+        self.observe = Some(observe);
+        self
+    }
+
+    pub fn with_watch(mut self, watch: &'a Watch) -> Self {
+        self.watch = Some(watch);
+        self
+    }
+}
+
+/// What [`build_all`] produced: every resource built before stopping, and the error that stopped
+/// the rest, if any.
+#[must_use = "check `error` or call `into_result()` so partial build failures are not overlooked"]
+#[derive(Debug)]
+pub struct BatchBuilt {
+    pub built: Vec<Built>,
+    pub error: Option<BuildError>,
+}
+
+impl BatchBuilt {
+    pub fn into_result(self) -> Result<Vec<Built>, (Vec<Built>, BuildError)> {
+        match self.error {
+            None => Ok(self.built),
+            Some(error) => Err((self.built, error)),
+        }
+    }
 }
 
 /// The steps of a build after its plan, in the order it takes them.
@@ -316,28 +338,42 @@ impl BuildStep {
 /// What a build calls as it enters each of its steps.
 pub type Observe<'a> = dyn Fn(BuildStep) + 'a;
 
-/// [`build_with`], telling `observe` each step as the build enters it; a build that stops reports no step it never reached.
-pub fn build_observed(
-    plan: &Plan,
-    root: &Path,
-    remap: &ParamRemap,
-    cook: Option<&Cook>,
-    observe: &Observe,
-) -> Result<Built, BuildError> {
-    build_watched(plan, root, remap, cook, observe, &Watch::default())
-}
-
-/// [`build_observed`], saying through `watch` what file it is on and how many bytes of the plan are done, and stopping when `watch` is cancelled.
+/// Build `plan` into `root`, configured by `options` (`BuildOptions::default()` uses no remap, no
+/// cooker, no observer, and no watch).
 ///
-/// ⚠ A build stopped before the folders are swapped removes the folder it was writing and returns [`BuildError::Stopped`]; the build it would have replaced is untouched.
-pub fn build_watched(
-    plan: &Plan,
-    root: &Path,
-    remap: &ParamRemap,
-    cook: Option<&Cook>,
-    observe: &Observe,
-    watch: &Watch,
-) -> Result<Built, BuildError> {
+/// ⚠ A build deletes and replaces folders, so it refuses to put any of the three where the project
+/// is, inside it (but for `build/`) or where a file it copies is, and to replace a folder that
+/// OpenRage did not build: a hidden `.<resource>.openrage-build` beside the live folder says it did.
+///
+/// ⚠ **The cook comes before anything is written.** Each source is cooked into a hidden `.cook` folder
+/// beside the build, and one that fails stops the build with the live one untouched and every failure
+/// named. A source of the game's own content whose cook is the game's file is not shipped
+/// ([`Built::unchanged`]) unless the plan says to ship it, and a cooked file moves to the plan's
+/// target as a retarget does. The `.cook` folder is removed whatever happens.
+///
+/// ⚠ A build stopped before the folders are swapped removes the folder it was writing and returns
+/// [`BuildError::Stopped`]; the build it would have replaced is untouched.
+pub fn build(plan: &Plan, root: &Path, options: &BuildOptions<'_>) -> Result<Built, BuildError> {
+    let default_remap;
+    let remap = match options.remap {
+        Some(remap) => remap,
+        None => {
+            default_remap = ParamRemap::default();
+            &default_remap
+        }
+    };
+    let default_watch;
+    let watch = match options.watch {
+        Some(watch) => watch,
+        None => {
+            default_watch = Watch::default();
+            &default_watch
+        }
+    };
+    let noop = |_: BuildStep| {};
+    let observe: &Observe<'_> = options.observe.unwrap_or(&noop);
+    let cook = options.cook;
+
     let why = refusals(plan, root);
     if !why.is_empty() {
         return Err(BuildError::Refused(why));
@@ -406,52 +442,27 @@ pub fn build_watched(
 /// refuses stops the whole set with nothing written. What goes wrong while one is being written
 /// (a source that changed, an I/O error, a file that does not read back) stops there, and the
 /// resources before it stay built: the swaps are one per resource, not one for the set.
-pub fn build_all(plans: &[Plan], root: &Path) -> (Vec<Built>, Option<BuildError>) {
-    build_all_with(plans, root, &ParamRemap::default(), None)
-}
-
-/// [`build_all`], respelling parameters through `remap` and cooking sources through `cook` as [`build_with`] does.
-pub fn build_all_with(
-    plans: &[Plan],
-    root: &Path,
-    remap: &ParamRemap,
-    cook: Option<&Cook>,
-) -> (Vec<Built>, Option<BuildError>) {
-    build_all_observed(plans, root, remap, cook, &|_| {})
-}
-
-/// [`build_all_with`], telling `observe` the steps of each resource as [`build_observed`] does.
-pub fn build_all_observed(
-    plans: &[Plan],
-    root: &Path,
-    remap: &ParamRemap,
-    cook: Option<&Cook>,
-    observe: &Observe,
-) -> (Vec<Built>, Option<BuildError>) {
-    build_all_watched(plans, root, remap, cook, observe, &Watch::default())
-}
-
-/// [`build_all_observed`], watched as [`build_watched`] is: the one being written is stopped, and the ones after it are not begun.
-pub fn build_all_watched(
-    plans: &[Plan],
-    root: &Path,
-    remap: &ParamRemap,
-    cook: Option<&Cook>,
-    observe: &Observe,
-    watch: &Watch,
-) -> (Vec<Built>, Option<BuildError>) {
+pub fn build_all(plans: &[Plan], root: &Path, options: &BuildOptions<'_>) -> BatchBuilt {
     let why: Vec<String> = plans.iter().flat_map(|plan| refusals(plan, root)).collect();
     if !why.is_empty() {
-        return (Vec::new(), Some(BuildError::Refused(why)));
+        return BatchBuilt {
+            built: Vec::new(),
+            error: Some(BuildError::Refused(why)),
+        };
     }
     let mut built = Vec::new();
     for plan in plans {
-        match build_watched(plan, root, remap, cook, observe, watch) {
+        match build(plan, root, options) {
             Ok(one) => built.push(one),
-            Err(e) => return (built, Some(e)),
+            Err(e) => {
+                return BatchBuilt {
+                    built,
+                    error: Some(e),
+                };
+            }
         }
     }
-    (built, None)
+    BatchBuilt { built, error: None }
 }
 
 /// What cooking the sources of a plan left: the plan to write, and what the cook did.

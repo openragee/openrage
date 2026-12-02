@@ -444,23 +444,40 @@ mod tests {
         let mut state = AppState::new();
         state.documents.clear();
         let payload = DocPayload::Resource(or_io::Asset::DrawableGen9(drawable));
-        state
-            .documents
-            .push(crate::state::Document::new(1, Some(path), payload));
-        state.active_document = Some(1);
-        let shown = |state: &AppState| match &state.document(1).expect("open").payload {
+        state.documents.push(crate::state::Document::new(
+            crate::state::DocumentId(1),
+            Some(path),
+            payload,
+        ));
+        state.active_document = Some(crate::state::DocumentId(1));
+        let shown = |state: &AppState| match &state
+            .document(crate::state::DocumentId(1))
+            .expect("open")
+            .payload
+        {
             DocPayload::Resource(or_io::Asset::DrawableGen9(d)) => format!("{:?}", d.shader_group),
             _ => panic!("not an Enhanced drawable"),
         };
         let opened = shown(&state);
 
-        apply_enhanced_edits(&mut state, 1, 0, shader, vec![(hash, vec![1.5; floats])]);
+        apply_enhanced_edits(
+            &mut state,
+            crate::state::DocumentId(1),
+            0,
+            shader,
+            vec![(hash, vec![1.5; floats])],
+        );
         let edited = shown(&state);
         assert_ne!(edited, opened, "the edit changed nothing");
 
         assert_eq!(state.undo().as_deref(), Some("Set a material value"));
         assert_eq!(shown(&state), opened, "undone, it is not as it opened");
-        assert!(!state.document(1).expect("open").dirty);
+        assert!(
+            !state
+                .document(crate::state::DocumentId(1))
+                .expect("open")
+                .dirty
+        );
         state.redo();
         assert_eq!(shown(&state), edited, "redone, the edit is lost");
     }

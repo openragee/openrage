@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use common::{drawables_source, garment, project, put_bytes, snapshot, ytd, JBIB, LOWR, P_HEAD};
 use or_project::reference::Reference;
-use or_project::{build_all_with, Cook};
+use or_project::{build_all, BatchBuilt, BuildOptions, Cook};
 use or_source::sample::drawable_dictionary_with_levels as drawable_dictionary;
 use or_wardrobe::sizes::{dependencies, sizes, Leads};
 use or_wardrobe::{inspect, planned, plans, Depth, Ped, Wardrobe};
@@ -144,11 +144,13 @@ fn the_size_map_totals_the_files_of_the_plan_and_of_the_build_that_wrote_them() 
     // After the build: the cooked file counts the bytes it came out at, and the whole is what is on the disk.
     let cook = cooker();
     let root = tempfile::tempdir().unwrap();
-    let (built, stopped) = build_all_with(
+    let BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
         std::slice::from_ref(&plan),
         root.path(),
-        &Default::default(),
-        Some(&cook as &Cook),
+        &BuildOptions::default().with_cook(&cook as &Cook),
     );
     assert!(stopped.is_none(), "{stopped:?}");
     let built = &built[0];

@@ -423,7 +423,7 @@ impl AppState {
                     Some(open)
                 } else {
                     let id = self.insert_document(path, payload, binding, resource);
-                    tracing::info!(id, "Document loaded");
+                    tracing::info!(%id, "Document loaded");
                     Some(id)
                 };
                 self.loading = LoadingState::Idle;
@@ -555,7 +555,7 @@ impl AppState {
         }
         if self
             .document(doc_id)
-            .is_some_and(|d| matches!(d.kind, DocumentKind::GameRoot | DocumentKind::Folder))
+            .is_some_and(|d| matches!(d.kind(), DocumentKind::GameRoot | DocumentKind::Folder))
         {
             self.save_dirty_archives(doc_id);
             return true;
@@ -580,7 +580,7 @@ impl AppState {
                 Some(p) => p.clone(),
                 None => return false,
             };
-            (path, doc.kind)
+            (path, doc.kind())
         };
         // ⚠ A loose file opened from inside an install — a `.ymt`, a `.ytd`, or
         // `commandline.txt` — is saved through here, so without the gate it is
@@ -611,7 +611,7 @@ impl AppState {
         }
         let (path, kind) = match self.document(doc_id) {
             Some(doc) => match &doc.path {
-                Some(p) => (p.clone(), doc.kind),
+                Some(p) => (p.clone(), doc.kind()),
                 None => return,
             },
             None => return,
@@ -886,7 +886,7 @@ impl AppState {
                 .to_string();
             doc.path = Some(path.clone());
             doc.name = new_name;
-            doc.kind
+            doc.kind()
         };
         let Some(source) = self.save_source_for(doc_id) else {
             return false;

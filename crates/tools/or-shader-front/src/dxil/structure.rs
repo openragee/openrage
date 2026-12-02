@@ -54,7 +54,7 @@ const MAX_NESTING: usize = 256;
 pub fn structure(body: &Body) -> Result<Vec<Node>, StructureError> {
     let mut walk = Walk::new(body)?;
     let mut out = Vec::new();
-    walk.tree(0, &mut out)?;
+    walk.tree(BlockId(0), &mut out)?;
     Ok(out)
 }
 
@@ -77,7 +77,7 @@ pub fn crossing(body: &Body) -> BTreeSet<ValueId> {
             if let Op::Phi { incoming } = &inst.op {
                 out.extend(inst.result);
                 for &(value, from) in incoming {
-                    if elsewhere(value, from as usize) {
+                    if elsewhere(value, from.index()) {
                         out.insert(value);
                     }
                 }
@@ -163,10 +163,11 @@ impl<'a> Walk<'a> {
     fn new(body: &'a Body) -> Result<Self, StructureError> {
         let count = body.blocks.len();
         if count == 0 {
-            return Err(StructureError::Shape(0));
+            return Err(StructureError::Shape(BlockId(0)));
         }
-        let successors: Vec<Vec<BlockId>> =
-            (0..count).map(|b| body.successors(b as BlockId)).collect();
+        let successors: Vec<Vec<BlockId>> = (0..count)
+            .map(|b| body.successors(BlockId(b as u32)))
+            .collect();
 
         let mut post = Vec::with_capacity(count);
         let mut seen = vec![false; count];
@@ -177,7 +178,7 @@ impl<'a> Walk<'a> {
             match successors[block].get(next) {
                 Some(&to) => {
                     top.1 += 1;
-                    let target = to as usize;
+                    let target = to.index();
                     if target >= count {
                         return Err(StructureError::Shape(to));
                     }
@@ -200,7 +201,7 @@ impl<'a> Walk<'a> {
         let mut preds = vec![Vec::new(); count];
         for &block in &order {
             for &to in &successors[block] {
-                preds[to as usize].push(rpo[block]);
+                preds[to.index()].push(rpo[block]);
             }
         }
 
@@ -232,14 +233,14 @@ impl<'a> Walk<'a> {
         let mut forward = vec![0u32; count];
         for &block in &order {
             for &to in &successors[block] {
-                let (from, target) = (rpo[block], rpo[to as usize]);
+                let (from, target) = (rpo[block], rpo[to.index()]);
                 if target <= from {
                     if !dominates(&idom, target, from) {
                         return Err(StructureError::Irreducible(to));
                     }
-                    header[to as usize] = true;
+                    header[to.index()] = true;
                 } else {
-                    forward[to as usize] += 1;
+                    forward[to.index()] += 1;
                 }
             }
         }
@@ -247,7 +248,7 @@ impl<'a> Walk<'a> {
         let mut merges = vec![Vec::new(); count];
         for (place, &block) in order.iter().enumerate().skip(1) {
             if merge[block] {
-                merges[order[idom[place]]].push(block as BlockId);
+                merges[order[idom[place]]].push(BlockId(block as u32));
             }
         }
         let phis = body
@@ -275,7 +276,7 @@ impl<'a> Walk<'a> {
             return Err(StructureError::Shape(block));
         }
         loop {
-            if self.header[block as usize] {
+            if self.header[block.index()] {
                 self.frames.push(Frame::Loop(block));
                 let mut body = Vec::new();
                 if let Some(last) = self.within(block, &mut body)? {
@@ -302,7 +303,7 @@ impl<'a> Walk<'a> {
         block: BlockId,
         out: &mut Vec<Node>,
     ) -> Result<Option<BlockId>, StructureError> {
-        let merges = std::mem::take(&mut self.merges[block as usize]);
+        let merges = std::mem::take(&mut self.merges[block.index()]);
         for &merge in merges.iter().rev() {
             self.frames.push(Frame::Follow(merge));
         }
@@ -321,7 +322,7 @@ impl<'a> Walk<'a> {
     fn leaf(&mut self, block: BlockId, out: &mut Vec<Node>) -> Result<(), StructureError> {
         out.push(Node::Code(block));
         let body = self.body;
-        let Some(last) = body.blocks[block as usize].insts.last() else {
+        let Some(last) = body.blocks[block.index()].insts.last() else {
             return Err(StructureError::Shape(block));
         };
         match &last.op {
@@ -404,11 +405,11 @@ impl<'a> Walk<'a> {
         to: BlockId,
         out: &mut Vec<Node>,
     ) -> Result<(), StructureError> {
-        let target = to as usize;
+        let target = to.index();
         if self.phis[target] {
             out.push(Node::Edge { from, to });
         }
-        if self.rpo[target] <= self.rpo[from as usize] {
+        if self.rpo[target] <= self.rpo[from.index()] {
             let innermost = self.frames.iter().rev().find_map(|frame| match *frame {
                 Frame::Loop(header) => Some(header),
                 _ => None,
@@ -483,7 +484,7 @@ fn dominates(idom: &[usize], a: usize, mut b: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dxil::ir::{BasicBlock, Inst};
+    use crate::dxil::ir::{BasicBlock, Inst, TypeId};
 
     fn block(ops: Vec<Op>) -> BasicBlock {
         BasicBlock {
@@ -491,7 +492,7 @@ mod tests {
                 .into_iter()
                 .map(|op| Inst {
                     result: None,
-                    ty: 0,
+                    ty: TypeId(0),
                     op,
                 })
                 .collect(),
@@ -505,15 +506,17 @@ mod tests {
         }
     }
 
-    fn br(target: BlockId) -> Op {
-        Op::Br { target }
+    fn br(target: u32) -> Op {
+        Op::Br {
+            target: BlockId(target),
+        }
     }
 
-    fn cond_br(cond: ValueId, then: BlockId, otherwise: BlockId) -> Op {
+    fn cond_br(cond: u32, then: u32, otherwise: u32) -> Op {
         Op::CondBr {
-            cond,
-            then,
-            otherwise,
+            cond: ValueId(cond),
+            then: BlockId(then),
+            otherwise: BlockId(otherwise),
         }
     }
 
@@ -528,7 +531,10 @@ mod tests {
             block(vec![br(2)]),
             block(vec![br(1)]),
         ]);
-        assert_eq!(structure(&cycle), Err(StructureError::Irreducible(1)));
+        assert_eq!(
+            structure(&cycle),
+            Err(StructureError::Irreducible(BlockId(1)))
+        );
     }
 
     #[test]

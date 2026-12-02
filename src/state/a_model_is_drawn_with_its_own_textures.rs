@@ -73,7 +73,7 @@ impl Folder {
 
     fn dictionaries(&self) -> usize {
         (self.state.documents.iter())
-            .filter(|d| d.kind == DocumentKind::Ytd)
+            .filter(|d| d.kind() == DocumentKind::Ytd)
             .count()
     }
 }

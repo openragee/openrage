@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_io::gta5::shaders::shader_defs::ParamRemap;
-use or_project::{build_all_with, Container, Cook, Module, Output, OutputKind, Project};
+use or_project::{
+    build_all, BatchBuilt, BuildOptions, Container, Cook, Module, Output, OutputKind, Project,
+};
 use or_wardrobe::Wardrobe;
 
 fn wardrobe(args: &[&str]) -> ExitCode {
@@ -63,11 +64,13 @@ fn a_built_dlc_is_reopened_and_one_of_its_garments_is_packaged_and_added_to_anot
     let cook = |source: &Path, scratch: &Path| {
         or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
     };
-    let (built, stopped) = build_all_with(
+    let BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
         &plans,
         out.path(),
-        &ParamRemap::default(),
-        Some(&cook as &Cook),
+        &BuildOptions::default().with_cook(&cook as &Cook),
     );
     assert!(stopped.is_none(), "{stopped:?}");
 

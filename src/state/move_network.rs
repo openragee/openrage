@@ -62,7 +62,7 @@ mod tests {
         let mut state = AppState::new();
         let doc = open(&mut state, path);
         assert_eq!(
-            state.document(doc).expect("the document").kind,
+            state.document(doc).expect("the document").kind(),
             DocumentKind::MoveNetwork
         );
         let network = state.move_network(doc).expect("a move network");

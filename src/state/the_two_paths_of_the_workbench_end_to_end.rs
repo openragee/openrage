@@ -222,7 +222,7 @@ fn open_a_game_file_in_place_import_it_edit_its_source_build_and_check_it_on_the
     state.load_file(file.clone());
     finish_load(&mut state).expect("the file opens where it is");
     let shown = state.active_document().expect("a document");
-    assert_eq!(shown.kind, DocumentKind::Ydd);
+    assert_eq!(shown.kind(), DocumentKind::Ydd);
     assert_eq!(
         shown.path.as_deref(),
         Some(file.as_path()),

@@ -377,7 +377,7 @@ impl RpfEditSession {
         match moved {
             Ok(moved) => self.reparent(archive_id, Arc::new(moved)),
             Err(error) => {
-                tracing::warn!(archive_id, %error, "an archive moved on disk does not reopen");
+                tracing::warn!(%archive_id, %error, "an archive moved on disk does not reopen");
             }
         }
     }
@@ -423,7 +423,7 @@ impl RpfEditSession {
             match archive.open_nested(entry) {
                 Ok(inner) => self.reparent(nested, Arc::new(inner)),
                 Err(error) => {
-                    tracing::warn!(nested, %error, "a nested archive does not reopen in its parent");
+                    tracing::warn!(%nested, %error, "a nested archive does not reopen in its parent");
                 }
             }
         }

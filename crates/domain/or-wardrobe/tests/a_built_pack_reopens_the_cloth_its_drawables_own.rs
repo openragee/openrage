@@ -44,7 +44,12 @@ fn a_pack_imported_from_a_build_rebuilds_with_its_cloth() {
     };
     let source = project(dir.path(), &w, "police_pack");
     let first_plan = plans(&source, "fivem").unwrap().remove(0);
-    let built = build(&first_plan, &build_root(&source.path)).expect("it builds");
+    let built = build(
+        &first_plan,
+        &build_root(&source.path),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("it builds");
 
     let imported = import(&built.folder, &Options::default()).expect("the build imports");
     assert_eq!(imported.report.cloth, 1);
@@ -60,7 +65,12 @@ fn a_pack_imported_from_a_build_rebuilds_with_its_cloth() {
     let again = project(again_dir.path(), &imported.wardrobe, "police_again");
     let plan = plans(&again, "fivem").unwrap().remove(0);
     assert!(plan.problems.is_empty(), "{:?}", plan.problems);
-    let rebuilt = build(&plan, &build_root(&again.path)).expect("it builds again");
+    let rebuilt = build(
+        &plan,
+        &build_root(&again.path),
+        &or_project::BuildOptions::default(),
+    )
+    .expect("it builds again");
     let (first, second) = (snapshot(&built.folder), snapshot(&rebuilt.folder));
     assert_eq!(
         first.get(CLOTH),

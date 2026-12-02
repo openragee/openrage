@@ -254,7 +254,7 @@ impl AppState {
             let tree = meta
                 .filter(|(_, meta)| meta.revision() != 0)
                 .and_then(|(id, meta)| {
-                    let named = meta.revision().wrapping_add(id << 32);
+                    let named = meta.revision().wrapping_add(id.raw() << 32);
                     Some((named, &meta.parsed.as_ref()?.instance))
                 });
             // Drawn as its tree stands, or never drawn from a tree and holding none now: nothing to say.

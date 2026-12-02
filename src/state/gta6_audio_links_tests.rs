@@ -148,7 +148,7 @@ fn what_gta_vi_audio_game_data_links_to_is_found_in_its_scan_as_a_job_and_opens(
     settle(&mut state);
     let container = (state.active_document).expect("the container opened");
     assert_eq!(
-        state.document(container).map(|d| d.kind),
+        state.document(container).map(|d| d.kind()),
         Some(DocumentKind::Awc)
     );
 

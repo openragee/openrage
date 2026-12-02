@@ -134,13 +134,13 @@ fn describe(state: &AppState, id: DocumentId) -> Option<Tab> {
     Some(Tab {
         id,
         title: state.tab_title(doc),
-        glyph: doc.kind.info().glyph,
-        tint: theme::graphic(doc.kind.info().color),
+        glyph: doc.kind().info().glyph,
+        tint: theme::graphic(doc.kind().info().color),
         // ⚠ A screen of the project in front draws no document, so no file's tab is the one on show.
         active: state.tab_on_show(TabPlace::Document(id)),
         unsaved,
         preview,
-        install: doc.kind == DocumentKind::GameRoot,
+        install: doc.kind() == DocumentKind::GameRoot,
         hover: format!("{path}\n\n{hint}"),
     })
 }
@@ -178,7 +178,7 @@ pub(crate) fn context(state: &AppState) -> Option<Context> {
         return None;
     }
     let doc = state.active_document()?;
-    let primary = primary_of(doc.kind);
+    let primary = primary_of(doc.kind());
     let target = Target::Document(doc.id);
     // ⚠ Only what can run: the bar is three shortcuts and not a menu, which is where a command says why it waits.
     let more = [Action::Save, Action::Convert, Action::RevealOnDisk]

@@ -66,7 +66,10 @@ fn players_story() -> Vec<u8> {
 }
 
 fn players(state: &AppState) -> Players {
-    match state.document(1).map(|d| &d.payload) {
+    match state
+        .document(crate::state::DocumentId(1))
+        .map(|d| &d.payload)
+    {
         Some(DocPayload::Gta6Save(doc)) => doc.players.clone(),
         _ => panic!("no save is open"),
     }
@@ -84,8 +87,10 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
     let mut state = AppState::new();
     let payload = open(&players_story()).expect("a save");
     let file = Some(PathBuf::from("SAVE01"));
-    state.documents.push(Document::new(1, file, payload));
-    state.active_document = Some(1);
+    state
+        .documents
+        .push(Document::new(crate::state::DocumentId(1), file, payload));
+    state.active_document = Some(crate::state::DocumentId(1));
     let opened = players(&state);
     assert_eq!(opened.cash.len(), 1, "one record holds a wallet");
     // The record holds a wallet and an account, and no savings: four places.
@@ -137,7 +142,7 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
         },
     ];
     for action in &actions {
-        (state.act_on_gta6_save(1, action.clone()))
+        (state.act_on_gta6_save(crate::state::DocumentId(1), action.clone()))
             .unwrap_or_else(|why| panic!("{action:?}: {why}"));
     }
     let edited = players(&state);
@@ -170,11 +175,13 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
             level: 1,
         },
     ] {
-        state.act_on_gta6_save(1, action).expect("no edit");
+        state
+            .act_on_gta6_save(crate::state::DocumentId(1), action)
+            .expect("no edit");
     }
     assert!(state
         .act_on_gta6_save(
-            1,
+            crate::state::DocumentId(1),
             SaveAction::Cash {
                 record: 3,
                 place: 1,
@@ -182,10 +189,15 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
             }
         )
         .is_err());
-    assert!(state.act_on_gta6_save(2, SaveAction::MaxCash).is_err());
+    assert!(state
+        .act_on_gta6_save(crate::state::DocumentId(2), SaveAction::MaxCash)
+        .is_err());
 
     // The save written opens with the edits.
-    let written = match state.document(1).map(|d| &d.payload) {
+    let written = match state
+        .document(crate::state::DocumentId(1))
+        .map(|d| &d.payload)
+    {
         Some(DocPayload::Gta6Save(doc)) => doc.to_bytes().expect("writes"),
         _ => panic!("no save is open"),
     };
@@ -204,7 +216,7 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
 /// An ASAV file of kind 2 holding `payload`, with a valid checksum.
 fn record(payload: &[u8]) -> Vec<u8> {
     let header = save::AsavHeader {
-        kind: 2,
+        kind: save::AsavKind::Settings,
         word_0c: 1,
         word_10: 0,
         payload_offset: save::ASAV_HEADER as u32,

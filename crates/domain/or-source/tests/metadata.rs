@@ -143,7 +143,7 @@ fn a_ymap_in_each_binary_container_becomes_xml_and_an_edit_to_the_xml_compiles_i
             ]
         );
         let source = Source::open(&dir).unwrap();
-        assert_eq!(source.manifest.kind, "metadata");
+        assert_eq!(source.manifest.kind, or_source::SourceKind::Metadata);
         assert_eq!(source.manifest.origin.sha256, Some(sha256_hex(&original)));
 
         // Written by the canonical layout, the file is its own first export.

@@ -4,8 +4,8 @@
 //! rewritten with a fresh checksum the game would accept.
 
 use or_io::gta6::save::{
-    asav_checksum, key_text, known_field_name, open, Asav, AsavHeader, Save, SaveKind, ASAV_HEADER,
-    JSAV_VERSION,
+    asav_checksum, key_text, known_field_name, open, Asav, AsavHeader, AsavKind, Save, SaveKind,
+    ASAV_HEADER, JSAV_VERSION,
 };
 
 /// Build JSAV bytes by hand: the 16-byte head, one entry per block, then each block's text at a
@@ -43,7 +43,7 @@ fn jsav_bytes(code: &[(u32, &str)], script: &[(u32, &str)]) -> Vec<u8> {
 /// Build a minimal ASAV (header + plaintext JSON payload) with a valid checksum.
 fn asav_bytes(kind: u32, title: &str, slot: &str, payload: &str) -> Vec<u8> {
     let header = AsavHeader {
-        kind,
+        kind: AsavKind::from_raw(kind),
         word_0c: 1,
         word_10: 0,
         payload_offset: ASAV_HEADER as u32,
@@ -192,7 +192,7 @@ fn a_settings_record_is_opened_its_payload_is_edited_and_the_checksum_is_valid()
     let Save::Record(mut asav) = open(&bytes).expect("opens") else {
         panic!("a record");
     };
-    assert_eq!(asav.header.kind, 2);
+    assert_eq!(asav.header.kind, AsavKind::Settings);
     assert_eq!(asav.header.title, "Settings");
     assert_eq!(asav.header.slot, "SETTINGS");
     assert_eq!(asav.text().expect("UTF-8"), payload);

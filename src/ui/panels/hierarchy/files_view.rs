@@ -46,7 +46,10 @@ fn location_of(state: &AppState, doc: DocumentId, folder: RpfNodeId) -> Location
     if folder == root {
         Location::document(doc)
     } else {
-        Location { doc, node: folder }
+        Location {
+            doc,
+            node: folder.raw(),
+        }
     }
 }
 
@@ -68,7 +71,7 @@ pub(super) fn go_up(state: &mut AppState, listing: &Listing) {
         return;
     };
     go_into(state, listing.doc, listing.folder, parent);
-    state.selection.select(listing.doc, listing.folder);
+    state.selection.select(listing.doc, listing.folder.raw());
     view_ui(state).scroll_to_focus = true;
 }
 
@@ -393,7 +396,7 @@ fn crumbs(ui: &mut egui::Ui, state: &mut AppState, listing: &Listing) {
                         node.name.clone(),
                         Location {
                             doc: listing.doc,
-                            node: node.id,
+                            node: node.id.raw(),
                         },
                     ));
                     at = node.parent;
@@ -453,6 +456,7 @@ fn status_line(ui: &mut egui::Ui, state: &mut AppState, listing: &Listing) {
                 .selection
                 .selected_ids(listing.doc)
                 .into_iter()
+                .map(RpfNodeId)
                 .filter(|id| listing.order.contains(id))
                 .collect();
             let chosen: u64 = selected.iter().map(size).sum();

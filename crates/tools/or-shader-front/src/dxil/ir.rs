@@ -3,10 +3,29 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-pub type TypeId = u32;
-pub type ValueId = u32;
-pub type BlockId = u32;
-pub type MdId = u32;
+macro_rules! dxil_id {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[repr(transparent)]
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+            pub struct $name(pub u32);
+
+            impl $name {
+                pub const fn index(self) -> usize {
+                    self.0 as usize
+                }
+            }
+
+            impl std::fmt::Display for $name {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    self.0.fmt(f)
+                }
+            }
+        )*
+    };
+}
+
+dxil_id!(TypeId, ValueId, BlockId, MdId);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
@@ -562,20 +581,20 @@ pub struct Module {
 
 impl Module {
     pub fn ty(&self, id: TypeId) -> Option<&Type> {
-        self.types.get(id as usize)
+        self.types.get(id.index())
     }
 
     /// The function `dx.entryPoints` names.
     pub fn entry(&self) -> Option<&Function> {
         let node = *self.named.get("dx.entryPoints")?.first()?;
-        let Md::Node(operands) = self.metadata.get(node as usize)? else {
+        let Md::Node(operands) = self.metadata.get(node.index())? else {
             return None;
         };
         let operand = (*operands.first()?)?;
-        let Md::Value { value, .. } = self.metadata.get(operand as usize)? else {
+        let Md::Value { value, .. } = self.metadata.get(operand.index())? else {
             return None;
         };
-        let value = self.values.get(*value as usize)?;
+        let value = self.values.get(value.index())?;
         match &value.kind {
             ValueKind::Function(index) => self.functions.get(*index as usize),
             _ => {
@@ -588,7 +607,7 @@ impl Module {
 
 impl Body {
     pub fn value(&self, id: ValueId) -> Option<&Value> {
-        self.values.get(id as usize)
+        self.values.get(id.index())
     }
 
     /// The integer a constant value holds, for an opcode, a register or a component index.
@@ -603,7 +622,7 @@ impl Body {
 
     /// The blocks the terminator of `block` can branch to, each once, in operand order.
     pub fn successors(&self, block: BlockId) -> Vec<BlockId> {
-        let Some(block) = self.blocks.get(block as usize) else {
+        let Some(block) = self.blocks.get(block.index()) else {
             return Vec::new();
         };
         let Some(last) = block.insts.last() else {

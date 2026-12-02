@@ -17,7 +17,7 @@
 //! decompressor is the standard one.
 
 use crate::gta6::save::{
-    asav_checksum, rage_joaat_signed, AsavHeader, Jsav, SaveError, ASAV_HEADER,
+    asav_checksum, rage_joaat_signed, AsavHeader, AsavKind, Jsav, SaveError, ASAV_HEADER,
 };
 use crate::gta6::save_crypto::SaveCipher;
 use crate::gta6::save_stats::{Stats, STATS_BLOCK};
@@ -309,8 +309,10 @@ impl StorySave {
     /// The story save `file` holds, its header checksum and its tag verified.
     pub fn open(file: &[u8], cipher: &SaveCipher) -> Result<Self, CodecError> {
         let header = AsavHeader::read(file).map_err(CodecError::Header)?;
-        if header.kind != 1 {
-            return Err(CodecError::NotStory { kind: header.kind });
+        if header.kind != AsavKind::StorySave {
+            return Err(CodecError::NotStory {
+                kind: header.kind.raw(),
+            });
         }
         // The file's logical end is stated at 0x168; the encrypted body is whole cipher blocks.
         let end = (usize::try_from(header.size_again).ok())

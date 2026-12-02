@@ -96,7 +96,7 @@ impl MeshUpload {
 pub fn build_meshes_for_active_document(state: &AppState) -> Vec<MeshUpload> {
     if state.active_workspace == crate::ui::dock::Workspace::Animation {
         // A GTA VI animation draws the drawable picked for it, posed where it binds.
-        if state.active_document().map(|d| d.kind) == Some(crate::state::DocumentKind::Gta6Anim) {
+        if state.active_document().map(|d| d.kind()) == Some(crate::state::DocumentKind::Gta6Anim) {
             let model = crate::ui::panels::inspector::gta6_model_drawn(state);
             let Some(doc) = model.and_then(|(m, _)| state.document(m)) else {
                 return Vec::new();

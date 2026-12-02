@@ -345,7 +345,7 @@ pub(super) mod tests {
             .filter(|&d| d != doc)
             .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
         assert_eq!(
-            state.document(body).map(|d| d.kind),
+            state.document(body).map(|d| d.kind()),
             Some(DocumentKind::Gta6Drawable)
         );
 
@@ -371,7 +371,7 @@ pub(super) mod tests {
         assert_eq!(read_back(&saved), expected);
         let cell = opened(&mut state, saved, doc);
         assert_eq!(
-            state.document(cell).map(|d| d.kind),
+            state.document(cell).map(|d| d.kind()),
             Some(DocumentKind::Ynv)
         );
 

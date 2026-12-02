@@ -513,8 +513,8 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
         "delete question",
         draw_file_prompt(&mut state, options.frames, |state| {
             state.pending_delete = Some(crate::state::delete_prompt::PendingDelete {
-                doc_id: 0,
-                node_id: 0,
+                doc_id: crate::state::DocumentId(0),
+                node_id: crate::state::RpfNodeId(0),
                 name: "props".into(),
                 files: 2,
                 folders: 1,
@@ -527,7 +527,7 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
         "extraction clash question",
         draw_file_prompt(&mut state, options.frames, |state| {
             state.extract_jobs.clash = Some(crate::state::extract_job::ExtractClash {
-                doc_id: 0,
+                doc_id: crate::state::DocumentId(0),
                 nodes: Vec::new(),
                 dest: "out".into(),
                 form: or_io::container::rpf::BodyForm::Decoded,
@@ -703,7 +703,7 @@ fn open_unit(
         .documents
         .iter()
         .find(|d| d.path.as_deref() == Some(path))
-        .map(|d| (d.id, d.kind))
+        .map(|d| (d.id, d.kind()))
     else {
         report.record(
             what,

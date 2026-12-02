@@ -199,8 +199,12 @@ fn a_folder_that_holds_one_of_the_names(what: &str) -> Option<Clash> {
 
     let (mut state, ctx) = browsing(&input, &ParamRemap::default());
     let doc = state.active_document.expect("the folder is open");
-    state.selection.select(doc, node(&state, doc, &names[0]));
-    state.selection.toggle(doc, node(&state, doc, &names[1]));
+    state
+        .selection
+        .select(doc, node(&state, doc, &names[0]).raw());
+    state
+        .selection
+        .toggle(doc, node(&state, doc, &names[1]).raw());
     convert_from_the_menu(&ctx, &mut state, &names[0], "Convert to Enhanced…");
     assert_eq!(
         state.convert.done.as_ref().map(|done| done.files.len()),

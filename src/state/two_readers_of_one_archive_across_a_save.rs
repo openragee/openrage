@@ -23,7 +23,7 @@ pub(super) fn install(root: &Path, archives: &[(&str, Vec<u8>)]) -> (AppState, D
     let tree = state
         .documents
         .iter()
-        .find(|d| d.kind == DocumentKind::GameRoot)
+        .find(|d| d.kind() == DocumentKind::GameRoot)
         .expect("the install's tree")
         .id;
     (state, tree)

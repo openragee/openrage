@@ -39,7 +39,10 @@ fn a_built_dlc(dir: &Path) -> PathBuf {
     Project::create(&path, &container, &[]).unwrap();
     let plans = plans(&Project::load(&path).unwrap(), "out").unwrap();
     let out = dir.join("build");
-    let (built, stopped) = build_all(&plans, &out);
+    let or_project::BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(&plans, &out, &or_project::BuildOptions::default());
     assert!(stopped.is_none(), "{stopped:?}");
     built[0].folder.clone()
 }

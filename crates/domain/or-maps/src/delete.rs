@@ -291,7 +291,7 @@ fn map_source(folder: &Path, path: &str) -> Result<Option<MapSource>, Error> {
         Err(_) if another_kind => return Ok(None),
         Err(why) => return Err(unread(why.to_string())),
     };
-    if source.manifest.kind != or_source::metadata::KIND {
+    if source.manifest.kind != or_source::SourceKind::Metadata {
         return Ok(None);
     }
     let cooks_to = or_source::metadata::cooked_name(&source.manifest);

@@ -57,7 +57,7 @@ pub(crate) fn overlay(
             picked = names_a_pick.then(|| lines.len() - 1);
             lines
         }
-        Some(doc) => vec![format!("{} · {}", doc.file_name(), doc.kind.info().noun)],
+        Some(doc) => vec![format!("{} · {}", doc.file_name(), doc.kind().info().noun)],
         None => vec![tr!("Nothing open").to_string()],
     };
     // ⚠ A mode that draws as another says so where it is read: the pill's tooltip alone is not seen.
@@ -105,7 +105,7 @@ fn preview_lines(state: &AppState) -> (Vec<String>, bool) {
             Some(format!(
                 "{}{entry} · {}",
                 doc.file_name(),
-                doc.kind.info().noun
+                doc.kind().info().noun
             ))
         })
         .take(NAMED)
@@ -117,7 +117,7 @@ fn preview_lines(state: &AppState) -> (Vec<String>, bool) {
     let gta6_model = crate::ui::panels::inspector::gta6_model_drawn(state);
     lines.extend(
         (gta6_model.and_then(|(doc, _)| state.document(doc)))
-            .map(|doc| format!("{} · {}", doc.file_name(), doc.kind.info().noun)),
+            .map(|doc| format!("{} · {}", doc.file_name(), doc.kind().info().noun)),
     );
     let skeleton = crate::render::viewport::bones::drawn_from(state);
     let bones = skeleton.and_then(|doc| state.document(doc));

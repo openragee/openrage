@@ -74,7 +74,7 @@ fn a_click_in_files_beside_an_edited_model(
     assert_eq!(state.active_workspace, Workspace::Model);
     state.navigation.reveal = Some(Location {
         doc: tree,
-        node: row,
+        node: row.raw(),
     });
     let ctx = accessible();
     let shown = settled(&ctx, state);

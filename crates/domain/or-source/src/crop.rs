@@ -19,7 +19,7 @@ use crate::asset::Source;
 use crate::json::canonical;
 use crate::optimise::Look;
 use crate::textures::{
-    compile, is_texture_file, mip_levels, surface_of_dds, Rules, Surface, DIR, KIND, RULES,
+    compile, is_texture_file, mip_levels, surface_of_dds, Rules, Surface, DIR, RULES,
 };
 use crate::Problem;
 
@@ -128,7 +128,7 @@ fn name_of(format: GrcTextureFormat) -> String {
 /// Refused, with nothing written, a source with a texture made from pictures and a texture the window cannot be cut from; a texture of four texels or fewer on a side is left as it is and listed.
 pub fn crop(dir: &Path, window: &Window, stop: &dyn Fn() -> bool) -> Result<Report, Vec<Problem>> {
     let source = Source::open(dir).map_err(|p| vec![p])?;
-    if source.manifest.kind != KIND {
+    if source.manifest.kind != crate::SourceKind::Textures {
         return Err(vec![Problem::new(format!(
             "this is a {} source, and only a textures source is cropped",
             source.manifest.kind

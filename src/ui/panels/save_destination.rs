@@ -11,7 +11,7 @@ pub fn draw(ctx: &egui::Context, state: &mut AppState) {
     let Some(choice) = state.save_destination.clone() else {
         return;
     };
-    let kind = state.document(choice.doc_id).map(|d| d.kind);
+    let kind = state.document(choice.doc_id).map(|d| d.kind());
     // ⚠ An answer the edit mode would refuse is offered as the change of mode it needs, so the question raises no refusal and nobody saves twice.
     let needs = |path: &Option<std::path::PathBuf>| {
         (path.as_deref()).and_then(|path| state.mode_a_write_needs(path))

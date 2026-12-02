@@ -87,7 +87,12 @@ pub fn selection(state: &AppState) -> Result<Target, &'static str> {
             let into = state
                 .files_view_folder(doc, kept)
                 .ok_or(crate::i18n::tr(NOTHING_SELECTED))?;
-            let mut rows = state.selection.selected_ids(doc);
+            let mut rows: Vec<RpfNodeId> = state
+                .selection
+                .selected_ids(doc)
+                .into_iter()
+                .map(RpfNodeId)
+                .collect();
             rows.retain(|&row| row != into);
             Ok(Target::Rows {
                 doc,
@@ -148,7 +153,7 @@ pub fn selection_or_folder_opened(state: &AppState) -> Result<Target, &'static s
     let opened = (state.active_document).filter(|&doc| {
         state
             .document(doc)
-            .is_some_and(|d| d.kind == DocumentKind::Folder)
+            .is_some_and(|d| d.kind() == DocumentKind::Folder)
     });
     match opened {
         Some(doc) if none_chosen => Ok(Target::Document(doc)),
@@ -202,10 +207,17 @@ fn in_files(state: &AppState) -> Result<Target, &'static str> {
             (state.document(doc)).is_some_and(|d| matches!(d.payload, DocPayload::Rpf(_)))
         })
         .ok_or(unselected)?;
-    let into = state.drop_folder_for(doc, focus).ok_or(unselected)?;
+    let into = state
+        .drop_folder_for(doc, RpfNodeId(focus))
+        .ok_or(unselected)?;
     Ok(Target::Rows {
         doc,
-        rows: state.selection.selected_ids(doc),
+        rows: state
+            .selection
+            .selected_ids(doc)
+            .into_iter()
+            .map(RpfNodeId)
+            .collect(),
         into,
         centre: false,
     })

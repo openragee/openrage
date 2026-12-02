@@ -141,8 +141,12 @@ mod tests {
         };
         let mut state = AppState::from_prefs(Prefs::default());
         let payload = DocPayload::Gta6Drawable(std::sync::Arc::new(Resource::Bound(bound)));
-        (state.documents).push(Document::new(1, Some("0x10.bound".into()), payload));
-        state.active_document = Some(1);
+        (state.documents).push(Document::new(
+            crate::state::DocumentId(1),
+            Some("0x10.bound".into()),
+            payload,
+        ));
+        state.active_document = Some(crate::state::DocumentId(1));
         state
     }
 
@@ -151,7 +155,7 @@ mod tests {
         let mut state = opened();
         let click = |state: &mut AppState, at: Vec3| {
             select_under(state, &looking_at(at, Vec3::NEG_Y, 10.0));
-            state.selection.selected(1)
+            state.selection.selected(crate::state::DocumentId(1))
         };
         // The second triangle of the geometry, which its matrix moves 4 along x, clear of the sphere.
         assert_eq!(
@@ -178,7 +182,11 @@ mod tests {
             "a click on nothing leaves the selection"
         );
 
-        let DocPayload::Gta6Drawable(resource) = &state.document(1).expect("open").payload else {
+        let DocPayload::Gta6Drawable(resource) = &state
+            .document(crate::state::DocumentId(1))
+            .expect("open")
+            .payload
+        else {
             panic!("not a GTA VI body");
         };
         let Resource::Bound(bound) = &**resource else {

@@ -6,8 +6,7 @@ mod common;
 use std::path::Path;
 
 use common::{declare, planned, snapshot};
-use or_io::gta5::shaders::shader_defs::ParamRemap;
-use or_project::{build, build_watched, BuildError, BuildStep, Plan, Watch};
+use or_project::{build, BuildError, BuildOptions, BuildStep, Plan, Watch};
 use serde_json::{json, Value};
 
 fn files(tag: &str) -> Vec<(String, Vec<u8>)> {
@@ -60,7 +59,8 @@ fn a_build_stopped_while_it_writes_leaves_the_last_good_build_and_no_half_writte
                 .collect();
         }
         let plan = plan_of(&project, &first, kind);
-        let done = build(&plan, out.path()).expect("the first build is written");
+        let done =
+            build(&plan, out.path(), &BuildOptions::default()).expect("the first build is written");
         let before = snapshot(&done.folder);
 
         // The same project changed, built again and stopped as it begins to write.
@@ -70,13 +70,13 @@ fn a_build_stopped_while_it_writes_leaves_the_last_good_build_and_no_half_writte
         }
         let plan = plan_of(&project, &second, kind);
         let watch = Watch::default();
-        let stopped = build_watched(
+        let stop = stop_when_writing(&watch);
+        let stopped = build(
             &plan,
             out.path(),
-            &ParamRemap::default(),
-            None,
-            &stop_when_writing(&watch),
-            &watch,
+            &BuildOptions::default()
+                .with_observe(&stop)
+                .with_watch(&watch),
         );
         assert!(
             matches!(stopped, Err(BuildError::Stopped)),

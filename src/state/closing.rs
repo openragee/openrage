@@ -57,7 +57,7 @@ impl AppState {
     pub(super) fn every_document_but_the_install(&self) -> Vec<DocumentId> {
         self.documents
             .iter()
-            .filter(|d| d.kind != DocumentKind::GameRoot)
+            .filter(|d| d.kind() != DocumentKind::GameRoot)
             .map(|d| d.id)
             .collect()
     }

@@ -79,7 +79,12 @@ fn a_build_that_fails_midway_leaves_the_previous_output_untouched() {
         ],
     );
     let root = dir.path().join("out");
-    let good = build(&planned(&project), &root).unwrap();
+    let good = build(
+        &planned(&project),
+        &root,
+        &or_project::BuildOptions::default(),
+    )
+    .unwrap();
     let before = snapshot(&good.folder);
 
     // Edit the project, plan it, and lose a file before the build reaches it: `a.lua` and
@@ -87,7 +92,8 @@ fn a_build_that_fails_midway_leaves_the_previous_output_untouched() {
     write(&project.folder().join("a.lua"), b"edited");
     let plan = planned(&project);
     std::fs::remove_file(project.folder().join("c.lua")).unwrap();
-    let failed = build(&plan, &root).expect_err("a file went missing");
+    let failed =
+        build(&plan, &root, &or_project::BuildOptions::default()).expect_err("a file went missing");
 
     assert!(matches!(failed, BuildError::Io { .. }), "{failed}");
     assert!(failed.to_string().contains("c.lua"), "{failed}");
@@ -121,7 +127,12 @@ fn a_file_an_asset_escrow_locks_ships_as_it_came_and_is_named_and_not_opened() {
     );
     let root = dir.path().join("out");
 
-    let built = build(&planned(&project), &root).expect("a locked file does not stop a build");
+    let built = build(
+        &planned(&project),
+        &root,
+        &or_project::BuildOptions::default(),
+    )
+    .expect("a locked file does not stop a build");
 
     assert_eq!(built.verification.problems, Vec::<String>::new());
     assert_eq!(built.verification.locked, ["stream/sealed.ytd"]);
@@ -158,7 +169,12 @@ fn a_built_folder_with_a_locked_file_is_read_as_the_build_read_it() {
         &[("a.lua", b"fine"), ("stream/sealed.ytd", &locked)],
     );
     let root = dir.path().join("out");
-    let built = build(&planned(&project), &root).expect("a locked file does not stop a build");
+    let built = build(
+        &planned(&project),
+        &root,
+        &or_project::BuildOptions::default(),
+    )
+    .expect("a locked file does not stop a build");
     assert_eq!(built.verification.locked, ["stream/sealed.ytd"]);
 
     let report = or_project::resource::check(&built.folder, &Default::default());
@@ -193,8 +209,12 @@ fn a_folder_that_openrage_did_not_build_is_never_replaced() {
     let before = snapshot(&root.join("pack"));
 
     for run in 1..=2 {
-        let refused =
-            build(&planned(&project), &root).expect_err(&format!("build {run} was allowed"));
+        let refused = build(
+            &planned(&project),
+            &root,
+            &or_project::BuildOptions::default(),
+        )
+        .expect_err(&format!("build {run} was allowed"));
         assert!(matches!(refused, BuildError::Refused(_)), "{refused}");
         assert!(
             refused.to_string().contains("did not build"),

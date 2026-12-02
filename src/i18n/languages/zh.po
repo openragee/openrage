@@ -12720,9 +12720,6 @@ msgstr[1] "其头部显示：{count} 个条目、目录结束于字节 {toc_end}
 msgid "The table's parts start at 0x40, {part_b} and {part_c}, and its index at {index}; its layout byte is {layout} and its index kind {kind}. Kind 1 indexes the entry rows alone; what the layout byte and the other kinds select is not known."
 msgstr "该表的各部分起始于 0x40、{part_b} 和 {part_c}，其索引位于 {index}；其布局字节为 {layout}，索引类型为 {kind}。类型 1 仅索引条目行；布局字节和其他类型所选择的内容未知。"
 
-msgid "its archives are RPF9, whose tables of contents are encrypted with a key OpenRage does not have, so none of them can be listed"
-msgstr "其归档为 RPF9，目录使用 OpenRage 没有的密钥加密，因此都无法列出"
-
 msgid "{folder} is {title}, which OpenRage does not support yet, so it was not opened as an install: {why}."
 msgstr "{folder} 是 {title}，OpenRage 尚不支持，因此未将其作为安装打开：{why}。"
 

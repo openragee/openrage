@@ -127,7 +127,7 @@ pub(super) fn edit(resource: &AnimResource, edit: &AnimEdit) -> Result<AnimResou
     }
     if let Relayout::Pose { dof, value } | Relayout::Insert { dof, value } = relayout {
         let kind = dofs.get(dof).map(|d| d.kind).ok_or_else(|| no_dof(dof))?;
-        constant_words(kind, value).map_err(|why| {
+        constant_words(kind.raw(), value).map_err(|why| {
             unwritten(format!(
                 "DOF {dof} of animation {:?}: {why}",
                 animation.name
@@ -151,7 +151,7 @@ pub(super) fn edit(resource: &AnimResource, edit: &AnimEdit) -> Result<AnimResou
         let mut list = Vec::with_capacity(DOF_LEN * dofs.len());
         for d in &dofs {
             list.extend(
-                [d.id, d.track, d.kind]
+                [d.id, d.track, d.kind.raw()]
                     .into_iter()
                     .flat_map(u32::to_le_bytes),
             );
@@ -250,7 +250,7 @@ fn relaid(
     let mut channels = channels_of(stream, read_dofs)?;
     let dof_of = |c: &Channel| usize::from(c.index >> 2);
     let held = |dof: usize, value: [f32; 4]| {
-        let kind = dofs.get(dof).map_or(u32::MAX, |d| d.kind);
+        let kind = dofs.get(dof).map_or(u32::MAX, |d| d.kind.raw());
         let index = u16::try_from(dof * 4)
             .map_err(|_| Bad::Layout("its DOF's directory entry passes 16 bits".into()))?;
         let words = constant_words(kind, value).map_err(Bad::Layout)?;

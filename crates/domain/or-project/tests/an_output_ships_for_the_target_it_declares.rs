@@ -40,7 +40,14 @@ fn a_file_an_asset_escrow_locks_ships_as_it_came_whatever_the_target_and_is_name
     let plans = planned(&project);
     assert!(plans[0].is_buildable(), "{:?}", plans[0].problems);
 
-    let (built, stopped) = build_all(&plans, &dir.path().join("out"));
+    let or_project::BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
+        &plans,
+        &dir.path().join("out"),
+        &or_project::BuildOptions::default(),
+    );
     assert!(stopped.is_none(), "{stopped:?}");
 
     let written = snapshot(&built[0].folder);

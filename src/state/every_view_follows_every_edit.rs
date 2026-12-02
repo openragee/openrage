@@ -40,13 +40,17 @@ fn embedding() -> Option<Embedding> {
                 continue;
             };
             let mut state = AppState::new();
-            let doc = Document::new(1, Some(path), DocPayload::Resource(asset));
+            let doc = Document::new(
+                crate::state::DocumentId(1),
+                Some(path),
+                DocPayload::Resource(asset),
+            );
             let TextureListing::Textures { textures, source } = textures_in(&doc.payload, None)
             else {
                 continue;
             };
             state.documents = vec![doc];
-            state.active_document = Some(1);
+            state.active_document = Some(crate::state::DocumentId(1));
             let names: Vec<String> = (build_meshes_for_active_document(&state).into_iter())
                 .filter_map(|upload| upload.texture_name)
                 .collect();
@@ -65,7 +69,7 @@ fn embedding() -> Option<Embedding> {
             let (bound, other, format) = (bound.clone(), other.clone(), *format);
             return Some(Embedding {
                 state,
-                doc: 1,
+                doc: crate::state::DocumentId(1),
                 source,
                 bound,
                 other,

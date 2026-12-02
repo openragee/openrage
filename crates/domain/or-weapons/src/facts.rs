@@ -146,13 +146,13 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
         .then(|| or_source::game_import::tree_digest(&dir).ok())
         .flatten();
     let defined =
-        (depth >= Depth::Open && described.kind == or_source::metadata::KIND).then(|| {
+        (depth >= Depth::Open && described.kind == or_source::SourceKind::Metadata).then(|| {
             std::fs::read(dir.join(or_source::metadata::XML))
                 .map_err(|e| format!("cannot be read: {e}"))
                 .and_then(|bytes| metadata::read(&bytes))
         });
     Fact::Source(Box::new(SourceFact {
-        kind: described.kind,
+        kind: described.kind.as_str().to_string(),
         name: described.name,
         extension: described.extension,
         bytes: described.bytes,

@@ -41,7 +41,7 @@ pub struct RpfEditSession {
 impl RpfEditSession {
     pub fn empty() -> Self {
         let root = RpfSessionNode {
-            id: 0,
+            id: RpfNodeId(0),
             parent: None,
             name: String::new(),
             kind: RpfSessionNodeKind::Directory,
@@ -58,9 +58,9 @@ impl RpfEditSession {
             archives: HashMap::new(),
             sorted: Mutex::new(HashMap::new()),
             crypto: Arc::new(NoOpCryptoProvider::new()),
-            root_id: 0,
-            next_id: 1,
-            next_archive_id: 0,
+            root_id: RpfNodeId(0),
+            next_id: RpfNodeId(1),
+            next_archive_id: ArchiveId(0),
         }
     }
 
@@ -206,7 +206,7 @@ impl RpfEditSession {
                 }
                 if let Ok(mut c) = self.cache.lock() {
                     if let Some(cached) = c.get(&id).cloned() {
-                        tracing::trace!(node_id = id, "disk body cache hit");
+                        tracing::trace!(node_id = %id, "disk body cache hit");
                         return Some(cached);
                     }
                 }
@@ -227,14 +227,14 @@ impl RpfEditSession {
                 }
                 if let Ok(mut c) = self.cache.lock() {
                     if let Some(cached) = c.get(&id).cloned() {
-                        tracing::trace!(node_id = id, "rpf body cache hit");
+                        tracing::trace!(node_id = %id, "rpf body cache hit");
                         return Some(cached);
                     }
                 }
                 let device = self.device(*archive_id)?;
                 match device.read_entry(*entry_index, BodyForm::Decoded) {
                     Ok(bytes) => {
-                        tracing::trace!(node_id = id, len = bytes.len(), "rpf body extracted");
+                        tracing::trace!(node_id = %id, len = bytes.len(), "rpf body extracted");
                         let arc = Arc::new(bytes);
                         if let Ok(mut c) = self.cache.lock() {
                             c.put(id, Arc::clone(&arc));
@@ -242,7 +242,7 @@ impl RpfEditSession {
                         Some(arc)
                     }
                     Err(e) => {
-                        tracing::warn!(node_id = id, error = %e, "rpf body extract failed");
+                        tracing::warn!(node_id = %id, error = %e, "rpf body extract failed");
                         None
                     }
                 }
@@ -549,9 +549,14 @@ impl RpfEditSession {
         fs_path: Option<PathBuf>,
     ) -> Result<ArchiveId, String> {
         let id = self.next_archive_id;
-        self.next_archive_id = (self.next_archive_id).checked_add(1).ok_or(tr!(
-            "Every archive id of this session is used; close it and open it again"
-        ))?;
+        self.next_archive_id = self
+            .next_archive_id
+            .raw()
+            .checked_add(1)
+            .map(ArchiveId)
+            .ok_or(tr!(
+                "Every archive id of this session is used; close it and open it again"
+            ))?;
         self.archives.insert(
             id,
             ArchiveSlot {
@@ -766,7 +771,7 @@ impl RpfEditSession {
 
     fn alloc_id(&mut self) -> RpfNodeId {
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = RpfNodeId(self.next_id.raw() + 1);
         id
     }
 
@@ -903,11 +908,20 @@ pub struct RpfEntryBinding {
     pub entry_id: RpfNodeId,
 }
 
+/// Whether an [`RpfDocument`] is an archive, a game installation root, or a loose folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RpfTreeKind {
+    #[default]
+    Archive,
+    GameRoot,
+    Folder,
+}
+
 pub struct RpfDocument {
     pub session: RpfEditSession,
     pub expanded: HashSet<u32>,
     pub focused_node: Option<RpfNodeId>,
-    pub is_game_root: bool,
+    pub tree_kind: RpfTreeKind,
     pub entry_documents: HashMap<RpfNodeId, DocumentId>,
 }
 
@@ -919,7 +933,7 @@ impl RpfDocument {
             session: RpfEditSession::from_archive(archive)?,
             expanded,
             focused_node: None,
-            is_game_root: false,
+            tree_kind: RpfTreeKind::Archive,
             entry_documents: HashMap::new(),
         })
     }
@@ -931,7 +945,7 @@ impl RpfDocument {
             session: RpfEditSession::from_game_root(install_root, crypto),
             expanded,
             focused_node: None,
-            is_game_root: true,
+            tree_kind: RpfTreeKind::GameRoot,
             entry_documents: HashMap::new(),
         }
     }
@@ -943,7 +957,7 @@ impl RpfDocument {
             session: RpfEditSession::from_game_root(folder, crypto),
             expanded,
             focused_node: None,
-            is_game_root: false,
+            tree_kind: RpfTreeKind::Folder,
             entry_documents: HashMap::new(),
         }
     }
@@ -955,7 +969,7 @@ impl Clone for RpfDocument {
             session: self.session.clone(),
             expanded: self.expanded.clone(),
             focused_node: self.focused_node,
-            is_game_root: self.is_game_root,
+            tree_kind: self.tree_kind,
             entry_documents: self.entry_documents.clone(),
         }
     }

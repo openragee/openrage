@@ -59,20 +59,26 @@ fn three_files() -> AppState {
     let entities = |names: &[&str]| names.iter().map(|n| record("CEntityDef", n)).collect();
     open(
         &mut state,
-        101,
+        crate::state::DocumentId(101),
         "CMapData",
         "entities",
         entities(&["a0", "a1", "a2"]),
     );
     open(
         &mut state,
-        102,
+        crate::state::DocumentId(102),
         "CMapData",
         "entities",
         entities(&["b0", "b1"]),
     );
     let rooms = vec![record("CMloRoomDef", "hall")];
-    open(&mut state, 103, "CMloArchetypeDef", "rooms", rooms);
+    open(
+        &mut state,
+        crate::state::DocumentId(103),
+        "CMloArchetypeDef",
+        "rooms",
+        rooms,
+    );
     state
 }
 
@@ -80,32 +86,48 @@ fn three_files() -> AppState {
 fn a_metadata_record_copied_from_one_file_pastes_into_another() {
     let mut state = three_files();
     let (a, b, c) = (101, 102, 103);
-    state.records_selected.set(a, &path("entities"), [1, 2]);
-    state.copy_records(a).expect("the copy");
-    state.records_selected.set(b, &path("entities"), [0]);
-    state.paste_records(b).expect("the paste");
+    state
+        .records_selected
+        .set(crate::state::DocumentId(a), &path("entities"), [1, 2]);
+    state
+        .copy_records(crate::state::DocumentId(a))
+        .expect("the copy");
+    state
+        .records_selected
+        .set(crate::state::DocumentId(b), &path("entities"), [0]);
+    state
+        .paste_records(crate::state::DocumentId(b))
+        .expect("the paste");
     assert_eq!(
-        names(&state, b, "entities"),
+        names(&state, crate::state::DocumentId(b), "entities"),
         ["b0", "a1", "a2", "b1"],
         "inserted after the selection"
     );
-    assert_eq!(names(&state, a, "entities"), ["a0", "a1", "a2"]);
+    assert_eq!(
+        names(&state, crate::state::DocumentId(a), "entities"),
+        ["a0", "a1", "a2"]
+    );
 
-    state.set_active_document(b);
+    state.set_active_document(crate::state::DocumentId(b));
     assert_eq!(state.undo().as_deref(), Some("Paste 2 record(s)"));
     assert_eq!(
-        names(&state, b, "entities"),
+        names(&state, crate::state::DocumentId(b), "entities"),
         ["b0", "b1"],
         "one Undo takes both out"
     );
 
-    state.records_selected.set(c, &path("rooms"), [0]);
+    state
+        .records_selected
+        .set(crate::state::DocumentId(c), &path("rooms"), [0]);
     let refused = state
-        .paste_records(c)
+        .paste_records(crate::state::DocumentId(c))
         .expect_err("an entity does not go among rooms");
     assert!(
         refused.contains("CMloRoomDef") && refused.contains("CEntityDef"),
         "the refusal names both types: {refused}"
     );
-    assert_eq!(names(&state, c, "rooms"), ["hall"]);
+    assert_eq!(
+        names(&state, crate::state::DocumentId(c), "rooms"),
+        ["hall"]
+    );
 }

@@ -61,7 +61,10 @@ const CORNER: [f32; 4] = [1.5, -2.25, 3.0, 0.125];
 /// Two blank drawables, the first with `CORNER` as its box's lower corner.
 fn two_drawables() -> (AppState, DocumentId, DocumentId) {
     let mut state = AppState::from_prefs(Prefs::default());
-    let (a, b) = (drawable(&mut state, 9001), drawable(&mut state, 9002));
+    let (a, b) = (
+        drawable(&mut state, crate::state::DocumentId(9001)),
+        drawable(&mut state, crate::state::DocumentId(9002)),
+    );
     let a_grid = grid(&state, a);
     for (part, v) in ["X", "Y", "Z", "W"].into_iter().zip(CORNER) {
         let at = row(&a_grid, &format!("BoundsBox > Min > {part}"));

@@ -19,11 +19,44 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::edit_history::Change;
-use super::rpf_session::{RpfDocument, RpfEntryBinding};
+use super::rpf_session::{RpfDocument, RpfEntryBinding, RpfTreeKind};
 
-pub type DocumentId = u64;
-pub type RpfNodeId = u64;
-pub type ArchiveId = u32;
+macro_rules! app_id {
+    ($($name:ident($inner:ty)),* $(,)?) => {
+        $(
+            #[repr(transparent)]
+            #[derive(
+                Debug,
+                Clone,
+                Copy,
+                PartialEq,
+                Eq,
+                PartialOrd,
+                Ord,
+                Hash,
+                Default,
+                serde::Serialize,
+                serde::Deserialize,
+            )]
+            #[serde(transparent)]
+            pub struct $name(pub $inner);
+
+            impl $name {
+                pub const fn raw(self) -> $inner {
+                    self.0
+                }
+            }
+
+            impl std::fmt::Display for $name {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    self.0.fmt(f)
+                }
+            }
+        )*
+    };
+}
+
+app_id!(DocumentId(u64), RpfNodeId(u64), ArchiveId(u32));
 
 mod script;
 
@@ -102,7 +135,6 @@ pub struct Document {
     pub id: DocumentId,
     pub path: Option<PathBuf>,
     pub name: String,
-    pub kind: DocumentKind,
     pub payload: DocPayload,
     pub rpf_entry_binding: Option<RpfEntryBinding>,
     pub dirty: bool,
@@ -126,7 +158,6 @@ pub struct Document {
 
 impl Document {
     pub fn new(id: DocumentId, path: Option<PathBuf>, payload: DocPayload) -> Self {
-        let kind = payload.kind();
         let shown = path
             .as_deref()
             .and_then(super::rpf_archive_open::tree_open::shown);
@@ -139,7 +170,6 @@ impl Document {
             id,
             path,
             name,
-            kind,
             payload,
             rpf_entry_binding: None,
             dirty: false,
@@ -155,6 +185,10 @@ impl Document {
             rebuild: Default::default(),
             history: Default::default(),
         }
+    }
+
+    pub fn kind(&self) -> DocumentKind {
+        self.payload.kind()
     }
 
     pub fn edit_epoch(&self) -> u64 {
@@ -283,7 +317,7 @@ impl Document {
     fn unwritten_archives(&self) -> Option<bool> {
         match &self.payload {
             DocPayload::Rpf(rpf)
-                if matches!(self.kind, DocumentKind::GameRoot | DocumentKind::Folder) =>
+                if matches!(self.kind(), DocumentKind::GameRoot | DocumentKind::Folder) =>
             {
                 Some(!rpf.session.dirty_archive_ids().is_empty())
             }
@@ -328,7 +362,8 @@ impl Document {
         self.history.saved_at(self.history.at());
     }
 
-    pub fn new_game_root(id: DocumentId, install_root: PathBuf, doc: RpfDocument) -> Self {
+    pub fn new_game_root(id: DocumentId, install_root: PathBuf, mut doc: RpfDocument) -> Self {
+        doc.tree_kind = RpfTreeKind::GameRoot;
         let name = install_root
             .file_name()
             .and_then(|s| s.to_str())
@@ -336,12 +371,12 @@ impl Document {
             .to_string();
         Self {
             name,
-            kind: DocumentKind::GameRoot,
             ..Self::new(id, Some(install_root), DocPayload::Rpf(doc))
         }
     }
 
-    pub fn new_folder(id: DocumentId, folder: PathBuf, doc: RpfDocument) -> Self {
+    pub fn new_folder(id: DocumentId, folder: PathBuf, mut doc: RpfDocument) -> Self {
+        doc.tree_kind = RpfTreeKind::Folder;
         let name = folder
             .file_name()
             .and_then(|s| s.to_str())
@@ -349,7 +384,6 @@ impl Document {
             .to_string();
         Self {
             name,
-            kind: DocumentKind::Folder,
             ..Self::new(id, Some(folder), DocPayload::Rpf(doc))
         }
     }

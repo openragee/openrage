@@ -445,8 +445,8 @@ fn every_context_menu_offers_its_app_commands_with_the_registrys_label_binding_a
     };
     open(&mut state, shell, in_files, "pack.rpf", menu);
 
-    state.selection.select(doc, notes);
-    state.selection.toggle(doc, big);
+    state.selection.select(doc, notes.raw());
+    state.selection.toggle(doc, big.raw());
     let menu = Menu {
         name: "two rows selected in Files",
         target: rows(&state, vec![notes, big], false),
@@ -491,7 +491,10 @@ fn every_context_menu_offers_its_app_commands_with_the_registrys_label_binding_a
     };
     open(&mut state, shell, in_the_centre, "model.ydr", menu);
 
-    let place = state.place_of(crate::state::navigation::Location { doc, node: props });
+    let place = state.place_of(crate::state::navigation::Location {
+        doc,
+        node: props.raw(),
+    });
     (state.prefs.explorer).toggle_favourite(place.expect("a folder on disk has a place"));
     let mut favourite_folder = file_row.clone();
     favourite_folder.retain(|&a| a != ExportAs && !compare.contains(&a));
@@ -743,7 +746,7 @@ fn a_command_acts_on_the_row_clicked_in_a_menu_and_on_the_selection_from_the_pal
         .expect("a file");
     let ws = state.active_workspace;
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::FILES);
-    state.selection.select(doc, a);
+    state.selection.select(doc, a.raw());
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let renaming = |state: &mut AppState| {
@@ -799,7 +802,7 @@ fn a_command_acts_on_the_row_clicked_in_a_menu_and_on_the_selection_from_the_pal
         "the menu renames the row clicked"
     );
     // ⚠ The right click selected b, as Explorer's does; a again, so the selection is not the row clicked.
-    state.selection.select(doc, a);
+    state.selection.select(doc, a.raw());
 
     let rename = (commands::all(&state).into_iter())
         .find(|command| command.label == "Rename")
@@ -867,7 +870,15 @@ fn gta6_drawable(state: &mut AppState) -> (DocumentId, String) {
     let crate::state::TextureListing::Textures { textures, .. } = listing else {
         panic!("a drawable lists the textures it binds");
     };
-    let id = state.documents.iter().map(|d| d.id).max().unwrap_or(0) + 1;
+    let id = DocumentId(
+        state
+            .documents
+            .iter()
+            .map(|d| d.id.raw())
+            .max()
+            .unwrap_or(0)
+            + 1,
+    );
     let path = std::path::PathBuf::from("0x10.drawable");
     (state.documents).push(crate::state::Document::new(id, Some(path), payload));
     state.set_active_document(id);

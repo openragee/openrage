@@ -34,12 +34,13 @@ pub use expressions_layout::{
     write_edited_expressions,
 };
 pub use matcher::{
-    Matcher, MatcherClass, MatcherClip, MatcherDatabase, MatcherEntry, MatcherFeature, MatcherLevel,
+    Matcher, MatcherClass, MatcherClip, MatcherDatabase, MatcherEntry, MatcherFeature,
+    MatcherFeatureKind, MatcherLevel,
 };
 pub use metadata::{known_name, Attribute, AttributeValue, Record};
 pub use motion::{
-    ArrayHead, Database, Grid, Motion, MotionGroup, Parameter, ParameterItem, ParameterObject,
-    PhaseCurve, TimeWarp, Typed, Weight,
+    ArrayHead, Database, Grid, Motion, MotionGroup, MotionKind, Parameter, ParameterItem,
+    ParameterObject, ParameterObjectKind, PhaseCurve, TimeWarp, Typed, Weight,
 };
 pub use signature::{clip_signatures, dof_signature};
 pub use write::{edit, edit_in_extent, reencode, rename_clip, AnimEdit};
@@ -339,6 +340,49 @@ pub struct Animation {
     pub blocks: Vec<Block>,
 }
 
+/// The value type of a GTA VI animation degree of freedom, lossless over unmeasured codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DofKind {
+    /// `0`: quaternion rotation (4 components; 1, 4 or 5 directory entries).
+    Rotation,
+    /// `2`: 3-component vector (translation or scale; 1 or 3 directory entries).
+    Vector3,
+    /// `3`: 2-component vector (2 directory entries).
+    Vector2,
+    /// `4`: scalar float (1 directory entry).
+    Scalar,
+    /// Any other raw DOF type code.
+    Other(u32),
+}
+
+impl DofKind {
+    pub const fn from_raw(raw: u32) -> Self {
+        match raw {
+            0 => Self::Rotation,
+            2 => Self::Vector3,
+            3 => Self::Vector2,
+            4 => Self::Scalar,
+            other => Self::Other(other),
+        }
+    }
+
+    pub const fn raw(self) -> u32 {
+        match self {
+            Self::Rotation => 0,
+            Self::Vector3 => 2,
+            Self::Vector2 => 3,
+            Self::Scalar => 4,
+            Self::Other(other) => other,
+        }
+    }
+}
+
+impl std::fmt::Display for DofKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.raw())
+    }
+}
+
 /// One degree of freedom: a 32-bit id, a track word and a type code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dof {
@@ -347,7 +391,7 @@ pub struct Dof {
     /// The hash of a GTA V track name in camelCase where [`Dof::track_name`] finds one.
     pub track: u32,
     /// 0, 2, 3 or 4, with 1, 4 or 5, then 1 or 3, then 2, then 1 directory entries.
-    pub kind: u32,
+    pub kind: DofKind,
 }
 
 /// The track name whose hash `word` is, among those known.
@@ -1122,7 +1166,7 @@ impl Section<'_> {
             animation.dofs.push(Dof {
                 id: self.u32("DOF", dof)?,
                 track: self.u32("DOF", dof + 4)?,
-                kind: self.u32("DOF", dof + 8)?,
+                kind: DofKind::from_raw(self.u32("DOF", dof + 8)?),
             });
         }
         let pointers = self.array("block list", at + 0x50, 8)?;
@@ -1339,11 +1383,11 @@ fn rewrite(mut stream: CrBlockStream, dofs: &[Dof]) -> Result<Block, Bad> {
     }
     for (i, (dof, &count)) in dofs.iter().zip(&entries).enumerate() {
         let measured = match dof.kind {
-            0 => [1, 4, 5].contains(&count),
-            2 => [1, 3].contains(&count),
-            3 => count == 2,
-            4 => count == 1,
-            _ => false,
+            DofKind::Rotation => [1, 4, 5].contains(&count),
+            DofKind::Vector3 => [1, 3].contains(&count),
+            DofKind::Vector2 => count == 2,
+            DofKind::Scalar => count == 1,
+            DofKind::Other(_) => false,
         };
         if !measured {
             return Err(bad(format!(

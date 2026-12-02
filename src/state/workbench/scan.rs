@@ -209,14 +209,14 @@ pub fn read(ask: &Ask) -> Scan {
                 true => clothing.clone(),
                 false => Vec::new(),
             };
-            let made = or_content::plans_given(
-                &ask.container,
-                &output.id,
-                &ask.folder,
-                &held,
-                &cookable,
-                planned_for_it,
-            )
+            let made = or_content::plans_given(or_content::PlanInputs {
+                container: &ask.container,
+                output: &output.id,
+                folder: &ask.folder,
+                held: &held,
+                folders: &cookable,
+                made: planned_for_it,
+            })
             .ok()?;
             let root = build_root(&ask.project);
             // ⚠ The clothing is read once for the output, and only when a plugin asked for it.
@@ -385,11 +385,11 @@ fn source_row(folder: &Path, shadow: &Path, content: &str) -> AssetRow {
     };
     let manifest = &source.manifest;
     // ⚠ The cook's own naming: a drawable source compiles to a .ydr, a drawables source to a .ydd, a fragment to a .yft, a bounds source to a .ybn, a paths source to a .ynd, and a metadata source to the extension its manifest states.
-    let is_model = models::fixed_file(&manifest.kind).is_some();
-    let is_metadata = manifest.kind == metadata::KIND;
-    let is_particles = manifest.kind == particles::KIND;
-    let is_bounds = manifest.kind == bounds::KIND;
-    let is_paths = manifest.kind == paths::KIND;
+    let is_model = manifest.kind.is_model();
+    let is_metadata = manifest.kind == or_source::SourceKind::Metadata;
+    let is_particles = manifest.kind == or_source::SourceKind::Particles;
+    let is_bounds = manifest.kind == or_source::SourceKind::Bounds;
+    let is_paths = manifest.kind == or_source::SourceKind::Paths;
     let cooked = if is_model {
         models::output_name(manifest)
     } else if is_particles {
@@ -424,7 +424,7 @@ fn source_row(folder: &Path, shadow: &Path, content: &str) -> AssetRow {
     AssetRow {
         key,
         name: manifest.name.clone(),
-        kind: format!("{} source", capitalised(&manifest.kind)),
+        kind: format!("{} source", capitalised(manifest.kind.as_str())),
         content: content.to_string(),
         kept: Kept::Source,
         path: folder.to_path_buf(),
@@ -439,7 +439,7 @@ fn source_row(folder: &Path, shadow: &Path, content: &str) -> AssetRow {
         output: Some(output),
         textures: listed,
         target,
-        source_kind: Some(manifest.kind.clone()),
+        source_kind: Some(manifest.kind.as_str().to_string()),
         from_game: manifest.origin.from_game,
         origin: Some(origin_key(&manifest.origin)),
     }

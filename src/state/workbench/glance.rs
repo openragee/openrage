@@ -66,7 +66,7 @@ impl Want {
     pub fn of_file(file: PathBuf) -> Option<Self> {
         if file.is_dir() {
             let described = or_source::cook::describe(&file).ok()?;
-            return (described.kind == or_source::textures::KIND).then_some(Self {
+            return (described.kind == or_source::SourceKind::Textures).then_some(Self {
                 file,
                 bytes: Some(described.bytes),
             });

@@ -128,11 +128,11 @@ fn delete_pressed_with_several_rows_selected_says_why_nothing_was_deleted() {
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::FILES);
     state.selection.select(
         doc,
-        super::the_files_view_in_the_centre::node(&state, doc, "notes.txt"),
+        super::the_files_view_in_the_centre::node(&state, doc, "notes.txt").raw(),
     );
     state.selection.toggle(
         doc,
-        super::the_files_view_in_the_centre::node(&state, doc, "big.bin"),
+        super::the_files_view_in_the_centre::node(&state, doc, "big.bin").raw(),
     );
     assert!(
         state.toasts.iter().next().is_none(),
@@ -321,7 +321,7 @@ fn a_drawable_of_one_model(state: &mut AppState) -> DocumentId {
     drawable.lod_group.lods[0].models.push(Box::new(
         or_io::gta5::GrmModel::<or_io::decl::Gen8>::default(),
     ));
-    state.active_workspace = state.document(doc).expect("open").kind.info().workspace;
+    state.active_workspace = state.document(doc).expect("open").kind().info().workspace;
     doc
 }
 
@@ -443,7 +443,7 @@ fn a_dictionary_of_one_texture(state: &mut AppState, enhanced: bool) -> super::D
     };
     let payload = super::DocPayload::Resource(asset);
     let doc = state.insert_document(PathBuf::from("probe.ytd"), payload.clone(), None, None);
-    state.active_workspace = state.document(doc).expect("open").kind.info().workspace;
+    state.active_workspace = state.document(doc).expect("open").kind().info().workspace;
     payload
 }
 

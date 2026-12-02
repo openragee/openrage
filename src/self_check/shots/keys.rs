@@ -156,11 +156,16 @@ mod tests {
         let mut state = AppState::from_prefs(Prefs::default());
         state.documents.clear();
         let payload = DocPayload::Text(TextDocument::decode(b"as edited"));
+        state.documents.push(Document::new(
+            crate::state::DocumentId(1),
+            Some(path.clone()),
+            payload,
+        ));
+        state.set_active_document(crate::state::DocumentId(1));
         state
-            .documents
-            .push(Document::new(1, Some(path.clone()), payload));
-        state.set_active_document(1);
-        state.document_mut(1).expect("just pushed").mark_edited();
+            .document_mut(crate::state::DocumentId(1))
+            .expect("just pushed")
+            .mark_edited();
 
         let (key, held) = key_step("key ctrl+s");
         let ctx = egui::Context::default();

@@ -203,7 +203,7 @@ pub fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_serv
     use or_io::decl::File;
     use or_maps::operation::PoseData;
     use or_project::content::Content;
-    use or_project::{build_with, plan_with, Container, Module, Origin, Output};
+    use or_project::{build, plan_with, BuildOptions, Container, Module, Origin, Output};
 
     let (_fixture, _scratch, folder, mut session) = opened();
     let source = Address(OWN_SOURCE.to_owned());
@@ -249,7 +249,8 @@ pub fn an_object_added_to_the_projects_own_map_ships_in_a_build_for_a_fivem_serv
         or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
     };
     let root = folder.join("build");
-    let built = build_with(&planned, &root, &Default::default(), Some(&cooker)).expect("it builds");
+    let built =
+        build(&planned, &root, &BuildOptions::default().with_cook(&cooker)).expect("it builds");
     assert_eq!(built.verification.problems, Vec::<String>::new());
     let shipped = std::fs::read(built.folder.join("stream/world_added.ymap")).expect("the map");
     let map = or_io::meta::typed::CMapData::from_bytes(&shipped).expect("a map file");

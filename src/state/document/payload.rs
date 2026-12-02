@@ -5,7 +5,7 @@ use or_io::gta5::shaders::fxc::GrcEffect;
 use or_io::gta5::text::Gxt2;
 
 use super::{DatTable, DocumentKind, HexDocument, MetaDocument, RelDocument, TextDocument};
-use crate::state::rpf_session::RpfDocument;
+use crate::state::rpf_session::{RpfDocument, RpfTreeKind};
 
 /// A `.fxc`, and the bytes its DXBC blobs are located inside.
 ///
@@ -95,7 +95,11 @@ impl DocPayload {
             DocPayload::MoveNetwork(_) => DocumentKind::MoveNetwork,
             DocPayload::Dds(_) => DocumentKind::Dds,
             DocPayload::Ttpf(_) => DocumentKind::Ttpf,
-            DocPayload::Rpf(_) => DocumentKind::Rpf,
+            DocPayload::Rpf(rpf) => match rpf.tree_kind {
+                RpfTreeKind::Archive => DocumentKind::Rpf,
+                RpfTreeKind::GameRoot => DocumentKind::GameRoot,
+                RpfTreeKind::Folder => DocumentKind::Folder,
+            },
             DocPayload::Rpf9(_) => DocumentKind::Rpf9,
             DocPayload::Gta6Anim(_) => DocumentKind::Gta6Anim,
             DocPayload::Gta6Drawable(_) => DocumentKind::Gta6Drawable,
@@ -109,20 +113,20 @@ impl DocPayload {
             DocPayload::Hex(_) => DocumentKind::Hex,
             DocPayload::Compare(_) => DocumentKind::Compare,
             DocPayload::Resource(asset) => DocumentKind::of_asset(asset),
-            DocPayload::Registered { format, .. } => DocumentKind::Registered(format.resource),
+            DocPayload::Registered { format, .. } => DocumentKind::for_resource(format.resource),
         }
     }
 
-    pub fn generation(&self) -> or_io::Generation {
+    pub fn generation(&self) -> Option<or_io::Generation> {
         match self {
-            DocPayload::Resource(asset) => asset.target(),
-            DocPayload::Registered { format, .. } => format.target,
-            _ => or_io::Generation::Gen8,
+            DocPayload::Resource(asset) => Some(asset.target()),
+            DocPayload::Registered { format, .. } => Some(format.target),
+            _ => None,
         }
     }
 
     pub fn is_enhanced(&self) -> bool {
-        self.generation().is_gen9()
+        self.generation().is_some_and(or_io::Generation::is_gen9)
     }
 
     /// The text a find reads: a text document's, or the source of a GTA VI script.

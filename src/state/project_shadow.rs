@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     fn open(state: &mut AppState, path: &Path) -> DocumentId {
-        let id = state.documents.len() as DocumentId + 1;
+        let id = DocumentId(state.documents.len() as u64 + 1);
         state.documents.push(Document::new(
             id,
             Some(path.to_path_buf()),

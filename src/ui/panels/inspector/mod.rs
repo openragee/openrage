@@ -217,7 +217,7 @@ fn draw_facts(ui: &mut egui::Ui, state: &AppState, doc_id: DocumentId) {
     let Some(doc) = state.document(doc_id) else {
         return;
     };
-    ui.heading(doc.kind.info().noun);
+    ui.heading(doc.kind().info().noun);
     ui.separator();
     grid(ui, "document_facts", |ui| {
         row(ui, "Name", &doc.name);
@@ -229,7 +229,7 @@ fn draw_facts(ui: &mut egui::Ui, state: &AppState, doc_id: DocumentId) {
 
 /// The kind's own Inspector body, which an Enhanced file has only where the body reads both targets.
 fn body_for(doc: &crate::state::Document) -> Option<capabilities::InspectorFn> {
-    if doc.payload.is_enhanced() && doc.kind != DocumentKind::Ypt {
+    if doc.payload.is_enhanced() && doc.kind() != DocumentKind::Ypt {
         return None;
     }
     capabilities::for_payload(&doc.payload).and_then(|row| row.inspector)
@@ -257,8 +257,8 @@ fn draw_described_root(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::s
         };
         (
             summary,
-            or_io::gta5::formats::format(doc.kind.extension()).is_some(),
-            doc.kind.info().noun.to_ascii_lowercase(),
+            or_io::gta5::formats::format(doc.kind().extension()).is_some(),
+            doc.kind().info().noun.to_ascii_lowercase(),
             selected.map(|p| p.to_string()),
         )
     };
@@ -718,7 +718,7 @@ fn draw_header(ui: &mut egui::Ui, state: &mut AppState) {
 /// to select and is pinned so its pose plays on a model in the Model view.
 fn pin_target(state: &AppState) -> Option<(DocumentId, u64)> {
     let doc = state.active_document()?;
-    let whole = (doc.kind == DocumentKind::Gta6Anim).then_some(DOC_ROOT_SEL);
+    let whole = (doc.kind() == DocumentKind::Gta6Anim).then_some(DOC_ROOT_SEL);
     let sel = state.selection.selected(doc.id).or(whole)?;
     Some((doc.id, sel))
 }

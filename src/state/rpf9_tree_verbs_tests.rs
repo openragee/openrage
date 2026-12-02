@@ -251,7 +251,7 @@ pub(crate) fn stored_sections(bytes: &[u8], name: &str) -> Rpf9Sections {
     Rpf9Sections::of(&find, &body).expect("a resource")
 }
 
-pub(crate) const DOC: DocumentId = 9_100;
+pub(crate) const DOC: DocumentId = crate::state::DocumentId(9_100);
 
 /// An app showing `tree` as the archive at `path` opened on its own.
 pub(crate) fn showing(path: PathBuf, tree: RpfDocument) -> AppState {

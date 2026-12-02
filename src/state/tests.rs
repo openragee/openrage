@@ -63,7 +63,7 @@ fn test_save_entry_backed_doc_writes_to_parent_rpf_session() {
             session,
             expanded: Default::default(),
             focused_node: None,
-            is_game_root: false,
+            tree_kind: Default::default(),
             entry_documents: Default::default(),
         }),
     );

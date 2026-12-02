@@ -4,7 +4,7 @@ use super::{corpus, meta_corpus, run, Flow, Step};
 
 /// What the tab in front is, in the app's own words for its kind.
 fn kind(at: &Flow) -> String {
-    (at.shell.state.active_document()).map_or(String::new(), |d| format!("{:?}", d.kind))
+    (at.shell.state.active_document()).map_or(String::new(), |d| format!("{:?}", d.kind()))
 }
 
 fn opens_saves_and_opens_again(at: &mut Flow, path: Result<std::path::PathBuf, String>) -> Step {
@@ -26,7 +26,7 @@ fn opens_saves_and_opens_again(at: &mut Flow, path: Result<std::path::PathBuf, S
         "opened as {opened} in the {} workspace",
         ws.label()
     ));
-    let handled = (at.shell.state.active_document()).is_some_and(|d| ws.handles_kind(d.kind));
+    let handled = (at.shell.state.active_document()).is_some_and(|d| ws.handles_kind(d.kind()));
     if !handled {
         at.note(format!(
             "a .{extension} opens on the {} workspace, which does not draw it",

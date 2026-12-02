@@ -658,10 +658,12 @@ mod tests {
     fn opened() -> AppState {
         let mut state = AppState::from_prefs(Prefs::default());
         let payload = DocPayload::Resource(or_io::Asset::Drawable(square()));
-        state
-            .documents
-            .push(Document::new(1, Some("square.ydr".into()), payload));
-        state.active_document = Some(1);
+        state.documents.push(Document::new(
+            crate::state::DocumentId(1),
+            Some("square.ydr".into()),
+            payload,
+        ));
+        state.active_document = Some(crate::state::DocumentId(1));
         state
     }
 

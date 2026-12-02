@@ -7,9 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{garment, JBIB};
-use or_io::gta5::shaders::shader_defs::ParamRemap;
 use or_project::reference::Reference;
-use or_project::{build_all_with, Container, Cook, Module, Origin, Output, Plan, Project, Target};
+use or_project::{
+    build_all, BatchBuilt, BuildOptions, Container, Cook, Module, Origin, Output, Plan, Project,
+    Target,
+};
 use or_source::game_import::{decompile, Facts as GameFacts};
 use or_source::sample;
 use or_wardrobe::measure::{measure, Measure};
@@ -272,11 +274,13 @@ fn the_same_garment_is_built_for_legacy_and_for_enhanced_from_one_source() {
     for output in ["out0", "out1"] {
         let plans = plans(&project, output).unwrap();
         assert!(plans[0].is_buildable(), "{:?}", plans[0].problems);
-        let (built, stopped) = build_all_with(
+        let BatchBuilt {
+            built,
+            error: stopped,
+        } = build_all(
             &plans,
             root.path(),
-            &ParamRemap::default(),
-            Some(&cook as &Cook),
+            &BuildOptions::default().with_cook(&cook as &Cook),
         );
         assert!(stopped.is_none(), "{output}: {stopped:?}");
         let mut seen = Vec::new();

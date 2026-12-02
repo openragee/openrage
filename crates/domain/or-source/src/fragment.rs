@@ -158,9 +158,9 @@ fn write_folder(dir: &Path, inputs: &Inputs) -> std::io::Result<()> {
 impl Inputs {
     pub fn read(source: &Source) -> Result<Self, Vec<Problem>> {
         let manifest = source.manifest.clone();
-        if manifest.kind != KIND {
+        if manifest.kind != crate::SourceKind::Fragment {
             return Err(vec![problem(
-                format!("{:?} is not a fragment source", manifest.kind),
+                format!("{:?} is not a fragment source", manifest.kind.as_str()),
                 MANIFEST,
             )]);
         }

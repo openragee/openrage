@@ -272,9 +272,9 @@ impl SaveCheck for FormatSaveCheck {
 
 pub(super) fn save_check(doc: &Document) -> Option<FormatSaveCheck> {
     let image = doc.resource.as_ref()?;
-    let format = or_io::gta5::formats::format(doc.kind.extension())?;
+    let format = or_io::gta5::formats::format(doc.kind().extension())?;
     let target = format.target_of_version(image.seal.version()).ok()?;
-    let handler = super::payload_handlers::handler_for(doc.kind.resource_type()?, target)?;
+    let handler = super::payload_handlers::handler_for(doc.kind().resource_type()?, target)?;
     Some(FormatSaveCheck {
         path: doc.path.clone().unwrap_or_else(|| PathBuf::from(&doc.name)),
         seal: image.seal.clone(),
@@ -552,7 +552,7 @@ impl AppState {
             } else {
                 None
             };
-        let kind = doc.kind;
+        let kind = doc.kind();
         let wasm = match std::fs::read(&plugin.wasm) {
             Ok(wasm) => wasm,
             Err(e) => return not_run(format!("{}: {e}", plugin.wasm.display())),

@@ -831,20 +831,21 @@ impl AppState {
         if let Some(existing) = self
             .documents
             .iter()
-            .find(|d| d.kind == DocumentKind::GameRoot)
+            .find(|d| d.kind() == DocumentKind::GameRoot)
         {
             if existing.path.as_deref() == Some(install_root.as_path()) {
                 return existing.id;
             }
         }
-        self.documents.retain(|d| d.kind != DocumentKind::GameRoot);
+        self.documents
+            .retain(|d| d.kind() != DocumentKind::GameRoot);
 
         let doc = RpfDocument::new_game_root(install_root.clone(), self.keys.provider());
         let id = self.alloc_doc_id();
         let document = Document::new_game_root(id, install_root, doc);
         let root_node = match &document.payload {
             DocPayload::Rpf(rpf) => rpf.session.root_id(),
-            _ => 0,
+            _ => RpfNodeId(0),
         };
         self.documents.insert(0, document);
         self.request_expand(id, root_node);
@@ -859,11 +860,9 @@ impl AppState {
             ));
             return;
         }
-        if let Some(existing) = self
-            .documents
-            .iter()
-            .find(|d| d.kind == DocumentKind::Folder && d.path.as_deref() == Some(folder.as_path()))
-        {
+        if let Some(existing) = self.documents.iter().find(|d| {
+            d.kind() == DocumentKind::Folder && d.path.as_deref() == Some(folder.as_path())
+        }) {
             let id = existing.id;
             self.set_active_document(id);
             return;
@@ -874,12 +873,12 @@ impl AppState {
         let document = Document::new_folder(id, folder.clone(), doc);
         let root_node = match &document.payload {
             DocPayload::Rpf(rpf) => rpf.session.root_id(),
-            _ => 0,
+            _ => RpfNodeId(0),
         };
         let insert_at = self
             .documents
             .iter()
-            .position(|d| d.kind != DocumentKind::GameRoot)
+            .position(|d| d.kind() != DocumentKind::GameRoot)
             .unwrap_or(self.documents.len());
         self.documents.insert(insert_at, document);
         self.set_active_document(id);
@@ -950,7 +949,7 @@ impl AppState {
     }
 
     fn alloc_doc_id(&self) -> DocumentId {
-        self.next_doc_id.fetch_add(1, Ordering::Relaxed)
+        DocumentId(self.next_doc_id.fetch_add(1, Ordering::Relaxed))
     }
 
     pub fn active_document(&self) -> Option<&Document> {
@@ -1039,11 +1038,11 @@ impl AppState {
     pub fn set_active_document(&mut self, id: DocumentId) {
         self.remember_where_the_front_document_is_seen(id);
         if let Some(doc) = self.document(id) {
-            let back = doc.seen_in.filter(|ws| ws.handles_kind(doc.kind));
+            let back = doc.seen_in.filter(|ws| ws.handles_kind(doc.kind()));
             if let Some(ws) = back {
                 self.active_workspace = ws;
-            } else if !self.active_workspace.handles_kind(doc.kind) {
-                self.active_workspace = Workspace::for_kind(doc.kind);
+            } else if !self.active_workspace.handles_kind(doc.kind()) {
+                self.active_workspace = Workspace::for_kind(doc.kind());
             }
             self.active_document = Some(id);
             self.hide_start_page();
@@ -1057,9 +1056,9 @@ impl AppState {
             if let (Some(path), None, false) = (
                 doc.path.clone(),
                 doc.rpf_entry_binding,
-                workbench::is_a_place(doc.kind),
+                workbench::is_a_place(doc.kind()),
             ) {
-                self.project_carried.member(&path, doc.kind);
+                self.project_carried.member(&path, doc.kind());
             }
         }
         self.drop_document(id);
@@ -1124,7 +1123,7 @@ impl AppState {
         if rpf9_scan::scanned_body(&path).is_some() {
             doc.read_only = Some(rpf9_scan::READ_ONLY_BODY);
         }
-        let kind = doc.kind;
+        let kind = doc.kind();
         self.name_index.absorb(&doc.payload);
         if let Some((names, keys)) =
             ttpf_document::texture_naming_work(&self.documents, &doc.payload)
@@ -1195,7 +1194,7 @@ impl AppState {
         // would silently no-op.
         doc.mark_edited();
         doc.name = format!("Untitled.{}", kind.extension());
-        let kind = doc.kind;
+        let kind = doc.kind();
         self.documents.push(doc);
         self.active_document = Some(id);
         if !self.active_workspace.handles_kind(kind) {

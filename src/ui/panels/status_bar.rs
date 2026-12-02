@@ -100,7 +100,7 @@ fn draw_installs_found(ui: &mut egui::Ui, state: &mut AppState) {
         let current = state.prefs.active_game == Some(game) && open_root.as_ref() == Some(&root);
         let row = ui
             .add_enabled(
-                game.profile().is_supported() || crate::state::gta_vi::read_by_scan(game),
+                game.profile().is_supported(),
                 egui::Button::selectable(current, format!("{}   {}", game.label(), root.display())),
             )
             .on_disabled_hover_text(game.profile().description());
@@ -143,7 +143,7 @@ fn draw_left(ui: &mut egui::Ui, state: &mut AppState) {
                 tr!("{left} compared with {right}", left = left, right = right)
             }
             // ⚠ The install is not the project's, and a bare path after the project's Build button reads as where the project is.
-            _ if doc.kind == DocumentKind::GameRoot => {
+            _ if doc.kind() == DocumentKind::GameRoot => {
                 tr!("Game folder: {path}", path = elide_middle(&path, 80))
             }
             _ => elide_middle(&path, 80),
@@ -623,10 +623,14 @@ mod tests {
             places: ["C:\\mods\\a.ymt".into(), "C:\\mods\\b.ymt".into()],
             found: Found::Lines(Vec::new()),
         };
-        let mut doc = crate::state::Document::new(7, None, DocPayload::Compare(comparison));
+        let mut doc = crate::state::Document::new(
+            crate::state::DocumentId(7),
+            None,
+            DocPayload::Compare(comparison),
+        );
         doc.name = "a.ymt ↔ b.ymt".into();
         state.documents.push(doc);
-        state.set_active_document(7);
+        state.set_active_document(crate::state::DocumentId(7));
 
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -704,10 +708,10 @@ mod tests {
         let file = state.new_empty_document(DocumentKind::Text);
         state.document_mut(file).expect("open").rpf_entry_binding = Some(RpfEntryBinding {
             parent_doc_id: old,
-            entry_id: 1,
+            entry_id: crate::state::RpfNodeId(1),
         });
         if let Some(DocPayload::Rpf(rpf)) = state.document_mut(old).map(|d| &mut d.payload) {
-            rpf.entry_documents.insert(1, file);
+            rpf.entry_documents.insert(crate::state::RpfNodeId(1), file);
         }
         let ctx = egui::Context::default();
         ctx.enable_accesskit();

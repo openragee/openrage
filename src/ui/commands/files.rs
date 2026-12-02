@@ -495,7 +495,7 @@ fn pack_source(state: &AppState, target: &Target) -> Result<PathBuf, &'static st
     const NOT_A_FOLDER: &str = tr_key!("A DLC pack is built from a folder on disk");
     if let &Target::Document(doc) = target {
         return match state.document(doc) {
-            Some(doc) if matches!(doc.kind, DocumentKind::Folder) => {
+            Some(doc) if matches!(doc.kind(), DocumentKind::Folder) => {
                 doc.path.clone().ok_or(crate::i18n::tr(NOT_A_FOLDER))
             }
             Some(_) => Err(crate::i18n::tr(NOT_A_FOLDER)),
@@ -801,7 +801,10 @@ fn place(state: &AppState, target: &Target) -> Result<Place, &'static str> {
         &Target::Document(doc) => Location::document(doc),
         _ => {
             let (doc, node) = row(state, target)?;
-            Location { doc, node: node.id }
+            Location {
+                doc,
+                node: node.id.raw(),
+            }
         }
     };
     state.place_of(at).ok_or(tr!(

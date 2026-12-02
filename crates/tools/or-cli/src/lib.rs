@@ -272,15 +272,23 @@ pub const COMMANDS: &[&str] = &[
     "weapons",
     "photo",
     "rpf",
+    "rpf9",
     "keys",
     "script",
     "search",
     "hash",
     "names",
+    "hashes",
     "serve",
     "mcp",
     "source",
     "texture",
+    "ttpf",
+    "gta6-save",
+    "gta6-project",
+    "gta6",
+    "mod",
+    "gta6-mission",
     "versions",
     "gaps",
     "formats",
@@ -340,8 +348,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "weapons" => with_cli_tracing(|| weapons::run(rest)),
         "photo" => photo::run(rest),
         "rpf" => rpf::run(rest),
-        "rpf9" | "gta6-rpf9" => with_cli_tracing(|| rpf9::run(rest)),
-        "rpf9-diff" => with_cli_tracing(|| rpf9_diff::run(rest)),
+        "rpf9" => with_cli_tracing(|| rpf9::run(rest)),
         "script" => with_cli_tracing(|| script::run(rest)),
         "search" => {
             let level = if rest.iter().any(|a| a == "--verify") {
@@ -464,16 +471,22 @@ fn print_usage() {
     eprintln!("  weapons    Weapons: validate and verify");
     eprintln!("  photo      A WebP picture of each model in a folder or the game, with no window");
     eprintln!(
-        "  rpf        RPF7 archives: info, list, extract, create, keys; list and extract also"
+        "  rpf        RPF7 archives: info, list, extract, create, defrag, import, mv, rm; list"
     );
-    eprintln!("             read a GTA VI archive (RPF9) by scanning it, as scan, scan-body,");
-    eprintln!("             scan-open, scan-extract, scan-export and scan-anim do; extract --as");
-    eprintln!("             converted writes its textures as PNG, models as glTF, metadata as XML");
+    eprintln!(
+        "             and extract also read a GTA VI archive (RPF9) by scanning it, as scan,"
+    );
+    eprintln!(
+        "             scan-body, scan-open, scan-extract, scan-export and scan-anim do; extract"
+    );
+    eprintln!(
+        "             --as converted writes its textures as PNG, models as glTF, metadata as XML"
+    );
     eprintln!("             and audio as Ogg Opus");
     eprintln!(
-        "  rpf9       GTA VI archives (RPF9): tree deciphers an archive's table of contents and"
+        "  rpf9       GTA VI archives (RPF9): list, extract, export, import, diff, patch, tree-install"
     );
-    eprintln!("             lists its entries, with --names, --keys, --groups and --nested");
+    eprintln!("             and census over the decrypted table of contents");
     eprintln!(
         "  script     Inspect, disassemble or decompile a .ysc or a GTA VI program; names from supplied lists"
     );
@@ -510,7 +523,7 @@ fn print_usage() {
         "  gta6-mission  The mission state tables in an inflated body of a GTA VI script archive"
     );
     eprintln!(
-        "  keys       GTA VI key snapshot from the game executable: keys gta6 --exe <exe> [--out <file>] [--force]"
+        "  keys       Extract archive keys from a game executable: keys gta5 <exe> <out> | keys gta6 --exe <exe>"
     );
     eprintln!("  versions   Census the RSC7 resource versions in an install (Legacy vs Enhanced)");
     eprintln!("  gaps       Census the layouts no fixture exercises, over a whole install");
@@ -537,19 +550,62 @@ fn print_usage() {
 
 #[cfg(test)]
 mod tests {
-    /// ⚠ The list stands beside the dispatch and is not made from it: this holds each name to an arm of `run` and to a line of the usage.
+    /// ⚠ The list stands beside the dispatch and is not made from it: this holds `COMMANDS` and
+    /// `run` to each other in both directions, and each command to a line of the usage.
     #[test]
     fn every_command_listed_is_dispatched_and_in_the_usage() {
         let source = include_str!("lib.rs");
         for command in super::COMMANDS {
             let arm = format!("\"{command}\" =>");
             let first_of_two = format!("\"{command}\" |");
+            let guarded = format!("\"{command}\" if ");
             assert!(
-                source.contains(&arm) || source.contains(&first_of_two),
+                source.contains(&arm)
+                    || source.contains(&first_of_two)
+                    || source.contains(&guarded),
                 "`{command}` has no arm in `run`"
             );
             let usage = format!("\"  {command} ");
             assert!(source.contains(&usage), "`{command}` is not in the usage");
+        }
+
+        // Every dispatched command in `run`'s match must appear in `COMMANDS` (save help/version
+        // flags and spelling variants).
+        let (_, after) = source
+            .split_once("match command.as_str() {")
+            .expect("run matches command.as_str()");
+        let (body, _) = after
+            .split_once("other => {")
+            .expect("run has a catch-all arm");
+        let ignored = [
+            "-h",
+            "--help",
+            "help",
+            "-V",
+            "--version",
+            "version",
+            "analyze",
+            "dlc_list",
+        ];
+        for line in body.lines() {
+            let trimmed = line.trim();
+            if !trimmed.starts_with('"') {
+                continue;
+            }
+            let Some((head, _)) = trimmed.split_once("=>") else {
+                continue;
+            };
+            let head = head.split_once(" if ").map_or(head, |(h, _)| h);
+            for part in head.split('|') {
+                let name = part.trim().trim_matches('"');
+                if ignored.contains(&name) {
+                    continue;
+                }
+                assert!(
+                    super::COMMANDS.contains(&name),
+                    "`{name}` is dispatched by `run()` but missing from `COMMANDS`"
+                );
+            }
         }
     }
 }

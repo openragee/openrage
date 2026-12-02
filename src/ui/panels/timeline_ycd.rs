@@ -86,7 +86,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut crate::state::AppState) {
     let clip_subject = state
         .preview_scene
         .clip
-        .map(|c| (c.document << 32) ^ u64::from(c.clip_key));
+        .map(|c| (c.document.raw() << 32) ^ u64::from(c.clip_key));
 
     let mut tl = state.panels.take::<AnimTimelineState>();
     if let Some(selection) = clip_subject {

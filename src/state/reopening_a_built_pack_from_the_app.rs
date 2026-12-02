@@ -6,8 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use or_io::gta5::shaders::shader_defs::ParamRemap;
-use or_project::{build_all_with, Container, Cook, Module, Output, OutputKind, Project};
+use or_project::{
+    build_all, BatchBuilt, BuildOptions, Container, Cook, Module, Output, OutputKind, Project,
+};
 use or_wardrobe::edit::Watch;
 
 use super::importing_game_files_from_the_app::until;
@@ -59,8 +60,14 @@ pub(crate) fn a_built_pack(root: &Path, kind: OutputKind) -> PathBuf {
     let cook = |source: &Path, scratch: &Path| {
         or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
     };
-    let (built, stopped) =
-        build_all_with(&plans, &out, &ParamRemap::default(), Some(&cook as &Cook));
+    let BatchBuilt {
+        built,
+        error: stopped,
+    } = build_all(
+        &plans,
+        &out,
+        &BuildOptions::default().with_cook(&cook as &Cook),
+    );
     assert!(stopped.is_none(), "{stopped:?}");
     std::fs::read_dir(&built[0].folder)
         .unwrap()
@@ -142,7 +149,10 @@ fn a_built_pack_asks_to_be_reopened_where_a_drop_puts_files_in_the_project_and_a
     let (just_oiv, just_dlc) = ([oiv.clone()], [dlc.clone()]);
     let into = plan(
         &just_oiv,
-        DropTarget::Folder { doc: 1, folder: 2 },
+        DropTarget::Folder {
+            doc: crate::state::DocumentId(1),
+            folder: crate::state::RpfNodeId(2),
+        },
         None,
         openable,
     );

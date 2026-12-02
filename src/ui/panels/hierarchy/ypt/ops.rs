@@ -440,22 +440,36 @@ mod tests {
         let mut state = AppState::new();
         state.documents.clear();
         let payload = DocPayload::Resource(wrap(fx));
-        let doc = crate::state::Document::new(1, Some("fx.ypt".into()), payload);
+        let doc = crate::state::Document::new(
+            crate::state::DocumentId(1),
+            Some("fx.ypt".into()),
+            payload,
+        );
         state.documents.push(doc);
-        state.active_document = Some(1);
-        let shown = |state: &mut AppState| format!("{:?}", ypt_asset_mut::<T>(state, 1));
+        state.active_document = Some(crate::state::DocumentId(1));
+        let shown = |state: &mut AppState| {
+            format!(
+                "{:?}",
+                ypt_asset_mut::<T>(state, crate::state::DocumentId(1))
+            )
+        };
         let opened = shown(&mut state);
 
         // ⚠ A rule's index is its place in hash order, so it is asked for after each add.
         let effect = |state: &mut AppState| {
-            let fx = ypt_asset_mut::<T>(state, 1).expect("the list");
+            let fx = ypt_asset_mut::<T>(state, crate::state::DocumentId(1)).expect("the list");
             list::effect_rules(fx)
                 .position(|e| e.name == "fx")
                 .expect("fx")
         };
         let at = effect(&mut state);
         let ops = vec![YptDeferredOp::AddEffect, YptDeferredOp::DuplicateEffect(at)];
-        apply_ypt_ops::<T>(&mut state, 1, ops, &egui::Context::default());
+        apply_ypt_ops::<T>(
+            &mut state,
+            crate::state::DocumentId(1),
+            ops,
+            &egui::Context::default(),
+        );
         let at = effect(&mut state);
         let ops = vec![
             YptDeferredOp::DeleteEmitterRule(0, true),
@@ -466,7 +480,12 @@ mod tests {
                 rule_name: "elsewhere".into(),
             },
         ];
-        apply_ypt_ops::<T>(&mut state, 1, ops, &egui::Context::default());
+        apply_ypt_ops::<T>(
+            &mut state,
+            crate::state::DocumentId(1),
+            ops,
+            &egui::Context::default(),
+        );
         let edited = shown(&mut state);
         assert_ne!(edited, opened, "the outline changed nothing");
 
@@ -476,7 +495,12 @@ mod tests {
         }
         assert_eq!(undone.len(), 5, "not every edit is a step: {undone:?}");
         assert_eq!(shown(&mut state), opened, "undone, it is not as it opened");
-        assert!(!state.document(1).expect("open").dirty);
+        assert!(
+            !state
+                .document(crate::state::DocumentId(1))
+                .expect("open")
+                .dirty
+        );
         while state.redo().is_some() {}
         assert_eq!(shown(&mut state), edited, "redone, an edit is lost");
     }

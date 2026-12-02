@@ -44,16 +44,31 @@ fn open_with(path: &Path, exe: &Path) -> Result<GtaViKeys, String> {
     GtaViKeys::parse(&plain).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-const USAGE: &str =
-    "usage: openrage-cli keys gta6 --exe <game_scarlett_master.exe | eboot.bin> [--out <file>] [--force]";
+const USAGE: &str = "\
+usage:
+  openrage-cli keys gta5 <gta5.exe> <out_keys.bin> [--aes-only] [--magic <magic.dat>]
+  openrage-cli keys gta6 --exe <game_scarlett_master.exe | eboot.bin> [--out <file>] [--force]";
 
 pub(crate) fn run(args: &[String]) -> ExitCode {
     let Some((verb, rest)) = args.split_first() else {
-        return usage("keys needs a title: gta6");
+        return usage("keys needs a title: gta5 or gta6");
     };
-    if verb != "gta6" {
-        return usage(&format!("keys does not know {verb:?}; it takes gta6"));
+    match verb.as_str() {
+        "gta5" => match crate::rpf::cmd_extract_keys(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        "gta6" => run_gta6(rest),
+        _ => usage(&format!(
+            "keys does not know {verb:?}; it takes gta5 or gta6"
+        )),
     }
+}
+
+fn run_gta6(rest: &[String]) -> ExitCode {
     let mut exe = None;
     let mut out = None;
     let mut force = false;

@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use or_project::{build_with, Container, Module, Origin, Output, OutputKind, Plan};
+use or_project::{build, BuildOptions, Container, Module, Origin, Output, OutputKind, Plan};
 use or_source::models::Extraction;
 use or_weapons::edit::edit_weapon;
 use or_weapons::model::{Weapon, Weapons};
@@ -145,7 +145,7 @@ fn a_pack_of_metadata_sources_plans_to_the_data_folder_builds_and_reads_back() {
     assert_eq!(planned.items[0].name, "weapon_testpistol");
 
     let root = dir.path().join("build");
-    let built = build_with(&planned, &root, &Default::default(), Some(&cooker))
+    let built = build(&planned, &root, &BuildOptions::default().with_cook(&cooker))
         .expect("the build cooks, writes and reads back");
     assert_eq!(built.verification.problems, Vec::<String>::new());
     let readers: Vec<String> = built
@@ -178,11 +178,10 @@ fn an_edit_through_the_family_changes_one_value_of_the_built_data_and_a_second_b
     let folder = module(dir.path());
     let container = container(OutputKind::FivemResource);
     let root = dir.path().join("build");
-    let first = build_with(
+    let first = build(
         &plan(&container, dir.path()),
         &root,
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the first build");
     let before = std::fs::read(first.folder.join("data/weapons.meta")).unwrap();
@@ -194,11 +193,10 @@ fn an_edit_through_the_family_changes_one_value_of_the_built_data_and_a_second_b
     )
     .unwrap();
     assert!(edited.changed());
-    let second = build_with(
+    let second = build(
         &plan(&container, dir.path()),
         &root,
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the second build");
     let after = std::fs::read(second.folder.join("data/weapons.meta")).unwrap();
@@ -212,11 +210,10 @@ fn an_edit_through_the_family_changes_one_value_of_the_built_data_and_a_second_b
 
     // Undo is the text before, and the build after it is the build before it.
     or_weapons::edit::restore(&folder.join("weapons.metadata.src"), &edited.before).unwrap();
-    let third = build_with(
+    let third = build(
         &plan(&container, dir.path()),
         &root,
-        &Default::default(),
-        Some(&cooker),
+        &BuildOptions::default().with_cook(&cooker),
     )
     .expect("the third build");
     let again = std::fs::read(third.folder.join("data/weapons.meta")).unwrap();

@@ -83,7 +83,7 @@ fn changes_from_viewing(state: &mut AppState, path: &Path) -> Result<Vec<String>
     state.clear_error();
     state.load_file(path.to_path_buf());
     let id = finish_load(state)?;
-    let kind = state.document(id).map(|d| d.kind).ok_or("no document")?;
+    let kind = state.document(id).map(|d| d.kind()).ok_or("no document")?;
     let at = format!("{kind:?} {}", path.display());
     let mut changes = Vec::new();
     if state.documents.iter().any(|d| d.dirty) {

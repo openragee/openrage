@@ -91,6 +91,41 @@ pub struct MatcherDatabase {
     pub class: MatcherClass,
 }
 
+/// The kind of a motion-matcher feature, lossless over unmeasured codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MatcherFeatureKind {
+    /// `1`: a bone feature.
+    Bone,
+    /// `5`: a feature that names no bone (a trajectory by its values).
+    Trajectory,
+    /// Any other raw feature kind code.
+    Other(u16),
+}
+
+impl MatcherFeatureKind {
+    pub const fn from_raw(raw: u16) -> Self {
+        match raw {
+            1 => Self::Bone,
+            5 => Self::Trajectory,
+            other => Self::Other(other),
+        }
+    }
+
+    pub const fn raw(self) -> u16 {
+        match self {
+            Self::Bone => 1,
+            Self::Trajectory => 5,
+            Self::Other(other) => other,
+        }
+    }
+}
+
+impl std::fmt::Display for MatcherFeatureKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.raw())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MatcherFeature {
     /// The feature map's key for it.
@@ -99,7 +134,7 @@ pub struct MatcherFeature {
     pub offset: u32,
     pub dims: u16,
     /// 1: a bone feature; 5: a feature that names no bone, a trajectory by its values.
-    pub kind: u16,
+    pub kind: MatcherFeatureKind,
     /// The words at 0x18, 0x1C and 0x24: a bone feature's bone hash and flags; a kind-5 feature's hash at 0x18 or 0x1C, by a rule not known.
     pub words: [u32; 3],
 }
@@ -377,7 +412,7 @@ impl Section<'_> {
                 name,
                 offset: le32(f, 8),
                 dims: half(12),
-                kind: half(14),
+                kind: MatcherFeatureKind::from_raw(half(14)),
                 words: [le32(f, 0x18), le32(f, 0x1C), le32(f, 0x24)],
             };
             if !zero(&f[..8])
@@ -391,11 +426,13 @@ impl Section<'_> {
                 ));
             }
             match feature.kind {
-                1 if !skeleton.bones.iter().any(|b| b.hash == feature.words[0]) => {
+                MatcherFeatureKind::Bone
+                    if !skeleton.bones.iter().any(|b| b.hash == feature.words[0]) =>
+                {
                     return Err(format!("bone feature {i} names no bone of its skeleton"))
                 }
-                1 | 5 => {}
-                kind => {
+                MatcherFeatureKind::Bone | MatcherFeatureKind::Trajectory => {}
+                MatcherFeatureKind::Other(kind) => {
                     return Err(format!(
                         "feature {i} has kind {kind}, where 1 and 5 are known"
                     ))

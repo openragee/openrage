@@ -214,7 +214,7 @@ pub fn entry_threads(module: &Module) -> Option<[u32; 3]> {
 /// Operand `index` of the first `dx.entryPoints` node.
 fn entry_operand(module: &Module, index: usize) -> Option<MdId> {
     let node = *module.named.get("dx.entryPoints")?.first()?;
-    match module.metadata.get(node as usize)? {
+    match module.metadata.get(node.index())? {
         Md::Node(ops) => ops.get(index).copied().flatten(),
         _ => None,
     }
@@ -226,10 +226,10 @@ fn malformed(what: &str, why: &str) -> BitcodeError {
 
 /// The integer a metadata value holds; the bitcode writes a zero constant as null.
 fn md_int(module: &Module, id: MdId) -> Option<i64> {
-    let Md::Value { value, .. } = module.metadata.get(id as usize)? else {
+    let Md::Value { value, .. } = module.metadata.get(id.index())? else {
         return None;
     };
-    match &module.values.get(*value as usize)?.kind {
+    match &module.values.get(value.index())?.kind {
         ValueKind::Constant(Constant::Int(value)) => Some(*value),
         ValueKind::Constant(Constant::Null) => Some(0),
         _ => None,
@@ -252,7 +252,7 @@ struct Fields<'a> {
 
 impl<'a> Fields<'a> {
     fn of(module: &'a Module, id: Option<MdId>, what: &'static str) -> Result<Self, BitcodeError> {
-        match id.and_then(|id| module.metadata.get(id as usize)) {
+        match id.and_then(|id| module.metadata.get(id.index())) {
             Some(Md::Node(ops)) => Ok(Self { module, what, ops }),
             _ => Err(malformed(what, "operand is not a metadata node")),
         }
@@ -271,7 +271,7 @@ impl<'a> Fields<'a> {
     /// An absent or null name is empty.
     fn string(&self, field: usize) -> Result<String, BitcodeError> {
         let md = self.ops.get(field).copied().flatten();
-        match md.map(|id| self.module.metadata.get(id as usize)) {
+        match md.map(|id| self.module.metadata.get(id.index())) {
             None => Ok(String::new()),
             Some(Some(Md::String(bytes))) => Ok(String::from_utf8_lossy(bytes).into_owned()),
             Some(_) => Err(malformed(self.what, &format!("field {field} is no string"))),
@@ -318,7 +318,7 @@ impl<'a> Fields<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ir::Value;
+    use super::super::ir::{TypeId, Value, ValueId};
     use super::*;
 
     #[derive(Default)]
@@ -329,18 +329,21 @@ mod tests {
     impl Build {
         fn md(&mut self, md: Md) -> Option<MdId> {
             self.module.metadata.push(md);
-            Some(self.module.metadata.len() as MdId - 1)
+            Some(MdId(self.module.metadata.len() as u32 - 1))
         }
 
         fn constant(&mut self, constant: Constant) -> Option<MdId> {
             let kind = ValueKind::Constant(constant);
             self.module.values.push(Value {
-                ty: 0,
+                ty: TypeId(0),
                 kind,
                 name: None,
             });
-            let value = self.module.values.len() as u32 - 1;
-            self.md(Md::Value { ty: 0, value })
+            let value = ValueId(self.module.values.len() as u32 - 1);
+            self.md(Md::Value {
+                ty: TypeId(0),
+                value,
+            })
         }
 
         fn int(&mut self, value: i64) -> Option<MdId> {
@@ -417,7 +420,7 @@ mod tests {
         let not_a_node = build.int(4);
         build.named("dx.resources", not_a_node);
         assert!(dx_resources(&build.module).is_err());
-        let srvs = build.node(vec![Some(999)]);
+        let srvs = build.node(vec![Some(MdId(999))]);
         let list = build.node(vec![srvs]);
         build.named("dx.resources", list);
         assert!(dx_resources(&build.module).is_err());

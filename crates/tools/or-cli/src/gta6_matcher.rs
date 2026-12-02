@@ -167,7 +167,7 @@ pub(crate) fn report(resource: &AnimResource) -> serde_json::Value {
             "object_at_48": m.object_at_48, "clip_bytes": m.clip_bytes, "byte_at_110": m.byte_at_110,
             "database": {
                 "bones": d.skeleton.bones.iter().map(|b| &b.name).collect::<Vec<_>>(),
-                "features": d.features.iter().map(|f| json!({ "name": f.name, "offset": f.offset, "dims": f.dims, "kind": f.kind, "words": f.words })).collect::<Vec<_>>(),
+                "features": d.features.iter().map(|f| json!({ "name": f.name, "offset": f.offset, "dims": f.dims, "kind": f.kind.raw(), "words": f.words })).collect::<Vec<_>>(),
                 "frames": d.frames, "hashes_at_68": d.hashes_at_68, "frame_words": d.frame_words,
                 "word_at_c0": d.word_at_c0, "weights": d.weights, "words_at_78": d.words_at_78,
                 "object_at_30": d.object_at_30, "layout": class,

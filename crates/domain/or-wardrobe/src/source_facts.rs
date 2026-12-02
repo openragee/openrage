@@ -24,7 +24,7 @@ pub(crate) fn source_fact(at: &Path, depth: Depth, want: Option<&str>) -> Fact {
         Ok(said) => said,
         Err(why) => return refused(0, why.to_string()),
     };
-    if let Some(want) = want.filter(|want| *want != said.kind) {
+    if let Some(want) = want.filter(|want| *want != said.kind.as_str()) {
         let (part, is) = match want {
             or_source::models::DRAWABLES => ("model", "a drawables source"),
             or_source::textures::KIND => ("texture", "a textures source"),
@@ -39,9 +39,9 @@ pub(crate) fn source_fact(at: &Path, depth: Depth, want: Option<&str>) -> Fact {
     let measured = folder
         .as_deref()
         .filter(|_| depth >= Depth::Measure)
-        .and_then(|key| match said.kind.as_str() {
-            or_source::textures::KIND => measured_texture_source(at, key),
-            or_source::models::DRAWABLES => measured_drawables_source(at, key),
+        .and_then(|key| match said.kind {
+            or_source::SourceKind::Textures => measured_texture_source(at, key),
+            or_source::SourceKind::Drawables => measured_drawables_source(at, key),
             _ => None,
         });
     Fact::File {

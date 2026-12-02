@@ -22,6 +22,7 @@ use super::{
 use crate::gta6::script::cfg::{self, Terminator};
 use crate::gta6::script::ir::{
     BinOp, Callee, Expr, FunctionKey, Head, Kind, Returns, Scalar, Stmt, TypeKey, Var, Width,
+    FUNCTION_OFFSET,
 };
 use crate::gta6::script::print::cells_of;
 use crate::gta6::script::program::{Program, SlotRow};
@@ -93,6 +94,12 @@ pub(super) enum Source {
     Number(i64, bool),
     /// The one cell a call of the native of this key, by `native_key`, hands back, with the cells its arguments fill; [`UNSAID`] where they are not known.
     Native(u64, u32),
+    /// A global or static cell of a program: what the project proves the cell holds.
+    Global {
+        program: u32,
+        offset: u32,
+        statics: bool,
+    },
 }
 
 /// A kind of one cell that a value's form, or the calls and returns, prove the cell is widened as.
@@ -465,6 +472,26 @@ impl<'f> Reading<'f> {
                     .is_none_or(|info| info.width == Width::Cell);
                 (whole && !self.changed.contains(n)).then(|| BTreeSet::from([Source::Param(*n)]))
             }
+            Expr::Var(
+                var @ Var::Global {
+                    program,
+                    offset,
+                    statics,
+                },
+            ) => {
+                let whole = self
+                    .head
+                    .vars
+                    .get(var)
+                    .is_none_or(|info| info.width == Width::Cell);
+                whole.then(|| {
+                    BTreeSet::from([Source::Global {
+                        program: *program,
+                        offset: *offset,
+                        statics: *statics,
+                    }])
+                })
+            }
             Expr::Var(var) => self.vars.get(var).cloned().flatten(),
             Expr::Call {
                 callee,
@@ -531,7 +558,10 @@ impl<'f> Reading<'f> {
                 delegates.insert((TypeKey::of(ty), *slot));
             }
             if let Expr::FunctionRef { program, at } = e {
-                seen_refs.push((std::ptr::from_ref(e), FunctionKey::new(*program, *at)));
+                seen_refs.push((
+                    std::ptr::from_ref(e),
+                    FunctionKey::new(*program, *at & FUNCTION_OFFSET),
+                ));
                 return;
             }
             let Expr::Call { callee, args, .. } = e else {
@@ -558,7 +588,7 @@ impl<'f> Reading<'f> {
                     && !matches!(target, Expr::Cells(_));
                 if is_delegate && non_null {
                     if let Some(from) = self.sources(target, 0).filter(|from| !from.is_empty()) {
-                        let fn_key = FunctionKey::new(*home, *at);
+                        let fn_key = FunctionKey::new(*home, *at & FUNCTION_OFFSET);
                         let held = sent.entry((To::Function(fn_key), 0)).or_default();
                         match union(held.0.clone(), from) {
                             Some(joined) => held.0 = joined,
@@ -1639,6 +1669,18 @@ impl Round<'_> {
                 Kind::Array(held) => referred(project, &held),
                 _ => None,
             },
+            Source::Global {
+                program,
+                offset,
+                statics,
+            } => {
+                let info = project.programs.get(program)?;
+                let table = match statics {
+                    true => &info.statics,
+                    false => &info.globals,
+                };
+                referred(project, table.get(offset)?)
+            }
         }
     }
 
@@ -2456,6 +2498,7 @@ pub(crate) fn census(project: &Project) -> BTreeMap<String, u64> {
                 Source::Wide(_) => "width",
                 Source::Number(..) => "constant",
                 Source::Native(..) => "native",
+                Source::Global { .. } => "global",
             };
             match round.value(caller, source) {
                 Value::Vague => why.insert(format!("vague {kind}")),

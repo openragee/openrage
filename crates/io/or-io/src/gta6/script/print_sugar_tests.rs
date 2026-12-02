@@ -838,6 +838,122 @@ fn a_method_group_of_the_receiver_reads_back_by_its_name_alone() {
     );
 }
 
+#[test]
+fn empty_ctor_with_object_initialiser_omits_parens_and_reads_back() {
+    use crate::gta6::script::reparse;
+    // 0-arg constructor + field stores emits `new T { f_18 = p0 }` without `()`.
+    let parts = vec![
+        assign(Var::Local(0), Expr::NewObject(object())),
+        Stmt::Eval(local_call(0x100, vec![local(0)])),
+        store(StoreKind::Ref, local(0), 0x18, param(0)),
+    ];
+    let f = function_of(
+        head(),
+        vec![group(Group::Construct, parts), used(vec![local(0)])],
+    );
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("new type_00000000000000AB { f_18 = p0 }"),
+        "{text}"
+    );
+    assert!(!text.contains("() {"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("empty-ctor initialiser without parens reads back");
+    // 1-arg constructor + field stores keeps `(p0)` before `{ ... }`.
+    let parts_with_arg = vec![
+        assign(Var::Local(0), Expr::NewObject(object())),
+        Stmt::Eval(local_call(0x100, vec![local(0), param(0)])),
+        store(StoreKind::Ref, local(0), 0x18, param(0)),
+    ];
+    let f2 = function_of(
+        head(),
+        vec![
+            group(Group::Construct, parts_with_arg),
+            used(vec![local(0)]),
+        ],
+    );
+    let text2 = written_in(&f2, &cx);
+    assert!(
+        text2.contains("new type_00000000000000AB(p0) { f_18 = p0 }"),
+        "{text2}"
+    );
+    reparse::agrees_source(&f2, &text2, cx.options, false)
+        .expect("1-arg ctor initialiser reads back");
+}
+
+#[test]
+fn generalized_field_store_and_value_type_offset_zero_read_back() {
+    use crate::gta6::script::ir::VarInfo;
+    use crate::gta6::script::reparse;
+    let val_ty = "type_00000000000000CD";
+    let val_key = TypeKey(0xCD);
+    let obj_key = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.types.insert(
+        val_key,
+        TypeFacts {
+            byte_size: 8,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        val_key,
+        vec![FieldFacts {
+            offset: 0,
+            bytes: 4,
+            kind: Kind::I32,
+        }],
+    );
+    let mut h = head();
+    h.params = 2;
+    let mut info = VarInfo::new(Width::Cell);
+    info.kind = Kind::Value {
+        ty: val_ty.to_owned(),
+        cells: 1,
+    };
+    h.vars.insert(Var::Local(0), info);
+    let val_store = store(
+        StoreKind::I32,
+        Expr::AddrOf {
+            var: Var::Local(0),
+            cell: 0,
+        },
+        0,
+        int(7),
+    );
+    let val_read = load(
+        Scalar::I32,
+        Expr::AddrOf {
+            var: Var::Local(0),
+            cell: 0,
+        },
+        0,
+    );
+    let call_store = store(
+        StoreKind::I32,
+        local_call(0x100, vec![param(0)]),
+        0x10,
+        int(3),
+    );
+    let body = vec![
+        group(Group::Field { owner: val_key }, vec![val_store]),
+        group(Group::Field { owner: obj_key }, vec![call_store]),
+        used(vec![val_read]),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("local_0.f_0 = 7;"), "{text}");
+    assert!(text.contains("func_000100(p0).f_10 = 3;"), "{text}");
+    assert!(text.contains("DEMO.USE((int)local_0.f_0);"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("generalized field_store and 1-cell value offset 0 read back");
+}
+
 /// An enumerator taken from `p0` and gone through, each item handed to a function.
 fn enumerated() -> Sugar {
     Sugar::Foreach {

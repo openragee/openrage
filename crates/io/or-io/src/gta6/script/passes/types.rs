@@ -36,6 +36,10 @@ const MAX_OWNERS: u32 = 16;
 const LOOSE_ROUNDS: usize = 8;
 /// The flags of a type whose values are held in place.
 const VALUE: u32 = 0x1C;
+/// The flag, among those, of a struct.
+const STRUCT: u32 = 0x04;
+/// The runtime's type every enum derives from.
+const ENUM: TypeKey = TypeKey(0x8000_0029);
 
 /// Infers the kind of every variable and constant, then drops each cast the kinds make redundant and types each access.
 pub fn run(f: &mut cfg::Function, names: &Names, stats: &mut Stats) {
@@ -58,6 +62,7 @@ pub fn run_in(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
     let mut typing = Typing {
         around: &around,
         wide: wide_of(f, around.kinds),
+        wide_cells: wide_cells_of(f),
         facts,
         known: HashMap::new(),
         normal: HashSet::new(),
@@ -370,6 +375,29 @@ fn wide_of(f: &cfg::Function, by_kind: bool) -> HashSet<Var> {
     let wide =
         vars.filter(|(_, info)| info.width == Width::Cells || (by_kind && opaque(&info.kind)));
     wide.map(|(var, _)| *var).collect()
+}
+
+/// The cell count of each multi-cell variable whose head states its size.
+fn wide_cells_of(f: &cfg::Function) -> HashMap<Var, u32> {
+    f.head
+        .vars
+        .iter()
+        .filter_map(|(var, info)| {
+            if info.width != Width::Cells {
+                return None;
+            }
+            let cells = match &info.kind {
+                Kind::Aggregate(cells) | Kind::Value { cells, .. } => Some(*cells),
+                Kind::Vector | Kind::Handle => Some(2),
+                _ => f
+                    .head
+                    .value_types
+                    .get(var)
+                    .and_then(|held| held.map(|(_, cells)| cells)),
+            }?;
+            (cells >= 2).then_some((*var, cells))
+        })
+        .collect()
 }
 
 /// Whether an expression is one cell wide by its form.
@@ -1417,6 +1445,8 @@ struct Typing<'a> {
     around: &'a Around<'a>,
     /// Variables of several cells, which no one-cell kind is given.
     wide: HashSet<Var>,
+    /// Cell counts of multi-cell variables whose head states their size.
+    wide_cells: HashMap<Var, u32>,
     facts: Facts,
     /// What each one-cell variable is, as far as the evidence goes.
     known: HashMap<Var, Lat>,
@@ -2364,45 +2394,62 @@ impl Typing<'_> {
                 self.expr(value, &Read::Cell, 0);
                 None
             }
-            Stmt::ZeroBytes { addr, bytes } => match self.own_cell(addr, 0, *bytes) {
-                Some(var) => {
-                    let mut zero = Const::i32(0);
-                    self.constant(&mut zero, &Read::Hint(self.lat(var)));
-                    Some(Stmt::Assign {
-                        target: var,
-                        value: Expr::Const(zero),
-                    })
-                }
-                None => {
-                    let kind = match (&*addr, *bytes) {
-                        // Through a variable's own address a clear stays one: an assignment would
-                        // say the whole cell.
-                        (Expr::AddrOf { .. }, _) => None,
-                        (_, 1) => Some(StoreKind::U8),
-                        (_, 2) => Some(StoreKind::U16),
-                        (_, 4) => Some(StoreKind::I32),
-                        (_, 8) => Some(StoreKind::U64),
-                        _ => None,
-                    };
-                    match kind {
-                        Some(kind) => {
-                            let (mut addr, mut offset) = (take(addr), 0);
-                            self.merge(&mut addr, &mut offset);
-                            self.expr(&mut addr, &Read::Base, 0);
-                            Some(Stmt::Store {
-                                kind,
-                                addr,
-                                offset,
-                                value: Expr::Const(Const::i32(0)),
-                            })
-                        }
-                        None => {
-                            self.expr(addr, &Read::Base, 0);
-                            None
+            Stmt::ZeroBytes { addr, bytes } => {
+                let assigned = self.own_cell(addr, 0, *bytes).or_else(|| {
+                    (*bytes <= 8)
+                        .then(|| self.own_read(addr, 0))
+                        .flatten()
+                        .filter(|var| self.zero_upper.get(var).is_some_and(|w| *w <= *bytes))
+                });
+                match assigned {
+                    Some(var) => {
+                        let mut zero = Const::i32(0);
+                        self.constant(&mut zero, &Read::Hint(self.lat(var)));
+                        Some(Stmt::Assign {
+                            target: var,
+                            value: Expr::Const(zero),
+                        })
+                    }
+                    None => {
+                        let narrow_wide = self.around.kinds
+                            && match &*addr {
+                                Expr::AddrOf { var, cell: 0 } if self.wide.contains(var) => self
+                                    .wide_cells
+                                    .get(var)
+                                    .is_some_and(|cells| u64::from(*bytes) < u64::from(*cells) * 8),
+                                _ => false,
+                            };
+                        let kind = match (&*addr, *bytes) {
+                            // Through a variable's own address a clear stays one unless it clears
+                            // a narrow prefix of a multi-cell variable: an assignment would say the
+                            // whole cell.
+                            (Expr::AddrOf { .. }, _) if !narrow_wide => None,
+                            (_, 1) => Some(StoreKind::U8),
+                            (_, 2) => Some(StoreKind::U16),
+                            (_, 4) => Some(StoreKind::I32),
+                            (_, 8) => Some(StoreKind::U64),
+                            _ => None,
+                        };
+                        match kind {
+                            Some(kind) => {
+                                let (mut addr, mut offset) = (take(addr), 0);
+                                self.merge(&mut addr, &mut offset);
+                                self.expr(&mut addr, &Read::Base, 0);
+                                Some(Stmt::Store {
+                                    kind,
+                                    addr,
+                                    offset,
+                                    value: Expr::Const(Const::i32(0)),
+                                })
+                            }
+                            None => {
+                                self.expr(addr, &Read::Base, 0);
+                                None
+                            }
                         }
                     }
                 }
-            },
+            }
             Stmt::StepI32 { addr, offset, .. } => {
                 self.merge(addr, offset);
                 self.expr(addr, &Read::Base, 0);
@@ -2761,18 +2808,26 @@ impl Typing<'_> {
                 *known = Kind::Unknown;
             }
         }
-        // A value of several cells an instruction names the type of is a value of that type.
+        // A value an instruction names the type of is a value of that type.
+        let mut small_values: Vec<(Var, String)> = Vec::new();
         if self.around.kinds {
-            let named = values(&f.cfg, &f.head, &self.wide, self.around.project);
+            let named = values(&f.cfg, &f.head, self.around.project);
             for (var, ty, stated) in named {
-                let held = found
-                    .get(&var)
-                    .or_else(|| f.head.vars.get(&var).map(|info| &info.kind));
-                match held.cloned() {
-                    Some(Kind::Aggregate(cells)) if stated.is_none_or(|n| n == cells) => {
-                        found.insert(var, Kind::Value { ty, cells });
+                if self.wide.contains(&var) {
+                    let held = found
+                        .get(&var)
+                        .or_else(|| f.head.vars.get(&var).map(|info| &info.kind));
+                    match held.cloned() {
+                        Some(Kind::Aggregate(cells)) if stated.is_none_or(|n| n == cells) => {
+                            found.insert(var, Kind::Value { ty, cells });
+                        }
+                        _ => {}
                     }
-                    _ => {}
+                } else if stated.is_none_or(|n| n == 1)
+                    && matches!(self.lat(var), Lat::None | Lat::Conflict)
+                    && small_value_struct(self.around.project, &ty)
+                {
+                    small_values.push((var, ty));
                 }
             }
         }
@@ -2787,6 +2842,9 @@ impl Typing<'_> {
         }
         for (var, lat) in &self.known {
             found.insert(*var, lat.kind());
+        }
+        for (var, ty) in small_values {
+            found.insert(var, Kind::Value { ty, cells: 1 });
         }
         for (var, kind) in found {
             if kind != Kind::Unknown {
@@ -2851,13 +2909,23 @@ impl Typing<'_> {
     }
 }
 
-/// The value type each variable of several cells is an instance of, by what names its type: an instruction that stores, makes or unboxes the whole value, a `box<T>` of the whole variable, a call of a method of a value type `T` handed the variable's address as its receiver, or a builtin's constructor so handed it, with the cells an instruction names; none where two types are named.
-fn values(
-    cfg: &cfg::Cfg,
-    head: &Head,
-    wide: &HashSet<Var>,
-    project: &Project,
-) -> Vec<(Var, String, Option<u32>)> {
+/// Whether `ty` names a non-enum script value struct that fits in one cell (1..=8 bytes).
+fn small_value_struct(project: &Project, ty: &str) -> bool {
+    let Some(key) = TypeKey::of_name(ty).filter(|key| key.builtin().is_none()) else {
+        return false;
+    };
+    let Some(facts) = project.types.get(&key) else {
+        return false;
+    };
+    facts.is_value()
+        && facts.flags & STRUCT != 0
+        && facts.constants.is_empty()
+        && facts.base != Some(ENUM)
+        && (1..=8).contains(&facts.byte_size)
+}
+
+/// The value type each variable is an instance of, by what names its type: an instruction that stores, makes or unboxes the whole value, a `box<T>` of the whole variable, a call of a method of a value type `T` handed the variable's address as its receiver, or a builtin's constructor so handed it, with the cells an instruction names; none where two types are named.
+fn values(cfg: &cfg::Cfg, head: &Head, project: &Project) -> Vec<(Var, String, Option<u32>)> {
     let program = head.program;
     let mut named: HashMap<Var, Option<String>> = HashMap::new();
     let mut name = |var: Var, ty: String| {
@@ -2872,7 +2940,7 @@ fn values(
     for (var, held) in head
         .value_types
         .iter()
-        .filter(|(var, _)| wide.contains(var))
+        .filter(|(var, _)| !matches!(var, Var::Global { .. }))
     {
         match held {
             Some((ty, cells)) if ty.builtin().is_none() => {
@@ -2904,7 +2972,7 @@ fn values(
                 };
                 match (callee, args.as_slice()) {
                     (Callee::Intrinsic { name: boxed, .. }, [Expr::Var(var)])
-                        if wide.contains(var) =>
+                        if !matches!(var, Var::Global { .. }) =>
                     {
                         let ty = boxed
                             .strip_prefix("box<")
@@ -2915,13 +2983,15 @@ fn values(
                     }
                     // A builtin value made in place: its constructor is handed its address.
                     (Callee::Builtin { path, .. }, [Expr::AddrOf { var, cell: 0 }, ..])
-                        if wide.contains(var) =>
+                        if !matches!(var, Var::Global { .. }) =>
                     {
                         if let Some(ty) = path.strip_suffix(".Ctor") {
                             name(*var, ty.to_owned());
                         }
                     }
-                    (_, [Expr::AddrOf { var, cell: 0 }, ..]) if wide.contains(var) => {
+                    (_, [Expr::AddrOf { var, cell: 0 }, ..])
+                        if !matches!(var, Var::Global { .. }) =>
+                    {
                         if let Some(ty) = member_of(callee) {
                             name(*var, ty);
                         }

@@ -537,6 +537,33 @@ impl Writer<'_> {
                     _ => Some(Kind::Unknown),
                 }
             }
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e: inner,
+            } if self.options.on(Pass::Fields) => match &**inner {
+                Expr::Load {
+                    ty: Scalar::U64,
+                    offset,
+                    ..
+                } if self
+                    .project
+                    .field(*owner, *offset)
+                    .is_some_and(|field| field.bytes == 8 && field.kind == Kind::Unknown) =>
+                {
+                    Some(Kind::Unknown)
+                }
+                _ => (stated != Kind::Unknown).then_some(stated),
+            },
+            Expr::Load {
+                ty: Scalar::U64,
+                addr,
+                offset,
+            } if self
+                .field_named(addr, *offset)
+                .is_some_and(|field| field.bytes == 8 && field.kind == Kind::Unknown) =>
+            {
+                Some(Kind::Unknown)
+            }
             _ => (stated != Kind::Unknown).then_some(stated),
         }
     }
@@ -581,12 +608,44 @@ impl Writer<'_> {
                 let constant = matches!(bits(e), Expr::Const(_));
                 (self.turns_into(e, to) && !constant).then(|| self.value(e))
             }
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e,
+            } if self.options.on(Pass::Fields)
+                && matches!(
+                    &**e,
+                    Expr::Load { ty, .. }
+                        if ty.bytes() == to.bytes() && ty.kind().is_integer() && (bare || *ty == to)
+                ) =>
+            {
+                let Expr::Load { ty, addr, offset } = &**e else {
+                    return None;
+                };
+                // ⚠ A field the text names is read by C# as what it is declared, of its own width.
+                let fits = match self.project.field(*owner, *offset) {
+                    None => true,
+                    Some(field) if field.bytes == 8 && field.kind == Kind::Unknown => true,
+                    Some(field) if field.bytes != ty.bytes() => false,
+                    Some(field) => match integer(&field.kind) {
+                        Some(from) => widens(from, to),
+                        None => field.kind == Kind::Unknown,
+                    },
+                };
+                fits.then(|| {
+                    format!(
+                        "{}{}",
+                        self.field_base(addr),
+                        self.field_name(Some(*owner), *offset)
+                    )
+                })
+            }
             Expr::Load { ty, addr, offset }
                 if ty.bytes() == to.bytes() && ty.kind().is_integer() && (bare || *ty == to) =>
             {
                 // ⚠ A field the text names is read by C# as what it is declared, of its own width.
                 let fits = match self.field_named(addr, *offset) {
                     None => true,
+                    Some(field) if field.bytes == 8 && field.kind == Kind::Unknown => true,
                     Some(field) if field.bytes != ty.bytes() => false,
                     Some(field) => match integer(&field.kind) {
                         Some(from) => widens(from, to),

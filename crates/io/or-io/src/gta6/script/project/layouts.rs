@@ -21,7 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{reach, signatures, FieldFacts, Project, TypeFacts, MAX_BASES};
+use super::{reach, signatures, FieldFacts, Param, Project, TypeFacts, MAX_BASES};
 use crate::gta6::script::ir::{
     BinOp, Callee, Expr, FunctionKey, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, UnOp, Var,
 };
@@ -59,6 +59,8 @@ pub struct Rows {
     pub calls: Calls,
     /// Scalar, bool, hash and handle kinds stored from stated-grade sources, by `(base_type, offset)`; `None` on conflict.
     pub stated_signs: BTreeMap<(TypeKey, u32), Option<Kind>>,
+    /// 1-byte fields with positive non-bool numeric evidence (signed `i8` load, store of constant > 1 or arithmetic, or load used in arithmetic, ordering, shift, switch, or comparison/bitop with constant > 1), by `(base_type, offset)`.
+    pub non_bool: BTreeSet<(TypeKey, u32)>,
 }
 
 /// What code reaches through the parameters a function leaves as they were handed, and what calls hand those parameters.
@@ -756,6 +758,74 @@ fn uncast(e: &Expr) -> &Expr {
     e
 }
 
+/// Whether `e` (under casts) is a constant other than 0 or 1, or is a float.
+fn is_non_bool_const(e: &Expr) -> bool {
+    matches!(uncast(e), Expr::Const(c) if c.bits > 1 || c.kind.is_float())
+}
+
+/// Whether `e` (under casts) carries positive non-bool numeric evidence when stored into a byte.
+fn is_non_bool_expr(e: &Expr) -> bool {
+    match uncast(e) {
+        Expr::Const(c) => c.bits > 1 || c.kind.is_float(),
+        Expr::Binary { op, .. } => matches!(
+            op,
+            BinOp::Add
+                | BinOp::Sub
+                | BinOp::Mul
+                | BinOp::Div
+                | BinOp::Rem
+                | BinOp::Shl
+                | BinOp::Shr
+        ),
+        Expr::Unary {
+            op: UnOp::Neg | UnOp::BitNot,
+            ..
+        } => true,
+        _ => false,
+    }
+}
+
+/// The parameters a call passes, where the settled project states them: by the callee's settled signature, or for a slot's call by what its whole line agrees on.
+fn parameters_of<'p>(program: u32, callee: &Callee, project: &'p Project) -> Option<&'p [Param]> {
+    if let Callee::Virtual { ty, slot, .. } = callee {
+        return project.slot_parameters(TypeKey::of_name(ty)?, *slot);
+    }
+    let held = project
+        .signatures
+        .get(&signatures::key_of(program, callee)?)?;
+    signatures::settled(held).then_some(held.params.as_slice())
+}
+
+/// The parameter in `params` that starts at parameter cell `cell`.
+fn param_at_slice(params: &[Param], cell: u32) -> Option<&Param> {
+    let mut at = 0u32;
+    for param in params {
+        if at == cell && param.cells > 0 {
+            return Some(param);
+        }
+        at = at.checked_add(param.cells)?;
+        if at > cell {
+            return None;
+        }
+    }
+    None
+}
+
+/// Collects the load pointer of `e` (under casts), recursing into `Select` arms.
+fn collect_tested(e: &Expr, depth: u32, marks: &mut Vec<*const Expr>) {
+    if depth > MAX_ORIGIN_DEPTH {
+        return;
+    }
+    match uncast(e) {
+        e @ Expr::Load { .. } => marks.push(std::ptr::from_ref(e)),
+        Expr::Select { then, els, .. } => {
+            collect_tested(then, depth + 1, marks);
+            collect_tested(els, depth + 1, marks);
+        }
+        _ => {}
+    }
+}
+
 /// One reading of a function for the fields its accesses show.
 struct Seen<'a> {
     bases: &'a BTreeMap<Var, TypeKey>,
@@ -771,6 +841,8 @@ struct Seen<'a> {
     truths: Vec<((TypeKey, u32), bool)>,
     /// The loads that stand where only whether they are zero is read, or that a `bool` keeps.
     tested: BTreeSet<*const Expr>,
+    /// 1-byte fields with positive non-bool numeric evidence.
+    non_bool: Vec<(TypeKey, u32)>,
     /// Each reference field stored an object of a script type through a base: the base's type, the offset, the object's type.
     made: Vec<(TypeKey, u32, TypeKey)>,
     /// What the stores seen put, where a type every object put is of is proved: a part's `Rows::held`.
@@ -1053,57 +1125,213 @@ impl Seen<'_> {
         }
     }
 
-    /// Whether `value`, stored in one byte, is a truth by its own form: zero or one, a comparison, a test, a truth held in a variable.
-    fn is_truth(&self, value: &Expr) -> bool {
-        let mut e = value;
-        while let Expr::Cast { e: inner, .. } = e {
-            e = &**inner;
+    /// Marks `e` (under casts) as tested when it is a load (or a `Select` whose arms are loads).
+    fn mark_tested(&mut self, e: &Expr) {
+        let mut marks = Vec::new();
+        collect_tested(e, 0, &mut marks);
+        self.tested.extend(marks);
+    }
+
+    /// Marks the `bool`-field loads that feed a proved truth expression so storing it does not poison those source fields.
+    fn mark_truth_loads(&mut self, value: &Expr, depth: u32) {
+        if depth > MAX_ORIGIN_DEPTH {
+            return;
         }
-        match e {
-            Expr::Const(c) => c.bits <= 1,
-            Expr::Truth(_) | Expr::Unary { op: UnOp::Not, .. } => true,
-            Expr::Binary { op, .. } => op.is_comparison() || op.is_logical(),
-            Expr::Var(var) => (self.head.vars.get(var)).is_some_and(|info| info.kind == Kind::Bool),
+        let d = depth + 1;
+        match uncast(value) {
+            e @ Expr::Load { ty: Scalar::U8, .. } => {
+                self.tested.insert(std::ptr::from_ref(e));
+            }
+            Expr::Select { then, els, .. } => {
+                self.mark_truth_loads(then, d);
+                self.mark_truth_loads(els, d);
+            }
+            Expr::Binary {
+                op: BinOp::And | BinOp::Or | BinOp::Xor,
+                l,
+                r,
+                ..
+            } => {
+                self.mark_truth_loads(l, d);
+                self.mark_truth_loads(r, d);
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes positive non-bool numeric evidence for the 1-byte field at `offset` from `addr`.
+    fn mark_non_bool(&mut self, addr: &Expr, offset: u32) {
+        if let Some((key, at, _, _)) = self.place(addr, offset, 1) {
+            if key != UNTYPED && at >= self.start(key) {
+                self.non_bool.push((key, at));
+            }
+        }
+    }
+
+    /// Notes positive non-bool numeric evidence when `e` (under casts) is a 1-byte field load.
+    fn non_bool_load(&mut self, e: &Expr) {
+        if let Expr::Load { ty, addr, offset } = uncast(e) {
+            if ty.bytes() == 1 {
+                self.mark_non_bool(addr, *offset);
+            }
+        }
+    }
+
+    /// Whether a single-cell call to `callee` with `argc` arguments is proved to yield `bool`.
+    fn call_is_truth(&self, callee: &Callee, argc: usize) -> bool {
+        match callee {
+            Callee::Builtin { path, .. }
+                if path.contains(".op_Equality")
+                    || path.contains(".op_Inequality")
+                    || crate::gta6::script::passes::sugar_runtime::result(path, argc)
+                        == Some(Kind::Bool) =>
+            {
+                return true;
+            }
+            Callee::Intrinsic { name, .. } if name.starts_with("bytes_equal_") => return true,
+            _ => {}
+        }
+        let Some(project) = self.project else {
+            return false;
+        };
+        match callee {
+            Callee::Local { .. } | Callee::Import { .. } => {
+                signatures::key_of(self.head.program, callee).is_some_and(|key| {
+                    project.signatures.get(&key).is_some_and(|sig| {
+                        signatures::settled(sig) && sig.returns == 1 && sig.result == Kind::Bool
+                    })
+                })
+            }
+            Callee::Virtual { ty, slot, .. } => {
+                TypeKey::of_name(ty).and_then(|key| project.slot_result(key, *slot))
+                    == Some(&Kind::Bool)
+            }
+            Callee::Native { .. } => signatures::native_key(callee)
+                .is_some_and(|key| project.native_truths.contains(&key)),
             _ => false,
         }
     }
 
-    /// Notes each load under `top` that stands where only whether it is zero is read: tested, negated, compared with zero, joined by `&&` or `||`.
+    /// Whether a 1-byte unsigned load at `offset` from `addr` reads a field the settled project already types as `bool`.
+    fn load_is_truth(&self, addr: &Expr, offset: u32) -> bool {
+        let Some(project) = self.project else {
+            return false;
+        };
+        let Some((key, at, _, _)) = self.place(addr, offset, 1) else {
+            return false;
+        };
+        key != UNTYPED
+            && at >= self.start(key)
+            && project
+                .field(key, at)
+                .is_some_and(|field| field.bytes == 1 && field.kind == Kind::Bool)
+    }
+
+    /// Whether `value`, stored in one byte, is a truth by its own form or settled project facts.
+    fn is_truth(&self, value: &Expr) -> bool {
+        self.is_truth_at(value, 0)
+    }
+
+    fn is_truth_at(&self, value: &Expr, depth: u32) -> bool {
+        if depth > MAX_ORIGIN_DEPTH {
+            return false;
+        }
+        let d = depth + 1;
+        match uncast(value) {
+            Expr::Const(c) => c.bits <= 1 && !c.kind.is_float(),
+            Expr::Truth(_) | Expr::Unary { op: UnOp::Not, .. } => true,
+            Expr::Binary { op, l, r, .. } => {
+                op.is_comparison()
+                    || op.is_logical()
+                    || (matches!(op, BinOp::And | BinOp::Or | BinOp::Xor)
+                        && self.is_truth_at(l, d)
+                        && self.is_truth_at(r, d))
+            }
+            Expr::Select { then, els, .. } => self.is_truth_at(then, d) && self.is_truth_at(els, d),
+            Expr::Var(var) => (self.head.vars.get(var)).is_some_and(|info| info.kind == Kind::Bool),
+            Expr::Call {
+                callee,
+                args,
+                returns: None | Some(1),
+            } => self.call_is_truth(callee, args.len()),
+            Expr::Load {
+                ty: Scalar::U8,
+                addr,
+                offset,
+            } => self.load_is_truth(addr, *offset),
+            _ => false,
+        }
+    }
+
+    /// Notes each load under `top` that stands where only whether it is zero is read: tested, negated, selected on, compared with a truth, joined by `&&` or `||`, or handed to a `bool` parameter.
     fn tests(&mut self, top: &Expr) {
-        let mut tested = |e: &Expr| {
-            let mut e = e;
-            while let Expr::Cast { e: inner, .. } = e {
-                e = &**inner;
-            }
-            if let Expr::Load { .. } = e {
-                self.tested.insert(std::ptr::from_ref(e));
-            }
+        let mut marks: Vec<*const Expr> = Vec::new();
+        let mut mark = |e: &Expr| {
+            collect_tested(e, 0, &mut marks);
         };
         top.walk(&mut |e| match e {
             Expr::Truth(inner)
             | Expr::Unary {
                 op: UnOp::Not,
                 e: inner,
-            } => tested(inner),
+            }
+            | Expr::Select { cond: inner, .. } => mark(inner),
             Expr::Binary {
                 op: BinOp::Eq | BinOp::Ne,
                 l,
                 r,
                 ..
             } => {
-                if is_zero(r) {
-                    tested(l);
+                let l_truth = self.is_truth(l);
+                let r_truth = self.is_truth(r);
+                if r_truth || (l_truth && matches!(uncast(r), Expr::Load { ty: Scalar::U8, .. })) {
+                    mark(l);
                 }
-                if is_zero(l) {
-                    tested(r);
+                if l_truth || (r_truth && matches!(uncast(l), Expr::Load { ty: Scalar::U8, .. })) {
+                    mark(r);
                 }
             }
-            Expr::Binary { op, l, r, .. } if op.is_logical() => {
-                tested(l);
-                tested(r);
+            Expr::Binary {
+                op: BinOp::LogicalAnd | BinOp::LogicalOr,
+                l,
+                r,
+                ..
+            } => {
+                mark(l);
+                mark(r);
+            }
+            Expr::Binary {
+                op: BinOp::And | BinOp::Or | BinOp::Xor,
+                l,
+                r,
+                ..
+            } if self.is_truth(l) && self.is_truth(r) => {
+                mark(l);
+                mark(r);
+            }
+            Expr::Call { callee, args, .. } => {
+                let Some(params) = self
+                    .project
+                    .and_then(|p| parameters_of(self.head.program, callee, p))
+                else {
+                    return;
+                };
+                let mut at = Some(0u32);
+                for arg in args {
+                    let Some(cell) = at else {
+                        break;
+                    };
+                    if param_at_slice(params, cell)
+                        .is_some_and(|param| param.cells == 1 && param.kind == Kind::Bool)
+                    {
+                        mark(arg);
+                    }
+                    at = cells_of(arg, self.head).and_then(|cells| cell.checked_add(cells));
+                }
             }
             _ => {}
         });
+        self.tested.extend(marks);
     }
 
     /// Notes `bytes` bytes of kind `kind` at `offset` from `addr`, where that is a field of a base of known type.
@@ -1318,9 +1546,8 @@ impl Seen<'_> {
             return;
         };
         let truth = (self.head.vars.get(target)).is_some_and(|info| info.kind == Kind::Bool);
-        let value = uncast(value);
-        if let (true, Expr::Load { .. }) = (truth, value) {
-            self.tested.insert(std::ptr::from_ref(value));
+        if truth {
+            self.mark_tested(value);
         }
     }
 
@@ -1345,7 +1572,13 @@ impl Seen<'_> {
             } => {
                 let zero = matches!(value, Expr::Const(c) if c.bits == 0);
                 if *kind == StoreKind::U8 {
-                    self.truth(addr, *offset, self.is_truth(value));
+                    let truth = self.is_truth(value);
+                    if truth {
+                        self.mark_truth_loads(value, 0);
+                    } else if is_non_bool_expr(value) {
+                        self.mark_non_bool(addr, *offset);
+                    }
+                    self.truth(addr, *offset, truth);
                 }
                 if matches!(kind, StoreKind::U64) && !zero {
                     self.covering_store(addr, *offset, 8);
@@ -1398,6 +1631,9 @@ impl Seen<'_> {
                 if ty.bytes() == 1 {
                     let tested = self.tested.contains(&std::ptr::from_ref(e));
                     self.truth(addr, *offset, tested);
+                    if *ty == Scalar::I8 {
+                        self.mark_non_bool(addr, *offset);
+                    }
                 }
                 let held = match ty {
                     // ⚠ Four bytes and eight are loaded as they lie, and a listing hands any
@@ -1412,12 +1648,41 @@ impl Seen<'_> {
                 offset,
                 bytes,
             } => self.field(addr, *offset, *bytes, whole(*bytes)),
+            Expr::Unary {
+                op: UnOp::Neg | UnOp::BitNot,
+                e,
+            } => self.non_bool_load(e),
             Expr::Binary { op, at, l, r } => {
                 let equality = matches!(op, BinOp::Eq | BinOp::Ne);
                 self.operand(at, l, equality && is_zero(r));
                 // What a shift moves by is a count, read as its own instruction reads it.
                 if !matches!(op, BinOp::Shl | BinOp::Shr) {
                     self.operand(at, r, equality && is_zero(l));
+                }
+                match op {
+                    BinOp::Add
+                    | BinOp::Sub
+                    | BinOp::Mul
+                    | BinOp::Div
+                    | BinOp::Rem
+                    | BinOp::Shl
+                    | BinOp::Shr
+                    | BinOp::Lt
+                    | BinOp::Le
+                    | BinOp::Gt
+                    | BinOp::Ge => {
+                        self.non_bool_load(l);
+                        self.non_bool_load(r);
+                    }
+                    BinOp::Eq | BinOp::Ne | BinOp::And | BinOp::Or | BinOp::Xor => {
+                        if is_non_bool_const(r) {
+                            self.non_bool_load(l);
+                        }
+                        if is_non_bool_const(l) {
+                            self.non_bool_load(r);
+                        }
+                    }
+                    BinOp::LogicalAnd | BinOp::LogicalOr => {}
                 }
             }
             Expr::Call { callee, args, .. } if through_first(callee) => {
@@ -1726,11 +1991,34 @@ fn note_stated_sign(
     }
 }
 
-/// Applies unanimous stated-grade field kinds onto fields that remain `Kind::Unknown` after proved settling, grading each in `project.stated.fields`.
+/// Applies unanimous stated-grade field kinds onto `Kind::Unknown` fields (and `Kind::U8` 1-byte fields with no non-bool numeric evidence for `Kind::Bool`) after proved settling, grading each in `project.stated.fields`.
 pub fn apply_stated_fields(project: &mut Project) {
     project.stated.fields.clear();
     if project.rows.stated_signs.is_empty() {
         return;
+    }
+    let mut non_bool: BTreeSet<(TypeKey, u32)> = BTreeSet::new();
+    for (ty, offset) in &project.rows.non_bool {
+        let row = FieldFacts {
+            offset: *offset,
+            bytes: 1,
+            kind: Kind::Unknown,
+        };
+        if let Some(owner) = declarer(&project.types, *ty, &row) {
+            non_bool.insert((owner, *offset));
+        }
+    }
+    for (ty, rows) in &project.rows.fields {
+        if waits(*ty) {
+            continue;
+        }
+        for row in rows {
+            if row.bytes == 1 && row.kind == Kind::I8 {
+                if let Some(owner) = declarer(&project.types, *ty, row) {
+                    non_bool.insert((owner, row.offset));
+                }
+            }
+        }
     }
     let mut by_owner: BTreeMap<(TypeKey, u32), Option<Kind>> = BTreeMap::new();
     for ((ty, offset), kind) in &project.rows.stated_signs {
@@ -1764,11 +2052,16 @@ pub fn apply_stated_fields(project: &mut Project) {
         let Some(bytes) = stated_field_bytes(&kind) else {
             continue;
         };
+        let is_bool = kind == Kind::Bool;
+        if is_bool && non_bool.contains(&(owner, offset)) {
+            continue;
+        }
         if let Some(fields) = project.fields.get_mut(&owner) {
-            if let Some(field) = fields
-                .iter_mut()
-                .find(|f| f.offset == offset && f.bytes == bytes && f.kind == Kind::Unknown)
-            {
+            if let Some(field) = fields.iter_mut().find(|f| {
+                f.offset == offset
+                    && f.bytes == bytes
+                    && (f.kind == Kind::Unknown || (is_bool && f.kind == Kind::U8))
+            }) {
                 field.kind = kind;
                 project
                     .stated
@@ -1929,6 +2222,7 @@ fn seen_through(
         rows: Vec::new(),
         truths: Vec::new(),
         tested: BTreeSet::new(),
+        non_bool: Vec::new(),
         made: Vec::new(),
         held: Vec::new(),
         chained: Vec::new(),
@@ -1943,9 +2237,20 @@ fn seen_through(
     if let Some(settled) = settled {
         assigned(f, &mut seen, settled);
     }
+    let own = FunctionKey::new(f.head.program, f.head.at);
+    let returns_bool = settled.is_some_and(|p| {
+        p.signatures.get(&own).is_some_and(|sig| {
+            signatures::settled(sig) && sig.returns == 1 && sig.result == Kind::Bool
+        }) || p.slot_results.get(&own) == Some(&Kind::Bool)
+    });
     for block in &f.cfg.blocks {
         for stmt in &block.stmts {
             seen.stmt(stmt);
+        }
+        match &block.term {
+            cfg::Terminator::Branch { cond, .. } => seen.mark_tested(cond),
+            cfg::Terminator::Return(Some(val)) if returns_bool => seen.mark_tested(val),
+            _ => {}
         }
         if let Some(e) = block.term.expr() {
             // ⚠ An address handed on in a test, a switch's value or a returned value is lent
@@ -1956,6 +2261,7 @@ fn seen_through(
         // A switch reads what it is given as an `int`.
         if let cfg::Terminator::Switch { value, .. } = &block.term {
             seen.operand(&Kind::I32, value, false);
+            seen.non_bool_load(value);
         }
     }
     for (key, row) in seen.rows {
@@ -1964,6 +2270,7 @@ fn seen_through(
     for (place, truth) in seen.truths {
         *project.truths.entry(place).or_insert(true) &= truth;
     }
+    project.rows.non_bool.extend(seen.non_bool);
     for (key, offset, ty) in seen.made {
         project
             .rows
@@ -2040,11 +2347,52 @@ pub fn read_whole(
     for (one, row) in lifted.into_iter().zip(&program.functions) {
         match one {
             Ok(one) if one.regions.is_empty() => whole.push(one),
-            Ok(one) => unread_stores(part, &one.function),
+            Ok(one) => {
+                unread_stores(part, &one.function);
+                unread_truths(part, &one.function, project);
+            }
             Err(_) => unlifted_function(part, program, project, row),
         }
     }
     whole
+}
+
+/// Notes the 1-byte truth and non-bool numeric evidence of a function left out of the typed reading for its fault handler, without adding its rows or flows.
+fn unread_truths(part: &mut Project, f: &cfg::Function, project: &Project) {
+    let own = FunctionKey::new(f.head.program, f.head.at);
+    let object = |key: TypeKey| project.types.get(&key).is_some_and(|ty| !ty.is_value());
+    let receiver = (project.members.get(&own))
+        .filter(|member| !member.is_static && f.head.params > 0)
+        .map(|member| member.owner)
+        .filter(|owner| project.types.contains_key(owner));
+    let values: BTreeSet<TypeKey> = receiver
+        .filter(|owner| !object(*owner))
+        .into_iter()
+        .collect();
+    let sets = Sets::of(f, Some(project));
+    let bases = sets.bases(receiver);
+    if bases.is_empty() {
+        return;
+    }
+    let mut tmp = Project::default();
+    seen_through(
+        &mut tmp,
+        f,
+        &bases,
+        &BTreeMap::new(),
+        &values,
+        Some(project),
+    );
+    for (place, truth) in tmp.truths {
+        *part.truths.entry(place).or_insert(true) &= truth;
+    }
+    part.rows.chained.extend(
+        tmp.rows
+            .chained
+            .into_iter()
+            .filter(|seen| matches!(seen.fact, Fact::Truth(_, _))),
+    );
+    part.rows.non_bool.extend(tmp.rows.non_bool);
 }
 
 /// Notes what the function of `program` at `row`, which does not lift, may store, by its instructions where they decode.
@@ -2222,6 +2570,7 @@ pub fn absorb(into: &mut Project, from: &mut Project) {
     for (place, kind) in std::mem::take(&mut from.rows.stated_signs) {
         note_stated_sign(&mut into.rows.stated_signs, place, kind);
     }
+    into.rows.non_bool.append(&mut from.rows.non_bool);
 }
 
 /// What a member table's field of another program's type holds, where a settled project knows that type: the value in place, or a reference to an object.
@@ -2419,6 +2768,7 @@ fn settle_core(
             unread: BTreeSet::new(),
             calls: std::mem::take(&mut project.rows.calls),
             stated_signs: std::mem::take(&mut project.rows.stated_signs),
+            non_bool: std::mem::take(&mut project.rows.non_bool),
         };
     }
     // The objects stored in each field, under the type that declares it.
@@ -2576,22 +2926,27 @@ pub fn refine(project: &mut Project, parts: Vec<Project>) {
         made,
         held,
         stated,
-        chained,
+        mut chained,
         flows,
         unread,
         calls,
         stated_signs,
+        non_bool,
     } = std::mem::take(&mut project.rows);
     project.rows.unread = unread;
     project.rows.calls = calls;
     project.rows.stated_signs = stated_signs;
-    // ⚠ The parts are a whole reading: what an earlier one saw of the ways into the fields,
-    // through bases it typed less, is read again.
+    project.rows.non_bool = non_bool;
+    // ⚠ The parts are a whole reading: what an earlier one saw of the ways into the fields and of
+    // whether a byte is a truth, through bases and kinds it typed less, is read again.
     if parts.is_empty() {
         project.rows.flows = flows;
+        project.truths = truths;
+    } else {
+        project.truths.clear();
+        chained.retain(|seen| !matches!(seen.fact, Fact::Truth(_, _)));
     }
     project.fields = fields;
-    project.truths = truths;
     project.rows.made = made;
     project.rows.held = held;
     project.rows.stated = stated;

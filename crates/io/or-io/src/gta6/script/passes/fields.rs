@@ -54,6 +54,8 @@ struct Bases {
     program: u32,
     /// Each variable that holds an object of one known type wherever the function reads it.
     objects: BTreeMap<Var, TypeKey>,
+    /// Each variable that holds a script value type in place.
+    values: BTreeMap<Var, TypeKey>,
     /// Each variable that holds an array of values of one script value type wherever the function reads it.
     elements: BTreeMap<Var, TypeKey>,
     /// Each variable that holds an array of references to one script object type wherever the function reads it.
@@ -139,6 +141,25 @@ fn objects(f: &mut tree::Function, project: &Project) -> Bases {
         }
     }
 
+    // A variable the kinds pass declares a value of a script value type in place holds its fields
+    // from byte 0; its address is taken to reach those fields, so `frame.reaches` is not checked.
+    let mut values = BTreeMap::new();
+    for (var, info) in &head.vars {
+        let Kind::Value { ty, .. } = &info.kind else {
+            continue;
+        };
+        let Some(key) = TypeKey::of_name(ty).filter(|key| key.builtin().is_none()) else {
+            continue;
+        };
+        if project
+            .types
+            .get(&key)
+            .is_some_and(|facts| facts.is_value())
+        {
+            values.insert(*var, key);
+        }
+    }
+
     // ⚠ Only the kinds pass says what an array holds: no assignment the function makes does.
     let mut elements = BTreeMap::new();
     let mut object_arrays = BTreeMap::new();
@@ -157,6 +178,7 @@ fn objects(f: &mut tree::Function, project: &Project) -> Bases {
     Bases {
         program: head.program,
         objects: bases,
+        values,
         elements,
         object_arrays,
     }
@@ -200,10 +222,59 @@ fn referred(project: &Project, ty: TypeKey, offset: u32) -> Option<TypeKey> {
     }
 }
 
-/// The script object type held by an array expression (`array_get_u64` base), whether a variable or a typed field.
+/// `e` without the 64-bit integer casts around it, which change no bit of a cell.
+fn uncast64(mut e: &Expr) -> &Expr {
+    while let Expr::Cast {
+        to: Scalar::I64 | Scalar::U64,
+        e: inner,
+    } = e
+    {
+        e = &**inner;
+    }
+    e
+}
+
+/// Whether `e` is a zero/null constant, bare or under 64-bit integer casts.
+fn is_null(e: &Expr) -> bool {
+    matches!(uncast64(e), Expr::Const(c) if c.bits == 0 && !c.kind.is_float())
+}
+
+/// The kind the project records for a global or static variable, from its typed map or settled cell table.
+fn global_kind(project: &Project, var: Var) -> Option<&Kind> {
+    let Var::Global {
+        program,
+        offset,
+        statics,
+    } = var
+    else {
+        return None;
+    };
+    let info = project.programs.get(&program)?;
+    let map = match statics {
+        true => &info.statics,
+        false => &info.globals,
+    };
+    let from_map = map.get(&offset);
+    let from_cell = project
+        .cell(program, offset, statics)
+        .map(|cell| &cell.kind);
+    match (from_map, from_cell) {
+        (Some(k), _) if !matches!(k, Kind::Unknown | Kind::Pointer) => Some(k),
+        (_, Some(k)) if !matches!(k, Kind::Unknown) => Some(k),
+        (Some(k), _) => Some(k),
+        _ => None,
+    }
+}
+
+/// The script object type held by an array expression (`array_get_u64` base), whether a variable, a global, or a typed field.
 fn array_object_type(project: &Project, bases: &Bases, array: &Expr) -> Option<TypeKey> {
-    match array {
-        Expr::Var(var) => bases.object_arrays.get(var).copied(),
+    match uncast64(array) {
+        Expr::Var(var) => bases.object_arrays.get(var).copied().or_else(|| {
+            let Kind::Array(inner) = global_kind(project, *var)? else {
+                return None;
+            };
+            layouts::object_of(project, inner)
+        }),
         Expr::Sugar {
             kind: ExprSugar::Field { owner },
             e,
@@ -220,8 +291,13 @@ fn array_object_type(project: &Project, bases: &Bases, array: &Expr) -> Option<T
     }
 }
 
-/// The script object type produced by a root expression that is not a local/parameter variable: an object-array element, an object-returning call, a cast, or `new T`.
-fn root_object_type(project: &Project, bases: &Bases, expr: &Expr) -> Option<TypeKey> {
+/// The script object type produced by a root expression that is not a local/parameter variable: an object-array element, an object-returning call, a cast, `new T`, or a select of one class.
+fn root_object_type(
+    project: &Project,
+    bases: &Bases,
+    expr: &Expr,
+    depth: usize,
+) -> Option<TypeKey> {
     match expr {
         Expr::NewObject(ty) => {
             let key = TypeKey::of(ty)?;
@@ -257,17 +333,19 @@ fn root_object_type(project: &Project, bases: &Bases, expr: &Expr) -> Option<Typ
         }
         Expr::Call {
             callee,
-            returns: Some(1),
+            returns: None | Some(1),
             ..
         } => {
             let result = match callee {
                 ir::Callee::Local { at, .. } => project
                     .signatures
                     .get(&FunctionKey::new(bases.program, *at))
+                    .filter(|sig| sig.returns == 1)
                     .map(|sig| &sig.result),
                 ir::Callee::Import { program, at, .. } => project
                     .signatures
                     .get(&FunctionKey::new(*program, *at))
+                    .filter(|sig| sig.returns == 1)
                     .map(|sig| &sig.result),
                 ir::Callee::Virtual { ty, slot, .. } => {
                     TypeKey::of_name(ty).and_then(|t| project.slot_result(t, *slot))
@@ -276,18 +354,70 @@ fn root_object_type(project: &Project, bases: &Bases, expr: &Expr) -> Option<Typ
             }?;
             layouts::object_of(project, result)
         }
+        Expr::Select { then, els, .. } if depth < CHAIN => {
+            let next = depth + 1;
+            let resolve = |arm: &Expr| {
+                let ty = pointee_at(project, bases, arm, true, next)?;
+                let facts = project.types.get(&ty)?;
+                (!facts.is_value()).then_some(ty)
+            };
+            match (is_null(then), is_null(els)) {
+                (true, false) => resolve(els),
+                (false, true) => resolve(then),
+                (false, false) => {
+                    let a = resolve(then)?;
+                    let b = resolve(els)?;
+                    (a == b).then_some(a)
+                }
+                (true, true) => None,
+            }
+        }
         _ => None,
     }
 }
 
 /// The type of the object `addr` points at: a base of known type, or what a field loaded through such a reference refers to.
 fn pointee(project: &Project, bases: &Bases, addr: &Expr, layouts: bool) -> Option<TypeKey> {
+    pointee_at(project, bases, addr, layouts, 0)
+}
+
+fn pointee_at(
+    project: &Project,
+    bases: &Bases,
+    addr: &Expr,
+    layouts: bool,
+    depth: usize,
+) -> Option<TypeKey> {
     // The offsets `addr` is loaded through, the last load first.
     let mut through: Vec<u32> = Vec::new();
     let mut at = addr;
     let mut ty = loop {
         match at {
-            Expr::Var(var) => break *bases.objects.get(var)?,
+            Expr::Var(var) => {
+                if let Some(ty) = bases.objects.get(var) {
+                    break *ty;
+                }
+                break global_kind(project, *var)
+                    .and_then(|kind| layouts::object_of(project, kind))?;
+            }
+            Expr::AddrOf { var, cell: 0 } => {
+                if let Some(ty) = bases.values.get(var) {
+                    break *ty;
+                }
+                let Some(Kind::Value { ty, .. }) = global_kind(project, *var) else {
+                    return None;
+                };
+                let key = TypeKey::of_name(ty).filter(|key| key.builtin().is_none())?;
+                break project
+                    .types
+                    .get(&key)
+                    .is_some_and(|facts| facts.is_value())
+                    .then_some(key)?;
+            }
+            Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e,
+            } => at = &**e,
             Expr::Sugar {
                 kind: ExprSugar::Field { .. } | ExprSugar::Method | ExprSugar::Property,
                 e,
@@ -300,7 +430,7 @@ fn pointee(project: &Project, bases: &Bases, addr: &Expr, layouts: bool) -> Opti
                 through.push(*offset);
                 at = &**under;
             }
-            other if layouts => break root_object_type(project, bases, other)?,
+            other if layouts => break root_object_type(project, bases, other, depth)?,
             _ => return None,
         }
     };
@@ -362,16 +492,13 @@ fn field_at(project: &Project, ty: TypeKey, offset: u32) -> Option<TypeKey> {
     None
 }
 
-/// The script value type held in place by an array element address `addr`, whether the array is a local variable or a field load.
+/// The script value type held in place by an array element address `addr`, whether the array is a local variable, a global, or a field load.
 fn element_value_type(project: &Project, bases: &Bases, addr: &Expr) -> Option<TypeKey> {
-    if let Some(array) = layouts::element_array(addr) {
-        return bases.elements.get(&array).copied();
-    }
     let Expr::Call {
         callee: ir::Callee::Intrinsic { name, .. },
         args,
         ..
-    } = addr
+    } = uncast64(addr)
     else {
         return None;
     };
@@ -381,18 +508,23 @@ fn element_value_type(project: &Project, bases: &Bases, addr: &Expr) -> Option<T
     if name != "array_element_address" {
         return None;
     }
-    let Expr::Sugar {
-        kind: ExprSugar::Field { owner },
-        e,
-    } = array
-    else {
-        return None;
-    };
-    let Expr::Load { offset, .. } = &**e else {
-        return None;
-    };
-    let field = project.field(*owner, *offset)?;
-    layouts::element_of(project, &field.kind)
+    match uncast64(array) {
+        Expr::Var(var) => bases.elements.get(var).copied().or_else(|| {
+            let kind = global_kind(project, *var)?;
+            layouts::element_of(project, kind)
+        }),
+        Expr::Sugar {
+            kind: ExprSugar::Field { owner },
+            e,
+        } => {
+            let Expr::Load { offset, .. } = &**e else {
+                return None;
+            };
+            let field = project.field(*owner, *offset)?;
+            layouts::element_of(project, &field.kind)
+        }
+        _ => None,
+    }
 }
 
 /// The type that declares the field an access of `bytes` bytes at `offset` through `addr` is of, where `addr` points at an object of known type or at an element of an array of values of one.
@@ -604,7 +736,12 @@ fn apply_with(f: &mut tree::Function, project: &Project, layouts: bool) -> Found
         return done;
     }
     let bases = objects(f, project);
-    if !layouts && bases.objects.is_empty() && bases.elements.is_empty() {
+    if !layouts
+        && bases.objects.is_empty()
+        && bases.values.is_empty()
+        && bases.elements.is_empty()
+        && project.programs.is_empty()
+    {
         return done;
     }
     let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];

@@ -156,11 +156,17 @@ impl Hidden {
         let imported = !unimported(unit.program, cx.project);
         // Every method of the unit, and whether it is written as a member of a class.
         let mut methods: Vec<(&Method, bool)> = unit.functions.iter().map(|m| (m, false)).collect();
+        let mut indexed: BTreeSet<u32> = BTreeSet::new();
         let mut classes: Vec<&Class> = Vec::new();
         let mut open: Vec<&Class> = unit.classes.iter().collect();
         while let Some(class) = open.pop() {
             classes.push(class);
-            methods.extend(class.methods.iter().map(|m| (m, true)));
+            for m in &class.methods {
+                if !matches!(indexer_part(class, m, cx), IndexerPart::Not) {
+                    indexed.insert(m.function.head.at);
+                }
+                methods.push((m, true));
+            }
             open.extend(&class.nested);
         }
         if !classes.iter().any(|class| class.kind == ClassKind::Closure) {
@@ -180,7 +186,22 @@ impl Hidden {
         let owned: BTreeMap<TypeKey, BTreeSet<u32>> = (classes.iter())
             .filter(|class| keep.contains(&class.key))
             .map(|class| {
-                let ats = class.methods.iter().map(|m| m.function.head.at);
+                let ats = class
+                    .methods
+                    .iter()
+                    .filter(|m| m.role == Role::Lambda)
+                    .map(|m| m.function.head.at);
+                (class.key, ats.collect())
+            })
+            .collect();
+        let ctors: BTreeMap<TypeKey, BTreeSet<u32>> = (classes.iter())
+            .filter(|class| keep.contains(&class.key))
+            .map(|class| {
+                let ats = class
+                    .methods
+                    .iter()
+                    .filter(|m| trivial_ctor(m))
+                    .map(|m| m.function.head.at);
                 (class.key, ats.collect())
             })
             .collect();
@@ -194,6 +215,7 @@ impl Hidden {
             extra: &extra,
         };
         let binders: Vec<Binder<'_>> = (methods.iter())
+            .filter(|(method, _)| !indexed.contains(&method.function.head.at))
             .filter_map(|(method, member)| Binder::of(method, *member, &keep, &sites, cx))
             .collect();
         // ⚠ A lambda named at several places is written in place only where every place that
@@ -214,6 +236,7 @@ impl Hidden {
             classes: &classes,
             binders: &binders,
             owned: &owned,
+            ctors: &ctors,
             plans: &plans,
             program: unit.program,
             apart: &apart,
@@ -248,17 +271,31 @@ fn unseen(class: &Class, program: u32, project: &Project) -> bool {
     !project.type_named_outside(class.key) && !class.methods.iter().any(reached)
 }
 
-/// Whether `class` is a closure class whose every member, of none or more, is a lambda `lambdas` writes in place.
+/// Whether `method` is a parameterless instance constructor whose body does nothing.
+fn trivial_ctor(method: &Method) -> bool {
+    let f = &method.function;
+    let empty = matches!(f.body.as_slice(), [] | [tree::Stmt::Return(None)]);
+    method.role == Role::Constructor
+        && !method.is_static
+        && !method.is_async
+        && f.head.incomplete.is_none()
+        && f.head.params <= 1
+        && f.head.returns == Returns::Void
+        && empty
+}
+
+/// Whether `class` is a closure class whose every member, of none or more, is a lambda `lambdas` writes in place or a trivial empty constructor.
 // A class of no member is one whose object holds variables alone: hidden only where the object
 // is read away whole, and bound to no delegate. ⚠ A class nested in it is written in it: the
 // class is hidden only with every class nested in it, which `Found::settle` asks.
 fn candidate(class: &Class, lambdas: &Lambdas<'_>, project: &Project) -> bool {
-    let lambda = |m: &Method| {
-        m.role == Role::Lambda && !m.is_async && lambdas.contains_key(&m.function.head.at)
+    let allowed = |m: &Method| {
+        (m.role == Role::Lambda && !m.is_async && lambdas.contains_key(&m.function.head.at))
+            || trivial_ctor(m)
     };
     let slots = (project.types.get(&class.key)).is_none_or(|facts| facts.slots.is_empty());
     class.kind == ClassKind::Closure
-        && class.methods.iter().all(lambda)
+        && class.methods.iter().all(allowed)
         && class.fields.iter().all(|field| !field.is_static)
         && slots
 }
@@ -483,8 +520,7 @@ impl<'u> Binder<'u> {
         let f = &method.function;
         // ⚠ A lambda binds what it binds wherever it is written: its own receiver is the one
         // thing of it a field may not read as its variable, which `Given::chain` reads instead.
-        let accessor = matches!(method.role, Role::Getter | Role::Setter | Role::Step);
-        if accessor || method.is_async || f.head.incomplete.is_some() {
+        if method.role == Role::Step || f.head.incomplete.is_some() {
             return None;
         }
         let closures = closures::closures(&f.body);
@@ -525,6 +561,9 @@ impl<'u> Binder<'u> {
         }
         let mut names: BTreeSet<String> = vars.iter().map(|var| label(&f.head, *var)).collect();
         names.insert("this".to_owned());
+        if member && written_role(method) == Role::Setter {
+            names.insert("value".to_owned());
+        }
         let extra = match sites.extra.is_empty() {
             true => BTreeSet::new(),
             false => (bound_in_place_by(f, sites.every, cx, false).into_iter())
@@ -549,10 +588,15 @@ impl<'u> Binder<'u> {
     fn spoken(&self, var: Var) -> String {
         let head = &self.method.function.head;
         let this = self.member && !self.method.is_static && head.params > 0;
-        match this && var == Var::Param(0) {
-            true => "this".to_owned(),
-            false => label(head, var),
+        if this && var == Var::Param(0) {
+            return "this".to_owned();
         }
+        let setter = self.member && written_role(self.method) == Role::Setter;
+        let value = Var::Param(u32::from(this));
+        if setter && var == value {
+            return "value".to_owned();
+        }
+        label(head, var)
     }
 
     fn info(&self, var: Var) -> VarInfo {
@@ -626,11 +670,12 @@ struct Captured {
     pointers: Vec<Var>,
 }
 
-/// One closure object a binder makes: the variable that holds it, its class, the lambdas bound to it that may be written in place, and what its fields are.
+/// One closure object a binder makes: the variable that holds it, its class, the lambdas bound to it that may be written in place, its trivial empty constructors, and what its fields are.
 struct Object<'p> {
     var: Var,
     key: TypeKey,
     allowed: BTreeSet<u32>,
+    ctors: &'p BTreeSet<u32>,
     plan: &'p Plan,
     project: &'p Project,
 }
@@ -656,6 +701,8 @@ struct Found<'f, 'u> {
     binders: &'f [Binder<'u>],
     /// The lambdas of each class that may be hidden.
     owned: &'f BTreeMap<TypeKey, BTreeSet<u32>>,
+    /// The trivial empty constructors of each class that may be hidden.
+    ctors: &'f BTreeMap<TypeKey, BTreeSet<u32>>,
     plans: &'f BTreeMap<TypeKey, Plan>,
     program: u32,
     /// The lambdas named at several places that each binder may read apart.
@@ -695,7 +742,7 @@ impl Found<'_, '_> {
                 let allowed: BTreeSet<u32> = (binder.sited.iter().chain(&binder.extra).copied())
                     .filter(|at| own.is_some_and(|all| all.contains(at)))
                     .collect();
-                let Some(plan) = self.plans.get(&key) else {
+                let (Some(plan), Some(ctors)) = (self.plans.get(&key), self.ctors.get(&key)) else {
                     failed.insert(key);
                     continue;
                 };
@@ -703,6 +750,7 @@ impl Found<'_, '_> {
                     var: object,
                     key,
                     allowed,
+                    ctors,
                     plan,
                     project: cx.project,
                 };
@@ -819,12 +867,19 @@ impl Found<'_, '_> {
             if !keep.contains(&class.key) || failed.contains(&class.key) {
                 continue;
             }
-            // ⚠ A class of no member is hidden only where an object of it is read away: one no
+            // ⚠ A class of no lambda is hidden only where an object of it is read away: one no
             // binder makes may be made by code that is not read.
-            if class.methods.is_empty() && !dissolved.contains(&class.key) {
+            let has_lambda = class.methods.iter().any(|m| m.role == Role::Lambda);
+            if !has_lambda && !dissolved.contains(&class.key) {
                 failed.insert(class.key);
             }
-            pending.extend(class.methods.iter().map(|method| (class.key, method)));
+            pending.extend(
+                class
+                    .methods
+                    .iter()
+                    .filter(|method| method.role == Role::Lambda)
+                    .map(|method| (class.key, method)),
+            );
         }
         // ⚠ A variable of a lambda goes by the name that lambda is written with, which its own
         // reading may change, and a field given its object reads as that lambda's binder reads
@@ -901,8 +956,62 @@ impl Found<'_, '_> {
         self.enclosed(keep, &given, &mut failed);
         let named = self.named(keep, &hidden, cx);
         failed.extend(keep.intersection(&named).copied());
+        failed.extend(self.ctors_referenced(keep, &hidden));
         hidden.classes = keep.difference(&failed).copied().collect();
         (hidden, failed)
+    }
+
+    /// Each class of `keep` whose trivial constructor is still called or referred to in what is written of the unit.
+    fn ctors_referenced(&self, keep: &BTreeSet<TypeKey>, hidden: &Hidden) -> BTreeSet<TypeKey> {
+        let mut owner_of: BTreeMap<u32, TypeKey> = BTreeMap::new();
+        for (key, ats) in self.ctors {
+            if keep.contains(key) {
+                for at in ats {
+                    owner_of.insert(*at, *key);
+                }
+            }
+        }
+        if owner_of.is_empty() {
+            return BTreeSet::new();
+        }
+        let mut found = BTreeSet::new();
+        let program = self.program;
+        let mut scan = |body: &[tree::Stmt]| {
+            tree::each_expr(body, &mut |top| {
+                top.walk(&mut |e| {
+                    let at = match e {
+                        Expr::Call {
+                            callee: Callee::Local { at, .. },
+                            ..
+                        } => Some(*at),
+                        Expr::FunctionRef { program: of, at } if *of == program => {
+                            Some(*at & crate::gta6::script::ir::FUNCTION_OFFSET)
+                        }
+                        _ => None,
+                    };
+                    if let Some(key) = at.and_then(|at| owner_of.get(&at)) {
+                        found.insert(*key);
+                    }
+                });
+            });
+        };
+        for (method, _) in self.methods {
+            let at = method.function.head.at;
+            if owner_of.contains_key(&at) {
+                continue;
+            }
+            let lambda = method.role == Role::Lambda;
+            let f = match (lambda, hidden.bodies.get(&at), hidden.binders.get(&at)) {
+                (true, Some(body), _) => body,
+                (_, _, Some((written, _))) => &written.function,
+                _ => &method.function,
+            };
+            scan(&f.body);
+        }
+        for body in hidden.copies.values() {
+            scan(&body.body);
+        }
+        found
     }
 
     /// Fails each class of `keep` a class nested in which is not hidden, and each whose lambda reads a field through the object of a lambda whose class is not.
@@ -1126,6 +1235,34 @@ fn captured_at(stmt: &tree::Stmt, object: Var) -> Option<(u32, Var)> {
     }
 }
 
+/// Whether `s` is a call of a trivial empty constructor of `object`'s class on `object` alone.
+fn trivial_ctor_call_stmt(s: &Stmt, object: Var, ctors: &BTreeSet<u32>) -> bool {
+    let Stmt::Eval(call) = s else {
+        return false;
+    };
+    let Expr::Call {
+        callee: Callee::Local { at, .. },
+        args,
+        ..
+    } = underneath(call)
+    else {
+        return false;
+    };
+    if !ctors.contains(at) {
+        return false;
+    }
+    match args.as_slice() {
+        [] => true,
+        [receiver] => *underneath(receiver) == Expr::Var(object),
+        _ => false,
+    }
+}
+
+/// [`trivial_ctor_call_stmt`] of a statement of a list.
+fn trivial_ctor_call(stmt: &tree::Stmt, object: Var, ctors: &BTreeSet<u32>) -> bool {
+    matches!(stmt, tree::Stmt::Simple(s) if trivial_ctor_call_stmt(s, object, ctors))
+}
+
 /// Reads the closure object `object` away from `f`: its making and the stores of its fields go, each field read as the variable it was given or as a variable of its own, each delegate of a lambda it allows bound to it bound to nothing; `None` where any of it does not hold, with `f` left part changed.
 fn dissolve(
     f: &mut tree::Function,
@@ -1134,8 +1271,7 @@ fn dissolve(
     fresh: &mut Fresh,
 ) -> Option<Captured> {
     let now = through::mentions(&f.body);
-    // ⚠ With a state machine's points the function is entered at labels from elsewhere too.
-    let every = jumps::jumps_in(&f.body).map(|(_, gotos)| gotos)?;
+    let (_, every) = jumps::jumps_in(&f.body);
     let found = {
         let mut found = None;
         // An explicit stack: a body nests as deep as its listing does.
@@ -1195,13 +1331,19 @@ fn dissolve_in(
         .collect();
     let shape_at = |offset: u32| shapes.get(&offset).copied();
     // Each store the making holds: of a whole cell, or of a field of another shape whole.
-    // A statement of the making that names nothing of the object builds what a field is given.
-    let stored = |s: &Stmt| match field_store(s, var) {
-        Some((offset, value)) => Some(Part::Field(offset, value.clone(), None)),
-        None => match widths::shaped_store(s, var, &shape_at) {
-            Some((offset, value)) => Some(Part::Field(offset, value.clone(), shape_at(offset))),
-            None => (!names_var(s, var)).then(|| Part::Other(s.clone())),
-        },
+    // A trivial empty constructor call on the object does nothing and goes; any other statement
+    // that names nothing of the object builds what a field is given.
+    let stored = |s: &Stmt| {
+        if trivial_ctor_call_stmt(s, var, object.ctors) {
+            return Some(Part::Skip);
+        }
+        match field_store(s, var) {
+            Some((offset, value)) => Some(Part::Field(offset, value.clone(), None)),
+            None => match widths::shaped_store(s, var, &shape_at) {
+                Some((offset, value)) => Some(Part::Field(offset, value.clone(), shape_at(offset))),
+                None => (!names_var(s, var)).then(|| Part::Other(s.clone())),
+            },
+        }
     };
     let parts: Vec<Part> = allocation(list.get(i)?, var, object.key)?
         .iter()
@@ -1211,7 +1353,7 @@ fn dissolve_in(
     let init: Vec<(u32, &Expr, Option<Shape>)> = (parts.iter())
         .filter_map(|part| match part {
             Part::Field(offset, value, shape) => Some((*offset, value, *shape)),
-            Part::Other(_) => None,
+            Part::Other(_) | Part::Skip => None,
         })
         .collect();
     let after = i.checked_add(1)?;
@@ -1235,11 +1377,14 @@ fn dissolve_in(
     });
     // A whole cell of a field of several is read as one cell of its variable.
     loaded.retain(|offset| !widths::in_cells(&shapes, *offset));
-    // The statements right after the making that give a field a variable or do not name the object.
+    // The statements right after the making that give a field a variable, call a trivial empty
+    // constructor on the object, or do not name the object.
     // ⚠ With labels there, a jump from the run may skip what of it stands after the jump.
     let mut run = after;
     while let Some(stmt) = list.get(run) {
-        let named = captured_at(stmt, var).is_none() && mentioned(std::slice::from_ref(stmt), var);
+        let ctor = trivial_ctor_call(stmt, var, object.ctors);
+        let named =
+            !ctor && captured_at(stmt, var).is_none() && mentioned(std::slice::from_ref(stmt), var);
         if named || (labelled && jumps::jumps(stmt)) {
             break;
         }
@@ -1265,8 +1410,13 @@ fn dissolve_in(
     let mut pointing = through::pointers(list, after, var, plan, binder, now);
     pointing.retain(|pointer, _| givers.iter().all(|(_, given, _)| given != pointer));
     let mut held: BTreeMap<u32, Var> = BTreeMap::new();
-    // The statements of the run that give a field its variable, which go.
-    let mut gone: Vec<usize> = Vec::new();
+    // The statements of the run that call a trivial constructor or give a field its variable, which go.
+    let mut gone: Vec<usize> = (after..run)
+        .filter(|&j| {
+            list.get(j)
+                .is_some_and(|stmt| trivial_ctor_call(stmt, var, object.ctors))
+        })
+        .collect();
     for (offset, given, at) in givers {
         // A field written through its address is a variable of its own.
         let addressed = handed.contains(&offset) || plan.handed.contains(&offset);
@@ -1396,6 +1546,7 @@ fn dissolve_in(
     let mut building: Vec<Stmt> = Vec::new();
     for part in parts {
         let (offset, mut value, shape) = match part {
+            Part::Skip => continue,
             Part::Other(s) => {
                 building.push(s);
                 continue;
@@ -1460,10 +1611,11 @@ fn dissolve_in(
     })
 }
 
-/// A statement of a closure object's making: a store to one of its fields, or one that builds what a field is given.
+/// A statement of a closure object's making: a store to one of its fields, one that builds what a field is given, or a trivial empty constructor call that goes.
 enum Part {
     Field(u32, Expr, Option<Shape>),
     Other(Stmt),
+    Skip,
 }
 
 /// Whether a statement assigns, reads or takes the address of `var`.

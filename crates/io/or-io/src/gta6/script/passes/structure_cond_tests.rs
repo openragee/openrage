@@ -184,3 +184,42 @@ fn if_return_zero_or_one_folds_into_one_return() {
         Some(&ret(select(equal(0, 1), i_const(0), i_const(1))))
     );
 }
+
+#[test]
+fn bitwise_combinations_of_truths_simplify_zero_tests() {
+    let and_truths = Expr::binary(BinOp::And, equal(0, 0), equal(1, 1));
+    let ne_zero = Expr::binary(BinOp::Ne, and_truths.clone(), int(0));
+    assert_eq!(simplify(ne_zero), and_truths);
+
+    let or_casted = Expr::binary(
+        BinOp::Or,
+        Expr::cast(Scalar::U32, equal(0, 0)),
+        Expr::cast(Scalar::I32, Expr::binary(BinOp::Ne, p(1), int(2))),
+    );
+    let eq_zero = Expr::binary(BinOp::Eq, or_casted.clone(), int(0));
+    assert_eq!(
+        simplify(eq_zero),
+        Expr::Unary {
+            op: UnOp::Not,
+            e: Box::new(or_casted),
+        }
+    );
+
+    let xor_truths = Expr::binary(BinOp::Xor, equal(0, 0), truth(true));
+    assert_eq!(
+        simplify(Expr::binary(BinOp::Ne, xor_truths.clone(), int(0))),
+        xor_truths
+    );
+
+    // A non-truth operand keeps its zero test.
+    let mixed = Expr::binary(BinOp::And, equal(0, 0), p(1));
+    let mixed_ne = Expr::binary(BinOp::Ne, mixed, int(0));
+    assert_eq!(simplify(mixed_ne.clone()), mixed_ne);
+
+    // Recursion is bounded on deep bitwise chains.
+    let mut deep = equal(0, 0);
+    for _ in 0..(DEPTH + 8) {
+        deep = Expr::binary(BinOp::And, deep, equal(1, 1));
+    }
+    assert!(!is_truth(&deep));
+}

@@ -24,6 +24,7 @@ use super::{Param, Project, Signature};
 use crate::gta6::script::cfg::{self, Terminator};
 use crate::gta6::script::ir::{
     Callee, Const, Expr, FunctionKey, Head, Kind, Returns, Scalar, Stmt, TypeKey, Var, Width,
+    FUNCTION_OFFSET,
 };
 use crate::gta6::script::passes::types::yielded_shape;
 use crate::gta6::script::print::cells_of;
@@ -291,8 +292,14 @@ pub fn settle(project: &mut Project) {
     // ⚠ Before any kind the calls agree on: those say what a cell holds, these how it is read.
     shared::alone(project, &open);
     let shared = Shared::of(project, &open);
-    results(project, &open, &shared);
-    shared::truths(project, &open, &shared);
+    let kinds = results(project, &open, &shared);
+    for _ in 0..ROUNDS {
+        let mut changed = shared::truths(project, &open, &shared);
+        changed |= shared::agreed(project, &open, &kinds, &shared);
+        if !changed {
+            break;
+        }
+    }
     parameters(project, &open);
     shared::alone(project, &open);
     shared::passed(project, &open, &shared);
@@ -439,7 +446,10 @@ pub fn switched(project: &mut Project, options: &Options) {
         if let Some(fields) = project.fields.get_mut(&owner) {
             for field in fields.iter_mut() {
                 if offsets.contains(&field.offset) {
-                    field.kind = Kind::Unknown;
+                    field.kind = match (field.bytes, &field.kind) {
+                        (1, Kind::Bool) => Kind::U8,
+                        _ => Kind::Unknown,
+                    };
                 }
             }
         }
@@ -511,7 +521,7 @@ fn unread(project: &mut Project, f: &cfg::Function, taken: &[FunctionKey]) {
             natives.extend(native_key(callee));
         }
         Expr::FunctionRef { program, at } => {
-            functions.insert(FunctionKey::new(*program, *at));
+            functions.insert(FunctionKey::new(*program, *at & FUNCTION_OFFSET));
         }
         Expr::VirtualFunctionRef { ty, slot, .. } => {
             slots.insert(*slot);
@@ -1519,7 +1529,11 @@ fn stated(project: &Project, function: &FunctionKey) -> Found {
 /// Settles the result of each function that waited: its kind where all it hands on agree, its cells where they say.
 // A result that is constants alone, its own and those of the functions it hands on, is of no
 // kind by that: it takes the kind its uses read, then the kind its line of a slot agrees on.
-fn results(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, shared: &Shared) {
+fn results(
+    project: &mut Project,
+    open: &BTreeMap<FunctionKey, Open>,
+    shared: &Shared,
+) -> BTreeMap<FunctionKey, Found> {
     let mut kinds: BTreeMap<FunctionKey, Found> = BTreeMap::new();
     let mut cells: BTreeMap<FunctionKey, u32> = BTreeMap::new();
     for (key, waits) in open {
@@ -1601,9 +1615,13 @@ fn results(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, shared: &S
             if let Some(held) = project.signatures.get_mut(key) {
                 held.result = kind.unwrap_or(Kind::Unknown);
             }
+            if unsettled {
+                kinds.remove(key);
+            }
         }
     }
-    shared::agreed(project, open, &kinds, shared);
+    let _ = shared::agreed(project, open, &kinds, shared);
+    kinds
 }
 
 /// Gives each parameter cell a function only passes on the one kind the functions given it read it as.

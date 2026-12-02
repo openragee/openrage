@@ -842,6 +842,172 @@ fn a_narrow_byte_store_into_a_zero_upper_local_becomes_an_assignment() {
     );
 }
 
+#[test]
+fn a_zero_bytes_into_a_zero_upper_local_becomes_an_assignment() {
+    let mut f = function(vec![
+        store(StoreKind::U8, address(0), 0, param(0)),
+        Stmt::ZeroBytes {
+            addr: address(0),
+            bytes: 4,
+        },
+        used(vec![local(0)]),
+        store(StoreKind::U16, address(1), 0, param(1)),
+        Stmt::ZeroBytes {
+            addr: address(1),
+            bytes: 1,
+        },
+        used(vec![local(1)]),
+    ]);
+    let names = Names::default();
+    let cx = Context::new(
+        &names,
+        Project::empty(),
+        Options::baseline().with(Pass::Kinds),
+    );
+    run_in(&mut f, &cx, &mut Stats::default());
+    assert!(
+        matches!(
+            &f.cfg.blocks[0].stmts[1],
+            Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::Const(c),
+            } if c.bits == 0
+        ),
+        "{:?}",
+        f.cfg.blocks[0].stmts[1]
+    );
+    // Zeroing 1 byte of a 2-byte zero-upper local cannot clear byte 1, so it stays a clear.
+    assert_eq!(
+        f.cfg.blocks[0].stmts[4],
+        Stmt::ZeroBytes {
+            addr: address(1),
+            bytes: 1,
+        }
+    );
+}
+
+#[test]
+fn a_narrow_zero_bytes_into_a_multi_cell_local_becomes_a_store() {
+    let mut f = function(vec![
+        Stmt::ZeroBytes {
+            addr: address(0),
+            bytes: 4,
+        },
+        Stmt::ZeroBytes {
+            addr: address(0),
+            bytes: 8,
+        },
+        Stmt::ZeroBytes {
+            addr: address(0),
+            bytes: 16,
+        },
+    ]);
+    let mut wide = VarInfo::new(Width::Cells);
+    wide.kind = Kind::Aggregate(2);
+    f.head.vars.insert(Var::Local(0), wide);
+
+    let names = Names::default();
+    let cx = Context::new(
+        &names,
+        Project::empty(),
+        Options::baseline().with(Pass::Kinds),
+    );
+    run_in(&mut f, &cx, &mut Stats::default());
+    assert_eq!(
+        f.cfg.blocks[0].stmts[0],
+        store(StoreKind::I32, address(0), 0, int(0))
+    );
+    assert_eq!(
+        f.cfg.blocks[0].stmts[1],
+        store(StoreKind::U64, address(0), 0, int(0))
+    );
+    assert_eq!(
+        f.cfg.blocks[0].stmts[2],
+        Stmt::ZeroBytes {
+            addr: address(0),
+            bytes: 16,
+        }
+    );
+}
+
+#[test]
+fn a_one_cell_non_enum_struct_is_typed_as_value_without_overriding_scalars_or_enums() {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::project::{Member, TypeFacts};
+
+    const SMALL_STRUCT: TypeKey = TypeKey(0x0101_0000_0000_0001);
+    const AN_ENUM: TypeKey = TypeKey(0x0101_0000_0000_0002);
+
+    let mut project = Project::default();
+    project.types.insert(
+        SMALL_STRUCT,
+        TypeFacts {
+            byte_size: 8,
+            flags: STRUCT,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        AN_ENUM,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x08,
+            constants: vec![0, 1],
+            ..TypeFacts::default()
+        },
+    );
+    project.members.insert(
+        FunctionKey::new(0x1122_3344, 0x200),
+        Member {
+            owner: SMALL_STRUCT,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+
+    let member_call = Expr::Call {
+        callee: Callee::Local {
+            at: 0x200,
+            name: "func_000200".to_owned(),
+        },
+        args: vec![address(3)],
+        returns: Some(0),
+    };
+    let mut f = function(vec![
+        used(vec![local(0)]),
+        set(4, listed(BinOp::Add, as_i32(local(1)), int(1))),
+        used(vec![local(2)]),
+        Stmt::Eval(member_call),
+        set(5, listed(BinOp::Lt, as_i32(local(3)), as_i32(param(0)))),
+        set(6, listed(BinOp::Lt, as_u32(local(3)), as_u32(param(1)))),
+    ]);
+    f.head
+        .value_types
+        .insert(Var::Local(0), Some((SMALL_STRUCT, 1)));
+    f.head
+        .value_types
+        .insert(Var::Local(1), Some((SMALL_STRUCT, 1)));
+    f.head.value_types.insert(Var::Local(2), Some((AN_ENUM, 1)));
+
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::baseline().with(Pass::Kinds));
+    run_in(&mut f, &cx, &mut Stats::default());
+
+    let expected_struct = Kind::Value {
+        ty: SMALL_STRUCT.to_string(),
+        cells: 1,
+    };
+    // Lat::None -> typed as 1-cell Kind::Value.
+    assert_eq!(kind_of(&f, Var::Local(0)), expected_struct);
+    // Inferred scalar kind is preserved.
+    assert_eq!(kind_of(&f, Var::Local(1)), Kind::I32);
+    // Enums are never tagged as Kind::Value.
+    assert_eq!(kind_of(&f, Var::Local(2)), Kind::Unknown);
+    // Lat::Conflict + value-type member call -> typed as 1-cell Kind::Value.
+    assert_eq!(kind_of(&f, Var::Local(3)), expected_struct);
+}
+
 /// A project that knows the function at `at` of the tests' program: one cell a parameter, and one cell yielded.
 fn signed(at: u32, params: Vec<Kind>, result: Kind) -> Project {
     let params = params.into_iter().map(|kind| Param { kind, cells: 1 });

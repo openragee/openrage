@@ -102,9 +102,25 @@ pub(super) fn select(cond: Expr, then: Expr, els: Expr) -> Expr {
 
 /// Whether an expression yields 0 or 1 and nothing else.
 fn is_truth(e: &Expr) -> bool {
+    is_truth_at(e, DEPTH)
+}
+
+fn is_truth_at(e: &Expr, depth: u32) -> bool {
+    if depth == 0 {
+        return false;
+    }
     match e {
         Expr::Truth(_) | Expr::Unary { op: UnOp::Not, .. } => true,
-        Expr::Binary { op, .. } => op.is_logical(),
+        Expr::Binary { op, .. } if op.is_logical() => true,
+        Expr::Binary {
+            op: BinOp::And | BinOp::Or | BinOp::Xor,
+            l,
+            r,
+            ..
+        } => {
+            let d = depth - 1;
+            is_truth_at(under_integer_casts(l), d) && is_truth_at(under_integer_casts(r), d)
+        }
         Expr::Const(c) => c.kind == Kind::Bool,
         _ => false,
     }

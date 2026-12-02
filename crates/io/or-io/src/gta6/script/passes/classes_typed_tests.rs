@@ -180,3 +180,20 @@ fn a_function_of_a_program_whose_code_was_not_all_read_is_handed_anything() {
     unseen(&Project::default(), &carried, &mut gathered);
     assert_eq!(gathered.get(&key(0x200)), Some(&disputed()));
 }
+
+#[test]
+fn a_local_call_with_unsaid_returns_counts_as_a_handed_value() {
+    let settle_with = |returns: Option<u32>| {
+        let mut project = project(Some(of(BASE)));
+        let works = function(0x200, vec![writes(8)]);
+        let caller = hands_on(0x300, called(0x400, vec![], returns));
+        of_function(&mut project, &works);
+        of_function(&mut project, &caller);
+        settle(&mut project);
+        project.members.get(&key(0x200)).cloned()
+    };
+    assert_eq!(settle_with(None), method(BASE));
+    assert_eq!(settle_with(Some(1)), method(BASE));
+    assert_eq!(settle_with(Some(0)), None);
+    assert_eq!(settle_with(Some(2)), None);
+}

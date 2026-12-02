@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::gta6::script::ir::{Expr, FunctionKey, Kind, TypeKey, Var};
-use crate::gta6::script::project::{Member, Project, TypeFacts};
+use crate::gta6::script::project::{Member, Project};
 
 use super::{through, whole, REFERENCE};
 
@@ -19,7 +19,7 @@ pub(super) fn handed(args: &[Expr], receiver: Option<Var>) -> Option<u32> {
     }
 }
 
-/// The script class held by the reference field at `offset` of `caller`'s receiver, where `caller` is a settled non-static class member and the project types the field as one script class.
+/// The script class held by the reference field at `offset` of `caller`'s receiver, where `caller` is a settled non-static member and the project types the field as one script class.
 // ⚠ A field's type is the most derived type the calls made on it are made as, so every object it
 // holds is one of that type or of one made from it. The caller must be a member that takes a
 // receiver, whose `this` is an object of its type or of one made from it: the field is that type's.
@@ -30,8 +30,7 @@ pub(super) fn field_type(
     offset: u32,
 ) -> Option<TypeKey> {
     let member = members.get(&caller).filter(|member| !member.is_static)?;
-    let class = project.types.get(&member.owner);
-    if class.is_none_or(TypeFacts::is_value) {
+    if !project.types.contains_key(&member.owner) {
         return None;
     }
     let field = project

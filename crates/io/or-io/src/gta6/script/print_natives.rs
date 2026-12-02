@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use crate::gta6::script::ir::{BinOp, Callee, Const, Expr, Kind, TypeKey, Var};
+use crate::gta6::script::ir::{BinOp, Callee, Const, Expr, ExprSugar, Kind, TypeKey, Var};
 use crate::gta6::script::names::NativeParameter;
 use crate::gta6::script::{passes, tree, Pass};
 
@@ -138,7 +138,7 @@ impl Writer<'_> {
         self.vector_component(arg).map(|(text, _)| text)
     }
 
-    /// `ref x` for the address of a variable, or of a field of an object, a native takes as a pointer the list states the pointee of, where the variable or the field holds as many bytes as the native reaches through it.
+    /// `ref x` for the address of a variable, or of a field of an object, a native takes as a pointer the list states the pointee of, where the variable or the field holds as many bytes as the native reaches through it and its declared type matches the `ref` parameter.
     pub(super) fn native_reference(
         &mut self,
         callee: &Callee,
@@ -148,32 +148,77 @@ impl Writer<'_> {
         if !(self.sharp && self.options.on(Pass::NativeTypes)) {
             return None;
         }
-        let reached = match self.fitted(callee, args)?.get(n)?.ty.pointee.as_ref()? {
+        let pointee = self
+            .fitted(callee, args)?
+            .get(n)?
+            .ty
+            .pointee
+            .as_ref()?
+            .clone();
+        let reached = match pointee {
             Kind::Bool | Kind::I32 | Kind::F32 | Kind::Hash => 4,
             Kind::Vector => 12,
             Kind::Handle => 16,
             _ => return None,
         };
-        match args.get(n)? {
+        let (arg, sugar_owner) = match args.get(n)? {
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e,
+            } if self.options.on(Pass::Fields) => (&**e, Some(*owner)),
+            other => (other, None),
+        };
+        match arg {
             Expr::AddrOf { var, cell: 0 } => {
                 let held = flat_cells(&Expr::Var(*var), self.head)? * 8;
-                (reached <= held).then(|| format!("ref {}", self.var(*var)))
+                let kind = self.head.vars.get(var).map_or(&Kind::Unknown, |i| &i.kind);
+                (reached <= held && matches_pointee(kind, &pointee))
+                    .then(|| format!("ref {}", self.var(*var)))
             }
-            // A field of the object a variable refers to, of the bytes the layouts state.
+            // A field of an object or value, of the bytes and kind the layouts state.
             Expr::ByteOffset { addr, offset } => {
-                let (Expr::Var(var), Expr::Const(c)) = (&**addr, &**offset) else {
+                let Expr::Const(c) = &**offset else {
                     return None;
                 };
                 let at = u32::try_from(c.bits).ok()?;
+                if let Some(owner) = sugar_owner {
+                    let field = self.project.field(owner, at)?;
+                    if reached > field.bytes || !matches_pointee(&field.kind, &pointee) {
+                        return None;
+                    }
+                    let base = self.field_base(addr);
+                    if base.ends_with("->") {
+                        return None;
+                    }
+                    let name = self.field_name(Some(owner), at);
+                    return Some(format!("ref {base}{name}"));
+                }
+                let Expr::Var(var) = &**addr else {
+                    return None;
+                };
                 let ty = match &self.head.vars.get(var)?.kind {
                     Kind::Object(ty) => TypeKey::of_name(ty)?,
                     _ => return None,
                 };
-                let held = self.project.field(ty, at)?.bytes;
-                (reached <= held).then(|| format!("ref {}", self.place(addr, at, false).0))
+                let field = self.project.field(ty, at)?;
+                (reached <= field.bytes && matches_pointee(&field.kind, &pointee))
+                    .then(|| format!("ref {}", self.place(addr, at, false).0))
             }
             _ => None,
         }
+    }
+}
+
+/// Whether a variable or field declared with `kind` has a C# type compatible with a native's `ref` parameter for `pointee` (untyped `Cell`/`Bytes4` stays `ref` for 4-byte scalars so fields avoid `&obj.f_N` / CS0212).
+fn matches_pointee(kind: &Kind, pointee: &Kind) -> bool {
+    match pointee {
+        Kind::Bool => matches!(kind, Kind::Bool | Kind::Unknown),
+        Kind::I32 => matches!(kind, Kind::I32 | Kind::Unknown),
+        Kind::F32 => matches!(kind, Kind::F32 | Kind::Unknown),
+        Kind::Hash => matches!(kind, Kind::Hash | Kind::U32 | Kind::Unknown),
+        Kind::Vector => *kind == Kind::Vector,
+        Kind::Handle => *kind == Kind::Handle,
+        _ => false,
     }
 }
 

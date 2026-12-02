@@ -24,7 +24,7 @@ pub(super) fn handed_value(args: &[Expr], head: &Head) -> bool {
             .vars
             .get(var)
             .is_none_or(|info| info.width == Width::Cell),
-        Expr::Call { returns, .. } => *returns == Some(1),
+        Expr::Call { returns, .. } => matches!(returns, None | Some(1)),
         Expr::NewObject(_) => true,
         _ => false,
     }

@@ -5,8 +5,8 @@
 use super::*;
 use crate::gta6::script::tree::Label;
 
-/// The labels a body states and how often it jumps to each, nested statements included; `None` where it holds a point a state machine resumes at, which its dispatch enters from elsewhere.
-pub(super) fn jumps_in(body: &[tree::Stmt]) -> Option<(BTreeSet<Label>, BTreeMap<Label, usize>)> {
+/// The labels a body states and how often it jumps to each, nested statements included.
+pub(super) fn jumps_in(body: &[tree::Stmt]) -> (BTreeSet<Label>, BTreeMap<Label, usize>) {
     let mut labels = BTreeSet::new();
     let mut gotos: BTreeMap<Label, usize> = BTreeMap::new();
     // An explicit stack: a body nests as deep as its listing does.
@@ -25,21 +25,18 @@ pub(super) fn jumps_in(body: &[tree::Stmt]) -> Option<(BTreeSet<Label>, BTreeMap
                 tree::Stmt::Switch { cases, .. } => {
                     work.extend(cases.iter().map(|case| case.body.as_slice()));
                 }
-                tree::Stmt::Sugar(sugar) => match &**sugar {
-                    tree::Sugar::Await { .. } | tree::Sugar::Yield { .. } => return None,
-                    other => work.extend(other.parts().bodies),
-                },
+                tree::Stmt::Sugar(sugar) => work.extend(sugar.parts().bodies),
                 _ => {}
             }
         }
     }
-    Some((labels, gotos))
+    (labels, gotos)
 }
 
 /// Whether `rest`, what follows a making in its list, is entered only through the making, where the whole function jumps to each label as often as `every` says: `Some(true)` where it states labels and is, `Some(false)` where it states none, `None` where it may be entered otherwise.
 // ⚠ A jump out of a part that states labels may come back before the making and run it again.
 pub(super) fn entered_once(rest: &[tree::Stmt], every: &BTreeMap<Label, usize>) -> Option<bool> {
-    let (labels, gotos) = jumps_in(rest)?;
+    let (labels, gotos) = jumps_in(rest);
     if labels.is_empty() {
         return Some(false);
     }
@@ -50,6 +47,6 @@ pub(super) fn entered_once(rest: &[tree::Stmt], every: &BTreeMap<Label, usize>) 
 
 /// Whether a statement holds a label or a jump, nested ones included.
 pub(super) fn jumps(stmt: &tree::Stmt) -> bool {
-    jumps_in(std::slice::from_ref(stmt))
-        .is_none_or(|(labels, gotos)| !labels.is_empty() || !gotos.is_empty())
+    let (labels, gotos) = jumps_in(std::slice::from_ref(stmt));
+    !labels.is_empty() || !gotos.is_empty()
 }

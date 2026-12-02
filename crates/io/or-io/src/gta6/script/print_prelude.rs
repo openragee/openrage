@@ -140,6 +140,12 @@ const NUMBERS: [&str; 12] = [
     "double",
 ];
 
+/// The numeric types that meet a cell in mixed binary operators without C# overload ambiguity.
+const MIXED_NUMBERS: [&str; 6] = ["int", "uint", "long", "ulong", "float", "double"];
+
+/// The integral and boolean types that meet a cell in mixed bitwise operators.
+const MIXED_BITWISE: [&str; 5] = ["int", "uint", "long", "ulong", "bool"];
+
 /// The members of a word that holds a number of no proved kind: made of and turned into any number, with every operator.
 fn numeric(ty: &str) -> String {
     let mut out = String::new();
@@ -159,16 +165,62 @@ fn numeric(ty: &str) -> String {
             "    public static {ty} operator {op}({ty} a, {ty} b) => default;"
         );
     }
+    for op in ["+", "-", "*", "/", "%"] {
+        for n in MIXED_NUMBERS {
+            let _ = writeln!(
+                out,
+                "    public static {ty} operator {op}({ty} a, {n} b) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static {ty} operator {op}({n} a, {ty} b) => default;"
+            );
+        }
+    }
+    for op in ["&", "|", "^"] {
+        for n in MIXED_BITWISE {
+            let _ = writeln!(
+                out,
+                "    public static {ty} operator {op}({ty} a, {n} b) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static {ty} operator {op}({n} a, {ty} b) => default;"
+            );
+        }
+    }
     for op in ["<<", ">>", ">>>"] {
-        let _ = writeln!(
-            out,
-            "    public static {ty} operator {op}({ty} a, int b) => default;"
-        );
+        for rhs in ["int", "uint", ty] {
+            let _ = writeln!(
+                out,
+                "    public static {ty} operator {op}({ty} a, {rhs} b) => default;"
+            );
+        }
     }
     for op in ["==", "!=", "<", ">", "<=", ">="] {
         let _ = writeln!(
             out,
             "    public static bool operator {op}({ty} a, {ty} b) => default;"
+        );
+        for n in MIXED_NUMBERS {
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}({ty} a, {n} b) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}({n} a, {ty} b) => default;"
+            );
+        }
+    }
+    for op in ["==", "!="] {
+        let _ = writeln!(
+            out,
+            "    public static bool operator {op}({ty} a, bool b) => default;"
+        );
+        let _ = writeln!(
+            out,
+            "    public static bool operator {op}(bool a, {ty} b) => default;"
         );
     }
     for op in ["-", "~", "!", "++", "--"] {
@@ -207,49 +259,58 @@ fn whole(ty: &str) -> String {
 const HANDLES: &[&str] = &crate::gta6::script::names::natives::WIDE_HANDLES;
 
 /// The helpers a source calls by name, each with the signature its uses take; one of a numbered family is written for each number the sources use.
-const HELPERS: &str = r#"    public static float as_f32(Cell v) => default;
+const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this object self) => default;
+    public static float as_f32(Cell v) => default;
     public static double as_f64(Cell v) => default;
     public static int as_i32(Cell v) => default;
     public static uint as_u32(Cell v) => default;
     public static long as_i64(Cell v) => default;
+    public static ulong as_u64(Cell v) => default;
     public static float float_bits(Cell v) => default;
-    public static long i32_to_i64(int v) => default;
-    public static float i32_to_f32(int v) => default;
-    public static double i32_to_f64(int v) => default;
-    public static int f32_to_i32(float v) => default;
-    public static double f32_to_f64(float v) => default;
-    public static float f64_to_f32(double v) => default;
-    public static int f64_to_i32(double v) => default;
-    public static ulong u32_to_u64(uint v) => default;
-    public static float u32_to_f32(uint v) => default;
-    public static float i64_to_f32(long v) => default;
-    public static int max_i32(int a, int b) => default;
-    public static int min_i32(int a, int b) => default;
-    public static int clamp_i32(int v, int low, int high) => default;
-    public static int abs_i32(int v) => default;
-    public static long max_i64(long a, long b) => default;
-    public static long min_i64(long a, long b) => default;
-    public static uint max_u32(uint a, uint b) => default;
-    public static uint min_u32(uint a, uint b) => default;
-    public static float max_f32(float a, float b) => default;
-    public static float min_f32(float a, float b) => default;
-    public static float clamp_f32(float v, float low, float high) => default;
-    public static float abs_f32(float v) => default;
-    public static float sign_f32(float v) => default;
-    public static float lerp_f32(float a, float b, float t) => default;
-    public static float round_half_up_f32(float v) => default;
-    public static int integer_power_rounded(int a, int b) => default;
-    public static float sqrtf(float v) => default;
-    public static float sinf(float v) => default;
-    public static float cosf(float v) => default;
-    public static float tanf(float v) => default;
-    public static float asinf(float v) => default;
-    public static float acosf(float v) => default;
-    public static float atanf(float v) => default;
-    public static float atan2f(float y, float x) => default;
-    public static float floorf(float v) => default;
-    public static float ceilf(float v) => default;
-    public static float powf(float a, float b) => default;
+    public static double double_bits(Cell v) => default;
+    public static long i32_to_i64(Cell v) => default;
+    public static float i32_to_f32(Cell v) => default;
+    public static double i32_to_f64(Cell v) => default;
+    public static int f32_to_i32(Cell v) => default;
+    public static long f32_to_i64(Cell v) => default;
+    public static double f32_to_f64(Cell v) => default;
+    public static float f64_to_f32(Cell v) => default;
+    public static int f64_to_i32(Cell v) => default;
+    public static long f64_to_i64(Cell v) => default;
+    public static ulong u32_to_u64(Cell v) => default;
+    public static float u32_to_f32(Cell v) => default;
+    public static double u32_to_f64(Cell v) => default;
+    public static float i64_to_f32(Cell v) => default;
+    public static double i64_to_f64(Cell v) => default;
+    public static float u64_to_f32(Cell v) => default;
+    public static double u64_to_f64(Cell v) => default;
+    public static int max_i32(Cell a, Cell b) => default;
+    public static int min_i32(Cell a, Cell b) => default;
+    public static int clamp_i32(Cell v, Cell low, Cell high) => default;
+    public static int abs_i32(Cell v) => default;
+    public static long max_i64(Cell a, Cell b) => default;
+    public static long min_i64(Cell a, Cell b) => default;
+    public static uint max_u32(Cell a, Cell b) => default;
+    public static uint min_u32(Cell a, Cell b) => default;
+    public static float max_f32(Cell a, Cell b) => default;
+    public static float min_f32(Cell a, Cell b) => default;
+    public static float clamp_f32(Cell v, Cell low, Cell high) => default;
+    public static float abs_f32(Cell v) => default;
+    public static float sign_f32(Cell v) => default;
+    public static float lerp_f32(Cell a, Cell b, Cell t) => default;
+    public static float round_half_up_f32(Cell v) => default;
+    public static int integer_power_rounded(Cell a, Cell b) => default;
+    public static float sqrtf(Cell v) => default;
+    public static float sinf(Cell v) => default;
+    public static float cosf(Cell v) => default;
+    public static float tanf(Cell v) => default;
+    public static float asinf(Cell v) => default;
+    public static float acosf(Cell v) => default;
+    public static float atanf(Cell v) => default;
+    public static float atan2f(Cell y, Cell x) => default;
+    public static float floorf(Cell v) => default;
+    public static float ceilf(Cell v) => default;
+    public static float powf(Cell a, Cell b) => default;
     public static Vector3 packed_vector_add(Vector3 a, Vector3 b) => default;
     public static Vector3 packed_vector_subtract(Vector3 a, Vector3 b) => default;
     public static Vector3 packed_vector_multiply(Vector3 a, Vector3 b) => default;
@@ -259,33 +320,61 @@ const HELPERS: &str = r#"    public static float as_f32(Cell v) => default;
     public static Vector3 packed_vector_clamp(Vector3 v, Vector3 low, Vector3 high) => default;
     public static Vector3 packed_vector_lerp(Vector3 a, Vector3 b, Vector3 t) => default;
     public static Vector3 packed_vector_fma(Vector3 a, Vector3 b, Vector3 c) => default;
-    public static Vector3 packed_vector_scale(float by, Vector3 v) => default;
-    public static Vector3 packed_vector_splat(float v) => default;
+    public static Vector3 packed_vector_scale(Cell by, Vector3 v) => default;
+    public static Vector3 packed_vector_splat(Cell v) => default;
     public static Vector3 packed_vector_normalize3(Vector3 v) => default;
     public static Vector3 packed_vector_normalize4(Vector3 v) => default;
-    public static Vector3 packed_vector_from_xyz(float x, float y, float z) => default;
+    public static Vector3 packed_vector_from_xyz(Cell x, Cell y, Cell z) => default;
     public static float packed_vector_dot3(Vector3 a, Vector3 b) => default;
     public static float packed_vector_dot4(Vector3 a, Vector3 b) => default;
     public static void zero_bytes(void* at, int count) { }
+    public static void zero_bytes(object at, int count) { }
     public static void store_bytes(void* at, int offset, int count, object value) { }
     public static void store_bytes(object at, int offset, int count, object value) { }
+    public static void store_bytes(void* at, int offset, int count, void* value) { }
+    public static void store_bytes(object at, int offset, int count, void* value) { }
     public static Cell load_bytes(void* at, int offset, int count) => default;
     public static Cell load_bytes(object at, int offset, int count) => default;
     public static Cell extract_bytes(object value, int offset, int count) => default;
+    public static Cell extract_bytes(void* value, int offset, int count) => default;
     public static void store_f32_slots(void* at, int offset, object value) { }
     public static void store_f32_slots(object at, int offset, object value) { }
+    public static void store_f32_slots(void* at, int offset, void* value) { }
+    public static void store_f32_slots(object at, int offset, void* value) { }
     public static void initialize_from_constant(object array, int constant) { }
-    public static void* stack_alloc_zeroed(int count, int align) => default;
-    public static void* stack_address(int offset) => default;
-    public static void* byte_offset(void* at, long by) => default;
-    public static void* byte_offset(object at, long by) => default;
+    public static void initialize_from_constant(void* array, int constant) { }
+    public static Cell* stack_alloc_zeroed(int count, int align) => default;
+    public static Cell* stack_address(int offset) => default;
+    public static Cell* byte_offset(void* at, Cell by) => default;
+    public static Cell* byte_offset(object at, Cell by) => default;
     public static object weak_reference(object target) => default;
+    public static object weak_reference(void* target) => default;
     public static Cell box<T>(params object[] cells) => default;
+    public static Cell box<T>(void* cell) => default;
     public static Cell box_at<T>(void* at) => default;
     public static Cell box_at<T>(object at) => default;
-    public static uint Hash(string text) => default;
+    public static Cell Hash(string text) => default;
     public static Cell BuiltinGlobal(int index) => default;
+    public static Cell BuiltinFunction(int ty, int method) => default;
+    public static Cell VirtualFunction(object receiver, object type, int slot) => default;
+    public static Cell VirtualFunction(object receiver, int slot) => default;
+    public static Cell VirtualFunction(void* receiver, object type, int slot) => default;
+    public static Cell VirtualFunction(void* receiver, int slot) => default;
 "#;
+
+/// Writes one `CellsN` struct, with a tuple conversion where `n` fits C#'s tuple arity (`2..=8`).
+fn cells_struct(out: &mut String, n: u32) {
+    let ty = format!("Cells{n}");
+    let _ = write!(out, "public struct {ty}\n{{\n{}", whole(&ty));
+    if (2..=8).contains(&n) {
+        let tuple = vec!["Cell"; n as usize].join(", ");
+        let _ = writeln!(
+            out,
+            "    public static implicit operator {ty}(({tuple}) v) => default;"
+        );
+    }
+    out.push_str("}\n\n");
+}
 
 /// A natives list's type as a parameter or a result of a stub: what the printer writes a value of it as.
 fn native_type(ty: &NativeType, parameter: bool) -> String {
@@ -331,32 +420,70 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          global using static ScriptHelpers;\n\
          global using static Natives;\n\n",
     );
+    let own = |ty: &str| used.declared.contains(ty);
+    if !own("AnyEnumerator") {
+        out.push_str(
+            "public struct AnyEnumerator\n{\n    \
+             public object Current => default;\n    \
+             public bool MoveNext() => default;\n}\n\n",
+        );
+    }
     // ⚠ A cell of no proved kind may hold an address: it is made of and turned into a pointer too.
+    // ⚠ No `object` equality overload: `cell == null` would then be ambiguous with `void*`.
     let _ = write!(
         out,
-        "public unsafe struct Cell\n{{\n{}    public static implicit operator Cell(void* v) => default;\n    \
-         public static implicit operator void*(Cell v) => default;\n}}\n\n",
+        "public unsafe struct Cell\n{{\n{}    \
+         public AnyEnumerator GetEnumerator() => default;\n    \
+         public static implicit operator Cell(void* v) => default;\n    \
+         public static implicit operator void*(Cell v) => default;\n    \
+         public static bool operator ==(Cell a, void* b) => default;\n    \
+         public static bool operator !=(Cell a, void* b) => default;\n    \
+         public static bool operator ==(void* a, Cell b) => default;\n    \
+         public static bool operator !=(void* a, Cell b) => default;\n}}\n\n",
         numeric("Cell")
     );
     for n in &used.cells {
-        let _ = write!(
-            out,
-            "public struct Cells{n}\n{{\n{}}}\n\n",
-            whole(&format!("Cells{n}"))
-        );
+        cells_struct(&mut out, *n);
     }
     for n in &used.bytes {
         let ty = format!("Bytes{n}");
         let _ = write!(
             out,
             "public struct {ty}\n{{\n{}    public static implicit operator Cell({ty} v) => default;\n    \
-             public static implicit operator {ty}(Cell v) => default;\n}}\n\n",
+             public static implicit operator {ty}(Cell v) => default;\n",
             numeric(&ty)
         );
+        for op in ["+", "-", "*", "/", "%", "&", "|", "^"] {
+            let _ = writeln!(
+                out,
+                "    public static Cell operator {op}({ty} a, Cell b) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static Cell operator {op}(Cell a, {ty} b) => default;"
+            );
+        }
+        for op in ["<<", ">>", ">>>"] {
+            let _ = writeln!(
+                out,
+                "    public static {ty} operator {op}({ty} a, Cell b) => default;"
+            );
+        }
+        for op in ["==", "!=", "<", ">", "<=", ">="] {
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}({ty} a, Cell b) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}(Cell a, {ty} b) => default;"
+            );
+        }
+        out.push_str("}\n\n");
     }
-    let own = |ty: &str| used.declared.contains(ty);
     if !own("Handle") {
         let _ = write!(out, "public struct Handle\n{{\n{}", whole("Handle"));
+        out.push_str("    public static implicit operator Handle((Cell, Cell) v) => default;\n");
         for handle in HANDLES.iter().filter(|handle| !own(handle)) {
             let _ = writeln!(
                 out,
@@ -374,6 +501,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
         let _ = writeln!(
             out,
             "    public static implicit operator Cells2({handle} v) => default;"
+        );
+        let _ = writeln!(
+            out,
+            "    public static implicit operator {handle}((Cell, Cell) v) => default;"
         );
         // ⚠ A handle and two cells convert both ways: a comparison of the two says its own operator.
         for other in ["Cells2", "Handle"] {
@@ -397,19 +528,51 @@ pub fn prelude(names: &Names, used: &Used) -> String {
                 out,
                 "    public static implicit operator Entity({handle} v) => default;"
             );
+            for op in ["==", "!="] {
+                let _ = writeln!(
+                    out,
+                    "    public static bool operator {op}({handle} a, Entity b) => default;"
+                );
+                let _ = writeln!(
+                    out,
+                    "    public static bool operator {op}(Entity a, {handle} b) => default;"
+                );
+            }
         }
         out.push_str("}\n\n");
     }
     // ⚠ A list may name a script's own type `Vector3` too, which its source declares with
     // fields of no proved kind and no constructor: the vector a native takes is this one.
-    out.push_str({
+    out.push_str(
         "public struct Vector3\n{\n    public float X, Y, Z;\n    \
          public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }\n    \
+         public static implicit operator Vector3(Cell v) => default;\n    \
          public static implicit operator Vector3(Cells2 v) => default;\n    \
-         public static implicit operator Cells2(Vector3 v) => default;\n}\n\n"
-    });
+         public static implicit operator Cells2(Vector3 v) => default;\n    \
+         public static implicit operator Vector3((Cell, Cell, Cell) v) => default;\n    \
+         public static implicit operator Vector3((float, float, float) v) => default;\n    \
+         public static bool operator ==(Vector3 a, Vector3 b) => default;\n    \
+         public static bool operator !=(Vector3 a, Vector3 b) => default;\n    \
+         public static bool operator ==(Vector3 a, Cells2 b) => default;\n    \
+         public static bool operator !=(Vector3 a, Cells2 b) => default;\n    \
+         public static bool operator ==(Cells2 a, Vector3 b) => default;\n    \
+         public static bool operator !=(Cells2 a, Vector3 b) => default;\n    \
+         public static Vector3 operator +(Vector3 a, Vector3 b) => default;\n    \
+         public static Vector3 operator -(Vector3 a, Vector3 b) => default;\n    \
+         public static Vector3 operator -(Vector3 a) => default;\n    \
+         public static Vector3 operator *(Vector3 a, Vector3 b) => default;\n    \
+         public static Vector3 operator *(Vector3 a, float b) => default;\n    \
+         public static Vector3 operator *(float a, Vector3 b) => default;\n    \
+         public static Vector3 operator *(Vector3 a, Cell b) => default;\n    \
+         public static Vector3 operator *(Cell a, Vector3 b) => default;\n    \
+         public static Vector3 operator /(Vector3 a, Vector3 b) => default;\n    \
+         public static Vector3 operator /(Vector3 a, float b) => default;\n    \
+         public static Vector3 operator /(Vector3 a, Cell b) => default;\n    \
+         public override bool Equals(object o) => default;\n    \
+         public override int GetHashCode() => default;\n}\n\n",
+    );
     if !used.cells.contains(&2) {
-        let _ = write!(out, "public struct Cells2\n{{\n{}}}\n\n", whole("Cells2"));
+        cells_struct(&mut out, 2);
     }
     out.push_str("public static unsafe class ScriptHelpers\n{\n");
     out.push_str(HELPERS);
@@ -424,6 +587,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
             out,
             "    public static T cast_mode_{n}<T>(object value) => default;"
         );
+        let _ = writeln!(
+            out,
+            "    public static T cast_mode_{n}<T>(void* value) => default;"
+        );
     }
     for (n, args) in &used.barriers {
         let params: Vec<String> = (0..*args).map(|i| format!("int a{i}")).collect();
@@ -431,6 +598,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
             out,
             "    public static void replication_barrier_{n}({}) {{ }}",
             params.join(", ")
+        );
+        let _ = writeln!(
+            out,
+            "    public static void replication_barrier_{n}(params object[] args) {{ }}"
         );
     }
     out.push_str("}\n\n");
@@ -463,10 +634,10 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
                 .map_or_else(|| "Cell".to_owned(), |ty| native_type(ty, false));
             let lines = match signature.and_then(|signature| signature.params.as_ref()) {
                 // ⚠ The source hands a stated pointer as `ref x` where x holds what it reaches,
-                // and as the address `&x` where it does not: each such parameter is declared
-                // both ways, up to three of them.
+                // as `&x` where it does not, and as `void*` / `Cell*` where the pointee is not
+                // proved; a `params object[]` fallback catches arity or type drift in GTA VI.
                 Some(params) => {
-                    let typed: Vec<(String, Option<String>)> = params
+                    let typed: Vec<(String, Option<(String, String)>)> = params
                         .iter()
                         .enumerate()
                         .map(|(n, p)| {
@@ -481,7 +652,7 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
                             let ty = native_type(&p.ty, true);
                             let pointer = ty
                                 .strip_prefix("ref ")
-                                .map(|under| format!("{under}* {name}"));
+                                .map(|under| (format!("{under}* {name}"), format!("void* {name}")));
                             (format!("{ty} {name}"), pointer)
                         })
                         .collect();
@@ -490,17 +661,17 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
                         .filter(|(_, pointer)| pointer.is_some())
                         .count();
                     let forms = if refs <= 3 { 1usize << refs } else { 1 };
-                    (0..forms)
+                    let mut overloads: Vec<String> = (0..forms)
                         .map(|form| {
                             let mut k = 0;
                             let written: Vec<&str> = typed
                                 .iter()
                                 .map(|(declared, pointer)| match pointer {
-                                    Some(pointer) => {
+                                    Some((typed_ptr, _)) => {
                                         let bit = form >> k & 1;
                                         k += 1;
                                         if bit == 1 {
-                                            pointer.as_str()
+                                            typed_ptr.as_str()
                                         } else {
                                             declared.as_str()
                                         }
@@ -510,8 +681,58 @@ fn natives(out: &mut String, names: &Names, used: &Used) {
                                 .collect();
                             stub(&result, &native.name, &written.join(", "))
                         })
-                        .collect::<Vec<_>>()
-                        .join("\n")
+                        .collect();
+                    if (1..=3).contains(&refs) {
+                        for form in 1..forms {
+                            let mut k = 0;
+                            let written: Vec<&str> = typed
+                                .iter()
+                                .map(|(declared, pointer)| match pointer {
+                                    Some((_, void_ptr)) => {
+                                        let bit = form >> k & 1;
+                                        k += 1;
+                                        if bit == 1 {
+                                            void_ptr.as_str()
+                                        } else {
+                                            declared.as_str()
+                                        }
+                                    }
+                                    None => declared.as_str(),
+                                })
+                                .collect();
+                            overloads.push(stub(&result, &native.name, &written.join(", ")));
+                        }
+                    } else if refs > 3 {
+                        let written: Vec<&str> = typed
+                            .iter()
+                            .map(|(declared, pointer)| match pointer {
+                                Some((_, void_ptr)) => void_ptr.as_str(),
+                                None => declared.as_str(),
+                            })
+                            .collect();
+                        overloads.push(stub(&result, &native.name, &written.join(", ")));
+                    }
+                    if refs == 1 {
+                        for loose in ["ref Cell", "ref Bytes4"] {
+                            let written: Vec<String> = typed
+                                .iter()
+                                .map(|(declared, pointer)| match pointer {
+                                    Some(_) => {
+                                        let name =
+                                            declared.rsplit_once(' ').map_or("p", |(_, n)| n);
+                                        format!("{loose} {name}")
+                                    }
+                                    None => declared.clone(),
+                                })
+                                .collect();
+                            let line = stub(&result, &native.name, &written.join(", "));
+                            if !overloads.contains(&line) {
+                                overloads.push(line);
+                            }
+                        }
+                    }
+                    overloads.push(stub(&result, &native.name, "params object[] args"));
+                    overloads.join("\n")
                 }
                 None => stub(&result, &native.name, "params object[] args"),
             };

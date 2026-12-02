@@ -186,7 +186,11 @@ fn lines(shared: &Shared) -> BTreeMap<FunctionKey, Vec<FunctionKey>> {
 // The largest set that holds, found by taking out what fails until nothing does: every value a
 // function so kept returns comes, down a finite chain of calls, from a truth, a zero or a one. A
 // slot's result is so where every function of its line is, whichever the object's type.
-pub(super) fn truths(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, shared: &Shared) {
+pub(super) fn truths(
+    project: &mut Project,
+    open: &BTreeMap<FunctionKey, Open>,
+    shared: &Shared,
+) -> bool {
     let facts: &Project = project;
     let one = |key: &FunctionKey| {
         let held = facts.signatures.get(key);
@@ -213,7 +217,7 @@ pub(super) fn truths(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
                 Back::Ground => {}
                 Back::Call(callee) => calls.push(*callee),
                 Back::Slot(ty, slot) => {
-                    let held = facts.slot(*ty, *slot);
+                    let held = facts.slot_target(*ty, *slot);
                     match held.and_then(|held| shared.roots.get(&held)) {
                         Some(root) => slots.push(*root),
                         None => whole = false,
@@ -304,12 +308,15 @@ pub(super) fn truths(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         .into_keys()
         .filter(|key| reached.contains(key))
         .collect();
+    let mut changed = false;
     for key in kept {
         let held = project.signatures.get_mut(&key);
         if let Some(held) = held.filter(|held| held.result == Kind::Unknown) {
             held.result = Kind::Bool;
+            changed = true;
         }
     }
+    changed
 }
 
 /// Notes for each function a virtual slot holds the parameters a call through the slot passes: each of the kind every function of its line that mentions it states, where all state one.
@@ -552,6 +559,8 @@ fn slot_reads(
     let mut handing = Handing::new();
     // Code no part read may call through these slots, `ANY` through every one.
     let mut unresolved: BTreeSet<u32> = project.unseen_slots.clone();
+    // Open-ended calls through a builtin type only taint lines on classes deriving from or implementing that builtin.
+    let mut unresolved_builtin: BTreeMap<u32, BTreeSet<TypeKey>> = BTreeMap::new();
     let read = |lines: &mut BTreeMap<FunctionKey, Usage>, root: FunctionKey, usage: Usage| {
         let held = lines.entry(root).or_default();
         *held = held.join(usage);
@@ -604,7 +613,14 @@ fn slot_reads(
                 (rooted, open_ended)
             });
             if *open_ended {
-                unresolved.insert(slot.1);
+                match slot.0 {
+                    Some(ty) if ty.builtin().is_some() => {
+                        unresolved_builtin.entry(slot.1).or_default().insert(ty);
+                    }
+                    _ => {
+                        unresolved.insert(slot.1);
+                    }
+                }
             }
             match usage {
                 Some(usage) => {
@@ -627,17 +643,27 @@ fn slot_reads(
         }
     }
     let every = unresolved.contains(&ANY);
-    for facts in project.types.values() {
+    for (ty, facts) in &project.types {
         for (slot, function) in &facts.slots {
-            let root = (roots.get(function)).filter(|_| every || unresolved.contains(slot));
+            let poisoned = every
+                || unresolved.contains(slot)
+                || unresolved_builtin
+                    .get(slot)
+                    .is_some_and(|builtins| builtins.iter().any(|b| project.is_a(*ty, *b)));
+            let root = roots.get(function).filter(|_| poisoned);
             if let Some(root) = root {
                 read(&mut lines, *root, Usage::Mixed);
             }
         }
     }
-    for slots in project.implemented.values() {
+    for (iface, slots) in &project.implemented {
         for (slot, functions) in slots {
-            if !(every || unresolved.contains(slot)) {
+            let poisoned = every
+                || unresolved.contains(slot)
+                || unresolved_builtin
+                    .get(slot)
+                    .is_some_and(|builtins| builtins.contains(iface));
+            if !poisoned {
                 continue;
             }
             for root in functions.iter().filter_map(|function| roots.get(function)) {
@@ -696,7 +722,8 @@ pub(super) fn agreed(
     open: &BTreeMap<FunctionKey, Open>,
     kinds: &BTreeMap<FunctionKey, Found>,
     shared: &Shared,
-) {
+) -> bool {
+    let mut changed = false;
     for members in shared.families.values() {
         let mut kind: Option<Kind> = None;
         let mut constant: Vec<(FunctionKey, &Found)> = Vec::new();
@@ -715,11 +742,8 @@ pub(super) fn agreed(
                 kind = Some(held.result.clone());
                 continue;
             }
-            // Constants of its own alone: one that hands a call on was settled with that call.
-            let alone = open
-                .get(member)
-                .is_some_and(|waits| waits.live && waits.returned.is_empty());
-            let found = kinds.get(member).filter(|found| !found.dead && alone);
+            let live = open.get(member).is_some_and(|waits| waits.live);
+            let found = kinds.get(member).filter(|found| !found.dead && live);
             let Some(found) = found.filter(|found| found.kind.is_none()) else {
                 whole = false;
                 break;
@@ -735,9 +759,11 @@ pub(super) fn agreed(
         for (member, _) in constant {
             if let Some(held) = project.signatures.get_mut(&member) {
                 held.result = kind.clone();
+                changed = true;
             }
         }
     }
+    changed
 }
 
 /// The kind a signature states for the parameter of one cell that starts at `cell`.

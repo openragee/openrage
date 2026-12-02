@@ -1101,3 +1101,73 @@ fn a_struct_helper_handed_this_by_its_struct_methods_attaches_and_rewrites_calls
     settle(&mut too_big);
     assert_eq!(too_big.members.get(&key(0x210)), None);
 }
+
+#[test]
+fn closed_generic_struct_and_own_closed_generic_class_declare_while_open_and_foreign_block() {
+    const T6: TypeKey = TypeKey(0x66 << 40);
+    const GEN_DEF: TypeKey = TypeKey(0x77 << 40);
+    // Closed generic struct homed in PROGRAM (parameters == 0, generic.is_some()).
+    let closed_struct = TypeFacts {
+        byte_size: 0x28,
+        flags: STRUCT,
+        home: PROGRAM,
+        generic: Some((GEN_DEF, vec![T4])),
+        slots: BTreeMap::from([(8, key(0x100))]),
+        ..TypeFacts::default()
+    };
+    // Closed generic class homed in PROGRAM.
+    let closed_class = TypeFacts {
+        generic: Some((GEN_DEF, vec![T4])),
+        ..sized(OBJECT, 24, &[(4, 0x110)])
+    };
+    // Open generic class homed in PROGRAM (parameters > 0).
+    let open_class = TypeFacts {
+        parameters: 1,
+        ..sized(OBJECT, 24, &[(4, 0x120)])
+    };
+    // Open generic struct homed in PROGRAM (parameters > 0).
+    let open_struct = TypeFacts {
+        byte_size: 0x28,
+        flags: STRUCT,
+        home: PROGRAM,
+        parameters: 1,
+        slots: BTreeMap::from([(8, key(0x130))]),
+        ..TypeFacts::default()
+    };
+    // Foreign closed generic base (home != PROGRAM, generic.is_some()), derived by an own class.
+    let foreign_base = TypeFacts {
+        byte_size: 24,
+        base: Some(OBJECT),
+        home: PROGRAM + 1,
+        generic: Some((GEN_DEF, vec![T4])),
+        ..TypeFacts::default()
+    };
+    let derived_from_foreign = sized(T5, 24, &[(4, 0x140)]);
+
+    let types = [
+        (T1, closed_struct),
+        (T2, closed_class),
+        (T3, open_class),
+        (T4, open_struct),
+        (T5, foreign_base),
+        (T6, derived_from_foreign),
+    ];
+    let functions = [
+        hands_on(0x100, 0x200, p(0)),
+        blocks(0x200, Returns::Void, vec![writes(0x20)]),
+        hands_on(0x110, 0x210, p(0)),
+        blocks(0x210, Returns::Void, vec![writes(8)]),
+        hands_on(0x120, 0x220, p(0)),
+        blocks(0x220, Returns::Void, vec![writes(8)]),
+        hands_on(0x130, 0x230, p(0)),
+        blocks(0x230, Returns::Void, vec![writes(0x20)]),
+        hands_on(0x140, 0x240, p(0)),
+        blocks(0x240, Returns::Void, vec![writes(8)]),
+    ];
+    let project = settled(&types, &functions);
+    assert_eq!(project.members.get(&key(0x200)), Some(&method(T1, None)));
+    assert_eq!(project.members.get(&key(0x210)), Some(&method(T2, None)));
+    assert_eq!(project.members.get(&key(0x220)), None);
+    assert_eq!(project.members.get(&key(0x230)), None);
+    assert_eq!(project.members.get(&key(0x240)), None);
+}

@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use or_project::adopt::{claimed, Recognised, Recogniser};
-use or_project::content::folder::start_folder;
-use or_project::content::Content;
+use or_project::content::folder::{start_folder, FolderError};
+use or_project::content::{Content, ContentError};
 use or_project::{Contribution, Module, ModuleKind, Output};
 
 use crate::model::{Maps, FILE};
@@ -34,8 +34,13 @@ impl Content for MapPack {
         crate::plan::contribution_for(project_folder, module, output)
     }
 
-    fn start(&self, project_folder: &Path, module: &Module, _name: &str) -> Result<(), String> {
-        start_module(project_folder, module)
+    fn start(
+        &self,
+        project_folder: &Path,
+        module: &Module,
+        _name: &str,
+    ) -> Result<(), ContentError> {
+        start_module(project_folder, module).map_err(ContentError::from)
     }
 }
 
@@ -48,11 +53,15 @@ impl Recogniser for MapPack {
         folder.join(FILE).is_file()
     }
 
-    fn recognise(&self, folder: &Path, files: &[PathBuf]) -> Result<Option<Recognised>, String> {
+    fn recognise(
+        &self,
+        folder: &Path,
+        files: &[PathBuf],
+    ) -> Result<Option<Recognised>, ContentError> {
         if !self.holds(folder) {
             return Ok(None);
         }
-        let model = Maps::read(folder).map_err(|e| e.to_string())?;
+        let model = Maps::read(folder).map_err(ContentError::new)?;
         // The manifests of the game it keeps are claimed as a source is.
         let sources = (model.maps.iter())
             .flat_map(|m| m.sources.iter().map(String::as_str))
@@ -71,7 +80,7 @@ impl Recogniser for MapPack {
 }
 
 /// Make the folder of the maps module `module`: the folder, and an empty `maps.json` in it unless it has one.
-pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
+pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), FolderError> {
     let empty = |folder: &Path| Maps::new().write(folder);
     start_folder(project_folder, module, WHAT, FILE, empty)
 }

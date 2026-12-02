@@ -839,7 +839,7 @@ impl NewProject {
         if self.template == Template::Clothing {
             let pack = or_wardrobe::names::identifier_for(&self.resource);
             for module in &container.modules {
-                or_content::start_module(folder, module, &pack)?;
+                or_content::start_module(folder, module, &pack).map_err(|e| e.to_string())?;
             }
             return Ok(());
         }
@@ -848,7 +848,8 @@ impl NewProject {
             Template::Weapons | Template::Particles | Template::Maps
         ) {
             for module in &container.modules {
-                or_content::start_module(folder, module, &self.resource)?;
+                or_content::start_module(folder, module, &self.resource)
+                    .map_err(|e| e.to_string())?;
             }
             return Ok(());
         }
@@ -858,7 +859,7 @@ impl NewProject {
         let pack = resource_name_for(&self.resource);
         for needed in &instance.folders {
             if let Some(module) = container.module(&needed.module) {
-                or_content::start_module(folder, module, &pack)?;
+                or_content::start_module(folder, module, &pack).map_err(|e| e.to_string())?;
             }
         }
         Ok(())

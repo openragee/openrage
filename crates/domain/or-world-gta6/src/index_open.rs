@@ -76,6 +76,15 @@ fn settle_old(config: &Path, root: &Path) -> PathBuf {
     }
 }
 
+/// Why opening or building a GTA VI world index failed.
+#[derive(Debug, thiserror::Error)]
+pub enum IndexOpenError {
+    #[error(transparent)]
+    World(#[from] WorldError),
+    #[error("the link of a GTA VI index made no tables")]
+    NoTables,
+}
+
 /// The index of an install, and what its kept file served of it.
 pub struct Opened {
     pub index: Arc<WorldIndex>,
@@ -91,7 +100,7 @@ pub fn open(
     afresh: bool,
     cancel: &Cancel,
     progress: &Progress,
-) -> Result<Option<Opened>, String> {
+) -> Result<Option<Opened>, IndexOpenError> {
     open_through(&OnDisk, root, config, keys, afresh, (cancel, progress))
 }
 
@@ -102,7 +111,7 @@ pub(super) fn open_through(
     keys: Option<&GtaViKeys>,
     afresh: bool,
     job: (&Cancel, &Progress),
-) -> Result<Option<Opened>, String> {
+) -> Result<Option<Opened>, IndexOpenError> {
     let Some(config) = config else {
         let built = build_through(disk, root, None, keys, job)?;
         return Ok(built.map(|index| Opened {
@@ -132,13 +141,13 @@ pub(super) fn open_through(
                 tracing::warn!(file = %file.display(), %error, "the kept index does not link and is built again");
                 afresh = true;
             }
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(IndexOpenError::World(error)),
         }
     };
     if let Some(error) = &report.not_kept {
         tracing::warn!(%error, "the world index was not kept");
     }
-    let linked = (index.title::<Linked>()).ok_or("the link of a GTA VI index made no tables")?;
+    let linked = (index.title::<Linked>()).ok_or(IndexOpenError::NoTables)?;
     let index = Arc::clone(&linked.world);
     // ⚠ A folder with no game links an index of nothing, which is no world: it is not kept.
     if index.report.maps == 0 {
@@ -157,7 +166,7 @@ pub fn build(
     snapshot: Option<&GtaViKeys>,
     cancel: &Cancel,
     progress: &Progress,
-) -> Result<Option<WorldIndex>, String> {
+) -> Result<Option<WorldIndex>, IndexOpenError> {
     build_through(&OnDisk, root, fresh, snapshot, (cancel, progress))
 }
 
@@ -167,7 +176,7 @@ fn build_through(
     fresh: Option<&Path>,
     keys: Option<&GtaViKeys>,
     job: (&Cancel, &Progress),
-) -> Result<Option<WorldIndex>, String> {
+) -> Result<Option<WorldIndex>, IndexOpenError> {
     let install = Install::new(root, fresh, keys, job, disk);
     let built = || -> Result<WorldIndex, WorldError> {
         let mut archives = Vec::new();
@@ -183,7 +192,7 @@ fn build_through(
     match built() {
         Ok(index) => Ok(Some(index)),
         Err(WorldError::Cancelled) => Ok(None),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(IndexOpenError::World(error)),
     }
 }
 

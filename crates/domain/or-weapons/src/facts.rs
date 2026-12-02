@@ -149,7 +149,7 @@ fn look(folder: &Path, path: &str, depth: Depth) -> Fact {
         (depth >= Depth::Open && described.kind == or_source::SourceKind::Metadata).then(|| {
             std::fs::read(dir.join(or_source::metadata::XML))
                 .map_err(|e| format!("cannot be read: {e}"))
-                .and_then(|bytes| metadata::read(&bytes))
+                .and_then(|bytes| metadata::read(&bytes).map_err(|e| e.to_string()))
         });
     Fact::Source(Box::new(SourceFact {
         kind: described.kind.as_str().to_string(),

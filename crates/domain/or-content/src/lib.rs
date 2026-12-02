@@ -13,8 +13,8 @@ pub mod template;
 use std::path::Path;
 
 use or_project::adopt::Recogniser;
-pub use or_project::content::PlanInputs;
 use or_project::content::{self, Content};
+pub use or_project::content::{ContentError, PlanInputs};
 use or_project::{
     Container, Contribution, Module, NoSuchOutput, Plan, Project, Source, SourceFolder,
 };
@@ -71,6 +71,10 @@ pub fn plans(
 }
 
 /// Make the folder of `module` ready for the kind that knows it, holding content called `name`.
-pub fn start_module(project_folder: &Path, module: &Module, name: &str) -> Result<(), String> {
+pub fn start_module(
+    project_folder: &Path,
+    module: &Module,
+    name: &str,
+) -> Result<(), ContentError> {
     content::start_module(&kinds(), project_folder, module, name)
 }

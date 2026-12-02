@@ -330,7 +330,7 @@ impl Viewer {
                         Built::Index(opened.index, places)
                     }
                     Ok(None) => Built::Stopped,
-                    Err(why) => Built::Failed(why),
+                    Err(why) => Built::Failed(why.to_string()),
                 }
             };
             let failed = Built::Failed(tr!("It stopped on an internal error").to_string());

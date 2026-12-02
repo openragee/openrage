@@ -455,22 +455,6 @@ fn is_hash32(ty: &Type) -> bool {
     matches!(ty, Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "Hash32"))
 }
 
-/// A bare type parameter may stand for a scalar, so its run has no record accessor.
-fn looks_like_record(ty: &Type, params: &[Ident]) -> bool {
-    match ty {
-        Type::Path(p)
-            if p.path.segments.len() == 1 && params.contains(&p.path.segments[0].ident) =>
-        {
-            false
-        }
-        Type::Path(p) => p.path.segments.last().is_some_and(|s| {
-            !SCALARS.contains(&s.ident.to_string().as_str())
-                && !["Ptr", "PhysPtr", "MemberPtr", "Str"].contains(&s.ident.to_string().as_str())
-        }),
-        _ => false,
-    }
-}
-
 /// Whether `ty` spells the identifier `p` anywhere in it.
 fn names(ty: &Type, p: &Ident) -> bool {
     fn walk(tokens: Tokens, p: &Ident) -> bool {
@@ -525,24 +509,20 @@ struct FieldDecl {
     bits: Vec<Bits>,
     public: bool,
     pad: bool,
-    unknown: bool,
+}
+
+struct ParsedRaw {
+    params: Vec<Ident>,
+    fields: Vec<FieldDecl>,
 }
 
 fn record_struct(attr: Tokens, item: ItemStruct) -> syn::Result<Tokens> {
     owned::owned_record(parse_struct_args(attr)?, item)
 }
 
-/// `owned_public`: for the raw half of an owned declaration, the fields the
-/// owned struct shows and whether each holds an address. `unions`: its fields
-/// holding an inline union, which a view leaves as bytes.
-fn raw_record(
-    args: Args,
-    mut item: ItemStruct,
-    desc_name: Option<String>,
-    owned_public: Option<Vec<(String, bool)>>,
-    unions: &[Ident],
-) -> syn::Result<Tokens> {
-    let io = io();
+/// Parse and validate a raw backing struct's fields, inserting synthetic
+/// `_pad_after_*` fields in place on `item`.
+fn parse_raw_fields(args: &Args, item: &mut ItemStruct) -> syn::Result<ParsedRaw> {
     if let Some(repr) = item.attrs.iter().find(|a| a.path().is_ident("repr")) {
         return Err(Error::new(
             repr.span(),
@@ -609,7 +589,9 @@ fn raw_record(
             if at <= prev {
                 return Err(Error::new(
                     ident.span(),
-                    format!("`{ident}` is declared at {at:#x}, not after the field before it at {prev:#x}"),
+                    format!(
+                        "`{ident}` is declared at {at:#x}, not after the field before it at {prev:#x}"
+                    ),
                 ));
             }
         }
@@ -621,14 +603,11 @@ fn raw_record(
         }
         let name = unraw(&ident);
         let pad = name.starts_with("_pad");
-        let unknown = name.starts_with("unknown_");
         let public = matches!(field.vis, syn::Visibility::Public(_));
-        if (pad || unknown) && public {
+        if pad && public {
             return Err(Error::new(
                 ident.span(),
-                format!(
-                    "`{ident}` is carried, not claimed: an unknown or padding field stays private"
-                ),
+                format!("`{ident}` is carried, not claimed: a padding field stays private"),
             ));
         }
         if mentions_param_by_value(&field.ty, &params) {
@@ -661,7 +640,6 @@ fn raw_record(
             bits,
             public,
             pad,
-            unknown,
         });
         if let Some(n) = pad_after {
             fields.push(FieldDecl {
@@ -673,7 +651,6 @@ fn raw_record(
                 bits: Vec::new(),
                 public: false,
                 pad: true,
-                unknown: false,
             });
         }
     }
@@ -728,26 +705,19 @@ fn raw_record(
         }
     }
 
-    let name = &item.ident;
-    let name_str = desc_name.unwrap_or_else(|| name.to_string());
-    let size = args.size as usize;
-    let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
-    let self_ty = quote!(#name #ty_generics);
-    let static_bounds: Vec<Tokens> = params.iter().map(|p| quote!(#p: 'static)).collect();
-    let field_tys: Vec<&Type> = fields.iter().map(|f| &f.ty).collect();
-
-    let mut where_plain = where_clause
-        .map(|w| w.predicates.to_token_stream())
-        .unwrap_or_default();
-    if !where_plain.is_empty() {
-        where_plain.extend(quote!(,));
+    if fields.is_empty() {
+        return Err(Error::new(
+            item.ident.span(),
+            "a record declares at least one field",
+        ));
     }
-    let preds = quote! { #where_plain #(#static_bounds,)* };
 
-    // Layout proof. Offsets are the ones `repr(C)` computes from field order and
-    // natural alignment; what is proved is that no byte is padding the compiler
-    // chose — every field ends where the next begins, the last where the size
-    // does — and that an optional `#[at]` agrees with the computed offset.
+    Ok(ParsedRaw { params, fields })
+}
+
+/// Compile-time layout proof: bit widths, optional `#[at]` assertions, no
+/// implicit compiler padding between fields, and exact total size.
+fn emit_layout_checks(name_str: &str, size: usize, fields: &[FieldDecl]) -> Vec<Tokens> {
     let mut checks = Vec::new();
     for (i, f) in fields.iter().enumerate() {
         let ident = &f.ident;
@@ -794,40 +764,12 @@ fn raw_record(
     }
     let msg = format!("`{name_str}` is not the declared {size:#x} bytes");
     checks.push(quote! { ::core::assert!(::core::mem::size_of::<Self>() == #size, #msg); });
-    if fields.is_empty() {
-        return Err(Error::new(
-            name.span(),
-            "a record declares at least one field",
-        ));
-    }
+    checks
+}
 
-    let repr = match args.packed {
-        Some(n) => {
-            let n = LitInt::new(&n.to_string(), Span::call_site());
-            quote!(#[repr(C, packed(#n))])
-        }
-        None => quote!(#[repr(C)]),
-    };
-
-    let target = match &args.target {
-        Some(t) => quote!(::core::option::Option::Some(#t)),
-        None => quote!(::core::option::Option::None),
-    };
-
-    let type_name = if params.is_empty() {
-        quote!(::std::string::String::from(#name_str))
-    } else {
-        quote! {{
-            let parts: ::std::vec::Vec<::std::string::String> = ::std::vec![#(<#params as #io::Param>::param_name()),*]
-                .into_iter().flatten().collect();
-            if parts.is_empty() {
-                ::std::string::String::from(#name_str)
-            } else {
-                ::std::format!("{}<{}>", #name_str, parts.join(", "))
-            }
-        }}
-    };
-
+/// Emit `PackField` descriptors for declared fields and synthetic `_pad_after_*` padding.
+fn emit_pack_fields(fields: &[FieldDecl]) -> (Vec<Tokens>, Vec<Tokens>) {
+    let io = io();
     // Declared padding is described as padding, so every byte of the record
     // is accounted for and the writer still writes it as zero.
     let padding_fields: Vec<Tokens> = fields
@@ -897,31 +839,32 @@ fn raw_record(
             }
         })
         .collect();
+    (pack_fields, padding_fields)
+}
 
+/// Emit read-only `View` accessor methods for public non-padding, non-union fields.
+fn emit_view_accessors(
+    fields: &[FieldDecl],
+    packed: bool,
+    self_ty: &Tokens,
+    unions: &[Ident],
+) -> Vec<Tokens> {
+    let io = io();
     let mut view_fns = Vec::new();
-    let mut record_fns = Vec::new();
     for f in fields
         .iter()
-        .filter(|f| f.public && !f.pad && !f.unknown && !unions.contains(&f.ident))
+        .filter(|f| f.public && !f.pad && !unions.contains(&f.ident))
     {
         let ident = &f.ident;
         let fname = unraw(ident);
-        let mut_ident = format_ident!("{}_mut", ident);
         let raw = quote!({ self.0.get().#ident }.raw());
         match kind_of(&f.ty) {
             Kind::Plain => {}
-            Kind::One(t) => {
-                view_fns.push(quote! {
-                    pub fn #ident(&self) -> #io::Result<::core::option::Option<#io::View<'a, #t>>> {
-                        self.0.__one::<#t>(#fname, #raw)
-                    }
-                });
-                record_fns.push(quote! {
-                    pub fn #mut_ident(&mut self) -> #io::Result<::core::option::Option<#io::RecordMut<'_, #t>>> {
-                        self.0.__one::<#t>(#fname)
-                    }
-                });
-            }
+            Kind::One(t) => view_fns.push(quote! {
+                pub fn #ident(&self) -> #io::Result<::core::option::Option<#io::View<'a, #t>>> {
+                    self.0.__one::<#t>(#fname, #raw)
+                }
+            }),
             Kind::Str => view_fns.push(quote! {
                 pub fn #ident(&self) -> #io::Result<::core::option::Option<&'a ::core::ffi::CStr>> {
                     self.0.__str(#fname, #raw)
@@ -940,29 +883,13 @@ fn raw_record(
                         self.0.__run::<#e>(#fname, #raw, n)
                     }
                 });
-                if looks_like_record(&e, &params) {
-                    record_fns.push(quote! {
-                        pub fn #mut_ident(&mut self) -> #io::Result<#io::RunMut<'_, #e>> {
-                            self.0.__run::<#e>(#fname)
-                        }
-                    });
-                }
             }
-            Kind::Array(e) => {
-                view_fns.push(quote! {
-                    pub fn #ident(&self) -> #io::Result<#io::Run<'a, #e>> {
-                        let array = { self.0.get().#ident };
-                        self.0.__run::<#e>(#fname, array.raw(), array.count())
-                    }
-                });
-                if looks_like_record(&e, &params) {
-                    record_fns.push(quote! {
-                        pub fn #mut_ident(&mut self) -> #io::Result<#io::RunMut<'_, #e>> {
-                            self.0.__run::<#e>(#fname)
-                        }
-                    });
+            Kind::Array(e) => view_fns.push(quote! {
+                pub fn #ident(&self) -> #io::Result<#io::Run<'a, #e>> {
+                    let array = { self.0.get().#ident };
+                    self.0.__run::<#e>(#fname, array.raw(), array.count())
                 }
-            }
+            }),
             Kind::Trailing(e) => {
                 let n = f.len.as_ref().expect("checked").value();
                 view_fns.push(quote! {
@@ -971,15 +898,8 @@ fn raw_record(
                         self.0.__trailing::<#e>(#fname, n)
                     }
                 });
-                if looks_like_record(&e, &params) {
-                    record_fns.push(quote! {
-                        pub fn #mut_ident(&mut self) -> #io::Result<#io::RunMut<'_, #e>> {
-                            self.0.__run::<#e>(#fname)
-                        }
-                    });
-                }
             }
-            Kind::Embed(t) if args.packed.is_none() => view_fns.push(quote! {
+            Kind::Embed(t) if !packed => view_fns.push(quote! {
                 pub fn #ident(&self) -> #io::View<'a, #t> {
                     self.0.__embed(&self.0.get().#ident, ::core::mem::offset_of!(#self_ty, #ident))
                 }
@@ -987,40 +907,20 @@ fn raw_record(
             Kind::Embed(_) => {}
         }
     }
+    view_fns
+}
 
-    let fields_idents: Vec<&Ident> = fields.iter().map(|f| &f.ident).collect();
-    let mut view_generics = item.generics.clone();
-    view_generics.params.insert(0, syn::parse_quote!('a));
-    let (view_impl, view_ty, _) = view_generics.split_for_impl();
-    let mut record_generics = item.generics.clone();
-    record_generics.params.insert(0, syn::parse_quote!('r));
-    let (record_impl, record_ty, _) = record_generics.split_for_impl();
-    let access = format_ident!("__{}Access", name);
-    let edit = format_ident!("__{}Edit", name);
-    let access_params = &view_generics.params;
-    let edit_params = &record_generics.params;
-    let gat_view_ty = quote!(#access<'a, #(#params),*>);
-    let gat_edit_ty = quote!(#edit<'r, #(#params),*>);
-
-    let vis = &item.vis;
-    let attrs = &item.attrs;
-    let generics = &item.generics;
-    let fields_tokens = named.named.iter().map(|f| {
-        let attrs = &f.attrs;
-        let vis = &f.vis;
-        let ident = &f.ident;
-        let ty = &f.ty;
-        quote!(#(#attrs)* #vis #ident: #ty)
-    });
-    let where_tokens = &generics.where_clause;
-    let phantom = unused_params(&params, &field_tys);
-
-    let eager = if params.is_empty() {
-        quote! { const _: () = <#name as #io::Described>::__LAYOUT; }
-    } else {
-        Tokens::new()
+/// Emit the `PackSelector` expression and `Tagged`/`VariantOf` impls for a tagged base.
+fn emit_tag_selector(
+    args: &Args,
+    impl_generics: &syn::ImplGenerics<'_>,
+    self_ty: &Tokens,
+    preds: &Tokens,
+) -> (Tokens, Tokens) {
+    let io = io();
+    let Some((tag, _)) = &args.tag else {
+        return (quote!(::core::option::Option::None), Tokens::new());
     };
-
     let variant_tys: Vec<&Type> = args.variants.iter().map(|(_, t)| t).collect();
     let variant_tags: Vec<i64> = args.variants.iter().map(|(v, _)| *v).collect();
     let mut grouped: Vec<(&Type, Vec<i64>)> = Vec::new();
@@ -1035,74 +935,155 @@ fn raw_record(
     }
     let impl_tys: Vec<&Type> = grouped.iter().map(|(t, _)| *t).collect();
     let impl_tags: Vec<&Vec<i64>> = grouped.iter().map(|(_, tags)| tags).collect();
-    let (selector, tagged) = match &args.tag {
-        Some((tag, _)) => {
-            let tag_ident = field_ident(tag);
-            let (bits, read) = match args.tag_bits {
-                Some((low, width)) => {
-                    let mask: u64 = if width == 64 {
-                        u64::MAX
-                    } else {
-                        (1u64 << width) - 1
-                    };
-                    (
-                        quote! {
-                            ::core::option::Option::Some(#io::__private::BitRange {
-                                name: ::std::string::String::from(#tag),
-                                low: #low,
-                                width: #width,
-                                note: ::core::option::Option::None,
-                            })
-                        },
-                        quote! {
-                            ((#io::TagValue::tag_bits({ self.#tag_ident }) >> #low) & #mask) as i64
-                        },
-                    )
-                }
-                None => (
-                    quote!(::core::option::Option::None),
-                    quote!(#io::TagValue::tag_value({ self.#tag_ident })),
-                ),
+    let tag_ident = field_ident(tag);
+    let (bits, read) = match args.tag_bits {
+        Some((low, width)) => {
+            let mask: u64 = if width == 64 {
+                u64::MAX
+            } else {
+                (1u64 << width) - 1
             };
             (
                 quote! {
-                    ::core::option::Option::Some(#io::__private::PackSelector {
-                        tag: ::std::string::String::from(#tag),
-                        tag_bits: #bits,
-                        variants: ::std::vec![#((#variant_tags, <#variant_tys as #io::Described>::name())),*],
+                    ::core::option::Option::Some(#io::__private::BitRange {
+                        name: ::std::string::String::from(#tag),
+                        low: #low,
+                        width: #width,
+                        note: ::core::option::Option::None,
                     })
                 },
                 quote! {
-                    impl #impl_generics #io::Tagged for #self_ty where #preds {
-                        fn tag(&self) -> i64 { #read }
-                    }
-                    #(
-                        impl #impl_generics #io::VariantOf<#self_ty> for #impl_tys where #preds {
-                            const TAGS: &'static [i64] = &[#(#impl_tags),*];
-                        }
-                    )*
+                    ((#io::TagValue::tag_bits({ self.#tag_ident }) >> #low) & #mask) as i64
                 },
             )
         }
-        None => (quote!(::core::option::Option::None), Tokens::new()),
+        None => (
+            quote!(::core::option::Option::None),
+            quote!(#io::TagValue::tag_value({ self.#tag_ident })),
+        ),
+    };
+    (
+        quote! {
+            ::core::option::Option::Some(#io::__private::PackSelector {
+                tag: ::std::string::String::from(#tag),
+                tag_bits: #bits,
+                variants: ::std::vec![#((#variant_tags, <#variant_tys as #io::Described>::name())),*],
+            })
+        },
+        quote! {
+            impl #impl_generics #io::Tagged for #self_ty where #preds {
+                fn tag(&self) -> i64 { #read }
+            }
+            #(
+                impl #impl_generics #io::VariantOf<#self_ty> for #impl_tys where #preds {
+                    const TAGS: &'static [i64] = &[#(#impl_tags),*];
+                }
+            )*
+        },
+    )
+}
+
+/// Emit the raw `#[repr(C)]` struct, its layout proof, description, trait impls,
+/// and zero-copy `View` accessors.
+fn emit_raw_record(
+    args: &Args,
+    item: &ItemStruct,
+    parsed: &ParsedRaw,
+    desc_name: &str,
+    owned_public: &[(String, bool)],
+    unions: &[Ident],
+) -> Tokens {
+    let io = io();
+    let Fields::Named(named) = &item.fields else {
+        unreachable!("parse_raw_fields checked for named fields");
+    };
+    let params = &parsed.params;
+    let fields = &parsed.fields;
+
+    let name = &item.ident;
+    let size = args.size as usize;
+    let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
+    let self_ty = quote!(#name #ty_generics);
+    let static_bounds: Vec<Tokens> = params.iter().map(|p| quote!(#p: 'static)).collect();
+    let field_tys: Vec<&Type> = fields.iter().map(|f| &f.ty).collect();
+
+    let mut where_plain = where_clause
+        .map(|w| w.predicates.to_token_stream())
+        .unwrap_or_default();
+    if !where_plain.is_empty() {
+        where_plain.extend(quote!(,));
+    }
+    let preds = quote! { #where_plain #(#static_bounds,)* };
+
+    let checks = emit_layout_checks(desc_name, size, fields);
+    let (pack_fields, padding_fields) = emit_pack_fields(fields);
+    let view_fns = emit_view_accessors(fields, args.packed.is_some(), &self_ty, unions);
+    let (selector, tagged) = emit_tag_selector(args, &impl_generics, &self_ty, &preds);
+
+    let repr = match args.packed {
+        Some(n) => {
+            let n = LitInt::new(&n.to_string(), Span::call_site());
+            quote!(#[repr(C, packed(#n))])
+        }
+        None => quote!(#[repr(C)]),
     };
 
-    let hash_fields: Vec<String> = (fields.iter())
+    let target = match &args.target {
+        Some(t) => quote!(::core::option::Option::Some(#t)),
+        None => quote!(::core::option::Option::None),
+    };
+
+    let type_name = if params.is_empty() {
+        quote!(::std::string::String::from(#desc_name))
+    } else {
+        quote! {{
+            let parts: ::std::vec::Vec<::std::string::String> = ::std::vec![#(<#params as #io::Param>::param_name()),*]
+                .into_iter().flatten().collect();
+            if parts.is_empty() {
+                ::std::string::String::from(#desc_name)
+            } else {
+                ::std::format!("{}<{}>", #desc_name, parts.join(", "))
+            }
+        }}
+    };
+
+    let fields_idents: Vec<&Ident> = fields.iter().map(|f| &f.ident).collect();
+    let mut view_generics = item.generics.clone();
+    view_generics.params.insert(0, syn::parse_quote!('a));
+    let (view_impl, view_ty, _) = view_generics.split_for_impl();
+    let access = format_ident!("__{}Access", name);
+    let access_params = &view_generics.params;
+    let gat_view_ty = quote!(#access<'a, #(#params),*>);
+
+    let vis = &item.vis;
+    let attrs = &item.attrs;
+    let generics = &item.generics;
+    let fields_tokens = named.named.iter().map(|f| {
+        let attrs = &f.attrs;
+        let vis = &f.vis;
+        let ident = &f.ident;
+        let ty = &f.ty;
+        quote!(#(#attrs)* #vis #ident: #ty)
+    });
+    let where_tokens = &generics.where_clause;
+    let phantom = unused_params(params, &field_tys);
+
+    let eager = if params.is_empty() {
+        quote! { const _: () = <#name as #io::Described>::__LAYOUT; }
+    } else {
+        Tokens::new()
+    };
+
+    let variant_tys: Vec<&Type> = args.variants.iter().map(|(_, t)| t).collect();
+    let hash_fields: Vec<String> = fields
+        .iter()
         .filter(|f| !f.pad && is_hash32(&f.ty))
         .map(|f| unraw(&f.ident))
         .collect();
-    let owned_public = match owned_public {
-        Some(fields) => {
-            let (names, addresses): (Vec<String>, Vec<bool>) = fields.into_iter().unzip();
-            quote! {
-                const __OWNED_PUBLIC: ::core::option::Option<&'static [(&'static str, bool)]> =
-                    ::core::option::Option::Some(&[#((#names, #addresses)),*]);
-            }
-        }
-        None => Tokens::new(),
-    };
+    let (pub_names, pub_addresses): (Vec<&str>, Vec<bool>) =
+        owned_public.iter().map(|(n, a)| (n.as_str(), *a)).unzip();
 
-    Ok(quote! {
+    quote! {
         #(#attrs)*
         #repr
         #vis struct #name #generics #where_tokens {
@@ -1141,7 +1122,8 @@ fn raw_record(
                 #(reach.visit::<#variant_tys>();)*
             }
             const __HASH_FIELDS: &'static [&'static str] = &[#(#hash_fields),*];
-            #owned_public
+            const __OWNED_PUBLIC: ::core::option::Option<&'static [(&'static str, bool)]> =
+                ::core::option::Option::Some(&[#((#pub_names, #pub_addresses)),*]);
         }
 
         #eager
@@ -1150,7 +1132,6 @@ fn raw_record(
 
         impl #impl_generics #io::Record for #self_ty where #preds {
             type Access<'a> = #gat_view_ty;
-            type Edit<'r> = #gat_edit_ty;
         }
 
         impl #impl_generics #io::Field for #self_ty where #preds {
@@ -1180,7 +1161,7 @@ fn raw_record(
 
         impl #impl_generics ::core::fmt::Debug for #self_ty where #preds #(#field_tys: ::core::fmt::Debug + ::core::marker::Copy,)* {
             fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                f.debug_struct(#name_str)
+                f.debug_struct(#desc_name)
                     #(.field(::core::stringify!(#fields_idents), &{ self.#fields_idents }))*
                     .finish()
             }
@@ -1208,28 +1189,28 @@ fn raw_record(
         impl #view_impl #access #view_ty where #preds #self_ty: #io::Record {
             #(#view_fns)*
         }
+    }
+}
 
-        #[doc(hidden)]
-        #vis struct #edit<#edit_params>(#io::RawRecord<'r, #self_ty>) where #preds #self_ty: #io::Plain;
-
-        impl #record_impl ::core::ops::Deref for #edit #record_ty where #preds #self_ty: #io::Record {
-            type Target = #self_ty;
-            fn deref(&self) -> &#self_ty { self.0.get() }
-        }
-
-        impl #record_impl ::core::ops::DerefMut for #edit #record_ty where #preds #self_ty: #io::Record {
-            fn deref_mut(&mut self) -> &mut #self_ty { self.0.get_mut() }
-        }
-
-        impl #record_impl #io::Edit<'r, #self_ty> for #edit #record_ty where #preds #self_ty: #io::Record {
-            fn wrap(raw: #io::RawRecord<'r, #self_ty>) -> Self { Self(raw) }
-            fn raw_mut(&mut self) -> &mut #io::RawRecord<'r, #self_ty> { &mut self.0 }
-        }
-
-        impl #record_impl #edit #record_ty where #preds #self_ty: #io::Record {
-            #(#record_fns)*
-        }
-    })
+/// Generate the raw backing struct for an owned declaration.
+/// `owned_public`: the fields the owned struct shows and whether each holds an
+/// address. `unions`: its fields holding an inline union, which a view leaves as bytes.
+fn raw_record(
+    args: Args,
+    mut item: ItemStruct,
+    desc_name: &str,
+    owned_public: &[(String, bool)],
+    unions: &[Ident],
+) -> syn::Result<Tokens> {
+    let parsed = parse_raw_fields(&args, &mut item)?;
+    Ok(emit_raw_record(
+        &args,
+        &item,
+        &parsed,
+        desc_name,
+        owned_public,
+        unions,
+    ))
 }
 
 fn record_enum(attr: Tokens, item: ItemEnum) -> syn::Result<Tokens> {

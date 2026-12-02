@@ -281,7 +281,8 @@ fn compiled(inputs: &Inputs) -> Result<PhBoundAny, String> {
 fn soup_at(inputs: &Inputs, source: &str, address: &str) -> Result<(Leaf, Soup), String> {
     let bound = compiled(inputs)
         .map_err(|why| format!("the bounds source `{source}` does not compile: {why}"))?;
-    let leaf = leaves(&bound)?
+    let leaf = leaves(&bound)
+        .map_err(|p| p.to_string())?
         .into_iter()
         .find(|leaf| leaf.address == address)
         .ok_or_else(|| format!("the version `{source}` holds no bound at `{address}`"))?;
@@ -921,7 +922,7 @@ pub fn propose(
         let collider = bound_collider(&bound).map_err(|e| refused(e.to_string()))?;
         set.add(source.clone(), Arc::new(collider), Affine3A::IDENTITY)
             .map_err(|e| refused(e.to_string()))?;
-        let held = leaves(&bound).map_err(refused)?;
+        let held = leaves(&bound).map_err(|p| refused(p.to_string()))?;
         named.insert(
             source.clone(),
             held.into_iter()

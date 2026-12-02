@@ -86,7 +86,7 @@ fn placed_and_removed(body: &Rpf9Sections, stored: &MapData) -> (String, Outcome
     let none = Gta6Archetypes::new();
     let added = match gta6_entity_edit(body, &[], &new, &none) {
         Ok(added) => added,
-        Err(e) => return (what, Outcome::Refused(e)),
+        Err(e) => return (what, Outcome::Refused(e.to_string())),
     };
     let Some(&k) = added.added.first() else {
         return (what, Outcome::Differs("no entity was added".to_string()));

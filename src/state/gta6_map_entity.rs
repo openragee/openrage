@@ -119,7 +119,7 @@ pub(super) fn make(
         },
         Edit::Remove(index) => Gta6EntityEdit::Remove(index),
     };
-    let done = gta6_entity_edit(&map, &before, &shared, archetypes)?;
+    let done = gta6_entity_edit(&map, &before, &shared, archetypes).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(done.others.len());
     for (k, now) in done.others {
         if let (Some(offset), Some(was)) = (offsets.get(k), before.get(k)) {

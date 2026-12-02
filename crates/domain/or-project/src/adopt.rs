@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::container::{Container, Module, ModuleKind, Output};
+use crate::content::ContentError;
 use crate::links::unique;
 use crate::paths::{relative_inside, BUILD_DIR, PROJECT_EXTENSION, SHADOW_DIR};
 
@@ -66,7 +67,11 @@ pub trait Recogniser {
     fn holds(&self, folder: &Path) -> bool;
 
     /// Read `folder`, whose adoptable files are `files`, and say what of it is this content; none when none is.
-    fn recognise(&self, folder: &Path, files: &[PathBuf]) -> Result<Option<Recognised>, String>;
+    fn recognise(
+        &self,
+        folder: &Path,
+        files: &[PathBuf],
+    ) -> Result<Option<Recognised>, ContentError>;
 }
 
 /// The files of `files` a model kept in `folder` as `file` claims: that file, and everything inside each of `sources`, a path in `folder` with `/` between its parts.

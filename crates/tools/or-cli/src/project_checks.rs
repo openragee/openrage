@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use or_content::sharing::{concerns, game_sources, Kind};
-use or_project::project::edit_container;
+use or_project::project::{edit_container, ProjectError};
 use or_project::{find_sources, project_folder, relative_inside, ModuleKind, Project};
 use or_source::asset::Source;
 use or_source::origin_check::{check, Installed, Verdict};
@@ -47,8 +47,9 @@ pub fn apply_template(args: &[String]) -> Result<ExitCode, Failure> {
     let packs = pack_names(&loaded, &folder);
     let applied = edit_container(path, |container| {
         or_content::template::apply_template(container, &name, &folder, &bytes, &packs)
+            .map_err(ProjectError::Refused)
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     println!("{}", applied.sentence());
     Ok(ExitCode::SUCCESS)
 }

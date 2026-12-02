@@ -36,6 +36,8 @@ pub enum Error {
     Refused(String),
     #[error("{0}: {1}")]
     Io(String, #[source] std::io::Error),
+    #[error("{0}: {1}")]
+    Project(String, #[source] or_project::ProjectError),
     #[error("{0}")]
     Import(#[from] import::Error),
     #[error("{0}")]
@@ -462,7 +464,7 @@ impl Door {
             extra.insert(or_project::adopt::ADOPTED_KEY.into(), record);
         }
         Project::create_with(&file, &container, &members, extra)
-            .map_err(|e| Error::Io(file.display().to_string(), e))?;
+            .map_err(|e| Error::Project(file.display().to_string(), e))?;
         Ok(Reopened {
             project: file,
             pack: pack.to_string(),

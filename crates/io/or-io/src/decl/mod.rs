@@ -29,7 +29,7 @@ pub use owned::{
 pub use prim::{
     Array, Bool8, Count, Hash32, MemberPtr, Open, PhysPtr, Ptr, Str, Trailing, Vec2, Vec3, Vec4,
 };
-pub use record::{Aligned, Doc, Edit, RawRecord, RecordMut, RunMut, Saved};
+pub use record::{Aligned, Doc, Saved};
 pub use view::{Access, RawView, Run, View};
 
 use crate::desc::{
@@ -113,8 +113,6 @@ unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
 pub trait Record: Plain + Described + Param + Field + Element + PointsTo {
     /// What a view of this record derefs to: its accessors, generated.
     type Access<'a>: Access<'a, Self>;
-    /// What a record opened for editing derefs to: its child accessors, generated.
-    type Edit<'r>: Edit<'r, Self>;
 }
 
 /// What one declared type says about itself to the generic machinery.

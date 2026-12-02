@@ -75,7 +75,7 @@ impl AppState {
                     index: *entity,
                 };
                 let now = open.session.entity(&at).map_err(format_session_error);
-                now.and_then(|now| Record::entity(&now))
+                now.and_then(|now| Record::entity(&now).map_err(|e| e.to_string()))
                     .map(|now| now == *record)
             }
             Operation::ReplaceArchetype {
@@ -89,7 +89,7 @@ impl AppState {
                     index: *archetype,
                 };
                 let now = open.session.archetype(&at).map_err(format_session_error);
-                now.and_then(|now| Record::archetype(&now))
+                now.and_then(|now| Record::archetype(&now).map_err(|e| e.to_string()))
                     .map(|now| now == *record)
             }
             _ => Ok(false),
@@ -405,7 +405,7 @@ impl AppState {
             .and_then(|open| open.session.archetype(&at).map_err(format_session_error));
         let changed = held.and_then(|mut archetype| {
             change(&mut archetype);
-            Record::archetype(&archetype)
+            Record::archetype(&archetype).map_err(|e| e.to_string())
         });
         let done = changed.and_then(|record| {
             let operation = Operation::ReplaceArchetype {
@@ -450,7 +450,7 @@ impl AppState {
             .and_then(|open| open.session.entity(&at).map_err(format_session_error));
         let renamed = held.and_then(|mut entity| {
             entity.archetype_name = or_io::meta::instance::HashedString::new(name);
-            Record::entity(&entity)
+            Record::entity(&entity).map_err(|e| e.to_string())
         });
         let done = renamed.and_then(|record| {
             let operation = Operation::ReplaceEntity {

@@ -1537,8 +1537,7 @@ pub fn replace_image(ytd: &[u8], image: &Path, scratch: &Path) -> Result<Vec<u8>
         let put = folder.join(format!("{texture}.{extension}"));
         std::fs::write(&put, pixels).map_err(|e| cannot(&put, e))?;
         // A picture of 16 bits a channel compiles only with a rule that says how it comes down, so it is given its whole range.
-        state_depth_rules(&dir, &[format!("{texture}.{extension}")])
-            .map_err(|why| vec![Problem::new(why)])?;
+        state_depth_rules(&dir, &[format!("{texture}.{extension}")]).map_err(|p| vec![p])?;
         let source = Source::open(&dir).map_err(|p| vec![p])?;
         compile(&source).map(|compiled| compiled.bytes)
     })();
@@ -1711,9 +1710,11 @@ pub const DEPTH_RULE: [f32; 2] = [0.0, 1.0];
 ///
 /// A picture of 8 bits takes back that exact window from the texture of its name, which an 8-bit picture is refused with. A picture
 /// whose header cannot be read is left for the compile to refuse with its reason.
-pub fn state_depth_rules(dir: &Path, files: &[String]) -> Result<Vec<String>, String> {
-    let text = std::fs::read_to_string(dir.join(RULES)).map_err(|e| format!("{RULES}: {e}"))?;
-    let mut rules = serde_json::from_str::<Rules>(&text).map_err(|e| format!("{RULES}: {e}"))?;
+pub fn state_depth_rules(dir: &Path, files: &[String]) -> Result<Vec<String>, Problem> {
+    let text = std::fs::read_to_string(dir.join(RULES))
+        .map_err(|e| Problem::new(e.to_string()).in_file(RULES))?;
+    let mut rules = serde_json::from_str::<Rules>(&text)
+        .map_err(|e| Problem::new(e.to_string()).in_file(RULES))?;
     let mut said = Vec::new();
     for file in files {
         let path = Path::new(file);
@@ -1771,8 +1772,9 @@ pub fn state_depth_rules(dir: &Path, files: &[String]) -> Result<Vec<String>, St
         }
     }
     if !said.is_empty() {
-        let text = canonical(&rules).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(RULES), text).map_err(|e| format!("{RULES}: {e}"))?;
+        let text = canonical(&rules).map_err(|e| Problem::new(e.to_string()))?;
+        std::fs::write(dir.join(RULES), text)
+            .map_err(|e| Problem::new(e.to_string()).in_file(RULES))?;
     }
     Ok(said)
 }

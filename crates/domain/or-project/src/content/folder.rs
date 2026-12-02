@@ -5,13 +5,21 @@ use std::path::{Path, PathBuf};
 use crate::container::{Container, Module};
 use crate::paths::is_component;
 
-/// Why the folder of a module is not one.
+/// Why the folder of a module could not be resolved, edited, or started.
 #[derive(Debug, thiserror::Error)]
 pub enum FolderError {
     #[error("the folder of content `{module}` is {why}")]
     Folder { module: String, why: String },
     #[error("{0}")]
-    Linked(String),
+    Linked(#[from] crate::links::LinkError),
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    Write(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// The folder `module`'s content is in: inside `project_folder`, or where its link leads.
@@ -27,8 +35,7 @@ pub fn module_folder(
         why: why.to_string(),
     };
     if module.is_link() {
-        let folder = crate::links::folder_of(module, project_folder)
-            .map_err(|e| FolderError::Linked(e.to_string()))?;
+        let folder = crate::links::folder_of(module, project_folder)?;
         return if folder.is_dir() {
             Ok(folder)
         } else {
@@ -62,25 +69,27 @@ pub fn module_folder_to_edit(
     file: &str,
 ) -> Result<PathBuf, FolderError> {
     let folder = module_folder(&crate::project_folder(project), module, what)?;
-    crate::links::refuse_write(container, project, &folder.join(file))
-        .map_err(|e| FolderError::Linked(e.to_string()))?;
+    crate::links::refuse_write(container, project, &folder.join(file))?;
     Ok(folder)
 }
 
 /// Make the folder of `module`, and an empty model in it with `write_empty` unless its file `file` is there.
-pub fn start_folder<E: std::fmt::Display>(
+pub fn start_folder<E: std::error::Error + Send + Sync + 'static>(
     project_folder: &Path,
     module: &Module,
     what: &str,
     file: &str,
     write_empty: impl FnOnce(&Path) -> Result<(), E>,
-) -> Result<(), String> {
-    let folder = module_folder(project_folder, module, what).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+) -> Result<(), FolderError> {
+    let folder = module_folder(project_folder, module, what)?;
+    std::fs::create_dir_all(&folder).map_err(|source| FolderError::Io {
+        path: folder.clone(),
+        source,
+    })?;
     if folder.join(file).exists() {
         return Ok(());
     }
-    write_empty(&folder).map_err(|e| e.to_string())
+    write_empty(&folder).map_err(|e| FolderError::Write(Box::new(e)))
 }
 
 /// A new stable id: 16 random bytes in hex.

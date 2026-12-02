@@ -133,6 +133,8 @@ pub enum Error {
     },
     #[error("{0}")]
     Write(String),
+    #[error("{0}")]
+    Record(#[from] or_io::Error),
 }
 
 /// A pose as data: where an entity stands, the rotation that places it as `x, y, z, w`, which is stored at length one, and its two scales.
@@ -265,12 +267,12 @@ pub struct At {
 pub struct Record(pub Value);
 
 impl Record {
-    pub fn entity(entity: &CEntityDefAny) -> Result<Self, String> {
-        entity.to_value().map(Self).map_err(|e| e.to_string())
+    pub fn entity(entity: &CEntityDefAny) -> Result<Self, Error> {
+        Ok(Self(entity.to_value()?))
     }
 
-    pub fn archetype(archetype: &CBaseArchetypeDefAny) -> Result<Self, String> {
-        archetype.to_value().map(Self).map_err(|e| e.to_string())
+    pub fn archetype(archetype: &CBaseArchetypeDefAny) -> Result<Self, Error> {
+        Ok(Self(archetype.to_value()?))
     }
 
     pub(crate) fn to_entity(&self) -> Result<CEntityDefAny, String> {
@@ -1202,7 +1204,7 @@ fn remove_entities(
     for &index in &removed {
         inserted.push(Inserted {
             entity: index,
-            record: Record::entity(&map.entities[index])?,
+            record: Record::entity(&map.entities[index]).map_err(|e| e.to_string())?,
             children: orphans.remove(&index).unwrap_or_default(),
         });
     }
@@ -1366,7 +1368,7 @@ fn classes_stay<E>(
     held: &[E],
     taken: &[usize],
     replacing: Option<&Record>,
-    record: fn(&E) -> Result<Record, String>,
+    record: fn(&E) -> Result<Record, Error>,
 ) -> bool {
     let mut needed = BTreeSet::new();
     for index in taken {
@@ -1526,7 +1528,7 @@ fn change_map(
     match operation {
         Operation::PlaceEntity { entity, pose, .. } => {
             let stands = entity_at(map, *entity)?;
-            let record = Record::entity(stands)?;
+            let record = Record::entity(stands).map_err(|e| e.to_string())?;
             let (stated, stored) = (edit::pose_of(stands).rotation, stands.rotation);
             edit::place_entity(map, *entity, pose.checked()?).map_err(|e| e.to_string())?;
             // ⚠ A pose that restates the rotation the entity has turns nothing, and the four numbers stay as the file stores
@@ -1612,7 +1614,7 @@ fn change_map(
         } => {
             let index = *entity;
             let removed = entity_at(map, index)?;
-            let record = Record::entity(removed)?;
+            let record = Record::entity(removed).map_err(|e| e.to_string())?;
             container_lods_hold(map, index)?;
             if let Some(extents) = extents {
                 extents.finite()?;
@@ -1804,7 +1806,7 @@ fn change_map(
             extents,
             ..
         } => {
-            let before = Record::entity(entity_at(map, *entity)?)?;
+            let before = Record::entity(entity_at(map, *entity)?).map_err(|e| e.to_string())?;
             let replacing = record.to_entity()?;
             links_hold(&replacing, *entity, map.entities.len())?;
             if let Some(extents) = extents {
@@ -1920,7 +1922,8 @@ fn change_types(
             Ok((inverse, Some(added)))
         }
         Operation::RemoveArchetype { archetype, .. } => {
-            let record = Record::archetype(archetype_at(types, *archetype)?)?;
+            let record =
+                Record::archetype(archetype_at(types, *archetype)?).map_err(|e| e.to_string())?;
             edit::remove_archetype(types, *archetype).map_err(|e| e.to_string())?;
             let inverse = Operation::InsertArchetype {
                 source,
@@ -1955,7 +1958,7 @@ fn change_types(
             archetype, record, ..
         } => {
             let held = archetype_at(types, *archetype)?;
-            let before = Record::archetype(held)?;
+            let before = Record::archetype(held).map_err(|e| e.to_string())?;
             let replacing = record.to_archetype()?;
             // A name the file declares twice already is not this operation's to refuse: only a name it would newly share is.
             if replacing.name.hash != held.name.hash

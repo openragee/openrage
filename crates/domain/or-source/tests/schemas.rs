@@ -31,7 +31,7 @@ fn every_schema_on_disk_is_what_the_types_generate() {
     let mut failures = Vec::new();
     for schema in schemas::sources() {
         if let Err(why) = schema.keep(&dir()) {
-            failures.push(why);
+            failures.push(why.to_string());
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

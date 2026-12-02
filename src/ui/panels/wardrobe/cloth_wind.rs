@@ -33,7 +33,7 @@ impl Ui {
             of == folder && named == cloth && at.elapsed() < KEPT
         });
         if !fresh {
-            let read = wind::stated_by(folder, cloth);
+            let read = wind::stated_by(folder, cloth).map_err(|e| e.to_string());
             self.file = Some((
                 folder.to_path_buf(),
                 cloth.to_string(),

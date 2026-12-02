@@ -737,7 +737,7 @@ impl Pack {
                         record: Record::entity(&record).map_err(|why| Error::Refused {
                             name: "insert_entities",
                             at: source(),
-                            why,
+                            why: why.to_string(),
                         })?,
                         children,
                     });
@@ -769,7 +769,7 @@ impl Pack {
                     record: Record::entity(&record).map_err(|why| Error::Refused {
                         name: "replace_entity",
                         at: source(),
-                        why,
+                        why: why.to_string(),
                     })?,
                     extents: None,
                 });

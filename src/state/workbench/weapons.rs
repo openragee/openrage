@@ -389,7 +389,7 @@ impl AppState {
                 });
             }
             Ok(_) => {}
-            Err(why) => self.show_error_toast(why),
+            Err(why) => self.show_error_toast(why.to_string()),
         }
     }
 
@@ -436,7 +436,7 @@ impl AppState {
                 }),
                 Ok(_) => {}
                 Err(why) => {
-                    self.show_error_toast(why);
+                    self.show_error_toast(why.to_string());
                     return;
                 }
             }

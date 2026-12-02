@@ -759,7 +759,7 @@ fn state_wind(contribution: &mut Contribution, path: &str, scale: f32, who: &str
     };
     let stated = std::fs::read(from)
         .map_err(|e| e.to_string())
-        .and_then(|bytes| crate::wind::with_scale(&bytes, scale));
+        .and_then(|bytes| crate::wind::with_scale(&bytes, scale).map_err(|e| e.to_string()));
     match stated {
         Ok(bytes) => file.origin = Origin::Generated(bytes),
         Err(why) => contribution.problems.push(format!(

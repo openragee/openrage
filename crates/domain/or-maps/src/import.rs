@@ -57,7 +57,7 @@ pub enum Error {
     #[error("becomes a {kind} source, and a maps module holds map files, type files, models and textures")]
     UnsupportedRole { kind: String },
     #[error("{0}")]
-    Decompile(String),
+    Decompile(#[from] or_source::Problem),
     #[error("{0}")]
     Model(#[from] crate::model::Error),
 }

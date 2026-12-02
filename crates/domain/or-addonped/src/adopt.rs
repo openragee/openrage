@@ -10,8 +10,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use or_project::adopt::{Recognised, Recogniser, Unplaced, Write};
-use or_project::content::folder::start_folder;
-use or_project::content::Content;
+use or_project::content::folder::{start_folder, FolderError};
+use or_project::content::{Content, ContentError};
 use or_project::{Contribution, Module, ModuleKind};
 
 use crate::layout::resource_path;
@@ -33,8 +33,13 @@ impl Content for AddonPed {
         contribution(project_folder, module)
     }
 
-    fn start(&self, project_folder: &Path, module: &Module, _name: &str) -> Result<(), String> {
-        start_module(project_folder, module)
+    fn start(
+        &self,
+        project_folder: &Path,
+        module: &Module,
+        _name: &str,
+    ) -> Result<(), ContentError> {
+        start_module(project_folder, module).map_err(ContentError::from)
     }
 }
 
@@ -47,7 +52,11 @@ impl Recogniser for AddonPed {
         folder.join(FILE).is_file()
     }
 
-    fn recognise(&self, folder: &Path, files: &[PathBuf]) -> Result<Option<Recognised>, String> {
+    fn recognise(
+        &self,
+        folder: &Path,
+        files: &[PathBuf],
+    ) -> Result<Option<Recognised>, ContentError> {
         // Every file of the folder by the name a plan would give it.
         let held: HashMap<String, &PathBuf> = files
             .iter()
@@ -56,7 +65,7 @@ impl Recogniser for AddonPed {
         let mut unplaced = Vec::new();
         let mut writes = Vec::new();
         let model = if self.holds(folder) {
-            AddonPeds::read(folder).map_err(|e| e.to_string())?
+            AddonPeds::read(folder).map_err(ContentError::new)?
         } else {
             let rels: Vec<String> = files
                 .iter()
@@ -205,7 +214,7 @@ fn key(folder: &Path, file: &Path) -> Option<String> {
 }
 
 /// Make the folder of the addon ped module `module`: the folder, and an empty `addonped.json` in it unless it has one.
-pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), String> {
+pub fn start_module(project_folder: &Path, module: &Module) -> Result<(), FolderError> {
     let empty = |folder: &Path| AddonPeds::new().write(folder);
     start_folder(project_folder, module, WHAT, FILE, empty)
 }

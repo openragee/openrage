@@ -51,7 +51,7 @@ pub enum Error {
     #[error("{0}")]
     MetadataExtract(String),
     #[error("{0}")]
-    Decompile(String),
+    Decompile(#[from] or_source::Problem),
     #[error("the pack already holds a weapon called {name}")]
     DuplicateWeapon { name: String },
     #[error("{0}")]

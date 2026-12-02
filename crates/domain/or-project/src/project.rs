@@ -22,6 +22,37 @@ const INSTALL_KIND: &str = "GameRoot";
 /// which belong to the project; 4 adds the container's `modules` and `outputs`.
 pub const SCHEMA: u32 = 4;
 
+/// Why reading, creating, or editing a project file failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectError {
+    #[error("{0}")]
+    Io(#[from] io::Error),
+    #[error("{}: {source}", path.display())]
+    IoAt {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} already exists", .0.display())]
+    AlreadyExists(PathBuf),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+    #[error("{} is not a project file: {source}", path.display())]
+    MalformedJson {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Container(#[from] crate::container::ContainerError),
+    #[error("{0}")]
+    Linked(#[from] crate::links::LinkError),
+    #[error("{0}")]
+    Refused(String),
+}
+
 /// A file the project holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
@@ -42,18 +73,20 @@ pub struct Project {
 }
 
 impl Project {
-    pub fn load(path: &Path) -> io::Result<Self> {
+    pub fn load(path: &Path) -> Result<Self, ProjectError> {
         let bytes = std::fs::read(path)?;
         let cwd = std::env::current_dir().unwrap_or_default();
         Self::decode(&bytes, path, &cwd)
     }
 
     /// Read a project file's bytes; `cwd` is what a schema-1 relative path was relative to.
-    pub fn decode(bytes: &[u8], path: &Path, cwd: &Path) -> io::Result<Self> {
+    pub fn decode(bytes: &[u8], path: &Path, cwd: &Path) -> Result<Self, ProjectError> {
         let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-        let value: Value = serde_json::from_slice(bytes).map_err(invalid)?;
+        let value: Value = serde_json::from_slice(bytes)?;
         let Value::Object(top) = value else {
-            return Err(invalid("a project file is a JSON object"));
+            return Err(ProjectError::Invalid(
+                "a project file is a JSON object".into(),
+            ));
         };
         let mut findings = Vec::new();
 
@@ -100,7 +133,11 @@ impl Project {
     }
 
     /// Write a new project file at `path` holding `files`, refusing to replace one that exists.
-    pub fn create(path: &Path, container: &Container, files: &[PathBuf]) -> io::Result<()> {
+    pub fn create(
+        path: &Path,
+        container: &Container,
+        files: &[PathBuf],
+    ) -> Result<(), ProjectError> {
         Self::create_with(path, container, files, Map::new())
     }
 
@@ -110,12 +147,9 @@ impl Project {
         container: &Container,
         files: &[PathBuf],
         extra: Map<String, Value>,
-    ) -> io::Result<()> {
+    ) -> Result<(), ProjectError> {
         if path.exists() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("{} already exists", path.display()),
-            ));
+            return Err(ProjectError::AlreadyExists(path.to_path_buf()));
         }
         let folder = project_folder(path);
         let documents = files
@@ -127,8 +161,9 @@ impl Project {
         top.insert("open".into(), Value::Array(Vec::new()));
         top.insert("documents".into(), Value::Array(documents));
         container.write(&mut top);
-        let bytes = serde_json::to_vec_pretty(&Value::Object(top)).map_err(invalid)?;
-        replace_file(path, &bytes)
+        let bytes = serde_json::to_vec_pretty(&Value::Object(top))?;
+        replace_file(path, &bytes)?;
+        Ok(())
     }
 
     pub fn folder(&self) -> PathBuf {
@@ -159,8 +194,8 @@ impl Project {
 /// when `change` refuses.
 pub fn edit_container<T>(
     path: &Path,
-    change: impl FnOnce(&mut Container) -> Result<T, String>,
-) -> Result<T, String> {
+    change: impl FnOnce(&mut Container) -> Result<T, ProjectError>,
+) -> Result<T, ProjectError> {
     edit_file(path, |_, container| change(container))
 }
 
@@ -179,8 +214,19 @@ pub struct Added {
 /// ⚠ A file outside the project's folder has no place in a build, and one inside linked content is
 /// already read through the link, so neither is added: each is refused with the reason. Nothing is
 /// written when no file was added.
-pub fn add_files(path: &Path, files: &[PathBuf]) -> Result<Added, String> {
-    let loaded = Project::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+pub fn add_files(path: &Path, files: &[PathBuf]) -> Result<Added, ProjectError> {
+    let loaded = Project::load(path).map_err(|e| match e {
+        ProjectError::Io(source) => ProjectError::IoAt {
+            path: path.to_path_buf(),
+            source,
+        },
+        ProjectError::Json(source) => ProjectError::MalformedJson {
+            path: path.to_path_buf(),
+            source,
+        },
+        ProjectError::Invalid(why) => ProjectError::Invalid(format!("{}: {why}", path.display())),
+        other => other,
+    })?;
     let mut done = Added::default();
     let mut fresh: Vec<&PathBuf> = Vec::new();
     for file in files {
@@ -230,26 +276,37 @@ pub fn add_files(path: &Path, files: &[PathBuf]) -> Result<Added, String> {
 /// [`edit_container`], with the file's other top-level keys in reach of `change` too.
 pub fn edit_file<T>(
     path: &Path,
-    change: impl FnOnce(&mut Map<String, Value>, &mut Container) -> Result<T, String>,
-) -> Result<T, String> {
-    let shown = path.display();
-    let bytes = std::fs::read(path).map_err(|e| format!("{shown}: {e}"))?;
+    change: impl FnOnce(&mut Map<String, Value>, &mut Container) -> Result<T, ProjectError>,
+) -> Result<T, ProjectError> {
+    let bytes = std::fs::read(path).map_err(|source| ProjectError::IoAt {
+        path: path.to_path_buf(),
+        source,
+    })?;
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
     let mut top = match serde_json::from_slice::<Value>(bytes) {
         Ok(Value::Object(top)) => top,
         Ok(_) => {
-            return Err(format!(
-                "{shown} is not a project file: it holds no JSON object"
-            ))
+            return Err(ProjectError::Invalid(format!(
+                "{} is not a project file: it holds no JSON object",
+                path.display()
+            )))
         }
-        Err(e) => return Err(format!("{shown} is not a project file: {e}")),
+        Err(source) => {
+            return Err(ProjectError::MalformedJson {
+                path: path.to_path_buf(),
+                source,
+            })
+        }
     };
     let mut container = Container::read(&top, &mut Vec::new());
     let done = change(&mut top, &mut container)?;
     container.write(&mut top);
     top.insert("schema".into(), SCHEMA.into());
-    let bytes = serde_json::to_vec_pretty(&Value::Object(top)).map_err(|e| e.to_string())?;
-    replace_file(path, &bytes).map_err(|e| format!("{shown}: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(&Value::Object(top))?;
+    replace_file(path, &bytes).map_err(|source| ProjectError::IoAt {
+        path: path.to_path_buf(),
+        source,
+    })?;
     Ok(done)
 }
 
@@ -275,10 +332,6 @@ fn member(
             .and_then(Value::as_str)
             .map(str::to_string),
     })
-}
-
-fn invalid(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, e)
 }
 
 /// Write `bytes` to `path` through a temporary file beside it, so a failed write leaves the old file.
@@ -312,7 +365,7 @@ mod tests {
         let file = dir.path().join("p.openrage-proj");
         write(&file, b"{}");
         let refused = Project::create(&file, &Container::default(), &[]).unwrap_err();
-        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+        assert!(matches!(refused, ProjectError::AlreadyExists(_)));
         assert_eq!(std::fs::read(&file).unwrap(), b"{}");
     }
 

@@ -328,12 +328,13 @@ impl AppState {
         );
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let both = (|| {
+            let both = (|| -> Result<_, or_source::Problem> {
                 Ok([
                     or_source::budget::picture(&dir, &ladder, 0, PICTURE)?,
                     or_source::budget::picture(&dir, &ladder, 1, PICTURE)?,
                 ])
-            })();
+            })()
+            .map_err(|p| p.to_string());
             let _ = tx.send(both);
         });
         desk.looking = Some((index, rx));

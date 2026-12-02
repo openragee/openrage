@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde_json::Value;
 
 use crate::asset::AssetManifest;
-use crate::{json::canonical, metadata, models, textures};
+use crate::{json::canonical, metadata, models, textures, Problem};
 
 /// The folder of the schemas, beside this crate's manifest.
 pub const DIR: &str = "schemas";
@@ -89,23 +89,29 @@ impl Schema {
     }
 
     /// Holds the file in `dir` to the schema, or writes it where [`WRITE_ENV`] is set.
-    pub fn keep(&self, dir: &Path) -> Result<(), String> {
+    pub fn keep(&self, dir: &Path) -> Result<(), Problem> {
         let path = dir.join(self.file);
         let wanted = self.text();
         if std::env::var_os(WRITE_ENV).is_some_and(|v| !v.is_empty()) {
-            return std::fs::write(&path, wanted).map_err(|e| format!("{}: {e}", path.display()));
+            return std::fs::write(&path, wanted)
+                .map_err(|e| Problem::new(format!("{}: {e}", path.display())));
         }
         // A checkout may hold the file with CRLF line ends.
         let held = std::fs::read_to_string(&path)
-            .map_err(|e| format!("{}: {e}; set {WRITE_ENV}=1 to write it", path.display()))?
+            .map_err(|e| {
+                Problem::new(format!(
+                    "{}: {e}; set {WRITE_ENV}=1 to write it",
+                    path.display()
+                ))
+            })?
             .replace("\r\n", "\n");
         if held == wanted {
             Ok(())
         } else {
-            Err(format!(
+            Err(Problem::new(format!(
                 "{} is not what the types generate; set {WRITE_ENV}=1 and run the test to write it",
                 path.display()
-            ))
+            )))
         }
     }
 }

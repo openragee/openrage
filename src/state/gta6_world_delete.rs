@@ -143,7 +143,8 @@ pub(crate) fn remove(
     archetypes: &Gta6Archetypes,
 ) -> Result<Removed, String> {
     let (paths, before): (Vec<PathBuf>, Vec<Rpf9Sections>) = related.into_iter().unzip();
-    let done = gta6_entity_edit(&map, &before, &Gta6EntityEdit::Remove(place), archetypes)?;
+    let done = gta6_entity_edit(&map, &before, &Gta6EntityEdit::Remove(place), archetypes)
+        .map_err(|e| e.to_string())?;
     let mut others = Vec::with_capacity(done.others.len());
     for (k, now) in done.others {
         if let (Some(path), Some(was)) = (paths.get(k), before.get(k)) {

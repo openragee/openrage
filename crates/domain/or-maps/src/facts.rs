@@ -502,7 +502,7 @@ pub fn entity_fact_of(
     names: Names<'_>,
 ) -> Result<EntityFact, Error> {
     match crate::operation::Record::entity(entity)
-        .map_err(Error::Source)?
+        .map_err(|e| Error::Source(e.to_string()))?
         .0
     {
         Value::Struct(inst) | Value::Pointer(Some(inst)) => {

@@ -9,7 +9,7 @@ use or_project::container::{is_name, unique_id};
 use or_project::links::{
     add_link, add_project_links, linked_sources, links, project_file_in, remove_link, Linked,
 };
-use or_project::project::{add_files, edit_container};
+use or_project::project::{add_files, edit_container, ProjectError};
 use or_project::template::{self, resource_name_for, Template};
 use or_project::{
     build_all, build_root, built_resources, check_reproducible, clean, find_sources,
@@ -502,7 +502,7 @@ fn create_from(
     let pack = resource_name_for(resource);
     for needed in &made.folders {
         if let Some(module) = made.container.module(&needed.module) {
-            or_content::start_module(folder, module, &pack).map_err(Run)?;
+            or_content::start_module(folder, module, &pack).map_err(|e| Run(e.to_string()))?;
         }
     }
     Project::create_with(&path, &made.container, &members, keys)
@@ -649,7 +649,7 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let linked = or_project::project::edit_container(project, |container| {
         if whole {
-            return add_project_links(container, project, &target).map_err(|e| e.to_string());
+            return add_project_links(container, project, &target).map_err(ProjectError::from);
         }
         let kind = if only_files {
             ModuleKind::Files
@@ -659,10 +659,10 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
                 .find(|r| r.holds(&target))
                 .map(|r| r.kind())
                 .ok_or_else(|| {
-                    format!(
+                    ProjectError::Refused(format!(
                         "{} holds no content this build knows: a clothing folder holds a wardrobe.json, and a project holds its project file",
                         target.display()
-                    )
+                    ))
                 })?
         };
         let id = add_link(
@@ -671,14 +671,13 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
             kind,
             &target,
             flags.get("--id").map(String::as_str),
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         Ok(Linked {
             ids: vec![id],
             ..Linked::default()
         })
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     let loaded = Project::load(project).map_err(|e| Run(format!("{}: {e}", project.display())))?;
     for id in &linked.ids {
         println!("linked {id}");
@@ -715,9 +714,9 @@ fn unlink(args: &[String]) -> Result<ExitCode, Failure> {
         ));
     };
     or_project::project::edit_container(Path::new(project), |container| {
-        remove_link(container, id).map_err(|e| e.to_string())
+        remove_link(container, id).map_err(ProjectError::from)
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     println!("unlinked {id}; no file was touched");
     Ok(ExitCode::SUCCESS)
 }
@@ -778,7 +777,7 @@ fn add_the_files(project: &Path, files: &[String]) -> Result<ExitCode, Failure> 
     if let Some(missing) = files.iter().find(|file| !file.is_file()) {
         return Err(Run(format!("{} is not a file", missing.display())));
     }
-    let done = add_files(project, &files).map_err(Run)?;
+    let done = add_files(project, &files).map_err(|e| Run(e.to_string()))?;
     println!(
         "added {} file(s) to the Files content; {} held already",
         done.added, done.held
@@ -829,7 +828,7 @@ fn add_clothing(path: &Path) -> Result<ExitCode, Failure> {
         }
         Ok(())
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     println!(
         "added the clothing content {id}: the pack `{pack}` in {}",
         at.display()
@@ -878,9 +877,9 @@ fn add_build(args: &[String]) -> Result<ExitCode, Failure> {
     let id = edit_container(path, |container| {
         container
             .add_build(&name, kind, target)
-            .map_err(|e| e.to_string())
+            .map_err(ProjectError::from)
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     println!("added the build {id}: a {label} named {name}");
     Ok(ExitCode::SUCCESS)
 }
@@ -903,10 +902,12 @@ fn remove_build(args: &[String]) -> Result<ExitCode, Failure> {
         if container.remove_build(id) {
             Ok(())
         } else {
-            Err(format!("{project} declares no build `{id}`"))
+            Err(ProjectError::Refused(format!(
+                "{project} declares no build `{id}`"
+            )))
         }
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     println!("removed the build {id}; what it wrote stays until clean removes it");
     Ok(ExitCode::SUCCESS)
 }
@@ -1119,9 +1120,9 @@ fn set_build(args: &[String]) -> Result<ExitCode, Failure> {
     edit_container(Path::new(project), |container| {
         container
             .edit_build(id, |output| changes.apply(output))
-            .map_err(|e| e.to_string())
+            .map_err(ProjectError::from)
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     let loaded = Project::load(Path::new(project)).map_err(|e| Run(format!("{project}: {e}")))?;
     if let Some(build) = loaded.container.output(id) {
         println!(
@@ -1155,10 +1156,14 @@ fn set_file_type(args: &[String]) -> Result<ExitCode, Failure> {
     edit_container(Path::new(project), |container| {
         let files = (container.modules.iter_mut())
             .find(|m| m.kind == ModuleKind::Files && !m.is_link())
-            .ok_or_else(|| format!("{project} holds no Files content of its own"))?;
-        files.set_file_type(path, stated).map_err(|e| e.to_string())
+            .ok_or_else(|| {
+                ProjectError::Refused(format!("{project} holds no Files content of its own"))
+            })?;
+        files
+            .set_file_type(path, stated)
+            .map_err(ProjectError::from)
     })
-    .map_err(Run)?;
+    .map_err(|e| Run(e.to_string()))?;
     match stated {
         Some(file_type) => println!("{path} is registered as {file_type}"),
         None => println!("{path} states no type"),

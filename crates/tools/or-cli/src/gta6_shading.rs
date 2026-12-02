@@ -6,12 +6,14 @@ use std::collections::BTreeSet;
 use or_io::gta5::shaders::sgd5::Sgd5Table;
 use or_shader_front::dxil::ShaderKind;
 use or_shader_front::rdna::link::{self, Linked};
+use or_shader_front::rdna_bind::budget::{Budget, Merged};
 use or_shader_front::rdna_bind::forward::forward_of;
 use or_shader_front::rdna_bind::picks::{deferred_targets, picks};
 use or_shader_front::rdna_bind::shading::{
-    feed, parameter_of, parameter_slots, sources, Source, STREAM_SLOTS,
+    feed, feed_within, parameter_of, parameter_slots, sources, Source, STREAM_SLOTS,
 };
 
+pub use or_shader_front::rdna_bind::budget::{Merged as MergedBuffer, Part as MergedPart};
 pub use or_shader_front::rdna_bind::forward::{Blend, Faces, Factor};
 pub use or_shader_front::rdna_bind::forward_frame::Frame;
 pub use or_shader_front::rdna_bind::kept as gta6_kept;
@@ -28,6 +30,8 @@ pub struct Gta6ShadingPass {
     pub linked: Linked,
     /// How it is laid over the lit frame where it is a forward pass; `None` for a deferred one.
     pub forward: Option<Blend>,
+    /// The buffers merged to fit the device's stage budget, which the renderer packs from their parts.
+    pub merged: Vec<Merged>,
     /// The next pass of its technique, which draws the same geometry after it.
     pub then: Option<std::sync::Arc<Gta6ShadingPass>>,
 }
@@ -122,6 +126,13 @@ pub struct Gta6PixelStage {
     stage: Stage,
     half_slots: BTreeSet<u8>,
     forward: Option<Blend>,
+    merged: Vec<Merged>,
+}
+
+/// The stage buffer budget enforced on this platform: Metal caps vertex pipelines at 16 buffers
+/// (and pixel pipelines at 31), whereas Direct3D 12 and Vulkan need no buffer merging.
+fn stage_budget(vertex: bool) -> Option<Budget> {
+    cfg!(target_os = "macos").then(|| Budget::metal(vertex, 0))
 }
 
 fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
@@ -144,10 +155,23 @@ pub fn translate_gta6_pixel_stage(
         .transpose()?;
     let fragment = lowered_to_feed(&pixel, &BTreeSet::new(), table, effect)
         .map_err(|why| said("pixel", &why))?;
+    let half_slots = fragment.half_slots.clone();
+    let (stage, merged) = match stage_budget(false) {
+        Some(budget) => {
+            let (stage, fitted) = feed_within(&pixel, fragment, table, effect, &budget)
+                .map_err(|why| said("pixel", &why))?;
+            (stage, fitted.merged)
+        }
+        None => (
+            feed(&pixel, fragment, table, effect).map_err(|why| said("pixel", &why))?,
+            Vec::new(),
+        ),
+    };
     Ok(Gta6PixelStage {
-        half_slots: fragment.half_slots.clone(),
-        stage: feed(&pixel, fragment, table, effect).map_err(|why| said("pixel", &why))?,
+        half_slots,
+        stage,
         forward,
+        merged,
     })
 }
 
@@ -167,7 +191,18 @@ pub fn translate_gta6_mesh_stage(
         .collect();
     let geometry =
         lowered_to_feed(&first, &halves, table, effect).map_err(|why| said("mesh", &why))?;
-    let mut mesh = feed(&first, geometry, table, effect).map_err(|why| said("mesh", &why))?;
+    let (mut mesh, mut merged) = match stage_budget(true) {
+        Some(budget) => {
+            let (mesh, fitted) = feed_within(&first, geometry, table, effect, &budget)
+                .map_err(|why| said("mesh", &why))?;
+            (mesh, fitted.merged)
+        }
+        None => (
+            feed(&first, geometry, table, effect).map_err(|why| said("mesh", &why))?,
+            Vec::new(),
+        ),
+    };
+    merged.extend(pixel.merged.iter().cloned());
     let forward = pixel.forward;
     let mut pixel = pixel.stage.clone();
     // The pixel stage is several passes': each pass links a copy of its own. The mesh stage's
@@ -184,6 +219,7 @@ pub fn translate_gta6_mesh_stage(
         pixel,
         linked,
         forward,
+        merged,
         then: None,
     })
 }

@@ -183,7 +183,8 @@ pub use gta6_shading::{
     held_streams as gta6_held_streams, is_gta6_shading_pass, mesh_streams as gta6_mesh_streams,
     translate_gta6_mesh_stage, translate_gta6_pixel_stage, translate_gta6_shading,
     view_passes as gta6_view_passes, Fed as Gta6Fed, Feed as Gta6Feed, Gta6PixelStage,
-    Gta6ShadingPass, Stage as Gta6Stage,
+    Gta6ShadingPass, MergedBuffer as Gta6MergedBuffer, MergedPart as Gta6MergedPart,
+    Stage as Gta6Stage,
 };
 pub use gta6_shading::{
     in_technique as gta6_in_technique, view_techniques as gta6_view_techniques, Faces as Gta6Faces,

@@ -396,6 +396,7 @@ impl Translate for Told {
             pixel: stage(BTreeSet::new()),
             linked: Default::default(),
             forward: forward.then_some(LAID),
+            merged: Vec::new(),
             then: None,
         })
     }

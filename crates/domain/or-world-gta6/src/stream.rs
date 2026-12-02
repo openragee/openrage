@@ -200,6 +200,8 @@ pub struct Streamer {
     files: HashMap<u32, File>,
     /// The maps laid again while they were not loaded: a body of one that a reader was already reading is of what it held before.
     relaid: HashSet<u32>,
+    /// Where the camera looks, which the interiors' walk clips their portals by; none sees every way.
+    sight: Option<or_world::interior_portals::Sight>,
 }
 
 /// The map named `name` as the streamer holds it: the body laid for it where an edit holds one, else its archive's, read through `files`.
@@ -335,6 +337,7 @@ impl Streamer {
             laid,
             files: HashMap::new(),
             relaid: HashSet::new(),
+            sight: None,
         }
     }
 
@@ -845,7 +848,7 @@ impl Streamer {
             .collect();
         near.sort_by_key(|(name, i)| (*name, i.entity));
         let shells: Vec<_> = near.iter().map(|(_, i)| i.shell()).collect();
-        let walked = crate::interior_rooms::walk(&shells, eye);
+        let walked = crate::interior_rooms::walk(&shells, eye, self.sight.as_ref());
         out.inside = (walked.inside).and_then(|(k, room)| near.get(k)?.1.inside(room));
         let mut through = None;
         for (k, ((name, interior), seen)) in near.iter().zip(&walked.seen).enumerate() {

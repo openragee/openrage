@@ -1,9 +1,9 @@
 //! Interior portals as pure rules: a portal definition's bits, when a closable portal shuts, its
 //! opacity, the walk from the camera's room, and the camera's distances to exterior portals.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use glam::{Vec3, Vec4};
+use glam::{Vec2, Vec3};
 
 use crate::streaming_rules::{PORTAL_FACTOR_CAMERA_BOX, PORTAL_LINK, PORTAL_MIRROR};
 
@@ -107,7 +107,7 @@ pub struct PortalRef {
 }
 
 /// What a walk sees.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Visibility {
     /// Rooms to draw, the start first, each once; none for a start in an unknown room.
     pub rooms: Vec<RoomRef>,
@@ -115,13 +115,103 @@ pub struct Visibility {
     pub exterior_seen: bool,
     /// The portals through which the walk sees the exterior.
     pub exterior_portals: Vec<PortalRef>,
+    /// The rectangle of the view the exterior is seen within through those portals; none where it is seen through none.
+    pub exterior_within: Option<Rect>,
 }
 
-/// The rooms seen from `start` through open, unmirrored portals inside the frustum, at most `max_depth` portals deep.
+/// A rectangle of a view, in tangents of the angle right of and above the way it looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub min: Vec2,
+    pub max: Vec2,
+}
+
+impl Rect {
+    /// The whole of every view.
+    pub const ALL: Self = Self {
+        min: Vec2::NEG_INFINITY,
+        max: Vec2::INFINITY,
+    };
+
+    /// The part both rectangles hold, none where they do not overlap.
+    pub fn meet(self, other: Self) -> Option<Self> {
+        let met = Self {
+            min: self.min.max(other.min),
+            max: self.max.min(other.max),
+        };
+        met.min.cmple(met.max).all().then_some(met)
+    }
+
+    /// The least rectangle that holds both.
+    pub fn join(self, other: Self) -> Self {
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
+    }
+
+    /// Whether `other` lies wholly within it.
+    pub fn holds(self, other: Self) -> bool {
+        self.min.cmple(other.min).all() && self.max.cmpge(other.max).all()
+    }
+}
+
+/// How near the eye's plane a portal is cut before it is seen, in metres ahead.
+const NEAR: f32 = 0.01;
+
+/// Where a camera looks, which the walk clips each portal by: its eye, its frame of unit axes, and the rectangle of its view it sees within.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sight {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub within: Rect,
+}
+
+impl Sight {
+    /// The rectangle of the view a polygon covers, what of it stands behind the eye cut away; none where all of it does.
+    pub fn through(&self, corners: &[Vec3]) -> Option<Rect> {
+        let local: Vec<Vec3> = (corners.iter())
+            .map(|c: &Vec3| {
+                let d: Vec3 = *c - self.eye;
+                Vec3::new(d.dot(self.right), d.dot(self.up), d.dot(self.forward))
+            })
+            .collect();
+        let mut covered: Option<Rect> = None;
+        let mut take = |p: Vec3| {
+            let t: Vec2 = Vec2::new(p.x, p.y) / p.z;
+            let point = Rect { min: t, max: t };
+            covered = Some(covered.map_or(point, |r: Rect| r.join(point)));
+        };
+        for (k, &a) in local.iter().enumerate() {
+            let b: Vec3 = local[(k + 1) % local.len()];
+            if a.z >= NEAR {
+                take(a);
+            }
+            if (a.z >= NEAR) != (b.z >= NEAR) {
+                take(a + (b - a) * ((NEAR - a.z) / (b.z - a.z)));
+            }
+        }
+        covered
+    }
+}
+
+/// The rectangle of the view seen through `corners` within `within`; with no sight, all of it for a polygon with a corner.
+fn seen_through(sight: Option<&Sight>, corners: &[Vec3], within: Rect) -> Option<Rect> {
+    match sight {
+        Some(sight) => sight.through(corners)?.meet(within),
+        None => (!corners.is_empty()).then_some(within),
+    }
+}
+
+/// The rooms seen from `start` through open, unmirrored portals, each portal clipped to the part
+/// of `sight`'s view the portals before it leave, at most `max_depth` portals deep; with no sight
+/// every way is seen.
 pub fn visible_rooms(
     interiors: &[Interior],
     start: RoomRef,
-    frustum: &[Vec4],
+    sight: Option<&Sight>,
     max_depth: u32,
 ) -> Visibility {
     // A camera in room 0 is outside, so it sees the exterior even when the interior has no rooms loaded.
@@ -133,16 +223,19 @@ pub fn visible_rooms(
         return seen;
     }
     seen.rooms.push(start);
-    // ponytail: every portal is tested against the whole frustum, not one narrowed through the portals before it; narrow it if too many rooms draw.
     // No facing test: the game's room enumerator has none, and its exterior scan uses the facing side only to pick the points it tests.
     // That scan tests a facing exterior portal's quad extruded by inst+0xF8 (8 points); not done, since +0xF8 overlaps the unresolved instance bounds.
-    // Bounded by portals crossed and rooms seen; the exterior scan's visited list of 0x30 instances is not this walk's.
     // The game reads flags 0 for portal index 0xFF and takes no index of 0x100 or more; an archetype with that many portals is outside this walk.
-    let mut crossed: HashSet<PortalRef> = HashSet::new();
-    let mut queue: VecDeque<(RoomRef, u32)> = VecDeque::new();
-    queue.push_back((start, 0));
+    // ⚠ A room is walked again where a portal shows more of it than the rectangle it was walked with: a room seen
+    // through two doors is seen through both. Bounded by the depth, and each room's rectangle only grows.
+    let start_within: Rect = sight.map_or(Rect::ALL, |s: &Sight| s.within);
+    let mut within: HashMap<RoomRef, Rect> = HashMap::from([(start, start_within)]);
+    // The far side of each link crossed, which the walk does not leave by.
+    let mut arrived: HashSet<PortalRef> = HashSet::new();
+    let mut queue: VecDeque<(RoomRef, u32, Rect)> = VecDeque::new();
+    queue.push_back((start, 0, start_within));
     // Breadth first, so a room is reached at its least depth whatever the portal order.
-    while let Some((room, depth)) = queue.pop_front() {
+    while let Some((room, depth, rect)) = queue.pop_front() {
         if depth >= max_depth {
             continue;
         }
@@ -160,16 +253,15 @@ pub fn visible_rooms(
             let Some(portal) = interior.portals.get(index) else {
                 continue;
             };
-            if portal.shut || portal.def.is_mirror() || crossed.contains(&here) {
+            if portal.shut || portal.def.is_mirror() || arrived.contains(&here) {
                 continue;
             }
             let Some(other) = portal.def.other_room(room.room) else {
                 continue;
             };
-            if !polygon_in_frustum(&portal.def.corners, frustum) {
+            let Some(through) = seen_through(sight, &portal.def.corners, rect) else {
                 continue;
-            }
-            crossed.insert(here);
+            };
             // From room 0 a link portal is an ordinary one into its own room: the linked interior is on the camera's side (inferred).
             if portal.def.is_link() && room.room != 0 {
                 // An unresolved link, or one into an instance with no rooms, ends the walk at the link.
@@ -179,20 +271,36 @@ pub fn visible_rooms(
                 else {
                     continue;
                 };
-                if !crossed.insert(far) {
-                    continue;
-                }
-                enter(interiors, &mut seen, &mut queue, next, depth + 1);
+                arrived.insert(far);
+                enter(
+                    interiors,
+                    (&mut seen, &mut within, &mut queue),
+                    next,
+                    depth + 1,
+                    through,
+                );
             } else if other == 0 {
                 // ponytail: the walk never goes on from the exterior back into the interior; the exterior scan of room 0 is a separate start.
                 seen.exterior_seen = true;
-                seen.exterior_portals.push(here);
+                if !seen.exterior_portals.contains(&here) {
+                    seen.exterior_portals.push(here);
+                }
+                seen.exterior_within = Some(match seen.exterior_within {
+                    Some(had) => had.join(through),
+                    None => through,
+                });
             } else {
                 let next = RoomRef {
                     interior: room.interior,
                     room: other,
                 };
-                enter(interiors, &mut seen, &mut queue, next, depth + 1);
+                enter(
+                    interiors,
+                    (&mut seen, &mut within, &mut queue),
+                    next,
+                    depth + 1,
+                    through,
+                );
             }
         }
     }
@@ -205,17 +313,27 @@ fn room_exists(interiors: &[Interior], room: RoomRef) -> bool {
         .is_some_and(|interior: &Interior| room.room < interior.rooms.len())
 }
 
-fn enter(
-    interiors: &[Interior],
-    seen: &mut Visibility,
-    queue: &mut VecDeque<(RoomRef, u32)>,
-    room: RoomRef,
-    depth: u32,
-) {
-    if room_exists(interiors, room) && !seen.rooms.contains(&room) {
-        seen.rooms.push(room);
-        queue.push_back((room, depth));
+type Walking<'a> = (
+    &'a mut Visibility,
+    &'a mut HashMap<RoomRef, Rect>,
+    &'a mut VecDeque<(RoomRef, u32, Rect)>,
+);
+
+fn enter(interiors: &[Interior], walking: Walking<'_>, room: RoomRef, depth: u32, rect: Rect) {
+    let (seen, within, queue) = walking;
+    if !room_exists(interiors, room) {
+        return;
     }
+    let grown: Rect = match within.get(&room) {
+        Some(had) if had.holds(rect) => return,
+        Some(had) => had.join(rect),
+        None => rect,
+    };
+    within.insert(room, grown);
+    if !seen.rooms.contains(&room) {
+        seen.rooms.push(room);
+    }
+    queue.push_back((room, depth, grown));
 }
 
 fn cross_link(interiors: &[Interior], target: LinkTarget) -> Option<(RoomRef, PortalRef)> {
@@ -242,17 +360,6 @@ fn cross_link(interiors: &[Interior], target: LinkTarget) -> Option<(RoomRef, Po
         },
         far,
     ))
-}
-
-/// Whether a polygon is in a frustum of planes (xyz normal, w offset, inside where n.p + w >= 0): no plane has every corner outside.
-pub fn polygon_in_frustum(corners: &[Vec3], planes: &[Vec4]) -> bool {
-    // Conservative: a polygon outside the frustum near one of its corners, but not wholly outside any one plane, passes.
-    !corners.is_empty()
-        && planes.iter().all(|plane: &Vec4| {
-            corners
-                .iter()
-                .any(|corner: &Vec3| plane.truncate().dot(*corner) + plane.w >= 0.0)
-        })
 }
 
 fn polygon_normal(corners: &[Vec3]) -> Vec3 {

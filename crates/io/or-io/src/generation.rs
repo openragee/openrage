@@ -65,6 +65,14 @@ static BUILTIN: &[TargetDescriptor] = &[
         id: "gen9",
         label: "Enhanced",
     },
+    TargetDescriptor {
+        id: "rdr2",
+        label: "Red Dead Redemption 2",
+    },
+    TargetDescriptor {
+        id: "gta-vi",
+        label: "GTA VI",
+    },
 ];
 
 fn registered() -> &'static RwLock<Vec<TargetDescriptor>> {

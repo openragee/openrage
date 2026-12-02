@@ -714,7 +714,7 @@ mod tests {
             width: side,
             height: side,
             mips,
-            format: format.into(),
+            format: or_wardrobe::measure::TextureFormat::from_name(format),
         };
         let level = |vertices: u64, triangles: u64| {
             Some(Lod {

@@ -240,17 +240,18 @@ impl Glue {
             }
         }
         match scene.traced_state() {
-            Some(Some(Ok(()))) => format!(
+            or_renderer::game_shaders::meshlets::TracedState::Ready => format!(
                 "{}\n{}",
                 tr!("The sun's shadow: traced by GTA VI's own walk, translated, under the editor's rays in a compute pass; its cutout surfaces are traced solid"),
                 body(queried)
             ),
-            Some(Some(Err(why))) if queried => {
+            or_renderer::game_shaders::meshlets::TracedState::Failed(why) if queried => {
                 scene.trace_with(None);
                 self.fall_back(why)
             }
-            Some(Some(Err(why))) => shadow_map(&why),
-            _ => building(),
+            or_renderer::game_shaders::meshlets::TracedState::Failed(why) => shadow_map(&why),
+            or_renderer::game_shaders::meshlets::TracedState::Unset
+            | or_renderer::game_shaders::meshlets::TracedState::Building => building(),
         }
     }
 }

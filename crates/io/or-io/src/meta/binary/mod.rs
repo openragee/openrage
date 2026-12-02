@@ -1,3 +1,4 @@
+pub(crate) mod coerce;
 pub mod enum_text;
 pub mod hash_index;
 pub mod layout;

@@ -208,6 +208,10 @@ jobs:
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
 
+      - name: Plugins lockfile
+        if: steps.classify.outputs.code != 'false'
+        run: cargo metadata --manifest-path plugins/Cargo.toml --format-version 1 --locked > /dev/null
+
       # ⚠ `--all-targets`, matching `just lint`. Without it clippy skips every
       # test, bench and example target and every `cfg(test)` module.
       - name: Clippy

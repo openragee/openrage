@@ -17,10 +17,11 @@ use or_io::write::{build_into_with, read_using, ElementTypes};
 
 pub mod legacy {
     use or_io::decl::*;
-    use or_io::gta5::drawable_codecs::{gen8::GrcInstanceDataEntry, BoneTags};
+    use or_io::gta5::drawable_codecs::gen8::GrcInstanceDataEntry as OwnedEntry;
+    use or_io::gta5::drawable_codecs::BoneTags;
 
     #[record(size = 0x10, target = "gen8")]
-    pub struct Texture {
+    pub struct GrcTextureReference {
         pub name: Hash32,
         pub width: u16,
         pub height: u16,
@@ -29,29 +30,29 @@ pub mod legacy {
     }
 
     #[record(size = 0x10, target = "gen8")]
-    pub struct MaterialEntry {
-        pub value_count: u8,
+    pub struct GrcInstanceDataEntry {
+        pub count: u8,
         pub register: u8,
         _pad_0x02: [u8; 6],
         pub data: Ptr<Opaque>,
     }
 
     #[record(size = 0x18, target = "gen8")]
-    pub struct Material {
-        #[codec(Ptr<[Raw<MaterialEntry>]>)]
-        #[len(field = "entry_count")]
-        pub entries: Vec<GrcInstanceDataEntry<Option<Box<Texture>>>>,
+    pub struct GrcInstanceData {
+        #[codec(Ptr<[Raw<GrcInstanceDataEntry>]>)]
+        #[len(field = "count")]
+        pub entries: Vec<OwnedEntry<Option<Box<GrcTextureReference>>>>,
         pub shader: Hash32,
-        entry_count: u8,
+        count: u8,
         texture_count: u8,
-        hash_offset: u16,
-        blob_size: u16,
+        spu_size: u16,
+        total_size: u16,
         _pad_0x12: [u8; 6],
     }
 
     #[record(size = 0x10, target = "gen8")]
     pub struct Bone {
-        pub tag: u16,
+        pub bone_id: u16,
         pub parent: i16,
         pub flags: u32,
         pub weight: f32,
@@ -59,14 +60,14 @@ pub mod legacy {
     }
 
     #[record(size = 0x18, target = "gen8")]
-    pub struct Skeleton {
+    pub struct CrSkeletonData {
         #[codec(Ptr<Opaque>)]
         bone_tags: BoneTags,
-        #[len(field = "bone_count")]
+        #[len(field = "num_bones")]
         pub bones: Vec<Bone>,
         #[init(7)]
-        bone_tag_slots: u16,
-        bone_count: u16,
+        bone_tag_slot_count: u16,
+        num_bones: u16,
         _pad_0x14: u32,
     }
 }
@@ -76,31 +77,31 @@ pub mod enhanced {
     use or_io::gta5::drawable_codecs::gen9::Params;
 
     #[record(size = 0x08, target = "gen9")]
-    pub struct Texture {
+    pub struct GrcTextureReferenceG9 {
         pub name: Hash32,
         pub width: u16,
         pub height: u16,
     }
 
     #[record(size = 0x08, target = "gen9")]
-    pub struct ParamInfos {
-        buffer_count: u8,
-        texture_count: u8,
-        other_count: u8,
-        sampler_count: u8,
-        pub copies: u8,
+    pub struct ShaderParamInfos {
+        num_buffers: u8,
+        num_textures: u8,
+        num_unknowns: u8,
+        num_samplers: u8,
+        pub buffer_copies: u8,
         _pad_0x05: [u8; 3],
     }
 
     #[record(size = 0x30, target = "gen9")]
-    pub struct Material {
+    pub struct GrcInstanceDataG9 {
         pub shader: Hash32,
         _pad_0x04: u32,
         #[codec(Ptr<Opaque>)]
-        pub params: Params<Option<Box<Texture>>>,
-        texture_slots: Ptr<Opaque>,
-        other_slots: Ptr<Opaque>,
-        pub param_infos: Box<ParamInfos>,
+        pub params: Params<Option<Box<GrcTextureReferenceG9>>>,
+        texture_refs: Ptr<Opaque>,
+        other_refs: Ptr<Opaque>,
+        pub param_infos: Box<ShaderParamInfos>,
         param_data_size: u16,
         _pad_0x2a: [u8; 6],
     }
@@ -109,14 +110,14 @@ pub mod enhanced {
 fn pack(target: &str) -> Arc<Pack> {
     let roots: &[fn(&mut decl::Reach)] = if target == "gen8" {
         &[
-            decl::root::<Raw<legacy::Material>>,
-            decl::root::<Raw<legacy::Texture>>,
-            decl::root::<Raw<legacy::Skeleton>>,
+            decl::root::<Raw<legacy::GrcInstanceData>>,
+            decl::root::<Raw<legacy::GrcTextureReference>>,
+            decl::root::<Raw<legacy::CrSkeletonData>>,
         ]
     } else {
         &[
-            decl::root::<Raw<enhanced::Material>>,
-            decl::root::<Raw<enhanced::Texture>>,
+            decl::root::<Raw<enhanced::GrcInstanceDataG9>>,
+            decl::root::<Raw<enhanced::GrcTextureReferenceG9>>,
         ]
     };
     Arc::new(decl::describe("synthetic", target, roots).expect("describes"))
@@ -175,8 +176,8 @@ fn row(i: u32) -> Vec4 {
     }
 }
 
-fn texture(name: &str) -> Option<Box<legacy::Texture>> {
-    Some(Box::new(legacy::Texture {
+fn texture(name: &str) -> Option<Box<legacy::GrcTextureReference>> {
+    Some(Box::new(legacy::GrcTextureReference {
         name: Hash32::of(name),
         width: 64,
         height: 32,
@@ -185,8 +186,8 @@ fn texture(name: &str) -> Option<Box<legacy::Texture>> {
     }))
 }
 
-fn material() -> legacy::Material {
-    legacy::Material {
+fn material() -> legacy::GrcInstanceData {
+    legacy::GrcInstanceData {
         entries: vec![
             GrcInstanceDataEntry {
                 register: 0,
@@ -219,10 +220,10 @@ fn material() -> legacy::Material {
 fn a_texture_a_file_puts_after_a_constant_opens_ahead_of_it() {
     let value = material();
     let (bytes, virtual_size, root) = save("gen8", &value).unwrap();
-    let raw = peek::<legacy::Material>(&(bytes.clone(), virtual_size, root));
-    let entry = size_of::<Raw<legacy::MaterialEntry>>();
+    let raw = peek::<legacy::GrcInstanceData>(&(bytes.clone(), virtual_size, root));
+    let entry = size_of::<Raw<legacy::GrcInstanceDataEntry>>();
     let table = (raw.entries.raw() - FIXED_VIRTUAL_BASE) as usize;
-    let hashes = table + usize::from(raw.hash_offset);
+    let hashes = table + usize::from(raw.spu_size);
 
     // Entries 1 and 2, `normal` and `tint`, trade places, each with its hash.
     let mut edited = bytes.bytes().to_vec();
@@ -232,7 +233,7 @@ fn a_texture_a_file_puts_after_a_constant_opens_ahead_of_it() {
     }
     let file = (Aligned::from_bytes(&edited), virtual_size, root);
 
-    let opened: legacy::Material = open("gen8", &file).unwrap();
+    let opened: legacy::GrcInstanceData = open("gen8", &file).unwrap();
     assert_eq!(opened, value, "the textures lead once it is open");
     assert_eq!(
         save("gen8", &opened).unwrap().0.bytes(),

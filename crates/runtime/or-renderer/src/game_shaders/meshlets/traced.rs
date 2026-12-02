@@ -26,6 +26,15 @@ pub fn light_for(view_proj: [f32; 16], towards: [f32; 3], camera: [f32; 3]) -> V
     light_bytes(&lighting, false).to_vec()
 }
 
+/// Lifecycle state of a scene's traced sun-mask writer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TracedState {
+    Unset,
+    Building,
+    Ready,
+    Failed(String),
+}
+
 impl MeshletScene {
     /// Have the sun's mask written by `traced` where it runs, or by the game's resolve of the shadow map alone for `None`.
     pub fn trace_with(&self, traced: Option<TracedMask>) {
@@ -38,12 +47,16 @@ impl MeshletScene {
         self.traced.borrow().as_ref().map(TracedMask::generation)
     }
 
-    /// How far the traced writer is, where one is set: `None` while a worker builds it, then `Ok` or why the device refused it.
-    pub fn traced_state(&self) -> Option<Option<Result<(), String>>> {
-        self.traced
-            .borrow()
-            .as_ref()
-            .map(|t| t.state().map(|r| r.map_err(|e| e.to_string())))
+    /// How far the traced writer is: unset, building on a worker, ready, or refused by the device.
+    pub fn traced_state(&self) -> TracedState {
+        match self.traced.borrow().as_ref() {
+            None => TracedState::Unset,
+            Some(t) => match t.state() {
+                None => TracedState::Building,
+                Some(Ok(())) => TracedState::Ready,
+                Some(Err(e)) => TracedState::Failed(e.to_string()),
+            },
+        }
     }
 
     /// The rays the traced writer casts this frame.

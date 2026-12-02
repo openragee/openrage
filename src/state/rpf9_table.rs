@@ -105,14 +105,19 @@ fn names_from(dir: Option<&Path>, config: Option<&Path>) -> NameResolver {
 
 /// Builds [`resolver`] on a worker once a run where keys are held, before an archive asks for it.
 pub(crate) fn warm_names() {
-    static STARTED: std::sync::Once = std::sync::Once::new();
-    STARTED.call_once(|| {
-        std::thread::spawn(|| {
-            // Names are read only for a run that holds keys: an archive opens with none otherwise.
-            if keys().is_ok() {
-                resolver();
-            }
-        });
+    if RESOLVER.get().is_some() {
+        return;
+    }
+    static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WARMING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        // Names are read only for a run that holds keys: an archive opens with none otherwise.
+        if keys().is_ok() {
+            resolver();
+        }
+        WARMING.store(false, std::sync::atomic::Ordering::Release);
     });
 }
 

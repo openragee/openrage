@@ -52,6 +52,9 @@ impl TimeRange {
     }
 
     pub fn clamped_into(self, outer: &TimeRange) -> Self {
+        if outer.is_empty() {
+            return Self::new(outer.start, outer.start);
+        }
         let start = self.start.clamp(outer.start, outer.end);
         let end = self.end.clamp(start, outer.end);
         Self { start, end }

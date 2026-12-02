@@ -142,8 +142,8 @@ pub(super) fn decoded(
 ) -> Result<Option<Arc<Image>>, ()> {
     use std::collections::HashMap;
     static DECODED: std::sync::Mutex<Option<HashMap<u64, Decoding>>> = std::sync::Mutex::new(None);
-    let mut kept = DECODED.lock().unwrap_or_else(|p| p.into_inner());
-    let kept = kept.get_or_insert_with(HashMap::new);
+    let mut guard = DECODED.lock().unwrap_or_else(|p| p.into_inner());
+    let kept = guard.get_or_insert_with(HashMap::new);
     if let Some(slot) = kept.get(&key) {
         return slot
             .lock()
@@ -164,9 +164,20 @@ pub(super) fn decoded(
     }
     let slot = Decoding::default();
     kept.insert(key, Arc::clone(&slot));
+    drop(guard);
     super::gta6_maps::decode(move || {
+        struct Settle(Decoding);
+        impl Drop for Settle {
+            fn drop(&mut self) {
+                let mut guard = self.0.lock().unwrap_or_else(|p| p.into_inner());
+                if guard.is_none() {
+                    *guard = Some(None);
+                }
+            }
+        }
+        let guard = Settle(slot);
         let image = stored.decode().map(Arc::new);
-        *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(image);
+        *guard.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(image);
     });
     Err(())
 }

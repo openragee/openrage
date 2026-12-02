@@ -44,6 +44,13 @@ pub(crate) fn remember_ciphered(path: &Path, base: u64, entry: u32) {
         .insert(path.to_path_buf(), CipheredRequest { base, entry });
 }
 
+/// Drop any pending decrypt request remembered for `path`.
+pub(crate) fn forget_ciphered(path: &Path) {
+    (CIPHERED.lock())
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(path);
+}
+
 /// Take the decrypt request remembered for `path`, if any; a body opens from it once.
 pub(super) fn take_ciphered(path: &Path) -> Option<CipheredRequest> {
     (CIPHERED.lock())

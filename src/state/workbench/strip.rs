@@ -221,7 +221,7 @@ impl AppState {
 
     /// Pin the workspace's button, or unpin it; one button always stays pinned.
     pub fn toggle_pinned(&mut self, ws: Workspace) {
-        if self.project_path.is_none() {
+        if self.project_path.is_none() || self.refused_as_read_only() {
             return;
         }
         let mut pinned = self.workspaces_pinned();

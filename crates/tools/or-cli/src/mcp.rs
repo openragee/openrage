@@ -355,7 +355,7 @@ fn route_of(
 ) -> Result<Vec<Value>, String> {
     args.remove("id");
     args.insert("cmd".into(), json!(route));
-    let (mut response, _) = serve::handle_line(&Value::Object(args).to_string(), session);
+    let (mut response, _) = serve::dispatch_request_line(&Value::Object(args).to_string(), session);
     if response["ok"] == json!(true) {
         if let Some(fields) = response.as_object_mut() {
             fields.remove("ok");

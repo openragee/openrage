@@ -44,7 +44,11 @@ struct Request {
 
 pub fn run(args: &[String]) -> ExitCode {
     let (default_game, default_keys, default_dlc) = match parse_flags(args) {
-        Ok(v) => v,
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            print_usage();
+            return ExitCode::SUCCESS;
+        }
         Err(e) => {
             eprintln!("Error: {e}");
             eprintln!();
@@ -89,7 +93,7 @@ pub fn run(args: &[String]) -> ExitCode {
             LineRead::Line => {}
         }
         let line = String::from_utf8_lossy(&raw);
-        let (response, shutdown) = handle_line(&line, &mut session);
+        let (response, shutdown) = dispatch_request_line(&line, &mut session);
         if !write_line(&mut out, &response) {
             break;
         }
@@ -107,7 +111,7 @@ pub(super) fn write_line(out: &mut impl Write, response: &Value) -> bool {
     writeln!(out, "{encoded}").is_ok() && out.flush().is_ok()
 }
 
-pub(super) fn handle_line(line: &str, session: &mut Session) -> (Value, bool) {
+pub(super) fn dispatch_request_line(line: &str, session: &mut Session) -> (Value, bool) {
     let id = serde_json::from_str::<Value>(line)
         .ok()
         .and_then(|v| v.get("id").cloned());
@@ -144,8 +148,8 @@ fn dispatch(req: Request, session: &mut Session) -> (Result<Value, String>, bool
     let mut shutdown = false;
     let result = match req.cmd.as_str() {
         "ping" => Ok(json!({ "pong": true, "version": env!("CARGO_PKG_VERSION") })),
-        "mount" => do_mount(&req.params, session),
-        "status" => Ok(do_status(session)),
+        "mount" => mount(&req.params, session),
+        "status" => Ok(status(session)),
         "unmount" => {
             session.mounted = None;
             session.game_root = None;
@@ -153,12 +157,12 @@ fn dispatch(req: Request, session: &mut Session) -> (Result<Value, String>, bool
             session.dlc_label = None;
             Ok(json!({}))
         }
-        "search" => do_search(&req.params, session),
-        "packs" => do_packs(session),
-        "list" => do_list(&req.params, session),
-        "locate" => do_locate(&req.params, session),
-        "extract" => do_extract(&req.params, session),
-        "extract-many" | "extract_many" => do_extract_many(&req.params, session),
+        "search" => search(&req.params, session),
+        "packs" => list_packs(session),
+        "list" => list_entries(&req.params, session),
+        "locate" => locate_entry(&req.params, session),
+        "extract" => extract_entry(&req.params, session),
+        "extract-many" | "extract_many" => extract_entries(&req.params, session),
         "wardrobe-add" => wardrobe_exchange::add(&req.params),
         "wardrobe-set" => wardrobe_exchange::set(&req.params),
         "wardrobe-fix" => wardrobe_exchange::fix(&req.params),
@@ -236,7 +240,7 @@ pub(super) fn read_capped_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> 
     }
 }
 
-fn do_mount(params: &Map<String, Value>, session: &mut Session) -> Result<Value, String> {
+fn mount(params: &Map<String, Value>, session: &mut Session) -> Result<Value, String> {
     let game = str_param(params, "game")
         .map(PathBuf::from)
         .or_else(|| session.default_game.clone());
@@ -284,7 +288,7 @@ fn do_mount(params: &Map<String, Value>, session: &mut Session) -> Result<Value,
     }))
 }
 
-fn do_status(session: &Session) -> Value {
+fn status(session: &Session) -> Value {
     json!({
         "mounted": session.mounted.is_some(),
         "gameRoot": session.game_root.as_ref().map(|p| p.display().to_string()),
@@ -295,7 +299,7 @@ fn do_status(session: &Session) -> Value {
     })
 }
 
-fn do_search(params: &Map<String, Value>, session: &mut Session) -> Result<Value, String> {
+fn search(params: &Map<String, Value>, session: &mut Session) -> Result<Value, String> {
     let pattern = str_param(params, "pattern");
     let file_types = str_array_upper(params, "fileTypes");
     let raw = bool_param(params, "raw").unwrap_or(false);
@@ -395,7 +399,7 @@ fn paginate<T>(items: &mut Vec<T>, offset: usize, limit: Option<usize>) {
     }
 }
 
-fn do_packs(session: &Session) -> Result<Value, String> {
+fn list_packs(session: &Session) -> Result<Value, String> {
     let game = session
         .mounted
         .as_ref()
@@ -404,7 +408,7 @@ fn do_packs(session: &Session) -> Result<Value, String> {
     Ok(json!({ "count": packs.len(), "packs": packs }))
 }
 
-fn do_list(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
+fn list_entries(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
     let path = str_param(params, "path").ok_or("list: 'path' is required")?;
     let game = session
         .mounted
@@ -413,7 +417,7 @@ fn do_list(params: &Map<String, Value>, session: &Session) -> Result<Value, Stri
     Ok(json!({ "entries": game.vfs.list(&path) }))
 }
 
-fn do_locate(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
+fn locate_entry(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
     let path = str_param(params, "path").ok_or("locate: 'path' is required")?;
     let game = session
         .mounted
@@ -425,7 +429,7 @@ fn do_locate(params: &Map<String, Value>, session: &Session) -> Result<Value, St
     }
 }
 
-fn do_extract(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
+fn extract_entry(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
     let path = str_param(params, "path").ok_or("extract: 'path' is required")?;
     let game = session
         .mounted
@@ -452,7 +456,7 @@ fn do_extract(params: &Map<String, Value>, session: &Session) -> Result<Value, S
     }
 }
 
-fn do_extract_many(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
+fn extract_entries(params: &Map<String, Value>, session: &Session) -> Result<Value, String> {
     let paths = params
         .get("paths")
         .and_then(Value::as_array)
@@ -628,7 +632,7 @@ pub(super) fn base64_encode(input: &[u8]) -> String {
 
 type Flags = (Option<PathBuf>, Option<PathBuf>, Option<String>);
 
-fn parse_flags(args: &[String]) -> Result<Flags, String> {
+fn parse_flags(args: &[String]) -> Result<Option<Flags>, String> {
     let mut game = None;
     let mut keys = None;
     let mut dlc = None;
@@ -642,10 +646,7 @@ fn parse_flags(args: &[String]) -> Result<Flags, String> {
                 .ok_or_else(|| format!("{flag} needs a value"))
         };
         match arg.as_str() {
-            "-h" | "--help" | "help" => {
-                print_usage();
-                std::process::exit(0);
-            }
+            "-h" | "--help" | "help" => return Ok(None),
             "--game" => game = Some(PathBuf::from(take("--game")?)),
             "--keys" => keys = Some(PathBuf::from(take("--keys")?)),
             "--dlc" => dlc = Some(take("--dlc")?),
@@ -663,7 +664,7 @@ fn parse_flags(args: &[String]) -> Result<Flags, String> {
         }
         i += 1;
     }
-    Ok((game, keys, dlc))
+    Ok(Some((game, keys, dlc)))
 }
 
 pub(super) fn init_stderr_tracing() {
@@ -710,7 +711,7 @@ mod tests {
     #[test]
     fn ping_returns_pong_and_version() {
         let mut s = new_session();
-        let (resp, shutdown) = handle_line(r#"{"id":1,"cmd":"ping"}"#, &mut s);
+        let (resp, shutdown) = dispatch_request_line(r#"{"id":1,"cmd":"ping"}"#, &mut s);
         assert!(!shutdown);
         assert_eq!(resp["id"], json!(1));
         assert_eq!(resp["ok"], json!(true));
@@ -814,7 +815,7 @@ mod tests {
     }
 
     fn ask(session: &mut Session, request: Value) -> Value {
-        handle_line(&request.to_string(), session).0
+        dispatch_request_line(&request.to_string(), session).0
     }
 
     #[test]

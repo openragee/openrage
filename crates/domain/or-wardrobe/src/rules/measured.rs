@@ -21,9 +21,6 @@ fn is_skin_tone(name: &str) -> bool {
         .is_some_and(|word| SKIN_TONES.iter().any(|t| word.eq_ignore_ascii_case(t)))
 }
 
-/// The formats the clothing textures of the game's own peds are stored in.
-const CLOTHING_FORMATS: &[&str] = &["DXT1", "DXT3", "DXT5", "DXN"];
-
 /// The textures of the garment `g` and its models, held to the limits of the rules that are on.
 pub(super) fn garment(r: &mut Report, g: &Garment, who: &str, facts: &Facts) {
     let dictionaries: Vec<(usize, Measure)> = (g.variations.iter().enumerate())
@@ -130,7 +127,7 @@ fn textures(r: &mut Report, g: &Garment, who: &str, files: &[(usize, Measure)]) 
         );
     }
     // ⚠ BC7 has a rule of its own, since where it is wrong depends on the edition the pack is built for.
-    let other = |t: &Texture| t.format != "BC7" && !CLOTHING_FORMATS.contains(&t.format.as_str());
+    let other = |t: &Texture| !t.format.is_bc7() && !t.format.is_clothing();
     if let Some((at, first, n)) = failing(files, other) {
         r.add_about(
             "texture-format",
@@ -145,7 +142,7 @@ fn textures(r: &mut Report, g: &Garment, who: &str, files: &[(usize, Measure)]) 
         );
     }
     if r.wardrobe.rules.holds(Target::Legacy) {
-        if let Some((at, first, n)) = failing(files, |t| t.format == "BC7") {
+        if let Some((at, first, n)) = failing(files, |t| t.format.is_bc7()) {
             r.add_about(
                 "texture-bc7-legacy",
                 Some(g),
@@ -284,6 +281,7 @@ mod tests {
     use super::*;
     use crate::alloc::allocate;
     use crate::facts::Fact;
+    use crate::measure::TextureFormat;
     use crate::model::{Variation, Wardrobe};
     use crate::names::{Component, Ped, Skin, Slot};
     use crate::rules::{check, Finding, Severity};
@@ -310,7 +308,7 @@ mod tests {
             width: side,
             height: side,
             mips,
-            format: format.into(),
+            format: TextureFormat::from_name(format),
         }
     }
 
@@ -443,7 +441,7 @@ mod tests {
             width,
             height,
             mips: whole(width.max(height)),
-            format: "DXT1".into(),
+            format: TextureFormat::Dxt1,
         };
 
         let (w, facts) = race(vec![tone(side, side)]);

@@ -249,7 +249,6 @@ fn texel_loads(module: &naga::Module) -> usize {
 pub(crate) fn cmd_scan_shading(args: &[String]) -> Result<(), String> {
     use or_io::container::rpf::read_rpf9_body;
     use or_io::gta5::shaders::sgd5::Sgd5File;
-    use or_io::gta5::shaders::sgd5_pack::technique_programs;
     use or_io::gta6::hash::name_hash32;
 
     let (limit, mut args) = super::rpf::split_limit(args)?;
@@ -294,78 +293,7 @@ pub(crate) fn cmd_scan_shading(args: &[String]) -> Result<(), String> {
             );
         }
     }
-    let mut shading: Vec<_> = Vec::new();
-    let mut forward = None;
-    for technique in &effect.techniques {
-        let Some((first, pixel)) = technique_programs(&container, effect, &technique.name) else {
-            println!("  {}: no pass of two programs", technique.name);
-            continue;
-        };
-        let inflated = |program: &or_io::gta5::shaders::sgd5::Sgd5Program| {
-            let stream = bytes.get(program.stream.clone())?;
-            program.inflate(stream).ok()
-        };
-        let (Some(a), Some(b)) = (inflated(first), inflated(pixel)) else {
-            println!("  {}: a program does not inflate", technique.name);
-            continue;
-        };
-        let (kind, exports) = match (native(&a), native(&b)) {
-            (Ok(a), Ok(b)) => (
-                format!("{:?} + {:?}", a.program.kind, b.program.kind),
-                format!("{:?}", picks(&b.program.words).exports),
-            ),
-            (a, b) => (
-                format!("unread: {:?} {:?}", a.err(), b.err()),
-                String::new(),
-            ),
-        };
-        let is = is_gta6_shading_pass(&a, &b);
-        println!(
-            "  {}: {kind}, exports {exports}{}",
-            technique.name,
-            if is { ", shades a model" } else { "" }
-        );
-        // What only the game fills of each stage, by the hash of its name.
-        for (word, container, table) in [
-            ("mesh", &a, &first.variables),
-            ("pixel", &b, &pixel.variables),
-        ] {
-            let Ok(native) = native(container) else {
-                continue;
-            };
-            let mesh = native.program.kind == ShaderKind::Mesh;
-            let filled = sources(&native.records, mesh, table, &effect.parameters);
-            // Each with its class, a buffer's element size in bytes and its resource code.
-            let game: BTreeSet<String> = (filled.iter().zip(&native.records))
-                .filter_map(|(source, record)| match source {
-                    Source::Game(hash) => Some(format!(
-                        "{hash:08X}:{:?}/{}/{:#04X}",
-                        record.class,
-                        record.stride,
-                        rdna_bind::named(table, record).map_or(0, |named| named.code)
-                    )),
-                    _ => None,
-                })
-                .collect();
-            let game: Vec<&str> = game.iter().map(String::as_str).collect();
-            println!("    {word} game {}", game.join(" "));
-        }
-        if is
-            && shading.iter().all(
-                |(_, _, seen, _): &(_, _, &or_io::gta5::shaders::sgd5::Sgd5Program, _)| {
-                    seen.at != first.at
-                },
-            )
-        {
-            shading.push((a, b, first, pixel));
-        } else if !is && forward.is_none() && is_gta6_forward_pass(&a, &b) {
-            forward = Some((a, b, first, pixel));
-        }
-    }
-    // An effect no pass of which shades a model is drawn by its first forward pass, as the app has it.
-    if shading.is_empty() {
-        shading.extend(forward);
-    }
+    let shading = scan_techniques(&container, effect, &bytes);
     if shading.is_empty() {
         println!("  shading       no technique's first pass shades a model");
         return Ok(());
@@ -399,174 +327,262 @@ pub(crate) fn cmd_scan_shading(args: &[String]) -> Result<(), String> {
         let started = std::time::Instant::now();
         let tables = [&first.variables, &pixel.variables];
         match translate_gta6_shading(&a, &b, tables, &effect.parameters) {
-            Err(why) => {
-                println!("  shading       not translated: {why}");
-                // What each stage binds, for the binding the refusal is about.
-                for (word, container, table) in [("mesh", &a, tables[0]), ("pixel", &b, tables[1])]
-                {
-                    let Ok(native) = native(container) else {
-                        continue;
-                    };
-                    for record in &native.records {
-                        if record.class == rdna_bind::Class::RootConstants {
-                            println!(
-                                "  {word}: the dwords of a draw are at user register {}",
-                                record.root
-                            );
-                        }
-                    }
-                    match rdna_bind::lower(&native, &BTreeSet::new()) {
-                        Err(why) => println!("  {word}: not lowered: {why}"),
-                        Ok(lowered) => {
-                            let kind = native.program.kind;
-                            let (stores, branches) =
-                                or_shader_front::rdna_bind::shading::stores_and_branches(
-                                    &lowered.module,
-                                );
-                            println!("  {word}: {stores} stores, {branches} branches");
-                            for resource in &lowered.resources {
-                                let at = rdna_bind::numbered(rdna_bind::place(resource), kind);
-                                let join = rdna_bind::join(at, &native.records, table);
-                                println!(
-                                    "  {word}: binding {} {:?} count {:?} at {:?}: {:?}",
-                                    resource.binding,
-                                    resource.kind,
-                                    resource.count,
-                                    resource.at,
-                                    std::mem::discriminant(&join),
-                                );
-                                if let rdna_bind::Join::Named { record, named } = &join {
-                                    println!(
-                                        "      is {:?} 0x{:08X} register {}, {} bytes an element",
-                                        record.class,
-                                        named.name_hash,
-                                        record.register,
-                                        record.stride
-                                    );
-                                }
-                                // A pick by a number a buffer states: which buffer, and its member there.
-                                let index = resource.at.as_ref().and_then(|at| at.index.as_ref());
-                                if let Some(or_shader_front::rdna::Index {
-                                    source:
-                                        or_shader_front::rdna::IndexSource::Data {
-                                            buffer, offset, ..
-                                        },
-                                    ..
-                                }) = index
-                                {
-                                    let place = rdna_bind::Place::Table {
-                                        root: buffer.root,
-                                        offset: buffer.offset,
-                                    };
-                                    let joined = rdna_bind::join(
-                                        rdna_bind::numbered(place, kind),
-                                        &native.records,
-                                        table,
-                                    );
-                                    if let rdna_bind::Join::Named { record, named } = joined {
-                                        let member = (table.constants.iter())
-                                            .filter(|c| c.cbuffer == Some(named.name_hash))
-                                            .filter(|c| u32::from(c.offset) <= *offset)
-                                            .max_by_key(|c| c.offset);
-                                        println!(
-                                            "      number at +{offset} of {:?} 0x{:08X} register {}, {} bytes: member {}",
-                                            record.class,
-                                            named.name_hash,
-                                            record.register,
-                                            named.buffer_size,
-                                            member.map_or("none".to_string(), |c| format!(
-                                                "0x{:08X} stated 0x{:08X} at +{} code {:#04X} count {}",
-                                                c.name_hash, c.semantic_hash, c.offset, c.code, c.count
-                                            )),
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Ok(pass) => {
-                println!("  shading       translated in {:?}", started.elapsed());
-                let unfed = pass.linked.carried.iter().filter(|c| !c.fed).count();
+            Err(why) => report_untranslated_pass(&why, &a, &b, tables),
+            Ok(pass) => report_translated_pass(
+                &pass,
+                started.elapsed(),
+                wgsl.as_deref(),
+                &effect.name,
+                &first.name,
+            )?,
+        }
+    }
+    Ok(())
+}
+
+type ShadingPass<'a> = (
+    Vec<u8>,
+    Vec<u8>,
+    &'a or_io::gta5::shaders::sgd5::Sgd5Program,
+    &'a or_io::gta5::shaders::sgd5::Sgd5Program,
+);
+
+fn scan_techniques<'a>(
+    container: &'a or_io::gta5::shaders::sgd5::Sgd5File,
+    effect: &'a or_io::gta5::shaders::sgd5::Sgd5Effect,
+    bytes: &[u8],
+) -> Vec<ShadingPass<'a>> {
+    use or_io::gta5::shaders::sgd5_pack::technique_programs;
+
+    let mut shading: Vec<ShadingPass<'a>> = Vec::new();
+    let mut forward = None;
+    for technique in &effect.techniques {
+        let Some((first, pixel)) = technique_programs(container, effect, &technique.name) else {
+            println!("  {}: no pass of two programs", technique.name);
+            continue;
+        };
+        let inflated = |program: &or_io::gta5::shaders::sgd5::Sgd5Program| {
+            let stream = bytes.get(program.stream.clone())?;
+            program.inflate(stream).ok()
+        };
+        let (Some(a), Some(b)) = (inflated(first), inflated(pixel)) else {
+            println!("  {}: a program does not inflate", technique.name);
+            continue;
+        };
+        let (kind, exports) = match (native(&a), native(&b)) {
+            (Ok(a), Ok(b)) => (
+                format!("{:?} + {:?}", a.program.kind, b.program.kind),
+                format!("{:?}", picks(&b.program.words).exports),
+            ),
+            (a, b) => (
+                format!("unread: {:?} {:?}", a.err(), b.err()),
+                String::new(),
+            ),
+        };
+        let is = is_gta6_shading_pass(&a, &b);
+        println!(
+            "  {}: {kind}, exports {exports}{}",
+            technique.name,
+            if is { ", shades a model" } else { "" }
+        );
+        for (word, prog_bytes, table) in [
+            ("mesh", &a, &first.variables),
+            ("pixel", &b, &pixel.variables),
+        ] {
+            let Ok(native) = native(prog_bytes) else {
+                continue;
+            };
+            let mesh = native.program.kind == ShaderKind::Mesh;
+            let filled = sources(&native.records, mesh, table, &effect.parameters);
+            let game: BTreeSet<String> = (filled.iter().zip(&native.records))
+                .filter_map(|(source, record)| match source {
+                    Source::Game(hash) => Some(format!(
+                        "{hash:08X}:{:?}/{}/{:#04X}",
+                        record.class,
+                        record.stride,
+                        rdna_bind::named(table, record).map_or(0, |named| named.code)
+                    )),
+                    _ => None,
+                })
+                .collect();
+            let game: Vec<&str> = game.iter().map(String::as_str).collect();
+            println!("    {word} game {}", game.join(" "));
+        }
+        if is && shading.iter().all(|(_, _, seen, _)| seen.at != first.at) {
+            shading.push((a, b, first, pixel));
+        } else if !is && forward.is_none() && is_gta6_forward_pass(&a, &b) {
+            forward = Some((a, b, first, pixel));
+        }
+    }
+    // An effect no pass of which shades a model is drawn by its first forward pass, as the app has it.
+    if shading.is_empty() {
+        shading.extend(forward);
+    }
+    shading
+}
+
+fn report_untranslated_pass(
+    why: &str,
+    mesh_bytes: &[u8],
+    pixel_bytes: &[u8],
+    tables: [&or_io::gta5::shaders::sgd5::Sgd5Table; 2],
+) {
+    println!("  shading       not translated: {why}");
+    for (word, container, table) in [
+        ("mesh", mesh_bytes, tables[0]),
+        ("pixel", pixel_bytes, tables[1]),
+    ] {
+        let Ok(native) = native(container) else {
+            continue;
+        };
+        for record in &native.records {
+            if record.class == rdna_bind::Class::RootConstants {
                 println!(
-                    "  linked        {} locations, {} components, {unfed} the mesh stage does not write, clip at {:?}",
-                    pass.linked.locations,
-                    pass.linked.carried.len(),
-                    pass.linked.clip
+                    "  {word}: the dwords of a draw are at user register {}",
+                    record.root
                 );
-                for (word, stage) in [("mesh", &pass.mesh), ("pixel", &pass.pixel)] {
-                    let globals = stage.module.global_variables.iter();
-                    let buffers = globals.filter(|(_, global)| {
-                        global.space == naga::AddressSpace::Uniform && global.binding.is_some()
-                    });
+            }
+        }
+        let lowered = match rdna_bind::lower(&native, &BTreeSet::new()) {
+            Err(why) => {
+                println!("  {word}: not lowered: {why}");
+                continue;
+            }
+            Ok(lowered) => lowered,
+        };
+        let kind = native.program.kind;
+        let (stores, branches) =
+            or_shader_front::rdna_bind::shading::stores_and_branches(&lowered.module);
+        println!("  {word}: {stores} stores, {branches} branches");
+        for resource in &lowered.resources {
+            let at = rdna_bind::numbered(rdna_bind::place(resource), kind);
+            let join = rdna_bind::join(at, &native.records, table);
+            println!(
+                "  {word}: binding {} {:?} count {:?} at {:?}: {:?}",
+                resource.binding,
+                resource.kind,
+                resource.count,
+                resource.at,
+                std::mem::discriminant(&join),
+            );
+            if let rdna_bind::Join::Named { record, named } = &join {
+                println!(
+                    "      is {:?} 0x{:08X} register {}, {} bytes an element",
+                    record.class, named.name_hash, record.register, record.stride
+                );
+            }
+            let index = resource.at.as_ref().and_then(|at| at.index.as_ref());
+            if let Some(or_shader_front::rdna::Index {
+                source: or_shader_front::rdna::IndexSource::Data { buffer, offset, .. },
+                ..
+            }) = index
+            {
+                let place = rdna_bind::Place::Table {
+                    root: buffer.root,
+                    offset: buffer.offset,
+                };
+                let joined =
+                    rdna_bind::join(rdna_bind::numbered(place, kind), &native.records, table);
+                if let rdna_bind::Join::Named { record, named } = joined {
+                    let member = (table.constants.iter())
+                        .filter(|c| c.cbuffer == Some(named.name_hash))
+                        .filter(|c| u32::from(c.offset) <= *offset)
+                        .max_by_key(|c| c.offset);
                     println!(
-                        "  {word}: binds {} constant buffers, loads texels at {} places, departs from the hardware by {:?}",
-                        buffers.count(),
-                        texel_loads(&stage.module),
-                        stage.approximations
+                        "      number at +{offset} of {:?} 0x{:08X} register {}, {} bytes: member {}",
+                        record.class,
+                        named.name_hash,
+                        record.register,
+                        named.buffer_size,
+                        member.map_or("none".to_string(), |c| format!(
+                            "0x{:08X} stated 0x{:08X} at +{} code {:#04X} count {}",
+                            c.name_hash, c.semantic_hash, c.offset, c.code, c.count
+                        )),
                     );
-                    println!(
-                        "  {word}: textures {:X?}, streams {:?}",
-                        stage.textures, stage.streams
-                    );
-                    let (stores, branches) =
-                        or_shader_front::rdna_bind::shading::stores_and_branches(&stage.module);
-                    println!("  {word}: {stores} stores, {branches} branches");
-                    if let Some(folder) = &wgsl {
-                        let text = or_shader_front::rdna_bind::shading::wgsl(&stage.module)?;
-                        let file =
-                            folder.join(format!("{}-{}-{word}.wgsl", effect.name, first.name));
-                        std::fs::write(&file, text)
-                            .map_err(|e| format!("{}: {e}", file.display()))?;
-                        // As Direct3D's compiler and Metal's are given it, for what they refuse.
-                        let written =
-                            [("hlsl", hlsl(&stage.module)), ("metal", msl(&stage.module))];
-                        for (language, text) in written {
-                            match text {
-                                Ok(text) => {
-                                    let _ = std::fs::write(file.with_extension(language), text);
-                                }
-                                Err(why) => println!("  {word}: not written as {language}: {why}"),
-                            }
-                        }
-                    }
-                    let reads = or_shader_front::rdna_bind::shading::reads(&stage.module);
-                    for fed in &stage.feeds {
-                        let said = match &fed.feed {
-                            Feed::View(layout) | Feed::Material(layout) => format!(
-                                "{} {} bytes, {} variables",
-                                if matches!(fed.feed, Feed::View(_)) {
-                                    "view"
-                                } else {
-                                    "material"
-                                },
-                                layout.size,
-                                layout.variables.len()
-                            ),
-                            Feed::Zero(Some(hash)) => format!("noughts, the game's 0x{hash:08X}"),
-                            other => format!("{other:?}"),
-                        };
-                        println!(
-                            "    ({}, {}) {said}{}",
-                            fed.group,
-                            fed.binding,
-                            fed.header
-                                .map_or(String::new(), |h| format!(", header {h}"))
-                        );
-                        if let Some(reads) = reads.get(&(fed.group, fed.binding)) {
-                            let reads: Vec<&str> = reads.iter().map(String::as_str).collect();
-                            println!("      reads {}", reads.join(" "));
-                        }
-                    }
-                    let counted = or_shader_front::rdna_bind::shading::loops_count_to(
-                        &stage.module,
-                        &stage.feeds,
-                    );
-                    println!("  {word}: loops count to {counted:08X?}");
                 }
             }
         }
+    }
+}
+
+fn report_translated_pass(
+    pass: &Gta6ShadingPass,
+    elapsed: std::time::Duration,
+    wgsl: Option<&std::path::Path>,
+    effect_name: &str,
+    first_name: &str,
+) -> Result<(), String> {
+    println!("  shading       translated in {elapsed:?}");
+    let unfed = pass.linked.carried.iter().filter(|c| !c.fed).count();
+    println!(
+        "  linked        {} locations, {} components, {unfed} the mesh stage does not write, clip at {:?}",
+        pass.linked.locations,
+        pass.linked.carried.len(),
+        pass.linked.clip
+    );
+    for (word, stage) in [("mesh", &pass.mesh), ("pixel", &pass.pixel)] {
+        let globals = stage.module.global_variables.iter();
+        let buffers = globals.filter(|(_, global)| {
+            global.space == naga::AddressSpace::Uniform && global.binding.is_some()
+        });
+        println!(
+            "  {word}: binds {} constant buffers, loads texels at {} places, departs from the hardware by {:?}",
+            buffers.count(),
+            texel_loads(&stage.module),
+            stage.approximations
+        );
+        println!(
+            "  {word}: textures {:X?}, streams {:?}",
+            stage.textures, stage.streams
+        );
+        let (stores, branches) =
+            or_shader_front::rdna_bind::shading::stores_and_branches(&stage.module);
+        println!("  {word}: {stores} stores, {branches} branches");
+        if let Some(folder) = wgsl {
+            let text = or_shader_front::rdna_bind::shading::wgsl(&stage.module)?;
+            let file = folder.join(format!("{effect_name}-{first_name}-{word}.wgsl"));
+            std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+            let written = [("hlsl", hlsl(&stage.module)), ("metal", msl(&stage.module))];
+            for (language, text) in written {
+                match text {
+                    Ok(text) => {
+                        let _ = std::fs::write(file.with_extension(language), text);
+                    }
+                    Err(why) => println!("  {word}: not written as {language}: {why}"),
+                }
+            }
+        }
+        let reads = or_shader_front::rdna_bind::shading::reads(&stage.module);
+        for fed in &stage.feeds {
+            let said = match &fed.feed {
+                Feed::View(layout) | Feed::Material(layout) => format!(
+                    "{} {} bytes, {} variables",
+                    if matches!(fed.feed, Feed::View(_)) {
+                        "view"
+                    } else {
+                        "material"
+                    },
+                    layout.size,
+                    layout.variables.len()
+                ),
+                Feed::Zero(Some(hash)) => format!("noughts, the game's 0x{hash:08X}"),
+                other => format!("{other:?}"),
+            };
+            println!(
+                "    ({}, {}) {said}{}",
+                fed.group,
+                fed.binding,
+                fed.header
+                    .map_or(String::new(), |h| format!(", header {h}"))
+            );
+            if let Some(reads) = reads.get(&(fed.group, fed.binding)) {
+                let reads: Vec<&str> = reads.iter().map(String::as_str).collect();
+                println!("      reads {}", reads.join(" "));
+            }
+        }
+        let counted =
+            or_shader_front::rdna_bind::shading::loops_count_to(&stage.module, &stage.feeds);
+        println!("  {word}: loops count to {counted:08X?}");
     }
     Ok(())
 }

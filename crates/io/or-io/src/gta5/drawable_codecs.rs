@@ -33,111 +33,43 @@ const HEAD_WIDTH: usize = 8;
 
 const BLOB_ALIGN: usize = 16;
 
-/// What a site's owner and its records call the fields a codec reads.
-///
-/// ⚠ Two sets, because the raw twins `.ydd`, `.yft` and `.ypt` still read
-/// through keep their older names, and the owned declarations take the engine's.
-#[derive(Debug)]
-struct Names {
-    material: &'static str,
-    entry: &'static str,
-    data: &'static str,
-    value_count: &'static str,
-    entry_count: &'static str,
-    texture_count: &'static str,
-    hash_offset: &'static str,
-    blob_size: &'static str,
-    /// What a texture slot that is not the drawable's own dictionary's is read as.
-    texture: &'static str,
-    skeleton: &'static str,
-    bone_tag_slots: &'static str,
-    bone_count: &'static str,
-    bone_tag: &'static str,
-    material_g9: &'static str,
-    param_infos_type: &'static str,
-    buffer_count: &'static str,
-    textures_g9: &'static str,
-    other_count: &'static str,
-    #[cfg_attr(not(feature = "gen9"), allow(dead_code))]
-    sampler_count: &'static str,
-    copies: &'static str,
-    /// The block's texture slot table and its other slot table, in that order.
-    siblings: &'static [&'static str; 2],
-    texture_g9: &'static str,
-}
-
-const RAW: Names = Names {
-    material: "Material",
-    entry: "MaterialEntry",
-    data: "data",
-    value_count: "value_count",
-    entry_count: "entry_count",
-    texture_count: "texture_count",
-    hash_offset: "hash_offset",
-    blob_size: "blob_size",
-    texture: "Texture",
-    skeleton: "Skeleton",
-    bone_tag_slots: "bone_tag_slots",
-    bone_count: "bone_count",
-    bone_tag: TAG,
-    material_g9: "Material",
-    param_infos_type: "ParamInfos",
-    buffer_count: "buffer_count",
-    textures_g9: "texture_count",
-    other_count: "other_count",
-    sampler_count: "sampler_count",
-    copies: "copies",
-    siblings: &["texture_slots", "other_slots"],
-    texture_g9: "Texture",
-};
-
-const OWNED: Names = Names {
-    material: "GrcInstanceData",
-    entry: "GrcInstanceDataEntry",
-    data: "data",
-    value_count: "count",
-    entry_count: "count",
-    texture_count: "texture_count",
-    hash_offset: "spu_size",
-    blob_size: "total_size",
-    texture: "GrcTextureReference",
-    skeleton: "CrSkeletonData",
-    bone_tag_slots: "bone_tag_slot_count",
-    bone_count: "num_bones",
-    bone_tag: "bone_id",
-    material_g9: "GrcInstanceDataG9",
-    param_infos_type: "ShaderParamInfos",
-    buffer_count: "num_buffers",
-    textures_g9: "num_textures",
-    other_count: "num_unknowns",
-    sampler_count: "num_samplers",
-    copies: "buffer_copies",
-    siblings: &["texture_refs", "other_refs"],
-    texture_g9: "GrcTextureReferenceG9",
-};
+const MATERIAL: &str = "GrcInstanceData";
+const ENTRY: &str = "GrcInstanceDataEntry";
+const ENTRY_DATA: &str = "data";
+const ENTRY_COUNT: &str = "count";
+const TEXTURE_COUNT: &str = "texture_count";
+const SPU_SIZE: &str = "spu_size";
+const TOTAL_SIZE: &str = "total_size";
+const TEXTURE: &str = "GrcTextureReference";
+const SKELETON: &str = "CrSkeletonData";
+const BONE_TAG_SLOTS: &str = "bone_tag_slot_count";
+const NUM_BONES: &str = "num_bones";
+const BONE_ID: &str = "bone_id";
+const MATERIAL_G9: &str = "GrcInstanceDataG9";
+const PARAM_INFOS_TYPE: &str = "ShaderParamInfos";
+const NUM_BUFFERS: &str = "num_buffers";
+const NUM_TEXTURES: &str = "num_textures";
+const NUM_UNKNOWNS: &str = "num_unknowns";
+#[cfg_attr(not(feature = "gen9"), allow(dead_code))]
+const NUM_SAMPLERS: &str = "num_samplers";
+const BUFFER_COPIES: &str = "buffer_copies";
+const G9_SIBLINGS: &[&str; 2] = &["texture_refs", "other_refs"];
+const TEXTURE_G9: &str = "GrcTextureReferenceG9";
 
 /// The readers a drawable-bearing format's tree is read with, its collision bounds' included.
 pub fn readers() -> BlobCodecs {
-    let mut codecs = super::bounds::readers();
-    for names in [&RAW, &OWNED] {
-        codecs = codecs
-            .at(names.material, ENTRIES, Arc::new(MaterialBlob(names)))
-            .at(names.material_g9, PARAMS, Arc::new(ParamBlock(names)))
-            .at(names.skeleton, BONE_TAGS, Arc::new(BoneTagTable(names)));
-    }
-    codecs
+    super::bounds::readers()
+        .at(MATERIAL, ENTRIES, Arc::new(MaterialBlob))
+        .at(MATERIAL_G9, PARAMS, Arc::new(ParamBlock))
+        .at(SKELETON, BONE_TAGS, Arc::new(BoneTagTable))
 }
 
 /// The writers its canonical save is built with.
 pub fn writers() -> BlobWriters {
-    let mut codecs = super::bounds::writers();
-    for names in [&RAW, &OWNED] {
-        codecs = codecs
-            .at(names.material, ENTRIES, Arc::new(MaterialBlob(names)))
-            .at(names.material_g9, PARAMS, Arc::new(ParamBlock(names)))
-            .at(names.skeleton, BONE_TAGS, Arc::new(BoneTagTable(names)));
-    }
-    codecs
+    super::bounds::writers()
+        .at(MATERIAL, ENTRIES, Arc::new(MaterialBlob))
+        .at(MATERIAL_G9, PARAMS, Arc::new(ParamBlock))
+        .at(SKELETON, BONE_TAGS, Arc::new(BoneTagTable))
 }
 
 /// A material's texture: an entry of the drawable's own dictionary, by its code, or a reference by name the material owns.
@@ -219,12 +151,12 @@ struct Rows {
 }
 
 impl Rows {
-    fn of(pack: &Pack, names: &Names) -> Option<Rows> {
-        let ty = pack.plans().get(names.entry).ok()?.pack_type();
+    fn of(pack: &Pack) -> Option<Rows> {
+        let ty = pack.plans().get(ENTRY).ok()?.pack_type();
         Some(Rows {
             stride: ty.size,
-            data: ty.field_by_name(names.data)?.offset,
-            count: ty.field_by_name(names.value_count)?.offset,
+            data: ty.field_by_name(ENTRY_DATA)?.offset,
+            count: ty.field_by_name(ENTRY_COUNT)?.offset,
         })
     }
 
@@ -235,11 +167,10 @@ impl Rows {
 
 /// A Legacy material's blob: carried whole, its interior pointers rebased.
 #[derive(Debug, Clone, Copy)]
-struct MaterialBlob(&'static Names);
+struct MaterialBlob;
 
 impl BlobReader for MaterialBlob {
     fn read(&self, blob: &dyn BlobSource) -> Result<Value, ValueError> {
-        let names = self.0;
         let pack = blob.pack();
         let (owner, owner_at) = blob.owner();
         let (address, blob_at) = blob.blob();
@@ -257,10 +188,10 @@ impl BlobReader for MaterialBlob {
             usize::try_from(int_at(image, owner, owner_at, name).ok_or_else(|| missing(name))?)
                 .map_err(|_| missing(name))
         };
-        let count = stated(names.entry_count)?;
-        let total = stated(names.blob_size)?;
-        let rows = Rows::of(pack, names).ok_or_else(|| ValueError::NoType {
-            type_name: names.entry.to_string(),
+        let count = stated(ENTRY_COUNT)?;
+        let total = stated(TOTAL_SIZE)?;
+        let rows = Rows::of(pack).ok_or_else(|| ValueError::NoType {
+            type_name: ENTRY.to_string(),
         })?;
         if count.saturating_mul(rows.stride) > total {
             return Err(truncated());
@@ -304,7 +235,7 @@ impl BlobReader for MaterialBlob {
             } else if raw >= address && raw < end {
                 Value::Scalar(ScalarValue::Int((raw - address) as i128))
             } else if kind == 0 {
-                blob.follow(names.texture, raw)?
+                blob.follow(TEXTURE, raw)?
             } else {
                 Value::UndescribedPtr(raw)
             });
@@ -355,8 +286,7 @@ impl BlobWriter for MaterialBlob {
             .and_then(Value::elements)
             .ok_or_else(|| refuse(format!("no `{DATA}` run")))?
             .to_vec();
-        let names = self.0;
-        if let Some(count) = owner.int(names.entry_count) {
+        if let Some(count) = owner.int(ENTRY_COUNT) {
             if count != data.len() as i128 {
                 return Err(refuse(format!(
                     "the header says {count} entr(ies) and the run holds {}; a run and its count \
@@ -365,14 +295,14 @@ impl BlobWriter for MaterialBlob {
                 )));
             }
         }
-        let rows = Rows::of(heap.pack(), names)
-            .ok_or_else(|| refuse(format!("the description has no `{}`", names.entry)))?;
+        let rows = Rows::of(heap.pack())
+            .ok_or_else(|| refuse(format!("the description has no `{ENTRY}`")))?;
 
         let mut placed: Vec<Option<u64>> = Vec::with_capacity(data.len());
         for element in &data {
             placed.push(match element {
                 Value::Scalar(_) | Value::NotAnAddress(_) => None,
-                other => heap.place(names.material, ENTRIES, other)?,
+                other => heap.place(MATERIAL, ENTRIES, other)?,
             });
         }
         if bytes.is_empty() {
@@ -416,13 +346,12 @@ impl BlobWriter for MaterialBlob {
 /// ⚠ Where the bone run is an alias of another skeleton's, the tags are not
 /// in this subtree, so the table read is the one written.
 #[derive(Debug, Clone, Copy)]
-struct BoneTagTable(&'static Names);
+struct BoneTagTable;
 
 type Buckets = Vec<Vec<(u16, u32)>>;
 
 impl BlobReader for BoneTagTable {
     fn read(&self, blob: &dyn BlobSource) -> Result<Value, ValueError> {
-        let names = self.0;
         let (owner, owner_at) = blob.owner();
         let (_, blob_at) = blob.blob();
         let image = blob.image();
@@ -442,8 +371,8 @@ impl BlobReader for BoneTagTable {
             usize::try_from(int_at(image, owner, owner_at, field).ok_or_else(|| missing(field))?)
                 .map_err(|_| missing(field))
         };
-        let slots = count(names.bone_tag_slots)?;
-        let budget = count(names.bone_count)?;
+        let slots = count(BONE_TAG_SLOTS)?;
+        let budget = count(NUM_BONES)?;
 
         let mut read = 0usize;
         let mut buckets = Vec::with_capacity(slots);
@@ -510,18 +439,12 @@ impl BlobWriter for BoneTagTable {
             field: BONE_TAGS.to_string(),
             message,
         };
-        let names = self.0;
         let carried = buckets_from(value).map_err(refuse)?;
         let slots = owner
-            .int(names.bone_tag_slots)
+            .int(BONE_TAG_SLOTS)
             .and_then(|n| usize::try_from(n).ok())
-            .ok_or_else(|| {
-                refuse(format!(
-                    "no `{}` to size the slot array by",
-                    names.bone_tag_slots
-                ))
-            })?;
-        let derived = match tags_in(owner.child(BONES), names.bone_tag).map_err(refuse)? {
+            .ok_or_else(|| refuse(format!("no `{BONE_TAG_SLOTS}` to size the slot array by")))?;
+        let derived = match tags_in(owner.child(BONES), BONE_ID).map_err(refuse)? {
             Some(tags) => {
                 let derived = bucket_bone_tags(slots, tags);
                 if let Some(carried) = carried.filter(|c| *c != derived) {
@@ -659,24 +582,6 @@ fn tags_in(bones: Option<&Value>, tag: &str) -> Result<Option<Vec<u16>>, String>
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BoneTags;
 
-/// The names a skeleton's fields go by, whichever set its declaration uses.
-fn skeleton_names(int: impl Fn(&str) -> Option<i128>) -> &'static Names {
-    if int(OWNED.bone_tag_slots).is_some() {
-        &OWNED
-    } else {
-        &RAW
-    }
-}
-
-/// The names a Legacy material's fields go by, whichever set its declaration uses.
-fn material_names(int: impl Fn(&str) -> Option<i128>) -> &'static Names {
-    if int(OWNED.blob_size).is_some() {
-        &OWNED
-    } else {
-        &RAW
-    }
-}
-
 impl Heap for BoneTags {
     fn heap_bytes(&self) -> usize {
         0
@@ -685,16 +590,10 @@ impl Heap for BoneTags {
 
 impl Codec for BoneTags {
     fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, Error> {
-        let names = skeleton_names(|n| site.int(n));
         let slots = site
-            .int(names.bone_tag_slots)
+            .int(BONE_TAG_SLOTS)
             .and_then(|n| usize::try_from(n).ok())
-            .ok_or_else(|| {
-                site.refuse(format!(
-                    "no `{}` to size the table by",
-                    names.bone_tag_slots
-                ))
-            })?;
+            .ok_or_else(|| site.refuse(format!("no `{BONE_TAG_SLOTS}` to size the table by")))?;
         let carried = match site.value() {
             Some(Value::Ptr { target: None, .. }) if slots == 0 => return Ok(Self),
             Some(Value::Ptr {
@@ -709,7 +608,7 @@ impl Codec for BoneTags {
                 )))
             }
         };
-        let tags = tags_in(site.child(BONES), names.bone_tag)
+        let tags = tags_in(site.child(BONES), BONE_ID)
             .map_err(|e| site.refuse(e))?
             .ok_or_else(|| {
                 site.refuse("the bones are another skeleton's, so the table is not derived here")
@@ -722,13 +621,9 @@ impl Codec for BoneTags {
     }
 
     fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), Error> {
-        let names = skeleton_names(|n| site.int(n));
-        let slots = site.int(names.bone_tag_slots).ok_or_else(|| {
-            site.refuse(format!(
-                "no `{}` to size the table by",
-                names.bone_tag_slots
-            ))
-        })?;
+        let slots = site
+            .int(BONE_TAG_SLOTS)
+            .ok_or_else(|| site.refuse(format!("no `{BONE_TAG_SLOTS}` to size the table by")))?;
         site.put(if slots == 0 {
             Value::null_ptr()
         } else {
@@ -779,7 +674,6 @@ fn ptr_at(image: Image<'_>, ty: &PackType, at: usize, field: &str) -> Option<u64
 impl Windows {
     fn of(
         pack: &Pack,
-        names: &Names,
         image: Image<'_>,
         owner: &PackType,
         owner_at: usize,
@@ -808,21 +702,21 @@ impl Windows {
             })?;
         let infos = pack
             .plans()
-            .get(names.param_infos_type)
+            .get(PARAM_INFOS_TYPE)
             .map_err(|_| ValueError::NoType {
-                type_name: names.param_infos_type.to_string(),
+                type_name: PARAM_INFOS_TYPE.to_string(),
             })?
             .pack_type();
         let count = |field: &str| -> Result<usize, ValueError> {
             usize::try_from(int_at(image, infos, infos_at, field).ok_or_else(|| missing(field))?)
                 .map_err(|_| missing(field))
         };
-        let buffers = count(names.buffer_count)?;
-        let textures = count(names.textures_g9)?;
-        let others = count(names.other_count)?;
+        let buffers = count(NUM_BUFFERS)?;
+        let textures = count(NUM_TEXTURES)?;
+        let others = count(NUM_UNKNOWNS)?;
         // ⚠ At least one copy: a file stating zero must not collapse the
         // tables to nothing and lose every slot.
-        let copies = count(names.copies)?.max(1);
+        let copies = count(BUFFER_COPIES)?.max(1);
 
         let run = |field: &str, per_copy: usize| -> Result<Option<(usize, usize)>, ValueError> {
             let raw = ptr_at(image, owner, owner_at, field).ok_or_else(|| missing(field))?;
@@ -852,8 +746,8 @@ impl Windows {
         let windows = Windows {
             total,
             table,
-            textures: run(names.siblings[0], textures)?,
-            others: run(names.siblings[1], others)?,
+            textures: run(G9_SIBLINGS[0], textures)?,
+            others: run(G9_SIBLINGS[1], others)?,
         };
         let runs = windows.runs();
         for (i, (start, slots, _)) in runs.iter().enumerate() {
@@ -887,16 +781,15 @@ impl Windows {
 /// truncated to one copy happily; carrying the block whole is what keeps
 /// every copy.
 #[derive(Debug, Clone, Copy)]
-struct ParamBlock(&'static Names);
+struct ParamBlock;
 
 impl BlobReader for ParamBlock {
     fn read(&self, blob: &dyn BlobSource) -> Result<Value, ValueError> {
-        let names = self.0;
         let pack = blob.pack();
         let (owner, owner_at) = blob.owner();
         let (address, blob_at) = blob.blob();
         let image = blob.image();
-        let windows = Windows::of(pack, names, image, owner, owner_at, address)?;
+        let windows = Windows::of(pack, image, owner, owner_at, address)?;
 
         let mut bytes = image
             .slice_at(blob_at, windows.total)
@@ -934,7 +827,7 @@ impl BlobReader for ParamBlock {
                 } else if raw >= address && raw < end {
                     Value::Scalar(ScalarValue::Int((raw - address) as i128))
                 } else if run == Run::Textures {
-                    blob.follow(names.texture_g9, raw)?
+                    blob.follow(TEXTURE_G9, raw)?
                 } else if image.resolve(raw).is_ok() {
                     Value::UndescribedPtr(raw)
                 } else {
@@ -977,8 +870,8 @@ impl BlobReader for ParamBlock {
                         ],
                     },
                 ),
-                (names.siblings[0].to_string(), sibling(windows.textures)),
-                (names.siblings[1].to_string(), sibling(windows.others)),
+                (G9_SIBLINGS[0].to_string(), sibling(windows.textures)),
+                (G9_SIBLINGS[1].to_string(), sibling(windows.others)),
             ],
         })
     }
@@ -1044,7 +937,7 @@ impl BlobWriter for ParamBlock {
         for &(_, target) in &slots {
             placed.push(match target {
                 Value::Scalar(_) | Value::NotAnAddress(_) => None,
-                other => heap.place(self.0.material_g9, PARAMS, other)?,
+                other => heap.place(MATERIAL_G9, PARAMS, other)?,
             });
         }
         if bytes.is_empty() {
@@ -1084,7 +977,7 @@ impl BlobWriter for ParamBlock {
             }
         }
         let mut siblings = Vec::new();
-        for name in self.0.siblings {
+        for name in G9_SIBLINGS {
             if let Some(Value::Scalar(ScalarValue::Int(offset))) = part(name) {
                 siblings.push((name.to_string(), address.wrapping_add(*offset as u64)));
             }
@@ -1093,7 +986,7 @@ impl BlobWriter for ParamBlock {
     }
 
     fn writes_siblings(&self) -> &'static [&'static str] {
-        self.0.siblings
+        G9_SIBLINGS
     }
 }
 
@@ -1101,7 +994,7 @@ impl BlobWriter for ParamBlock {
 pub mod gen8 {
     use std::mem::{offset_of, size_of};
 
-    use super::{material_names, BLOB, BYTES, DATA};
+    use super::{BLOB, BYTES, DATA, ENTRY_COUNT, SPU_SIZE, TEXTURE_COUNT, TOTAL_SIZE};
     use crate::decl::{
         pointer_in, Codec, Cx, Hash32, Heap, Owned, Plain, Raw, Rx, Site, SiteMut, Vec4,
     };
@@ -1246,19 +1139,13 @@ pub mod gen8 {
 
     impl<T: Owned> Codec for Vec<GrcInstanceDataEntry<T>> {
         fn open(site: &Site<'_>, rx: &Rx<'_>) -> Result<Self, Error> {
-            let names = material_names(|n| site.int(n));
             let stated = |name: &str| {
                 site.int(name)
                     .ok_or_else(|| site.refuse(format!("no `{name}`")))
             };
             let blob = match site.value() {
                 Some(Value::Ptr { target: None, .. }) => {
-                    for name in [
-                        names.entry_count,
-                        names.texture_count,
-                        names.hash_offset,
-                        names.blob_size,
-                    ] {
+                    for name in [ENTRY_COUNT, TEXTURE_COUNT, SPU_SIZE, TOTAL_SIZE] {
                         if stated(name)? != 0 {
                             return Err(site.refuse(format!(
                                 "a null blob beside a `{name}` that is not zero"
@@ -1334,10 +1221,10 @@ pub mod gen8 {
                 .collect();
             let canonical = laid.bytes == bytes
                 && laid.rows == offsets
-                && stated(names.entry_count)? == data.len() as i128
-                && stated(names.hash_offset)? == laid.hashes as i128
-                && stated(names.blob_size)? == laid.bytes.len() as i128
-                && stated(names.texture_count)?
+                && stated(ENTRY_COUNT)? == data.len() as i128
+                && stated(SPU_SIZE)? == laid.hashes as i128
+                && stated(TOTAL_SIZE)? == laid.bytes.len() as i128
+                && stated(TEXTURE_COUNT)?
                     == entries.iter().filter(|e| is_texture(e)).count() as i128;
             if !canonical {
                 return Err(site.refuse(
@@ -1352,13 +1239,12 @@ pub mod gen8 {
         }
 
         fn save(&self, site: &mut SiteMut<'_>, cx: &Cx) -> Result<(), Error> {
-            let names = material_names(|n| site.int(n));
             let textures = texture_count(self).map_err(|e| site.refuse(e))?;
-            site.set_int(names.entry_count, self.len() as i128)?;
-            site.set_int(names.texture_count, textures as i128)?;
+            site.set_int(ENTRY_COUNT, self.len() as i128)?;
+            site.set_int(TEXTURE_COUNT, textures as i128)?;
             if self.is_empty() {
-                site.set_int(names.hash_offset, 0)?;
-                site.set_int(names.blob_size, 0)?;
+                site.set_int(SPU_SIZE, 0)?;
+                site.set_int(TOTAL_SIZE, 0)?;
                 site.put(Value::null_ptr());
                 return Ok(());
             }
@@ -1372,8 +1258,8 @@ pub mod gen8 {
                     }
                 });
             }
-            site.set_int(names.hash_offset, laid.hashes as i128)?;
-            site.set_int(names.blob_size, laid.bytes.len() as i128)?;
+            site.set_int(SPU_SIZE, laid.hashes as i128)?;
+            site.set_int(TOTAL_SIZE, laid.bytes.len() as i128)?;
             site.put(Value::ptr_to(Value::Blob {
                 codec: BLOB.to_string(),
                 parts: vec![
@@ -1396,8 +1282,9 @@ pub mod gen8 {
 #[cfg(feature = "gen9")]
 pub mod gen9 {
     use super::{
-        slots_of, Names, AT, BLOCK, BYTES, OWNED, PARAM_DATA_SIZE, PARAM_INFOS, RAW, SLOTS,
-        SLOTS_BLOB, SLOT_WIDTH, TARGET,
+        slots_of, AT, BLOCK, BUFFER_COPIES, BYTES, G9_SIBLINGS, NUM_BUFFERS, NUM_SAMPLERS,
+        NUM_TEXTURES, NUM_UNKNOWNS, PARAM_DATA_SIZE, PARAM_INFOS, SLOTS, SLOTS_BLOB, SLOT_WIDTH,
+        TARGET,
     };
     use std::mem::size_of;
 
@@ -1454,24 +1341,7 @@ pub mod gen9 {
         copies: usize,
     }
 
-    /// The names the infos' counts go by, whichever set their declaration uses.
-    fn infos_names(infos: Option<&Value>) -> &'static Names {
-        let owned = match infos {
-            Some(Value::Ptr {
-                target: Some(t), ..
-            }) => t
-                .record()
-                .is_some_and(|r| r.int(OWNED.buffer_count).is_some()),
-            _ => false,
-        };
-        if owned {
-            &OWNED
-        } else {
-            &RAW
-        }
-    }
-
-    fn counts(infos: Option<&Value>, names: &Names) -> Result<Counts, String> {
+    fn counts(infos: Option<&Value>) -> Result<Counts, String> {
         let record = match infos {
             Some(Value::Ptr {
                 target: Some(t), ..
@@ -1486,30 +1356,26 @@ pub mod gen9 {
                 .ok_or_else(|| format!("the infos state no `{field}`"))
         };
         Ok(Counts {
-            buffers: n(names.buffer_count)?,
-            textures: n(names.textures_g9)?,
-            others: n(names.other_count)?,
-            samplers: n(names.sampler_count)?,
+            buffers: n(NUM_BUFFERS)?,
+            textures: n(NUM_TEXTURES)?,
+            others: n(NUM_UNKNOWNS)?,
+            samplers: n(NUM_SAMPLERS)?,
             // ⚠ At least one copy, as the reader takes it.
-            copies: n(names.copies)?.max(1),
+            copies: n(BUFFER_COPIES)?.max(1),
         })
     }
 
     /// Make the infos count what `p` holds.
-    fn state_counts<T>(
-        infos: Option<&mut Value>,
-        p: &Params<T>,
-        names: &Names,
-    ) -> Result<(), String> {
+    fn state_counts<T>(infos: Option<&mut Value>, p: &Params<T>) -> Result<(), String> {
         let record = infos
             .and_then(Value::target_mut)
             .and_then(Value::record_mut)
             .ok_or("`param_infos` is not a pointer at the infos that count the block's slots")?;
         for (field, n) in [
-            (names.buffer_count, p.buffers.len()),
-            (names.textures_g9, p.textures.len()),
-            (names.other_count, p.others),
-            (names.sampler_count, p.samplers.len()),
+            (NUM_BUFFERS, p.buffers.len()),
+            (NUM_TEXTURES, p.textures.len()),
+            (NUM_UNKNOWNS, p.others),
+            (NUM_SAMPLERS, p.samplers.len()),
         ] {
             record
                 .set_structural(field, ScalarValue::Int(n as i128))
@@ -1604,8 +1470,7 @@ pub mod gen9 {
 
     impl<T: Owned> Codec for Params<T> {
         fn open(site: &Site<'_>, rx: &Rx<'_>) -> Result<Self, Error> {
-            let names = infos_names(site.child(PARAM_INFOS));
-            let n = counts(site.child(PARAM_INFOS), names).map_err(|e| site.refuse(e))?;
+            let n = counts(site.child(PARAM_INFOS)).map_err(|e| site.refuse(e))?;
             let size = site
                 .int(PARAM_DATA_SIZE)
                 .ok_or_else(|| site.refuse("no `param_data_size`"))?;
@@ -1637,7 +1502,7 @@ pub mod gen9 {
                 )
             };
             let table = n.buffers * n.copies;
-            let textures_at = blob.part(names.siblings[0]).and_then(offset);
+            let textures_at = blob.part(G9_SIBLINGS[0]).and_then(offset);
             let samplers_at = bytes.len().checked_sub(n.samplers).ok_or_else(malformed)?;
             // Each buffer runs to where the next one's pointer says the next begins.
             let starts = slots
@@ -1647,7 +1512,7 @@ pub mod gen9 {
                 .collect::<Option<Vec<usize>>>()
                 .filter(|s| s.len() == table)
                 .ok_or_else(malformed)?;
-            let others_at = blob.part(names.siblings[1]).and_then(offset);
+            let others_at = blob.part(G9_SIBLINGS[1]).and_then(offset);
             let end = textures_at.or(others_at).unwrap_or(samplers_at);
             let mut buffers = Vec::with_capacity(n.buffers);
             for (k, start) in starts.iter().take(n.buffers).enumerate() {
@@ -1691,11 +1556,10 @@ pub mod gen9 {
         }
 
         fn save(&self, site: &mut SiteMut<'_>, cx: &Cx) -> Result<(), Error> {
-            let names = infos_names(site.child(PARAM_INFOS));
-            if let Err(e) = state_counts(site.child_mut(PARAM_INFOS), self, names) {
+            if let Err(e) = state_counts(site.child_mut(PARAM_INFOS), self) {
                 return Err(site.refuse(e));
             }
-            let n = counts(site.child(PARAM_INFOS), names).map_err(|e| site.refuse(e))?;
+            let n = counts(site.child(PARAM_INFOS)).map_err(|e| site.refuse(e))?;
             if (n.buffers, n.textures, n.others, n.samplers) == (0, 0, 0, 0) {
                 site.set_int(PARAM_DATA_SIZE, 0)?;
                 site.put(Value::null_ptr());
@@ -1732,13 +1596,13 @@ pub mod gen9 {
                         },
                     ),
                     (
-                        names.siblings[0].to_string(),
+                        G9_SIBLINGS[0].to_string(),
                         laid.textures_at.map_or_else(Value::null_ptr, |at| {
                             Value::Scalar(ScalarValue::Int(at as i128))
                         }),
                     ),
                     (
-                        names.siblings[1].to_string(),
+                        G9_SIBLINGS[1].to_string(),
                         laid.others_at.map_or_else(Value::null_ptr, |at| {
                             Value::Scalar(ScalarValue::Int(at as i128))
                         }),

@@ -304,18 +304,26 @@ fn fill(
     bytes: &[u8],
 ) {
     let needed = bytes.len() as wgpu::BufferAddress;
-    if slot.as_ref().is_none_or(|buffer| buffer.size() < needed) {
-        let most = device.limits().max_buffer_size;
-        *slot = Some(device.create_buffer(&wgpu::BufferDescriptor {
+    let most = device.limits().max_buffer_size;
+    if needed > most {
+        tracing::warn!(
+            needed,
+            most,
+            label,
+            "buffer payload exceeds device max_buffer_size"
+        );
+        return;
+    }
+    let buffer = match slot {
+        Some(existing) if existing.size() >= needed => existing,
+        _ => slot.insert(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: needed.next_power_of_two().max(4096).min(most),
             usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        }));
-    }
-    if let Some(buffer) = slot {
-        queue.write_buffer(buffer, 0, bytes);
-    }
+        })),
+    };
+    queue.write_buffer(buffer, 0, bytes);
 }
 
 /// The runs of `draws`, which are in the order of their buckets, that one call can issue: draws side by side of one bucket, the same two buffers, the same buffer of instances by `parts` and materials that join.

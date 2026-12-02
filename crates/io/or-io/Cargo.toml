@@ -86,7 +86,7 @@ archives = ["dep:ruzstd"]
 oodle = ["archives", "dep:or-kraken"]
 # Key extraction from the user's executable and `magic.dat`, and retail
 # decryption. Ships no key material.
-crypto = ["archives", "dep:aes", "dep:sha1", "bincode"]
+crypto = ["archives", "dep:aes", "dep:sha1", "dep:bincode"]
 # CodeWalker's key snapshot (D18). Masked with the game's AES key, so it opens
 # nothing without the user's own executable.
 bundled-keys = ["crypto"]
@@ -107,7 +107,7 @@ gta6 = ["archives", "dep:sha2", "dep:zopfli", "dep:bytemuck", "dep:quick-xml"]
 mmap = ["dep:memmap2"]
 rayon = ["dep:rayon"]
 # PSO, RBM and RBF0 metadata and its XML; a schema snapshot is `bincode`.
-meta = ["dep:quick-xml", "bincode"]
+meta = ["dep:quick-xml", "dep:bincode"]
 # BCn encode, mip chains for encoding, and image import (JPEG, BMP, TGA, TIFF, Radiance HDR, OpenEXR, DDS, and a PSD read here).
 authoring = ["dds", "dep:texpresso", "image/jpeg", "image/bmp", "image/tga", "image/tiff", "image/hdr", "image/exr"]
 # Made-up coder streams and a made-up tables file, which the tests of the crates above build

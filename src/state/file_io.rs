@@ -209,7 +209,7 @@ impl AppState {
         let provider = self.keys.provider();
         let path_clone = path.clone();
         thread::spawn(move || {
-            gta6_script::reading(&path_clone);
+            let _reading = gta6_script::reading(&path_clone);
             let result =
                 parse_payload_from_path(&path_clone, kind, provider).map(|(payload, resource)| {
                     LoadResult::Success {
@@ -339,7 +339,7 @@ impl AppState {
         self.tabs.arriving = binding;
         let path_clone = path.clone();
         thread::spawn(move || {
-            gta6_script::reading(&path_clone);
+            let _reading = gta6_script::reading(&path_clone);
             let result = parse_payload(&path_clone, kind, &data, provider).map(|payload| {
                 LoadResult::Success {
                     path: path_clone.clone(),

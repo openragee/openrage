@@ -55,13 +55,17 @@ pub(in crate::state) fn leave(
         edited,
     };
     if row.edited.is_some() {
+        crate::state::rpf9_scan::forget_ciphered(path);
         rows().insert(path.to_path_buf(), row);
     } else if place.ciphered {
+        rows().remove(path);
         crate::state::rpf9_scan::remember_ciphered(path, place.base, place.entry);
     } else if place.offset == row_start {
+        crate::state::rpf9_scan::forget_ciphered(path);
         rows().insert(path.to_path_buf(), row);
     } else {
         // A row whose edit is gone reads what the file holds again.
+        crate::state::rpf9_scan::forget_ciphered(path);
         rows().remove(path);
     }
 }

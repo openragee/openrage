@@ -1958,8 +1958,8 @@ pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;
 use sun_mask::SunMask;
 pub use sun_shadow::to_tile;
-pub use traced::light_for;
 pub(crate) use traced::resolve_program;
+pub use traced::{light_for, TracedState};
 
 #[cfg(test)]
 mod calls_tests;

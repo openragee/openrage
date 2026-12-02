@@ -52,9 +52,7 @@ pub fn classify(path: &Path, prefs: &Prefs) -> PathClass {
 /// Which game's install `path` is inside: the configured one that holds it, else the one a folder above it is detected as, none where a marker there is no profile's.
 pub fn game_of(path: &Path, prefs: &Prefs) -> Option<Game> {
     Game::all()
-        .find(|&game| {
-            (prefs.game_paths.get(game)).is_some_and(|root| path.starts_with(root.as_path()))
-        })
+        .find(|&game| (prefs.game_paths.get(game)).is_some_and(|root| inside(root.as_path(), path)))
         .or_else(|| nearest_marked_install_root(path).and_then(Game::detect_from_root))
 }
 
@@ -85,24 +83,16 @@ fn configured_install_root<'a>(path: &Path, prefs: &'a Prefs) -> Option<&'a Path
             .game_paths
             .get(g)
             .map(|root| root.as_path())
-            .filter(|root| path.starts_with(root))
+            .filter(|root| inside(root, path))
     })
 }
 
 /// The nearest ancestor directory holding a title's install marker, if there is one.
 fn nearest_marked_install_root(path: &Path) -> Option<&Path> {
-    let mut cur = path;
-    for _ in 0..32 {
-        let parent = match cur.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => return None,
-        };
-        if holds_install_marker(parent) {
-            return Some(parent);
-        }
-        cur = parent;
-    }
-    None
+    path.ancestors()
+        .take(32)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .find(|dir| holds_install_marker(dir))
 }
 
 /// Whether `dir` is an install a title's profile claims, or holds a profile's executable or launcher.
@@ -142,6 +132,7 @@ mod tests {
         std::fs::write(gta_v.path().join("playgtav.exe"), b"").expect("launcher");
         let shipped = gta_v.path().join("x64a.rpf");
         assert_eq!(classify(&shipped, &prefs), PathClass::ShippedGame);
+        assert_eq!(classify(gta_v.path(), &prefs), PathClass::ShippedGame);
 
         let gta_vi = tempfile::tempdir().expect("scratch");
         let config = format!(

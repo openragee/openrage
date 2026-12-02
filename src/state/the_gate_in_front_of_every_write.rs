@@ -164,6 +164,11 @@ fn the_gate_stands_in_front_of_every_write() {
             "make_gta6_package_in",
             "writing a GTA VI mod package into the folder a picker chose",
         ),
+        (
+            "gta6_archive_save.rs",
+            "write_copy_on_worker",
+            "writing a copy of a GTA VI archive with edits to the path a picker chose",
+        ),
         // ⚠ Not `answer_gta6_apply` in `gta6_modding/mod_package_install.rs`: installing a
         // package is the one write into GTA VI's install, which the gate refuses in every
         // mode, and it is asked by a question of its own.

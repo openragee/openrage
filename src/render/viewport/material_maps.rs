@@ -101,8 +101,8 @@ fn prepared_with(
     make: impl FnOnce() -> Option<Prepared> + Send + 'static,
     spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
 ) -> Result<Option<Arc<Prepared>>, ()> {
-    let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
-    let kept = kept.get_or_insert_with(HashMap::new);
+    let mut guard = KEPT.lock().unwrap_or_else(|p| p.into_inner());
+    let kept = guard.get_or_insert_with(HashMap::new);
     if let Some(slot) = kept.get(&key) {
         return slot
             .lock()
@@ -121,9 +121,20 @@ fn prepared_with(
     }
     let slot = Slot::default();
     kept.insert(key, Arc::clone(&slot));
+    drop(guard);
     spawn(Box::new(move || {
+        struct Settle(Slot);
+        impl Drop for Settle {
+            fn drop(&mut self) {
+                let mut guard = self.0.lock().unwrap_or_else(|p| p.into_inner());
+                if guard.is_none() {
+                    *guard = Some(None);
+                }
+            }
+        }
+        let guard = Settle(slot);
         let map = make().map(Arc::new);
-        *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(map);
+        *guard.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(map);
     }));
     Err(())
 }

@@ -233,8 +233,8 @@ impl Extents {
         }
     }
 
-    /// State these as the extents of `map`; a number that is not finite is refused.
-    pub(crate) fn state(&self, map: &mut CMapData) -> Result<(), String> {
+    /// Apply these extents to `map`; a number that is not finite is refused.
+    pub(crate) fn apply_to(&self, map: &mut CMapData) -> Result<(), String> {
         self.finite()?;
         let corner = |[x, y, z]: [f32; 3]| or_io::decl::Vec3 { x, y, z };
         map.entities_extents_min = corner(self.entities_extents_min);
@@ -1642,7 +1642,7 @@ fn change_map(
                 .collect();
             edit::remove_entity(map, index).map_err(|e| e.to_string())?;
             if let Some(extents) = extents {
-                extents.state(map)?;
+                extents.apply_to(map)?;
             }
             let inverse = Operation::InsertEntity {
                 source,
@@ -1713,7 +1713,7 @@ fn change_map(
                 parent.num_children = *count;
             }
             if let Some(extents) = extents {
-                extents.state(map)?;
+                extents.apply_to(map)?;
             }
             let inverse = Operation::RemoveEntity {
                 source,
@@ -1731,7 +1731,7 @@ fn change_map(
             }
             let (inserted, num_children) = remove_entities(map, entities)?;
             if let Some(extents) = extents {
-                extents.state(map)?;
+                extents.apply_to(map)?;
             }
             let inverse = Operation::InsertEntities {
                 source,
@@ -1753,7 +1753,7 @@ fn change_map(
             }
             let inserted = insert_entities(map, entities, num_children)?;
             if let Some(extents) = extents {
-                extents.state(map)?;
+                extents.apply_to(map)?;
             }
             let inverse = Operation::RemoveEntities {
                 source,
@@ -1822,7 +1822,7 @@ fn change_map(
             }
             map.entities[*entity] = replacing;
             if let Some(extents) = extents {
-                extents.state(map)?;
+                extents.apply_to(map)?;
             }
             let inverse = Operation::ReplaceEntity {
                 source,
@@ -1845,7 +1845,7 @@ fn change_map(
             ))
         }
         Operation::SetExtents { extents, .. } => {
-            extents.state(map)?;
+            extents.apply_to(map)?;
             Ok((
                 Operation::SetExtents {
                     source,

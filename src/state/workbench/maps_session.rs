@@ -251,7 +251,7 @@ impl AppState {
     }
 
     /// Do `operations` to the session of the pack in `folder`, all of them or none, and show what it then holds; nothing is written, and a refusal is its sentence and leaves the session and the screen as they were.
-    pub(super) fn do_in_the_map_session(
+    pub(super) fn apply_in_map_session(
         &mut self,
         folder: &Path,
         operations: &[Operation],

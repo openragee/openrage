@@ -398,7 +398,7 @@ fn extents_for(base: &CMapData, after: &CMapData, boxes: &Boxes) -> Option<Exten
         index += 1;
         otherwise.contains(&(index - 1))
     });
-    Extents::of(base).state(&mut held).ok()?;
+    Extents::of(base).apply_to(&mut held).ok()?;
     grow_extents(&mut held, |hash| boxes.get(&hash).copied());
     Some(Extents::of(&held))
 }

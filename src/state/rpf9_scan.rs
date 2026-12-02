@@ -388,8 +388,8 @@ pub(crate) mod rpf9_table;
 mod ciphered;
 #[cfg(test)]
 pub(crate) use ciphered::decipher_entry;
-pub(crate) use ciphered::remember_ciphered;
 use ciphered::{ciphered_payload, take_ciphered};
+pub(crate) use ciphered::{forget_ciphered, remember_ciphered};
 
 #[path = "rpf9_scan_payload.rs"]
 mod payload;

@@ -61,7 +61,7 @@ fn can_delete(state: &AppState, target: &Target) -> Result<(), &'static str> {
     }
 }
 
-fn said(state: &mut AppState, done: Result<String, String>) {
+fn show_result_toast(state: &mut AppState, done: Result<String, String>) {
     match done {
         Ok(said) => state.show_info_toast(said),
         Err(e) => state.show_error_toast(e),
@@ -74,7 +74,7 @@ fn copy(state: &mut AppState, target: &Target, cut: bool) {
         Target::Records(doc) if !cut => state.copy_records(*doc),
         _ => return,
     };
-    said(state, done);
+    show_result_toast(state, done);
 }
 
 fn paste(state: &mut AppState, target: &Target) {
@@ -86,7 +86,7 @@ fn paste(state: &mut AppState, target: &Target) {
         }
         Target::Records(doc) => {
             let done = state.paste_records(doc);
-            said(state, done);
+            show_result_toast(state, done);
         }
         _ => {}
     }
@@ -103,7 +103,7 @@ fn delete(state: &mut AppState, target: &Target) {
         }
         &Target::Records(doc) => {
             let done = state.delete_records(doc);
-            said(state, done);
+            show_result_toast(state, done);
         }
         &Target::Particle { doc, id } => hierarchy::delete_particle_row(state, doc, id),
         Target::Garments(garments) => state.remove_garments(garments.clone()),

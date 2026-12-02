@@ -35,6 +35,85 @@ pub struct Measure {
     pub drawables: Vec<Drawable>,
 }
 
+/// Pixel format of a measured texture, matching engine variants directly while preserving unknown labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TextureFormat {
+    Dxt1,
+    Dxt3,
+    Dxt5,
+    Dxn,
+    Bc7,
+    Other(String),
+}
+
+impl TextureFormat {
+    /// Whether the game's own clothing peds store textures in this format.
+    pub fn is_clothing(&self) -> bool {
+        matches!(self, Self::Dxt1 | Self::Dxt3 | Self::Dxt5 | Self::Dxn)
+    }
+
+    /// Whether the texture is stored as BC7.
+    pub fn is_bc7(&self) -> bool {
+        matches!(self, Self::Bc7)
+    }
+
+    /// The engine's spelling of this format (`DXT1`, `DXT5`, `BC7`, `A8R8G8B8`).
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Dxt1 => "DXT1",
+            Self::Dxt3 => "DXT3",
+            Self::Dxt5 => "DXT5",
+            Self::Dxn => "DXN",
+            Self::Bc7 => "BC7",
+            Self::Other(name) => name.as_str(),
+        }
+    }
+
+    /// Parses an engine format spelling (`DXT1`, `DXT5`, `BC7`, `A8R8G8B8`).
+    pub fn from_name(name: impl Into<String>) -> Self {
+        let name = name.into();
+        match name.as_str() {
+            "DXT1" => Self::Dxt1,
+            "DXT3" => Self::Dxt3,
+            "DXT5" => Self::Dxt5,
+            "DXN" => Self::Dxn,
+            "BC7" => Self::Bc7,
+            _ => Self::Other(name),
+        }
+    }
+}
+
+impl From<GrcTextureFormat> for TextureFormat {
+    fn from(format: GrcTextureFormat) -> Self {
+        match format {
+            GrcTextureFormat::DXT1 => Self::Dxt1,
+            GrcTextureFormat::DXT3 => Self::Dxt3,
+            GrcTextureFormat::DXT5 => Self::Dxt5,
+            GrcTextureFormat::DXN => Self::Dxn,
+            GrcTextureFormat::BC7 => Self::Bc7,
+            other => Self::Other(format_name(other)),
+        }
+    }
+}
+
+impl std::fmt::Display for TextureFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for TextureFormat {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TextureFormat {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Self::from_name)
+    }
+}
+
 /// One texture of a dictionary, as it is stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Texture {
@@ -43,7 +122,7 @@ pub struct Texture {
     pub height: u32,
     pub mips: u32,
     /// The pixel format by the engine's name, `DXT1`, `DXT5`, `BC7`, `A8R8G8B8`.
-    pub format: String,
+    pub format: TextureFormat,
 }
 
 /// One drawable of a model file.
@@ -212,7 +291,7 @@ fn textures<'a, T: TextureSource + Named + 'a>(
                 width,
                 height,
                 mips: texture.stored_levels(),
-                format: format_name(texture.pixel_format()),
+                format: TextureFormat::from(texture.pixel_format()),
             }
         })
         .collect()

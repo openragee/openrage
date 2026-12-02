@@ -34,6 +34,15 @@ pub struct Limits {
     pub memory_pages: u32,
 }
 
+impl Limits {
+    /// Enforce [`Self::memory_pages`] on a [`wasmi::Store`].
+    pub(crate) fn store_limits(&self) -> wasmi::StoreLimits {
+        wasmi::StoreLimitsBuilder::new()
+            .memory_size((self.memory_pages as usize).saturating_mul(65_536))
+            .build()
+    }
+}
+
 impl Default for Limits {
     /// 10 million instructions stops a spin in milliseconds; 256 pages is 16 MiB.
     fn default() -> Self {
@@ -267,6 +276,7 @@ struct State<'p, G: WriteGate> {
     /// The files `write_files` kept, for the embedder to apply together when the run ends.
     transaction: Option<Transaction>,
     failures: Vec<Failure>,
+    limits: wasmi::StoreLimits,
 }
 
 impl<G: WriteGate> State<'_, G> {
@@ -384,8 +394,10 @@ impl Runtime {
                 touched: false,
                 transaction: None,
                 failures: Vec::new(),
+                limits: self.limits.store_limits(),
             },
         );
+        store.limiter(|state| &mut state.limits);
         if let Some(fuel) = self.limits.fuel {
             store
                 .set_fuel(fuel)

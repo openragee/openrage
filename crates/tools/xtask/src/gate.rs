@@ -182,6 +182,24 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     let ran = run_all(in_tier, &tier, filters, &logs);
     let tested = started.elapsed();
 
+    // ⚠ `or-io-macros` verifies #[record] layout refusals via `compile_fail` doctests in
+    // `or-io/src/decl/refusals.rs`; run `or-io` doctests whenever either crate is in scope.
+    let run_or_io_docs = filters.is_empty()
+        && match &scope {
+            Scope::Workspace => true,
+            Scope::Packages(pkgs) => pkgs.iter().any(|p| p == "or-io" || p == "or-io-macros"),
+            Scope::Nothing => false,
+        };
+    let docs_ok = if run_or_io_docs {
+        let status = Command::new("cargo")
+            .args(["test", "--doc", "-p", "or-io"])
+            .status()
+            .context("could not run cargo test --doc -p or-io")?;
+        status.success()
+    } else {
+        true
+    };
+
     let linted = match &mut clippy {
         Some(clippy) => clippy.wait()?.success(),
         None => true,
@@ -250,7 +268,7 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
             (Some(_), false) => "; clippy failed",
         }
     );
-    Ok(if failed == 0 && linted {
+    Ok(if failed == 0 && linted && docs_ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

@@ -86,10 +86,10 @@ fn where_nothing_stands_in_the_light_the_traced_mask_lights_the_frame_as_the_sha
         }
         let traced = TracedMask::new(device, queue, Arc::clone(&walk), Arc::clone(&arena), 1);
         scene.trace_with(Some(traced.expect("the device runs the walk")));
-        while scene.traced_state() == Some(None) {
+        while scene.traced_state() == TracedState::Building {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(scene.traced_state(), Some(Some(Ok(()))));
+        assert_eq!(scene.traced_state(), TracedState::Ready);
     };
     let Some(traced) = frames_on(test, floor_alone(), &skies, hand) else {
         return;

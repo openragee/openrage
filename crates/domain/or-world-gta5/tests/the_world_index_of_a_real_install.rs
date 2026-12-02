@@ -6,8 +6,7 @@
 //! ⚠ Needs an install: without one each test records a skip and has checked nothing. Each reads
 //! every map, type file and bound of the install once, which is why it is in the slow tier.
 
-mod forest_fixture;
-mod world_fixture;
+use or_world_gta5::test_fixtures::{forest_fixture, world_fixture};
 
 use std::path::PathBuf;
 use std::sync::Arc;

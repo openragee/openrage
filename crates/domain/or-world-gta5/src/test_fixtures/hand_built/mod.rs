@@ -3,8 +3,6 @@
 //! interior over a level floor, a drawable for each archetype that draws, the texture
 //! dictionaries its surfaces ask through, and two maps that state far lights and occluders.
 
-#![allow(dead_code)]
-
 use glam::Vec3;
 use or_io::codec::mesh::{GrcDataSize, GrcFvfChannel, VertexLayout};
 use or_io::decl::{File, Gen8, Hash32, Shared};
@@ -21,15 +19,16 @@ use or_io::meta::{build_library, write_meta_binary, BinaryFormat, MetaInstance, 
 use or_world::contract::WorldSpec;
 use or_world::kit::{FindAt, Fixture, Grounded, HeldBack, InteriorAt, Ladder, Lit, Scene, Timed};
 use or_world::model::SwitchId;
-use or_world_gta5::state::{flags as group_flags, NOT_BY_DEFAULT};
-use or_world_gta5::{Gta5Title, LEGACY};
 
-use crate::forest_fixture::{
+use crate::state::{flags as group_flags, NOT_BY_DEFAULT};
+use crate::{Gta5Title, LEGACY};
+
+use super::forest_fixture::{
     arch, ent, install, manifest_bytes, map_around, map_file, types_file, Arch, Ent, Files, MapOf,
     LOD,
 };
-use crate::world_fixture::Span;
-use crate::world_fixture::{cube, hash, level_square, mesh_bound_bytes};
+use super::world_fixture::Span;
+use super::world_fixture::{cube, hash, level_square, mesh_bound_bytes};
 
 pub mod layers;
 

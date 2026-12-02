@@ -4,7 +4,7 @@
 //! ⚠ Every height expected is the one the file holds for its vertices, which sixteen bits an axis
 //! moved from where the fixture put them, and every file expected is named from the fixture.
 
-mod world_fixture;
+use or_world_gta5::test_fixtures::world_fixture;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;

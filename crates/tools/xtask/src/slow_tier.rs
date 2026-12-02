@@ -31,8 +31,34 @@ const ALWAYS_DEFAULT: &[&str] = &[
     "i18n::",
     "shell_budget",
     "suppressions",
+    "state::vfs_session::tests",
     "self_check::judged_without_an_install",
 ];
+
+/// Workspace-wide source-scanning test binaries in lower crates (`or-io`,
+/// `or-test-support`) that scan `.rs` files across `crates/` and `src/`.
+///
+/// ⚠ Kept out of the slow tier so `just ready` and `cargo nextest run` never
+/// skip them, and built by `gate.rs` whenever any `.rs` file changes even if
+/// their owning crate is not in the affected package set.
+pub(crate) const WORKSPACE_SOURCE_SCANS: &[(&str, &str)] = &[
+    ("or-io", "a_paging_base_is_named_and_never_spelled"),
+    ("or-io", "what_still_names_the_envelope"),
+    (
+        "or-test-support",
+        "no_test_leaves_a_folder_in_the_temporary_folder",
+    ),
+    ("or-test-support", "the_ledger_is_the_only_way_to_skip"),
+];
+
+fn is_workspace_source_scan(binary: &str) -> bool {
+    WORKSPACE_SOURCE_SCANS.iter().any(|(package, test)| {
+        binary
+            .strip_prefix(package)
+            .and_then(|rest| rest.strip_prefix("::"))
+            == Some(*test)
+    })
+}
 
 /// Binaries that are slow whatever a run timed them at.
 ///
@@ -110,7 +136,9 @@ fn slow_modules(tests: &[Timed], budget: f64) -> BTreeSet<(String, String)> {
         if left <= budget {
             break;
         }
-        if binary == APP && ALWAYS_DEFAULT.iter().any(|kept| module.starts_with(kept)) {
+        if (binary == APP && ALWAYS_DEFAULT.iter().any(|kept| module.starts_with(kept)))
+            || is_workspace_source_scan(binary)
+        {
             continue;
         }
         left -= seconds;
@@ -340,6 +368,33 @@ mod tests {
         assert!(!slow.contains(&(APP.to_string(), "doc_counts".to_string())));
         assert!(slow.contains(&(APP.to_string(), "state::walks".to_string())));
         assert!(slow.contains(&("lib".to_string(), "doc_counts".to_string())));
+    }
+
+    #[test]
+    fn workspace_source_scans_stay_in_the_default_tier_whatever_they_cost() {
+        let mut tests: Vec<Timed> = WORKSPACE_SOURCE_SCANS
+            .iter()
+            .map(|(package, test)| timed(&format!("{package}::{test}"), "a_scan", 60.0))
+            .collect();
+        tests.push(timed("or-io::ycd_encode", "slow_one", 60.0));
+        let slow = slow_modules(&tests, 0.0);
+        for (package, test) in WORKSPACE_SOURCE_SCANS {
+            let binary = format!("{package}::{test}");
+            assert!(
+                !slow.contains(&(binary.clone(), String::new())),
+                "{binary} must stay in the default tier"
+            );
+        }
+        assert!(slow.contains(&("or-io::ycd_encode".to_string(), String::new())));
+
+        // ⚠ The block of `.config/nextest.toml` in the tree agrees, so a hand-edited
+        // or recorded tier never silently demotes a workspace-wide source scan.
+        let config = include_str!("../../../../.config/nextest.toml");
+        let stated = SlowTier::parse(config);
+        for (package, test) in WORKSPACE_SOURCE_SCANS {
+            let binary = format!("{package}::{test}");
+            assert!(!stated.whole(&binary), "{binary} is in the slow tier");
+        }
     }
 
     #[test]

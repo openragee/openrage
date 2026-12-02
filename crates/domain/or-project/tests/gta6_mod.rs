@@ -8,14 +8,8 @@ use std::path::{Path, PathBuf};
 
 use or_io::container::rpf::gta6_patch::read_row_by_chunks;
 use or_io::container::rpf::{decode_masked, is_masked, Gta6Mount, GtaViKeys};
+use or_io::test_fixtures::rpf9_fixture::{self as fixture, Body};
 use or_project::gta6_mod::{install, installed, plan_install, uninstall_all, ModFile, ModPackage};
-
-// The archive the or-cli verbs are tested on, laid out by hand and enciphered under a synthetic key.
-#[allow(dead_code)]
-#[path = "../../../tools/or-cli/src/rpf9_fixture.rs"]
-mod fixture;
-
-use fixture::Body;
 
 /// Bytes no DEFLATE level shrinks much.
 fn noise(len: usize) -> Vec<u8> {

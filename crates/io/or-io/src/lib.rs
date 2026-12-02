@@ -44,6 +44,8 @@ pub mod rdr2;
 #[cfg(feature = "rel")]
 pub mod rel;
 pub mod social_club_metadata;
+#[cfg(feature = "made-up")]
+pub mod test_fixtures;
 pub mod water_map;
 pub mod world_blanket;
 pub mod write;

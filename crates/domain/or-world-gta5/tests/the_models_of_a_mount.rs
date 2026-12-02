@@ -4,7 +4,7 @@
 //! ⚠ Every expected value is computed from the fixture's own lists: which declaration, map and file wins by the order the
 //! archives mount in, a count by adding what the winning maps place, a size from the box a type file was written with.
 
-mod world_fixture;
+use or_world_gta5::test_fixtures::world_fixture;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

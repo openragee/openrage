@@ -4,7 +4,7 @@
 //! ⚠ Every expected value is computed from the fixture's own lists: a hash by the hash function, a spelling by formatting it, a
 //! heading by the function a script's heading is read with, a height from the bound the fixture built.
 
-mod world_fixture;
+use or_world_gta5::test_fixtures::world_fixture;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

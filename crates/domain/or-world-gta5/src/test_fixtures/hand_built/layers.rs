@@ -3,6 +3,7 @@
 
 use std::mem::size_of;
 
+use crate::layers;
 use glam::Vec3;
 use or_io::decl::{Element, File, Owned, Param, Plain, Raw};
 use or_io::gta5::navmesh::CHUNK_BYTES;
@@ -11,9 +12,8 @@ use or_io::gta5::{
     CPathNodeLink, CPathRegion, PgBasePageMap, SubArray, TAdjPoly, TNavMeshPoly, Vector3,
 };
 use or_world::kit::LayerAt;
-use or_world_gta5::layers;
 
-use crate::forest_fixture::Files;
+use super::super::forest_fixture::Files;
 
 /// Where every layer of the install is asked from: the yard, two metres over its floor.
 pub const AT: Vec3 = Vec3::new(-5000.0, 0.0, 5.0);

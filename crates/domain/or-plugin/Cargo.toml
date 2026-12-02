@@ -27,6 +27,8 @@ or-io.workspace = true
 wasmi = "2.0"
 
 [dev-dependencies]
+# The guest half of the plugin ABI, compiled for the host to hold its codec to the host's.
+or-plugin-guest = { path = "../../../plugins/guest" }
 # Guest fixtures are written as WAT in the tests, so what is being executed is
 # readable beside the assertion rather than a byte array.
 wat = "1"

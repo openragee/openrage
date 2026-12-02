@@ -3,9 +3,8 @@
 //! models, places and fades, and the same models waited for.
 
 mod compare;
-mod forest_fixture;
-mod hand_built;
-mod world_fixture;
+
+use or_world_gta5::test_fixtures::{forest_fixture, hand_built, world_fixture};
 
 use std::sync::Arc;
 

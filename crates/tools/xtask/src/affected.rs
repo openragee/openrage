@@ -133,7 +133,13 @@ pub enum Scope {
     /// Nothing differs.
     Nothing,
     Workspace,
-    Packages(BTreeSet<String>),
+    Packages {
+        packages: BTreeSet<String>,
+        /// Whether any `.rs` file differs from the merge base: workspace-wide
+        /// source-scanning tests in lower crates still apply when a higher crate
+        /// or the app changes.
+        rust_changed: bool,
+    },
 }
 
 /// The packages the tree at `root` touches since its merge base with `since`; the workspace with no merge base.
@@ -145,13 +151,21 @@ pub fn scope(root: &Path, since: &str) -> Result<Scope> {
     if files.is_empty() {
         return Ok(Scope::Nothing);
     }
+    let rust_changed = has_rust_change(&files);
     let workspace = Workspace::read(root)?;
     Ok(
         match workspace.affected(&files, |name| sources_naming(root, name)) {
-            Some(packages) if packages.len() < workspace.members() => Scope::Packages(packages),
+            Some(packages) if packages.len() < workspace.members() => Scope::Packages {
+                packages,
+                rust_changed,
+            },
             _ => Scope::Workspace,
         },
     )
+}
+
+fn has_rust_change(files: &[String]) -> bool {
+    files.iter().any(|file| file.ends_with(".rs"))
 }
 
 /// The files that differ from the merge base with `since`, untracked ones included; `None` with no merge base.
@@ -269,5 +283,18 @@ mod tests {
         // A member's own manifest is that member's.
         let hit = ws.affected(&files(&["crates/runtime/or-anim/Cargo.toml"]), |_| vec![]);
         assert_eq!(names(hit), ["openrage", "or-anim"]);
+    }
+
+    #[test]
+    fn rust_changes_are_detected_by_extension() {
+        assert!(has_rust_change(&files(&["src/state/vfs_session.rs"])));
+        assert!(has_rust_change(&files(&[
+            "docs/direction/Roadmap.md",
+            "crates/domain/or-maps/src/lib.rs",
+        ])));
+        assert!(!has_rust_change(&files(&[
+            "docs/direction/Roadmap.md",
+            "justfile",
+        ])));
     }
 }

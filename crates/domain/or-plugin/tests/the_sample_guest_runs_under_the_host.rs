@@ -18,10 +18,8 @@ use or_plugin::{
     abi, AcceptsAnything, AlwaysWritable, Capability, Grants, Limits, Runtime, Subject,
 };
 
-/// The guest library's codec, compiled for the host; its host calls exist only on wasm32.
-#[allow(dead_code)]
-#[path = "../../../../plugins/guest/src/lib.rs"]
-mod guest;
+// The guest library's codec, compiled for the host; its host calls exist only on wasm32.
+use or_plugin_guest as guest;
 
 const WASM32: &str = "wasm32-unknown-unknown";
 

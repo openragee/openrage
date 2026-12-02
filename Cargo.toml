@@ -417,6 +417,8 @@ tempfile.workspace = true
 or-test-support.workspace = true
 # The made-up tables file and coded bodies the texture pack's labels are tested on.
 or-io = { workspace = true, features = ["made-up"] }
+# Hand-built GTA V installs, maps, type files and catalogues for the World screen tests.
+or-world-gta5 = { workspace = true, features = ["made-up"] }
 # Indexes made up by hand, which the tests of the World screen build their worlds from.
 or-world-gta6 = { workspace = true, features = ["made-up"] }
 # A GTA VI model's pass taken as still being built, for the tests of a frame drawn meanwhile.

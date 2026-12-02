@@ -31,6 +31,8 @@ tracing.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# Hand-built GTA V installs for the first-edit tests.
+or-world-gta5 = { workspace = true, features = ["made-up"] }
 tempfile.workspace = true
 or-test-support.workspace = true
 # The mounted install the map files are measured on.

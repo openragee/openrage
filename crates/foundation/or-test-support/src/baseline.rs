@@ -1,9 +1,6 @@
 //! Behaviour baselines: a digest of what a consumer makes of each corpus
 //! file, recorded from one `main` revision by `just baselines-record` into
 //! `openrage-corpus/baselines` and compared on every later run.
-//!
-//! ⚠ Shared by path with the other consumer crates' suites, so every item
-//! here has a caller in each of them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -106,7 +103,7 @@ fn directory(manifest_dir: &str) -> (Option<PathBuf>, bool) {
     if let Some(raw) = std::env::var_os(DIR_ENV).filter(|v| !v.is_empty()) {
         return (Some(PathBuf::from(raw)), true);
     }
-    let found = or_test_support::workspace_root(manifest_dir).and_then(|root| {
+    let found = crate::workspace_root(manifest_dir).and_then(|root| {
         root.ancestors()
             .skip(1)
             .map(|dir| dir.join("openrage-corpus").join("baselines"))
@@ -254,13 +251,13 @@ pub fn settle(manifest_dir: &str, kind: &str, now: &BTreeMap<Key, Now>) {
         return;
     }
     let Some(path) = dir.map(|d| d.join(format!("{kind}.tsv"))) else {
-        return or_test_support::skip_corpus(&what, "no openrage-corpus/baselines is staged");
+        return crate::skip_corpus(&what, "no openrage-corpus/baselines is staged");
     };
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if named => panic!("{what}: {DIR_ENV} names {}: {e}", path.display()),
         Err(_) => {
-            return or_test_support::skip_corpus(
+            return crate::skip_corpus(
                 &what,
                 format_args!("no record at {}; run just baselines-record", path.display()),
             )

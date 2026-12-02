@@ -31,6 +31,8 @@ zip = { workspace = true, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# The synthetic RPF9 archive builder the GTA VI mod tests build archives from.
+or-io = { workspace = true, features = ["made-up"] }
 # The shared corpus: real `.ytd` and `.ydr` files for the reload check.
 or-test-support.workspace = true
 # The zlib chunks of the synthetic RPF9 archives the GTA VI project tests lay out.

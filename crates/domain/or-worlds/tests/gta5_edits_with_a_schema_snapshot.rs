@@ -3,12 +3,7 @@
 //!
 //! ⚠ A binary of its own: a snapshot is installed once a process, so no test beside these may want none.
 
-#[path = "../../or-world-gta5/tests/forest_fixture/mod.rs"]
-mod forest_fixture;
-#[path = "../../or-world-gta5/tests/hand_built/mod.rs"]
-mod hand_built;
-#[path = "../../or-world-gta5/tests/world_fixture/mod.rs"]
-mod world_fixture;
+use or_world_gta5::test_fixtures::{hand_built, world_fixture};
 
 mod edit_fixture;
 

@@ -2,16 +2,14 @@
 //! baseline was recorded: every LOD, with its textures, composed as
 //! `openrage-cli mesh export` composes it.
 
-mod baseline;
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use baseline::{Key, Now};
 use or_interchange::gltf::{self, Container};
 use or_interchange::{ExtractOptions, LodSelection, SceneBuilder};
 use or_io::decl::Gen8;
 use or_io::gta5::{File, GtaDrawable, GtaFragType, PgDictionary, RmcDrawable};
+use or_test_support::baseline::{self, Key, Now};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
 const KIND: &str = "glb";

@@ -14,11 +14,6 @@
 //!
 //! ⚠ A map is keyed by its row of the linked index behind the contract, and by its name in the world index and the forest.
 
-// The fixtures of `tests_support` name this crate by its own name, so the crate that resolves
-// what the index states includes the file by path for its tests.
-#[cfg(test)]
-extern crate self as or_world_gta5;
-
 pub mod archetype_assets;
 pub mod archetypes;
 pub mod catalogue;
@@ -62,10 +57,11 @@ pub mod world_index;
 pub mod write;
 pub mod xml;
 
+#[cfg(any(test, feature = "made-up"))]
+pub mod test_fixtures;
+
 #[cfg(test)]
-// Each of the two crates that include the file builds on a part of it.
-#[allow(dead_code)]
-mod tests_support;
+pub(crate) use test_fixtures::tests_support;
 
 mod beside;
 mod body;

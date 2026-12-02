@@ -24,10 +24,7 @@ pub mod rules;
 
 // The fixtures of the world index's own tests, which the resolver's and the census's build on.
 #[cfg(test)]
-#[path = "../../or-world-gta5/src/tests_support.rs"]
-// Each of the two crates that include the file builds on a part of it.
-#[allow(dead_code)]
-mod tests_support;
+pub(crate) use or_world_gta5::test_fixtures::tests_support;
 
 pub use census::{Census, Coverage, PhysicsRivals, TextureSources};
 pub use export::{export, ExportError, Exported, MANIFEST};

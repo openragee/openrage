@@ -126,4 +126,4 @@ tempfile.workspace = true
 # ⚠ Only features something else in the workspace also enables: one only this
 # line turns on makes `cargo test --workspace` build `or-io` and everything
 # above it differently from `cargo test --bin openrage`.
-or-io = { path = ".", features = ["authoring", "awc", "fxc", "gfx", "gta6", "meta", "mmap", "rayon", "rel"] }
+or-io = { path = ".", features = ["authoring", "awc", "fxc", "gfx", "gta6", "made-up", "meta", "mmap", "rayon", "rel"] }

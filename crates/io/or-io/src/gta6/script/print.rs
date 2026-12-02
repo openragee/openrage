@@ -17,20 +17,42 @@
 //! float, never a conversion. A conversion is a call, `i32_to_f32(x)`. True C# writes
 //! `as_f32(x)` for the first, so that a cast there always converts.
 
+#[path = "print_bare.rs"]
+mod bare;
 #[path = "print_sugar.rs"]
 mod constructs;
+#[path = "print_csharp.rs"]
+mod csharp;
+#[path = "print_enums.rs"]
+pub(super) mod enums;
+#[path = "print_inlined.rs"]
+mod inlined;
+#[path = "print_async.rs"]
+mod iterators;
 #[path = "print_lambda.rs"]
 mod lambda;
 #[path = "print_lay.rs"]
 mod lay;
+#[path = "print_legend.rs"]
+mod legend;
 #[path = "print_member.rs"]
 mod members;
+#[path = "print_natives.rs"]
+mod natives;
+pub(super) use natives::axis;
 #[path = "print_old.rs"]
 mod old;
+#[path = "print_property.rs"]
+mod property;
+#[cfg(test)]
+pub(super) use property::declared_accessors;
+pub(super) use property::{indexer, indexer_part, IndexerPart};
+#[path = "print_prelude.rs"]
+pub mod prelude;
 #[path = "print_spell.rs"]
 mod spell;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 use super::class::{Method, Role};
@@ -50,10 +72,14 @@ use super::project::{Param, TypeFacts};
 use super::tree;
 use super::{Context, Level, Options, Pass, Project, Stats};
 
+pub(in crate::gta6::script) use bare::own_method;
 pub(super) use constructs::{made_in_place, Tally};
+pub(super) use csharp::{declared_name, header_len, ident, shortened, Spelling};
+pub(crate) use iterators::filled_said;
 use lambda::*;
 pub(super) use lambda::{
-    bound_in_place, kind_types, method_hiding, method_in, types_of, unimported, Hidden, Lambdas,
+    bare_elsewhere, bound_in_place, bound_in_place_with, in_place_of, kind_types, method_hiding,
+    method_in, types_of, unimported, Hidden, Lambdas,
 };
 
 /// The strength a unary operator and a cast bind at, above every binary operator.
@@ -140,10 +166,34 @@ const DERIVED: &str = "a variable named otherwise than by its slot (p1, local_2,
                        it only counts a loop, loops side by side sharing one; a lambda's variable \
                        that would hide its binder's object is its slot name and the lambda's \
                        offset (local_0_00277D), and a local past the frame's slots holds a field \
-                       of a closure that is not written; no list names a variable";
+                       of a closure that is not written, or of the state machine of the async \
+                       method it is in; no list names a variable";
 
-/// The comment that says what the words of a file mean, by the passes that write them.
+/// What a header says of the names a program's virtual slots take, where `slot-names` is on.
+const SLOTS: &str = "a virtual slot of a program's types is named as the slot of a base, an \
+                     interface or a generic type it is one method with, or by a runtime method a \
+                     vtable holds; a likely reading, off with --no slot-likely, names one by shape \
+                     alone, as another slot of its type that holds the same function, as the one \
+                     member of its shape no other slot of its interface is, or by its \
+                     interface's order";
+
+/// The comment that says what every word the passes on write means, a natives list's types aside.
+#[cfg(test)]
 fn words(options: &Options) -> String {
+    worded(options, false)
+}
+
+/// [`words`], with what a natives list's types say where `typed` says the list states any.
+#[cfg(test)]
+fn worded(options: &Options, typed: bool) -> String {
+    lay::comment(
+        &format!("words: {}.", said_words(options, typed).join("; ")),
+        0,
+    )
+}
+
+/// Each sentence of what the words of a file mean whose form the passes on write, with what a natives list's types say where `typed` says the list states any.
+fn said_words(options: &Options, typed: bool) -> Vec<&'static str> {
     let mut said: Vec<&str> = WORDS.to_vec();
     if options.on(Pass::Fields) {
         said.push(MEMBER);
@@ -157,6 +207,12 @@ fn words(options: &Options) -> String {
     }
     if options.on(Pass::HashValues) {
         said.push(LISTED);
+    }
+    if options.on(Pass::NativeTypes) && typed {
+        said.push(natives::STATED);
+    }
+    if options.on(Pass::NativeTypes) {
+        said.push(natives::MEMBERS);
     }
     if options.on(Pass::Signs) {
         said.push(NARROW);
@@ -172,11 +228,83 @@ fn words(options: &Options) -> String {
     }
     if options.on(Pass::Foreach) {
         said.push(ITEM);
+        said.push(super::passes::sugar_statements::UNDISPOSED);
+    }
+    if options.on(Pass::Tails) {
+        said.push(super::passes::structure::LANDED_SAID);
     }
     if options.any(&[Pass::Names, Pass::RoleNames, Pass::NativeParams]) {
         said.push(DERIVED);
     }
-    lay::comment(&format!("words: {}.", said.join("; ")), 0)
+    if options.any(&[Pass::StatedRoles, Pass::AcrossNames]) {
+        said.push(super::passes::names::ROLES_SAID);
+    }
+    if options.on(Pass::ShapeNames) {
+        said.push(super::passes::names::SHAPES_SAID);
+    }
+    if options.on(Pass::Locals) {
+        said.push(super::passes::values::locals::KINDS_SAID);
+    }
+    if options.on(Pass::Inlined) {
+        said.push(super::passes::structure::INLINED_SAID);
+    }
+    if options.on(Pass::ImpliedCasts) {
+        said.push(csharp::IMPLIED);
+    }
+    if options.on(Pass::WidenedInts) && options.on(Pass::Interproc) {
+        said.push(super::passes::types::WIDENED_INTS);
+    }
+    if options.on(Pass::Enums) {
+        said.push(enums::SAID);
+    }
+    if options.on(Pass::Enums) && options.on(Pass::HashValues) {
+        said.push(enums::READ_SAID);
+    }
+    said.extend(filled_said(options));
+    if options.on(Pass::NativeTypes) && typed {
+        said.push(super::project::signatures::STATED_SAID);
+    }
+    if options.on(Pass::SlotNames) {
+        said.push(SLOTS);
+    }
+    // Every local true C# declares at the top is given its zero there.
+    if options.on(Pass::ZeroInit) && true_csharp(options) {
+        said.retain(|said| !said.starts_with("a local declared without"));
+    }
+    said
+}
+
+/// The legend of a text read alone: what the words it uses mean, by the passes on and the names `names` holds; nothing where it uses none of them.
+pub(super) fn legend(options: &Options, names: &Names, header: &str, text: &str) -> String {
+    let mut said = said_words(options, names.natives_typed());
+    // The slots named are counted in the header, not seen in the code.
+    if !header.contains(" slots named") {
+        said.retain(|said| *said != SLOTS);
+    }
+    // The places a natives list typed are named in the header, whatever list this run holds.
+    said.retain(|said| *said != super::project::signatures::STATED_SAID);
+    if header.contains(STATED_BY) {
+        said.push(super::project::signatures::STATED_SAID);
+    }
+    // ⚠ A text read alone has no conventions file: it says itself what each list named, and how.
+    let lists = match names.lists.is_empty() && names.natives.is_none() {
+        true => Vec::new(),
+        false => lists_said(names, options),
+    };
+    legend::legend(&said, text, &lists)
+}
+
+/// The conventions file an export writes beside its sources: every sentence the passes on and the names `names` holds ask for, once, what each list named, and the lines of `more`.
+pub fn conventions(options: &Options, names: &Names, more: &[String]) -> String {
+    let all = said_words(options, names.natives_typed());
+    let mut lists = lists_said(names, options);
+    lists.extend(more.iter().cloned());
+    legend::conventions(options, &all, &lists)
+}
+
+/// The header's line that names the conventions file an export writes beside its sources, `file`.
+pub fn conventions_line(file: &str) -> String {
+    format!("// conventions: `{file}`, beside this file, says what its words mean\n")
 }
 
 /// The runtime's method that makes a `Type` of a type's token, by the path a user's list of the runtime's methods gives it: what C# writes `typeof` for.
@@ -253,6 +381,11 @@ pub fn method(
     method_in(out, method, class, depth, cx, &Lambdas::new());
 }
 
+/// The role `method` is written in as a member of its class.
+pub(super) fn written_role(method: &Method) -> Role {
+    members::written_role(method)
+}
+
 /// Where true C# writes a member among those of its class: constructors, the finalizer, properties, then methods.
 pub(super) fn member_rank(method: &Method) -> u8 {
     members::rank(method)
@@ -266,9 +399,24 @@ pub(super) fn true_csharp(options: &Options) -> bool {
     on.any(|pass| !Pass::BASELINE.contains(&pass))
 }
 
+/// `text`, one method of a file whose static members are named in `statics`, with `this.` left out where C# needs it not.
+pub(super) fn implied_this(text: &str, statics: &BTreeSet<String>) -> String {
+    bare::implied_this(text, statics)
+}
+
+/// The names `text`, a whole file, declares a static member of.
+pub(super) fn statics_of(text: &str) -> BTreeSet<String> {
+    bare::statics(text)
+}
+
 /// A line that stands `indent` levels in, broken where it passes the width; the indentation of its first line is the caller's.
 pub(super) fn laid(text: &str, indent: usize) -> String {
     lay::lay(text, indent)
+}
+
+/// `text`, a file, with each head laid over lines laid again where it now fits.
+pub(super) fn heads_relaid(text: &str) -> String {
+    lay::heads_relaid(text)
 }
 
 /// One comment `indent` levels in, as lines of words no wider than the width, each ended.
@@ -314,7 +462,9 @@ impl<'a> SourceWriter<'a> {
                     by_address: 0,
                     counted: "declared",
                 };
-                header(listing.program, &imports, &read, &self.cx, stats)
+                let mut text = header(listing.program, &imports, &read, &self.cx, stats);
+                text.push_str(&legend(&self.cx.options, self.cx.names, &text, &self.out));
+                text
             }
             false => listing_header(listing, self.cx.names, stats),
         };
@@ -336,7 +486,7 @@ pub(super) struct Read<'r> {
 }
 
 /// The kinds of thing the user's lists gave a name to, in the words a header lists them by.
-fn named_kinds(names: &Names) -> Vec<&'static str> {
+fn named_kinds(names: &Names, likely: bool) -> Vec<&'static str> {
     let held = [
         (!names.programs.is_empty(), "programs"),
         (!names.types.is_empty(), "types"),
@@ -350,7 +500,9 @@ fn named_kinds(names: &Names) -> Vec<&'static str> {
         ),
         (!names.functions.is_empty(), "functions"),
         (
-            !names.texts.is_empty() || !names.texts64.is_empty(),
+            !names.texts.is_empty()
+                || !names.texts64.is_empty()
+                || (likely && !names.likely_texts.is_empty()),
             "the texts of hashes",
         ),
         (
@@ -375,7 +527,7 @@ fn one_line(label: &str) -> String {
     label.replace(['\n', '\r'], " ")
 }
 
-/// The comment a file of true C# opens with: one fact a line, broken where it passes the width, and no line with nothing to say.
+/// The comment a file of true C# opens with, at most six lines: the program, the level, the profile and the passes off, the lists by count, the functions, the imports; the legend follows it.
 // ⚠ No date, no path and no version of the tool: the same input writes the same bytes.
 pub(super) fn header(
     program: u32,
@@ -391,13 +543,17 @@ pub(super) fn header(
     };
     let mut out = String::new();
     let mut say = |text: String| out.push_str(&lay::comment(&text, 0));
+    // ⚠ That nothing of a compiled program was run is the conventions' to say: the line stays one.
+    let front = match read.front {
+        Some(PROGRAM) => ", read from its compiled bytes".to_owned(),
+        Some(LISTING) => ", read from a lifted listing".to_owned(),
+        Some(front) => format!(", read from {front}"),
+        None => String::new(),
+    };
     say(format!(
-        "OpenRage: GTA VI script, program {}",
+        "OpenRage: GTA VI script, program {}{front}",
         named(program)
     ));
-    if let Some(front) = read.front {
-        say(format!("read from: {front}"));
-    }
     let asked = Options::at(cx.options.level).passes;
     let off: Vec<&str> = asked
         .iter()
@@ -409,11 +565,11 @@ pub(super) fn header(
         false => off.join(", "),
     };
     let level = cx.options.level.name();
-    say(format!("level: {level}; passes off: {off}"));
-    if !imports.is_empty() {
-        let imports: Vec<String> = imports.iter().map(|hash| named(*hash)).collect();
-        say(format!("imports: {}", imports.join(", ")));
-    }
+    let profile = match cx.options.level == Level::Source {
+        true => format!("; profile: {}", csharp::profile_said(&cx.options)),
+        false => String::new(),
+    };
+    say(format!("level: {level}{profile}; passes off: {off}"));
 
     let total = read.natives.len() + read.by_address;
     let listed = |hash: &u64| names.native(*hash).is_some();
@@ -425,81 +581,172 @@ pub(super) fn header(
     // by the address of a handler, so those two counts are said of it only where they are not zero.
     let compiled = read.front == Some(PROGRAM);
     let mut shown: Vec<String> = Vec::new();
-    if let Some(db) = &names.natives {
-        shown.push(format!("{by_list} named by `{}`", one_line(db.label())));
+    if names.natives.is_some() {
+        shown.push(format!("{by_list} named by a list"));
     }
     if own > 0 || !compiled {
         let verb = if shown.is_empty() { "named " } else { "" };
         shown.push(format!("{own} {verb}by the program itself"));
     }
     if by_hash > 0 || !compiled {
-        shown.push(format!("{by_hash} shown by hash"));
+        shown.push(format!("{by_hash} by hash"));
     }
     // ⚠ A label is a guess, never a name: it is counted apart from what a natives list names.
     let guessed = (read.natives.keys())
         .filter(|hash| !listed(hash) && names.native_label(**hash).is_some())
         .count();
     if guessed > 0 {
-        let lists: Vec<String> = (names.label_lists.iter())
-            .map(|list| format!("`{}`", one_line(list)))
-            .collect();
-        shown.push(format!(
-            "{guessed} of no name written by a label, a guess, of {}",
-            lists.join(", ")
-        ));
+        shown.push(format!("{guessed} of no name written by a label, a guess"));
     }
     if read.by_address > 0 {
         let by_address = read.by_address;
-        shown.push(format!(
-            "{by_address} shown by the address of their handler"
-        ));
+        shown.push(format!("{by_address} by the address of their handler"));
     }
-    let unlisted = match &names.natives {
-        Some(_) => "",
-        None => "; no natives list names a native",
+    let lists = match (names.lists.len(), &names.natives) {
+        (0, None) => "lists: none".to_owned(),
+        (0, Some(_)) => "lists: 1 of natives".to_owned(),
+        (n, None) => format!("lists: {n} of names"),
+        (n, Some(_)) => format!("lists: {n} of names, 1 of natives"),
     };
-    if total > 0 {
-        let counted = read.counted;
-        say(format!(
-            "natives: {total} {counted}: {}{unlisted}",
-            shown.join(", ")
-        ));
-    }
-    match names.lists.is_empty() {
-        true => say("names: no names list supplied".to_owned()),
-        false => {
-            // A row that is the hash of its name proves itself; any other is the user's word.
-            let labelled = |(n, list): (usize, &String)| match names.rows.get(n) {
-                // A list of words states no hash: a word names only what its own hashes are found to be.
-                _ if names.candidates.get(n).is_some_and(|words| *words > 0) => format!(
-                    "`{}` ({} words with no hash, each a name only of what its own hashes are \
-                     found to be)",
-                    one_line(list),
-                    names.candidates.get(n).copied().unwrap_or(0)
-                ),
-                Some((proved, trusted)) => format!(
-                    "`{}` ({proved} proved by hash, {trusted} on trust{})",
-                    one_line(list),
-                    names.in_place(n)
-                ),
-                None => format!("`{}`", one_line(list)),
+    let natives = match total {
+        0 => String::new(),
+        _ => format!("; natives: {total} {}: {}", read.counted, shown.join(", ")),
+    };
+    let line = format!("{lists}{natives}");
+    let stated = super::project::signatures::stated_places(cx.project, names, &cx.options, program);
+    // ⚠ The places stay on the natives' line, as many as fit, else their count: the conventions
+    // say what a place so named is.
+    say(match stated {
+        Some(places) => {
+            let head = format!("{line};{STATED_BY}: ");
+            let more = match places.len() {
+                1 => 0,
+                n => format!(" and {} more", n - 1).len(),
             };
-            let lists: Vec<String> = names.lists.iter().enumerate().map(labelled).collect();
-            let kinds = named_kinds(names);
-            let kinds = match kinds.split_last() {
-                None => "names".to_owned(),
-                Some((one, [])) => (*one).to_owned(),
-                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-            };
-            say(format!("names: {kinds} from {}", lists.join(", ")));
+            match head.len() + places[0].len() + more <= lay::WIDTH - 3 {
+                true => fitted(head, &places, lay::WIDTH - 3),
+                false => format!("{line}; {} place(s){STATED_BY}", places.len()),
+            }
         }
-    }
+        None => line,
+    });
+    let slots = names.slots.of(program);
+    let slots = match slots.named {
+        0 => String::new(),
+        named => {
+            let likely = slots.standard + slots.shared + slots.left + slots.ordered;
+            format!("; {named} slots named, {likely} of them by a likely reading")
+        }
+    };
     say(format!(
-        "{} function(s), {} with no body; {} goto(s) left",
+        "{} function(s), {} with no body, {} goto(s) left{slots}",
         stats.functions, stats.incomplete, stats.gotos_out
     ));
-    out.push_str(&words(&cx.options));
+    if !imports.is_empty() {
+        let imports: Vec<String> = imports
+            .iter()
+            .map(|hash| short_import(*hash, names))
+            .collect();
+        out.push_str(&imports_line(&imports));
+    }
     out
+}
+
+/// An import as the header names it: by the user's name for it, else by its hash.
+fn short_import(hash: u32, names: &Names) -> String {
+    match names.program(u64::from(hash)) {
+        Some(name) => name.to_owned(),
+        None => format!("0x{hash:08X}"),
+    }
+}
+
+/// The words after which the natives' line of a header names the places a natives list typed, or counts them.
+const STATED_BY: &str = " stated by it";
+
+/// The header's one line of imports: as many as fit the width, and how many more.
+fn imports_line(imports: &[String]) -> String {
+    let mut line = fitted(
+        format!("// imports ({}): ", imports.len()),
+        imports,
+        lay::WIDTH,
+    );
+    line.push('\n');
+    line
+}
+
+/// `head` and as many of `items` as fit in `room` characters, at least one, and how many more.
+fn fitted(head: String, items: &[String], room: usize) -> String {
+    let mut taken = 1;
+    for n in 2..=items.len() {
+        let more = match items.len() - n {
+            0 => 0,
+            left => format!(" and {left} more").len(),
+        };
+        if head.len() + items[..n].join(", ").len() + more > room {
+            break;
+        }
+        taken = n;
+    }
+    let mut line = head + &items[..taken].join(", ");
+    if taken < items.len() {
+        line.push_str(&format!(" and {} more", items.len() - taken));
+    }
+    line
+}
+
+/// What the lists named, a sentence a list: the names lists with the kinds of thing they named and how many rows of each proved themselves, and the natives list by its label.
+fn lists_said(names: &Names, options: &Options) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Some(db) = &names.natives {
+        said.push(format!("natives: named by `{}`", one_line(db.label())));
+    }
+    let lists: Vec<String> = (names.label_lists.iter())
+        .map(|list| format!("`{}`", one_line(list)))
+        .collect();
+    if !lists.is_empty() {
+        said.push(format!(
+            "natives of no name: written by a label, a guess, of {}",
+            lists.join(", ")
+        ));
+    }
+    if names.lists.is_empty() {
+        said.push("names: no names list supplied".to_owned());
+        return said;
+    }
+    // A row that is the hash of its name proves itself; any other is the user's word.
+    let labelled = |(n, list): (usize, &String)| match names.rows.get(n) {
+        // A list of words states no hash: a word names only what its own hashes are found to be.
+        _ if names.candidates.get(n).is_some_and(|words| *words > 0) => format!(
+            "`{}` ({} words with no hash, each a name only of what its own hashes are \
+             found to be)",
+            one_line(list),
+            names.candidates.get(n).copied().unwrap_or(0)
+        ),
+        _ if names.likely_rows.get(n).is_some_and(|rows| *rows > 0) => format!(
+            "`{}` ({} likely text(s), guesses a hash may meet by chance, {})",
+            one_line(list),
+            names.likely_rows.get(n).copied().unwrap_or(0),
+            match options.on(Pass::HashValues) {
+                true => "written where hash-values is on",
+                false => "none written: hash-values is off",
+            }
+        ),
+        Some((proved, trusted)) => format!(
+            "`{}` ({proved} proved by hash, {trusted} on trust{})",
+            one_line(list),
+            names.in_place(n)
+        ),
+        None => format!("`{}`", one_line(list)),
+    };
+    let lists: Vec<String> = names.lists.iter().enumerate().map(labelled).collect();
+    let kinds = named_kinds(names, options.on(Pass::HashValues));
+    let kinds = match kinds.split_last() {
+        None => "names".to_owned(),
+        Some((one, [])) => (*one).to_owned(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    };
+    said.push(format!("names: {kinds} from {}", lists.join(", ")));
+    said
 }
 
 /// The comment a decompiled listing opens with in the form of old.
@@ -623,6 +870,10 @@ enum Work<'b> {
     Until(&'b Expr, usize),
     /// Simple statements a construct holds, a line each.
     Simples(&'b [Stmt], usize),
+    /// The end of what a way out of an inlined call is written for: the label's way out as it was.
+    Exit(tree::Label, Option<&'static str>),
+    /// The end of what a `return` is written for in the local function of an inlined call: as it was.
+    Returned(Option<&'static str>),
 }
 
 /// How the labels of one switch are written.
@@ -635,6 +886,8 @@ enum Labels {
     Hashes,
     /// Members of the enum a field of it is switched on: `E.Member`, each named by a list.
     Members(TypeKey),
+    /// Values of the enum the labels alone give, of a value cast to it: `E.Member`, or `(E)3`.
+    Read(TypeKey),
 }
 
 struct Writer<'a> {
@@ -676,6 +929,14 @@ struct Writer<'a> {
     back: Option<Expr>,
     /// What an `async` method hands back, where its machine proves it: the type its head is written with.
     task: Option<String>,
+    /// The type a natives list names of each local handle of the body being written, where `native-types` is on.
+    handles: HashMap<Var, String>,
+    /// What a jump to each label is written as: a way out of an inlined call is its `return`.
+    exits: HashMap<tree::Label, &'static str>,
+    /// What a jump to the label of code that is a local function's body is written as: the return of its call.
+    tail_exits: HashMap<tree::Label, String>,
+    /// What a `return` is written as in the local function of an inlined call that also returns: the call's truth.
+    returned: Option<&'static str>,
 }
 
 impl<'a> Writer<'a> {
@@ -703,6 +964,10 @@ impl<'a> Writer<'a> {
             bound: None,
             back: None,
             task: None,
+            handles: HashMap::new(),
+            exits: HashMap::new(),
+            tail_exits: HashMap::new(),
+            returned: None,
         }
     }
 
@@ -805,6 +1070,14 @@ impl<'a> Writer<'a> {
                 head.name, head.at
             ),
         };
+        // Under `head-lay` the comment goes on under itself where it passes the width.
+        if self.sharp && self.options.on(Pass::HeadLay) {
+            let said = text.strip_prefix("// ").unwrap_or(&text);
+            for line in lay::comment(said, 0).lines() {
+                self.line(0, line);
+            }
+            return;
+        }
         self.line(0, &text);
     }
 
@@ -860,6 +1133,7 @@ impl<'a> Writer<'a> {
 
     /// The parameters of a head: in true C# a value of several cells once, and the receiver of a method not at all.
     fn params(&mut self, body: &[tree::Stmt]) -> String {
+        self.handles = self.native_handles(body);
         let head = self.head;
         let mut written = Vec::new();
         let mut named: Option<BTreeSet<u32>> = None;
@@ -893,31 +1167,73 @@ impl<'a> Writer<'a> {
         };
         let narrow = narrow.or_else(|| self.returned_whole(value));
         let narrow = narrow.or_else(|| self.returned_zero(value));
+        let narrow = narrow.or_else(|| self.returned_implied(value));
         narrow.unwrap_or_else(|| self.value(value))
     }
 
     /// Writes a body `indent` levels in, under the variables it declares at its top.
     fn block(&mut self, body: &[tree::Stmt], indent: usize) {
+        self.tails(body);
         let placement = placement(body, self.old, self.sharp.then_some(self.head));
         self.sites = placement.sites;
+        let unwritten = self.out_of_sight(body);
         let folds = self.sharp && self.options.on(Pass::InPlace);
         self.tally = folds.then(|| Tally::of(body));
         let mut hoisted: Vec<(String, Vec<String>)> = Vec::new();
-        for var in &placement.hoisted {
+        for var in placement.hoisted.difference(&unwritten) {
             let (ty, name) = (self.declared_type(*var), self.var(*var));
             match hoisted.iter_mut().find(|(held, _)| *held == ty) {
                 Some((_, names)) => names.push(name),
                 None => hoisted.push((ty, vec![name])),
             }
         }
-        for (ty, names) in &hoisted {
+        // ⚠ True C# declares only what its text names: a variable whose every use a construct
+        // took in is declared nowhere, so the body is written first and its declarations put over it.
+        let mark = self.out.len();
+        if self.sharp && self.options.on(Pass::DeclaredUsed) {
+            self.body(body, indent);
+            let written = self.out.split_off(mark);
+            for (_, names) in &mut hoisted {
+                names.retain(|name| named_in(&written, name));
+            }
+            hoisted.retain(|(_, names)| !names.is_empty());
+            let set = |name: &str| assigned_first(&written, name);
+            self.declared(&hoisted, indent, &set);
+            self.out.push_str(&written);
+            return;
+        }
+        self.declared(&hoisted, indent, &|_| false);
+        self.body(body, indent);
+    }
+
+    /// The lines that declare `hoisted`, each type's names together; `set` says of a name that the text assigns it before anything can read it.
+    fn declared(
+        &mut self,
+        hoisted: &[(String, Vec<String>)],
+        indent: usize,
+        set: &dyn Fn(&str) -> bool,
+    ) {
+        // ⚠ C# reads no local before it is assigned on every way there: under `zero-init` each
+        // is given the zero it starts as, which the read-back takes for no statement. The zero
+        // changes nothing the code does, so leaving it out where the text sets the local first
+        // is a choice of how it reads alone.
+        let zero = self.sharp && self.options.on(Pass::ZeroInit);
+        for (ty, names) in hoisted {
             // The form of old holds eight names a line; true C# fills each line to the width.
             let most = if self.sharp { names.len() } else { 8 };
             for few in names.chunks(most.max(1)) {
+                let few: Vec<String> = match zero {
+                    true => (few.iter())
+                        .map(|name| match set(name) {
+                            true => name.clone(),
+                            false => format!("{name} = {}", zero_of(ty)),
+                        })
+                        .collect(),
+                    false => few.to_vec(),
+                };
                 self.line(indent, &format!("{ty} {};", few.join(", ")));
             }
         }
-        self.body(body, indent);
     }
 
     /// Writes `stmts` and everything nested in them.
@@ -930,6 +1246,8 @@ impl<'a> Writer<'a> {
                 Work::Line(indent, text) => self.line(indent, text),
                 Work::Text(indent, text) => self.line(indent, &text),
                 Work::Simples(parts, indent) => self.simples(parts, indent),
+                Work::Exit(label, was) => self.exit_was(label, was),
+                Work::Returned(was) => self.returned = was,
                 Work::Run(stmts, indent) => {
                     if let Some((first, rest)) = stmts.split_first() {
                         // ⚠ Only the form of old pairs the two itself: in true C# a pass says
@@ -1081,14 +1399,21 @@ impl<'a> Writer<'a> {
                 let value = match labels {
                     Labels::Decimal if self.plain => self.value(value),
                     Labels::Decimal => self.switched(value),
+                    // Labels an `int` holds every one of are compared with the `int` itself.
+                    Labels::Hex | Labels::Hashes if self.implies() && csharp::int_labels(cases) => {
+                        self.switched(value)
+                    }
                     Labels::Hex | Labels::Hashes => self.as_uint(bits(value)).0,
-                    Labels::Members(_) => match enum_field(self.project, value) {
-                        Some((_, addr, owner, offset)) => {
-                            let base = self.expr(addr, POSTFIX);
-                            format!("{base}.{}", self.field_name(Some(owner), offset))
+                    Labels::Members(_) if !self.options.on(Pass::Enums) => {
+                        match enum_field(self.project, value) {
+                            Some((_, addr, owner, offset)) => {
+                                let base = self.expr(addr, POSTFIX);
+                                format!("{base}.{}", self.field_name(Some(owner), offset))
+                            }
+                            None => self.switched(value),
                         }
-                        None => self.switched(value),
-                    },
+                    }
+                    Labels::Members(_) | Labels::Read(_) => self.enum_subject(value, labels),
                 };
                 self.line(indent, &format!("switch ({value})"));
                 self.line(indent, "{");
@@ -1097,6 +1422,9 @@ impl<'a> Writer<'a> {
             }
             tree::Stmt::Break => self.line(indent, "break;"),
             tree::Stmt::Continue => self.line(indent, "continue;"),
+            tree::Stmt::Return(_) if self.returned.is_some() => {
+                self.line(indent, self.returned.unwrap_or_default());
+            }
             tree::Stmt::Return(None) => self.line(indent, "return;"),
             // ⚠ An `async` method hands its task back wherever it leaves: with the last such
             // `return` out of sight, one that showed the task would read as the method's result.
@@ -1107,7 +1435,13 @@ impl<'a> Writer<'a> {
                 let value = self.handed_back(value);
                 self.line(indent, &format!("return {value};"));
             }
-            tree::Stmt::Goto(label) => self.line(indent, &format!("goto {label};")),
+            tree::Stmt::Goto(label) => match (self.exits.get(label), self.tail_exits.get(label)) {
+                (Some(exit), _) => self.line(indent, exit),
+                (None, Some(exit)) => self.line(indent, &exit.clone()),
+                (None, None) => self.line(indent, &format!("goto {label};")),
+            },
+            // A label only `goto case` names is written as its case.
+            tree::Stmt::Label(label) if self.tail_exits.contains_key(label) => {}
             tree::Stmt::Label(label) => self.line(indent, &format!("{label}: ;")),
             tree::Stmt::Unreachable if self.plain => self.line(
                 indent,
@@ -1146,6 +1480,9 @@ impl<'a> Writer<'a> {
         let large = labels().any(|label| label.unsigned_abs() > 0x1_0000);
         let fit = labels().all(|label| (-0x8000_0000..0x1_0000_0000i64).contains(label));
         let texts = kind == Kind::Hash && self.options.on(Pass::HashText);
+        if let Some(labels) = self.enum_labels(value, cases) {
+            return labels;
+        }
         // A field of an enum switched on is labelled by its members where a list names every one.
         let on = self.sharp && self.options.on(Pass::Kinds);
         let of = enum_field(self.project, value).filter(|_| on);
@@ -1166,7 +1503,10 @@ impl<'a> Writer<'a> {
 
     /// One label of a switch.
     fn label(&self, value: i64, labels: Labels) -> String {
-        if let Labels::Members(key) = labels {
+        if let Labels::Members(key) | Labels::Read(key) = labels {
+            if self.options.on(Pass::Enums) {
+                return self.enum_label(key, value);
+            }
             let member = self.enum_member(key, value as u64);
             return member.unwrap_or_else(|| value.to_string());
         }
@@ -1175,9 +1515,13 @@ impl<'a> Writer<'a> {
             kind: Kind::U32,
         };
         let text = match labels {
+            // ⚠ A likely text only where any number may be written by one.
+            Labels::Hashes if self.options.on(Pass::HashValues) => {
+                self.names.likely_text(value as u32)
+            }
             Labels::Hashes => self.names.text(value as u32),
-            Labels::Hex if self.listed(&listed) => self.names.text(value as u32),
-            Labels::Decimal | Labels::Hex | Labels::Members(_) => None,
+            Labels::Hex if self.listed(&listed) => self.names.likely_text(value as u32),
+            Labels::Decimal | Labels::Hex | Labels::Members(_) | Labels::Read(_) => None,
         };
         match (labels, text) {
             (Labels::Decimal, _) => value.to_string(),
@@ -1256,9 +1600,14 @@ impl<'a> Writer<'a> {
                     }
                 }
             }
+            tree::Sugar::Yield { .. } if on(Pass::Iterators) && async_await::breaks(sugar) => {
+                self.line(indent, "yield break;");
+            }
             tree::Sugar::Yield { value, .. } if on(Pass::Iterators) => match value.as_slice() {
                 // The one statement that keeps what is yielded says what that is.
-                [Stmt::Assign { value: kept, .. } | Stmt::Store { value: kept, .. }] => {
+                [Stmt::Assign { value: kept, .. }
+                | Stmt::Store { value: kept, .. }
+                | Stmt::StoreBytes { value: kept, .. }] => {
                     let yielded = self.value(kept);
                     self.line(indent, &format!("yield return {yielded};"));
                 }
@@ -1296,6 +1645,9 @@ impl<'a> Writer<'a> {
                     self.lowered(sugar, indent);
                 }
             }
+            tree::Sugar::Inlined { .. } if on(Pass::Inlined) => self.inlined(sugar, indent, work),
+            tree::Sugar::InlinedForeach { .. } => self.inlined_foreach(sugar, indent, work),
+            tree::Sugar::Tail { .. } if on(Pass::Inlined) => self.tail(sugar, indent, work),
             _ => self.lowered(sugar, indent),
         }
     }
@@ -1426,6 +1778,9 @@ impl<'a> Writer<'a> {
                 }
             }
             (ExprSugar::Property, Expr::Call { callee, args, .. }) => {
+                if let Some(read) = self.property_use(e) {
+                    return read;
+                }
                 let called = self.called(callee);
                 let name = match classes::accessor(&called) {
                     Some((_, property)) => property.to_owned(),
@@ -1755,6 +2110,9 @@ impl<'a> Writer<'a> {
     /// `value` as a store of a whole cell takes it: widened where its kind is narrower, since a store reads as wide as its value.
     fn widened(&mut self, value: &Expr) -> String {
         let inner = bits(value);
+        if let Some(whole) = self.stored_whole(inner) {
+            return whole;
+        }
         let kind = self.kind_of(inner);
         let narrow = kind_bytes(&kind).is_some_and(|bytes| bytes < 8);
         match (narrow, kind.is_float()) {
@@ -1844,6 +2202,12 @@ impl<'a> Writer<'a> {
                 };
                 let wide = Some(kind.bytes());
                 let (place, _) = self.place_of(addr, *offset, narrow.is_some(), wide);
+                // A field the text names says the reading a cast would.
+                if let Some(text) =
+                    narrow.and_then(|to| self.store_implied(to, addr, *offset, value))
+                {
+                    return format!("{place} = {text}");
+                }
                 let value = match (narrow, kind, bits(value)) {
                     (Some(to), ..) => self.stored(to, value),
                     // Eight bytes of a number: a bare one would read as the four an `int` takes.
@@ -1851,7 +2215,8 @@ impl<'a> Writer<'a> {
                         let text = self.value(value);
                         // An `(int)` in front already says how the eight bytes come about.
                         // ⚠ The suffix belongs to the number, before a note on what its bits say.
-                        match (text.starts_with('('), text.split_once(" /*")) {
+                        let cast = text.starts_with('(') || text.starts_with("unchecked(");
+                        match (cast, text.split_once(" /*")) {
                             (true, _) => text,
                             (false, Some((number, note))) => format!("{number}L /*{note}"),
                             (false, None) => format!("{text}L"),
@@ -1921,7 +2286,7 @@ impl<'a> Writer<'a> {
             Stmt::Eval(e) => {
                 let assigned = match self.plain {
                     true => None,
-                    false => self.assignment(e),
+                    false => self.assignment(e).or_else(|| self.property_set(e)),
                 };
                 match assigned {
                     Some(text) => text,
@@ -1951,8 +2316,14 @@ impl<'a> Writer<'a> {
                 "default".to_owned()
             }
             _ => {
+                if let Some(member) = self.member_taken(target, value) {
+                    return member;
+                }
                 // A variable of 32 bits holds a constant's bits whatever sign widened them.
                 let kind = self.head.vars.get(&target).map(|info| &info.kind);
+                if let Some(text) = self.assigned_implied(kind, value) {
+                    return text;
+                }
                 let narrow = match kind.is_some_and(spell::narrow_kind) {
                     true => self.narrow(value, true),
                     false => None,
@@ -2007,6 +2378,9 @@ impl<'a> Writer<'a> {
         for (n, arg) in args.iter().enumerate().skip(from) {
             // What the parameter is said first: a float it takes is no `int` without its cast.
             let given = takers.get(n).and_then(|kind| self.given(kind, arg));
+            let given = given.or_else(|| self.native_argument(callee, args, n));
+            // An integer the parameter is says the reading a cast to it would.
+            let given = given.or_else(|| self.assigned_implied(takers.get(n), arg));
             let narrow = match (&given, slots.get(n)) {
                 (None, Some(Some(exact))) => self.narrow(arg, *exact),
                 _ => None,
@@ -2102,11 +2476,12 @@ impl<'a> Writer<'a> {
                 statics,
             } => {
                 let space = if statics { "Static" } else { "Global" };
-                self.member(
-                    program,
-                    format!("{space}_{offset:X}"),
-                    format!("{space}_{program:08X}_{offset:X}"),
-                )
+                // In true C# a program's globals are members of its class, as its functions are.
+                let unnamed = match self.sharp {
+                    true => format!("program_{program:08X}.{space}_{offset:X}"),
+                    false => format!("{space}_{program:08X}_{offset:X}"),
+                };
+                self.member(program, format!("{space}_{offset:X}"), unnamed)
             }
             other => other.to_string(),
         }
@@ -2143,6 +2518,9 @@ impl<'a> Writer<'a> {
     /// The type a variable is declared with where a type must stand: its kind where one is known.
     // ⚠ `var[]` and `var` are no types of C#: true C# says `Cells` and `Cell`, which the header explains.
     fn declared_type(&self, var: Var) -> String {
+        if let Some(handle) = self.handles.get(&var) {
+            return handle.clone();
+        }
         let (cell, cells) = match self.sharp {
             true => ("Cell", "Cells"),
             false => ("var", "var[]"),
@@ -2225,6 +2603,12 @@ impl<'a> Writer<'a> {
             Expr::Call { callee, args, .. } if self.boxed_equality(callee, args).is_some() => {
                 Kind::Bool
             }
+            // A native a list states the result of yields that kind to C#.
+            Expr::Call {
+                callee, returns, ..
+            } if self.native_result(callee, *returns).is_some() => self
+                .native_result(callee, *returns)
+                .unwrap_or(Kind::Unknown),
             // A native every program only ever tests the result of for zero yields a truth to C#.
             Expr::Call { callee, .. } if self.tested_native(callee) => Kind::Bool,
             Expr::Call {
@@ -2260,6 +2644,25 @@ impl<'a> Writer<'a> {
 
     fn is_truth(&self, e: &Expr) -> bool {
         self.kind_of(e) == Kind::Bool
+    }
+
+    /// [`Self::is_truth`], or under `truth-ops` a bitwise operator of two truths, which C# writes as a `bool` of `bool`s.
+    // ⚠ A comparison is 1 or 0, so `(a == 0 | b == 0) != 0` is `a == 0 | b == 0`: C# compares
+    // no `bool` with an `int`.
+    fn truthy(&self, e: &Expr) -> bool {
+        let written = |e: &Expr| match e {
+            Expr::Binary { op, .. } if op.is_comparison() => true,
+            e => self.truthy(e),
+        };
+        match e {
+            Expr::Binary {
+                op: BinOp::And | BinOp::Or | BinOp::Xor,
+                l,
+                r,
+                ..
+            } if self.sharp && self.options.on(Pass::TruthOps) => written(l) && written(r),
+            e => self.is_truth(e),
+        }
     }
 
     /// Whether `load` reads the one byte of a field of `owner` the project proves a `bool`, as the byte it is.
@@ -2332,6 +2735,9 @@ impl<'a> Writer<'a> {
             Expr::Call { callee, args, .. } => return self.readable_call(callee, args),
             Expr::Load { ty, addr, offset } => {
                 let (place, binds) = self.place_of(addr, *offset, false, Some(ty.bytes()));
+                if self.reads_as_declared(*ty, addr, *offset) {
+                    return (place, binds);
+                }
                 return self.read_as(*ty, place, binds);
             }
             // Whole cells are a field as wide as the cast says, as `(int)p->f_10` is four bytes.
@@ -2425,6 +2831,22 @@ impl<'a> Writer<'a> {
         if let Expr::Const(c) = inner {
             return self.constant(&reread(to, c));
         }
+        if to == Scalar::F32 {
+            if let Some(component) = self.vector_component(inner) {
+                return component;
+            }
+        }
+        // A narrower integer under this one that C# widens to it unasked is the value alone.
+        if let Expr::Cast { to: under, .. } = inner {
+            let integers = to.kind().is_integer() && under.kind().is_integer();
+            if self.implies()
+                && integers
+                && under.bytes() < to.bytes()
+                && csharp::widens(*under, to)
+            {
+                return self.spelled(inner);
+            }
+        }
         // A field read as an integer of its own width says that width by the cast alone.
         if let Expr::ExtractBytes {
             value,
@@ -2488,7 +2910,7 @@ impl<'a> Writer<'a> {
                     l,
                     r,
                     ..
-                } if is_zero(r) && self.is_truth(unread(l)) => {
+                } if is_zero(r) && self.truthy(unread(l)) => {
                     not ^= *op == BinOp::Eq;
                     e = unread(l);
                 }
@@ -2523,7 +2945,7 @@ impl<'a> Writer<'a> {
                 let test = if not { "==" } else { "!=" };
                 (format!("{} {test} null", self.expr(bits(e), 8)), 7)
             }
-            _ => match (not, cond || self.is_truth(e)) {
+            _ => match (not, cond || self.truthy(e)) {
                 (false, true) => self.spelled(e),
                 (true, true) => (format!("!{}", self.expr(e, POSTFIX)), UNARY),
                 // ⚠ Under `tests` a bare `!= 0` of a call's result is the test of its low 32 bits.
@@ -2540,18 +2962,30 @@ impl<'a> Writer<'a> {
     }
 
     fn binary(&mut self, op: BinOp, at: &Kind, l: &Expr, r: &Expr) -> (String, u8) {
+        if let Some(written) = self.enum_binary(op, at, l, r) {
+            return written;
+        }
         // A test against zero needs no wider reading of a value whose own form holds it narrower.
         let tested = self.sharp && matches!(op, BinOp::Eq | BinOp::Ne) && !at.is_float();
         let l = match tested && is_zero(r) {
             true => zero_read(l),
             false => l,
         };
+        // Any reading of a field of an integer as wide as it is zero where the field is.
+        let retyped = match tested && is_zero(r) {
+            true => self.zero_retyped(l),
+            false => None,
+        };
+        let l = retyped.as_ref().unwrap_or(l);
         let typed = match self.sharp {
             true => self.typed(op, at, l, r),
             false => None,
         };
         if let Some(typed) = typed {
             return typed;
+        }
+        if let Some(stated) = self.stated_truth(op, at, l, r) {
+            return stated;
         }
         if let Some(tested) = self.result_tested(op, at, l, r) {
             return tested;
@@ -2586,8 +3020,10 @@ impl<'a> Writer<'a> {
             }
             _ => (self.expr(l, p), self.expr(r, p + 1)),
         };
-        // A sign straight after `+` or `-` would run into it.
-        let right = match matches!(op, BinOp::Add | BinOp::Sub) && right.starts_with('-') {
+        // A sign straight after `+` or `-` would run into it in the form of old; true C# reads
+        // `a + -1.5f` as it is.
+        let runs = !self.sharp && matches!(op, BinOp::Add | BinOp::Sub);
+        let right = match runs && right.starts_with('-') {
             true => format!("({right})"),
             false => right,
         };
@@ -2827,7 +3263,12 @@ impl<'a> Writer<'a> {
         }
         if let Some((to, value)) = self.boxed_conversion(callee, args) {
             let binds = cast_operand(to);
-            return (format!("({to}){}", self.expr(value, binds)), UNARY);
+            let text = self.expr(value, binds);
+            // A number the value is written as is the `int` already.
+            if self.implies() && text.bytes().all(|b| b.is_ascii_digit()) {
+                return (text, POSTFIX);
+            }
+            return (format!("({to}){text}"), UNARY);
         }
         let equality = match self.sharp {
             true => None,
@@ -3056,7 +3497,11 @@ impl<'a> Writer<'a> {
             }
             [value] => {
                 let ty = name.strip_prefix("try_cast<")?.strip_suffix('>')?;
-                let text = format!("{} as {}", self.expr(value, 9), self.type_name(ty));
+                // An `as` on the left of an `as` is read first: it needs no parentheses.
+                let chained = matches!(bits(value), Expr::Call { callee: Callee::Intrinsic { name, .. }, args, .. }
+                    if name.starts_with("try_cast<") && args.len() == 1);
+                let min = if chained { 6 } else { 9 };
+                let text = format!("{} as {}", self.expr(value, min), self.type_name(ty));
                 // Weaker than C# has it, so that a comparison puts it in parentheses.
                 Some((text, 6))
             }
@@ -3297,9 +3742,54 @@ fn takes(taken: &Stmt, asked: Option<&Expr>) -> bool {
     );
     own && assigned_receiver(taken).is_some()
 }
+/// Whether the first mention of `name` in `text`, a body, assigns it at the body's top, with no jump before it and no read of it in the value.
+// ⚠ A statement at the body's own indentation runs on every way through it unless a `goto`
+// before it goes round it; nested ones are deeper.
+fn assigned_first(text: &str, name: &str) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let whole = |at: usize| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(|c| ident(c) || c == '.' || c == '@') && !after.is_some_and(ident)
+    };
+    let Some(at) = text
+        .match_indices(name)
+        .map(|(at, _)| at)
+        .find(|&at| whole(at))
+    else {
+        return false;
+    };
+    let top = text.len() - text.trim_start_matches(' ').len();
+    let line = text[..at].rfind('\n').map_or(0, |end| end + 1);
+    let rest = &text[at + name.len()..];
+    let value = rest
+        .strip_prefix(" = ")
+        .filter(|value| !value.starts_with('='));
+    let Some(end) = value.and_then(|value| value.find(';')) else {
+        return false;
+    };
+    let read = rest[3..3 + end]
+        .match_indices(name)
+        .any(|(n, _)| whole(at + name.len() + 3 + n));
+    at - line == top
+        && text[line..at].bytes().all(|b| b == b' ')
+        && !read
+        && !text[..line].contains("goto ")
+}
+
+/// Whether `text` names `name` as a whole name that is no member of something before it.
+fn named_in(text: &str, name: &str) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(|c| ident(c) || c == '.' || c == '@') && !after.is_some_and(ident)
+    })
+}
+
 /// Whether control may run off the end of `body`; where nothing says, it may.
 // An explicit stack: a chain of `else if` is as deep as it is long.
-fn falls(body: &[tree::Stmt]) -> bool {
+pub(crate) fn falls(body: &[tree::Stmt]) -> bool {
     let mut open = vec![body];
     while let Some(list) = open.pop() {
         match list.last() {
@@ -3316,6 +3806,7 @@ fn falls(body: &[tree::Stmt]) -> bool {
                 open.push(then);
                 open.push(els);
             }
+            Some(stmt) if super::passes::structure::never_runs_off(stmt) => {}
             _ => return true,
         }
     }
@@ -3562,6 +4053,8 @@ type Mention = (u32, Option<*const Stmt>, u32);
 /// One step of the walk over a body.
 enum Visit<'b> {
     Block(&'b [tree::Stmt], u32),
+    /// A section of a switch, in its block, entered at its label from the switch at the position given.
+    Section(&'b [tree::Stmt], u32, u32),
     /// What a `do`'s condition reads, after its body.
     Reads(&'b Expr, u32),
     /// A `for`'s step, after its body.
@@ -3579,6 +4072,8 @@ struct Placer<'h> {
     mentions: BTreeMap<Var, Vec<Mention>>,
     /// The positions of the labels, rising.
     labels: Vec<u32>,
+    /// The position of each switch section's label and of the switch that enters it, rising.
+    sections: Vec<(u32, u32)>,
     /// The position of what is being walked, counted in source order.
     at: u32,
 }
@@ -3605,7 +4100,13 @@ impl Placer<'_> {
     /// Whether a jump to a label between `first` and `last` may go round what stands at `first`.
     fn jumped(&self, first: u32, last: u32) -> bool {
         let next = self.labels.partition_point(|label| *label <= first);
-        (self.labels.get(next)).is_some_and(|label| *label <= last)
+        let label = (self.labels.get(next)).is_some_and(|label| *label <= last);
+        // A section is entered from its switch alone: what stands before the switch ran first.
+        let next = self.sections.partition_point(|(label, _)| *label <= first);
+        let section = (self.sections[next..].iter())
+            .take_while(|(label, _)| *label <= last)
+            .any(|(_, switch)| *switch < first);
+        label || section
     }
 
     /// The assignments that declare a variable once in each block just inside the one that holds every mention, where no mention stands in that one itself and each such block's first mention is an assignment in the block that holds the rest of its mentions.
@@ -3732,6 +4233,28 @@ impl Placer<'_> {
     }
 }
 
+/// The zero a local of the type C# names `ty` starts as, as true C# spells it.
+fn zero_of(ty: &str) -> &'static str {
+    const NUMBERS: [&str; 12] = [
+        "int", "uint", "long", "ulong", "short", "ushort", "byte", "sbyte", "float", "double",
+        "nint", "Cell",
+    ];
+    let bytes = ty
+        .strip_prefix("Bytes")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    match ty {
+        "bool" => "false",
+        _ if NUMBERS.contains(&ty) || bytes => "0",
+        _ if ty.ends_with('*') => "null",
+        _ => "default",
+    }
+}
+
+/// The variables of `body` the source level declares at the top of it, as no assignment declares them.
+pub(super) fn hoisted_at(body: &[tree::Stmt], head: &Head) -> BTreeSet<Var> {
+    placement(body, false, Some(head)).hoisted
+}
+
 /// The assignments of `body` the source level declares their target at.
 pub(super) fn declared_at(body: &[tree::Stmt], head: &Head) -> HashSet<*const Stmt> {
     placement(body, false, Some(head)).sites
@@ -3753,6 +4276,10 @@ fn placement(body: &[tree::Stmt], old: bool, head: Option<&Head>) -> Placement {
         placer.at += 1;
         let (stmts, block) = match visit {
             Visit::Block(stmts, block) => (stmts, block),
+            Visit::Section(stmts, block, switch) => {
+                placer.sections.push((placer.at, switch));
+                (stmts, block)
+            }
             Visit::Reads(e, block) => {
                 placer.reads(e, block);
                 continue;
@@ -3807,8 +4334,13 @@ fn placement(body: &[tree::Stmt], old: bool, head: Option<&Head>) -> Placement {
             }
             tree::Stmt::Switch { value, cases } => {
                 placer.reads(value, block);
+                // ⚠ C# holds every section of a switch in the one block: a name two sections
+                // declare is declared twice. Each section is entered at its label, never at the
+                // block's top, so what one section assigns is no declaration another reads.
+                let sections = placer.child(block);
+                let switch = placer.at;
                 for case in cases.iter().rev() {
-                    work.push(Visit::Block(&case.body, placer.child(block)));
+                    work.push(Visit::Section(&case.body, sections, switch));
                 }
             }
             tree::Stmt::Return(Some(value)) => placer.reads(value, block),
@@ -3843,6 +4375,29 @@ fn placement(body: &[tree::Stmt], old: bool, head: Option<&Head>) -> Placement {
                     work.push(Visit::Block(after, block));
                     if let Some(step) = step.as_deref() {
                         work.push(Visit::Step(step, head));
+                    }
+                    work.push(Visit::Block(body, placer.child(head)));
+                }
+                // The local function's body is a block of its own, and so is what its call runs.
+                tree::Sugar::Inlined {
+                    test, helper, rest, ..
+                } => {
+                    if let Some(test) = test {
+                        placer.reads(test, block);
+                    }
+                    let inside = placer.child(block);
+                    work.push(Visit::Block(rest, placer.child(block)));
+                    work.push(Visit::Block(helper, inside));
+                }
+                tree::Sugar::Tail { tail, .. } => {
+                    work.push(Visit::Block(tail, placer.child(block)));
+                }
+                // The enumerator and the list are written nowhere: no declaration of them.
+                tree::Sugar::InlinedForeach { item, body, .. } => {
+                    let head = placer.child(block);
+                    let site = Some(std::ptr::from_ref::<Stmt>(item));
+                    for target in item.targets() {
+                        placer.mention(*target, head, site, false);
                     }
                     work.push(Visit::Block(body, placer.child(head)));
                 }

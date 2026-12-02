@@ -22,7 +22,9 @@ use or_io::gta6::script::ir::{FunctionKey, TypeKey};
 use or_io::gta6::script::opcode::{self, Act};
 use or_io::gta6::script::program::{FunctionRow, MethodRow, Program, TypeRow};
 use or_io::gta6::script::project::index;
-use or_io::gta6::script::{decode, lift, Context, Level, Names, Options, Pass, Project, Stats};
+use or_io::gta6::script::{
+    decode, lift, Context, Level, Names, Options, Pass, Profile, Project, Stats,
+};
 use serde_json::{json, Value};
 
 #[path = "gta6_script_export.rs"]
@@ -132,6 +134,8 @@ struct Asked {
     /// Whether either of them was given.
     paged: bool,
     level: Option<Level>,
+    /// `--profile`: whether the likely readings are written.
+    profile: Option<Profile>,
     /// The passes `--no` leaves off.
     off: Vec<Pass>,
     project: Option<PathBuf>,
@@ -181,6 +185,8 @@ pub struct Decompile<'a> {
     pub with_classes: bool,
     /// More lines for the header, each without its `// `.
     pub said: &'a [String],
+    /// The conventions file beside the source, which says what its words mean in place of its legend, and the project and `said` in place of its header; `None` keeps them in the header.
+    pub conventions: Option<&'a str>,
 }
 
 /// The project a decompile reads, what the header says of it, and what stderr is told of a file beside the program that is no project.
@@ -303,8 +309,8 @@ fn asked(args: &[String]) -> Asked {
                 wrong.get_or_insert(STATICS.to_owned());
             }
             "--natives-db" | "--names" | "--labels" | "--keys" | "--exe" | "--entry"
-            | "--function" | "--class" | "--changed-since" | "--level" | "--no" | "--project"
-            | "--threads" | "--offset" | "--limit" | "-o" => {
+            | "--function" | "--class" | "--changed-since" | "--level" | "--profile" | "--no"
+            | "--project" | "--threads" | "--offset" | "--limit" | "-o" => {
                 let Some(value) = iter.next() else {
                     wrong.get_or_insert(format!("{arg} needs a value"));
                     continue;
@@ -340,6 +346,12 @@ fn asked(args: &[String]) -> Asked {
                     "--level" => match Level::from_name(value) {
                         Some(level) => asked.level = Some(level),
                         None => refused = Some(unknown("level", &Level::ALL.map(Level::name))),
+                    },
+                    "--profile" => match Profile::from_name(value) {
+                        Some(profile) => asked.profile = Some(profile),
+                        None => {
+                            refused = Some(unknown("profile", &Profile::ALL.map(Profile::name)))
+                        }
                     },
                     "--no" => match Pass::from_name(value) {
                         Some(pass) => asked.off.push(pass),
@@ -398,8 +410,9 @@ fn unused(verb: Verb, asked: &Asked) -> Vec<&'static str> {
         ),
         (asked.paged && !lists_functions, "--offset or --limit"),
         (
-            (asked.level.is_some() || !asked.off.is_empty()) && !levelled,
-            "--level or --no",
+            (asked.level.is_some() || asked.profile.is_some() || !asked.off.is_empty())
+                && !levelled,
+            "--level, --profile or --no",
         ),
         (
             (asked.project.is_some() || asked.auto) && !reads_code,
@@ -422,7 +435,8 @@ fn unused(verb: Verb, asked: &Asked) -> Vec<&'static str> {
 
 /// The level and the passes asked for: every pass of the level but those `--no` names.
 fn options(asked: &Asked) -> Options {
-    let at = Options::at(asked.level.unwrap_or(Level::Source));
+    let at = Options::at(asked.level.unwrap_or(Level::Source))
+        .profiled(asked.profile.unwrap_or(Profile::Source));
     asked
         .off
         .iter()
@@ -446,11 +460,22 @@ fn ran(options: Options) -> Vec<&'static str> {
 /// What `passes` prints: each pass and its level, and of a name no pass reads yet that it rebuilds nothing.
 fn passes() -> String {
     let mut out = String::new();
+    // Each name stands in a column one wider than the longest, so a level never runs into it.
+    let wide = Pass::ALL
+        .iter()
+        .map(|pass| pass.name().len())
+        .max()
+        .unwrap_or(0)
+        + 1;
     for pass in Pass::ALL {
         let (name, level) = (pass.name(), pass.level().name());
-        let _ = match pass.rebuilds() {
-            true => writeln!(out, "{name:<16}{level}"),
-            false => writeln!(out, "{name:<16}{level:<12}rebuilds nothing yet"),
+        let _ = match (pass.rebuilds(), pass.likely()) {
+            (true, false) => writeln!(out, "{name:<wide$}{level}"),
+            (true, true) => writeln!(
+                out,
+                "{name:<wide$}{level:<12}likely: off under --profile exact"
+            ),
+            (false, _) => writeln!(out, "{name:<wide$}{level:<12}rebuilds nothing yet"),
         };
     }
     out
@@ -479,6 +504,8 @@ fn supplied_lists(asked: &Asked) -> Result<Supplied, String> {
     }
     let mut supplied = supplied;
     lists::labelled(&mut supplied, &asked.labels)?;
+    // A table of slots a run wrote states its derived names with their grades: the passes asked keep or drop them.
+    supplied.names.settled(&options(asked));
     Ok(supplied)
 }
 
@@ -527,10 +554,13 @@ fn one(verb: Verb, asked: &Asked) -> Result<String, String> {
             listing(&program, names, &asked.functions, &asked.classes)
         }
         Verb::Decompile => {
-            let held = match built {
+            let mut held = match built {
                 Some(held) => held,
                 None => held(asked)?,
             };
+            if let Some(project) = held.project.as_mut() {
+                or_io::gta6::script::project::signatures::switched(project, &options(asked));
+            }
             if let Some(unread) = &held.unread {
                 super::note(&format!("note: {unread}"));
             }
@@ -544,6 +574,7 @@ fn one(verb: Verb, asked: &Asked) -> Result<String, String> {
                 classes: &asked.classes,
                 with_classes: asked.with_classes,
                 said: &said,
+                conventions: None,
             };
             let (text, stats) = decompiled(&src.bytes, &ask)?;
             if let Some(bodies) = bodies_note(&stats, held.project.is_some()) {
@@ -740,11 +771,10 @@ fn auto_project(asked: &Asked, names: &mut Names) -> Result<Held, String> {
         "{} program(s) read from {read}; building their project on {threads} thread(s)",
         found.bodies.len()
     ));
-    let (mut project, none) = export::in_memory(&found.bodies, names, threads, &say);
     // ⚠ A program that did not read may reach any other, so nothing is proved unreached.
-    if found.unread > 0 {
-        or_io::gta6::script::project::index::left_unread(&mut project);
-    }
+    let unread = found.unread > 0;
+    let (project, none) =
+        export::in_memory(&found.bodies, names, &options(asked), threads, unread, &say);
     say(format!(
         "project built in {} s",
         started.elapsed().as_secs()
@@ -1321,7 +1351,10 @@ pub fn listing(
 // ⚠ No line of it may start `// import `: a listing's reader takes that for an import, and the
 // output of the lowest level is read back as a listing.
 fn header(program: &Program, ask: &Decompile<'_>, only: &[FunctionRow]) -> String {
-    let mut lines = vec![format!("project: {}", ask.project_said)];
+    let mut lines = Vec::new();
+    if ask.conventions.is_none() {
+        lines.push(format!("project: {}", ask.project_said));
+    }
     if !only.is_empty() {
         let only: Vec<String> = only
             .iter()
@@ -1343,13 +1376,38 @@ fn header(program: &Program, ask: &Decompile<'_>, only: &[FunctionRow]) -> Strin
              its length is its family's, and where each function after it starts rests on that"
         ));
     }
-    lines.extend(ask.said.iter().cloned());
+    if ask.conventions.is_none() {
+        lines.extend(ask.said.iter().cloned());
+    }
     let mut out = String::new();
     for line in lines {
         // What a user's file or a reader's refusal says is kept to the one line of its comment.
         let _ = writeln!(out, "// {}", line.replace(['\n', '\r'], " "));
     }
     out
+}
+
+/// `text` with `lines` after the facts of its header and before its legend, the legend given up for the line that names `conventions` where it names a file.
+fn before_legend(text: &str, lines: &str, conventions: Option<&str>) -> String {
+    let header = text
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with("//"));
+    let end: usize = header.map(str::len).sum();
+    let (header, rest) = text.split_at(end);
+    let (facts, legend) = match header.find("\n// words: ") {
+        Some(at) => header.split_at(at + 1),
+        None => (header, ""),
+    };
+    // A header that is the whole text may end on no line break.
+    let gap = match facts.is_empty() || facts.ends_with('\n') {
+        true => "",
+        false => "\n",
+    };
+    let legend = match conventions {
+        Some(file) => or_io::gta6::script::print::conventions_line(file),
+        None => legend.to_owned(),
+    };
+    format!("{facts}{gap}{lines}{legend}{rest}")
 }
 
 /// The first lines of a source at the lowest level, where the printer writes a listing and no header.
@@ -1468,6 +1526,29 @@ pub fn decompiled(bytes: &[u8], ask: &Decompile<'_>) -> Result<(String, Stats), 
     written(&program, ask)
 }
 
+/// What one compiled program shows of the `async` methods programs call across each other, read with the project and the options a decompile of it is; `None` where it does not read.
+pub(super) fn across(
+    bytes: &[u8],
+    names: &Names,
+    project: &Project,
+    options: Options,
+) -> Option<(
+    or_io::gta6::script::passes::async_await::Across,
+    or_io::gta6::script::passes::names::across::Roles,
+)> {
+    let program = lift::read(bytes, project).ok()?;
+    let cx = Context::new(names, project, options);
+    let (mut unit, steps, _) = lift::unit_in(&program, &program.functions, &cx, None);
+    let roles = or_io::gta6::script::passes::names::across::Roles::of(&unit, &cx);
+    let unlifted =
+        or_io::gta6::script::passes::async_await::unlifted_names(&program, project, &unit);
+    let twins = or_io::gta6::script::passes::async_await::twins_of(&program, project, &unit);
+    let mut facts =
+        or_io::gta6::script::passes::async_await::across(&mut unit, &steps, unlifted, &cx);
+    facts.twins = twins;
+    Some((facts, roles))
+}
+
 /// The source of `program` as `ask` asks it, under one header: the printer's, then this command's lines.
 fn written(program: &Program, ask: &Decompile<'_>) -> Result<(String, Stats), String> {
     let held = ask.project.unwrap_or(Project::empty());
@@ -1507,7 +1588,7 @@ fn written(program: &Program, ask: &Decompile<'_>) -> Result<(String, Stats), St
     }
     let text = match lifted {
         true => format!("{}{own}{body}", intro(program, ask.names)),
-        false => super::after_header(&body, &own),
+        false => before_legend(&body, &own, ask.conventions),
     };
     Ok((text, output.stats))
 }

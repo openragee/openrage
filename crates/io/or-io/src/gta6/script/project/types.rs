@@ -347,6 +347,16 @@ pub fn declared_members<'n>(
     names: &'n Names,
     key: TypeKey,
 ) -> Vec<(i64, u64, &'n str)> {
+    declared_members_with(project, names, false, key)
+}
+
+/// [`declared_members`], and where `texts` says, a value of four bytes no list names a member for named by the text a list hashes to it, where that text is an identifier: a reading of the value.
+pub fn declared_members_with<'n>(
+    project: &Project,
+    names: &'n Names,
+    texts: bool,
+    key: TypeKey,
+) -> Vec<(i64, u64, &'n str)> {
     let Some(of) = enumeration(project, key) else {
         return Vec::new();
     };
@@ -359,7 +369,9 @@ pub fn declared_members<'n>(
         if members.iter().any(|(_, held, _)| *held == low) {
             continue;
         }
-        let Some(member) = names.enum_member(key, low, of.bytes) else {
+        let hashed = || crate::gta6::script::print::enums::hashed_member(names, low, of.bytes);
+        let listed = names.enum_member(key, low, of.bytes);
+        let Some(member) = listed.or_else(|| texts.then(hashed).flatten()) else {
             continue;
         };
         if taken.insert(member) {

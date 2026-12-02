@@ -1,13 +1,14 @@
 use super::*;
-use crate::gta6::script::class::Method;
+use crate::gta6::script::class::{Method, Role};
 use crate::gta6::script::ir::{Head, StoreKind, VmType};
 use crate::gta6::script::print::tests::{
-    address, assign, constant_of, function_of, head, int, intrinsic, kinds, load, local, native,
-    not, param, simple, written_in,
+    address, assign, at, constant_of, function_of, head, int, intrinsic, kinds, load, local,
+    native, not, param, simple, written_in,
 };
-use crate::gta6::script::print::{bound_in_place, method_in, Lambdas};
-use crate::gta6::script::tree::{Arm, Sugar};
-use crate::gta6::script::{Context, Names, Options, Project};
+use crate::gta6::script::print::{bound_in_place, method, method_in, Lambdas};
+use crate::gta6::script::project::FieldFacts;
+use crate::gta6::script::tree::{Arm, Label, Sugar};
+use crate::gta6::script::{Context, Level, Names, Options, Project};
 
 fn group(kind: Group, parts: Vec<Stmt>) -> tree::Stmt {
     tree::Stmt::Sugar(Box::new(Sugar::Group { kind, parts }))
@@ -101,7 +102,7 @@ fn a_store_that_is_no_field_of_the_object_leaves_the_stores_statements() {
         store(StoreKind::Ref, local(1), 0x18, param(0)),
     ];
     let body = vec![group(Group::Construct, parts), used(vec![local(0)])];
-    let expected = "    Cell local_1;
+    let expected = "    Cell local_1 = 0;
     Cell local_0 = new type_00000000000000AB(p0);
     local_0.f_18 = p0;
     local_1.f_18 = p0;
@@ -120,6 +121,119 @@ fn a_store_that_is_no_field_of_the_object_leaves_the_stores_statements() {
     DEMO.USE(local_0);
 ";
     assert_eq!(lines(&[], body), apart);
+}
+
+#[test]
+fn a_statement_that_works_on_the_place_it_writes_is_a_compound_assignment() {
+    let field = |offset| load(Scalar::U64, param(0), offset);
+    let or = |read: Expr| Expr::binary(BinOp::Or, read, int(0x400));
+    let compound = |part: Stmt| vec![group(Group::Compound, vec![part])];
+
+    let flagged = store(StoreKind::U64, param(0), 0x30, or(field(0x30)));
+    assert_eq!(
+        lines(&[], compound(flagged.clone())),
+        "    p0.f_30 |= 1024;\n"
+    );
+    assert_eq!(
+        lines(&[Pass::Compound], compound(flagged)),
+        "    p0.f_30 = p0.f_30 | 1024;\n"
+    );
+
+    let shifted = Expr::Binary {
+        op: BinOp::Shl,
+        at: Kind::I32,
+        l: Box::new(load(Scalar::I32, param(0), 0x10)),
+        r: Box::new(int(2)),
+    };
+    // ⚠ Four bytes through a pointer of no proved type: `<<=` would read as the whole cell.
+    let narrow = store(StoreKind::I32, param(0), 0x10, shifted);
+    assert_eq!(
+        lines(&[], compound(narrow)),
+        "    p0.f_10 = (int)p0.f_10 << 2;\n"
+    );
+
+    let stepped = |at: Expr| Expr::Binary {
+        op: BinOp::Add,
+        at: Kind::I64,
+        l: Box::new(at),
+        r: Box::new(int(1)),
+    };
+    let step = assign(Var::Local(0), stepped(Expr::cast(Scalar::I64, local(0))));
+    assert_eq!(
+        lines(&[], compound(step)),
+        "    Cell local_0 = 0;\n    local_0++;\n"
+    );
+    // ⚠ `p0.f_30++` is the step of an `int` there: a whole cell stepped says `+= 1`.
+    let counted = store(StoreKind::U64, param(0), 0x30, stepped(field(0x30)));
+    assert_eq!(lines(&[], compound(counted)), "    p0.f_30 += 1;\n");
+
+    // ⚠ Another place on the left of the operator is no compound assignment.
+    let other = store(StoreKind::U64, param(0), 0x30, or(field(0x38)));
+    assert_eq!(
+        lines(&[], compound(other)),
+        "    p0.f_30 = p0.f_38 | 1024;\n"
+    );
+    // ⚠ Nor is an address that calls: the one statement would call once where the two call twice.
+    let got = || native("GET", vec![]);
+    let read = load(Scalar::U64, got(), 0x30);
+    let called = store(StoreKind::U64, got(), 0x30, or(read));
+    assert_eq!(
+        lines(&[], compound(called)),
+        "    DEMO.GET()->f_30 = DEMO.GET()->f_30 | 1024;\n"
+    );
+}
+
+#[test]
+fn a_field_its_type_declares_is_written_with_a_dot_and_its_name() {
+    let owner = TypeKey(0xAB);
+    let mut head = head();
+    head.params = 2;
+    let body = || {
+        let stored = store(StoreKind::I32, param(0), 0x8, param(1));
+        let read = Expr::sugar(ExprSugar::Field { owner }, load(Scalar::I32, param(0), 0x8));
+        let wide = Expr::LoadBytes {
+            addr: Box::new(param(0)),
+            offset: 0x10,
+            bytes: 16,
+        };
+        let pair = Expr::sugar(ExprSugar::Field { owner }, wide);
+        vec![
+            group(Group::Field { owner }, vec![stored]),
+            used(vec![read, pair]),
+        ]
+    };
+    let names = Names::default();
+    // The field's bytes read as a number are still said: nothing declares it an `int`.
+    let read = "    p0.f_8 = (int)p1;
+    DEMO.USE((int)p0.f_8, p0.f_10);
+";
+    assert_eq!(
+        lines_in(head.clone(), &names, Options::default(), body()),
+        read
+    );
+    let off = Options::default().without(Pass::Fields);
+    let through = "    p0->f_8 = (int)p1;
+    DEMO.USE((int)p0->f_8, (Cells2)p0->f_10);
+";
+    assert_eq!(lines_in(head.clone(), &names, off, body()), through);
+
+    // A field declared an `int` is read bare, and one the user named goes by that name.
+    let mut named = Names::default();
+    named.fields.insert((owner, 0x8), "count".to_owned());
+    let mut project = Project::default();
+    let declared = FieldFacts {
+        offset: 0x8,
+        bytes: 4,
+        kind: Kind::I32,
+    };
+    project.fields.insert(owner, vec![declared]);
+    let cx = Context::new(&named, &project, Options::default());
+    let text = written_in(&function_of(head, body()), &cx);
+    assert!(text.contains("    p0.count = p1;\n"), "{text}");
+    assert!(
+        text.contains("    DEMO.USE(p0.count, p0.f_10);\n"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -144,6 +258,104 @@ fn a_switch_is_refused_over_a_value_that_calls() {
 }
 
 #[test]
+fn an_await_and_a_yield_are_written_as_what_they_take_and_give() {
+    let awaited = || Sugar::Await {
+        before: vec![assign(Var::Local(1), local_call(0x100, vec![param(0)]))],
+        ready: local_call(0x104, vec![local(1)]),
+        suspend: vec![tree::Stmt::Return(None)],
+        resumed: Label::At(0x200),
+        resume: Vec::new(),
+        after: vec![assign(Var::Local(2), local_call(0x108, vec![local(1)]))],
+    };
+    let body = || vec![sugar(awaited()), used(vec![local(2)])];
+    let whole = "    Cell local_2;
+    local_2 = await func_000100(p0);
+    DEMO.USE(local_2);
+";
+    assert_eq!(lines(&[], body()), whole);
+    // What it awaits is a choice: `await` binds before the choice does, so the choice is in parentheses.
+    let chosen = Sugar::Await {
+        before: vec![assign(
+            Var::Local(1),
+            Expr::Select {
+                cond: Box::new(param(0)),
+                then: Box::new(local_call(0x100, vec![param(0)])),
+                els: Box::new(param(1)),
+            },
+        )],
+        ready: local_call(0x104, vec![local(1)]),
+        suspend: vec![tree::Stmt::Return(None)],
+        resumed: Label::At(0x200),
+        resume: Vec::new(),
+        after: vec![assign(Var::Local(2), local_call(0x108, vec![local(1)]))],
+    };
+    let written = lines(&[], vec![sugar(chosen), used(vec![local(2)])]);
+    let line = written.lines().find(|line| line.contains("await"));
+    let line = line.unwrap_or_default();
+    assert!(
+        line.starts_with("    local_2 = await (") && line.ends_with(");"),
+        "{written}"
+    );
+    let lowered = lines(&[Pass::Await], body());
+    assert!(!lowered.contains("await"), "{lowered}");
+    // The arm taken while ready writes nothing, so the test is written the other way round.
+    let taken = "    local_1 = func_000100(p0);\n    if (!func_000104(local_1))\n";
+    assert!(lowered.contains(taken), "{lowered}");
+    assert!(lowered.contains("        label_000200: ;\n"), "{lowered}");
+    assert!(
+        lowered.contains("    local_2 = func_000108(local_1);\n"),
+        "{lowered}"
+    );
+
+    let yielded = || Sugar::Yield {
+        value: vec![assign(Var::Local(0), int(5))],
+        suspend: vec![tree::Stmt::Return(None)],
+        resumed: Label::At(0x300),
+        resume: Vec::new(),
+    };
+    let written = lines(&[], vec![sugar(yielded())]);
+    assert!(written.ends_with("    yield return 5;\n"), "{written}");
+    let lowered = lines(&[Pass::Iterators], vec![sugar(yielded())]);
+    assert!(
+        lowered.contains("    local_0 = 5;\n    return;\n"),
+        "{lowered}"
+    );
+}
+
+#[test]
+fn a_foreach_declares_its_item_and_its_loop_is_written_from_the_same_parts() {
+    // The enumerator no text names is declared nowhere.
+    let whole = "    foreach (Cell local_2 in p0)
+    {
+        func_000200(local_2);
+    }
+";
+    assert_eq!(lines(&[], vec![sugar(enumerated())]), whole);
+    let looped = "    Cell local_1;
+    local_1 = func_000100(p0);
+    while (func_000104(local_1))
+    {
+        Cell local_2 = func_000108(local_1);
+        func_000200(local_2);
+    }
+";
+    assert_eq!(lines(&[Pass::Foreach], vec![sugar(enumerated())]), looped);
+
+    // ⚠ An item read after the loop is no variable the `foreach` declares: the loop stays.
+    let body = vec![sugar(enumerated()), used(vec![local(2)])];
+    let written = lines(&[], body);
+    assert!(!written.contains("foreach"), "{written}");
+    assert!(
+        written.starts_with("    Cell local_1, local_2 = 0;\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("        local_2 = func_000108(local_1);\n"),
+        "{written}"
+    );
+}
+
+#[test]
 fn an_index_stepped_over_an_array_is_a_foreach_over_the_array() {
     let step = Expr::binary(BinOp::Add, Expr::cast(Scalar::I32, local(0)), int(1));
     let length = intrinsic("array_length", vec![param(0)]);
@@ -163,8 +375,7 @@ fn an_index_stepped_over_an_array_is_a_foreach_over_the_array() {
         step: Some(Box::new(assign(Var::Local(0), step.clone()))),
         after: Vec::new(),
     };
-    let whole = "    Cell local_0;
-    foreach (Cell local_1 in p0)
+    let whole = "    foreach (Cell local_1 in p0)
     {
         DEMO.USE(local_1);
     }
@@ -339,6 +550,59 @@ fn bound_in(binder: &tree::Function, body: &tree::Function) -> String {
 }
 
 #[test]
+fn a_lambda_is_written_where_it_is_bound_with_the_object_it_reads_named_as_the_binder_holds_it() {
+    let field = || load(Scalar::U64, param(0), 0x8);
+    let one = bound_body(vec![used(vec![field(), param(1)])]);
+    let expected = "\
+void func_000040(Cell p0)
+{
+    Cell local_0 = new type_00000000000000AB();
+    local_0.f_8 = p0;
+    Cell local_1 = (Cell p1) => DEMO.USE(local_0.f_8, p1);
+    DEMO.USE(local_1);
+}
+";
+    assert_eq!(bound_in(&binder(), &one), expected);
+
+    // A body of a few statements is a block under the statement that binds it.
+    let kept = simple(store(StoreKind::U64, param(0), 0x8, param(1)));
+    let few = bound_body(vec![used(vec![param(1)]), kept]);
+    let block = "    Cell local_1 = (Cell p1) =>
+    {
+        DEMO.USE(p1);
+        local_0.f_8 = p1;
+    };
+    DEMO.USE(local_1);
+";
+    let text = bound_in(&binder(), &few);
+    assert!(text.ends_with(&format!("{block}}}\n")), "{text}");
+
+    // ⚠ A value that names a variable of the body's own is a block too: the block declares it.
+    let scratch = bound_body(vec![used(vec![param(1), address(Var::Local(3), 0)])]);
+    let block = "    Cell local_1 = (Cell p1) =>
+    {
+        Cell local_3 = 0;
+        DEMO.USE(p1, &local_3);
+    };
+    DEMO.USE(local_1);
+";
+    let text = bound_in(&binder(), &scratch);
+    assert!(text.ends_with(&format!("{block}}}\n")), "{text}");
+
+    // With no body at hand, and with `lambdas` off, the delegate names the function.
+    let names = Names::default();
+    let named = "\n    Cell local_1 = local_0.func_000200;\n";
+    let cx = Context::new(&names, Project::empty(), Options::default());
+    let alone = written_in(&binder(), &cx);
+    assert!(alone.contains(named), "{alone}");
+    let off = Options::default().without(Pass::Lambdas);
+    let cx = Context::new(&names, Project::empty(), off);
+    let mut lambdas = Lambdas::new();
+    lambdas.insert(0x200, &one);
+    assert!(bound_in_place(&binder(), &lambdas, &cx).is_empty());
+}
+
+#[test]
 fn a_lambda_keeps_its_name_where_its_body_in_place_would_read_another_object() {
     let names = Names::default();
     let cx = Context::new(&names, Project::empty(), Options::default());
@@ -383,4 +647,208 @@ fn a_lambda_keeps_its_name_where_its_body_in_place_would_read_another_object() {
     );
     // No body is written in place for a function the map does not hold.
     assert!(bound_in_place(&binder(), &Lambdas::new(), &cx).is_empty());
+}
+
+#[test]
+fn a_field_declared_four_bytes_of_no_kind_is_read_and_stored_with_no_word_on_its_width() {
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    let plain = |offset: u32, kind: Kind| FieldFacts {
+        offset,
+        bytes: 4,
+        kind,
+    };
+    project.fields.insert(
+        owner,
+        vec![plain(0x10, Kind::Unknown), plain(0x14, Kind::I32)],
+    );
+    let read = |ty: Scalar, offset: u32| {
+        Expr::sugar(ExprSugar::Field { owner }, load(ty, param(0), offset))
+    };
+    let set = |offset: u32, value: Expr| {
+        let stored = store(StoreKind::I32, param(0), offset, value);
+        group(Group::Field { owner }, vec![stored])
+    };
+    let body = vec![
+        used(vec![read(Scalar::I32, 0x10), read(Scalar::U32, 0x10)]),
+        set(0x10, param(1)),
+        set(0x10, int(7)),
+        set(0x14, param(1)),
+    ];
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&function_of(head(), body.clone()), &cx);
+    // Its bytes widened by their sign are the field itself, and widened with zeroes say so.
+    assert!(text.contains("USE(p0.f_10, (uint)p0.f_10)"), "{text}");
+    assert!(text.contains("    p0.f_10 = p1;\n"), "{text}");
+    assert!(text.contains("    p0.f_10 = 7;\n"), "{text}");
+    // A field proved an int says the reading a cast of a cell would.
+    assert!(text.contains("    p0.f_14 = p1;\n"), "{text}");
+    // A field no project declares keeps the cast that is all there is to say its width.
+    let text = written_in(&function_of(head(), body), &at(&names, Level::Source));
+    assert!(text.contains("USE((int)p0.f_10, (uint)p0.f_10)"), "{text}");
+    assert!(text.contains("    p0.f_10 = (int)p1;\n"), "{text}");
+}
+
+#[test]
+fn a_constant_stored_to_a_field_of_an_enum_is_the_member_a_list_names_for_it() {
+    use crate::gta6::script::project::TypeFacts;
+    let (owner, mode) = (TypeKey(0xAB), TypeKey(0xE1));
+    let mut project = Project::default();
+    let facts = TypeFacts {
+        byte_size: 4,
+        flags: 0x08,
+        constants: vec![1, 2, 5],
+        ..TypeFacts::default()
+    };
+    project.types.insert(mode, facts);
+    let field = FieldFacts {
+        offset: 0x10,
+        bytes: 4,
+        kind: Kind::Value {
+            ty: mode.to_string(),
+            cells: 1,
+        },
+    };
+    project.fields.insert(owner, vec![field]);
+    let mut names = Names::default();
+    names.types.insert(mode.0, "ZqMode".to_owned());
+    names.enum_members.insert((mode, 2), "zqSecond".to_owned());
+    let stored = |value: i32| {
+        let set = store(StoreKind::I32, param(0), 0x10, int(value));
+        vec![group(Group::Field { owner }, vec![set])]
+    };
+    let written = |value: i32, options: Options| {
+        let cx = Context::new(&names, &project, options);
+        written_in(&function_of(head(), stored(value)), &cx)
+    };
+    let text = written(2, Options::default());
+    assert!(text.contains("    p0.f_10 = ZqMode.zqSecond;\n"), "{text}");
+    // With `enums` off a value no list names a member of, and any value with `kinds` off, is the number it is.
+    let text = written(5, Options::default().without(Pass::Enums));
+    assert!(text.contains("    p0.f_10 = 5;\n"), "{text}");
+    let text = written(2, Options::default().without(Pass::Kinds));
+    assert!(text.contains("    p0.f_10 = 2;\n"), "{text}");
+}
+
+#[test]
+fn a_complement_into_an_unsigned_place_says_the_place_is_unsigned() {
+    use crate::gta6::script::ir::UnOp;
+    use crate::gta6::script::print::tests::kinds;
+    let complement = |n: i32| Expr::Unary {
+        op: UnOp::BitNot,
+        e: Box::new(int(n)),
+    };
+    let and = |n: i32| Expr::binary(BinOp::And, local(0), complement(n));
+    let compound = |part: Stmt| vec![group(Group::Compound, vec![part])];
+    let options = Options::default().without(Pass::InPlace);
+    let names = Names::default();
+    for (kind, said) in [(Kind::U32, "~16U"), (Kind::U64, "~16UL")] {
+        let head = kinds(&[(Var::Local(0), kind)]);
+        let text = lines_in(
+            head,
+            &names,
+            options,
+            compound(assign(Var::Local(0), and(16))),
+        );
+        assert!(text.contains(&format!("local_0 &= {said};")), "{text}");
+    }
+    // A division is signed or not by its own kind, which `~16U` would make unsigned: it keeps its form.
+    let at = |op: BinOp, at: Kind| Expr::Binary {
+        op,
+        at,
+        l: Box::new(local(0)),
+        r: Box::new(complement(16)),
+    };
+    for op in [BinOp::Div, BinOp::Rem, BinOp::Shr] {
+        let head = kinds(&[(Var::Local(0), Kind::U32)]);
+        let text = lines_in(
+            head,
+            &names,
+            options,
+            compound(assign(Var::Local(0), at(op, Kind::I32))),
+        );
+        assert!(!text.contains("~16U"), "{text}");
+    }
+    // An operator of 32 bits says nothing of the high bits of a place of 64.
+    let head = kinds(&[(Var::Local(0), Kind::U64)]);
+    let text = lines_in(
+        head,
+        &names,
+        options,
+        compound(assign(Var::Local(0), at(BinOp::And, Kind::I32))),
+    );
+    assert!(!text.contains("~16UL"), "{text}");
+    // Off, the place's kind says nothing of the constant.
+    let head = kinds(&[(Var::Local(0), Kind::U32)]);
+    let off = options.without(Pass::UnsignedComplement);
+    let text = lines_in(head, &names, off, compound(assign(Var::Local(0), and(16))));
+    assert!(text.contains("local_0 &= ~16;"), "{text}");
+    // An int takes the int `~16`.
+    let head = kinds(&[(Var::Local(0), Kind::I32)]);
+    let text = lines_in(
+        head,
+        &names,
+        options,
+        compound(assign(Var::Local(0), and(16))),
+    );
+    assert!(text.contains("local_0 &= ~16;"), "{text}");
+}
+
+#[test]
+fn a_method_group_of_the_receiver_reads_back_by_its_name_alone() {
+    use crate::gta6::script::ir::TypeKey;
+    use crate::gta6::script::reparse;
+    let delegate = VmType {
+        name: "System.Delegate".to_owned(),
+        byte_size: 32,
+        id: 0x8000_0002,
+        flags: 0,
+    };
+    let own = Expr::FunctionRef {
+        program: 0x1122_3344,
+        at: 0xED00,
+    };
+    let bind = builtin("System.Delegate.Ctor", vec![local(1), param(0), own]);
+    let parts = vec![
+        assign(Var::Local(1), Expr::NewObject(delegate)),
+        Stmt::Eval(bind),
+    ];
+    let body = vec![group(Group::Delegate, parts), used(vec![local(1)])];
+    let member = Method {
+        function: tree::Function { head: head(), body },
+        role: Role::Method,
+        is_static: false,
+        is_async: false,
+        slot: None,
+        overrides: false,
+    };
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let mut out = String::new();
+    method(&mut out, &member, Some((TypeKey(0xAB), "CThing")), 1, &cx);
+    // Read once, the delegate is written where it is read; `implied-this` writes it bare, as here.
+    assert!(out.contains("(this.func_00ED00)"), "{out}");
+    let bare = out.replace("this.func_00ED00", "func_00ED00");
+    let f = &member.function;
+    reparse::agrees_source(f, &bare, cx.options, true)
+        .expect("the group reads back as the receiver's");
+    // Another function's group is another statement.
+    let other = bare.replace("(func_00ED00)", "(func_00ED01)");
+    assert!(
+        reparse::agrees_source(f, &other, cx.options, true).is_err(),
+        "{other}"
+    );
+}
+
+/// An enumerator taken from `p0` and gone through, each item handed to a function.
+fn enumerated() -> Sugar {
+    Sugar::Foreach {
+        setup: vec![assign(Var::Local(1), local_call(0x100, vec![param(0)]))],
+        cond: local_call(0x104, vec![local(1)]),
+        item: Box::new(assign(Var::Local(2), local_call(0x108, vec![local(1)]))),
+        body: vec![simple(Stmt::Eval(local_call(0x200, vec![local(2)])))],
+        step: None,
+        after: Vec::new(),
+    }
 }

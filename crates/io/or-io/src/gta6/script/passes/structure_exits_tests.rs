@@ -1,4 +1,4 @@
-use super::super::tests::{case, forever, p, returns, s, same_flow, when};
+use super::super::tests::{case, forever, not, p, returns, s, same_flow, when};
 use super::super::tidy;
 use super::*;
 use crate::gta6::script::cfg;
@@ -47,7 +47,7 @@ fn swept(body: Vec<Stmt>) -> Vec<Stmt> {
     let mut named = counted(&body);
     let mut out = body;
     for _ in 0..4 {
-        if !rewritten(&mut out, &mut named, None) {
+        if !rewritten(&mut out, &mut named, None, true) {
             break;
         }
         tidy(&mut out, &mut named);
@@ -232,7 +232,7 @@ fn moved_beside(body: Vec<Stmt>, head: &Head, alone: &HashSet<Var>) -> Vec<Stmt>
     let mut out = body;
     for _ in 0..4 {
         let private = Private::of(head, &out, alone);
-        if !rewritten(&mut out, &mut named, Some(&private)) {
+        if !rewritten(&mut out, &mut named, Some(&private), true) {
             break;
         }
         tidy(&mut out, &mut named);
@@ -445,6 +445,56 @@ fn a_body_run_into_is_not_copied_where_it_calls_or_runs_on_nor_behind_labels_or_
 /// A second `stack_` variable, one cell.
 const W: Var = Var::Stack { at: 0x4C, index: 0 };
 
+#[test]
+fn a_run_of_constants_after_a_loop_whose_jumps_set_each_first_is_set_before_the_loop() {
+    // `while (p1) { s1; if (p2) { t = p3; w = p4; goto L; } } t = -1; w = 0; L: s4; return;`
+    let lp = |way: Stmt| Stmt::While {
+        cond: p(1),
+        body: vec![s(1), only(p(2), vec![give(T, p(3)), give(W, p(4)), way])],
+    };
+    let head = head_of(&[(T, Width::Cell, false), (W, Width::Cell, false)]);
+    let body = vec![
+        lp(goes(L)),
+        give(T, k(-1)),
+        give(W, k(0)),
+        Stmt::Label(L),
+        s(4),
+        returns(),
+    ];
+    let out = moved(body, &head);
+    assert_eq!(
+        out,
+        [
+            give(T, k(-1)),
+            give(W, k(0)),
+            lp(Stmt::Break),
+            s(4),
+            returns()
+        ]
+    );
+    assert_eq!(gotos(&out), 0);
+    // A jump that sets `t` alone: `t = -1` still goes in front, `w = 0` stays where it ran. The
+    // loop's test calls, so it is not tested again after the loop: `w = 0` goes under that test.
+    let body = vec![
+        Stmt::While {
+            cond: called(),
+            body: vec![only(p(2), vec![give(T, p(3)), goes(L)])],
+        },
+        give(T, k(-1)),
+        give(W, k(0)),
+        Stmt::Label(L),
+        s(4),
+        returns(),
+    ];
+    let out = moved(body, &head);
+    let ran_out = only(cond::negate(called()), vec![give(W, k(0)), Stmt::Break]);
+    let sought = Stmt::While {
+        cond: forever(),
+        body: vec![ran_out, only(p(2), vec![give(T, p(3)), Stmt::Break])],
+    };
+    assert_eq!(out, [give(T, k(-1)), sought, s(4), returns()]);
+}
+
 /// `*(int*)p1`, a test that reads memory.
 fn loaded() -> Expr {
     Expr::Load {
@@ -474,8 +524,13 @@ fn a_loop_is_not_tested_again_where_its_test_may_read_otherwise_or_a_way_in_pass
     unchanged(searching(p(1), vec![give(Var::Param(1), k(0)), jump()]));
     // A local no proof keeps from the test's variable.
     unchanged(searching(p(1), vec![s(6), jump()]));
-    // The test calls.
-    unchanged(searching(called(), vec![jump()]));
+    // The test calls: `sought` takes the loop, and nothing is tested again.
+    let sought = moved(searching(called(), vec![jump()]), &head);
+    assert_eq!(gotos(&sought), 0);
+    assert!(
+        matches!(&sought[0], Stmt::While { cond, .. } if *cond == forever()),
+        "{sought:?}"
+    );
     // The test reads memory and a call comes before the jump.
     let call = Stmt::Simple(ir::Stmt::Eval(called()));
     unchanged(searching(loaded(), vec![call, jump()]));
@@ -503,4 +558,199 @@ fn what_an_if_runs_on_into_stays_where_it_calls_is_long_or_a_jump_would_stay() {
     // A jump nested deeper than the rules that follow read.
     let deep = vec![only(p(1), vec![only(p(4), vec![goes(L)])]), s(2)];
     unchanged(with(deep, vec![give(W, k(0))]));
+}
+
+#[test]
+fn a_loop_whose_test_calls_takes_the_code_it_runs_out_into_under_its_test() {
+    // `while (more()) { if (p1) goto L; s1; } s2; s3; L: s4; return;`
+    let more = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "more".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: Vec::new(),
+        returns: Some(1),
+    };
+    let body = vec![
+        Stmt::While {
+            cond: more.clone(),
+            body: vec![only(p(1), vec![goes(L)]), s(1)],
+        },
+        s(2),
+        s(3),
+        Stmt::Label(L),
+        s(4),
+        returns(),
+    ];
+    let out = swept(body);
+    assert_eq!(gotos(&out), 0, "{out:#?}");
+    let ran_out = only(cond::negate(more), vec![s(2), s(3), Stmt::Break]);
+    let expected = Stmt::While {
+        cond: forever(),
+        body: vec![ran_out, only(p(1), vec![Stmt::Break]), s(1)],
+    };
+    assert_eq!(out, [expected, s(4), returns()]);
+    // A loop its test advances through an address is left for the `foreach` it may be.
+    let advanced = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "more".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![Expr::AddrOf {
+            var: Var::Local(3),
+            cell: 0,
+        }],
+        returns: Some(1),
+    };
+    let body = vec![
+        Stmt::While {
+            cond: advanced,
+            body: vec![only(p(1), vec![goes(L)]), s(1)],
+        },
+        s(2),
+        Stmt::Label(L),
+        s(4),
+        returns(),
+    ];
+    assert_eq!(gotos(&swept(body)), 1);
+}
+
+#[test]
+fn a_loop_that_returns_at_its_top_and_breaks_further_on_is_the_loop_of_the_opposite_test() {
+    let head = head_of(&[(T, Width::Cell, false)]);
+    // `while (true) { if (p1) return p9; if (p2) break; s2; } s3; return p9;`
+    let body = vec![
+        Stmt::While {
+            cond: forever(),
+            body: vec![
+                only(p(1), vec![returns()]),
+                only(p(2), vec![Stmt::Break]),
+                s(2),
+            ],
+        },
+        s(3),
+        returns(),
+    ];
+    let out = moved(body, &head);
+    let lp = Stmt::While {
+        cond: not(p(1)),
+        body: vec![only(p(2), vec![Stmt::Break]), s(2)],
+    };
+    assert_eq!(out, [lp, only(p(1), vec![returns()]), s(3), returns()]);
+    // Where the way to a `break` sets what the test reads, the test is not evaluated again.
+    let set = vec![
+        Stmt::While {
+            cond: forever(),
+            body: vec![
+                only(p(1), vec![returns()]),
+                give(Var::Param(1), k(0)),
+                only(p(2), vec![Stmt::Break]),
+            ],
+        },
+        s(3),
+        returns(),
+    ];
+    assert_eq!(moved(set.clone(), &head), set);
+    // An intrinsic that only reads what it is given, on the way to the `break`, changes nothing
+    // the test reads; a call that may write does.
+    let element = |name: &str| Expr::Call {
+        callee: Callee::Intrinsic {
+            name: name.to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![p(3), p(1)],
+        returns: Some(1),
+    };
+    let searching = |name: &str| {
+        vec![
+            Stmt::While {
+                cond: forever(),
+                body: vec![
+                    only(p(1), vec![returns()]),
+                    only(element(name), vec![Stmt::Break]),
+                    s(2),
+                ],
+            },
+            s(3),
+            returns(),
+        ]
+    };
+    let out = moved(searching("array_element_address"), &head);
+    assert!(
+        matches!(&out[0], Stmt::While { cond, .. } if *cond == not(p(1))),
+        "{out:#?}"
+    );
+    let called = searching("func");
+    assert_eq!(moved(called.clone(), &head), called);
+    // A test of an array's length reads the variable that holds the array, which a call on the
+    // way to the `break` cannot reach: `while (true) { if (i >= a.Length) return p9; if (f()) break; }`.
+    let (index, array) = (Var::Stack { at: 0x48, index: 0 }, T);
+    let both = head_of(&[(index, Width::Cell, false), (array, Width::Cell, false)]);
+    let length = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "array_length".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![Expr::Var(array)],
+        returns: Some(1),
+    };
+    let ran_out = Expr::binary(ir::BinOp::Ge, Expr::Var(index), length);
+    let counted = |set: Vec<Stmt>| {
+        let mut body = vec![only(ran_out.clone(), vec![returns()])];
+        body.extend(set);
+        body.push(only(element("func"), vec![Stmt::Break]));
+        vec![
+            Stmt::While {
+                cond: forever(),
+                body,
+            },
+            s(3),
+            returns(),
+        ]
+    };
+    let out = moved(counted(Vec::new()), &both);
+    assert!(
+        matches!(&out[0], Stmt::While { cond, .. } if *cond == cond::negate(ran_out.clone())),
+        "{out:#?}"
+    );
+    // Where the way to the `break` gives the variable another array, its length is not read again.
+    let given = counted(vec![give(array, p(4))]);
+    assert_eq!(moved(given.clone(), &both), given);
+}
+
+#[test]
+fn every_loop_of_a_body_is_looked_at_for_a_return_at_its_top() {
+    let head = head_of(&[(T, Width::Cell, false)]);
+    let lp = |cond: Expr, body: Vec<Stmt>| Stmt::While { cond, body };
+    // `if (p5) { while (true) { if (p1) return p9; if (p2) break; } s3; }`: one `if` deep, no `goto`.
+    let mut body = vec![
+        only(
+            p(5),
+            vec![
+                lp(
+                    forever(),
+                    vec![only(p(1), vec![returns()]), only(p(2), vec![Stmt::Break])],
+                ),
+                s(3),
+            ],
+        ),
+        returns(),
+    ];
+    let mut named = HashMap::new();
+    let private = Private::of(&head, &body, &HashSet::new());
+    assert!(returned_everywhere(&mut body, &mut named, Some(&private)));
+    let inner = vec![
+        lp(not(p(1)), vec![only(p(2), vec![Stmt::Break])]),
+        only(p(1), vec![returns()]),
+        s(3),
+    ];
+    assert_eq!(body, [only(p(5), inner), returns()]);
+}
+
+fn gotos(body: &[Stmt]) -> u32 {
+    counted(body).values().sum()
 }

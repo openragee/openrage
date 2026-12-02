@@ -9,6 +9,7 @@ use std::fmt::Write;
 use crate::gta6::script::ir::{
     BinOp, Callee, Const, Expr, ExprSugar, FunctionKey, Kind, Scalar, TypeKey, Var,
 };
+use crate::gta6::script::names::NativeType;
 use crate::gta6::script::Pass;
 
 use super::{
@@ -68,13 +69,20 @@ fn decimal(value: i32) -> bool {
 
 /// A constant as the C# literal of its kind, which reads back to the same bits.
 pub(super) fn literal(c: &Const) -> String {
+    literal_with(c, true)
+}
+
+/// [`literal`], a negative `int` in hex said `unchecked` where `unchecked`, as `file-class` writes it, else as of old.
+pub(super) fn literal_with(c: &Const, unchecked: bool) -> String {
     match c.kind {
         Kind::I32 => {
             let value = c.bits as i32;
             match decimal(value) {
                 true => value.to_string(),
                 false if value >= 0 => format!("0x{:08X}", value as u32),
-                // ⚠ Eight hex digits with the top bit set are a `uint` to C#: the cast says they are an `int`.
+                // ⚠ Eight hex digits with the top bit set are a `uint` to C#: the cast says they
+                // are an `int`, which a constant takes only unchecked.
+                false if unchecked => format!("unchecked((int)0x{:08X})", value as u32),
                 false => format!("(int)0x{:08X}", value as u32),
             }
         }
@@ -82,6 +90,12 @@ pub(super) fn literal(c: &Const) -> String {
             (c.bits as u32).to_string()
         }
         Kind::Hash => format!("0x{:08X}", c.bits as u32),
+        // A negative int widened with its sign into a cell is that int, which C# takes unchecked.
+        Kind::I64 | Kind::U64 | Kind::Unknown
+            if unchecked && c.bits >> 32 == 0xFFFF_FFFF && (c.bits as i32) < -0x1_0000 =>
+        {
+            format!("unchecked((int)0x{:08X})", c.bits as u32)
+        }
         Kind::I64 | Kind::U64 | Kind::Unknown
             if c.bits < 0x100_0000 && c.bits.is_multiple_of(100) =>
         {
@@ -173,14 +187,14 @@ fn taken_float(c: &Const) -> Option<String> {
 }
 
 /// The kind a natives list's parameter of this type is to a constant or to zero cells handed it, and the cells it takes.
-// ⚠ The cells by the kinds pass's own rule, so that a list fits a call here exactly where it
-// fits it there.
-fn listed_param(ty: &str) -> (Kind, u32) {
-    match crate::gta6::script::passes::types::listed_wide(ty) {
-        Some(kind) => (kind, 2),
-        None if ty == "float" => (Kind::F32, 1),
-        None => (Kind::Unknown, 1),
-    }
+// ⚠ The cells are the signature's, which the kinds pass reads too, so that a list fits a call
+// here exactly where it fits it there.
+fn listed_param(ty: &NativeType) -> (Kind, u32) {
+    let kind = match (&ty.kind, ty.cells) {
+        (Kind::Vector | Kind::Handle, 2) | (Kind::F32, 1) => ty.kind.clone(),
+        _ => Kind::Unknown,
+    };
+    (kind, ty.cells)
 }
 
 /// Whether a value of `kind` fills 32 bits and no more, so that the sign a constant is widened with says nothing to what holds it.
@@ -261,20 +275,27 @@ impl Writer<'_> {
         // ⚠ A constant the names pass left the kind `Hash`; under `hash-values` any number a
         // list's text hashes to, which may be one by accident and is said so in the header.
         let vouched = c.kind == Kind::Hash && self.options.on(Pass::HashText);
-        let named = match vouched || self.listed(c) {
-            true => self.names.text(c.bits as u32),
-            false => None,
+        let named = match (vouched, self.listed(c)) {
+            (_, true) => self.names.likely_text(c.bits as u32),
+            (true, false) => self.names.text(c.bits as u32),
+            (false, false) => None,
         };
         let text = match named {
             Some(text) => format!("Hash({})", string(text)),
-            None => literal(c),
+            None => {
+                let unchecked = self.options.on(Pass::FileClass);
+                (self.stated_zero(c).or_else(|| self.sentinel(c)))
+                    .unwrap_or_else(|| literal_with(c, unchecked))
+            }
         };
         // ⚠ Never a kind: the bits of a round float a constant of no proved kind holds are said beside it.
-        let text =
-            match round_float(c).filter(|_| text.ends_with(&format!("0x{:08X}", c.bits as u32))) {
-                Some(float) => format!("{text} /* {float:?}f */"),
-                None => text,
-            };
+        let text = match round_float(c).filter(|_| {
+            text.trim_end_matches(')')
+                .ends_with(&format!("0x{:08X}", c.bits as u32))
+        }) {
+            Some(float) => format!("{text} /* {float:?}f */"),
+            None => text,
+        };
         let binds = match text.starts_with('-') || text.starts_with('(') {
             true => UNARY,
             false => POSTFIX,
@@ -293,7 +314,7 @@ impl Writer<'_> {
         let narrow = half == 0 || (half == 0xFFFF_FFFF && low >> 31 == 1);
         let plain = matches!(c.kind, Kind::I32 | Kind::U32 | Kind::Unknown | Kind::Hash);
         let sized = (0x1_0000..0xFFFF_0000).contains(&low);
-        narrow && plain && sized && self.names.text(low).is_some()
+        narrow && plain && sized && self.names.likely_text(low).is_some()
     }
 
     /// Whether `e` is a call's one-cell result of no proved kind, where `tests` is on: what a test against zero is written bare for.
@@ -310,7 +331,7 @@ impl Writer<'_> {
             Expr::Call { callee, returns, .. }
                 if !matches!(callee, Callee::Intrinsic { .. }) && returns.is_none_or(|cells| cells <= 1)
         );
-        called && self.kind_of(bits(e)) == Kind::Unknown
+        called && (self.kind_of(bits(e)) == Kind::Unknown || self.stated_number(call))
     }
 
     /// A call's result of no proved kind tested against zero, where `tests` is on: against `0` with no cast for the 32 bits the code tests, and against `0L` for the whole cell.
@@ -428,11 +449,11 @@ impl Writer<'_> {
         };
         let params: Vec<(Kind, u32)> = match callee {
             Callee::Native { hash, .. } => {
-                let Some(native) = self.names.native(*hash) else {
+                let signature = self.names.native_signature(*hash);
+                let Some(listed) = signature.and_then(|sig| sig.params.as_ref()) else {
                     return Vec::new();
                 };
-                let params: Vec<(Kind, u32)> =
-                    native.params.iter().map(|p| listed_param(&p.ty)).collect();
+                let params: Vec<(Kind, u32)> = listed.iter().map(|p| listed_param(&p.ty)).collect();
                 // ⚠ A list of another build fits only where it states as many parameters as the
                 // call has arguments and each takes the cells of its own.
                 let cells = |arg: &Expr| cells_of(arg, self.head);
@@ -496,7 +517,7 @@ impl Writer<'_> {
             true => self.names.function(FunctionKey::new(program, at)),
             false => None,
         };
-        named.unwrap_or(listed).to_owned()
+        named.map_or_else(|| listed.to_owned(), super::csharp::ident)
     }
 
     /// The user's name for virtual slot `slot` of `ty`, looked for on the type and then on its bases.
@@ -519,7 +540,7 @@ impl Writer<'_> {
                 break;
             };
             if let Some(name) = self.names.field(ty, offset) {
-                return name.to_owned();
+                return super::csharp::ident(name);
             }
             next = self.project.types.get(&ty).and_then(|facts| facts.base);
         }
@@ -545,11 +566,8 @@ impl Writer<'_> {
                 ty, method, slot, ..
             } => {
                 let named = TypeKey::of_name(ty).and_then(|key| self.method_name(key, *slot));
-                format!(
-                    "{}.{}",
-                    self.type_name(ty),
-                    named.unwrap_or(method.as_str())
-                )
+                let named = named.map_or_else(|| method.clone(), super::csharp::ident);
+                format!("{}.{named}", self.type_name(ty))
             }
             Callee::Builtin { path, .. } => match path.rsplit_once('.') {
                 Some((owner, member)) => format!("{}.{member}", keyword(owner).unwrap_or(owner)),

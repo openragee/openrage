@@ -13,8 +13,8 @@ use or_io::container::rpf::{Gta6Mount, GtaViKeys, RPF9_MAGIC};
 use or_io::gta6::script::lift::Progress;
 use or_io::gta6::script::par;
 use or_io::gta6::script::program::Program;
-use or_io::gta6::script::project::index;
-use or_io::gta6::script::Project;
+use or_io::gta6::script::project::{index, signatures};
+use or_io::gta6::script::{Names, Project};
 
 use super::lists::PROJECT_FILE;
 
@@ -47,7 +47,7 @@ impl Building {
         self.read.load(Ordering::Relaxed)
     }
 
-    /// The reads of a program the project takes, two for each program found; 0 until every program is found.
+    /// The reads of a program the project takes, a first and one a reading for each program found; 0 until every program is found.
     pub fn all(&self) -> usize {
         self.all.load(Ordering::Relaxed)
     }
@@ -75,11 +75,14 @@ pub(super) fn build(
 ) -> Result<PathBuf, String> {
     let keys = crate::state::rpf9_scan::rpf9_table::keys()?;
     let (bodies, unread) = programs(archive, &keys, building, progress)?;
-    let mut project = project_of(&bodies, building, progress)?;
-    // ⚠ An entry that did not read may be a program that reaches any other.
-    if unread {
-        index::left_unread(&mut project);
-    }
+    // The natives lists the names folder holds, whose word types what they state, graded so.
+    let shipped = or_io::container::rpf::shipped_script_names_dir();
+    let names = super::lists::supplied_over(shipped.as_deref(), Some(folder)).names;
+    let built = Built {
+        unread,
+        names: &names,
+    };
+    let project = project_of(&bodies, built, building, progress)?;
     // ⚠ A stop asked while the project settles or is saved still writes nothing.
     if progress.stopped() {
         return Err(stopped());
@@ -169,11 +172,20 @@ fn programs(
     }
 }
 
-/// The project of the programs `bodies` are, as an export builds it: what they state of each other, then what their code shows once that is settled.
+/// What a build of a project is told beside the programs: whether an entry of the archive did not read, and the lists of the names folder.
+#[derive(Clone, Copy)]
+struct Built<'a> {
+    unread: bool,
+    names: &'a Names,
+}
+
+/// The project of the programs `bodies` are, as an export builds it: what they state of each other, the natives lists' word on what natives yield, then what their code shows once that is settled.
 // ⚠ A program whose part does not read, or faults, gives the project only that its code may call
-// anything; the rest are read.
+// anything; the rest are read. An export also derives the names of slots, which a build leaves to
+// a names list of slots in the folder.
 fn project_of(
     bodies: &[Vec<u8>],
+    built: Built<'_>,
     building: &Building,
     progress: &Progress,
 ) -> Result<Project, String> {
@@ -181,16 +193,21 @@ fn project_of(
         return Err(tr!("no entry of this archive is a GTA VI program").to_string());
     }
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    par::pooled(threads, || pooled_project_of(bodies, building, progress))
+    par::pooled(threads, || {
+        pooled_project_of(bodies, built, building, progress)
+    })
 }
 
 /// [`project_of`] on the threads of the pool it runs in.
 fn pooled_project_of(
     bodies: &[Vec<u8>],
+    built: Built<'_>,
     building: &Building,
     progress: &Progress,
 ) -> Result<Project, String> {
-    building.all.store(bodies.len() * 2, Ordering::Relaxed);
+    building
+        .all
+        .store(bodies.len() * (1 + index::READINGS), Ordering::Relaxed);
     let tables = index::tables(bodies.iter().map(Vec::as_slice));
     let parts = each(bodies, building, progress, |bytes| {
         index::of_program_in(bytes, &tables).ok()
@@ -207,14 +224,29 @@ fn pooled_project_of(
         });
         whole.extend(part);
     }
-    let mut project = index::merge(whole);
-    let typed = each(bodies, building, progress, |bytes| {
-        index::typed_part(bytes, &tables, &project).ok()
-    });
-    if progress.stopped() {
-        return Err(stopped());
+    // ⚠ An entry that did not read may be a program that calls or stores into any other.
+    if built.unread {
+        let programs: Vec<u32> = (whole.iter())
+            .flat_map(|part| part.programs.keys().copied())
+            .collect();
+        whole.push(index::unread_entry(&programs));
     }
-    index::refine(&mut project, typed.into_iter().flatten().collect());
+    let mut project = index::merge(whole);
+    signatures::state_natives(&mut project, built.names);
+    for _ in 0..index::READINGS {
+        let reading = index::for_reading(&project);
+        let typed = each(bodies, building, progress, |bytes| {
+            index::typed_part(bytes, &tables, &reading).ok()
+        });
+        drop(reading);
+        if progress.stopped() {
+            return Err(stopped());
+        }
+        index::refine(&mut project, typed.into_iter().flatten().collect());
+    }
+    if built.unread {
+        index::left_unread(&mut project);
+    }
     Ok(project)
 }
 
@@ -260,3 +292,7 @@ fn put(folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     }
     Ok(file)
 }
+
+#[cfg(test)]
+#[path = "gta6_script_build_tests.rs"]
+mod tests;

@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
-
 use super::*;
 use crate::gta6::script::ir::{FunctionKey, TypeKey};
 use crate::gta6::script::project::{index, ImportInfo, ProgramInfo};
+use std::collections::BTreeMap;
 
 /// The program asked of, one that imports it, and one more; no game's hashes.
 const P: u32 = 0x0000_0A11;
@@ -134,6 +133,8 @@ fn code_no_part_read_proves_nothing_of_what_it_may_name() {
     settle(&mut project);
     assert!(project.type_named_outside(T));
     unreached(&project, P, &[0x50]);
+    // ⚠ Such code names the type by no name: what is written of it never says the type's.
+    assert!(!project.outside.type_seen(T));
 
     // A settled project told that a program of its install was not read proves nothing.
     let mut project = stated(&[P]);
@@ -144,6 +145,7 @@ fn code_no_part_read_proves_nothing_of_what_it_may_name() {
     index::left_unread(&mut project);
     reached(&project, P, &[0x50]);
     assert!(project.type_named_outside(T));
+    assert!(project.outside.type_seen(T));
 }
 
 #[test]
@@ -195,6 +197,7 @@ fn a_file_read_back_is_looked_up_whatever_order_it_holds() {
             reached: BTreeMap::from([(P, vec![0x60, 0x50, 0x40])]),
             unnamed: vec![(M, P), (T, P), (M, Q)],
             shared_cells: Vec::new(),
+            asyncs: Asyncs::default(),
         },
         ..Project::default()
     };

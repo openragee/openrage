@@ -12,9 +12,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use or_io::gta6::script::print::{self, prelude::Used};
 use or_io::gta6::script::program::Program;
 use or_io::gta6::script::project::index;
-use or_io::gta6::script::{Names, Options, Project, Stats, CONSTRUCTS};
+use or_io::gta6::script::{Names, Options, Pass, Project, Stats, CONSTRUCTS};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -26,6 +27,17 @@ const SCRIPTS_FILE: &str = "scripts.json";
 
 /// The file an export writes its index of sources to, for a person to read.
 const INDEX_FILE: &str = "index.md";
+
+/// The names list of slots an export writes beside the sources.
+const SLOTS_FILE: &str = "slot-names.tsv";
+
+/// The file that says once what the words of every source mean, which each source names in place of a legend.
+const CONVENTIONS_FILE: &str = "CONVENTIONS.md";
+
+/// The folder of the prelude every source binds against, beside the project file that compiles the export as one C# project.
+const PRELUDE_DIR: &str = "prelude";
+const PRELUDE_FILE: &str = "prelude/Prelude.cs";
+const CSPROJ_FILE: &str = "scripts.csproj";
 
 /// The functions not lifted an index row names at most; the rest it counts.
 const NAMED_UNLIFTED: usize = 16;
@@ -83,6 +95,8 @@ struct Wrote {
     stats: Stats,
     classes: usize,
     unlifted: Vec<String>,
+    /// What the source names of the words the prelude declares by number.
+    used: Used,
     /// How the source compares with the earlier export's, where `--changed-since` names one.
     change: Option<Change>,
 }
@@ -236,14 +250,45 @@ pub fn exported(
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     }
 
-    let (mut project, stated) = built(bodies, &mut names, threads, &|_| {});
-    if asks.unread {
-        index::left_unread(&mut project);
+    let (mut project, stated) = built(bodies, &mut names, &options, threads, asks.unread, &|_| {});
+    // The `async` methods programs call across each other: what each shows, then what all agree on,
+    // before any is written.
+    let shown = largest_first(
+        bodies,
+        |body| body.bytes.len(),
+        threads,
+        |body| {
+            guarded(|| Ok(super::across(&body.bytes, &names, &project, options)))
+                .unwrap_or_default()
+        },
+    );
+    let unshown = shown.iter().filter(|shown| shown.is_none()).count();
+    let (shown, roles): (Vec<_>, Vec<_>) = shown.into_iter().flatten().unzip();
+    // What each program's own decompile named its functions, for the calls of the second pass.
+    for one in roles {
+        names.roles.extend(one);
     }
+    project.outside.asyncs.methods =
+        or_io::gta6::script::passes::async_await::agreed(&shown, unshown, &project);
+    project.outside.asyncs.twins = or_io::gta6::script::passes::async_await::twins(&shown);
+    project.outside.asyncs.iterators =
+        or_io::gta6::script::passes::async_await::iterators_unseen(&shown, unshown, &project);
     write(
         PROJECT_FILE,
         &index::save(&project).map_err(|e| e.to_string())?,
     )?;
+    // What the words of every source mean, said once; the project and the lists each was written with.
+    let mut more = vec![format!(
+        "project: `{PROJECT_FILE}`, the project of them all, which every source was decompiled with"
+    )];
+    more.extend(asks.said.iter().cloned());
+    let conventions = or_io::gta6::script::print::conventions(&options, &names, &more);
+    write(CONVENTIONS_FILE, conventions.as_bytes())?;
+    // Every slot name the sources are written with, as a names list another run reads.
+    if !names.methods.is_empty() {
+        let slots = or_io::gta6::script::names::slots::table(&names);
+        write(SLOTS_FILE, slots.as_bytes())?;
+    }
 
     let mut used = BTreeSet::new();
     let files: Vec<Option<String>> = (stated.iter())
@@ -304,6 +349,7 @@ pub fn exported(
                 classes: &[],
                 with_classes: false,
                 said: asks.said,
+                conventions: out.map(|_| CONVENTIONS_FILE),
             };
             let (text, stats) = super::decompiled(&job.body.bytes, &ask)?;
             let change = compared(asks.since, job.against, &text);
@@ -311,16 +357,20 @@ pub fn exported(
             if let (Some(file), false) = (job.file.as_deref(), change == Some(Change::Same)) {
                 write(file, text.as_bytes())?;
             }
+            let mut used = Used::default();
+            used.read(&text);
             Ok(Wrote {
                 stats,
                 classes: classes_in(&text),
                 unlifted: unlifted_in(&text),
+                used,
                 change,
             })
         })
     });
 
     let (mut lines, mut total) = (Vec::new(), Stats::default());
+    let mut used = Used::default();
     let (mut failed, mut alone, mut classes) = (0, 0, 0);
     let mut rows = Vec::with_capacity(bodies.len());
     let mut indexed = Vec::with_capacity(bodies.len());
@@ -338,6 +388,7 @@ pub fn exported(
         let status = match outcome {
             Ok(wrote) => {
                 total.add(&wrote.stats);
+                used.add(&wrote.used);
                 classes += wrote.classes;
                 if !asks.summary {
                     lines.push(format!("{}: {}{note}", body.label, counts(&wrote.stats)));
@@ -401,6 +452,22 @@ pub fn exported(
         false => lines.push(last.clone()),
     }
 
+    // The prelude and the project file, so that the folder compiles as one C# project.
+    // ⚠ The form of old is no C#: with the four first passes alone no prelude binds it.
+    let sharp = options
+        .passes
+        .iter()
+        .any(|pass| !Pass::BASELINE.contains(&pass));
+    if let (Some(dir), true) = (out, sharp) {
+        let prelude = dir.join(PRELUDE_DIR);
+        std::fs::create_dir_all(&prelude)
+            .map_err(|e| format!("create {}: {e}", prelude.display()))?;
+        write(
+            PRELUDE_FILE,
+            print::prelude::prelude(&names, &used).as_bytes(),
+        )?;
+        write(CSPROJ_FILE, print::prelude::PROJECT.as_bytes())?;
+    }
     let scripts = Scripts {
         format: 1,
         read,
@@ -446,7 +513,8 @@ fn index(scripts: &Scripts<'_>, said: Said<'_>, rows: &[String], last: &str) -> 
     let _ = writeln!(
         out,
         "{} program(s) read from {}, each decompiled at the {} level, passes off: {off}, with \
-         `{}`, the project of them all. `{SCRIPTS_FILE}` says where each program was read from.\n",
+         `{}`, the project of them all. `{SCRIPTS_FILE}` says where each program was read from, \
+         and `{CONVENTIONS_FILE}` what the words of every source mean.\n",
         scripts.programs.len(),
         scripts.read,
         scripts.level,
@@ -853,12 +921,22 @@ fn since_counts(changes: &[(&str, &Change)], gone: usize) -> String {
     said
 }
 
+/// What stderr calls each reading of the programs with the project, after the first.
+const READINGS: [&str; index::READINGS] = [
+    "second reading with the project",
+    "third reading with the project",
+];
+
 /// The project of `bodies` as an export builds it, and what the first pass kept of each body or why it read as no program; every program's records are named in `names` first, in the order of the bodies.
 // `said` is told a line as each pass starts and as about each tenth of its programs is done.
+// ⚠ `unread`: some entry of the install did not read at all, so its code may call any function,
+// slot or native and store into any field, before anything is settled.
 pub(super) fn built(
     bodies: &[Body],
     names: &mut Names,
+    options: &Options,
     threads: usize,
+    unread: bool,
     said: &(dyn Fn(String) + Sync),
 ) -> (Project, Vec<Result<Stated, String>>) {
     let size = |body: &Body| body.bytes.len();
@@ -891,23 +969,55 @@ pub(super) fn built(
             kept
         }));
     }
+    if unread {
+        let programs: Vec<u32> = parts
+            .iter()
+            .flat_map(|p| p.programs.keys().copied())
+            .collect();
+        parts.push(index::unread_entry(&programs));
+    }
     let mut project = index::merge(parts);
+    if options.on(or_io::gta6::script::Pass::NativeTypes) {
+        or_io::gta6::script::project::signatures::state_natives(&mut project, names);
+    }
     // What the code shows through the variables and receivers the whole project types.
-    let counted = Counted::new("second reading with the project", bodies.len(), said);
-    let typed = pooled_largest_first(bodies, size, threads, |body| {
-        let one = guarded(|| {
-            index::typed_part(&body.bytes, &tables, &project).map_err(|e| e.to_string())
+    for pass in READINGS {
+        let counted = Counted::new(pass, bodies.len(), said);
+        let reading = index::for_reading(&project);
+        let typed = pooled_largest_first(bodies, size, threads, |body| {
+            let one = guarded(|| {
+                index::typed_part(&body.bytes, &tables, &reading).map_err(|e| e.to_string())
+            });
+            counted.one();
+            one
         });
-        counted.one();
-        one
-    });
-    index::refine(
-        &mut project,
-        typed.into_iter().filter_map(Result::ok).collect(),
+        drop(reading);
+        index::refine(
+            &mut project,
+            typed.into_iter().filter_map(Result::ok).collect(),
+        );
+    }
+    // Nothing is proved out of reach of a program that did not read.
+    if unread {
+        index::left_unread(&mut project);
+    }
+    or_io::gta6::script::project::signatures::switched(&mut project, options);
+    let held = stated.iter().filter_map(|one| one.as_ref().ok());
+    let derived = or_io::gta6::script::names::slots::derive(
+        names,
+        held.map(|k| &k.program),
+        &project,
+        options,
     );
+    if derived.named > 0 {
+        said(format!("slots: {derived}"));
+    }
     let handed: usize = project.handed.values().map(|cells| cells.len()).sum();
+    let listed: usize = project.stated.cells.values().map(|cells| cells.len()).sum();
     said(format!(
-        "parameters typed by their calls: {handed} cell(s), in {} round(s)",
+        "parameters typed by their calls: {handed} cell(s), {listed} of them on a natives list's word; results by their returns: {}, {} of them on the list's word; in {} round(s)",
+        project.returned.len(),
+        project.stated.results.len(),
         project.arguments.rounds()
     ));
     (project, stated)
@@ -917,10 +1027,12 @@ pub(super) fn built(
 pub(super) fn in_memory(
     bodies: &[Body],
     names: &mut Names,
+    options: &Options,
     threads: usize,
+    unread: bool,
     said: &(dyn Fn(String) + Sync),
 ) -> (Project, usize) {
-    let (project, stated) = built(bodies, names, threads, said);
+    let (project, stated) = built(bodies, names, options, threads, unread, said);
     let gave = |one: &Result<Stated, String>| one.as_ref().is_ok_and(|s| s.left_out.is_none());
     let none = stated.iter().filter(|one| !gave(one)).count();
     (project, none)

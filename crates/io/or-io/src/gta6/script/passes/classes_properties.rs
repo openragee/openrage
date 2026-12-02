@@ -1,12 +1,20 @@
-//! Properties: the runtime's accessors `get_X` and `set_X`, used as `receiver.X` and
-//! `receiver.X = value`.
+//! Properties: the accessors `get_X` and `set_X` of the runtime's types, of a slot and of a
+//! script's method, used as `receiver.X` and `receiver.X = value`, and `get_Item` and `set_Item`
+//! as `receiver[i]` and `receiver[i] = value`.
 //!
 //! ⚠ A name is the whole proof: a function of any other name is a method, whatever it does.
 
-use crate::gta6::script::ir::{self, Callee, Expr};
-use crate::gta6::script::tree::Stmt;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::whole;
+use crate::gta6::script::class::{Class, Method, Role};
+use crate::gta6::script::ir::{
+    self, Callee, Expr, ExprSugar, FunctionKey, Head, Kind, Returns, TypeKey, Var, Width,
+};
+use crate::gta6::script::tree::{self, Stmt};
+use crate::gta6::script::{Context, Names, Project};
+
+use super::{slot_name, whole};
+use crate::gta6::script::passes::closures;
 
 /// What the accessor of a property does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +37,69 @@ pub fn accessor(name: &str) -> Option<(Accessor, &str)> {
     word.then_some((accessor, property))
 }
 
+/// Whether the function `head` heads may be written as a setter, whose value is `value`: the name it is declared under is a setter's.
+pub(crate) fn may_set(head: &Head, cx: &Context<'_>) -> bool {
+    let key = FunctionKey::new(head.program, head.at);
+    let slotted = || {
+        let member = cx.project.members.get(&key).filter(|m| !m.is_static)?;
+        slot_name(cx, member.owner, member.slot?)
+    };
+    let named = (cx.names.function(key))
+        .or_else(slotted)
+        .unwrap_or(&head.name);
+    accessor(named).is_some_and(|(accessor, _)| accessor == Accessor::Set)
+}
+
+/// The types followed up from a slot's type to the one a list names the slot on: no line is that long, and a ring of bases must end.
+const MAX_BASES: usize = 64;
+
+/// The accessor and the property a call read as a property's use is written under: a slot by the list's name for it, else the listing's; a script's function by the user's name, else by the listing's where that is an accessor's, else by the list's name for the slot it fills; the runtime's by its own.
+// ⚠ The one naming the printer writes a property's use by and the reader reads it by; a direct
+// call is read as one by the name its member is declared under, which is the slot's.
+pub(crate) fn called_accessor<'a>(
+    callee: &'a Callee,
+    program: u32,
+    names: &'a Names,
+    project: &'a Project,
+) -> Option<(Accessor, &'a str)> {
+    let slot_named = |ty: TypeKey, slot: u32| {
+        let mut ty = ty;
+        for _ in 0..MAX_BASES {
+            if let Some(name) = names.method(ty, slot) {
+                return Some(name);
+            }
+            ty = project.types.get(&ty)?.base?;
+        }
+        None
+    };
+    let (key, listed) = match callee {
+        Callee::Virtual {
+            ty, method, slot, ..
+        } => {
+            let named = TypeKey::of_name(ty).and_then(|key| slot_named(key, *slot));
+            return accessor(named.unwrap_or(method));
+        }
+        Callee::Builtin { path, .. } => return accessor(path.rsplit('.').next().unwrap_or(path)),
+        Callee::Local { at, name } => (FunctionKey::new(program, *at), name.as_str()),
+        Callee::Import {
+            program, at, name, ..
+        } => (FunctionKey::new(*program, *at), name.as_str()),
+        Callee::Native { .. } | Callee::Intrinsic { .. } => return None,
+    };
+    if let Some(named) = names.function(key) {
+        return accessor(named);
+    }
+    let listed = listed.rsplit('.').next().unwrap_or(listed);
+    if let Some(found) = accessor(listed) {
+        return Some(found);
+    }
+    let member = project
+        .members
+        .get(&key)
+        .filter(|member| !member.is_static)?;
+    accessor(slot_named(member.owner, member.slot?)?)
+}
+
 /// Where an expression stands in its statement, as far as a property's use asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stands {
@@ -40,12 +111,48 @@ pub(super) enum Stands {
     Unsaid,
 }
 
-/// Whether a call is the use of a runtime type's property on its receiver: a getter's whose value is taken, or a setter's that is a statement of its own.
-// ⚠ A runtime type's accessor takes its receiver first wherever it takes one: no property of
-// the runtime is static and takes a value.
-// ⚠ A script's accessor is declared and called as the method it is: a property declared under
-// its name would leave every use this does not read (a statement, a loop's head, a call on no
-// proved receiver, a call from another program) invoking a property.
+/// Whether a call of an accessor named `name` is the use of its property or its indexer on the receiver: a getter's whose value is taken or dropped, or a setter's that is a statement of its own.
+// ⚠ An accessor takes its receiver first wherever it takes one: no property of the runtime is
+// static and takes a value, and a slot is called on its receiver.
+// ⚠ `Item` is the one name C# gives an indexer: `get_Item(i)` reads `x[i]`, any other getter
+// that takes more than its receiver stays a call.
+pub(super) fn shaped(name: &str, args: &[Expr], returns: Option<u32>, stands: Stands) -> bool {
+    let Some((accessor, property)) = accessor(name) else {
+        return false;
+    };
+    let indexed = usize::from(property == "Item");
+    let shaped = match accessor {
+        // A value dropped is given to the discard: `_ = x.P;`. A value taken is one, whatever
+        // the call says of its cells.
+        Accessor::Get => {
+            let yields = match stands {
+                Stands::Inside => returns != Some(0),
+                Stands::Alone => returns.is_some_and(|n| n > 0),
+                Stands::Unsaid => false,
+            };
+            yields && args.len() == 1 + indexed
+        }
+        Accessor::Set => stands == Stands::Alone && args.len() == 2 + indexed && returns == Some(0),
+    };
+    shaped
+        && !args
+            .first()
+            .is_some_and(|receiver| address(receiver) && !value_place(receiver))
+}
+
+/// Whether `e` is the address of a whole variable or of a field: the value whose accessor is handed it is that place, `x.P` and `x.f_10.P` as C# writes it.
+// ⚠ As the printer writes the place of an address: a field at byte 0 is its base's address.
+fn value_place(e: &Expr) -> bool {
+    match whole(e) {
+        Expr::AddrOf { cell: 0, .. } => true,
+        Expr::ByteOffset { offset, .. } => {
+            matches!(&**offset, Expr::Const(c) if c.bits > 0 && c.bits <= u64::from(u32::MAX))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a call is the use of a runtime type's property on its receiver, by [`shaped`].
 pub(super) fn accessed(
     callee: &Callee,
     args: &[Expr],
@@ -55,16 +162,12 @@ pub(super) fn accessed(
     let Callee::Builtin { path, .. } = callee else {
         return false;
     };
-    let Some((accessor, _)) = accessor(path.rsplit('.').next().unwrap_or(path)) else {
-        return false;
-    };
-    let shaped = match accessor {
-        Accessor::Get => {
-            stands == Stands::Inside && args.len() == 1 && returns.is_some_and(|n| n > 0)
-        }
-        Accessor::Set => stands == Stands::Alone && args.len() == 2 && returns == Some(0),
-    };
-    shaped && !args.first().is_some_and(address)
+    shaped(
+        path.rsplit('.').next().unwrap_or(path),
+        args,
+        returns,
+        stands,
+    )
 }
 
 /// Whether `e` is the address of a place, which is how a value type's accessor is handed its value.
@@ -77,6 +180,25 @@ fn address(e: &Expr) -> bool {
             ..
         } => name == "array_element_address",
         _ => false,
+    }
+}
+
+/// Hands `f` each expression at the top of `stmt` with where it stands: in a construct, a value one of its simple statements assigns or stores is taken, and the rest says neither.
+pub(super) fn each_standing_mut(stmt: &mut Stmt, f: &mut impl FnMut(&mut Expr, Stands)) {
+    let Stmt::Sugar(sugar) = stmt else {
+        let root = standing(stmt);
+        return tree::own_exprs_mut(stmt, &mut |top| f(top, root));
+    };
+    let parts = sugar.parts_mut();
+    for s in parts.simples {
+        let stands = match s {
+            ir::Stmt::Eval(_) => Stands::Unsaid,
+            _ => Stands::Inside,
+        };
+        s.each_expr_mut(&mut |top| f(top, stands));
+    }
+    for e in parts.exprs {
+        f(e, Stands::Unsaid);
     }
 }
 
@@ -93,4 +215,323 @@ pub(super) fn standing(stmt: &Stmt) -> Stands {
         | Stmt::Return(_) => Stands::Inside,
         _ => Stands::Unsaid,
     }
+}
+
+/// The name a member is declared under: the user's name for the function; else, for a method of a slot, the name the slot goes by; else the listing's.
+// ⚠ As the printer names a member (`as_member`): a member made a property here is declared
+// under the property this name says.
+fn declared_name<'a>(method: &'a Method, owner: ir::TypeKey, cx: &Context<'a>) -> Option<&'a str> {
+    let head = &method.function.head;
+    if let Some(name) = cx.names.function(FunctionKey::new(head.program, head.at)) {
+        return Some(name);
+    }
+    match (method.slot, method.is_static) {
+        (Some(slot), false) => slot_name(cx, owner, slot),
+        _ => Some(&head.name),
+    }
+}
+
+/// What the printer writes the type of a value as, by what a function states of it: its kind, else its cells of no proved kind (`None` for a value of cells the function does not count).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Written {
+    Kind(Kind),
+    Cells(Option<u32>),
+}
+
+/// The type the printer writes a parameter of `head` as.
+// ⚠ As the printer's `declared_type`: a parameter is never a handle a native names.
+fn written_param(head: &Head, n: u32) -> Written {
+    match head.vars.get(&Var::Param(n)) {
+        Some(info) if info.kind == Kind::Unknown && info.width == Width::Cells => {
+            Written::Cells(None)
+        }
+        Some(info) if info.kind != Kind::Unknown => Written::Kind(info.kind.clone()),
+        _ => Written::Cells(Some(1)),
+    }
+}
+
+/// The type the printer writes the value `head` returns as, by what the calls of the function agree it yields.
+// ⚠ As the printer's `returned`, for a function that is no `async` method.
+fn written_return(head: &Head, project: &Project) -> Written {
+    let proved = project
+        .signatures
+        .get(&FunctionKey::new(head.program, head.at));
+    match (head.returns, proved) {
+        (Returns::Cell, Some(sig)) if sig.returns == 1 && sig.result != Kind::Unknown => {
+            Written::Kind(sig.result.clone())
+        }
+        (Returns::Cells, Some(sig)) if sig.returns >= 2 => match &sig.result {
+            Kind::Unknown => Written::Cells(Some(sig.returns)),
+            kind => Written::Kind(kind.clone()),
+        },
+        (Returns::Cells, _) => Written::Cells(None),
+        _ => Written::Cells(Some(1)),
+    }
+}
+
+/// An indexer's index as its head writes it: its type and the name a pass gave it.
+type Index = (Written, Option<String>);
+
+/// `written` as far as an indexer's two accessors must agree on it: a pointer and a cell of no proved kind are one cell of no named type, and either is written alike for the other.
+// ⚠ One cell either way, which a dot reads through: `p.f_8` says the same of both.
+fn unnamed(written: Written) -> Written {
+    match written {
+        Written::Kind(Kind::Pointer) => Written::Cells(Some(1)),
+        other => other,
+    }
+}
+
+/// The index and the value an indexer's accessor is written with: a getter's index and what it returns, a setter's index and the value it is given.
+// ⚠ One head declares the index of both accessors, so the two must write it alike.
+fn indexed(method: &Method, project: &Project) -> Option<(Accessor, Index, Written)> {
+    let head = &method.function.head;
+    let index = || {
+        let name = head
+            .vars
+            .get(&Var::Param(1))
+            .and_then(|info| info.name.clone());
+        (written_param(head, 1), name)
+    };
+    match (method.role, head.params) {
+        (Role::Getter, 2) => Some((Accessor::Get, index(), written_return(head, project))),
+        (Role::Setter, 3) => Some((Accessor::Set, index(), written_param(head, 2))),
+        _ => None,
+    }
+}
+
+/// Makes each member of `class` declared under an accessor's name a property's accessor where it has that accessor's shape and is the one accessor of its property in its class: a getter takes nothing and yields a value, a setter takes one value and yields none. An indexer's, of `Item`, take one index more: a getter is declared where no other getter of the class is written with its index and its type, a setter where it is the one setter written with a getter's.
+// ⚠ A getter and the setter of a property but an indexer would be two members of one name:
+// nothing pairs them, so both stay methods; two getters of one property, as a type and an
+// interface it implements each have, would be two members of one name too. An accessor that
+// makes a closure object stays a method, which may write the closure's lambdas where it binds
+// them.
+pub(super) fn declared(class: &mut Class, cx: &Context<'_>) {
+    let owner = class.key;
+    let accessors: Vec<Option<(Accessor, String)>> = (class.methods.iter())
+        .map(|method| {
+            let (accessor, property) = accessor(declared_name(method, owner, cx)?)?;
+            Some((accessor, property.to_owned()))
+        })
+        .collect();
+    let mut roles = Vec::with_capacity(accessors.len());
+    for (method, found) in class.methods.iter().zip(&accessors) {
+        let Some((accessor, property)) = found else {
+            roles.push(None);
+            continue;
+        };
+        let indexer = property == "Item";
+        let named = (accessors.iter().flatten()).filter(|(_, p)| p == property);
+        let alone = indexer || named.count() == 1;
+        let head = &method.function.head;
+        let received = u32::from(!method.is_static && head.params > 0);
+        let passed = head.params - received;
+        let void = head.returns == Returns::Void;
+        let index = u32::from(indexer);
+        let shaped = match accessor {
+            Accessor::Get => passed == index && !void,
+            Accessor::Set => passed == index + 1 && void,
+        };
+        let plain = method.role == Role::Method && !method.is_async;
+        let binds = !closures::closures(&method.function.body).is_empty();
+        let role = match accessor {
+            Accessor::Get => Role::Getter,
+            Accessor::Set => Role::Setter,
+        };
+        let declared = shaped && plain && alone && !binds && (!indexer || received == 1);
+        roles.push(declared.then_some(role));
+    }
+    for (method, role) in class.methods.iter_mut().zip(roles) {
+        if let Some(role) = role {
+            method.role = role;
+        }
+    }
+    // An indexer's accessor that the pairs leave out stays a method.
+    let pairs = indexer_pairs(&class.methods, cx.project);
+    let kept: BTreeSet<usize> = (pairs.iter())
+        .flat_map(|(getter, setter)| std::iter::once(*getter).chain(*setter))
+        .collect();
+    for (n, method) in class.methods.iter_mut().enumerate() {
+        if indexed(method, cx.project).is_some() && !kept.contains(&n) {
+            method.role = Role::Method;
+        }
+    }
+}
+
+/// The indexers of a class's members: each getter of `Item` no other getter is written with the index type of, with the one setter written with its index and its type that fits no other such getter, else, among those such pairs leave, the one written with them but for a pointer written for a cell of no proved kind.
+// ⚠ C# tells two indexers of a type apart by their index, as a type's own and an interface's
+// are: two getters of one index would be one member twice, and neither is an indexer.
+pub(crate) fn indexer_pairs(methods: &[Method], project: &Project) -> Vec<(usize, Option<usize>)> {
+    type Entry = (usize, Accessor, Index, Written);
+    let found: Vec<Entry> = (methods.iter().enumerate())
+        .filter(|(_, method)| !method.is_static)
+        .filter_map(|(n, method)| {
+            let (accessor, index, ty) = indexed(method, project)?;
+            Some((n, accessor, index, ty))
+        })
+        .collect();
+    let of = |accessor: Accessor| found.iter().filter(move |(_, a, ..)| *a == accessor);
+    let alone = |index: &Written| {
+        of(Accessor::Get)
+            .filter(|(_, _, i, _)| i.0 == *index)
+            .count()
+            == 1
+    };
+    let getters: Vec<&(usize, Accessor, Index, Written)> = of(Accessor::Get)
+        .filter(|(_, _, index, _)| alone(&index.0))
+        .collect();
+    // A setter fits a getter written with its index, its index's name and its type, or, loosely,
+    // with them but for a pointer for a cell of no proved kind.
+    let fits = |getter: &Entry, setter: &Entry, loose: bool| {
+        let same = |a: &Written, b: &Written| match loose {
+            true => unnamed(a.clone()) == unnamed(b.clone()),
+            false => a == b,
+        };
+        let ((_, _, (gi, gn), gt), (_, _, (si, sn), st)) = (getter, setter);
+        gn == sn && same(gi, si) && same(gt, st)
+    };
+    // The pairs written exactly first, then the loose ones among what they leave, each where the
+    // getter has one setter and the setter one getter.
+    let setters: Vec<&Entry> = of(Accessor::Set).collect();
+    let mut paired: BTreeMap<usize, usize> = BTreeMap::new();
+    for loose in [false, true] {
+        let taken: BTreeSet<usize> = paired.values().copied().collect();
+        let open_getters: Vec<&Entry> = (getters.iter().copied())
+            .filter(|getter| !paired.contains_key(&getter.0))
+            .collect();
+        let open_setters: Vec<&Entry> = (setters.iter().copied())
+            .filter(|setter| !taken.contains(&setter.0))
+            .collect();
+        for getter in open_getters.iter().copied() {
+            let fitting: Vec<&Entry> = (open_setters.iter().copied())
+                .filter(|setter| fits(getter, setter, loose))
+                .collect();
+            let [setter] = fitting.as_slice() else {
+                continue;
+            };
+            let rivals = (open_getters.iter().copied()).filter(|other| fits(other, setter, loose));
+            if rivals.count() == 1 {
+                paired.insert(getter.0, setter.0);
+            }
+        }
+    }
+    (getters.iter())
+        .map(|getter| (getter.0, paired.get(&getter.0).copied()))
+        .collect()
+}
+
+/// Reads each call of `functions` that runs a member `classes` declares a property's accessor directly, by its offset, as the use of that property, where the call is shaped as one and runs it on a receiver.
+// ⚠ A direct call of a slot's method is the call through the slot that the compiler proved
+// reaches it, but for a base's method run on `this`, which C# writes `base.P`: that stays a call.
+pub(super) fn called_directly(
+    classes: &mut BTreeMap<TypeKey, Class>,
+    free: &mut [Method],
+    cx: &Context<'_>,
+) {
+    let mut declared: BTreeMap<FunctionKey, (String, TypeKey)> = BTreeMap::new();
+    for class in classes.values() {
+        for method in &class.methods {
+            let prefix = match method.role {
+                Role::Getter => "get_",
+                Role::Setter => "set_",
+                _ => continue,
+            };
+            let Some((_, property)) = declared_name(method, class.key, cx).and_then(accessor)
+            else {
+                continue;
+            };
+            let head = &method.function.head;
+            let key = FunctionKey::new(head.program, head.at);
+            declared.insert(key, (format!("{prefix}{property}"), class.key));
+        }
+    }
+    if declared.is_empty() {
+        return;
+    }
+    let each = |method: &mut Method, owner: Option<TypeKey>| {
+        let head = method.function.head.clone();
+        let this = (!method.is_static && head.params > 0).then_some(Var::Param(0));
+        // An explicit stack: a body nests as deep as its listing does.
+        let mut work: Vec<&mut Vec<Stmt>> = vec![&mut method.function.body];
+        while let Some(list) = work.pop() {
+            for stmt in list {
+                each_standing_mut(stmt, &mut |top, root| {
+                    let whole: *const Expr = &*top;
+                    // The calls a reading holds already, which the walk reaches before it.
+                    let mut read: BTreeSet<*const Expr> = BTreeSet::new();
+                    top.walk(&mut |e| {
+                        if let Expr::Sugar { e: inner, .. } = e {
+                            read.insert(std::ptr::from_ref(&**inner));
+                        }
+                    });
+                    top.walk_mut(&mut |e| {
+                        // The walk reaches the whole expression last, at the place it was handed.
+                        let stands = match std::ptr::eq(&*e, whole) {
+                            true => root,
+                            false => Stands::Inside,
+                        };
+                        let bare = !read.contains(&std::ptr::from_ref(&*e));
+                        direct(e, (stands, bare), &head, (this, owner), &declared);
+                    });
+                });
+                work.extend(tree::nested_mut(stmt));
+            }
+        }
+    };
+    for method in free.iter_mut() {
+        each(method, None);
+    }
+    for class in classes.values_mut() {
+        let owner = class.key;
+        for method in &mut class.methods {
+            each(method, Some(owner));
+        }
+    }
+}
+
+/// Reads `e` as the use of the property `declared` says its callee is an accessor of, by [`called_directly`]: a call read as a method's, or, where `bare` says no reading holds it, one run on `this` by a member of the same class, as a struct's method is.
+fn direct(
+    e: &mut Expr,
+    (stands, bare): (Stands, bool),
+    head: &Head,
+    (this, owner): (Option<Var>, Option<TypeKey>),
+    declared: &BTreeMap<FunctionKey, (String, TypeKey)>,
+) {
+    let (method, call) = match e {
+        Expr::Sugar {
+            kind: ExprSugar::Method,
+            e: inner,
+        } => (true, &**inner),
+        Expr::Call { .. } if bare => (false, &*e),
+        _ => return,
+    };
+    let Expr::Call {
+        callee,
+        args,
+        returns,
+    } = call
+    else {
+        return;
+    };
+    let key = match callee {
+        Callee::Local { at, .. } => FunctionKey::new(head.program, *at),
+        Callee::Import { program, at, .. } => FunctionKey::new(*program, *at),
+        _ => return,
+    };
+    let Some((name, of)) = declared.get(&key) else {
+        return;
+    };
+    let on_this = this
+        .is_some_and(|this| matches!(args.first().map(whole), Some(Expr::Var(v)) if *v == this));
+    let own = owner == Some(*of);
+    if (on_this && !own) || (!method && !(on_this && own)) {
+        return;
+    }
+    if !shaped(name, args, *returns, stands) {
+        return;
+    }
+    let read = match &mut *e {
+        Expr::Sugar { e: inner, .. } => std::mem::replace(&mut **inner, Expr::GuidEmpty),
+        other => std::mem::replace(other, Expr::GuidEmpty),
+    };
+    *e = Expr::sugar(ExprSugar::Property, read);
 }

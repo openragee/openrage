@@ -54,8 +54,9 @@ mod frame;
 #[path = "classes_fields.rs"]
 mod fields;
 
-use properties::{accessed, standing, Stands};
+use properties::{accessed, Stands};
 pub use properties::{accessor, Accessor};
+pub(crate) use properties::{called_accessor, indexer_pairs, may_set};
 
 /// The names this file's rewrites are switched by; `Pass::Classes` switches the grouping `unit` does.
 pub const PASSES: &[Pass] = &[
@@ -228,6 +229,280 @@ fn assigned(f: &cfg::Function) -> BTreeMap<Var, Option<&VmType>> {
     assigned
 }
 
+/// What a variable holds where a statement of a block stands, as far as the objects the function makes go.
+struct Holds<'a> {
+    /// The type of the object every assignment of a variable makes.
+    assigned: &'a BTreeMap<Var, Option<&'a VmType>>,
+    /// The variables the function takes an address of that may be written through, as [`addresses`] finds them.
+    addressed: &'a BTreeSet<Var>,
+    /// The variables of the function an address of it reaches, which a call handed that address may write: [`reachable`].
+    reachable: &'a BTreeSet<Var>,
+    /// The type of the object a variable holds here: what its last assignment on every way here made, where nothing since may have written it through an address.
+    // ⚠ A block runs its statements one after another, and only a call or a store through an
+    // address may write a variable but by assigning it: a variable no address reaches, or one
+    // assigned an object since the last such statement, holds that object.
+    last: BTreeMap<Var, &'a VmType>,
+    /// The variables that may hold an address of a variable of the function here: assigned one on some way here, or reached since by a call or a store that may have written one into them.
+    // ⚠ None at the entry: a parameter's reference is to the caller's, and a local starts as zero.
+    dirty: BTreeSet<Var>,
+    /// Whether an address of a variable of the function may be kept somewhere here: handed to a call, or stored, on some way here.
+    // ⚠ A call may keep an address it is handed, and any call after may write through it.
+    kept: bool,
+}
+
+/// What [`Holds`] carries from one block into the next: what each variable holds, the variables that may hold an address, and whether one may be kept.
+type Held<'a> = (BTreeMap<Var, &'a VmType>, BTreeSet<Var>, bool);
+
+impl<'a> Holds<'a> {
+    // ⚠ What every assignment makes says nothing of a variable an address reaches: a call
+    // handed that address may write it without assigning it.
+    fn object(&self, var: Var) -> Option<&'a VmType> {
+        let every = match reached(self.addressed, var) {
+            true => None,
+            false => self.assigned.get(&var).copied().flatten(),
+        };
+        every.or_else(|| self.last.get(&var).copied())
+    }
+
+    /// Moves past `stmt`: a variable it assigns an object made, or a copy of a variable that holds one, holds that object.
+    fn past(&mut self, stmt: &'a ir::Stmt) {
+        let held = match stmt {
+            ir::Stmt::Assign { target, value } => match whole(value) {
+                Expr::NewObject(ty) => Some((*target, ty)),
+                Expr::Var(from) => self.object(*from).map(|ty| (*target, ty)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut takes = false;
+        stmt.each_expr(&mut |top| takes |= self.refers(top));
+        let (through, keeps) = self.writes_through(stmt);
+        self.kept |= keeps;
+        for target in stmt.targets() {
+            self.last.remove(target);
+            self.dirty.remove(target);
+        }
+        if through {
+            self.forget_reached();
+        }
+        if let Some((target, ty)) = held {
+            self.last.insert(target, ty);
+        }
+        if takes {
+            self.dirty.extend(stmt.targets().iter().copied());
+        }
+    }
+
+    /// Moves past the test or the value a block ends on: a call there may write through an address as one in a statement may.
+    fn past_end(&mut self, term: &cfg::Terminator) {
+        let Some(top) = term.expr() else {
+            return;
+        };
+        let (writes, keeps) = self.calls(top);
+        self.kept |= keeps;
+        if writes {
+            self.forget_reached();
+        }
+    }
+
+    /// Whether the calls of `top` may write a variable of the function through an address, and whether one may keep an address: a call handed an address, or a variable that may hold one here, may do both, and any call may write through an address kept before.
+    fn calls(&self, top: &Expr) -> (bool, bool) {
+        let (mut called, mut handed) = (false, false);
+        top.walk(&mut |e| {
+            let Expr::Call { callee, args, .. } = e else {
+                return;
+            };
+            // `box_at` copies what stands at the address into a box: it writes and keeps nothing.
+            let boxes = matches!(callee, Callee::Intrinsic { name, .. } if name == "box_at");
+            called |= !boxes;
+            handed |= !boxes && args.iter().any(|arg| self.refers(arg));
+        });
+        (handed || (called && self.kept), handed)
+    }
+
+    /// Whether `e` takes the address of a variable, or reads a variable that may hold one here and holds no object the function made.
+    fn refers(&self, e: &Expr) -> bool {
+        let mut found = false;
+        e.walk(&mut |e| {
+            found |= match e {
+                Expr::AddrOf { .. } => true,
+                Expr::Var(var) => self.dirty.contains(var) && self.object(*var).is_none(),
+                _ => false,
+            };
+        });
+        found
+    }
+
+    /// Forgets what each variable an address may reach holds: it may hold anything, an address too.
+    fn forget_reached(&mut self) {
+        let addressed = self.addressed;
+        self.last.retain(|var, _| !reached(addressed, *var));
+        self.dirty.extend(self.reachable.iter().copied());
+    }
+
+    /// Whether running `stmt` may write a variable through an address, by [`Holds::calls`] or a store through one but a variable that holds an object the function made; and whether it may keep an address: a call handed one, or a store of one anywhere but in a variable of the function.
+    // ⚠ Any call, a native's, the runtime's or an intrinsic's as much as a script's, may write
+    // through an address it is handed, kept in a variable or not, and may keep it for a later
+    // call to write through.
+    fn writes_through(&self, stmt: &ir::Stmt) -> (bool, bool) {
+        let (mut called, mut keeps) = (false, false);
+        stmt.each_expr(&mut |top| {
+            let (writes, kept) = self.calls(top);
+            called |= writes;
+            keeps |= kept;
+        });
+        let stored = match stmt {
+            ir::Stmt::Store { value, .. } | ir::Stmt::StoreBytes { value, .. } => {
+                self.refers(value)
+            }
+            ir::Stmt::Assign { target, value } => {
+                matches!(target, Var::Global { .. }) && self.refers(value)
+            }
+            _ => false,
+        };
+        let addr = match stmt {
+            ir::Stmt::Store { addr, .. }
+            | ir::Stmt::StoreBytes { addr, .. }
+            | ir::Stmt::StoreF32Slots { addr, .. }
+            | ir::Stmt::ZeroBytes { addr, .. }
+            | ir::Stmt::StepI32 { addr, .. } => Some(addr),
+            ir::Stmt::Assign { .. } | ir::Stmt::AssignMany { .. } | ir::Stmt::Eval(_) => None,
+        };
+        let object =
+            |addr: &Expr| matches!(whole(addr), Expr::Var(var) if self.object(*var).is_some());
+        let through = addr.is_some_and(|addr| self.refers(addr) && !object(addr));
+        (called || through, keeps || stored)
+    }
+}
+
+/// Every variable `f` names that an address of the function's reaches, by [`reached`], but a global.
+// ⚠ A global never holds an address of a variable, as no static holds a .NET reference to one.
+fn reachable(f: &cfg::Function, addressed: &BTreeSet<Var>) -> BTreeSet<Var> {
+    let mut named: BTreeSet<Var> = BTreeSet::new();
+    let mut note = |top: &Expr| {
+        top.walk(&mut |e| {
+            if let Expr::Var(var) | Expr::AddrOf { var, .. } = e {
+                named.insert(*var);
+            }
+        });
+    };
+    let mut targets = Vec::new();
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            targets.extend(stmt.targets().iter().copied());
+            stmt.each_expr(&mut note);
+        }
+        if let Some(top) = block.term.expr() {
+            note(top);
+        }
+    }
+    named.extend(targets);
+    named.retain(|var| !matches!(var, Var::Global { .. }) && reached(addressed, *var));
+    named
+}
+
+/// The most passes over a function's blocks [`on_entry`] takes to settle; past them it says nothing of any block.
+const MAX_PASSES: usize = 64;
+
+/// What [`Holds::last`] and [`Holds::dirty`] are where each block of `f` starts: what every way into the block leaves it, nothing at the entry and in a block control never reaches.
+// ⚠ A way in not yet read is no way in yet: the passes start from what nothing contradicts and
+// only take away, so a loop's back edge holds only what holds all round it.
+fn on_entry<'a>(
+    f: &'a cfg::Function,
+    assigned: &'a BTreeMap<Var, Option<&'a VmType>>,
+    (addressed, reachable): (&'a BTreeSet<Var>, &'a BTreeSet<Var>),
+) -> Vec<Held<'a>> {
+    let blocks = &f.cfg.blocks;
+    let preds = f.cfg.predecessors();
+    let order = f.cfg.reverse_post_order();
+    // `None` is a block no pass has left yet.
+    let mut out: Vec<Option<Held<'a>>> = vec![None; blocks.len()];
+    let mut entry: Vec<Held<'a>> = vec![Held::default(); blocks.len()];
+    for _ in 0..MAX_PASSES {
+        let mut changed = false;
+        for &at in &order {
+            let into = match at == cfg::ENTRY {
+                true => Held::default(),
+                false => {
+                    let mut left = preds[at].iter().filter_map(|p| out[*p].as_ref());
+                    let (mut held, mut dirty, mut kept) = left.next().cloned().unwrap_or_default();
+                    for (last, other, also) in left {
+                        held.retain(|var, ty| last.get(var) == Some(ty));
+                        dirty.extend(other.iter().copied());
+                        kept |= also;
+                    }
+                    (held, dirty, kept)
+                }
+            };
+            let mut holds = Holds {
+                assigned,
+                addressed,
+                reachable,
+                last: into.0.clone(),
+                dirty: into.1.clone(),
+                kept: into.2,
+            };
+            for stmt in &blocks[at].stmts {
+                holds.past(stmt);
+            }
+            holds.past_end(&blocks[at].term);
+            entry[at] = into;
+            let left = (holds.last, holds.dirty, holds.kept);
+            if out[at].as_ref() != Some(&left) {
+                out[at] = Some(left);
+                changed = true;
+            }
+        }
+        if !changed {
+            return entry;
+        }
+    }
+    vec![Held::default(); blocks.len()]
+}
+
+/// Every variable a function takes an address of that may be written through or kept: all but those a box only reads.
+fn addresses(f: &cfg::Function) -> BTreeSet<Var> {
+    let mut found = BTreeSet::new();
+    let mut note = |top: &Expr| {
+        let mut read: BTreeSet<*const Expr> = BTreeSet::new();
+        top.walk(&mut |e| match e {
+            // `box_at` copies what stands at the address into a box: it writes and keeps nothing.
+            Expr::Call {
+                callee: Callee::Intrinsic { name, .. },
+                args,
+                ..
+            } if name == "box_at" => {
+                read.extend(args.iter().map(|arg| std::ptr::from_ref(whole(arg))))
+            }
+            Expr::AddrOf { var, .. } if !read.contains(&std::ptr::from_ref(e)) => {
+                found.insert(*var);
+            }
+            _ => {}
+        });
+    };
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            stmt.each_expr(&mut note);
+        }
+        if let Some(top) = block.term.expr() {
+            note(top);
+        }
+    }
+    found
+}
+
+/// Whether something other than an assignment of `var` may write it: a global, or a variable an address of the function's reaches.
+// ⚠ As `Reached` takes it: an address of a parameter reaches every parameter from it on, one
+// of a local every local from it on.
+fn reached(addressed: &BTreeSet<Var>, var: Var) -> bool {
+    match var {
+        Var::Global { .. } => true,
+        Var::Param(n) => (addressed.iter()).any(|v| matches!(v, Var::Param(k) if *k <= n)),
+        Var::Local(n) => (addressed.iter()).any(|v| matches!(v, Var::Local(k) if *k <= n)),
+        Var::Value { .. } | Var::Stack { .. } => addressed.contains(&var),
+    }
+}
+
 /// Whether a statement assigns `var`, reads it or takes its address.
 fn uses(stmt: &ir::Stmt, var: Var) -> bool {
     let mut found = stmt.targets().contains(&var);
@@ -248,11 +523,11 @@ enum Said {
     Field(u32),
 }
 
-/// Whether `object` is an object of the builtin type `ty` that the function itself makes: in place, or into a variable that holds nothing else.
-fn made_of(object: &Expr, ty: u32, assigned: &BTreeMap<Var, Option<&VmType>>) -> bool {
+/// Whether `object` is an object of the builtin type `ty` that the function itself makes: in place, or into a variable that holds nothing else there.
+fn made_of(object: &Expr, ty: u32, holds: &Holds<'_>) -> bool {
     let made = match whole(object) {
         Expr::NewObject(made) => Some(made),
-        Expr::Var(var) => assigned.get(var).copied().flatten(),
+        Expr::Var(var) => holds.object(*var),
         _ => None,
     };
     made.is_some_and(|made| made.id & BUILTIN != 0 && made.id & !BUILTIN == ty)
@@ -319,7 +594,7 @@ fn hands(args: &[Expr], receiver: Option<Var>) -> bool {
 // `receiver` is the function's first parameter where the function leaves it as it was given.
 fn site<'a>(
     program: u32,
-    assigned: &BTreeMap<Var, Option<&VmType>>,
+    holds: &Holds<'_>,
     fresh: Option<(Var, &VmType)>,
     receiver: Option<Var>,
     stmt: &'a ir::Stmt,
@@ -335,7 +610,7 @@ fn site<'a>(
         (
             Callee::Builtin { ty: of, .. },
             [object, target, bound @ Expr::FunctionRef { program: home, at }],
-        ) if made_of(object, *of, assigned) => {
+        ) if made_of(object, *of, holds) => {
             let function = FunctionKey::new(*home, *at & OFFSET);
             let Expr::Var(target) = whole(target) else {
                 return None;
@@ -345,7 +620,7 @@ fn site<'a>(
                 return Some((function, Said::Receiver, bound));
             }
             // Bound to a closure object this function makes: the function is the closure's own.
-            let made = assigned.get(target).copied().flatten();
+            let made = holds.object(*target);
             let closure = made.filter(|ty| ty.flags & GENERATED != 0)?;
             let lambda = provisional(TypeKey::of(closure)?, Role::Lambda);
             Some((function, Said::Note(lambda), bound))
@@ -541,6 +816,7 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
         row.carried.unread.remove(&own);
     }
     let assigned = assigned(f);
+    let addressed = addresses(f);
     // ⚠ The first parameter is the receiver only while the function leaves it as it was given,
     // and only where it is one cell: a value of several is no reference.
     let first = f.head.vars.get(&Var::Param(0));
@@ -550,10 +826,21 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
     let mut found: Vec<(FunctionKey, Said)> = Vec::new();
     let mut end = 0u32;
     let mut needs: BTreeSet<TypeKey> = BTreeSet::new();
-    for block in &f.cfg.blocks {
+    let reaching = reachable(f, &addressed);
+    let entered = on_entry(f, &assigned, (&addressed, &reaching));
+    for (at, block) in f.cfg.blocks.iter().enumerate() {
         let mut fresh: Option<(Var, &VmType)> = None;
+        let (last, dirty, kept) = entered.get(at).cloned().unwrap_or_default();
+        let mut holds = Holds {
+            assigned: &assigned,
+            addressed: &addressed,
+            reachable: &reaching,
+            last,
+            dirty,
+            kept,
+        };
         for stmt in &block.stmts {
-            let proved = site(program, &assigned, fresh, receiver, stmt);
+            let proved = site(program, &holds, fresh, receiver, stmt);
             let proof = proved.as_ref().map(|(_, _, proof)| *proof);
             found.extend(proved.map(|(function, said, _)| (function, said)));
             stmt.each_expr(&mut |top| others(top, &f.head, receiver, proof, &mut found));
@@ -571,6 +858,7 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
                 } => Some((*target, ty)),
                 _ => fresh.filter(|(object, _)| !uses(stmt, *object)),
             };
+            holds.past(stmt);
         }
         if let Some(top) = block.term.expr() {
             others(top, &f.head, receiver, None, &mut found);
@@ -1242,6 +1530,31 @@ fn on_receiver(callee: &Callee, args: &[Expr], head: &Head, cx: &Context<'_>) ->
     }
 }
 
+/// The name a call of a slot or of a script's method is written under: the user's for the slot or the function, else the listing's.
+// ⚠ The printer names the callee by the same lookups: a call read as a property is written under
+// the property this name says.
+fn written_name<'a>(callee: &'a Callee, head: &Head, cx: &Context<'a>) -> Option<&'a str> {
+    match callee {
+        Callee::Virtual {
+            ty, method, slot, ..
+        } => {
+            let named = TypeKey::of_name(ty).and_then(|key| slot_name(cx, key, *slot));
+            Some(named.unwrap_or(method))
+        }
+        Callee::Local { at, name } => {
+            let named = cx.names.function(FunctionKey::new(head.program, *at));
+            Some(named.unwrap_or(name))
+        }
+        Callee::Import {
+            program, at, name, ..
+        } => {
+            let named = cx.names.function(FunctionKey::new(*program, *at));
+            Some(named.unwrap_or(name))
+        }
+        _ => None,
+    }
+}
+
 /// Whether a builtin's name says it is the `==` or the `!=` its type declares.
 fn is_operator(path: &str) -> bool {
     matches!(
@@ -1264,7 +1577,13 @@ fn read(e: &mut Expr, stands: Stands, head: &Head, cx: &Context<'_>) {
     let property = || {
         let read = options.on(Pass::Properties);
         let runtime = accessed(callee, args, *returns, stands);
-        read && runtime
+        let script = || {
+            let name = written_name(callee, head, cx);
+            let shaped = name.is_some_and(|name| properties::shaped(name, args, *returns, stands));
+            shaped && on_receiver(callee, args, head, cx)
+        };
+        // A script's accessor or a slot's is read as its property by `accessors`; the runtime's by `properties` alone.
+        read && (runtime || (options.on(Pass::Accessors) && script()))
     };
     let kind = match callee {
         Callee::Builtin { path, .. } => {
@@ -1315,8 +1634,7 @@ pub fn run(f: &mut tree::Function, cx: &Context<'_>, _stats: &mut Stats) {
         }
         for stmt in list {
             if calls {
-                let root = standing(stmt);
-                tree::own_exprs_mut(stmt, &mut |top| {
+                properties::each_standing_mut(stmt, &mut |top, root| {
                     let whole: *const Expr = &*top;
                     top.walk_mut(&mut |e| {
                         // The walk reaches the whole expression last, at the place it was handed.
@@ -1568,10 +1886,16 @@ pub fn unit(
 
     unrowed.add(&mut classes, project, program);
     for class in classes.values_mut() {
+        if cx.options.on(Pass::Properties) && cx.options.on(Pass::Accessors) {
+            properties::declared(class, cx);
+        }
         class.methods.sort_by_key(|method| method.function.head.at);
         if class.methods.iter().any(|m| m.role == Role::Lambda) {
             class.kind = ClassKind::Closure;
         }
+    }
+    if cx.options.on(Pass::Properties) && cx.options.on(Pass::Accessors) {
+        properties::called_directly(&mut classes, &mut free, cx);
     }
     nest(&mut classes, &makers);
     Unit {

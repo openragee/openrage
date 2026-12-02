@@ -150,6 +150,40 @@ pub enum Sugar {
         made: Vec<Stmt>,
         kept: Vec<Stmt>,
     },
+    /// A call the compiler inlined, written as the call of a local function whose body is `helper`: each `goto end` in it is a way out of the call, and `rest` runs where the call runs off its end instead; with `test`, all of it only where `test` holds.
+    // ⚠ What the construct stands for goes on to the label `end`, which stands after it: a jump
+    // out of `helper` to it and running off the end of `rest` come to the same place.
+    Inlined {
+        test: Option<Expr>,
+        helper: Vec<Stmt>,
+        rest: Vec<Stmt>,
+        end: Label,
+        /// Which local function of its function this is, from 1 in the order the text writes them.
+        number: u32,
+        /// Where the copy runs on into `if (test) { rest }` and `end` stands in `rest`: the call is that test, `if (inlined_1()) { .. }`, and a jump to this label, which stands after that `if`, is a way out of the copy that says the test fails.
+        stop: Option<Label>,
+        /// Where `helper` also returns from its function, every such `return` alike: that `return` alone, which the call is the test of, `if (inlined_1()) return;`; none of what the construct stands for, which `helper` holds.
+        returns: Vec<Stmt>,
+    },
+    /// The code at the label `end`, which leaves the function on every way and which every jump to the label returns what it returns: a local function each such jump returns the call of, `return inlined_1();`, and so does running into the label where `fallen`.
+    Tail {
+        tail: Vec<Stmt>,
+        end: Label,
+        /// Which local function of its function this is, from 1 in the order the text writes them.
+        number: u32,
+        /// Whether the code before the label runs into it.
+        fallen: bool,
+    },
+    /// `foreach` over a list whose enumerator the compiler inlined: `setup` makes the enumerator; each round runs `fetch`, leaves after `reset` where `test` holds, then runs `advance`, `item` and `body`.
+    InlinedForeach {
+        setup: Vec<ir::Stmt>,
+        fetch: Box<ir::Stmt>,
+        test: Expr,
+        reset: Vec<ir::Stmt>,
+        advance: Vec<ir::Stmt>,
+        item: Box<ir::Stmt>,
+        body: Vec<Stmt>,
+    },
 }
 
 /// What simple statements that are one statement of the source stand for.
@@ -326,6 +360,70 @@ impl Sugar {
                 }
                 els
             }
+            Sugar::Inlined {
+                test,
+                helper,
+                rest,
+                stop,
+                ..
+            } => match (test, stop) {
+                (Some(cond), Some(stop)) => {
+                    let mut out = helper;
+                    out.push(Stmt::If {
+                        cond,
+                        then: rest,
+                        els: Vec::new(),
+                    });
+                    out.push(Stmt::Label(stop));
+                    out
+                }
+                (test, _) => {
+                    let mut run = helper;
+                    run.extend(rest);
+                    match test {
+                        Some(cond) => vec![Stmt::If {
+                            cond,
+                            then: run,
+                            els: Vec::new(),
+                        }],
+                        None => run,
+                    }
+                }
+            },
+            Sugar::Tail { tail, end, .. } => {
+                let mut out = vec![Stmt::Label(end)];
+                out.extend(tail);
+                out
+            }
+            Sugar::InlinedForeach {
+                setup,
+                fetch,
+                test,
+                reset,
+                advance,
+                item,
+                body,
+            } => {
+                let mut leave: Vec<Stmt> = simple(reset).collect();
+                leave.push(Stmt::Break);
+                let mut round = vec![
+                    Stmt::Simple(*fetch),
+                    Stmt::If {
+                        cond: test,
+                        then: leave,
+                        els: Vec::new(),
+                    },
+                ];
+                round.extend(simple(advance));
+                round.push(Stmt::Simple(*item));
+                round.extend(body);
+                let mut out: Vec<Stmt> = simple(setup).collect();
+                out.push(Stmt::While {
+                    cond: Expr::Const(ir::Const::bool(true)),
+                    body: round,
+                });
+                out
+            }
         }
     }
 
@@ -410,6 +508,29 @@ impl Sugar {
                 }
                 parts.bodies.push(default);
             }
+            Sugar::Inlined {
+                test, helper, rest, ..
+            } => {
+                parts.exprs.extend(test.as_ref());
+                parts.bodies.extend([helper.as_slice(), rest.as_slice()]);
+            }
+            Sugar::Tail { tail, .. } => parts.bodies.push(tail),
+            Sugar::InlinedForeach {
+                setup,
+                fetch,
+                test,
+                reset,
+                advance,
+                item,
+                body,
+            } => {
+                parts.simples.extend(setup);
+                parts.simples.push(fetch);
+                parts.simples.extend(reset.iter().chain(advance));
+                parts.simples.push(item);
+                parts.exprs.push(test);
+                parts.bodies.push(body);
+            }
         }
         parts
     }
@@ -492,6 +613,29 @@ impl Sugar {
                     parts.bodies.push(&mut arm.body);
                 }
                 parts.bodies.push(default);
+            }
+            Sugar::Inlined {
+                test, helper, rest, ..
+            } => {
+                parts.exprs.extend(test.as_mut());
+                parts.bodies.extend([helper, rest]);
+            }
+            Sugar::Tail { tail, .. } => parts.bodies.push(tail),
+            Sugar::InlinedForeach {
+                setup,
+                fetch,
+                test,
+                reset,
+                advance,
+                item,
+                body,
+            } => {
+                parts.simples.extend(setup);
+                parts.simples.push(fetch);
+                parts.simples.extend(reset.iter_mut().chain(advance));
+                parts.simples.push(item);
+                parts.exprs.push(test);
+                parts.bodies.push(body);
             }
         }
         parts
@@ -617,6 +761,16 @@ pub fn counts(body: &[Stmt]) -> Counts {
 pub fn shown(body: &[Stmt]) -> Counts {
     let mut counts = Counts::default();
     count(body, false, &mut counts);
+    // A jump to code that is a local function's body is the return of its call there.
+    let mut tails = Vec::new();
+    each_sugar(body, &mut |sugar| {
+        if let Sugar::Tail { end, .. } = sugar {
+            tails.push(*end);
+        }
+    });
+    for end in tails {
+        counts.gotos = counts.gotos.saturating_sub(jumps_to(body, end));
+    }
     counts
 }
 
@@ -650,9 +804,54 @@ fn count(body: &[Stmt], hidden: bool, counts: &mut Counts) {
                 for body in parts.bodies {
                     count(body, hidden, counts);
                 }
+                // A way out of an inlined call is a `return` of its local function at the source level.
+                if let (
+                    false,
+                    Sugar::Inlined {
+                        helper,
+                        rest,
+                        end,
+                        stop,
+                        ..
+                    },
+                ) = (hidden, &**sugar)
+                {
+                    let mut gone = jumps_to(helper, *end);
+                    // What a copy that runs on into its `if` jumps out of there is written in its local function too.
+                    if let Some(stop) = stop {
+                        gone += jumps_to(rest, *end) + jumps_to(rest, *stop);
+                    }
+                    counts.gotos = counts.gotos.saturating_sub(gone);
+                }
             }
         }
     }
+}
+
+/// The `goto`s to `label` in `body`, those in source constructs included.
+pub fn jumps_to(body: &[Stmt], label: Label) -> usize {
+    let mut found = 0;
+    let mut work = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                Stmt::Goto(to) => found += usize::from(*to == label),
+                Stmt::If { then, els, .. } => work.extend([then.as_slice(), els.as_slice()]),
+                Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => {
+                    work.push(body);
+                }
+                Stmt::Switch { cases, .. } => work.extend(cases.iter().map(|c| c.body.as_slice())),
+                Stmt::Sugar(sugar) => work.extend(sugar.parts().bodies),
+                Stmt::Simple(_)
+                | Stmt::Break
+                | Stmt::Continue
+                | Stmt::Return(_)
+                | Stmt::Label(_)
+                | Stmt::Unreachable => {}
+            }
+        }
+    }
+    found
 }
 
 /// Calls `f` on every source construct of a body, one inside another after it.

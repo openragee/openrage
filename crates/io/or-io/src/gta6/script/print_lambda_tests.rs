@@ -395,10 +395,10 @@ fn a_closure_class_stays_where_a_field_may_hold_other_than_its_variable() {
         vec![maker(Vec::new(), Vec::new())],
         unknown
     )));
-    // ⚠ A variable of the lambda's own that goes by the name of the one given.
+    // A variable of the lambda's own that goes by the name of the one given is renamed.
     let mut named = maker(Vec::new(), Vec::new());
     named.body[1] = given(Var::Local(0), 8, param(1));
-    assert!(!hides(&unit_of(vec![named], lambda())));
+    assert!(hides(&unit_of(vec![named], lambda())));
 
     // ⚠ Another function that names the class.
     let mut typed = tree::Function {
@@ -467,6 +467,19 @@ fn computed() -> tree::Function {
     let mut binder = maker(Vec::new(), Vec::new());
     binder.body[1] = given(Var::Local(0), 8, local_call(0x92, Vec::new()));
     binder
+}
+
+#[test]
+fn a_field_given_a_variable_whose_name_the_lambda_has_reads_as_it_with_the_lambdas_own_renamed() {
+    let project = installed(&[]);
+    let mut named = maker(Vec::new(), Vec::new());
+    named.body[1] = given(Var::Local(0), 8, param(1));
+    let unit = unit_with_field(vec![named], lambda_body());
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, None, true);
+    assert!(!text.contains("f_8"), "{text}");
+    let lambda = "Cell local_1 = (Cell p1_000200) => func_000080(p1, p1_000200);";
+    assert!(text.contains(lambda), "{text}");
 }
 
 #[test]
@@ -553,4 +566,1007 @@ fn a_field_whose_address_reaches_further_than_its_cell_keeps_its_class() {
         }],
     ));
     assert!(!hides(vec![pointed(), read, below]));
+}
+
+/// `local_<into> = new System.Delegate(); System.Delegate.Ctor(local_<into>, local_<object>, <the function at `at`>)`, read as one group.
+fn bound_to(object: u32, into: u32, at: u32) -> tree::Stmt {
+    let lambda = Expr::sugar(
+        ExprSugar::Lambda,
+        Expr::FunctionRef {
+            program: PROGRAM,
+            at,
+        },
+    );
+    let ctor = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Ctor".to_owned(),
+            ty: 9,
+            method: 0,
+        },
+        args: vec![local(into), local(object), lambda],
+        returns: Some(0),
+    };
+    let parts = vec![
+        Stmt::Assign {
+            target: Var::Local(into),
+            value: Expr::NewObject(delegate_type()),
+        },
+        Stmt::Eval(ctor),
+    ];
+    construct(tree::Sugar::Group {
+        kind: tree::Group::Delegate,
+        parts,
+    })
+}
+
+/// The closure object made in `local_<object>` and given `value` at byte 8.
+fn made_with(object: u32, value: Expr) -> Vec<tree::Stmt> {
+    let made = Stmt::Assign {
+        target: Var::Local(object),
+        value: Expr::NewObject(closure_type()),
+    };
+    vec![simple(made), given(Var::Local(object), 8, value)]
+}
+
+/// A function at 0x40 binds the lambda at 0x200 to its closure object; that lambda binds the one at 0x300 to a closure object of its own.
+fn nested() -> (tree::Function, tree::Function, tree::Function) {
+    let mut outer = made_with(0, param(0));
+    outer.push(bound_to(0, 1, 0x200));
+    outer.push(eval(local_call(0x90, vec![local(1)])));
+    let mut inner = made_with(2, param(1));
+    inner.push(bound_to(2, 3, 0x300));
+    inner.push(eval(local_call(0x90, vec![local(3), field(param(0), 8)])));
+    let innermost = vec![eval(local_call(0x80, vec![field(param(0), 8), param(1)]))];
+    let function = |at: u32, body: Vec<tree::Stmt>| tree::Function {
+        head: head(at, 2),
+        body,
+    };
+    (
+        function(0x40, outer),
+        function(0x200, inner),
+        function(0x300, innermost),
+    )
+}
+
+#[test]
+fn a_lambda_bound_inside_a_lambda_written_in_place_is_written_in_place_in_it_and_reads_back() {
+    let (binder, outer, inner) = nested();
+    let mut lambdas = Lambdas::new();
+    lambdas.insert(0x200, &outer);
+    lambdas.insert(0x300, &inner);
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), Options::default());
+    let sited = bound_in_place(&binder, &lambdas, &cx);
+    assert_eq!(sited.iter().copied().collect::<Vec<u32>>(), [0x200]);
+    let method = Method::free(binder.clone());
+    let mut text = String::new();
+    method_in(&mut text, &method, None, 0, &cx, &lambdas);
+    let shown = "local_3 = (Cell p1) => func_000080(local_2.f_8, p1);";
+    assert!(text.contains(shown), "{text}");
+    assert!(
+        text.contains("func_000090(local_3, local_0.f_8);"),
+        "{text}"
+    );
+    let read = |text: &str| {
+        crate::gta6::script::reparse::agrees_source_binding(
+            &binder, text, cx.options, cx.project, &lambdas, &sited, &names,
+        )
+    };
+    assert_eq!(read(&text), Ok(()), "{text}");
+    let changed = text.replace(
+        shown,
+        "local_3 = (Cell p1) => func_000080(local_2.f_10, p1);",
+    );
+    assert_ne!(read(&changed), Ok(()), "{changed}");
+    // The lambda written as a member of its class writes what it binds in place too.
+    let member = Method {
+        role: Role::Lambda,
+        ..Method::free(outer.clone())
+    };
+    let mut text = String::new();
+    method_in(&mut text, &member, None, 0, &cx, &lambdas);
+    assert!(text.contains(shown), "{text}");
+
+    // The export puts both bodies in place: the inner one is bound by a lambda.
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![binder.clone()]);
+    unit.classes.push(closure_class(outer.clone()));
+    unit.classes.push(Class {
+        key: TypeKey(0xCE),
+        ..closure_class(inner.clone())
+    });
+    let placed = crate::gta6::script::emit::in_place(&unit, &cx);
+    assert_eq!(placed.keys().copied().collect::<Vec<u32>>(), [0x200, 0x300]);
+}
+
+/// The closure class `type_00000000000000CE`, which the compiler made for the scope of a lambda.
+const INNER: TypeKey = TypeKey(0xCE);
+
+fn inner_type() -> VmType {
+    VmType {
+        name: "type_00000000000000CE".to_owned(),
+        ..closure_type()
+    }
+}
+
+/// A function at 0x40 binds the lambda at 0x200 to a closure object given `p2`; that lambda gives its own object and its `p1` to an object of a class nested in the first and binds the lambda at 0x300 to it, which reads `p2` through the one and `p1` through the other; `after` follows in the lambda at 0x300.
+fn chained(after: Vec<tree::Stmt>) -> Unit {
+    chained_from(param(2), after)
+}
+
+/// [`chained`], the binder's closure object given `first`.
+fn chained_from(first: Expr, after: Vec<tree::Stmt>) -> Unit {
+    let mut outer = made_with(0, first);
+    outer.push(bound_to(0, 1, 0x200));
+    outer.push(eval(local_call(0x90, vec![local(1)])));
+    let made = Stmt::Assign {
+        target: Var::Local(2),
+        value: Expr::NewObject(inner_type()),
+    };
+    let inner = vec![
+        simple(made),
+        given(Var::Local(2), 8, param(0)),
+        given(Var::Local(2), 0x10, param(1)),
+        bound_to(2, 3, 0x300),
+        eval(local_call(0x90, vec![local(3)])),
+    ];
+    let read = local_call(
+        0x80,
+        vec![
+            field(field(param(0), 8), 8),
+            field(param(0), 0x10),
+            param(1),
+        ],
+    );
+    let mut innermost = vec![eval(read)];
+    innermost.extend(after);
+    let function = |at: u32, params: u32, body: Vec<tree::Stmt>| tree::Function {
+        head: head(at, params),
+        body,
+    };
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![function(0x40, 3, outer)]);
+    let mut class = closure_class(function(0x200, 2, inner));
+    class.nested.push(Class {
+        key: INNER,
+        ..closure_class(function(0x300, 2, innermost))
+    });
+    unit.classes.push(class);
+    unit
+}
+
+/// What `unit` hides, and its function at 0x40 as the source level writes it.
+fn hidden_and_written(unit: &Unit) -> (Hidden, String) {
+    let names = Names::default();
+    let project = installed(&[]);
+    let cx = Context::new(&names, &project, Options::default());
+    let lambdas = crate::gta6::script::emit::in_place(unit, &cx);
+    let hidden = Hidden::of(unit, &lambdas, &cx);
+    let mut out = String::new();
+    method_hiding(
+        &mut out,
+        method_at(unit, 0x40),
+        None,
+        0,
+        &cx,
+        &lambdas,
+        &hidden,
+    );
+    (hidden, out)
+}
+
+#[test]
+fn a_closure_class_nested_in_another_is_written_nowhere_with_it_reading_through_the_outer_object() {
+    let (hidden, text) = hidden_and_written(&chained(Vec::new()));
+    assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{text}");
+    // The inner lambda reads the outer object's field as the variable the binder gave it, and
+    // its own parameter goes by another name than the outer lambda's it reads.
+    let inner = "local_3 = (Cell p1_000300) => func_000080(p2, p1, p1_000300);";
+    assert!(text.contains(inner), "{text}");
+    assert!(!text.contains("type_00000000000000C"), "{text}");
+    assert!(
+        !text.contains("local_0") && !text.contains("local_2"),
+        "{text}"
+    );
+
+    // ⚠ The inner lambda stores through the outer object: that field is the binder's variable,
+    // which keeps its value, so neither class goes.
+    let store = simple(Stmt::Store {
+        kind: StoreKind::U64,
+        addr: field(param(0), 8),
+        offset: 8,
+        value: param(1),
+    });
+    let (hidden, text) = hidden_and_written(&chained(vec![store]));
+    assert!(!hidden.hides(CLOSURE) && !hidden.hides(INNER), "{text}");
+    // ⚠ It reads the outer object whole: it reaches more than its fields.
+    let whole = eval(local_call(0x91, vec![field(param(0), 8)]));
+    let (hidden, text) = hidden_and_written(&chained(vec![whole]));
+    assert!(!hidden.hides(CLOSURE) && !hidden.hides(INNER), "{text}");
+}
+
+/// A function at 0x40 that makes its closure object in `local_0`, stores `given` in it, binds the lambda at 0x200 to it in `local_1` and hands the delegate on, then runs `after`.
+fn shaped_maker(given: Stmt, after: Vec<tree::Stmt>) -> tree::Function {
+    let made = Stmt::Assign {
+        target: Var::Local(0),
+        value: Expr::NewObject(closure_type()),
+    };
+    let mut body = vec![simple(made), simple(given)];
+    body.push(bound_here());
+    body.push(eval(local_call(0x90, vec![local(1)])));
+    body.extend(after);
+    tree::Function {
+        head: head(0x40, 3),
+        body,
+    }
+}
+
+/// The lambda at 0x200 that hands `read` of its object and its parameter on.
+fn shaped_lambda(read: Expr) -> tree::Function {
+    tree::Function {
+        head: head(0x200, 2),
+        body: vec![eval(local_call(0x80, vec![read, param(1)]))],
+    }
+}
+
+/// Whether the class of the lambda `body`, of the field `field`, is hidden, with the binder as the source level writes it.
+fn shaped_hidden(binder: tree::Function, body: tree::Function, field: Field) -> (bool, String) {
+    let project = installed(&[]);
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![binder]);
+    unit.classes.push(closure_with(body, vec![field]));
+    let hides = hidden_in(&unit, &project, Options::default()).hides(CLOSURE);
+    (hides, written(&unit, &project, 0x40, None, true))
+}
+
+#[test]
+fn a_field_of_four_bytes_stored_and_read_within_them_reads_as_a_variable_of_its_own() {
+    let int = Field {
+        offset: 8,
+        bytes: 4,
+        kind: Kind::I32,
+        is_static: false,
+    };
+    let narrow = |ty: Scalar| Expr::Load {
+        ty,
+        addr: Box::new(param(0)),
+        offset: 8,
+    };
+    let store = |kind: StoreKind| Stmt::Store {
+        kind,
+        addr: local(0),
+        offset: 8,
+        value: param(2),
+    };
+    let unsigned = Expr::Load {
+        ty: Scalar::U32,
+        addr: Box::new(local(0)),
+        offset: 8,
+    };
+    let after = vec![eval(local_call(0x91, vec![unsigned]))];
+    let binder = shaped_maker(store(StoreKind::I32), after);
+    let (hides, text) = shaped_hidden(binder, shaped_lambda(narrow(Scalar::I32)), int.clone());
+    assert!(hides, "{text}");
+    // The variable is declared of the field's kind, so the cell given it is its low bytes unasked.
+    assert!(text.contains("int f_8 = p2;"), "{text}");
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("func_000091((uint)f_8);"), "{text}");
+    assert!(
+        !text.contains("local_0") && !text.contains("type_00000000000000CD"),
+        "{text}"
+    );
+
+    // ⚠ A store of fewer bytes than the field leaves the others as they were, and a load of the
+    // whole cell reads past the field: the class stays.
+    let binder = shaped_maker(store(StoreKind::U8), Vec::new());
+    let (hides, text) = shaped_hidden(binder, shaped_lambda(narrow(Scalar::I32)), int.clone());
+    assert!(!hides, "{text}");
+    let binder = shaped_maker(store(StoreKind::I32), Vec::new());
+    let (hides, text) = shaped_hidden(binder, shaped_lambda(narrow(Scalar::U64)), int);
+    assert!(!hides, "{text}");
+}
+
+#[test]
+fn a_field_of_two_cells_stored_and_read_whole_or_by_its_cells_reads_as_a_variable_of_its_own() {
+    let pair = Field {
+        offset: 8,
+        bytes: 16,
+        kind: Kind::Unknown,
+        is_static: false,
+    };
+    let made = Expr::Call {
+        callee: Callee::Local {
+            at: 0x70,
+            name: "func_000070".to_owned(),
+        },
+        args: Vec::new(),
+        returns: Some(2),
+    };
+    let store = Stmt::StoreBytes {
+        addr: local(0),
+        offset: 8,
+        bytes: 16,
+        value: made,
+    };
+    let whole = Expr::LoadBytes {
+        addr: Box::new(param(0)),
+        offset: 8,
+        bytes: 16,
+    };
+    let second = Expr::Load {
+        ty: Scalar::U64,
+        addr: Box::new(local(0)),
+        offset: 0x10,
+    };
+    let after = vec![eval(local_call(0x91, vec![second]))];
+    let binder = shaped_maker(store.clone(), after);
+    let (hides, text) = shaped_hidden(binder, shaped_lambda(whole), pair.clone());
+    assert!(hides, "{text}");
+    assert!(text.contains("f_8 = func_000070();"), "{text}");
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(text.contains("func_000091(f_8[1]);"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+
+    // ⚠ Eight bytes of it read from its fourth byte on: the class stays.
+    let across = Expr::Load {
+        ty: Scalar::U64,
+        addr: Box::new(param(0)),
+        offset: 0xC,
+    };
+    let (hides, text) = shaped_hidden(shaped_maker(store, Vec::new()), shaped_lambda(across), pair);
+    assert!(!hides, "{text}");
+}
+
+#[test]
+fn a_lambda_bound_at_two_places_each_writing_it_in_place_is_written_in_place_at_both() {
+    let names = Names::default();
+    let in_place = |unit: &Unit, project: &Project| {
+        let cx = Context::new(&names, project, Options::default());
+        let placed = crate::gta6::script::emit::in_place(unit, &cx);
+        let hides = Hidden::of(unit, &placed, &cx).hides(CLOSURE);
+        (placed.keys().copied().collect::<Vec<u32>>(), hides)
+    };
+    let project = installed(&[]);
+    let at = |at: u32, mut f: tree::Function| {
+        f.head = head(at, 3);
+        f
+    };
+    let twice = unit_of(
+        vec![
+            maker(Vec::new(), Vec::new()),
+            at(0x50, maker(Vec::new(), Vec::new())),
+        ],
+        lambda_body(),
+    );
+    assert_eq!(in_place(&twice, &project), (vec![0x200], true));
+    // Read otherwise at the second place, each place writes the body as its binder reads it.
+    let mut other = at(0x50, maker(Vec::new(), Vec::new()));
+    other.body[1] = given(Var::Local(0), 8, param(1));
+    let unlike = unit_of(vec![maker(Vec::new(), Vec::new()), other], lambda_body());
+    assert_eq!(in_place(&unlike, &project), (vec![0x200], true));
+
+    // ⚠ Called besides: the function is named where no body is written in place.
+    // A block of sixteen statements is written at both; one of seventeen stays one member.
+    let both = || {
+        vec![
+            maker(Vec::new(), Vec::new()),
+            at(0x50, maker(Vec::new(), Vec::new())),
+        ]
+    };
+    let mut block = lambda_body();
+    for n in 0..15 {
+        block.body.push(eval(local_call(0x81 + n, Vec::new())));
+    }
+    let short = unit_of(both(), block.clone());
+    assert_eq!(in_place(&short, &project).0, [0x200]);
+    block.body.push(eval(local_call(0xA0, Vec::new())));
+    let blocks = unit_of(both(), block);
+    assert_eq!(in_place(&blocks, &project), (Vec::new(), false));
+    // ⚠ A branch is a statement, and so is each statement it holds.
+    let mut branched = lambda_body();
+    let then = (0..15)
+        .map(|n| eval(local_call(0x81 + n, Vec::new())))
+        .collect();
+    branched.body.insert(
+        0,
+        tree::Stmt::If {
+            cond: param(1),
+            then,
+            els: Vec::new(),
+        },
+    );
+    let branched = unit_of(both(), branched);
+    assert_eq!(in_place(&branched, &project), (Vec::new(), false));
+    let call = eval(local_call(0x200, vec![param(0), param(1)]));
+    let called = unit_of(
+        vec![
+            maker(Vec::new(), vec![call]),
+            at(0x50, maker(Vec::new(), Vec::new())),
+        ],
+        lambda_body(),
+    );
+    assert_eq!(in_place(&called, &project), (Vec::new(), false));
+    // ⚠ In a program another imports, a body the project does not prove unreached from there.
+    let imported = installed(&[ELSEWHERE]);
+    assert_eq!(in_place(&twice, &imported).0, Vec::<u32>::new());
+    let mut proved = imported.clone();
+    proved.outside.closed = vec![PROGRAM];
+    assert_eq!(in_place(&twice, &proved).0, [0x200]);
+}
+
+/// [`installed`], where the function at 0x95 takes one cell, an address through which it touches `bytes` bytes and which it keeps where `kept`.
+fn reaching(bytes: u32, kept: bool) -> Project {
+    use crate::gta6::script::project::{reach::Reach, Param, Signature};
+    let mut project = installed(&[]);
+    let key = FunctionKey::new(PROGRAM, 0x95);
+    let param = Param {
+        kind: Kind::Pointer,
+        cells: 1,
+    };
+    let signature = Signature {
+        params: vec![param],
+        returns: 0,
+        result: Kind::Unknown,
+    };
+    project.signatures.insert(key, signature);
+    let reach = Reach {
+        bytes,
+        dies: !kept,
+        ..Reach::default()
+    };
+    project.reach.insert(key, BTreeMap::from([(0, reach)]));
+    project
+}
+
+#[test]
+fn a_field_whose_address_a_call_bounded_to_its_cell_is_handed_reads_as_a_variable_of_its_own() {
+    let address = Expr::ByteOffset {
+        addr: Box::new(local(0)),
+        offset: Box::new(Expr::Const(Const::i32(8))),
+    };
+    let handed = eval(local_call(0x95, vec![address]));
+    let unit = unit_with_field(vec![maker(Vec::new(), vec![handed])], lambda_body());
+    let hidden = |project: &Project| hidden_in(&unit, project, Options::default()).hides(CLOSURE);
+    let bounded = reaching(8, false);
+    assert!(hidden(&bounded));
+    let text = written(&unit, &bounded, 0x40, None, true);
+    assert!(text.contains("f_8 = p2;"), "{text}");
+    assert!(text.contains("func_000095(&f_8);"), "{text}");
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+    // ⚠ A callee that may touch past the cell, one that keeps the address, and one no table bounds.
+    assert!(!hidden(&reaching(16, false)));
+    assert!(!hidden(&reaching(8, true)));
+    assert!(!hidden(&installed(&[])));
+}
+
+#[test]
+fn a_member_of_another_program_bound_to_an_object_is_its_method_group_where_no_other_goes_by_its_name(
+) {
+    let names = Names::default();
+    let on = Options::default();
+    let elsewhere = Expr::FunctionRef {
+        program: ELSEWHERE,
+        at: 0x200,
+    };
+    let group = |project: &Project, names: &Names| {
+        let cx = Context::new(names, project, on);
+        let head = head(0x40, 2);
+        let mut out = String::new();
+        let mut writer = Writer::in_context(&mut out, &cx, &head);
+        writer.method_group(&local(1), &elsewhere)
+    };
+    let mut project = Project::default();
+    let import = ImportInfo {
+        program: ELSEWHERE,
+        first: 0,
+        end: 1,
+    };
+    let own = ProgramInfo {
+        program: PROGRAM,
+        imports: vec![import],
+        ..ProgramInfo::default()
+    };
+    project.programs.insert(PROGRAM, own);
+    // ⚠ A function its program writes free is no member of what it is bound to.
+    assert_eq!(group(&project, &names), None);
+    let member = crate::gta6::script::project::Member {
+        owner: TypeKey(0xAB),
+        role: Role::Lambda,
+        is_static: false,
+        slot: None,
+    };
+    let elsewhere_key = FunctionKey::new(ELSEWHERE, 0x200);
+    project.members.insert(elsewhere_key, member.clone());
+    assert_eq!(
+        group(&project, &names).as_deref(),
+        Some("local_1.func_000200")
+    );
+    let mut free = project.clone();
+    let alone = crate::gta6::script::project::Member {
+        is_static: true,
+        ..member
+    };
+    free.members.insert(elsewhere_key, alone);
+    assert_eq!(group(&free, &names), None);
+    // ⚠ A function of this program at that offset, one of another program it imports, a list's
+    // name for the function, and a program this one does not import: the name would not say which.
+    let mut clash = project.clone();
+    let key = FunctionKey::new(PROGRAM, 0x200);
+    clash.signatures.insert(key, Default::default());
+    assert_eq!(group(&clash, &names), None);
+    const THIRD: u32 = 0x99AA_BBCC;
+    let mut third = project.clone();
+    if let Some(own) = third.programs.get_mut(&PROGRAM) {
+        own.imports.push(ImportInfo {
+            program: THIRD,
+            first: 1,
+            end: 2,
+        });
+    }
+    assert_eq!(
+        group(&third, &names).as_deref(),
+        Some("local_1.func_000200")
+    );
+    third
+        .signatures
+        .insert(FunctionKey::new(THIRD, 0x200), Default::default());
+    assert_eq!(group(&third, &names), None);
+    let mut named = Names::default();
+    named
+        .functions
+        .insert(FunctionKey::new(ELSEWHERE, 0x200), "zq_Wake".to_owned());
+    assert_eq!(group(&project, &named), None);
+    assert_eq!(group(&installed(&[]), &names), None);
+
+    // The way back: the delegate made and bound reads as that group, and as no other.
+    let delegate = |function: Expr| {
+        let ctor = Expr::Call {
+            callee: Callee::Builtin {
+                path: "System.Delegate.Ctor".to_owned(),
+                ty: 9,
+                method: 0,
+            },
+            args: vec![local(1), param(1), function],
+            returns: Some(0),
+        };
+        let parts = vec![
+            Stmt::Assign {
+                target: Var::Local(1),
+                value: Expr::NewObject(delegate_type()),
+            },
+            Stmt::Eval(ctor),
+        ];
+        tree::Function {
+            head: head(0x40, 2),
+            body: vec![
+                construct(tree::Sugar::Group {
+                    kind: tree::Group::Delegate,
+                    parts,
+                }),
+                eval(local_call(0x90, vec![local(1)])),
+            ],
+        }
+    };
+    let f = delegate(elsewhere.clone());
+    let cx = Context::new(&names, &project, on);
+    let mut text = String::new();
+    method_in(
+        &mut text,
+        &Method::free(f.clone()),
+        None,
+        0,
+        &cx,
+        &Lambdas::new(),
+    );
+    assert!(text.contains("func_000090(p1.func_000200);"), "{text}");
+    let read = |f: &tree::Function, text: &str| {
+        let none = (Lambdas::new(), BTreeSet::new());
+        crate::gta6::script::reparse::agrees_source_binding(
+            f, text, on, &project, &none.0, &none.1, &names,
+        )
+    };
+    assert_eq!(read(&f, &text), Ok(()), "{text}");
+    let other = delegate(Expr::FunctionRef {
+        program: ELSEWHERE,
+        at: 0x210,
+    });
+    assert_ne!(read(&other, &text), Ok(()), "{text}");
+}
+
+#[test]
+fn a_closure_object_made_anew_each_round_of_a_loop_in_its_own_variable_has_its_lambda_in_place() {
+    // A loop whose body makes the object, gives it `p2` or `local_5` and binds the lambda at 0x200.
+    let looped = |given: Expr, after: Vec<tree::Stmt>| {
+        let mut round = vec![simple(Stmt::Assign {
+            target: Var::Local(5),
+            value: local_call(0x94, Vec::new()),
+        })];
+        round.extend(made_with(0, given));
+        round.push(bound_here());
+        round.push(eval(local_call(0x90, vec![local(1)])));
+        let mut body = vec![tree::Stmt::While {
+            cond: param(1),
+            body: round,
+        }];
+        body.extend(after);
+        let mut f = tree::Function {
+            head: head(0x40, 3),
+            body,
+        };
+        f.head.locals = 6;
+        f
+    };
+    let body = lambda_body();
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), Options::default());
+    let mut lambdas = Lambdas::new();
+    lambdas.insert(0x200, &body);
+    let sited = |f: &tree::Function| bound_in_place(f, &lambdas, &cx).len();
+    assert_eq!(sited(&looped(param(2), Vec::new())), 1);
+    // ⚠ The object read after the loop: its variable is one over the rounds.
+    let after = vec![eval(local_call(0x91, vec![local(0)]))];
+    assert_eq!(sited(&looped(param(2), after)), 0);
+
+    // Hidden, a field reads as the parameter it was given; one given a variable of the round is
+    // a variable of its own, made each round.
+    let project = installed(&[]);
+    let hidden = |given: Expr| {
+        let unit = unit_with_field(vec![looped(given, Vec::new())], lambda_body());
+        let hides = hidden_in(&unit, &project, Options::default()).hides(CLOSURE);
+        (hides, written(&unit, &project, 0x40, None, true))
+    };
+    let (hides, text) = hidden(param(2));
+    assert!(hides && text.contains("=> func_000080(p2, p1);"), "{text}");
+    let (hides, text) = hidden(local(5));
+    assert!(hides, "{text}");
+    assert!(
+        text.contains("f_8 = local_5;") && text.contains("=> func_000080(f_8, p1);"),
+        "{text}"
+    );
+    // ⚠ Declared in the loop's body: each round's lambda holds a variable of its own.
+    let (before, within) = text.split_once("while (p1)").unwrap_or_default();
+    assert!(!before.contains("f_8"), "{text}");
+    assert!(within.trim_start().starts_with('{'), "{text}");
+    assert!(within.contains("Cell f_8 = local_5;"), "{text}");
+}
+
+#[test]
+fn a_narrow_field_of_the_outer_object_read_through_the_inner_one_reads_as_its_variable() {
+    let narrow = Expr::Load {
+        ty: Scalar::I32,
+        addr: Box::new(field(param(0), 8)),
+        offset: 0x10,
+    };
+    let mut unit = chained(vec![eval(local_call(0x82, vec![narrow]))]);
+    unit.classes[0].fields = vec![Field {
+        offset: 0x10,
+        bytes: 4,
+        kind: Kind::I32,
+        is_static: false,
+    }];
+    let store = simple(Stmt::Store {
+        kind: StoreKind::I32,
+        addr: local(0),
+        offset: 0x10,
+        value: param(1),
+    });
+    unit.functions[0].function.body.insert(2, store);
+    let (hidden, text) = hidden_and_written(&unit);
+    assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{text}");
+    assert!(text.contains("int f_10 = p1;"), "{text}");
+    assert!(text.contains("func_000082(f_10);"), "{text}");
+}
+
+#[test]
+fn a_making_that_builds_what_a_field_is_given_reads_as_the_field_given_what_it_builds() {
+    // `local_0 = new CD { f_8 = new AB { f_8 = <given> } }`, as the constructors pass groups it.
+    let making = |given: Expr| {
+        let parts = vec![
+            Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::NewObject(closure_type()),
+            },
+            Stmt::Assign {
+                target: Var::Local(3),
+                value: Expr::NewObject(object()),
+            },
+            Stmt::Store {
+                kind: StoreKind::U64,
+                addr: local(3),
+                offset: 8,
+                value: given,
+            },
+            Stmt::Store {
+                kind: StoreKind::U64,
+                addr: local(0),
+                offset: 8,
+                value: local(3),
+            },
+        ];
+        let mut binder = maker(Vec::new(), Vec::new());
+        binder.body.splice(
+            0..2,
+            [construct(tree::Sugar::Group {
+                kind: tree::Group::Construct,
+                parts,
+            })],
+        );
+        binder
+    };
+    let project = installed(&[]);
+    let unit = unit_with_field(vec![making(param(2))], lambda_body());
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, None, true);
+    assert!(
+        text.contains("f_8 = new type_00000000000000AB { f_8 = p2 };"),
+        "{text}"
+    );
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+    // ⚠ What it builds holds the object itself.
+    let unit = unit_with_field(vec![making(local(0))], lambda_body());
+    assert!(!hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+}
+
+#[test]
+fn a_variable_of_the_outer_lambda_reads_by_the_name_the_outer_lambda_is_written_with() {
+    // The binder gives the outer object its `p1`, the outer lambda gives the inner object its own
+    // `p1`: written in place, the outer lambda's goes by another name, and the inner lambda reads
+    // each by the name it is written with.
+    let (hidden, text) = hidden_and_written(&chained_from(param(1), Vec::new()));
+    assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{text}");
+    assert!(text.contains("local_1 = (Cell p1_000200) =>"), "{text}");
+    let inner = "local_3 = (Cell p1_000300) => func_000080(p1, p1_000200, p1_000300);";
+    assert!(text.contains(inner), "{text}");
+}
+
+/// The binder at 0x40 gives its object `p1` at 8 and binds the lambda at 0x200 to it; that lambda gives an object of a class beside the first its own `p1` at 0x10 and binds the lambda at 0x300, which reads that field; the unit holds the two classes in the order `inner_first` says.
+fn siblings(inner_first: bool) -> Unit {
+    let mut outer = made_with(0, param(1));
+    outer.push(bound_to(0, 1, 0x200));
+    outer.push(eval(local_call(0x90, vec![local(1)])));
+    let made = Stmt::Assign {
+        target: Var::Local(2),
+        value: Expr::NewObject(inner_type()),
+    };
+    let inner = vec![
+        simple(made),
+        given(Var::Local(2), 0x10, param(1)),
+        bound_to(2, 3, 0x300),
+        eval(local_call(0x90, vec![local(3), field(param(0), 8)])),
+    ];
+    let innermost = vec![eval(local_call(
+        0x80,
+        vec![field(param(0), 0x10), param(1)],
+    ))];
+    let function = |at: u32, params: u32, body: Vec<tree::Stmt>| tree::Function {
+        head: head(at, params),
+        body,
+    };
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![function(0x40, 3, outer)]);
+    let class = closure_class(function(0x200, 2, inner));
+    let beside = Class {
+        key: INNER,
+        ..closure_class(function(0x300, 2, innermost))
+    };
+    match inner_first {
+        true => unit.classes.extend([beside, class]),
+        false => unit.classes.extend([class, beside]),
+    }
+    unit
+}
+
+#[test]
+fn a_lambda_reads_the_variables_of_the_lambda_that_binds_it_by_their_written_names_in_either_order_of_their_classes(
+) {
+    let (hidden, first) = hidden_and_written(&siblings(false));
+    assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{first}");
+    assert!(first.contains("(Cell p1_000200) =>"), "{first}");
+    // The inner lambda's field holds the outer lambda's `p1`, which goes by another name there.
+    assert!(first.contains("func_000080(p1_000200, "), "{first}");
+    let (hidden, second) = hidden_and_written(&siblings(true));
+    assert!(hidden.hides(CLOSURE) && hidden.hides(INNER), "{second}");
+    assert_eq!(first, second);
+}
+
+/// The binder at 0x40 stores `p2` to the four-byte field at 8 of `kind` and hands on the field read as `ty`; its lambda reads the field as `in_lambda`.
+fn narrow_of_kind(kind: Kind, ty: Scalar, in_lambda: Scalar) -> (bool, String) {
+    let field = Field {
+        offset: 8,
+        bytes: 4,
+        kind,
+        is_static: false,
+    };
+    let store = Stmt::Store {
+        kind: StoreKind::I32,
+        addr: local(0),
+        offset: 8,
+        value: param(2),
+    };
+    let read = Expr::Load {
+        ty,
+        addr: Box::new(local(0)),
+        offset: 8,
+    };
+    let binder = shaped_maker(store, vec![eval(local_call(0x91, vec![read]))]);
+    let lambda = shaped_lambda(Expr::Load {
+        ty: in_lambda,
+        addr: Box::new(param(0)),
+        offset: 8,
+    });
+    shaped_hidden(binder, lambda, field)
+}
+
+#[test]
+fn a_narrow_field_reads_as_a_variable_that_holds_its_bytes_as_its_own_kind_widens_them() {
+    // A uint read as a signed int: the variable is the uint, read as an int where the code does.
+    let (hides, text) = narrow_of_kind(Kind::U32, Scalar::I32, Scalar::U32);
+    assert!(hides, "{text}");
+    assert!(text.contains("uint f_8 = p2;"), "{text}");
+    assert!(text.contains("func_000091((int)f_8);"), "{text}");
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    // A float: its bits, read as the float the lambda reads.
+    let (hides, text) = narrow_of_kind(Kind::F32, Scalar::F32, Scalar::F32);
+    assert!(hides, "{text}");
+    assert!(text.contains("f_8 = as_f32(p2);"), "{text}");
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    // Of no stated kind: the bytes widened by their sign, an int's.
+    let (hides, text) = narrow_of_kind(Kind::Unknown, Scalar::U32, Scalar::I32);
+    assert!(hides, "{text}");
+    assert!(text.contains("int f_8 = p2;"), "{text}");
+    assert!(text.contains("func_000091((uint)f_8);"), "{text}");
+}
+
+#[test]
+fn a_four_byte_int_field_stepped_reads_as_its_variable_stepped() {
+    // The binder gives the field nought, steps it while it is under `p2`, and its lambda reads it.
+    let stepped = |kind: Kind| {
+        let field = Field {
+            offset: 8,
+            bytes: 4,
+            kind,
+            is_static: false,
+        };
+        let read = |object: Expr| Expr::Load {
+            ty: Scalar::I32,
+            addr: Box::new(object),
+            offset: 8,
+        };
+        let store = Stmt::Store {
+            kind: StoreKind::I32,
+            addr: local(0),
+            offset: 8,
+            value: zero(),
+        };
+        let step = simple(Stmt::StepI32 {
+            addr: local(0),
+            offset: 8,
+            down: false,
+        });
+        let cond = Expr::Binary {
+            op: BinOp::Lt,
+            at: Kind::I32,
+            l: Box::new(read(local(0))),
+            r: Box::new(param(2)),
+        };
+        let looped = tree::Stmt::While {
+            cond,
+            body: vec![step],
+        };
+        let binder = shaped_maker(store, vec![looped]);
+        shaped_hidden(binder, shaped_lambda(read(param(0))), field)
+    };
+    let (hides, text) = stepped(Kind::I32);
+    assert!(hides, "{text}");
+    assert!(text.contains("f_8++;"), "{text}");
+    assert!(text.contains("=> func_000080(f_8, p1);"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+    // ⚠ A step of a float's four bytes works on its bits as an int: the class stays.
+    let (hides, text) = stepped(Kind::F32);
+    assert!(!hides, "{text}");
+}
+
+#[test]
+fn a_making_before_labels_only_what_follows_it_jumps_to_reads_its_object_away() {
+    // The binder makes its object, binds the lambda at 0x200 and hands it on, then jumps past a
+    // call to a label below it; `before` stands ahead of the making.
+    let jumping = |before: Vec<tree::Stmt>| {
+        let label = tree::Label::Block(7);
+        let mut body = before;
+        body.extend(made_with(0, param(2)));
+        body.push(bound_here());
+        body.push(eval(local_call(0x90, vec![local(1)])));
+        body.push(tree::Stmt::If {
+            cond: param(1),
+            then: vec![tree::Stmt::Goto(label)],
+            els: Vec::new(),
+        });
+        body.push(eval(local_call(0x91, Vec::new())));
+        body.push(tree::Stmt::Label(label));
+        body.push(eval(local_call(0x92, Vec::new())));
+        tree::Function {
+            head: head(0x40, 3),
+            body,
+        }
+    };
+    let project = installed(&[]);
+    let unit = unit_with_field(vec![jumping(Vec::new())], lambda_body());
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, None, true);
+    assert!(text.contains("=> func_000080(p2, p1);"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+    // ⚠ A jump from ahead of the making to the label below it skips the making.
+    let ahead = vec![tree::Stmt::If {
+        cond: param(2),
+        then: vec![tree::Stmt::Goto(tree::Label::Block(7))],
+        els: Vec::new(),
+    }];
+    let unit = unit_with_field(vec![jumping(ahead)], lambda_body());
+    assert!(!hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+}
+
+#[test]
+fn a_lambda_two_binders_read_apart_is_written_at_each_as_its_binder_reads_it() {
+    let names = Names::default();
+    let project = installed(&[]);
+    let cx = Context::new(&names, &project, Options::default());
+    let at = |at: u32, mut f: tree::Function| {
+        f.head = head(at, 3);
+        f
+    };
+    // The binder at 0x50 gives the field `p1`, the one at 0x40 `p2`.
+    let mut other = at(0x50, maker(Vec::new(), Vec::new()));
+    other.body[1] = given(Var::Local(0), 8, param(1));
+    let unit = unit_of(vec![maker(Vec::new(), Vec::new()), other], lambda_body());
+    let placed = crate::gta6::script::emit::in_place(&unit, &cx);
+    let hidden = Hidden::of(&unit, &placed, &cx);
+    assert!(hidden.hides(CLOSURE));
+    let text = |at: u32| {
+        let mut out = String::new();
+        let method = method_at(&unit, at);
+        method_hiding(&mut out, method, None, 0, &cx, &placed, &hidden);
+        out
+    };
+    let (first, second) = (text(0x40), text(0x50));
+    assert!(first.contains("func_000080(p2, "), "{first}");
+    assert!(second.contains("func_000080(p1, "), "{second}");
+    assert!(
+        !first.contains("f_8") && !second.contains("f_8"),
+        "{first}{second}"
+    );
+}
+
+/// The method of `unit` at `at`, free or of a class.
+fn method_at(unit: &Unit, at: u32) -> &Method {
+    let mut all = unit.functions.iter();
+    let free = all.find(|m| m.function.head.at == at);
+    let mut members = unit.classes.iter().flat_map(|class| class.methods.iter());
+    free.or_else(|| members.find(|m| m.function.head.at == at))
+        .expect("a method at that offset")
+}
+
+/// The method at `at` as the source level writes it: with the closure classes hidden where `hide`, as of old where not.
+fn written(
+    unit: &Unit,
+    project: &Project,
+    at: u32,
+    class: Option<(TypeKey, &str)>,
+    hide: bool,
+) -> String {
+    let names = Names::default();
+    let cx = Context::new(&names, project, Options::default());
+    let lambdas = every_lambda(unit);
+    let hidden = match hide {
+        true => Hidden::of(unit, &lambdas, &cx),
+        false => Hidden::default(),
+    };
+    let mut out = String::new();
+    method_hiding(
+        &mut out,
+        method_at(unit, at),
+        class,
+        0,
+        &cx,
+        &lambdas,
+        &hidden,
+    );
+    out
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::gta6::script::class::Role;
 use crate::gta6::script::ir::{
-    BinOp, Const, Head, Returns, Scalar, Stmt, StoreKind, Var, VarInfo, Width,
+    BinOp, Const, ExprSugar, Head, Returns, Scalar, Stmt, StoreKind, Var, VarInfo, VmType, Width,
 };
 use crate::gta6::script::listing::Import;
 use crate::gta6::script::project::TypeFacts;
@@ -194,49 +194,59 @@ fn file(unit: &Unit, names: &Names, project: &Project, options: Options) -> File
     files.remove(0)
 }
 
-const BODY: &str = "\
-void func_000000(Cell p0)
-{
-    shared.func_00A1B2(p0, 15.0f);
+/// Every pass but `modifiers`: the form a test of another rule compares, with no word of who reaches a member.
+fn unworded() -> Options {
+    Options::default().without(Pass::Modifiers)
 }
 
-// func_000020: no body (no code)
+const BODY: &str = "\
+using static program_1234ABCD;
+
+static partial class program_1234ABCD
+{
+    internal static void func_000000(Cell p0)
+    {
+        shared.func_00A1B2(p0, 15.0f);
+    }
+
+    // func_000020: no body (no code)
+}
 
 class type_0123456789ABCDEF : type_00000000000000AA
 {
-    int f_8;
-    Cells2 f_10;
+    internal int f_8;
+    internal Cells2 f_10;
 
-    type_0123456789ABCDEF(int p1) // func_000040
+    internal type_0123456789ABCDEF(int p1) // func_000040
     {
-        this.f_8 = p1;
+        f_8 = p1;
     }
 
-    Cell func_000080 => (int)this.f_8;
+    internal Cell func_000080 => (int)f_8;
 
-    Cell func_0000A0
+    internal Cell func_0000A0
     {
         set
         {
-            this.f_18 = value;
+            f_18 = value;
         }
     }
 
-    override Cell Method_3(Cell p1) // func_000060
+    public override Cell Method_3(Cell p1) // func_000060
     {
-        return (int)this.f_8 + (int)p1;
+        return (int)f_8 + (int)p1;
     }
 
-    static void func_0000C0(Cell p0)
+    internal static void func_0000C0(Cell p0)
     {
         return;
     }
 
-    class type_00000000000000BB // a closure
+    internal class type_00000000000000BB // a closure
     {
-        Cell f_8;
+        internal Cell f_8;
 
-        void func_0000E0()
+        internal void func_0000E0()
         {
             func_000000(this);
         }
@@ -245,8 +255,8 @@ class type_0123456789ABCDEF : type_00000000000000AA
 
 struct type_0000000000000001 : type_00000000000000DD // base type_00000000000000CC
 {
-    Bytes4 f_0;
-    static Cell f_20;
+    internal Bytes4 f_0;
+    internal static Cell f_20;
 }
 
 enum type_0000000000000002
@@ -265,13 +275,13 @@ fn a_program_is_one_file_of_its_functions_and_then_its_classes() {
     };
     let top = "\
 // OpenRage: GTA VI script, program 0x1234ABCD
-// level: source; passes off: none
-// imports: 0x0A0B0C0D
-// names: no names list supplied
-// 9 function(s), 1 with no body; 0 goto(s) left
+// level: source; profile: source (also every likely reading); passes off: none
+// lists: none
+// 9 function(s), 1 with no body, 0 goto(s) left
+// imports (1): 0x0A0B0C0D
 // words: ";
     assert!(header.starts_with(top), "{header}");
-    // Six facts, each a comment that goes on under itself where it passes the width.
+    // Five facts and the legend, each a comment that goes on under itself where it passes the width.
     let facts = header.lines().filter(|line| !line.starts_with("//   "));
     assert_eq!(facts.count(), 6, "{header}");
     assert!(header.lines().all(|line| line.chars().count() <= 120));
@@ -285,6 +295,73 @@ fn a_program_is_one_file_of_its_functions_and_then_its_classes() {
     assert!(!written.text.contains('\t') && !written.text.contains('\r'));
     assert!(written.text.lines().all(|line| !line.ends_with(' ')));
     assert!(written.text.ends_with("}\n") && !written.text.ends_with("\n\n"));
+}
+
+#[test]
+fn a_member_is_internal_where_other_code_reaches_it_and_public_where_it_fills_a_slot() {
+    let names = Names::default();
+    // A program the project closes, of whose functions and types nothing outside it reaches any.
+    let mut closed = project();
+    closed.outside.closed = vec![PROGRAM];
+    closed.outside.unnamed = vec![
+        (TypeKey(0x0123_4567_89AB_CDEF), PROGRAM),
+        (TypeKey(0xBB), PROGRAM),
+    ];
+    closed.outside.unnamed.sort_unstable();
+    let text = file(&program(), &names, &closed, Options::default()).text;
+    for line in [
+        // Reached from nowhere but its own class: no word.
+        "    static void func_0000C0(Cell p0)",
+        "    Cell func_000080 => (int)f_8;",
+        // A slot's filler is public, whoever calls it.
+        "    public override Cell Method_3(Cell p1) // func_000060",
+        // The closure's method calls the program's function, which its class therefore reaches.
+        "    internal static void func_000000(Cell p0)",
+        // A nested class is reached from outside the class it is nested in.
+        "    internal class type_00000000000000BB // a closure",
+    ] {
+        assert!(
+            text.lines().any(|l| l == line),
+            "no line `{line}` in:\n{text}"
+        );
+    }
+    assert!(text.contains("\n    int f_8;\n"), "{text}");
+    // Off, no member says who reaches it.
+    let off = Options::default().without(Pass::Modifiers);
+    let text = file(&program(), &names, &closed, off).text;
+    assert!(
+        !text.contains("internal ") && !text.contains("public "),
+        "{text}"
+    );
+}
+
+#[test]
+fn file_class_off_writes_the_functions_at_the_top_of_the_file_and_no_using() {
+    let (names, project) = (Names::default(), project());
+    let off = Options::default().without(Pass::FileClass);
+    let text = file(&program(), &names, &project, off).text;
+    assert!(
+        !text.contains("static partial class") && !text.contains("\nusing "),
+        "{text}"
+    );
+    assert!(text.contains("\nvoid func_000000(Cell p0)\n{\n"), "{text}");
+}
+
+#[test]
+fn implied_this_off_writes_every_this_and_changes_nothing_else() {
+    let (names, project) = (Names::default(), project());
+    let on = file(&program(), &names, &project, Options::default()).text;
+    let off = Options::default().without(Pass::ImpliedThis);
+    let off = file(&program(), &names, &project, off).text;
+    assert!(off.contains("        this.f_8 = p1;\n"), "{off}");
+    assert!(
+        off.contains("        return (int)this.f_8 + (int)p1;\n"),
+        "{off}"
+    );
+    // Off, the text is the one with every `this.` written where the rule took one out.
+    let header = |text: &str| print::header_len(text);
+    let (on, off) = (&on[header(&on)..], &off[header(&off)..]);
+    assert_eq!(on, off.replace("this.f_", "f_"), "{on}");
 }
 
 #[test]
@@ -317,17 +394,19 @@ fn a_file_is_named_by_the_programs_hash_whatever_the_lists_name() {
     names.fields.insert((owner, 0x8), "count".to_owned());
     names.methods.insert((owner, 3), "Update".to_owned());
     let project = project();
-    let written = file(&program(), &names, &project, Options::default());
+    let written = file(&program(), &names, &project, unworded());
     assert_eq!(written.name, "program_1234ABCD.cs");
     let text = &written.text;
     let top = "\
 // OpenRage: GTA VI script, program 0x1234ABCD (minigame)
-// level: source; passes off: none
-// imports: 0x0A0B0C0D (shared_code)
+// level: source; profile: source (also every likely reading); passes off: modifiers
+// lists: none
+// 9 function(s), 1 with no body, 0 goto(s) left
+// imports (1): shared_code
 ";
     assert!(text.starts_with(top), "{text}");
     for line in [
-        "    shared_code.func_00A1B2(p0, 15.0f);",
+        "        shared_code.func_00A1B2(p0, 15.0f);",
         "class type_0123456789ABCDEF : CBase",
         // A name the user gave leaves the slot unsaid: a comment keeps it.
         "    int count; // f_8",
@@ -337,5 +416,642 @@ fn a_file_is_named_by_the_programs_hash_whatever_the_lists_name() {
             text.lines().any(|l| l == line),
             "no line `{line}` in:\n{text}"
         );
+    }
+}
+
+#[test]
+fn the_natives_a_unit_calls_are_counted_in_its_header() {
+    let native = |name: &str, hash: u64| {
+        let callee = Callee::Native {
+            namespace: None,
+            name: name.to_owned(),
+            hash,
+            rva: 0,
+        };
+        eval(Expr::Call {
+            callee,
+            args: Vec::new(),
+            returns: Some(0),
+        })
+    };
+    let body = vec![
+        native("DO_THING", 0xA1),
+        native("_0x00000000000000BB", 0xBB),
+        native("DO_THING", 0xA1),
+    ];
+    let mut inner = class(0xBB, ClassKind::Class);
+    let nested = function(0x40, 0, Returns::Void, vec![native("OTHER", 0xA2)]);
+    inner.methods = vec![member(Role::Method, true, nested)];
+    let mut outer = class(0xAA, ClassKind::Class);
+    outer.nested = vec![inner];
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![outer],
+        functions: vec![Method::free(function(0, 0, Returns::Void, body))],
+        front: None,
+    };
+    let (names, project) = (Names::default(), Project::default());
+    let text = file(&unit, &names, &project, Options::default()).text;
+    let said = "\n// lists: none; natives: 3 called: 2 named by the program itself, 1 by hash\n";
+    assert!(text.contains(said), "{text}");
+    // A unit with no import and no native says nothing of either.
+    let empty = Unit::flat(PROGRAM, Vec::new(), Vec::new());
+    let text = file(&empty, &names, &project, Options::default()).text;
+    assert!(
+        !text.contains("imports") && !text.contains("natives"),
+        "{text}"
+    );
+    let facts = text
+        .lines()
+        .take_while(|line| !line.starts_with("// words:"));
+    assert_eq!(facts.count(), 4, "{text}");
+
+    // ⚠ A compiled program states no hash of a native no list reaches: such a one is counted
+    // by the address of its handler, and never as named by the program.
+    let by_address = |rva: u32| {
+        let callee = Callee::Native {
+            namespace: None,
+            name: format!("rva_{rva:08X}"),
+            hash: 0,
+            rva,
+        };
+        eval(Expr::Call {
+            callee,
+            args: Vec::new(),
+            returns: Some(0),
+        })
+    };
+    let body = vec![
+        by_address(0x1000),
+        native("_0x00000000000000BB", 0xBB),
+        by_address(0x2000),
+        by_address(0x1000),
+    ];
+    let mut compiled = Unit::flat(PROGRAM, Vec::new(), Vec::new());
+    compiled.functions = vec![Method::free(function(0, 0, Returns::Void, body))];
+    compiled.front = Some(print::PROGRAM);
+    let text = file(&compiled, &names, &project, Options::default()).text;
+    let said =
+        "\n// lists: none; natives: 3 called: 1 by hash, 2 by the address of their handler\n";
+    assert!(text.contains(said), "{text}");
+}
+
+#[test]
+fn a_class_is_written_as_the_kind_c_sharp_can_hold_it_as() {
+    let (names, project) = (Names::default(), project());
+    let write = |class: Class| {
+        let unit = Unit {
+            program: PROGRAM,
+            imports: Vec::new(),
+            classes: vec![class],
+            functions: Vec::new(),
+            front: None,
+        };
+        file(&unit, &names, &project, unworded()).text
+    };
+    // ⚠ An enum with members is no enum of C#: it is written as the value type it is.
+    let mut listed = class(2, ClassKind::Enum);
+    listed.fields = vec![field(0, 4, Kind::I32, false)];
+    let text = write(listed);
+    let expected = "\
+struct type_0000000000000002 // an enum
+{
+    // values: 0, 1, 2
+    int f_0;
+}
+";
+    assert!(text.ends_with(expected), "{text}");
+
+    let mut machine = class(3, ClassKind::StateMachine);
+    machine.interfaces = vec![TypeKey(0xDD), TypeKey(0xEE)];
+    machine.fields = vec![field(0x8, 12, Kind::Unknown, false)];
+    let text = write(machine);
+    let expected = "\
+class type_0000000000000003 : type_00000000000000DD, type_00000000000000EE // a state machine
+{
+    Bytes12 f_8;
+}
+";
+    assert!(text.ends_with(expected), "{text}");
+
+    let text = write(class(4, ClassKind::Interface));
+    assert!(
+        text.ends_with("\ninterface type_0000000000000004\n{\n}\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_lambda_bound_once_is_written_where_it_is_bound_and_left_out_of_its_closure_class() {
+    let (names, project) = (Names::default(), Project::default());
+    let text = file(&binding(), &names, &project, unworded()).text;
+    let written = "\
+static partial class program_1234ABCD
+{
+    static Cell func_000000(Cell p0)
+    {
+        Cell local_0 = new type_00000000000000BB();
+        local_0.f_8 = p0;
+        Cell local_1 = (Cell p1) => shared.func_00A1B2(local_0.f_8, p1);
+        return local_1;
+    }
+}
+
+class type_00000000000000BB // a closure
+{
+    Cell f_8;
+}
+";
+    assert!(text.ends_with(written), "{text}");
+    assert!(!text.contains("func_0000E0"), "{text}");
+
+    // With `lambdas` off the delegate names the function, and the function stands in its class.
+    let off = unworded().without(Pass::Lambdas);
+    let text = file(&binding(), &names, &project, off).text;
+    assert!(
+        text.contains("\n        Cell local_1 = local_0.func_0000E0;\n"),
+        "{text}"
+    );
+    let member = "\n    void func_0000E0(Cell p1)\n    {\n        \
+                  shared.func_00A1B2(f_8, p1);\n    }\n}\n";
+    assert!(text.ends_with(member), "{text}");
+
+    // ⚠ A body the unit names twice is written once, in its class: neither place is the one.
+    let mut twice = binding();
+    let again = Expr::FunctionRef {
+        program: PROGRAM,
+        at: 0xE0,
+    };
+    let names_it = function(
+        0x100,
+        0,
+        Returns::Cell,
+        vec![tree::Stmt::Return(Some(again))],
+    );
+    twice.functions.push(Method::free(names_it));
+    let text = file(&twice, &names, &project, unworded()).text;
+    assert!(
+        text.contains("\n        Cell local_1 = local_0.func_0000E0;\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n    void func_0000E0(Cell p1)\n"), "{text}");
+}
+
+#[test]
+fn the_globals_and_statics_a_program_names_are_declared_with_their_kinds_before_its_functions() {
+    use crate::gta6::script::project::{FieldFacts, ProgramInfo};
+    let global = |program: u32, offset: u32, statics: bool| Var::Global {
+        program,
+        offset,
+        statics,
+    };
+    let body = vec![
+        tree::Stmt::Simple(Stmt::Assign {
+            target: global(PROGRAM, 0x18, false),
+            value: Expr::Const(Const::i32(1)),
+        }),
+        eval(Expr::Call {
+            callee: Callee::Import {
+                module: "shared".to_owned(),
+                name: "func_00A1B2".to_owned(),
+                program: 0x0A0B_0C0D,
+                at: 0xA1B2,
+            },
+            args: vec![
+                Expr::Var(global(PROGRAM, 0x10, false)),
+                Expr::Var(global(0x0A0B_0C0D, 0x20, false)),
+                Expr::AddrOf {
+                    var: global(PROGRAM, 0x8, true),
+                    cell: 0,
+                },
+                Expr::AddrOf {
+                    var: global(PROGRAM, 0x30, false),
+                    cell: 0,
+                },
+            ],
+            returns: Some(0),
+        }),
+    ];
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: Vec::new(),
+        functions: vec![Method::free(function(0, 0, Returns::Void, body))],
+        front: None,
+    };
+    let mut project = Project::default();
+    let cell = |offset: u32, kind: Kind| FieldFacts {
+        offset,
+        bytes: 4,
+        kind,
+    };
+    let info = ProgramInfo {
+        program: PROGRAM,
+        global_cells: vec![cell(0x10, Kind::I32), cell(0x30, Kind::F32)],
+        statics: BTreeMap::from([(0x8, Kind::Object("type_00000000000000AB".to_owned()))]),
+        ..ProgramInfo::default()
+    };
+    project.programs.insert(PROGRAM, info);
+    let names = Names::default();
+    let text = file(&unit, &names, &project, unworded()).text;
+    // ⚠ A global whose address the code hands on is of no kind its accesses agree on.
+    let declared = "\n    static int Global_10;\n    static Cell Global_18, Global_30;\n    \
+                    static type_00000000000000AB Static_8;\n\n    static void func_000000()\n";
+    assert!(text.contains(declared), "{text}");
+    // What another program holds is that program's to declare.
+    assert!(!text.contains(" Global_20;"), "{text}");
+    // ⚠ The comment over them goes on under itself where it passes the width.
+    assert!(
+        text.contains(
+            "\nstatic partial class program_1234ABCD\n{\n    // the globals and statics of this program "
+        ),
+        "{text}"
+    );
+    assert!(
+        text.lines().all(|line| line.chars().count() <= 120),
+        "{text}"
+    );
+
+    // With `kinds` off, or nothing of the program named, nothing is declared.
+    let off = unworded().without(Pass::Kinds);
+    let text = file(&unit, &names, &project, off).text;
+    assert!(!text.contains("Global_10;"), "{text}");
+    let text = file(&program(), &names, &project, unworded()).text;
+    assert!(!text.contains("// the globals and statics"), "{text}");
+}
+
+#[test]
+fn a_class_writes_its_constructors_then_its_properties_then_its_methods_each_by_offset() {
+    let (names, project) = (Names::default(), Project::default());
+    let got = tree::Stmt::Return(Some(load(Scalar::I32, 0x8)));
+    let made = store(StoreKind::I32, 0x8, p(1));
+    // ⚠ A constructor that hands back a value has no constructor's form: it is a method, and stands with them.
+    let handed = tree::Stmt::Return(Some(p(1)));
+    let mut zq = class(0x7A, ClassKind::Class);
+    zq.methods = vec![
+        member(
+            Role::Method,
+            false,
+            function(0x10, 1, Returns::Void, Vec::new()),
+        ),
+        member(
+            Role::Getter,
+            false,
+            function(0x20, 1, Returns::Cell, vec![got]),
+        ),
+        member(
+            Role::Constructor,
+            false,
+            function(0x30, 2, Returns::Void, vec![made]),
+        ),
+        member(
+            Role::Constructor,
+            false,
+            function(0x08, 2, Returns::Cell, vec![handed]),
+        ),
+    ];
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![zq],
+        functions: Vec::new(),
+        front: None,
+    };
+    let text = file(&unit, &names, &project, unworded()).text;
+    let at = |name: &str| text.find(name).unwrap_or(usize::MAX);
+    let order = [
+        "type_000000000000007A(Cell p1) // func_000030",
+        "Cell func_000020 => ",
+        "Cell func_000008(Cell p1)",
+        "void func_000010()",
+    ];
+    assert!(
+        order.windows(2).all(|pair| at(pair[0]) < at(pair[1])),
+        "{text}"
+    );
+    // One blank line between two members, and none after the brace that opens the class.
+    assert!(text.contains("\n{\n    type_000000000000007A("), "{text}");
+    assert!(text.contains("}\n\n    Cell func_000020 => "), "{text}");
+
+    // The form of old writes them by offset alone.
+    let old = file(&unit, &names, &project, Options::baseline()).text;
+    let at = |name: &str| old.find(name).unwrap_or(usize::MAX);
+    let heads = [
+        "func_000008(",
+        "func_000010(",
+        "func_000020(",
+        "func_000030(",
+    ];
+    assert!(
+        heads.windows(2).all(|pair| at(pair[0]) < at(pair[1])),
+        "{old}"
+    );
+}
+
+#[test]
+fn a_function_written_as_a_static_member_says_static_before_its_head_and_after_its_comments() {
+    let text = "    // a note\n    async Task f()\n    {\n    }\n";
+    assert_eq!(
+        modified(text, 1, "static "),
+        "    // a note\n    static async Task f()\n    {\n    }\n"
+    );
+    // A function with no body is its comment alone.
+    assert_eq!(
+        modified("    // f: no body\n", 1, "static "),
+        "    // f: no body\n"
+    );
+    // A head that `static` takes past the width is laid again.
+    let params: Vec<String> = (0..11).map(|n| format!("Cell p{n}")).collect();
+    let head = format!("    void func_000010({})", params.join(", "));
+    assert!(head.len() <= 120 && head.len() + 7 > 120, "{}", head.len());
+    let laid = modified(&format!("{head}\n    {{\n    }}\n"), 1, "static ");
+    assert!(laid.lines().all(|line| line.len() <= 120), "{laid}");
+    assert!(
+        laid.starts_with("    static void func_000010(Cell p0, "),
+        "{laid}"
+    );
+    assert!(laid.ends_with(")\n    {\n    }\n"), "{laid}");
+}
+
+#[test]
+fn a_program_of_a_dotted_name_is_a_class_in_the_class_of_the_name_before_it() {
+    let mut names = Names::default();
+    names
+        .programs
+        .insert(u64::from(PROGRAM), "modes.story".to_owned());
+    let text = file(&program(), &names, &project(), unworded()).text;
+    // ⚠ The program `modes` declares the class `modes` too: both are partial, and C# merges them.
+    let open = "\nstatic partial class modes\n{\n    public static partial class story\n    {\n";
+    assert!(text.contains(open), "{text}");
+    assert!(!text.contains("namespace "), "{text}");
+    assert!(text.contains("\n        static void func_"), "{text}");
+    assert!(text.contains("\n    }\n}\n"), "{text}");
+    names
+        .programs
+        .insert(u64::from(PROGRAM), "modes".to_owned());
+    let text = file(&program(), &names, &project(), unworded()).text;
+    assert!(text.contains("\nstatic partial class modes\n{\n"), "{text}");
+}
+
+#[test]
+fn a_file_reads_back_as_the_functions_of_its_program() {
+    use crate::gta6::script::reparse::agrees_file;
+    let (names, project) = (Names::default(), project());
+    let unit = program();
+    let text = file(&unit, &names, &project, Options::default()).text;
+    let functions: Vec<&tree::Function> = unit.functions.iter().map(|m| &m.function).collect();
+    let options = Options::default();
+    let read = agrees_file(&text, &names, &functions, options, &project).expect("the file reads");
+    assert!(read.iter().all(Result::is_ok), "{read:?}\n{text}");
+
+    // A runtime type a list names is read back by the short name the file writes it by.
+    let random = Callee::Builtin {
+        path: "System.Random.Next".to_owned(),
+        ty: 4,
+        method: 1,
+    };
+    let call = Expr::Call {
+        callee: random,
+        args: vec![p(0)],
+        returns: Some(0),
+    };
+    let f = function(0x10, 1, Returns::Void, vec![eval(call)]);
+    let one = Unit {
+        functions: vec![Method::free(f.clone())],
+        classes: Vec::new(),
+        ..program()
+    };
+    let mut names = Names::default();
+    names.types.insert(0x8000_0004, "System.Random".to_owned());
+    names
+        .programs
+        .insert(u64::from(PROGRAM), "modes.story".to_owned());
+    let text = file(&one, &names, &project, options).text;
+    assert!(text.contains("\nusing System;\n"), "{text}");
+    assert!(text.contains("            Random.Next(p0);\n"), "{text}");
+    let read = agrees_file(&text, &names, &[&f], options, &project).expect("the file reads");
+    assert!(read.iter().all(Result::is_ok), "{read:?}\n{text}");
+    // What the file writes otherwise does not read back as the function.
+    let other = text.replace("Random.Next(p0)", "Random.Other(p0)");
+    let read = agrees_file(&other, &names, &[&f], options, &project).expect("the file reads");
+    assert!(read[0].is_err(), "{other}");
+    let unused = text.replace("\nusing System;\n", "\n");
+    let read = agrees_file(&unused, &names, &[&f], options, &project).expect("the file reads");
+    assert!(read[0].is_err(), "{unused}");
+}
+
+#[test]
+fn a_file_written_with_a_natives_list_reads_back_with_the_list() {
+    use crate::gta5::script::natives::{NativeDb, NativeName};
+    use crate::gta6::script::reparse::agrees_file;
+    let ready = NativeName {
+        namespace: Some("ZQ".to_owned()),
+        name: "ZQ_IS_READY".to_owned(),
+        params: Vec::new(),
+        returns: Some("BOOL".to_owned()),
+    };
+    let names = Names {
+        natives: Some(NativeDb::from_names("a test's", [(0xA1, ready)])),
+        ..Names::default()
+    };
+    let native = Callee::Native {
+        namespace: None,
+        name: "_0x00000000000000A1".to_owned(),
+        hash: 0xA1,
+        rva: 0,
+    };
+    let call = Expr::Call {
+        callee: native,
+        args: Vec::new(),
+        returns: Some(1),
+    };
+    let tested = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::U32,
+        l: Box::new(Expr::Cast {
+            to: Scalar::U32,
+            e: Box::new(call),
+        }),
+        r: Box::new(Expr::Const(Const::i32(0))),
+    };
+    let f = function(
+        0x10,
+        1,
+        Returns::Void,
+        vec![store(StoreKind::I32, 0, tested)],
+    );
+    let one = Unit {
+        functions: vec![Method::free(f.clone())],
+        classes: Vec::new(),
+        ..program()
+    };
+    let (project, options) = (project(), Options::default());
+    let text = file(&one, &names, &project, options).text;
+    // The list states a truth, so the file tests it bare.
+    assert!(text.contains("*p0 = ZQ.ZQ_IS_READY();\n"), "{text}");
+    let read = agrees_file(&text, &names, &[&f], options, &project).expect("the file reads");
+    assert!(read.iter().all(Result::is_ok), "{read:?}\n{text}");
+}
+
+#[test]
+fn a_type_whose_text_holds_a_pointer_is_unsafe_and_its_head_laid_again() {
+    let text = "\
+static partial class demo
+{
+    static void func_000000(void* p0)
+    {
+    }
+}
+
+class type_A
+{
+    int f_8;
+
+    int func_000010(int p1)
+    {
+        return p1 * 2 & p1;
+    }
+}
+
+struct type_B
+{
+    void Run()
+    {
+        DEMO.USE(&f_8, p->f_10, *ptr);
+    }
+}
+";
+    let made = unsafe_where_pointed(text);
+    assert!(
+        made.starts_with("static unsafe partial class demo\n"),
+        "{made}"
+    );
+    // A product and a bitwise and are no pointer; an address, an arrow and a deref are.
+    assert!(made.contains("\nclass type_A\n"), "{made}");
+    assert!(made.contains("\nunsafe struct type_B\n"), "{made}");
+    for (line, pointed) in [
+        ("    void* f_8;", true),
+        ("    x = (Cells2*)p;", true),
+        ("    x = a * b & c;", false),
+        ("    x = a && b;", false),
+        ("    // void* in a comment", false),
+    ] {
+        assert_eq!(holds_pointer(line), pointed, "{line}");
+    }
+    // A type that only reads a member of a pointer's type another declares needs the word too,
+    // and takes it whole, its `async` methods too.
+    let text = "\
+class type_P
+{
+    internal void* f_8;
+}
+
+class type_Q
+{
+    int f_10;
+
+    void Read(type_P p1)
+    {
+        DEMO.USE(p1.f_8);
+    }
+
+    async Task Wait()
+    {
+        await DEMO.LATER();
+    }
+
+    int Plain()
+    {
+        return f_10;
+    }
+}
+";
+    let made = unsafe_where_pointed(text);
+    assert!(made.starts_with("unsafe class type_P\n"), "{made}");
+    assert!(made.contains("\nunsafe class type_Q\n"), "{made}");
+    assert!(made.contains("\n    void Read(type_P p1)\n"), "{made}");
+    // A head the word passes the width with is laid again at it.
+    let bases: Vec<String> = (0..4).map(|n| format!("type_00000000000000B{n}")).collect();
+    let head = format!("class type_A0123456789ABCDE : {}", bases.join(", "));
+    assert!(head.len() <= 120 && head.len() + 7 > 120, "{}", head.len());
+    let wide = unsafe_where_pointed(&format!("{head}\n{{\n    void* f_8;\n}}\n"));
+    assert!(wide.lines().all(|line| line.len() <= 120), "{wide}");
+    assert!(
+        wide.starts_with("unsafe class type_A0123456789ABCDE : type_00000000000000B0,"),
+        "{wide}"
+    );
+}
+
+/// A unit of one function that makes a closure object, keeps `p0` in it and binds the lambda of its closure class to it.
+fn binding() -> Unit {
+    let ty = |name: &str, id: u32| VmType {
+        name: name.to_owned(),
+        byte_size: 16,
+        id,
+        flags: 0,
+    };
+    let local = |n: u32| Expr::Var(Var::Local(n));
+    let reference = Expr::FunctionRef {
+        program: PROGRAM,
+        at: 0xE0,
+    };
+    let ctor = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Ctor".to_owned(),
+            ty: 9,
+            method: 0,
+        },
+        args: vec![
+            local(1),
+            local(0),
+            Expr::sugar(ExprSugar::Lambda, reference),
+        ],
+        returns: Some(0),
+    };
+    let parts = vec![
+        Stmt::Assign {
+            target: Var::Local(1),
+            value: Expr::NewObject(ty("System.Delegate", 9)),
+        },
+        Stmt::Eval(ctor),
+    ];
+    let body = vec![
+        tree::Stmt::Simple(Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::NewObject(ty("type_00000000000000BB", 5)),
+        }),
+        tree::Stmt::Simple(Stmt::Store {
+            kind: StoreKind::U64,
+            addr: local(0),
+            offset: 0x8,
+            value: p(0),
+        }),
+        tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+            kind: tree::Group::Delegate,
+            parts,
+        })),
+        tree::Stmt::Return(Some(local(1))),
+    ];
+    let called = Expr::Call {
+        callee: Callee::Import {
+            module: "shared".to_owned(),
+            name: "func_00A1B2".to_owned(),
+            program: 0x0A0B_0C0D,
+            at: 0xA1B2,
+        },
+        args: vec![load(Scalar::U64, 0x8), p(1)],
+        returns: Some(0),
+    };
+    let lambda = function(0xE0, 2, Returns::Void, vec![eval(called)]);
+    let mut closure = class(0xBB, ClassKind::Closure);
+    closure.fields = vec![field(0x8, 8, Kind::Unknown, false)];
+    closure.methods = vec![member(Role::Lambda, false, lambda)];
+    Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![closure],
+        functions: vec![Method::free(function(0, 1, Returns::Cell, body))],
+        front: None,
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::*;
 use crate::gta6::script::cfg::{Block, BlockId, Cfg, Terminator};
@@ -609,6 +609,50 @@ fn a_value_read_again_stays_in_its_variable() {
     assert!(out.head.vars.contains_key(&CARRIED));
 }
 
+/// `if (p0) { s8; carried = first; } else carried = second;` then `if (carried != 0) s1;`.
+fn flagged(first: i32, second: i32) -> cfg::Function {
+    let handed = |n: i32| ir::Stmt::Assign {
+        target: CARRIED,
+        value: number(n),
+    };
+    let tested = Expr::binary(
+        BinOp::Ne,
+        Expr::cast(Scalar::U32, Expr::Var(CARRIED)),
+        number(0),
+    );
+    let blocks = vec![
+        branch(&[0], p(0), 1, 2),
+        Block {
+            at: None,
+            stmts: vec![set(8), handed(first)],
+            term: Terminator::Jump(3),
+        },
+        simple(&handed(second), Terminator::Jump(3)),
+        branch(&[], tested, 4, 5),
+        jump(&[1], 5),
+        ret(&[]),
+    ];
+    let mut f = function(blocks, Returns::Cell);
+    f.head.vars.insert(CARRIED, VarInfo::new(Width::Cell));
+    f
+}
+
+#[test]
+fn a_flag_an_arm_sets_after_its_statements_is_the_test_it_was_made_for() {
+    let out = run(flagged(1, 0), &Names::default(), &mut Stats::default());
+    assert_eq!(
+        out.body,
+        [s(0), when(p(0), vec![s(8), s(1)], Vec::new()), returns()]
+    );
+    assert!(!out.head.vars.contains_key(&CARRIED));
+    // Both arms sending the test one way would give the guarded statement two ways in.
+    let f = flagged(1, 2);
+    let before = f.cfg.statements();
+    let out = run(f, &Names::default(), &mut Stats::default());
+    assert_eq!(tree::counts(&out.body).statements, before);
+    assert!(out.head.vars.contains_key(&CARRIED));
+}
+
 // ---- return, goto and what is left over ---------------------------------------------------
 
 /// A loop that leaves from its middle to the function's `return`, which is `last`.
@@ -705,3 +749,502 @@ fn every_function_of_the_sample_keeps_its_statements_and_lowers_again() {
 // ---- the `gotos` rules --------------------------------------------------------------------
 
 // ---- the `gotos` rules: a switch cut in two, and the ways out ------------------------------
+
+// ---- what never runs off its end ------------------------------------------------------------
+
+/// `switch (p1) { case 0: return; default: <last> }`.
+fn ended_switch(last: Vec<Stmt>) -> Stmt {
+    Stmt::Switch {
+        value: int(p(1)),
+        cases: vec![
+            case(&[Some(0)], vec![Stmt::Return(None)]),
+            case(&[None], last),
+        ],
+    }
+}
+
+#[test]
+fn a_switch_with_a_default_every_way_out_of_which_leaves_never_runs_off() {
+    assert!(never_runs_off(&ended_switch(vec![Stmt::Return(None)])));
+    // Its last body runs off, a `break` leaves it, or no `default` takes what no case names.
+    assert!(!never_runs_off(&ended_switch(vec![s(1)])));
+    let broken = when(p(2), vec![Stmt::Break], Vec::new());
+    assert!(!never_runs_off(&ended_switch(vec![
+        broken,
+        Stmt::Return(None)
+    ])));
+    let undefaulted = Stmt::Switch {
+        value: int(p(1)),
+        cases: vec![case(&[Some(0)], vec![Stmt::Return(None)])],
+    };
+    assert!(!never_runs_off(&undefaulted));
+    // A `break` of a loop inside leaves that loop alone.
+    let looped = Stmt::While {
+        cond: p(3),
+        body: vec![Stmt::Break],
+    };
+    assert!(never_runs_off(&ended_switch(vec![
+        looped,
+        Stmt::Return(None)
+    ])));
+    // A loop with no test runs off only by a `break` that leaves it.
+    let endless = |body: Vec<Stmt>| Stmt::While {
+        cond: forever(),
+        body,
+    };
+    assert!(never_runs_off(&endless(vec![s(4)])));
+    assert!(!never_runs_off(&endless(vec![when(
+        p(2),
+        vec![Stmt::Break],
+        Vec::new()
+    )])));
+    assert!(!never_runs_off(&Stmt::While {
+        cond: p(3),
+        body: vec![s(4)]
+    }));
+    // A switch over tests, each arm and its default leaving.
+    let over = |default: Vec<Stmt>| {
+        Stmt::Sugar(Box::new(tree::Sugar::SwitchOn {
+            arms: vec![tree::Arm {
+                test: p(5),
+                body: vec![Stmt::Return(None)],
+            }],
+            default,
+        }))
+    };
+    assert!(never_runs_off(&over(vec![Stmt::Return(None)])));
+    assert!(!never_runs_off(&over(Vec::new())));
+    assert!(!never_runs_off(&over(vec![s(6)])));
+}
+
+#[test]
+fn a_case_that_ends_in_what_never_runs_off_names_no_next_case() {
+    use crate::gta6::script::{print, reparse, Level, Options, Project};
+    let outer = Stmt::Switch {
+        value: int(p(0)),
+        cases: vec![
+            case(
+                &[Some(1)],
+                vec![s(1), ended_switch(vec![Stmt::Return(None)])],
+            ),
+            case(&[Some(2)], vec![s(2), Stmt::Return(None)]),
+        ],
+    };
+    let mut head = head(Returns::Void);
+    head.locals = 4;
+    let f = tree::Function {
+        head,
+        body: vec![outer],
+    };
+    let names = Names::default();
+    let options = Options::at(Level::Structured);
+    let cx = Context::new(&names, Project::empty(), options);
+    let mut text = String::new();
+    print::function_in(&mut text, &f, &cx);
+    assert!(!text.contains("goto case"), "{text}");
+    reparse::agrees_source(&f, &text, options, false).expect("the text reads back");
+}
+
+// ---- a body the other bodies of its switch jump into -----------------------------------------
+
+/// The `goto`s that name each label of `body`, wherever they stand.
+fn named_in(body: &[Stmt]) -> HashMap<Label, u32> {
+    let mut named = HashMap::new();
+    let mut work = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                Stmt::Goto(label) => *named.entry(*label).or_insert(0) += 1,
+                Stmt::If { then, els, .. } => work.extend([then.as_slice(), els.as_slice()]),
+                Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => {
+                    work.push(body)
+                }
+                Stmt::Switch { cases, .. } => work.extend(cases.iter().map(|c| c.body.as_slice())),
+                _ => {}
+            }
+        }
+    }
+    named
+}
+
+/// [`cases::lifted`] and the tidy-up over `body`: the flow must be the same.
+fn lifted_cases(body: Vec<Stmt>) -> Vec<Stmt> {
+    let before = cfg::lower_body(body.clone()).expect("the body lowers");
+    let mut named = named_in(&body);
+    let mut out = body;
+    if cases::lifted(&mut out, &mut named) {
+        tidy(&mut out, &mut named);
+    }
+    let after = cfg::lower_body(out.clone()).expect("the result lowers");
+    if let Err(why) = same_flow(&before, &after) {
+        panic!("the flow changed: {why}\n{out:#?}");
+    }
+    out
+}
+
+#[test]
+fn a_body_the_other_bodies_jump_into_is_the_code_after_the_switch() {
+    const L: Label = Label::Block(7);
+    let jumps = |n: u32| when(p(n), vec![Stmt::Goto(L)], Vec::new());
+    let switch = |cases: Vec<Case>| Stmt::Switch {
+        value: int(p(0)),
+        cases,
+    };
+    let body = vec![switch(vec![
+        case(&[Some(3)], vec![jumps(2), returns()]),
+        case(&[None], vec![returns()]),
+        case(&[Some(2)], vec![Stmt::Label(L), s(1), returns()]),
+    ])];
+    let breaks = |n: u32| when(p(n), vec![Stmt::Break], Vec::new());
+    assert_eq!(
+        lifted_cases(body),
+        [
+            switch(vec![
+                case(&[Some(3)], vec![breaks(2), returns()]),
+                case(&[None], vec![returns()]),
+                case(&[Some(2)], vec![Stmt::Break]),
+            ]),
+            s(1),
+            returns(),
+        ]
+    );
+    // A switch that runs off, or a body that does, stays.
+    let open = vec![
+        switch(vec![
+            case(&[Some(3)], vec![jumps(2), Stmt::Break]),
+            case(&[None], vec![returns()]),
+            case(&[Some(2)], vec![Stmt::Label(L), s(1), returns()]),
+        ]),
+        s(5),
+        returns(),
+    ];
+    assert_eq!(lifted_cases(open.clone()), open);
+}
+
+#[test]
+fn code_behind_a_way_out_of_a_body_that_one_other_body_jumps_to_is_that_body() {
+    const L: Label = Label::Block(7);
+    let switch = |cases: Vec<Case>| Stmt::Switch {
+        value: int(p(0)),
+        cases,
+    };
+    let behind = |body: Vec<Stmt>| {
+        let before = cfg::lower_body(body.clone()).expect("the body lowers");
+        let mut named = named_in(&body);
+        let mut out = body;
+        if cases::behind(&mut out, &mut named) {
+            tidy(&mut out, &mut named);
+        }
+        let after = cfg::lower_body(out.clone()).expect("the result lowers");
+        if let Err(why) = same_flow(&before, &after) {
+            panic!("the flow changed: {why}\n{out:#?}");
+        }
+        out
+    };
+    // `case 3: s1; return; L: s2; break; case 4: s3; break; default: goto L;`
+    let body = vec![
+        switch(vec![
+            case(
+                &[Some(3)],
+                vec![s(1), returns(), Stmt::Label(L), s(2), Stmt::Break],
+            ),
+            case(&[Some(4)], vec![s(3), Stmt::Break]),
+            case(&[None], vec![Stmt::Goto(L)]),
+        ]),
+        s(9),
+        returns(),
+    ];
+    assert_eq!(
+        behind(body),
+        [
+            switch(vec![
+                case(&[Some(3)], vec![s(1), returns()]),
+                case(&[Some(4)], vec![s(3), Stmt::Break]),
+                case(&[None], vec![s(2), Stmt::Break]),
+            ]),
+            s(9),
+            returns(),
+        ]
+    );
+    // Code that runs off its body's end, or a label two bodies jump to, stays.
+    let open = vec![
+        switch(vec![
+            case(&[Some(3)], vec![s(1), returns(), Stmt::Label(L), s(2)]),
+            case(&[Some(4)], vec![s(3), Stmt::Break]),
+            case(&[None], vec![Stmt::Goto(L)]),
+        ]),
+        s(9),
+        returns(),
+    ];
+    assert_eq!(behind(open.clone()), open);
+    let twice = vec![
+        switch(vec![
+            case(
+                &[Some(3)],
+                vec![s(1), returns(), Stmt::Label(L), s(2), Stmt::Break],
+            ),
+            case(&[Some(4)], vec![Stmt::Goto(L)]),
+            case(&[None], vec![Stmt::Goto(L)]),
+        ]),
+        s(9),
+        returns(),
+    ];
+    assert_eq!(behind(twice.clone()), twice);
+}
+
+#[test]
+fn code_only_the_bodies_of_cases_jump_to_is_the_first_of_those_bodies() {
+    const L: Label = Label::Block(7);
+    let switch = |cases: Vec<Case>| Stmt::Switch {
+        value: int(p(0)),
+        cases,
+    };
+    let moved = |body: Vec<Stmt>| {
+        let before = cfg::lower_body(body.clone()).expect("the body lowers");
+        let mut named = named_in(&body);
+        let mut out = body;
+        if cases::bodies(&mut out, &mut named) {
+            tidy(&mut out, &mut named);
+        }
+        let after = cfg::lower_body(out.clone()).expect("the result lowers");
+        if let Err(why) = same_flow(&before, &after) {
+            panic!("the flow changed: {why}\n{out:#?}");
+        }
+        out
+    };
+    let jumps = |more: Vec<Stmt>| {
+        switch(vec![
+            case(&[Some(2)], vec![Stmt::Goto(L)]),
+            case(&[Some(3)], more),
+            case(&[None], vec![Stmt::Goto(L)]),
+        ])
+    };
+    // `switch (p0) { case 2: goto L; case 3: s3; break; default: goto L; } s9; return; L: s2; return;`
+    let body = vec![
+        jumps(vec![s(3), Stmt::Break]),
+        s(9),
+        returns(),
+        Stmt::Label(L),
+        s(2),
+        returns(),
+    ];
+    let into = |more: Vec<Stmt>| {
+        switch(vec![
+            case(&[Some(2)], vec![Stmt::Label(L), s(2), returns()]),
+            case(&[Some(3)], more),
+            case(&[None], vec![Stmt::Goto(L)]),
+        ])
+    };
+    assert_eq!(
+        moved(body),
+        [into(vec![s(3), Stmt::Break]), s(9), returns()]
+    );
+    // The code may stand anywhere: here in an arm past its `return`.
+    let deep = vec![
+        jumps(vec![s(3), Stmt::Break]),
+        when(
+            p(1),
+            vec![s(5), returns(), Stmt::Label(L), s(2), returns()],
+            Vec::new(),
+        ),
+        s(9),
+        returns(),
+    ];
+    assert_eq!(
+        moved(deep),
+        [
+            into(vec![s(3), Stmt::Break]),
+            when(p(1), vec![s(5), returns()], Vec::new()),
+            s(9),
+            returns()
+        ]
+    );
+    // Code that runs into the next such code of the switch jumps to it, the head of its case.
+    const M: Label = Label::Block(8);
+    let chain = vec![
+        switch(vec![
+            case(&[Some(2)], vec![Stmt::Goto(L)]),
+            case(&[Some(3)], vec![Stmt::Goto(M)]),
+            case(&[None], vec![s(3), Stmt::Break]),
+        ]),
+        s(9),
+        returns(),
+        Stmt::Label(L),
+        s(2),
+        Stmt::Label(M),
+        s(4),
+        returns(),
+    ];
+    assert_eq!(
+        moved(chain),
+        [
+            switch(vec![
+                case(&[Some(2)], vec![s(2), Stmt::Goto(M)]),
+                case(&[Some(3)], vec![Stmt::Label(M), s(4), returns()]),
+                case(&[None], vec![s(3), Stmt::Break]),
+            ]),
+            s(9),
+            returns(),
+        ]
+    );
+    // Code another jump reaches, code that runs on, and code with a `break` of the loop around stay.
+    let other = vec![
+        jumps(vec![s(3), Stmt::Goto(L)]),
+        s(9),
+        returns(),
+        Stmt::Label(L),
+        s(2),
+        returns(),
+    ];
+    assert_eq!(moved(other.clone()), other);
+    let runs_on = vec![
+        jumps(vec![s(3), Stmt::Break]),
+        when(
+            p(1),
+            vec![s(5), returns(), Stmt::Label(L), s(2)],
+            Vec::new(),
+        ),
+        s(9),
+        returns(),
+    ];
+    assert_eq!(moved(runs_on.clone()), runs_on);
+    let broken = vec![Stmt::While {
+        cond: p(8),
+        body: vec![
+            jumps(vec![s(3), Stmt::Break]),
+            s(9),
+            returns(),
+            Stmt::Label(L),
+            s(2),
+            Stmt::Break,
+        ],
+    }];
+    assert_eq!(moved(broken.clone()), broken);
+    // Another switch met first takes nothing: the code goes into the body that jumps to it.
+    let other_first = vec![
+        switch(vec![
+            case(&[Some(7)], vec![s(7), Stmt::Break]),
+            case(&[None], vec![s(8), Stmt::Break]),
+        ]),
+        jumps(vec![s(3), Stmt::Break]),
+        s(9),
+        returns(),
+        Stmt::Label(L),
+        s(2),
+        returns(),
+    ];
+    assert_eq!(
+        moved(other_first),
+        [
+            switch(vec![
+                case(&[Some(7)], vec![s(7), Stmt::Break]),
+                case(&[None], vec![s(8), Stmt::Break])
+            ]),
+            into(vec![s(3), Stmt::Break]),
+            s(9),
+            returns()
+        ]
+    );
+    // A switch a construct holds is out of reach of the move: the code stays where it is.
+    let held = vec![
+        Stmt::Sugar(Box::new(tree::Sugar::SwitchOn {
+            arms: vec![tree::Arm {
+                test: p(5),
+                body: vec![jumps(vec![s(3), Stmt::Break])],
+            }],
+            default: vec![s(4)],
+        })),
+        s(9),
+        returns(),
+        Stmt::Label(L),
+        s(2),
+        returns(),
+    ];
+    assert_eq!(moved(held.clone()), held);
+    // A label the bodies of two switches jump to stays.
+    let two = vec![
+        switch(vec![
+            case(&[Some(2)], vec![Stmt::Goto(L)]),
+            case(&[None], vec![s(4), Stmt::Break]),
+        ]),
+        jumps(vec![s(3), Stmt::Break]),
+        s(9),
+        returns(),
+        Stmt::Label(L),
+        s(2),
+        returns(),
+    ];
+    assert_eq!(moved(two.clone()), two);
+}
+
+/// The tests of the loops of `body`, at every depth.
+fn loop_tests(body: &[Stmt]) -> Vec<Expr> {
+    let mut found = Vec::new();
+    let mut work = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                Stmt::While { cond, body } => {
+                    found.push(cond.clone());
+                    work.push(body);
+                }
+                Stmt::If { then, els, .. } => {
+                    work.push(then);
+                    work.push(els);
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_jump_out_of_a_loop_to_a_short_tail_is_that_tail_and_the_loop_keeps_its_test() {
+    let call = |name: &str, returns| Expr::Call {
+        callee: Callee::Intrinsic {
+            name: name.to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: Vec::new(),
+        returns,
+    };
+    // 0: p0 ? 1 : 4    1: more() ? 2 : 3    2: s1; p1 ? 4 : 1    3: s2 -> 4    4: done(); return p9
+    // `if (p0) { while (more()) { s1; if (p1) goto L; } s2; } L: done(); return p9;`: the copy of
+    // the tail takes the jump, where a search loop would have made the loop `while (true)`.
+    let mut end = ret(&[]);
+    end.stmts.push(ir::Stmt::Eval(call("done", Some(0))));
+    let blocks = vec![
+        branch(&[], p(0), 1, 4),
+        branch(&[], call("more", Some(1)), 2, 3),
+        branch(&[1], p(1), 4, 1),
+        jump(&[2], 4),
+        end,
+    ];
+    let body = untangled(blocks);
+    assert_eq!(gotos(&body), 0, "{body:#?}");
+    assert_eq!(loop_tests(&body), [call("more", Some(1))], "{body:#?}");
+}
+
+/// The pass with the `gotos` rules on: the result must be the same flow, with no statement lost.
+fn untangled(blocks: Vec<Block>) -> Vec<Stmt> {
+    let before = Cfg {
+        blocks: blocks.clone(),
+    };
+    let names = Names::default();
+    let options = crate::gta6::script::Options::baseline().with(Pass::Gotos);
+    let cx = Context::new(&names, crate::gta6::script::Project::empty(), options);
+    let f = function(blocks, Returns::Cell);
+    let body = run_in(f, &cx, &mut Stats::default()).body;
+    let after = cfg::lower_body(body.clone()).expect("the body lowers");
+    if let Err(why) = same_flow(&before, &after) {
+        panic!("the flow changed: {why}\n{body:#?}");
+    }
+    assert!(tree::counts(&body).statements >= before.statements());
+    body
+}
+
+fn gotos(body: &[Stmt]) -> usize {
+    tree::counts(body).gotos
+}

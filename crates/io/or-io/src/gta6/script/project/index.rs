@@ -166,6 +166,9 @@ pub fn tables<'a>(bodies: impl IntoIterator<Item = &'a [u8]> + Clone) -> Tables 
     tables
 }
 
+/// The times every program is read again with the settled project, each [`typed_part`] then [`refine`]: what one reading types is a base the next reads through.
+pub const READINGS: usize = 2;
+
 /// What one compiled program's code shows of the fields of the types a settled `project` proves its variables and receivers of: a part for [`refine`].
 // ⚠ Read with the kinds the project gives: the first part of a program was read with none.
 pub fn typed_part(
@@ -182,8 +185,7 @@ pub fn typed_part(
     // Lifted as the decompiler lifts the program: what one function settles of a slot sizes the rest.
     let lifted = lift::program_in(&program, project);
     // A function that faults to a handler is left out: no pass understands its way there.
-    let mut whole =
-        (lifted.into_iter().filter_map(Result::ok)).filter(|one| one.regions.is_empty());
+    let mut whole = layouts::read_whole(&mut part, &program, project, lifted).into_iter();
     // A run of functions at a time: the passes of each on the caller's threads, the part told of
     // each in the order of the functions.
     loop {
@@ -211,6 +213,7 @@ pub fn refine(project: &mut Project, parts: Vec<Project>) {
     layouts::refine(project, parts);
     // ⚠ After the fields: a field read through an object of a known type is of the type they now say.
     signatures::by_calls(project);
+    layouts::settle_again(project);
     // A field settled again, or a parameter typed, may hold a type another program now reads it as.
     outside::close(project);
 }
@@ -300,6 +303,7 @@ fn told(
             ),
             None => (None, None, BTreeSet::new()),
         };
+        layouts::unlifted_function(project, program, &tables.project, row);
         signatures::unseen(project, program.program, &imported, functions);
         signatures::unseen_calls(project, calls);
         signatures::unseen_through(project, through);
@@ -324,12 +328,41 @@ pub fn unread_part(bytes: &[u8]) -> Option<Project> {
         .collect();
     signatures::unseen(&mut project, program.program, &imported, None);
     outside::unread(&mut project, program.program, &imported);
+    layouts::unlifted_stores(&mut project, None);
     Some(project)
 }
 
+/// The part an entry of the install that did not read at all gives the project of `programs`: its code may call or name any function of each, through any slot, and any native, and store into any field.
+// ⚠ Merged with the other parts, before anything settles: a typing by every call or every store
+// counts this way in from the start.
+pub fn unread_entry(programs: &[u32]) -> Project {
+    let mut project = Project::default();
+    for program in programs {
+        signatures::unseen(&mut project, *program, &[], None);
+        outside::unread(&mut project, *program, &[]);
+    }
+    layouts::unlifted_stores(&mut project, None);
+    project
+}
+
 /// Notes in a settled project that some program of its install was not read at all, not even its tables: nothing is then proved unreached from outside or unnamed there.
+// ⚠ Only of a project built with [`unread_entry`]'s part: what every call or store typed is not
+// taken back here.
 pub fn left_unread(project: &mut Project) {
     project.outside = outside::Outside::default();
+    layouts::left_unread(project);
+}
+
+/// The project a reading ([`typed_part`]) reads the code with: `project` with every kind that rests on a natives list's word taken back.
+// ⚠ What a reading settles of a field has no grade of its own, so it may rest on no list.
+pub fn for_reading(project: &Project) -> std::borrow::Cow<'_, Project> {
+    let stated = &project.stated;
+    if stated.cells.is_empty() && stated.results.is_empty() && stated.slots.is_empty() {
+        return std::borrow::Cow::Borrowed(project);
+    }
+    let mut reading = project.clone();
+    signatures::switched(&mut reading, &Options::default().without(Pass::NativeTypes));
+    std::borrow::Cow::Owned(reading)
 }
 
 /// What the instructions of one function name: functions called or referred to, slots called through or taken, and natives called.
@@ -602,7 +635,22 @@ pub fn view(project: &Project, program: u32) -> Project {
         outside: project.outside.cut(|of| programs.contains(&of)),
         naming: outside::Naming::default(),
         handed: cut(&project.handed, reads),
+        returned: project.returned.iter().copied().filter(reads).collect(),
         arguments: signatures::Arguments::default(),
+        stated: super::Stated {
+            cells: cut(&project.stated.cells, reads),
+            results: project
+                .stated
+                .results
+                .iter()
+                .copied()
+                .filter(reads)
+                .collect(),
+            slots: project.stated.slots.iter().copied().filter(reads).collect(),
+        },
+        slots_typed: project.slots_typed.iter().copied().filter(reads).collect(),
+        widened_by_calls: cut(&project.widened_by_calls, reads),
+        natives_stated: BTreeMap::new(),
     }
 }
 

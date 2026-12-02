@@ -15,14 +15,18 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{key_of, param_at, resolved, settled, Body, Found, Open, ANY, MAX_DEPTH, ROUNDS};
-use crate::gta6::script::cfg;
+use super::{
+    holds, key_of, native_key, param_at, resolved, settled, Body, Found, Open, ANY, MAX_DEPTH,
+    ROUNDS,
+};
+use crate::gta6::script::cfg::{self, Terminator};
 use crate::gta6::script::ir::{
-    Callee, Expr, FunctionKey, Head, Kind, Scalar, Stmt, TypeKey, Var, Width,
+    BinOp, Callee, Expr, FunctionKey, Head, Kind, Returns, Scalar, Stmt, TypeKey, Var, Width,
 };
 use crate::gta6::script::print::cells_of;
 use crate::gta6::script::program::{Program, SlotRow};
 use crate::gta6::script::project::Project;
+use crate::gta6::script::Names;
 
 use super::shared::{self, Shared};
 use super::sites::{self, Slot};
@@ -41,6 +45,8 @@ pub(super) const FIELD_ROUNDS: usize = 8;
 const CASTS: [&str; 2] = ["try_cast<", "cast<"];
 /// The intrinsic that reads an element of eight bytes whole: a reference, where the array holds references.
 const ELEMENT: &str = "array_get_u64";
+/// The stem of every intrinsic that reads an element.
+const ELEMENTS: &str = "array_get_";
 /// The cell of a [`Sent`] that marks a call whose arguments do not all state their cells.
 const UNSAID: u32 = u32::MAX;
 /// The runtime's type every class's line runs up to.
@@ -77,6 +83,69 @@ pub(super) enum Source {
     Element(Box<Source>),
     /// Eight bytes loaded at `offset` from the object `of` refers to.
     Field { of: Box<Source>, offset: u32 },
+    /// A value its own form proves of this kind, widened to its cell as the kind is: an operator, a truth, a runtime call of one answer.
+    Is(Plain),
+    /// A value its own form says only how its cell is widened, as this kind widens it: a load, a cast or an element of fewer than eight bytes.
+    // ⚠ The bytes of a float are moved as an `int`'s, and a truth's as a byte's: how the cell is
+    // filled is no type.
+    Wide(Plain),
+    /// An integer constant other than zero, as a signed cell, and whether it is no float's bits.
+    Number(i64, bool),
+    /// The one cell a call of the native of this key, by `native_key`, hands back, with the cells its arguments fill; [`UNSAID`] where they are not known.
+    Native(u64, u32),
+}
+
+/// A kind of one cell that a value's form, or the calls and returns, prove the cell is widened as.
+// ⚠ Width and sign are the kind: a 32-bit integer of each sign, and a truth, are cells of their
+// own; a whole cell is none of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Plain {
+    Bool,
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    F32,
+}
+
+impl Plain {
+    /// The plain kind `kind` is, where it is one.
+    pub(super) fn of(kind: &Kind) -> Option<Plain> {
+        Some(match kind {
+            Kind::Bool => Plain::Bool,
+            Kind::I8 => Plain::I8,
+            Kind::U8 => Plain::U8,
+            Kind::I16 => Plain::I16,
+            Kind::U16 => Plain::U16,
+            Kind::I32 => Plain::I32,
+            Kind::U32 => Plain::U32,
+            Kind::F32 => Plain::F32,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn kind(self) -> Kind {
+        match self {
+            Plain::Bool => Kind::Bool,
+            Plain::I8 => Kind::I8,
+            Plain::U8 => Kind::U8,
+            Plain::I16 => Kind::I16,
+            Plain::U16 => Kind::U16,
+            Plain::I32 => Kind::I32,
+            Plain::U32 => Kind::U32,
+            Plain::F32 => Kind::F32,
+        }
+    }
+}
+
+/// The plain kind an operator that works at `kind` yields its cell as; `None` for one that yields a whole cell.
+fn computed_plain(kind: &Kind) -> Option<Plain> {
+    match kind {
+        Kind::Bool | Kind::I32 | Kind::U32 | Kind::F32 => Plain::of(kind),
+        _ => None,
+    }
 }
 
 /// What the arguments one function hands one parameter cell of another may be made of; `spoiled` where one of them may be anything.
@@ -89,6 +158,26 @@ pub(super) struct Sent {
     pub(super) spoiled: bool,
 }
 
+/// How many arguments read as what may be anything each form is, over every reading since the count was last taken: for reading a run over a corpus.
+#[cfg(test)]
+static SPOILERS: std::sync::Mutex<BTreeMap<String, usize>> = std::sync::Mutex::new(BTreeMap::new());
+
+#[cfg(test)]
+fn spoiled_by(what: String) {
+    if let Ok(mut held) = SPOILERS.lock() {
+        *held.entry(what).or_default() += 1;
+    }
+}
+
+/// The count [`SPOILERS`] holds, taken.
+#[cfg(test)]
+pub(crate) fn spoilers() -> BTreeMap<String, usize> {
+    SPOILERS
+        .lock()
+        .map(|mut held| std::mem::take(&mut *held))
+        .unwrap_or_default()
+}
+
 /// What one function's calls hand the functions they call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Calls {
@@ -97,6 +186,33 @@ pub(super) struct Calls {
     pub(super) cells: Vec<(To, u32)>,
     /// The slots the function takes a delegate of.
     pub(super) delegates: Vec<Slot>,
+    /// What the one cell the function hands back may be made of.
+    pub(super) returned: Returned,
+    /// The function's own parameter cells that may no longer hold what a caller handed.
+    pub(super) changed: BTreeSet<u32>,
+}
+
+/// What every `return` of a function of one returned cell hands back.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Returned {
+    /// The function returns no one cell.
+    #[default]
+    Not,
+    /// Some `return` hands back what may be anything.
+    Vague,
+    /// What every `return` may be made of: empty where each is null.
+    Of(BTreeSet<Source>),
+}
+
+/// What one typing of the calls types: a parameter cell, a function's result, or a line's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Node {
+    /// A parameter cell of a function, or of a kept line under its least function.
+    Cell(FunctionKey, u32),
+    /// The one cell a function hands back.
+    Result(FunctionKey),
+    /// The one cell a call through the slot of a kept line hands back, under the line's least function.
+    Line(FunctionKey),
 }
 
 /// What every call hands one parameter cell that may be typed by them.
@@ -134,6 +250,14 @@ pub struct Arguments {
     members: BTreeMap<FunctionKey, Line>,
     /// What each parameter cell of a function of such a line was before the calls typed it.
     priors: BTreeMap<(FunctionKey, u32), Kind>,
+    /// The parameter cells each function's own code assigns, or may write through an address: what every call hands is not all such a cell holds.
+    changed: BTreeSet<(FunctionKey, u32)>,
+    /// What every `return` hands back, of each function whose one cell the returns may type.
+    results: BTreeMap<FunctionKey, Gathered>,
+    /// The least functions of the lines a call through each slot may run a function of; `None` where that is not known.
+    slots: BTreeMap<Slot, Option<Vec<FunctionKey>>>,
+    /// What each function's slot result was before a kept line's result typed it; `None` where it had none.
+    slot_priors: BTreeMap<FunctionKey, Option<Kind>>,
     settled: bool,
     /// The rounds the last typing took.
     rounds: usize,
@@ -167,7 +291,10 @@ pub(super) fn of_function(
     delegates: &[Slot],
 ) {
     let key = FunctionKey::new(f.head.program, f.head.at);
-    let mut calls = Reading::of(f, body).calls(f);
+    let reading = Reading::of(f, body);
+    let mut calls = reading.calls(f);
+    calls.returned = reading.returned(f);
+    calls.changed = reading.changed.clone();
     // A delegate a pass took off as dead was still taken by the code as it is.
     calls.delegates.extend(delegates.iter().copied());
     calls.delegates.sort_unstable();
@@ -351,9 +478,9 @@ impl<'f> Reading<'f> {
                         }
                         Some(held)
                     }
-                    _ => None,
+                    _ => plain(self.head, e).map(|source| BTreeSet::from([source])),
                 },
-                _ => None,
+                _ => plain(self.head, e).map(|source| BTreeSet::from([source])),
             },
             Expr::Load {
                 ty: Scalar::U64 | Scalar::I64,
@@ -372,7 +499,7 @@ impl<'f> Reading<'f> {
                 }
                 Some(fields)
             }
-            _ => None,
+            _ => plain(self.head, e).map(|source| BTreeSet::from([source])),
         }
     }
 
@@ -412,10 +539,16 @@ impl<'f> Reading<'f> {
                             .and_then(|from| union(held.0.clone(), from))
                         {
                             Some(from) => held.0 = from,
-                            None => held.1 = true,
+                            None => {
+                                held.1 = true;
+                                #[cfg(test)]
+                                spoiled_by(self.spoiler(arg));
+                            }
                         }
                     }
                     Some(width) if width <= SEVERAL => {
+                        #[cfg(test)]
+                        spoiled_by("a value of several cells".to_owned());
                         for taken in cell..cell.saturating_add(width) {
                             sent.entry((key, taken)).or_default().1 = true;
                         }
@@ -429,6 +562,8 @@ impl<'f> Reading<'f> {
                     *fewest = (*fewest).min(total);
                 }
                 None => {
+                    #[cfg(test)]
+                    spoiled_by("a call of cells not said".to_owned());
                     sent.entry((key, UNSAID)).or_default().1 = true;
                 }
             }
@@ -452,7 +587,133 @@ impl<'f> Reading<'f> {
             sent: sent.collect(),
             cells: cells.into_iter().collect(),
             delegates: delegates.into_iter().collect(),
+            returned: Returned::Not,
+            changed: BTreeSet::new(),
         }
+    }
+
+    /// The form of an argument read as what may be anything, in words a count is kept by.
+    #[cfg(test)]
+    fn spoiler(&self, e: &Expr) -> String {
+        match e {
+            Expr::Var(Var::Param(n)) if self.changed.contains(n) => {
+                "a parameter changed".to_owned()
+            }
+            Expr::Var(Var::Param(_)) => "a parameter of several cells".to_owned(),
+            Expr::Var(var @ Var::Local(_)) => match self.vars.get(var) {
+                None => "a local no assignment writes".to_owned(),
+                Some(_) => {
+                    "a local an address reaches, of several cells, or assigned what may be anything"
+                        .to_owned()
+                }
+            },
+            Expr::Var(Var::Global { .. }) => "a global".to_owned(),
+            Expr::Var(_) => "a temporary".to_owned(),
+            Expr::Binary { at, .. } => format!("an operator at {at:?}"),
+            Expr::Cast { to, .. } => format!("a cast to {to:?}"),
+            Expr::Load { ty, addr, .. } => match self.sources(addr, 0) {
+                Some(_) => format!("a load of {ty:?} too deep"),
+                None => format!("a load of {ty:?} through what may be anything"),
+            },
+            Expr::Call {
+                callee, returns, ..
+            } => {
+                let what = match callee {
+                    Callee::Native { .. } => "a native",
+                    Callee::Builtin { .. } => "a runtime method",
+                    Callee::Intrinsic { .. } => "an intrinsic",
+                    Callee::Virtual { .. } => "a slot",
+                    Callee::Local { .. } | Callee::Import { .. } => "a function",
+                };
+                format!("a call of {what} of {returns:?} cells")
+            }
+            Expr::Select { .. } => "a choice".to_owned(),
+            other => {
+                let name = format!("{other:?}");
+                name.split(['(', ' ', '{'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            }
+        }
+    }
+
+    /// What every `return` of `f`, where it returns one cell, may hand back.
+    // ⚠ Every block, reached or not: a handler's `return` is reached by no jump. A `return` of
+    // no value from such a function hands back what the frame holds.
+    fn returned(&self, f: &cfg::Function) -> Returned {
+        if f.head.returns != Returns::Cell {
+            return Returned::Not;
+        }
+        let mut held = BTreeSet::new();
+        for block in &f.cfg.blocks {
+            let Terminator::Return(value) = &block.term else {
+                continue;
+            };
+            let given = value.as_ref().and_then(|value| self.sources(value, 0));
+            match given.and_then(|given| union(held, given)) {
+                Some(joined) => held = joined,
+                None => return Returned::Vague,
+            }
+        }
+        Returned::Of(held)
+    }
+}
+
+/// What `e` is by its own form where that is no object: a plain kind, or an integer constant; `None` where its form says nothing.
+// ⚠ A function's result is the calls' to say, and a whole cell of eight bytes may be anything.
+fn plain(head: &Head, e: &Expr) -> Option<Source> {
+    let program = head.program;
+    let is = |kind: Option<Plain>| kind.map(Source::Is);
+    match e {
+        // ⚠ Exactly as the cell holds it: a float's bits widened by their sign are no float's cell.
+        // A constant of no kind its reader says is its bits all the same.
+        Expr::Const(c) => {
+            let found = super::constant(c, true);
+            match &found.kind {
+                Some(kind) if !found.dead => is(Plain::of(kind)),
+                _ => {
+                    let odd = !super::float_bits(c.bits, true);
+                    Some(Source::Number(c.bits as i64, odd))
+                }
+            }
+        }
+        Expr::Truth(_) => is(Some(Plain::Bool)),
+        Expr::Binary { op, .. } if op.is_logical() => is(Some(Plain::Bool)),
+        // ⚠ A bit operation yields 32 bits of either sign, whichever its casts name: its cell is
+        // widened as they say, and it is no `uint` by that.
+        Expr::Binary {
+            op: BinOp::And | BinOp::Or | BinOp::Xor,
+            at,
+            ..
+        } => computed_plain(at).map(Source::Wide),
+        Expr::Binary { at, .. } => is(computed_plain(at)),
+        Expr::Unary { .. } => is(computed_plain(&e.listed_kind())),
+        Expr::Cast { to: ty, .. } | Expr::Load { ty, .. } => {
+            Plain::of(&ty.kind()).map(Source::Wide)
+        }
+        Expr::Call {
+            callee: callee @ Callee::Native { .. },
+            returns: None | Some(1),
+            args,
+        } => {
+            let mut cells = args.iter().map(|arg| cells_of(arg, head));
+            let cells = cells.try_fold(0u32, |sum, cells| sum.checked_add(cells?));
+            native_key(callee).map(|key| Source::Native(key, cells.unwrap_or(UNSAID)))
+        }
+        // ⚠ An element read is a load: what the runtime says it widens the cell as is no type.
+        Expr::Call {
+            callee, returns, ..
+        } if key_of(program, callee).is_none() => {
+            let shape = super::yielded_shape(&Names::default(), callee, *returns);
+            let element =
+                matches!(callee, Callee::Intrinsic { name, .. } if name.starts_with(ELEMENTS));
+            match element {
+                true => Plain::of(&shape).map(Source::Wide),
+                false => is(Plain::of(&shape)),
+            }
+        }
+        _ => None,
     }
 }
 
@@ -496,6 +757,9 @@ fn open_cell(project: &Project, key: &FunctionKey, cell: u32) -> Option<Kind> {
 pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, shared: &Shared) {
     let read = std::mem::take(&mut project.arguments.read);
     project.arguments.tabled.clear();
+    let changed: BTreeSet<(FunctionKey, u32)> = (read.iter())
+        .flat_map(|(key, calls)| calls.changed.iter().map(|cell| (*key, *cell)))
+        .collect();
     let compiled = std::mem::take(&mut project.arguments.compiled);
     let unseen = std::mem::take(&mut project.arguments.unseen);
     let foreign = std::mem::take(&mut project.arguments.foreign);
@@ -577,6 +841,26 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         ways.extend(_why);
         ways
     };
+    // ⚠ A result rests on the function's own code alone: every `return` of it, as read.
+    let mut results: BTreeMap<FunctionKey, Gathered> = BTreeMap::new();
+    for (key, calls) in &read {
+        let Some(prior) = open_result(project, key) else {
+            continue;
+        };
+        let (spoiled, from) = match &calls.returned {
+            Returned::Not => continue,
+            Returned::Vague => (true, Vec::new()),
+            Returned::Of(from) => (false, from.iter().map(|s| (*key, s.clone())).collect()),
+        };
+        results.insert(
+            *key,
+            Gathered {
+                prior,
+                spoiled,
+                from,
+            },
+        );
+    }
     let facts: &Project = project;
     // The cell of a kept line, by its least function, where every function of the line leaves it open; never the receiver.
     let line_cell = |root: &FunctionKey, cell: u32| -> Option<Kind> {
@@ -665,11 +949,22 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         lines,
         members,
         priors,
+        changed,
+        results,
+        slots: resolved,
+        slot_priors: BTreeMap::new(),
         settled: true,
         rounds: 0,
         #[cfg(test)]
         ways,
     };
+}
+
+/// The kind of the one cell `key` hands back, where its returns may type it: a settled signature of one returned cell that says no more than a reference.
+fn open_result(project: &Project, key: &FunctionKey) -> Option<Kind> {
+    let held = project.signatures.get(key).filter(|held| settled(held))?;
+    let open = held.returns == 1 && matches!(held.result, Kind::Unknown | Kind::Pointer);
+    open.then(|| held.result.clone())
 }
 
 /// What `open_lines` reads off the calls the code makes, besides the project.
@@ -1045,11 +1340,12 @@ fn ways(
     ways
 }
 
-/// What a source is, for the cell it is handed to.
+/// What a source is, for the node it is handed to.
 enum Value {
-    Known(Kind),
-    /// What a parameter cell the calls may type is handed.
-    Cell((FunctionKey, u32)),
+    /// What it is, and the plain kind its cell is widened as where its form or a proof says.
+    Known(Found, Option<Plain>),
+    /// What the nodes this typing types are: a parameter cell passed on, a result handed back, or the results of the lines a call through a slot may run.
+    Nodes(Vec<Node>),
     /// What may be anything.
     Vague,
 }
@@ -1077,11 +1373,21 @@ fn referred(project: &Project, kind: &Kind) -> Option<Kind> {
     object_kind(project, held).map(|_| kind.clone())
 }
 
-/// One typing of the cells, with `typed` what the round before typed, which a field is read through.
+/// The nearest script object type every one of `types` is; `None` for none.
+fn nearest(project: &Project, types: &[TypeKey]) -> Option<TypeKey> {
+    let mut found = Found::default();
+    for ty in types {
+        found.join(&Found::of(Kind::Object(ty.to_string())));
+    }
+    let kind = resolved(project, &found).filter(|_| !found.dead)?;
+    object_kind(project, &kind)
+}
+
+/// One typing of the nodes, with `typed` what the round before typed, which a field is read through.
 struct Round<'a> {
     project: &'a Project,
     arguments: &'a Arguments,
-    typed: &'a BTreeMap<(FunctionKey, u32), TypeKey>,
+    typed: &'a BTreeMap<Node, Kind>,
     /// Whether a field the layouts type says what it holds: not before the fields are settled for the last time.
     fields: bool,
     /// The kept lines, by their least function, every program of which was read whole.
@@ -1094,6 +1400,21 @@ fn live(project: &Project, arguments: &Arguments) -> BTreeSet<FunctionKey> {
     let members = arguments.members.iter();
     let whole = members.filter(|(_, line)| line.homes.iter().all(closed));
     whole.map(|(root, _)| *root).collect()
+}
+
+/// What one typing finds before the nodes are typed: what each is handed, which may be anything, and the nodes each hands on to.
+#[derive(Default)]
+struct Graph {
+    found: BTreeMap<Node, Found>,
+    /// The plain kinds each node's values widen its cell as, where they say: of a value proved of a kind, its kind's widening; of a load or a cast, its own.
+    widths: BTreeMap<Node, BTreeSet<Plain>>,
+    vague: BTreeSet<Node>,
+    /// The nodes some value of which is only what a natives list states.
+    stated: BTreeSet<Node>,
+    /// The nodes some value of which a call through a slot hands back that `resolves` does not: of an object type alone.
+    unheld: BTreeSet<Node>,
+    onward: BTreeMap<Node, Vec<Node>>,
+    edges: usize,
 }
 
 impl Round<'_> {
@@ -1114,6 +1435,17 @@ impl Round<'_> {
         !self.arguments.members.contains_key(&cell.0) || self.live.contains(&cell.0)
     }
 
+    /// The least functions of the lines a call through slot `slot` of an object of `ty` may run, where each is kept and every program of it was read whole; `None` where the call may run another function, or none a script states.
+    // ⚠ A line the runtime may fill a slot of with its own function, or one a program not read
+    // whole may hold more of, is never kept.
+    fn lines(&self, ty: TypeKey, slot: u32) -> Option<&[FunctionKey]> {
+        let roots = self.arguments.slots.get(&(Some(ty), slot))?.as_deref()?;
+        let kept = |root: &FunctionKey| {
+            self.arguments.members.contains_key(root) && self.live.contains(root)
+        };
+        (!roots.is_empty() && roots.iter().all(kept)).then_some(roots)
+    }
+
     /// The type of the receiver `cell` of `key` is, where it is one: the first cell of an instance member of a script object type.
     // ⚠ A member is called on its owner's objects alone, through a slot or by name, and a `Param`
     // source is only ever a parameter its function leaves as it came.
@@ -1132,33 +1464,78 @@ impl Round<'_> {
         (cell == 0 && params.is_some_and(|n| n > 0)).then_some(owner)
     }
 
-    /// What the parameter `cell` of `key` is by what else than the calls types it, where that is an object of a script type or an array of such: its receiver's type, or its signature's kind.
+    /// What the parameter `cell` of `key` is by what else than the calls types it: its receiver's type, its signature's object type, or an `int` every call is proved to widen by its sign that its own code reads as one.
+    // ⚠ A plain kind a function's own code gives its parameter is how it reads the cell, never
+    // how a caller widened it: only `widened` says that, and only of an `int`.
     fn stated(&self, key: &FunctionKey, cell: u32) -> Option<Kind> {
         if let Some(owner) = self.receiver(key, cell) {
             return Some(Kind::Object(owner.to_string()));
         }
         let held = self.project.signatures.get(key)?;
         let param = held.params.get(param_at(held, cell)?)?;
-        (param.cells == 1).then(|| referred(self.project, &param.kind))?
+        if param.cells != 1 {
+            return None;
+        }
+        let widened = (self.project.widened.get(key)).is_some_and(|cells| cells.contains(&cell));
+        match &param.kind {
+            Kind::I32 if widened => Some(Kind::I32),
+            kind => referred(self.project, kind),
+        }
     }
 
-    /// What the objects `source`, handed by a call `caller` makes, are, where one script type is all of them: an object of it, or an array of such.
+    /// What the one cell `key` hands back is by what else than its returns types it: an object of a script type or an array of such, or the plain kind its settled signature proves every cell it hands back is widened as.
+    fn stated_result(&self, key: &FunctionKey) -> Option<Kind> {
+        let held = self.project.signatures.get(key);
+        let held = held.filter(|held| settled(held) && held.returns == 1)?;
+        match Plain::of(&held.result) {
+            Some(plain) => Some(plain.kind()),
+            None => referred(self.project, &held.result),
+        }
+    }
+
+    /// What the values `source`, read in the code of `caller`, are, where one kind is all of them: an object of one script type, an array of such, or a plain kind.
     fn kind_of(&self, caller: &FunctionKey, source: &Source) -> Option<Kind> {
         let project = self.project;
         let object = |ty: TypeKey| object(project, ty).then(|| Kind::Object(ty.to_string()));
         match source {
             Source::Made(ty) | Source::Cast(ty) => object(*ty),
+            Source::Is(plain) => Some(plain.kind()),
+            Source::Wide(_) | Source::Number(..) => None,
+            // ⚠ A call fits the list's word only where its arguments fill the cells the list says.
+            Source::Native(native, cells) => {
+                let (stated, takes) = project.natives_stated.get(native)?;
+                (takes == cells).then(|| Plain::of(stated).map(Plain::kind))?
+            }
             Source::Param(n) => match (self.receiver(caller, *n), self.at(caller, *n)) {
                 (Some(owner), _) => object(owner),
-                (None, Some(cell)) => object(*self.typed.get(&cell)?),
+                (None, Some(cell)) => self.typed.get(&Node::Cell(cell.0, cell.1)).cloned(),
                 (None, None) => self.stated(caller, *n),
             },
-            Source::Result(key) => {
-                let held = project.signatures.get(key);
-                let held = held.filter(|held| settled(held) && held.returns == 1)?;
-                referred(project, &held.result)
+            Source::Result(key) => match self.arguments.results.contains_key(key) {
+                true => self.typed.get(&Node::Result(*key)).cloned(),
+                false => self.stated_result(key),
+            },
+            Source::Slot(ty, slot) => {
+                let typed = self.lines(*ty, *slot).and_then(|roots| {
+                    let kinds = roots.iter().map(|root| self.typed.get(&Node::Line(*root)));
+                    let kinds: Option<Vec<&Kind>> = kinds.collect();
+                    let nodes: Vec<Node> = roots.iter().map(|root| Node::Line(*root)).collect();
+                    let agreed = agreed(project, &kinds?)?;
+                    let held =
+                        matches!(agreed, Kind::Object(_)) || self.resolves(*ty, *slot, &nodes);
+                    held.then_some(agreed)
+                });
+                match typed {
+                    Some(kind) => Some(kind),
+                    None => {
+                        let held = project.slot_result(*ty, *slot)?;
+                        match Plain::of(held) {
+                            Some(plain) => Some(plain.kind()),
+                            None => referred(project, held),
+                        }
+                    }
+                }
             }
-            Source::Slot(ty, slot) => referred(project, project.slot_result(*ty, *slot)?),
             Source::Field { .. } | Source::Element(_) if !self.fields => None,
             Source::Field { of, offset } => {
                 let ty = object_kind(project, &self.kind_of(caller, of)?)?;
@@ -1173,56 +1550,212 @@ impl Round<'_> {
     }
 
     fn value(&self, caller: &FunctionKey, source: &Source) -> Value {
-        if let Source::Param(n) = source {
-            if let (None, Some(cell)) = (self.receiver(caller, *n), self.at(caller, *n)) {
-                return Value::Cell(cell);
+        match source {
+            Source::Param(n) => {
+                if let (None, Some(cell)) = (self.receiver(caller, *n), self.at(caller, *n)) {
+                    return Value::Nodes(vec![Node::Cell(cell.0, cell.1)]);
+                }
             }
+            Source::Result(key) if self.arguments.results.contains_key(key) => {
+                return Value::Nodes(vec![Node::Result(*key)]);
+            }
+            // ⚠ A line whose result the project already states a plain kind of is no node a round
+            // types plain: what it hands back is that kind.
+            Source::Slot(ty, slot) => {
+                if let Some(roots) = self.lines(*ty, *slot) {
+                    if !roots.iter().all(|root| self.line_said(root)) {
+                        return Value::Nodes(roots.iter().map(|root| Node::Line(*root)).collect());
+                    }
+                }
+            }
+            // A constant is a bound: a value of every kind that holds it, and of none by itself.
+            Source::Number(cell, odd) => {
+                let bound = Found {
+                    lo: (*cell).min(0),
+                    hi: (*cell).max(0),
+                    odd: *odd,
+                    ..Found::default()
+                };
+                return Value::Known(bound, None);
+            }
+            Source::Wide(plain) => return Value::Known(Found::default(), Some(*plain)),
+            _ => {}
         }
-        match self
-            .kind_of(caller, source)
-            .filter(|kind| matches!(kind, Kind::Object(_)))
-        {
-            Some(kind) => Value::Known(kind),
+        match self.kind_of(caller, source).filter(said) {
+            Some(kind) => {
+                // ⚠ A list's word on a native's result says nothing of the cell above it.
+                let width = match source {
+                    Source::Native(..) => None,
+                    _ => Plain::of(&kind),
+                };
+                Value::Known(Found::of(kind), width)
+            }
             None => Value::Vague,
         }
     }
 
-    /// The type of each cell every call hands an object of a script type, or null; `None` where the calls along a chain of parameters passed on did not settle.
-    fn run(&self) -> Option<BTreeMap<(FunctionKey, u32), TypeKey>> {
-        let mut found: BTreeMap<(FunctionKey, u32), Found> = BTreeMap::new();
-        let mut vague: BTreeSet<(FunctionKey, u32)> = BTreeSet::new();
-        // The cells each cell is passed on to as it came.
-        let mut onward: BTreeMap<(FunctionKey, u32), Vec<(FunctionKey, u32)>> = BTreeMap::new();
-        let mut edges = 0usize;
-        for (cell, held) in self
-            .arguments
-            .cells
-            .iter()
-            .filter(|(cell, _)| self.counts(cell))
-        {
-            let mine = found.entry(*cell).or_default();
-            if held.spoiled {
-                vague.insert(*cell);
-            }
-            for (caller, source) in &held.from {
-                match self.value(caller, source) {
-                    Value::Known(kind) => {
-                        mine.join(&Found::of(kind));
+    /// Notes what `held` says `node` is handed, each source read in the code of the function that holds it.
+    fn gather(&self, graph: &mut Graph, node: Node, held: &Gathered) {
+        let mine = graph.found.entry(node).or_default();
+        if held.spoiled {
+            graph.vague.insert(node);
+        }
+        for (caller, source) in &held.from {
+            match self.value(caller, source) {
+                Value::Known(found, width) => {
+                    mine.join(&found);
+                    if let Some(width) = width {
+                        graph.widths.entry(node).or_default().insert(width);
                     }
-                    Value::Cell(from) => {
-                        onward.entry(from).or_default().push(*cell);
-                        edges += 1;
+                    if matches!(source, Source::Native(..)) {
+                        graph.stated.insert(node);
                     }
-                    Value::Vague => {
-                        vague.insert(*cell);
+                }
+                Value::Nodes(from) => {
+                    if let Source::Slot(ty, slot) = source {
+                        if !self.resolves(*ty, *slot, &from) {
+                            graph.unheld.insert(node);
+                        }
                     }
+                    for from in from {
+                        graph.onward.entry(from).or_default().push(node);
+                        graph.edges += 1;
+                    }
+                }
+                Value::Vague => {
+                    graph.vague.insert(node);
                 }
             }
         }
-        // A cell passed on carries what it is handed, and that it may be anything, to the cell
-        // it lands in, until nothing changes. A cell no call reaches is handed nothing.
+    }
+
+    /// Whether a call through slot `slot` of `ty` runs the one kept line under `roots` by the function `ty` itself holds in the slot: a plain kind a typing gives the line is then the slot result of that very function.
+    // ⚠ A call that may run a function only a type under `ty` holds is still a call of the
+    // line, but a run holding the line's kind to it sees no function to hold it by.
+    fn resolves(&self, ty: TypeKey, slot: u32, roots: &[Node]) -> bool {
+        let held = self.project.slot(ty, slot);
+        let root = held.and_then(|held| self.arguments.lines.get(&held));
+        matches!((roots, root), ([Node::Line(one)], Some(root)) if one == root)
+    }
+
+    /// Notes what a call through the slot of the kept line under `root` hands back: what any function of the line does.
+    fn line(&self, graph: &mut Graph, root: FunctionKey, line: &Line) {
+        let node = Node::Line(root);
+        let mine = graph.found.entry(node).or_default();
+        for function in &line.functions {
+            if self.arguments.results.contains_key(function) {
+                graph
+                    .onward
+                    .entry(Node::Result(*function))
+                    .or_default()
+                    .push(node);
+                graph.edges += 1;
+                continue;
+            }
+            match self.stated_result(function).filter(said) {
+                Some(kind) => {
+                    if let Some(width) = Plain::of(&kind) {
+                        graph.widths.entry(node).or_default().insert(width);
+                    }
+                    mine.join(&Found::of(kind));
+                }
+                None => {
+                    graph.vague.insert(node);
+                }
+            }
+        }
+    }
+
+    /// Whether the project states, before this typing, one plain kind of what every function of the kept line under `root` hands back through its slot.
+    fn line_said(&self, root: &FunctionKey) -> bool {
+        let Some(line) = self.arguments.members.get(root) else {
+            return false;
+        };
+        let said = |function: &FunctionKey| {
+            let held = self.project.slot_results.get(function);
+            held.and_then(Plain::of)
+        };
+        let first = line.functions.first().and_then(said);
+        first.is_some()
+            && line
+                .functions
+                .iter()
+                .all(|function| said(function) == first)
+    }
+
+    /// Whether `node` may take a plain kind: what it was before the calls typed it is no kind at all, in every function of its line, and no function's own code writes the cell.
+    // ⚠ A reference of no type stays one: what it is handed of a plain kind is a contradiction.
+    // A cell its function assigns holds what the calls hand and more, which its head must say.
+    fn plain_open(&self, node: &Node) -> bool {
+        let unknown = |kind: Option<&Kind>| kind.is_none_or(|kind| *kind == Kind::Unknown);
+        let kept = |function: &FunctionKey, cell: u32| {
+            !self.arguments.changed.contains(&(*function, cell))
+        };
+        match node {
+            Node::Cell(key, cell) => match self.arguments.members.get(key) {
+                Some(line) => (line.functions.iter()).all(|function| {
+                    let prior = self.arguments.priors.get(&(*function, *cell));
+                    prior == Some(&Kind::Unknown) && kept(function, *cell)
+                }),
+                None => (self.arguments.cells.get(&(*key, *cell)))
+                    .is_some_and(|held| held.prior == Kind::Unknown && kept(key, *cell)),
+            },
+            Node::Result(key) => {
+                (self.arguments.results.get(key)).is_some_and(|held| held.prior == Kind::Unknown)
+            }
+            Node::Line(root) => {
+                let line = self.arguments.members.get(root);
+                let mut functions = line.into_iter().flat_map(|line| &line.functions);
+                let priors = &self.arguments.slot_priors;
+                // What a typing before gave the line is taken back before this one is read.
+                functions.all(|function| match priors.get(function) {
+                    Some(prior) => unknown(prior.as_ref()),
+                    None => unknown(self.project.slot_results.get(function)),
+                })
+            }
+        }
+    }
+
+    /// The kind of each node every way into which is an object of a script type, or null, or a value of one plain kind; `None` where what is passed on did not settle.
+    /// With the nodes typed only on a natives list's word.
+    /// With the cells of no kind every way into which is widened alike, by that widening.
+    fn run(&self) -> Option<Typed> {
+        let mut graph = Graph::default();
+        let cells = self.arguments.cells.iter();
+        for (cell, held) in cells.filter(|(cell, _)| self.counts(cell)) {
+            self.gather(&mut graph, Node::Cell(cell.0, cell.1), held);
+        }
+        for (key, held) in &self.arguments.results {
+            self.gather(&mut graph, Node::Result(*key), held);
+        }
+        for (root, line) in &self.arguments.members {
+            if self.live.contains(root) {
+                self.line(&mut graph, *root, line);
+            }
+        }
+        let Graph {
+            mut found,
+            mut widths,
+            mut vague,
+            mut stated,
+            mut unheld,
+            onward,
+            edges,
+        } = graph;
+        // What a node hands on is held as it is: an object type wherever it goes, and a plain
+        // kind only where every call on the way is one a run can hold to it.
+        let mut queue: Vec<Node> = unheld.iter().copied().collect();
+        while let Some(from) = queue.pop() {
+            for to in onward.get(&from).into_iter().flatten() {
+                if unheld.insert(*to) {
+                    queue.push(*to);
+                }
+            }
+        }
+        // A node carries what it is handed, and that it may be anything, to each node it is
+        // handed on to, until nothing changes. A node nothing reaches is handed nothing.
         let bound = ROUNDS.saturating_mul(edges.saturating_add(found.len()));
-        let mut queue: Vec<(FunctionKey, u32)> = onward.keys().copied().collect();
+        let mut queue: Vec<Node> = onward.keys().copied().collect();
         let mut steps = 0usize;
         while let Some(from) = queue.pop() {
             steps += 1;
@@ -1230,9 +1763,16 @@ impl Round<'_> {
                 return None;
             }
             let theirs = found.get(&from).cloned().unwrap_or_default();
+            let wide = widths.get(&from).cloned();
             let spoiled = vague.contains(&from);
             for to in onward.get(&from).into_iter().flatten() {
                 let mut changed = found.entry(*to).or_default().join(&theirs);
+                if let Some(wide) = &wide {
+                    let held = widths.entry(*to).or_default();
+                    let before = held.len();
+                    held.extend(wide.iter().copied());
+                    changed |= held.len() != before;
+                }
                 changed |= spoiled && vague.insert(*to);
                 if changed {
                     queue.push(*to);
@@ -1240,23 +1780,151 @@ impl Round<'_> {
             }
         }
         let mut typed = BTreeMap::new();
-        for (cell, held) in found {
-            if held.dead || vague.contains(&cell) {
+        // The nodes of no kind every value of which widens the cell as one plain kind.
+        let mut wides: BTreeMap<Node, Plain> = BTreeMap::new();
+        for (node, held) in found {
+            if held.dead || vague.contains(&node) {
                 continue;
             }
-            let kind = resolved(self.project, &held);
-            if let Some(ty) = kind.and_then(|kind| object_kind(self.project, &kind)) {
-                typed.insert(cell, ty);
+            let wide: Vec<Plain> = (widths.get(&node).into_iter().flatten()).copied().collect();
+            let open = self.plain_open(&node) && !unheld.contains(&node);
+            // ⚠ Every constant among what a node is handed must be a value of its kind: an
+            // integer beside objects is no null, and beside a plain kind one that holds it.
+            match resolved(self.project, &held) {
+                Some(kind) if !holds(&kind, &held) => {}
+                // A cell widened as a narrow value is no reference.
+                Some(kind) => match (object_kind(self.project, &kind), Plain::of(&kind)) {
+                    (Some(ty), _) if wide.is_empty() => {
+                        typed.insert(node, Kind::Object(ty.to_string()));
+                    }
+                    // ⚠ A load or a cast beside values proved of a kind is of it only where
+                    // its cell is widened as the kind's is: the bytes of a float, loaded as an
+                    // `int`'s, are of no `float` by that, nor a byte a truth.
+                    (None, Some(plain)) if open && wide.iter().all(|w| fits(*w, plain)) => {
+                        typed.insert(node, kind);
+                    }
+                    _ => {}
+                },
+                None => {
+                    if let [wide] = wide.as_slice() {
+                        if open && holds(&wide.kind(), &held) {
+                            wides.insert(node, *wide);
+                        }
+                    }
+                }
             }
         }
-        Some(typed)
+        // ⚠ A plain kind holds only where everything handed on to the node holds it too: a
+        // parameter or a result nothing types is any cell to a run of its function, whatever the
+        // calls that reach it hand it, and so is a node only code no call shows may run.
+        let mut handing: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
+        for (from, to) in &onward {
+            for to in to {
+                handing.entry(*to).or_default().push(*from);
+            }
+        }
+        // A parameter every call widens as an `int` is one to a run, typed or not.
+        let widened = |node: &Node| match node {
+            Node::Cell(key, cell) => {
+                (self.project.widened.get(key)).is_some_and(|cells| cells.contains(cell))
+            }
+            Node::Result(_) | Node::Line(_) => false,
+        };
+        // A parameter of no kind whose cell is widened alike holds its widening on as well, since
+        // `widened` says so of it; a result or a line's result of no kind is any cell to a run of
+        // its caller, which no signature tells how it is widened.
+        loop {
+            let plain = |node: &Node| typed.get(node).and_then(Plain::of);
+            let held = |node: &Node, kind: Plain| {
+                plain(node).is_some()
+                    || (matches!(node, Node::Cell(..)) && wides.contains_key(node))
+                    || (kind == Plain::I32 && widened(node))
+            };
+            let narrow = (typed.keys())
+                .filter_map(|node| Some((*node, plain(node)?)))
+                .chain(wides.iter().map(|(node, wide)| (*node, *wide)));
+            let lost: Vec<Node> = narrow
+                .filter(|(node, kind)| {
+                    let mut from = handing.get(node).into_iter().flatten();
+                    from.any(|from| !held(from, *kind))
+                })
+                .map(|(node, _)| node)
+                .collect();
+            if lost.is_empty() {
+                break;
+            }
+            for node in lost {
+                typed.remove(&node);
+                wides.remove(&node);
+            }
+        }
+        // What is handed on of a value a list states rests on the list too.
+        let mut queue: Vec<Node> = stated.iter().copied().collect();
+        while let Some(from) = queue.pop() {
+            for to in onward.get(&from).into_iter().flatten() {
+                if stated.insert(*to) {
+                    queue.push(*to);
+                }
+            }
+        }
+        stated.retain(|node| typed.contains_key(node));
+        Some(Typed {
+            kinds: typed,
+            stated,
+            wides,
+        })
     }
 }
 
-/// Types each parameter cell some read code's calls are every way into as the nearest script object type every argument they hand it is; again with what the project now holds where it has typed them before.
-// Rounds: a field read through a parameter is of a type only once that parameter is, so each
+/// Whether a cell widened as `wide` is what a value of `kind` widens to: alike, or one that reads as the same value through it.
+fn fits(wide: Plain, kind: Plain) -> bool {
+    wide == kind || crate::gta6::script::passes::types::widens(&wide.kind(), &kind.kind())
+}
+
+/// Takes out of `widened` the cells [`by_calls`] put there.
+pub(super) fn unwiden(project: &mut Project) {
+    for (key, cells) in std::mem::take(&mut project.widened_by_calls) {
+        if let Some(held) = project.widened.get_mut(&key) {
+            held.retain(|cell| !cells.contains(cell));
+            if held.is_empty() {
+                project.widened.remove(&key);
+            }
+        }
+    }
+}
+
+/// What one typing of the nodes finds.
+struct Typed {
+    kinds: BTreeMap<Node, Kind>,
+    /// The nodes typed only on a natives list's word.
+    stated: BTreeSet<Node>,
+    /// The nodes of no kind every value of which widens the cell as one plain kind.
+    wides: BTreeMap<Node, Plain>,
+}
+
+/// Whether a kind is one a round carries: an object of a script type, or a plain kind.
+fn said(kind: &Kind) -> bool {
+    matches!(kind, Kind::Object(_)) || Plain::of(kind).is_some()
+}
+
+/// The one kind every one of `kinds` agrees on: the nearest script type where all are objects, else the plain kind all are.
+fn agreed(project: &Project, kinds: &[&Kind]) -> Option<Kind> {
+    let objects: Option<Vec<TypeKey>> = (kinds.iter())
+        .map(|kind| object_kind(project, kind))
+        .collect();
+    if let Some(types) = objects {
+        return nearest(project, &types).map(|ty| Kind::Object(ty.to_string()));
+    }
+    let first = Plain::of(kinds.first()?)?;
+    (kinds.iter())
+        .all(|kind| Plain::of(kind) == Some(first))
+        .then(|| first.kind())
+}
+
+/// Types each parameter cell some read code's calls are every way into as the nearest script object type every argument they hand it is, each result as the nearest such type every `return` of it hands back, and each kept line's result as the nearest type its functions' are; again with what the project now holds where it has typed them before.
+// Rounds: a field read through a parameter or a result is of a type only once that is, so each
 // round reads fields through what the round before typed, until a round types no more. Each
-// round's types rest on true ones, so a bound reached leaves cells untyped, never typed wrong.
+// round's types rest on true ones, so a bound reached leaves nodes untyped, never typed wrong.
 pub fn by_calls(project: &mut Project) {
     typed_by_calls(project, true);
 }
@@ -1272,7 +1940,7 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
     if !project.arguments.settled {
         return;
     }
-    let arguments = std::mem::take(&mut project.arguments);
+    let mut arguments = std::mem::take(&mut project.arguments);
     for (key, cells) in std::mem::take(&mut project.handed) {
         for cell in cells {
             let prior = match arguments.lines.contains_key(&key) {
@@ -1292,8 +1960,26 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
             }
         }
     }
+    // ⚠ What a typing before gave a result, a function's or a line's, is taken back the same way.
+    for key in std::mem::take(&mut project.returned) {
+        let prior = arguments.results.get(&key).map(|held| held.prior.clone());
+        if let (Some(prior), Some(held)) = (prior, project.signatures.get_mut(&key)) {
+            held.result = prior;
+        }
+    }
+    for (function, prior) in std::mem::take(&mut arguments.slot_priors) {
+        match prior {
+            Some(kind) => project.slot_results.insert(function, kind),
+            None => project.slot_results.remove(&function),
+        };
+    }
+    unwiden(project);
     let live = live(project, &arguments);
-    let mut typed: BTreeMap<(FunctionKey, u32), TypeKey> = BTreeMap::new();
+    project.stated = crate::gta6::script::project::Stated::default();
+    project.slots_typed.clear();
+    let mut typed: BTreeMap<Node, Kind> = BTreeMap::new();
+    let mut stated: BTreeSet<Node> = BTreeSet::new();
+    let mut wides: BTreeMap<Node, Plain> = BTreeMap::new();
     let mut rounds = 0;
     for _ in 0..FIELD_ROUNDS {
         rounds += 1;
@@ -1307,26 +1993,104 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         let Some(next) = round.run() else {
             break;
         };
-        if next == typed {
+        wides = next.wides;
+        if next.kinds == typed {
             break;
         }
-        typed = next;
+        typed = next.kinds;
+        stated = next.stated;
     }
-    for ((key, cell), ty) in typed {
-        // A cell of a line is typed alike in every function of it.
+    // ⚠ A cell every way into which is an `int` widened by its sign, or a narrower number or a
+    // truth, which widen alike, is proved so as `widened` proves the cells of named calls; the
+    // next typing takes back what this one adds.
+    for (node, wide) in &wides {
+        let Node::Cell(key, cell) = *node else {
+            continue;
+        };
+        let int = matches!(
+            wide,
+            Plain::Bool | Plain::I8 | Plain::U8 | Plain::I16 | Plain::U16 | Plain::I32
+        );
         let functions = match arguments.members.get(&key) {
             Some(line) => line.functions.as_slice(),
             None => std::slice::from_ref(&key),
         };
-        for function in functions {
-            let signature = project.signatures.get_mut(function);
-            let param = signature.and_then(|held| {
-                let n = param_at(held, cell)?;
-                held.params.get_mut(n)
-            });
-            if let Some(param) = param {
-                param.kind = Kind::Object(ty.to_string());
-                project.handed.entry(*function).or_default().insert(cell);
+        for function in functions.iter().filter(|_| int) {
+            if project.widened.entry(*function).or_default().insert(cell) {
+                project
+                    .widened_by_calls
+                    .entry(*function)
+                    .or_default()
+                    .insert(cell);
+            }
+        }
+    }
+    for node in &stated {
+        let grade = &mut project.stated;
+        match *node {
+            Node::Cell(key, cell) => {
+                let functions = match arguments.members.get(&key) {
+                    Some(line) => line.functions.as_slice(),
+                    None => std::slice::from_ref(&key),
+                };
+                for function in functions {
+                    grade.cells.entry(*function).or_default().insert(cell);
+                }
+            }
+            Node::Result(key) => {
+                grade.results.insert(key);
+            }
+            Node::Line(root) => {
+                let functions = arguments.members.get(&root);
+                grade
+                    .slots
+                    .extend(functions.into_iter().flat_map(|line| &line.functions));
+            }
+        }
+    }
+    for (node, kind) in typed {
+        match node {
+            Node::Cell(key, cell) => {
+                // A cell of a line is typed alike in every function of it.
+                let functions = match arguments.members.get(&key) {
+                    Some(line) => line.functions.as_slice(),
+                    None => std::slice::from_ref(&key),
+                };
+                for function in functions {
+                    let signature = project.signatures.get_mut(function);
+                    let param = signature.and_then(|held| {
+                        let n = param_at(held, cell)?;
+                        held.params.get_mut(n)
+                    });
+                    if let Some(param) = param {
+                        param.kind = kind.clone();
+                        project.handed.entry(*function).or_default().insert(cell);
+                    }
+                }
+            }
+            Node::Result(key) => {
+                if let Some(held) = project.signatures.get_mut(&key) {
+                    held.result = kind;
+                    project.returned.insert(key);
+                }
+            }
+            Node::Line(root) => {
+                let functions = arguments.members.get(&root);
+                for function in functions.into_iter().flat_map(|line| &line.functions) {
+                    let prior = project.slot_results.get(function).cloned();
+                    // A kind every function of the line proves alike says as much or more.
+                    if prior
+                        .as_ref()
+                        .is_some_and(|prior| !matches!(prior, Kind::Unknown | Kind::Pointer))
+                    {
+                        continue;
+                    }
+                    project.slot_results.insert(*function, kind.clone());
+                    arguments.slot_priors.insert(*function, prior);
+                    if Plain::of(&kind).is_some() {
+                        project.slots_typed.insert(*function);
+                    }
+                }
             }
         }
     }
@@ -1340,11 +2104,11 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
 #[path = "signatures_arguments_tests.rs"]
 mod tests;
 
-/// Why each cell the calls may type is typed or not, counted: for reading a run over a corpus.
+/// Why each cell and each result the calls and the returns may type is typed or not, counted: for reading a run over a corpus.
 #[cfg(test)]
 pub(crate) fn census(project: &Project) -> BTreeMap<String, u64> {
     let arguments = &project.arguments;
-    let typed: BTreeMap<(FunctionKey, u32), TypeKey> = BTreeMap::new();
+    let typed: BTreeMap<Node, Kind> = BTreeMap::new();
     let live = live(project, arguments);
     let round = Round {
         project,
@@ -1370,6 +2134,10 @@ pub(crate) fn census(project: &Project) -> BTreeMap<String, u64> {
         "functions of a line with a cell typed".to_owned(),
         typed_slots.count() as u64,
     );
+    counts.insert(
+        "functions whose slot result a kept line's result types".to_owned(),
+        arguments.slot_priors.len() as u64,
+    );
     for (way, n) in &arguments.ways {
         counts.insert(format!("ways: {way}"), *n as u64);
     }
@@ -1384,25 +2152,10 @@ pub(crate) fn census(project: &Project) -> BTreeMap<String, u64> {
         line_cells,
     );
     let mut count = |what: String| *counts.entry(what).or_default() += 1;
-    for ((key, cell), held) in &arguments.cells {
-        // A cell of a line is told apart from a function's.
-        let line = if arguments.members.contains_key(key) {
-            "line "
-        } else {
-            ""
-        };
-        let mut count = |what: String| count(format!("{line}{what}"));
-        let done = project
-            .handed
-            .get(key)
-            .is_some_and(|cells| cells.contains(cell));
-        if done {
-            count("cells typed".to_owned());
-            continue;
-        }
+    // Why one gathered node is untyped, by what its sources are.
+    let why = |held: &Gathered| -> String {
         if held.spoiled {
-            count("cells spoiled".to_owned());
-            continue;
+            return "spoiled".to_owned();
         }
         let mut why = BTreeSet::new();
         for (caller, source) in &held.from {
@@ -1414,26 +2167,98 @@ pub(crate) fn census(project: &Project) -> BTreeMap<String, u64> {
                 Source::Field { .. } => "field",
                 Source::Cast(_) => "cast",
                 Source::Element(_) => "element",
+                Source::Is(_) => "plain",
+                Source::Wide(_) => "width",
+                Source::Number(..) => "constant",
+                Source::Native(..) => "native",
             };
             match round.value(caller, source) {
-                Value::Vague => {
-                    why.insert(format!("vague {kind}"));
-                }
-                Value::Cell(_) => {
-                    why.insert("passed on".to_owned());
-                }
-                Value::Known(_) => {
-                    why.insert(format!("known {kind}"));
-                }
-            }
+                Value::Vague => why.insert(format!("vague {kind}")),
+                Value::Nodes(_) => why.insert(format!("passed on as a {kind}")),
+                Value::Known(..) => why.insert(format!("known {kind}")),
+            };
         }
         let vague: Vec<&String> = why.iter().filter(|w| w.starts_with("vague")).collect();
         match vague.as_slice() {
-            [] if why.is_empty() => count("cells handed only null or nothing".to_owned()),
-            [] => count(format!("cells untyped, all known or passed on: {why:?}")),
-            [one] => count(format!("cells untyped by one {one}")),
-            _ => count("cells untyped by several vague".to_owned()),
+            [] if why.is_empty() => "handed only null or nothing".to_owned(),
+            [] => format!("untyped, all known or passed on: {why:?}"),
+            [one] => format!("untyped by one {one}"),
+            _ => "untyped by several vague".to_owned(),
+        }
+    };
+    for ((key, cell), held) in &arguments.cells {
+        // A cell of a line is told apart from a function's.
+        let line = if arguments.members.contains_key(key) {
+            "line "
+        } else {
+            ""
+        };
+        let done = project
+            .handed
+            .get(key)
+            .is_some_and(|cells| cells.contains(cell));
+        match done {
+            true => count(format!("{line}cells typed")),
+            false => count(format!("{line}cells {}", why(held))),
+        }
+    }
+    for (key, held) in &arguments.results {
+        match project.returned.contains(key) {
+            true => count("results typed".to_owned()),
+            false => count(format!("results {}", why(held))),
         }
     }
     counts
+}
+
+/// What each call hands the parameter cell `cell` of `key` and what the rounds make of each, for reading one case of a run over a corpus.
+#[cfg(test)]
+pub(crate) fn explain(project: &Project, key: FunctionKey, cell: u32) -> Vec<String> {
+    let arguments = &project.arguments;
+    let mut typed: BTreeMap<Node, Kind> = BTreeMap::new();
+    for (function, cells) in &project.handed {
+        let Some(held) = project.signatures.get(function) else {
+            continue;
+        };
+        for at in cells {
+            if let Some(param) = param_at(held, *at).and_then(|n| held.params.get(n)) {
+                typed.insert(Node::Cell(*function, *at), param.kind.clone());
+            }
+        }
+    }
+    for function in &project.returned {
+        if let Some(held) = project.signatures.get(function) {
+            typed.insert(Node::Result(*function), held.result.clone());
+        }
+    }
+    let live = live(project, arguments);
+    let round = Round {
+        project,
+        arguments,
+        typed: &typed,
+        fields: true,
+        live: &live,
+    };
+    let at = round.at(&key, cell);
+    let mut said = vec![format!(
+        "{key:?} cell {cell}: gathered at {at:?}, blind {}, widened {:?}",
+        arguments.blind.contains(&key),
+        project.widened.get(&key)
+    )];
+    let Some(held) = at.and_then(|at| arguments.cells.get(&at)) else {
+        return said;
+    };
+    said.push(format!("prior {:?}, spoiled {}", held.prior, held.spoiled));
+    for (caller, source) in &held.from {
+        let value = match round.value(caller, source) {
+            Value::Known(found, width) => format!(
+                "known {:?} {}..{}, widened as {width:?}",
+                found.kind, found.lo, found.hi
+            ),
+            Value::Nodes(nodes) => format!("passed on from {nodes:?}"),
+            Value::Vague => "may be anything".to_owned(),
+        };
+        said.push(format!("  from {caller:?}: {source:?}: {value}"));
+    }
+    said
 }

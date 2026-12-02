@@ -19,8 +19,8 @@ use or_io::gta6::script::listing::Listing;
 use or_io::gta6::script::names::declared_natives;
 use or_io::gta6::script::project::index;
 use or_io::gta6::script::{
-    decompile_listing, Context, DecompileError, Level, Names, Options, Pass, Project, Stats,
-    CONSTRUCTS,
+    decompile_listing, Context, DecompileError, Level, Names, Options, Pass, Profile, Project,
+    Stats, CONSTRUCTS,
 };
 
 /// What this command reads and what it does not, for the help and for a file that is no text.
@@ -52,6 +52,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let mut index_of = false;
     let mut level: Option<Level> = None;
     let mut off: Vec<Pass> = Vec::new();
+    let mut profile: Option<Profile> = None;
     let mut project: Option<PathBuf> = None;
 
     let mut iter = args.iter();
@@ -80,6 +81,16 @@ pub fn run(args: &[String]) -> ExitCode {
                     ));
                 };
                 level = Some(asked);
+            }
+            "--profile" => {
+                let value = iter.next().map(String::as_str).unwrap_or_default();
+                let Some(asked) = Profile::from_name(value) else {
+                    let profiles = Profile::ALL.map(Profile::name).join(", ");
+                    return super::misused(&format!(
+                        "--profile takes one of {profiles}, not `{value}`"
+                    ));
+                };
+                profile = Some(asked);
             }
             "--no" => {
                 let value = iter.next().map(String::as_str).unwrap_or_default();
@@ -113,6 +124,8 @@ pub fn run(args: &[String]) -> ExitCode {
         return super::misused("with --census, -o names a folder for the sources and not a file");
     }
     let (asked, idle) = asked_options(level, &off);
+    // The four first passes write no likely reading: a profile asks only of a level's.
+    let asked = asked.map(|options| options.profiled(profile.unwrap_or(Profile::Source)));
     for pass in idle {
         super::note(&format!(
             "note: --no {} changes nothing: it is no pass of what was asked for",
@@ -249,9 +262,10 @@ pub fn source(text: &str, supplied: &Supplied) -> Result<(String, Stats), Decomp
         .into_keys()
         .collect();
     let mut names = supplied.names.clone();
-    names.natives = Names::best_natives(&supplied.natives, &declared).map(|(db, _)| db.clone());
+    names.natives = Names::merged_natives(&supplied.natives, &declared);
 
     let options = supplied.options.unwrap_or_else(Options::baseline);
+    names.settled(&options);
     let project = supplied.project.as_ref().unwrap_or(Project::empty());
     let done = decompile_listing(text, &Context::new(&names, project, options))?;
     let text: String = done.files.into_iter().map(|file| file.text).collect();
@@ -352,11 +366,12 @@ fn indexed(folder: &Path, to: &Path) -> Result<String, String> {
     let bytes = index::save(&project).map_err(|e| e.to_string())?;
     std::fs::write(to, &bytes).map_err(|e| format!("write {}: {e}", to.display()))?;
     Ok(format!(
-        "{} listing(s): a project of {} byte(s) in {}; {} parameter cell(s) typed by their calls, in {} round(s)",
+        "{} listing(s): a project of {} byte(s) in {}; {} parameter cell(s) typed by their calls and {} result(s) by their returns, in {} round(s)",
         listings.len(),
         bytes.len(),
         to.display(),
         project.handed.values().map(|cells| cells.len()).sum::<usize>(),
+        project.returned.len(),
         project.arguments.rounds()
     ))
 }
@@ -445,10 +460,10 @@ fn usage() -> String {
         "\
 Decompile a lifted listing of a GTA VI script to readable source.
 
-Usage: openrage-cli script lifted <listing.ysc.cs> [--level <name>] [--no <pass>]...
-                                  [--project <file>] [-o <file>]
-       openrage-cli script lifted --census <folder> [--level <name>] [--no <pass>]...
-                                  [--project <file>] [-o <folder>]
+Usage: openrage-cli script lifted <listing.ysc.cs> [--level <name>] [--profile <name>]
+                                  [--no <pass>]... [--project <file>] [-o <file>]
+       openrage-cli script lifted --census <folder> [--level <name>] [--profile <name>]
+                                  [--no <pass>]... [--project <file>] [-o <folder>]
        openrage-cli script lifted --index <folder> -o <project.json>
 
   A lifted listing is the text another decompiler writes from a script's
@@ -466,6 +481,8 @@ Usage: openrage-cli script lifted <listing.ysc.cs> [--level <name>] [--no <pass>
                    pass of that level. Without it the source is what the four
                    first passes write ({four}), and
                    the first lines of the source say which of the two it is.
+  --profile <name> At the source level, `source` (the default) also writes the
+                   likely readings `script passes` marks; `exact` leaves them out.
   --no <pass>      Leave one pass off, by the name `script passes` gives it.
                    Repeat for several. Without --level it is left off the four
                    first passes, and the level stays theirs.

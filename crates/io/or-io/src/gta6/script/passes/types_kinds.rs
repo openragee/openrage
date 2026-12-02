@@ -1,8 +1,8 @@
 //! The lattice a cell's kind is inferred in, and what the runtime's names and a natives list say
 //! of kinds.
 
-use crate::gta5::script::natives::NativeName;
-use crate::gta6::script::ir::{Const, Kind, Scalar};
+use crate::gta6::script::ir::{Const, Expr, Kind, Scalar};
+use crate::gta6::script::names::{NativeSignature, NativeType};
 
 /// What the evidence so far says a one-cell value is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -402,50 +402,66 @@ pub(super) fn intrinsic_yields(name: &str) -> (Lat, Option<Kind>) {
     }
 }
 
-/// The cells a native's parameter or result of this type takes, by the lists' spelling of the type.
-pub(super) fn native_cells(ty: &str) -> usize {
-    match listed_wide(ty) {
-        Some(_) => 2,
-        None => 1,
+/// What a one-cell type a natives list states is; an engine handle a script keeps in one cell is an `int` only where `handles` is on.
+pub(super) fn native_lat(ty: &NativeType, handles: bool) -> Lat {
+    if ty.cells != 1 || (!handles && ty.handle().is_some()) {
+        return Lat::None;
+    }
+    match &ty.kind {
+        Kind::Unknown => Lat::None,
+        kind => Lat::Is(kind.clone()),
     }
 }
 
-/// The kind of a value of a type a natives list spells as two cells; every other type it spells takes one.
-pub(crate) fn listed_wide(ty: &str) -> Option<Kind> {
-    match ty {
-        "Vector3" => Some(Kind::Vector),
-        "Entity" | "Ped" | "Vehicle" | "Object" | "Pickup" => Some(Kind::Handle),
-        _ => None,
+/// What a two-cell type a natives list states is: a vector or a handle, else unknown.
+pub(super) fn native_wide(ty: &NativeType) -> Kind {
+    match (&ty.kind, ty.cells) {
+        (Kind::Vector | Kind::Handle, 2) => ty.kind.clone(),
+        _ => Kind::Unknown,
     }
 }
 
-/// What a one-cell type of a natives list is.
-pub(super) fn native_lat(ty: &str) -> Lat {
-    match ty {
-        "int" => Lat::Is(Kind::I32),
-        "float" => Lat::Is(Kind::F32),
-        "BOOL" => Lat::Is(Kind::Bool),
-        "Hash" => Lat::Is(Kind::Hash),
-        "const char*" => Lat::Is(Kind::String),
-        pointer if pointer.ends_with('*') => Lat::Is(Kind::Pointer),
-        _ => Lat::None,
+/// What a list says each argument of a native is, where every argument fills the cells of its parameter or a two-cell parameter is answered a cell at a time.
+// ⚠ A list of another build fits by its cells alone: a signature that does not fit says nothing.
+// `cells` is an argument's cells, `None` for one of several cells its form does not count: those
+// share the cells the others leave of the parameters', which a call hands all of, two each.
+pub(super) fn native_args(
+    sig: &NativeSignature,
+    args: &[Expr],
+    cells: impl Fn(&Expr) -> Option<u32>,
+    handles: bool,
+) -> Option<Vec<Lat>> {
+    let params = sig.params.as_ref()?;
+    let counted: Vec<Option<u32>> = args.iter().map(&cells).collect();
+    // ⚠ Without `native-types` a list reads a call as it always did: one cell an argument.
+    if !handles && counted.iter().any(|n| *n != Some(1)) {
+        return None;
     }
-}
-
-/// What a two-cell type of a natives list is.
-pub(super) fn native_wide(ty: &str) -> Kind {
-    listed_wide(ty).unwrap_or(Kind::Unknown)
-}
-
-/// What a list says each argument cell of a native is, where its parameters take the cells the call passes.
-// ⚠ A list of another build fits by its count of cells alone: a signature that does not fit says nothing.
-pub(super) fn native_args(native: &NativeName, passed: usize) -> Option<Vec<Lat>> {
-    let mut cells = Vec::with_capacity(passed);
-    for param in &native.params {
-        match native_cells(&param.ty) {
-            1 => cells.push(native_lat(&param.ty)),
-            wide => cells.extend(std::iter::repeat_n(Lat::None, wide)),
+    let unsaid = counted.iter().filter(|n| n.is_none()).count() as u32;
+    let known: u32 = counted.iter().flatten().sum();
+    let left = sig.param_cells()?.checked_sub(known)?;
+    let each = match unsaid {
+        0 => 0,
+        1 => left,
+        _ if left == 2 * unsaid => 2,
+        _ => return None,
+    };
+    let cells: Vec<u32> = counted.iter().map(|n| n.unwrap_or(each)).collect();
+    let mut read = Vec::with_capacity(args.len());
+    for param in params {
+        let wide = param.ty.cells;
+        match *cells.get(read.len())? {
+            n if n == wide => read.push(native_lat(&param.ty, handles)),
+            1 if wide > 1 => {
+                for _ in 0..wide {
+                    if cells.get(read.len()) != Some(&1) {
+                        return None;
+                    }
+                    read.push(Lat::None);
+                }
+            }
+            _ => return None,
         }
     }
-    (!cells.is_empty() && cells.len() == passed).then_some(cells)
+    (!read.is_empty() && read.len() == args.len()).then_some(read)
 }

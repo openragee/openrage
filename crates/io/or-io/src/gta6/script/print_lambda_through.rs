@@ -2,6 +2,8 @@
 //! variable is read only for that field's cell, it is read away with the object.
 
 use super::*;
+use crate::gta6::script::project::reach;
+use crate::gta6::script::project::signatures::key_of;
 
 /// The most variables that hold a field's address [`pointers`] reads of one object; past them the rest stay, and so does the object.
 const POINTERS: usize = 64;
@@ -131,23 +133,37 @@ pub(super) fn assign_through(stmt: &mut tree::Stmt, deref: &BTreeMap<Var, Var>) 
             return None;
         };
         match underneath(addr) {
-            Expr::Var(pointer) => deref.get(pointer).copied(),
+            Expr::Var(pointer) => deref.get(pointer).map(|var| (*var, None)),
             _ => None,
         }
     };
     assign_where(stmt, &target_of);
 }
 
-/// Reads each store among what `stmt` holds itself for which `target_of` names a variable as the assignment of that variable.
-pub(super) fn assign_where(stmt: &mut tree::Stmt, target_of: &dyn Fn(&Stmt) -> Option<Var>) {
+/// The variable a store is read as the assignment of, with the shape of the field it stores where one is named.
+type Target = Option<(Var, Option<widths::Shape>)>;
+
+/// Reads each store among what `stmt` holds itself for which `target_of` names a variable as the assignment of that variable, of what a field of the shape it names holds once stored, and each step of an int's four bytes as the variable's step.
+pub(super) fn assign_where(stmt: &mut tree::Stmt, target_of: &dyn Fn(&Stmt) -> Target) {
     let assign = |s: &mut Stmt| {
-        let Some(target) = target_of(s) else {
+        let Some((target, shape)) = target_of(s) else {
             return;
         };
+        let stepped = match s {
+            Stmt::StepI32 { down, .. } => shape.and_then(|shape| shape.stepped(target, *down)),
+            _ => None,
+        };
         let old = std::mem::replace(s, Stmt::Eval(Expr::GuidEmpty));
-        *s = match old {
-            Stmt::Store { value, .. } => Stmt::Assign { target, value },
-            other => other,
+        *s = match (old, stepped) {
+            (Stmt::StepI32 { .. }, Some(value)) => Stmt::Assign { target, value },
+            (Stmt::Store { value, .. } | Stmt::StoreBytes { value, .. }, _) => Stmt::Assign {
+                target,
+                value: match shape {
+                    Some(shape) => shape.stored(value),
+                    None => value,
+                },
+            },
+            (other, _) => other,
         };
     };
     match stmt {
@@ -222,4 +238,102 @@ pub(super) fn unpointed(body: &mut Vec<tree::Stmt>, object: Var, through: &BTree
             work.extend(tree::nested_mut(stmt));
         }
     }
+}
+
+/// The bytes the reach table bounds a script function to through a field's address it is handed in an argument, where the function keeps nothing of it: each argument of `call` with the cell it lands in.
+// ⚠ Only where the signature takes the cells the call hands: an argument's cell is then the
+// parameter cell the table speaks of.
+fn bounded(call: &Expr, head: &Head, project: &Project) -> Vec<(usize, Option<u32>)> {
+    let Expr::Call { callee, args, .. } = call else {
+        return Vec::new();
+    };
+    let Some(key) = key_of(head.program, callee) else {
+        return Vec::new();
+    };
+    let signature = project.signatures.get(&key);
+    let takes = signature.map(|held| held.params.iter().map(|param| param.cells).sum::<u32>());
+    let mut next = Some(0u32);
+    let mut lands = Vec::with_capacity(args.len());
+    for arg in args {
+        lands.push(next);
+        next = (next.zip(cells_of(arg, head))).and_then(|(from, cells)| from.checked_add(cells));
+    }
+    if takes.is_none() || takes != next {
+        return Vec::new();
+    }
+    let reach = |cell: u32| {
+        let bytes = project
+            .reach(key, cell)
+            .filter(|bytes| *bytes != reach::UNBOUNDED);
+        bytes.filter(|_| project.address_dies(key, cell) == Some(true))
+    };
+    (lands.into_iter().enumerate())
+        .map(|(n, cell)| (n, cell.and_then(reach)))
+        .collect()
+}
+
+/// `e` under its source readings and its casts to a whole cell, to rewrite.
+fn innermost(e: &mut Expr) -> &mut Expr {
+    match e {
+        Expr::Sugar { e: inner, .. }
+        | Expr::Cast {
+            to: Scalar::I64 | Scalar::U64,
+            e: inner,
+        } => innermost(inner),
+        other => other,
+    }
+}
+
+/// The fields of one cell of `plan` whose address `body` hands, through `object`, to a script function the reach table bounds to that cell and that keeps nothing of it.
+pub(super) fn handed(
+    body: &[tree::Stmt],
+    object: Var,
+    plan: &Plan,
+    head: &Head,
+    project: &Project,
+) -> BTreeSet<u32> {
+    let mut found = BTreeSet::new();
+    tree::each_expr(body, &mut |top| {
+        top.walk(&mut |e| {
+            let Expr::Call { args, .. } = e else {
+                return;
+            };
+            for (n, bytes) in bounded(e, head, project) {
+                let offset = args.get(n).and_then(|arg| field_address(arg, object));
+                let fits = bytes.is_some_and(|bytes| bytes <= 8);
+                if let (Some(offset), true) = (offset, fits) {
+                    found.extend(plan.cells.contains_key(&offset).then_some(offset));
+                }
+            }
+        });
+    });
+    found
+}
+
+/// Hands, in each call of `top` that [`handed`] reads, the address of the variable of `vars` its field is read as in place of the field's address.
+pub(super) fn hand_variables(
+    top: &mut Expr,
+    object: Var,
+    vars: &BTreeMap<u32, Var>,
+    head: &Head,
+    project: &Project,
+) {
+    if vars.is_empty() {
+        return;
+    }
+    top.walk_mut(&mut |e| {
+        let bounds = bounded(e, head, project);
+        let Expr::Call { args, .. } = e else {
+            return;
+        };
+        for (n, bytes) in bounds {
+            let Some(arg) = args.get_mut(n) else {
+                continue;
+            };
+            let var = field_address(arg, object).and_then(|offset| vars.get(&offset));
+            if let (Some(var), true) = (var, bytes.is_some_and(|bytes| bytes <= 8)) {
+                *innermost(arg) = Expr::AddrOf { var: *var, cell: 0 };
+            }
+        }
+    });
 }

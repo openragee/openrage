@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
-
 use super::*;
+use crate::gta5::script::natives::{NativeDb, NativeName, NativeParam};
 use crate::gta6::script::cfg::{Block, Cfg, Function};
 use crate::gta6::script::ir::VmType;
 use crate::gta6::script::listing::Listing;
-use crate::gta6::script::project::FieldFacts;
+use crate::gta6::script::project::{FieldFacts, Param};
 use crate::gta6::script::sample;
 use crate::gta6::script::Options;
+use std::collections::BTreeMap;
 
 fn local(n: u32) -> Expr {
     Expr::Var(Var::Local(n))
@@ -254,6 +254,145 @@ fn an_address_that_leaves_the_function_keeps_every_access_through_it() {
     assert_eq!(typed(stmts.clone()), stmts);
 }
 
+/// A list that names `void WATCH(Ped ped, BOOL now)` and `Player GET_PLAYER()`.
+fn handle_natives() -> Names {
+    let takes = |ty: &str, name: &str| NativeParam {
+        ty: ty.to_owned(),
+        name: name.to_owned(),
+    };
+    let watch = NativeName {
+        namespace: Some("DEMO".to_owned()),
+        name: "WATCH".to_owned(),
+        params: vec![takes("Ped", "ped"), takes("BOOL", "now")],
+        returns: Some("void".to_owned()),
+    };
+    let player = NativeName {
+        namespace: Some("DEMO".to_owned()),
+        name: "GET_PLAYER".to_owned(),
+        params: Vec::new(),
+        returns: Some("Player".to_owned()),
+    };
+    Names {
+        natives: Some(NativeDb::from_names(
+            "a test's",
+            [(0xB2, watch), (0xC3, player)],
+        )),
+        ..Names::default()
+    }
+}
+
+fn demo_native(hash: u64, args: Vec<Expr>, returns: u32) -> Expr {
+    let callee = Callee::Native {
+        namespace: Some("DEMO".to_owned()),
+        name: "DEMO".to_owned(),
+        hash,
+        rva: 0x0102_0304,
+    };
+    Expr::Call {
+        callee,
+        args,
+        returns: Some(returns),
+    }
+}
+
+#[test]
+fn a_handle_handed_whole_leaves_the_parameters_after_it_read_by_the_list() {
+    let watch = |args: Vec<Expr>| Stmt::Eval(demo_native(0xB2, args, 0));
+    let truth = |value: bool| Expr::Const(Const::bool(value));
+    let calls = || {
+        vec![
+            watch(vec![Expr::GuidEmpty, int(1)]),
+            watch(vec![param(0), param(1), int(0)]),
+            // The cells of the handle and no more: the list fits no call of other cells.
+            watch(vec![Expr::GuidEmpty, int(1), int(1)]),
+        ]
+    };
+    let names = handle_natives();
+    let mut f = function(calls());
+    let options = Options::baseline().with(Pass::NativeTypes);
+    run_in(
+        &mut f,
+        &Context::new(&names, Project::empty(), options),
+        &mut Stats::default(),
+    );
+    assert_eq!(
+        f.cfg.blocks[0].stmts,
+        [
+            watch(vec![Expr::GuidEmpty, truth(true)]),
+            watch(vec![param(0), param(1), truth(false)]),
+            watch(vec![Expr::GuidEmpty, int(1), int(1)]),
+        ]
+    );
+    // With `native-types` off the list reads a call one cell an argument, as it always did.
+    let f = typed_function(calls(), &names);
+    assert_eq!(
+        f.cfg.blocks[0].stmts,
+        [
+            watch(vec![Expr::GuidEmpty, int(1)]),
+            watch(vec![param(0), param(1), truth(false)]),
+            watch(vec![Expr::GuidEmpty, int(1), int(1)]),
+        ]
+    );
+}
+
+#[test]
+fn an_argument_of_cells_its_form_does_not_say_is_read_only_where_the_cells_left_say_them() {
+    use crate::gta6::script::names::NativeSignature;
+    let signature = |types: &[&str]| {
+        let params = (types.iter())
+            .map(|ty| NativeParam {
+                ty: (*ty).to_owned(),
+                name: "p0".to_owned(),
+            })
+            .collect();
+        let native = NativeName {
+            namespace: None,
+            name: "DEMO".to_owned(),
+            params,
+            returns: Some("void".to_owned()),
+        };
+        NativeSignature::of(&native).expect("a typed signature")
+    };
+    let both = signature(&["Vector3", "int", "Vector3"]);
+    let wide: HashSet<Var> = [Var::Local(8), Var::Local(9)].into_iter().collect();
+    let read = |sig: &NativeSignature, args: &[Expr]| {
+        kinds::native_args(sig, args, |arg| arg_cells(arg, &wide), true)
+    };
+    let int = Lat::Is(Kind::I32);
+    // ⚠ Three cells facing a vector of two: each argument after them is a cell off its parameter.
+    let three = Expr::Cells(vec![local(0), local(1), local(2)]);
+    let one = || Expr::Cells(vec![local(4)]);
+    assert_eq!(read(&both, &[three, local(3), one()]), None);
+    // A variable of several cells is as many as the cells the others leave: three here.
+    assert_eq!(read(&both, &[local(9), local(3), one()]), None);
+    let first = signature(&["Vector3", "int"]);
+    assert_eq!(
+        read(&first, &[local(9), local(3)]),
+        Some(vec![Lat::None, int.clone()])
+    );
+    // Two of several cells each, which the four cells left say are two each.
+    assert_eq!(
+        read(&both, &[local(9), local(3), local(8)]),
+        Some(vec![Lat::None, int, Lat::None])
+    );
+}
+
+#[test]
+fn a_handle_a_list_states_of_one_cell_is_an_int_where_native_types_is_on() {
+    let stmts = vec![set(0, demo_native(0xC3, Vec::new(), 1))];
+    let names = handle_natives();
+    let mut off = function(stmts.clone());
+    run(&mut off, &names, &mut Stats::default());
+    assert_eq!(kind_of(&off, Var::Local(0)), Kind::Unknown);
+    let mut on = function(stmts);
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::NativeTypes);
+    let cx = Context::new(&names, Project::empty(), options);
+    run_in(&mut on, &cx, &mut Stats::default());
+    assert_eq!(kind_of(&on, Var::Local(0)), Kind::I32);
+}
+
 #[test]
 fn an_expression_nested_too_deep_leaves_its_function_as_it_was() {
     let mut deep = as_i32(param(0));
@@ -406,6 +545,127 @@ fn a_number_read_past_its_kind_and_not_proved_widened_keeps_no_kind() {
 }
 
 #[test]
+fn a_callees_result_a_natives_list_alone_types_proves_no_widening() {
+    let mut project = signed(0x100, vec![], Kind::I32);
+    project
+        .stated
+        .results
+        .insert(FunctionKey::new(0x1122_3344, 0x100));
+    let names = Names::default();
+    let mut f = function(vec![set(0, call(vec![])), set(1, as_i32(local(0)))]);
+    let options = Options::baseline().with(Pass::Kinds).with(Pass::Interproc);
+    run_in(
+        &mut f,
+        &Context::new(&names, &project, options),
+        &mut Stats::default(),
+    );
+    assert_eq!(f.cfg.blocks[0].stmts[1], set(1, as_i32(local(0))));
+}
+
+#[test]
+fn a_parameter_the_calls_type_is_sealed_as_its_kind_or_one_it_widens_into_and_never_on_a_lists_word(
+) {
+    let own = FunctionKey::new(0x1122_3344, 0);
+    let names = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Signs)
+        .with(Pass::Interproc);
+    let typed = |kind: Kind, stated: bool, stmt: Stmt| {
+        let mut project = Project::default();
+        let unknown = Param {
+            kind: Kind::Unknown,
+            cells: 1,
+        };
+        // ⚠ Of as many cells as the function takes: another signature is another function's.
+        let pair = Param {
+            kind: Kind::Unknown,
+            cells: 2,
+        };
+        let signature = Signature {
+            params: vec![unknown, Param { kind, cells: 1 }, pair],
+            returns: 0,
+            result: Kind::Unknown,
+        };
+        project.signatures.insert(own, signature);
+        project
+            .handed
+            .insert(own, std::collections::BTreeSet::from([1]));
+        if stated {
+            let cells = std::collections::BTreeSet::from([1]);
+            project.stated.cells.insert(own, cells);
+        }
+        let mut f = function(vec![stmt]);
+        run_in(
+            &mut f,
+            &Context::new(&names, &project, options),
+            &mut Stats::default(),
+        );
+        f
+    };
+    // A byte every call widens with zeroes reads as the same `int`.
+    let f = typed(Kind::U8, false, set(1, as_i32(param(1))));
+    assert_eq!(f.cfg.blocks[0].stmts[0], set(1, param(1)));
+    // A float every call widens as one reads as itself.
+    let f = typed(Kind::F32, false, set(1, as_f32(param(1))));
+    assert_eq!(f.cfg.blocks[0].stmts[0], set(1, param(1)));
+    // On a natives list's word alone the cast stays: the list says nothing of the cell's upper half.
+    let f = typed(Kind::U32, true, set(1, as_u32(param(1))));
+    assert_eq!(f.cfg.blocks[0].stmts[0], set(1, as_u32(param(1))));
+}
+
+#[test]
+fn a_parameter_every_call_of_which_the_project_proves_widens_as_a_plain_kind_is_read_as_it_without_a_cast(
+) {
+    let own = FunctionKey::new(0x1122_3344, 0);
+    let names = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Signs)
+        .with(Pass::Interproc);
+    let typed = |handed: bool| {
+        let mut project = Project::default();
+        let signature = Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::U32,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 2,
+                },
+            ],
+            returns: 0,
+            result: Kind::Unknown,
+        };
+        project.signatures.insert(own, signature);
+        if handed {
+            project
+                .handed
+                .insert(own, std::collections::BTreeSet::from([1]));
+        }
+        let mut f = function(vec![set(1, as_u32(param(1)))]);
+        run_in(
+            &mut f,
+            &Context::new(&names, &project, options),
+            &mut Stats::default(),
+        );
+        f
+    };
+    let f = typed(true);
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::U32);
+    assert_eq!(f.cfg.blocks[0].stmts[0], set(1, param(1)));
+    // A kind the function's own reading gave the cell says nothing of how a caller widened it.
+    let f = typed(false);
+    assert_eq!(f.cfg.blocks[0].stmts[0], set(1, as_u32(param(1))));
+}
+
+#[test]
 fn a_parameter_proved_widened_is_not_sealed_where_an_address_of_a_lower_parameter_is_handed_on() {
     let reads = |filled: bool| {
         let mut stmts = Vec::new();
@@ -483,4 +743,82 @@ fn an_address_handed_on_reaches_no_local_from_the_next_one_proved_one_cell_wide(
         f.cfg.blocks[0].stmts[2],
         used(vec![as_i32(local(2)), local(1)])
     );
+}
+
+#[test]
+fn a_parameter_every_call_hands_an_int_widened_by_its_sign_and_read_as_no_kind_is_likely_that_int()
+{
+    let own = FunctionKey::new(0x1122_3344, 0);
+    let names = Names::default();
+    let mut project = Project::default();
+    project
+        .widened
+        .insert(own, std::collections::BTreeSet::from([1, 2]));
+    let proved = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Signs)
+        .with(Pass::Interproc);
+    let likely = proved.with(Pass::WidenedInts);
+    let typed = |options: Options, stmts: Vec<Stmt>| {
+        let mut f = function(stmts);
+        run_in(
+            &mut f,
+            &Context::new(&names, &project, options),
+            &mut Stats::default(),
+        );
+        f
+    };
+    // Handed on whole, and stored as four bytes: nothing reads the cell as a kind.
+    let stmts = || {
+        vec![
+            used(vec![param(1)]),
+            store(StoreKind::I32, param(0), 0x10, as_i32(param(1))),
+        ]
+    };
+    let f = typed(likely, stmts());
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::I32);
+    assert_eq!(
+        f.cfg.blocks[0].stmts[1],
+        store(StoreKind::I32, param(0), 0x10, param(1))
+    );
+    let f = typed(proved, vec![used(vec![param(1)])]);
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::Unknown);
+    let f = typed(likely, vec![used(vec![param(1)])]);
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::I32);
+    // A reading of the cell as a float stands: the four bytes of a float are moved alike.
+    let f = typed(likely, vec![set(0, as_f32(param(1)))]);
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::F32);
+    // Copied to a local the code reads through, it is a reference, which an `int` would undo.
+    // Another such parameter of the function keeps its reading.
+    let through = vec![
+        set(0, param(1)),
+        used(vec![load(Scalar::U64, local(0), 0x8)]),
+        used(vec![param(2)]),
+    ];
+    let f = typed(likely, through);
+    assert_ne!(kind_of(&f, Var::Param(1)), Kind::I32);
+    assert_eq!(kind_of(&f, Var::Local(0)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Param(2)), Kind::I32);
+    // Of no proof that every call widens it, nothing is read into the cell.
+    let mut f = function(stmts());
+    run_in(
+        &mut f,
+        &Context::new(&names, Project::empty(), likely),
+        &mut Stats::default(),
+    );
+    assert_eq!(kind_of(&f, Var::Param(1)), Kind::Unknown);
+}
+
+/// A project that knows the function at `at` of the tests' program: one cell a parameter, and one cell yielded.
+fn signed(at: u32, params: Vec<Kind>, result: Kind) -> Project {
+    let params = params.into_iter().map(|kind| Param { kind, cells: 1 });
+    let signature = Signature {
+        params: params.collect(),
+        returns: 1,
+        result,
+    };
+    let mut project = Project::default();
+    let key = FunctionKey::new(0x1122_3344, at);
+    project.signatures.insert(key, signature);
+    project
 }

@@ -28,9 +28,47 @@ use crate::gta6::script::ir::{
     Width, FUNCTION_OFFSET,
 };
 use crate::gta6::script::names::Names;
+use crate::gta6::script::passes::classes;
 use crate::gta6::script::print;
 use crate::gta6::script::tree;
 use crate::gta6::script::{Context, Pass, Stats};
+
+/// What a header says of the names derived from the stated types and across functions, where those passes are on.
+pub(crate) const ROLES_SAID: &str = "a name derived from a list's types or from another function \
+                                     is a likely reading, off under --profile exact: a local every \
+                                     value of which is a handle of one type, as each native's listed \
+                                     signature types it (its address handed only to a native's \
+                                     pointer to such a handle, and it as wide as one), is named by \
+                                     that type (vehicle; entity \
+                                     for two of the world's kinds; prop for an Object), and one \
+                                     handed to parameters of several names by the narrowest handle \
+                                     they take, and a parameter never assigned by the script type a \
+                                     list names that it is proved to hold; across the functions of \
+                                     a program a variable is \
+                                     named by one order of rules, its own body first, then the \
+                                     parameter of the program's function it is handed to whole, \
+                                     then what every call hands a parameter whose address is never \
+                                     taken where every way in to its function is a call in sight; \
+                                     a local holding a call's result \
+                                     takes the role every return of the function hands back, one \
+                                     given only copies of variables of one role takes that role, \
+                                     and a constant among a local's values, a reset or a start, \
+                                     names no other role; the names of one role are numbered in \
+                                     the order the text first mentions their variables";
+
+/// What a header says of the names the shape of the code gives, where `shape-names` is on.
+pub(crate) const SHAPES_SAID: &str = "a local given once the element of an array at the index of \
+                                      a loop it is in is that loop's item (the singular of a named \
+                                      field), a variable is count where a loop counting from nought up by \
+                                      one stops before it and it is given one value, index where \
+                                      it indexes an array whole and no other rule names it, found where a loop sets it to one \
+                                      just before it stops and it is given no constant but nought \
+                                      and one, temp where it holds what a place held while the \
+                                      place is written and is then written to another, and \
+                                      handler where it holds a delegate made of a method no list \
+                                      names: likely \
+                                      readings of a shape, off under --profile exact; a loop's \
+                                      counter of no proved kind is lettered too";
 
 /// The base types a method's name is looked for on: no hierarchy is that deep, and a ring of bases must end.
 const MAX_BASES: usize = 64;
@@ -40,6 +78,21 @@ const COUNTERS: [&str; 3] = ["i", "j", "k"];
 
 /// The name of the item of a `foreach` where no named field it goes through gives a singular.
 const ITEM: &str = "item";
+
+/// The name of a variable an array is indexed by.
+const INDEX: &str = "index";
+
+/// The name of what a loop counting from nought runs up to.
+const COUNT: &str = "count";
+
+/// The name of a flag a loop sets just before it stops.
+const FOUND: &str = "found";
+
+/// The name of the value a swap holds while its place is written.
+const TEMP: &str = "temp";
+
+/// The name of a delegate made of a method no list names.
+const HANDLER: &str = "handler";
 
 /// Names each variable of `f` that one fact names: the named native it holds the result of, or the named parameter it is always passed as.
 pub fn run(f: &mut tree::Function, names: &Names, stats: &mut Stats) {
@@ -53,6 +106,28 @@ pub fn run_in(f: &mut tree::Function, cx: &Context<'_>, _stats: &mut Stats) {
     tracing::trace!(function = %f.head.name, roles = did.roles, texts = did.texts, "named");
 }
 
+/// The rounds names are carried from function to function: a parameter named from a call names the parameters handed on to it in the next.
+const ACROSS_ROUNDS: usize = 8;
+
+/// Names the variables of the functions of one program that what the others' names say of their calls name, under `across-names`, until a round names none.
+pub fn across(done: &mut [tree::Function], cx: &Context<'_>) {
+    if !(cx.options.on(Pass::Names) && cx.options.on(Pass::AcrossNames)) {
+        return;
+    }
+    for _ in 0..ACROSS_ROUNDS {
+        let table = across::Across::of(done, cx);
+        let grew: usize = (done.iter_mut())
+            .map(|f| apply_with(f, cx, Some(&table)).roles)
+            .sum();
+        if grew == 0 {
+            break;
+        }
+    }
+    for f in done.iter_mut().filter(|f| f.head.incomplete.is_none()) {
+        order::renumber(f);
+    }
+}
+
 /// What one run did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Did {
@@ -63,24 +138,36 @@ struct Did {
 }
 
 fn apply(f: &mut tree::Function, cx: &Context<'_>) -> Did {
+    apply_with(f, cx, None)
+}
+
+/// [`apply`], with what the other functions of the program say of the calls of `f` and of those it makes, where `across` is given; then only what is unnamed is named.
+fn apply_with(f: &mut tree::Function, cx: &Context<'_>, across: Option<&across::Across>) -> Did {
     let mut did = Did::default();
     if f.head.incomplete.is_some() {
         return did;
     }
-    if cx.options.on(Pass::HashText) {
+    if cx.options.on(Pass::HashText) && across.is_none() {
         did.texts = hash_text(f, cx.names);
     }
     let Gathered {
-        facts,
+        mut facts,
         mut taken,
         loops,
         items,
-    } = gather(&f.body, &f.head, cx);
+        ..
+    } = gather(&f.body, &f.head, cx, across);
+    // A parameter the body never reads may still be named by what its callers hand it.
+    if across.is_some() {
+        for n in 0..f.head.params {
+            facts.entry(Var::Param(n)).or_default();
+        }
+    }
     taken.insert(f.head.name.clone());
     taken.extend(f.head.vars.values().filter_map(|info| info.name.clone()));
     // A setter's one parameter is written `value`.
     let member = (cx.project.members).get(&FunctionKey::new(f.head.program, f.head.at));
-    if member.is_some_and(|member| member.role == Role::Setter) {
+    if member.is_some_and(|member| member.role == Role::Setter) || classes::may_set(&f.head, cx) {
         taken.insert("value".to_owned());
     }
     // An instance constructor's first parameter is its receiver, written `this`.
@@ -97,7 +184,13 @@ fn apply(f: &mut tree::Function, cx: &Context<'_>) -> Did {
         .collect();
 
     let counters = match cx.options.on(Pass::RoleNames) {
-        true => counters(&facts, &loops, &exposed, &f.head),
+        true => counters(
+            &facts,
+            &loops,
+            &exposed,
+            &f.head,
+            cx.options.on(Pass::ShapeNames),
+        ),
         false => BTreeMap::new(),
     };
     // Only a letter two indices are given can be shared.
@@ -108,6 +201,16 @@ fn apply(f: &mut tree::Function, cx: &Context<'_>) -> Did {
     };
     let mut shared: BTreeMap<&str, String> = BTreeMap::new();
     let more = cx.options.on(Pass::RoleNames);
+    let stated_on = cx.options.on(Pass::StatedRoles);
+    let shapes = cx.options.on(Pass::ShapeNames);
+    let (found, swapped) = match shapes {
+        true => (shapes::found(&f.body), shapes::swaps(&f.body)),
+        false => (BTreeMap::new(), BTreeSet::new()),
+    };
+    let handles = match stated_on {
+        true => stated::handles(&f.body, &f.head, cx.names),
+        false => BTreeMap::new(),
+    };
     let items = match more {
         true => singulars(&items, &facts, &exposed, &f.head),
         false => BTreeMap::new(),
@@ -132,14 +235,55 @@ fn apply(f: &mut tree::Function, cx: &Context<'_>) -> Did {
             }
             continue;
         }
+        // An instance method's receiver is written `this`, whatever it holds.
+        let instance = member.is_some_and(|member| !member.is_static) && *var == Var::Param(0);
         let typed = more.then(|| typed_role(*var, &f.head, cx.names)).flatten();
+        let typed = typed.filter(|_| !instance);
         let made_with = constructor.is_some() && matches!(var, Var::Param(_));
         let made_with = made_with && receiver != Some(*var);
-        let role = role(*var, facts, &exposed, &f.head, more, typed, made_with);
+        let stated = stated_on.then(|| Stated {
+            handle: handles.get(var).cloned(),
+            narrowest: stated::narrowest(&facts.types),
+        });
+        let neutral = cx.options.on(Pass::AcrossNames);
+        let role = role(
+            *var, facts, &exposed, &f.head, more, typed, made_with, stated, neutral,
+        );
         let item_role = item.map(|one| one.clone().unwrap_or_else(|| ITEM.to_owned()));
         let role = role.or(item_role);
+        // What every call hands a parameter it never assigns, where every way in is a call.
+        let handed = match (var, across) {
+            // ⚠ An address taken is a way in no call shows.
+            (Var::Param(n), Some(across))
+                if facts.assigned == 0 && facts.addresses == 0 && receiver != Some(*var) =>
+            {
+                across.callers.get(&(f.head.at, *n)).cloned()
+            }
+            _ => None,
+        };
+        let role = role.or(handed);
         let counter = counters.get(var).copied().filter(|_| role.is_none());
-        let Some(role) = role.or_else(|| counter.map(str::to_owned)) else {
+        let role = role.or_else(|| counter.map(str::to_owned));
+        let count = shapes && bounds(*var, facts, &exposed, &f.head);
+        let role = role.or_else(|| count.then(|| COUNT.to_owned()));
+        let index = shapes && indexes(*var, facts, &exposed, &f.head);
+        let role = role.or_else(|| index.then(|| INDEX.to_owned()));
+        let flag = found
+            .get(var)
+            .is_some_and(|n| flags(*var, *n, facts, &exposed, &f.head));
+        let role = role.or_else(|| flag.then(|| FOUND.to_owned()));
+        let temp = swapped.contains(var) && holds_once(*var, facts, &exposed, &f.head);
+        let role = role.or_else(|| temp.then(|| TEMP.to_owned()));
+        // The element of an array a counted loop it is in reads: the loop's item.
+        let element = shapes && only_element(*var, facts, &exposed, &f.head);
+        let element = element.then(|| {
+            (facts.element_of.as_deref())
+                .and_then(singular)
+                .unwrap_or_else(|| ITEM.to_owned())
+        });
+        let role = role.or(element);
+        let handler = shapes && handles_calls(*var, facts, &exposed, &f.head);
+        let Some(role) = role.or_else(|| handler.then(|| HANDLER.to_owned())) else {
             continue;
         };
         let name = match counter.filter(|_| scoped.contains(var)) {
@@ -152,7 +296,55 @@ fn apply(f: &mut tree::Function, cx: &Context<'_>) -> Did {
         info.or_insert_with(|| VarInfo::new(Width::Cell)).name = Some(name);
         did.roles += 1;
     }
+    if cx.options.on(Pass::AcrossNames) {
+        did.roles += copied(f, &facts, &exposed, &mut taken);
+    }
     did
+}
+
+/// Names each local every value of which that is no constant is a copy of variables of one role, until a round names none; returns how many it named.
+// ⚠ A constant says nothing of a role, a reset or a start, but a copy of a variable of no role, or
+// of two roles, names nothing.
+fn copied(
+    f: &mut tree::Function,
+    facts: &BTreeMap<Var, Facts>,
+    exposed: &[u32],
+    taken: &mut BTreeSet<String>,
+) -> usize {
+    let mut named = 0;
+    for _ in 0..ACROSS_ROUNDS {
+        let mut grew = false;
+        for (var, facts) in facts {
+            let held = f.head.vars.get(var).is_some_and(|info| info.name.is_some());
+            let local = !matches!(var, Var::Param(_) | Var::Global { .. })
+                && !covered(*var, exposed, &f.head);
+            let copies = facts.copied > 0 && facts.copied + facts.constants == facts.assigned;
+            if held || !local || !copies || facts.addresses > 0 {
+                continue;
+            }
+            let roles: Option<BTreeSet<&str>> = (facts.copies.iter())
+                .map(|source| {
+                    let name = f.head.vars.get(source)?.name.as_deref()?;
+                    across::root(name)
+                })
+                .collect();
+            let Some(role) = roles
+                .filter(|roles| roles.len() == 1)
+                .and_then(|r| r.first().copied())
+            else {
+                continue;
+            };
+            let name = unique(role, taken);
+            let info = f.head.vars.entry(*var);
+            info.or_insert_with(|| VarInfo::new(Width::Cell)).name = Some(name);
+            named += 1;
+            grew = true;
+        }
+        if !grew {
+            break;
+        }
+    }
+    named
 }
 
 /// Settles which constants keep the kind `Hash`, and so may show as a text; returns how many do with a text to show.
@@ -289,6 +481,9 @@ struct Facts {
     parameter: Option<String>,
     /// Two of those parameters have different names.
     disagree: bool,
+    /// The reads that pass it as the whole of a parameter a list states the type of, whatever its name, and those types.
+    typed: u32,
+    types: BTreeSet<String>,
     /// The reads that store it whole to a field a list names, and the role that name gives.
     stored: u32,
     stored_as: Option<String>,
@@ -307,6 +502,21 @@ struct Facts {
     fields_read: u32,
     /// The assignments that are the item of a `foreach`.
     items: u32,
+    /// The reads that are the whole index of an element of an array.
+    indexed: u32,
+    /// The assignments of a constant.
+    constants: u32,
+    /// The assignments of another variable's value, and those variables.
+    copied: u32,
+    copies: BTreeSet<Var>,
+    /// The assignments that make a delegate of a method.
+    delegates: u32,
+    /// The assignments of the element of an array at the index of a counted loop they are in, and the role of the named field the array is.
+    elements: u32,
+    element_of: Option<String>,
+    /// The loops counting from nought up by one that stop before it, and whether one of them writes it.
+    bounds: u32,
+    bound_moved: bool,
 }
 
 /// What a `foreach` goes through, as far as names go.
@@ -330,7 +540,9 @@ struct Counted {
 }
 
 #[derive(Default)]
-struct Gathered {
+struct Gathered<'a> {
+    /// What the other functions of the program say of the calls, where they are asked.
+    across: Option<&'a across::Across>,
     facts: BTreeMap<Var, Facts>,
     /// The names the printer writes in front of a call's first dot, which a variable must not share.
     taken: BTreeSet<String>,
@@ -341,14 +553,25 @@ struct Gathered {
 }
 
 // An explicit stack: a body nests as deep as its listing does.
-fn gather(body: &[tree::Stmt], head: &Head, cx: &Context<'_>) -> Gathered {
-    let mut gathered = Gathered::default();
+fn gather<'a>(
+    body: &[tree::Stmt],
+    head: &Head,
+    cx: &Context<'_>,
+    across: Option<&'a across::Across>,
+) -> Gathered<'a> {
+    let mut gathered = Gathered {
+        across,
+        ..Gathered::default()
+    };
     // Each body with the nearest counted loop it is in, and whether no construct holds it.
     let mut work: Vec<(&[tree::Stmt], Option<usize>, bool)> = vec![(body, None, true)];
     while let Some((stmts, outer, plain)) = work.pop() {
         for stmt in stmts {
             match stmt {
-                tree::Stmt::Simple(s) => gathered.simple(s, head, cx),
+                tree::Stmt::Simple(s) => {
+                    gathered.simple(s, head, cx);
+                    gathered.element_of(s, outer, cx);
+                }
                 tree::Stmt::If { cond, then, els } => {
                     gathered.expr(cond, head, cx);
                     work.push((then.as_slice(), outer, plain));
@@ -372,6 +595,16 @@ fn gather(body: &[tree::Stmt], head: &Head, cx: &Context<'_>) -> Gathered {
                     }
                     let inner = match counter(init.as_deref(), cond.as_ref(), step.as_deref()) {
                         Some(index) => {
+                            let ends = (init.as_deref().zip(cond.as_ref()).zip(step.as_deref()))
+                                .and_then(|((init, cond), step)| {
+                                    shapes::bound(init, cond, step, index)
+                                });
+                            if let Some(end) = ends {
+                                let moved = shapes::writes(body, end);
+                                let facts = gathered.facts.entry(end).or_default();
+                                facts.bounds += 1;
+                                facts.bound_moved |= moved;
+                            }
                             gathered.facts.entry(index).or_default().counted += 2;
                             let start = init.as_deref().map(std::ptr::from_ref);
                             let counted = Counted {
@@ -433,7 +666,7 @@ fn gather(body: &[tree::Stmt], head: &Head, cx: &Context<'_>) -> Gathered {
     gathered
 }
 
-impl Gathered {
+impl Gathered<'_> {
     fn simple(&mut self, s: &Stmt, head: &Head, cx: &Context<'_>) {
         s.each_expr(&mut |e| self.expr(e, head, cx));
         for target in s.targets() {
@@ -448,6 +681,17 @@ impl Gathered {
         ) {
             self.facts.entry(*target).or_default().fetched += 1;
         }
+        match bare(value) {
+            Expr::Const(_) | Expr::ZeroSlots(_) | Expr::GuidEmpty => {
+                self.facts.entry(*target).or_default().constants += 1;
+            }
+            Expr::Var(source) if source != target => {
+                let facts = self.facts.entry(*target).or_default();
+                facts.copied += 1;
+                facts.copies.insert(*source);
+            }
+            _ => {}
+        }
         let read = cx
             .options
             .on(Pass::RoleNames)
@@ -457,7 +701,14 @@ impl Gathered {
             facts.fields_read += 1;
             facts.field_read = Some(role);
         }
-        if let Some(role) = result_role(value, cx.names) {
+        let across = self.across;
+        let called = |value: &Expr| match bare(value) {
+            Expr::Call { callee, .. } => (across?.result(callee))
+                .or_else(|| cx.names.roles.result(callee))
+                .map(str::to_owned),
+            _ => None,
+        };
+        if let Some(role) = result_role(value, cx.names).or_else(|| called(value)) {
             let facts = self.facts.entry(*target).or_default();
             facts.results += 1;
             facts.results_apart |= (facts.result_of.as_ref()).is_some_and(|held| *held != role);
@@ -473,6 +724,7 @@ impl Gathered {
     }
 
     fn expr(&mut self, top: &Expr, head: &Head, cx: &Context<'_>) {
+        let across = self.across;
         top.walk(&mut |e| match e {
             Expr::Var(var) => self.facts.entry(*var).or_default().read += 1,
             Expr::AddrOf { var, .. } => {
@@ -481,6 +733,11 @@ impl Gathered {
                 facts.addresses += 1;
             }
             Expr::Call { callee, args, .. } => {
+                if let Callee::Intrinsic { name, .. } = callee {
+                    if let Some(Expr::Var(var)) = args.get(1).map(bare).filter(|_| element(name)) {
+                        self.facts.entry(*var).or_default().indexed += 1;
+                    }
+                }
                 let printed = print::callee_name(callee, cx.names);
                 let front = printed.split('.').next().unwrap_or_default();
                 self.taken.insert(front.to_owned());
@@ -494,6 +751,9 @@ impl Gathered {
                 if let Some(native) = listed {
                     self.passed(native, args, head, cx.options.on(Pass::NativeParams));
                 }
+                if let Some(across) = across {
+                    self.handed(callee, args, head, across, cx.names);
+                }
             }
             // A function bound by its name is written by it: a variable of that name would hide it.
             Expr::FunctionRef { program, at } => {
@@ -504,6 +764,48 @@ impl Gathered {
             }
             _ => {}
         });
+    }
+
+    /// Notes a variable `s` gives the element of an array at the index of a counted loop it is in, with the role of the named field the array is, where it is one.
+    fn element_of(&mut self, s: &Stmt, outer: Option<usize>, cx: &Context<'_>) {
+        let Stmt::Assign { target, value } = s else {
+            return;
+        };
+        let Expr::Call {
+            callee: Callee::Intrinsic { name, .. },
+            args,
+            ..
+        } = bare(value)
+        else {
+            return;
+        };
+        let ([array, at], true) = (args.as_slice(), name.starts_with("array_get_")) else {
+            return;
+        };
+        let Expr::Var(index) = integral(at) else {
+            return;
+        };
+        // The loops it is in, the nearest first: each is listed after the loop it is in.
+        let mut nearest = outer;
+        let mut inside = false;
+        while let Some(counted) = nearest.and_then(|n| self.loops.get(n)) {
+            if counted.index == *index {
+                inside = true;
+                break;
+            }
+            nearest = counted.outer.filter(|outer| Some(*outer) < nearest);
+        }
+        if !inside {
+            return;
+        }
+        let field = cx
+            .options
+            .on(Pass::RoleNames)
+            .then(|| field_role(array, cx))
+            .flatten();
+        let facts = self.facts.entry(*target).or_default();
+        facts.elements += 1;
+        facts.element_of = field;
     }
 
     /// Notes each variable a store of a field of `owner` stores whole, with the role the field's name gives, where a list names it.
@@ -535,6 +837,9 @@ impl Gathered {
                 kind: tree::Group::Delegate,
                 parts,
             } => {
+                if let Some((target, _)) = made_of(parts) {
+                    self.facts.entry(target).or_default().delegates += 1;
+                }
                 let Some((target, role)) = bound(parts, cx) else {
                     return;
                 };
@@ -566,23 +871,54 @@ impl Gathered {
         }
     }
 
+    /// Counts each argument that is a variable passed whole to a parameter of a function that its own names name: one of the program, or of another its decompile named.
+    fn handed(
+        &mut self,
+        callee: &Callee,
+        args: &[Expr],
+        head: &Head,
+        across: &across::Across,
+        names: &Names,
+    ) {
+        let mut cell = 0u32;
+        for arg in args {
+            let Some(cells) = print::cells_of(arg, head) else {
+                return;
+            };
+            let param = (across.param(callee, cell, cells))
+                .or_else(|| names.roles.param(callee, cell, cells));
+            if let (Expr::Var(var), Some(role)) = (bare(arg), param) {
+                let facts = self.facts.entry(*var).or_default();
+                facts.passed += 1;
+                facts.disagree |= (facts.parameter.as_deref()).is_some_and(|held| held != role);
+                facts.parameter = Some(role.to_owned());
+            }
+            cell = cell.saturating_add(cells);
+        }
+    }
+
     /// Counts each argument that is a variable passed as the whole of a named parameter of `native`, and where `fills`, notes each whose address is passed for the native to fill.
     fn passed(&mut self, native: &NativeName, args: &[Expr], head: &Head, fills: bool) {
         for (arg, param) in args.iter().zip(whole_params(native, args, head)) {
             let Some(param) = param else {
                 continue;
             };
-            let Some(role) = parameter_role(&param.name) else {
-                continue;
-            };
-            match bare(arg) {
-                Expr::Var(var) => {
+            let role = parameter_role(&param.name);
+            match (bare(arg), role) {
+                (Expr::Var(var), role) => {
                     let facts = self.facts.entry(*var).or_default();
+                    facts.typed += 1;
+                    facts.types.insert(param.ty.clone());
+                    let Some(role) = role else {
+                        continue;
+                    };
                     facts.passed += 1;
                     facts.disagree |= (facts.parameter.as_ref()).is_some_and(|held| *held != role);
                     facts.parameter = Some(role);
                 }
-                Expr::AddrOf { var, cell: 0 } if fills && scalar_pointer(&param.ty) => {
+                (Expr::AddrOf { var, cell: 0 }, Some(role))
+                    if fills && scalar_pointer(&param.ty) =>
+                {
                     self.facts.entry(*var).or_default().filled_as = Some(role);
                 }
                 _ => {}
@@ -646,16 +982,20 @@ fn counter(init: Option<&Stmt>, cond: Option<&Expr>, step: Option<&Stmt>) -> Opt
 // ⚠ A letter says "this counts a loop", so every part must hold: a local proved an integer,
 // written by the starts and steps of `for` heads alone, and its address never taken and under no
 // earlier local's. How the count is read is not asked. A variable that counts at two depths, or
-// deeper than the letters go, keeps its slot name.
+// deeper than the letters go, keeps its slot name. Under `unproved` a local of one cell of no
+// proved kind counts too: the head that sets, tests and steps it by a constant is the count.
 fn counters(
     facts: &BTreeMap<Var, Facts>,
     loops: &[Counted],
     exposed: &[u32],
     head: &Head,
+    unproved: bool,
 ) -> BTreeMap<Var, &'static str> {
     let counts = |var: Var| {
-        let integer = (head.vars.get(&var))
-            .is_some_and(|info| info.width == Width::Cell && info.kind.is_integer());
+        let integer = (head.vars.get(&var)).is_some_and(|info| {
+            let kind = info.kind.is_integer() || (unproved && info.kind == Kind::Unknown);
+            info.width == Width::Cell && kind
+        });
         let alone = (facts.get(&var))
             .is_some_and(|facts| facts.assigned == facts.counted && facts.addresses == 0);
         matches!(var, Var::Local(_)) && integer && alone && !covered(var, exposed, head)
@@ -720,6 +1060,72 @@ fn held_field<'f>(
     let one = facts.assigned == 1 && facts.fields_read == 1 && facts.addresses == 0;
     let local = !matches!(var, Var::Param(_) | Var::Global { .. }) && !covered(var, exposed, head);
     facts.field_read.as_deref().filter(|_| one && local)
+}
+
+/// Whether `name` is an intrinsic that reads, writes or takes the address of an element of the array its first argument is, at the index its second is.
+fn element(name: &str) -> bool {
+    name.starts_with("array_get_")
+        || name.starts_with("array_set_")
+        || name == "array_element_address"
+}
+
+/// Whether `var` is a number of one cell that indexes an array whole, and nothing writes it through an address.
+// ⚠ An index is whatever else it is too; only a variable of no other kind proved, and no global,
+// whose cells another variable's address may reach.
+fn indexes(var: Var, facts: &Facts, exposed: &[u32], head: &Head) -> bool {
+    let info = head.vars.get(&var);
+    let number = info.is_none_or(|info| {
+        info.width == Width::Cell && (info.kind.is_integer() || info.kind == Kind::Unknown)
+    });
+    let own = !matches!(var, Var::Global { .. }) && !covered(var, exposed, head);
+    facts.indexed > 0 && facts.addresses == 0 && number && own
+}
+
+/// Whether `var` is a number of one cell given one value, that a loop counting from nought up by one stops before and none of those loops writes, and nothing writes through an address.
+// ⚠ A local given one value, or a parameter given none: a bound assigned twice may be a count
+// at one time and anything at another.
+fn bounds(var: Var, facts: &Facts, exposed: &[u32], head: &Head) -> bool {
+    let info = head.vars.get(&var);
+    let number = info.is_none_or(|info| {
+        info.width == Width::Cell && (info.kind.is_integer() || info.kind == Kind::Unknown)
+    });
+    let given = match var {
+        Var::Param(_) => facts.assigned == 0,
+        Var::Global { .. } => false,
+        _ => facts.assigned == 1 && !covered(var, exposed, head),
+    };
+    facts.bounds > 0 && !facts.bound_moved && facts.addresses == 0 && number && given
+}
+
+/// Whether `var`, set to a constant other than zero just before a `break` `breaks` times, is a flag: a local of one cell given constants alone, and nothing through an address.
+fn flags(var: Var, breaks: u32, facts: &Facts, exposed: &[u32], head: &Head) -> bool {
+    let info = head.vars.get(&var);
+    let truth = info.is_none_or(|info| {
+        let kind = matches!(info.kind, Kind::Bool | Kind::Unknown) || info.kind.is_integer();
+        info.width == Width::Cell && kind
+    });
+    let constants = facts.assigned == facts.constants && facts.addresses == 0;
+    let local = matches!(var, Var::Local(_)) && !covered(var, exposed, head);
+    breaks > 0 && constants && truth && local
+}
+
+/// Whether `var` is a local every value of which that is no constant is a delegate made of a method, and nothing reaches through an address.
+fn handles_calls(var: Var, facts: &Facts, exposed: &[u32], head: &Head) -> bool {
+    let local = !matches!(var, Var::Param(_) | Var::Global { .. }) && !covered(var, exposed, head);
+    let made = facts.delegates > 0 && facts.delegates + facts.constants == facts.assigned;
+    made && facts.addresses == 0 && local
+}
+
+/// Whether `var` is a local given one value and read once, and nothing reaches through an address.
+fn holds_once(var: Var, facts: &Facts, exposed: &[u32], head: &Head) -> bool {
+    let local = !matches!(var, Var::Param(_) | Var::Global { .. }) && !covered(var, exposed, head);
+    facts.assigned == 1 && facts.read == 1 && facts.addresses == 0 && local
+}
+
+/// Whether `var` is a local given one value, the element of an array at the index of a counted loop it is in, and none through an address.
+fn only_element(var: Var, facts: &Facts, exposed: &[u32], head: &Head) -> bool {
+    let local = !matches!(var, Var::Param(_) | Var::Global { .. }) && !covered(var, exposed, head);
+    facts.elements == 1 && facts.assigned == 1 && facts.addresses == 0 && local
 }
 
 /// Whether `var` is given values only as the item of `foreach` loops, and none through an address.
@@ -841,6 +1247,25 @@ fn field_role(value: &Expr, cx: &Context<'_>) -> Option<String> {
 // ⚠ Only the form the printer writes as `d = x.Method`: the object made, then constructed on
 // itself. A lambda is written in place and has no name, whatever its function is called.
 fn bound(parts: &[Stmt], cx: &Context<'_>) -> Option<(Var, String)> {
+    let (target, function) = made_of(parts)?;
+    let name = match function {
+        // The top byte of a reference's offset holds its flags.
+        Expr::FunctionRef { program, at } => {
+            (cx.names).function(FunctionKey::new(*program, at & FUNCTION_OFFSET))
+        }
+        Expr::VirtualFunctionRef { ty, slot, .. } => slot_name(TypeKey::of(ty)?, *slot, cx),
+        // The lifter tells two overloads of one builtin apart after `__`.
+        Expr::BuiltinFunctionRef { ty, method } => (cx.names.builtin(*ty, *method)?)
+            .rsplit('.')
+            .next()
+            .and_then(|name| name.split("__").next()),
+        _ => None,
+    }?;
+    Some((target, camel(name)?))
+}
+
+/// The variable a delegate `parts` make is held in, with the function it is made of, where that is a method and no lambda.
+fn made_of(parts: &[Stmt]) -> Option<(Var, &Expr)> {
     let [Stmt::Assign { target, value }, Stmt::Eval(call)] = parts else {
         return None;
     };
@@ -867,20 +1292,13 @@ fn bound(parts: &[Stmt], cx: &Context<'_>) -> Option<(Var, String)> {
             _ => break,
         }
     }
-    let name = match function {
-        // The top byte of a reference's offset holds its flags.
-        Expr::FunctionRef { program, at } => {
-            (cx.names).function(FunctionKey::new(*program, at & FUNCTION_OFFSET))
-        }
-        Expr::VirtualFunctionRef { ty, slot, .. } => slot_name(TypeKey::of(ty)?, *slot, cx),
-        // The lifter tells two overloads of one builtin apart after `__`.
-        Expr::BuiltinFunctionRef { ty, method } => (cx.names.builtin(*ty, *method)?)
-            .rsplit('.')
-            .next()
-            .and_then(|name| name.split("__").next()),
-        _ => None,
-    }?;
-    Some((*target, camel(name)?))
+    let method = matches!(
+        function,
+        Expr::FunctionRef { .. }
+            | Expr::VirtualFunctionRef { .. }
+            | Expr::BuiltinFunctionRef { .. }
+    );
+    method.then_some((*target, function))
 }
 
 /// What a `foreach` goes through, as the printer reads its parts: the array an index steps over, the collection a struct enumerator is made from, or what the enumerator each round asks is taken from.
@@ -999,10 +1417,19 @@ fn made_item(name: &str) -> bool {
     name == "item" || name.strip_prefix("item_").is_some_and(number)
 }
 
+/// What the types a natives list states say of one variable, where `stated-roles` is on.
+struct Stated {
+    /// The role of the handle type every value it is given is.
+    handle: Option<String>,
+    /// The role of the narrowest handle type the parameters it is passed as agree on.
+    narrowest: Option<String>,
+}
+
 /// The role one fact gives `var`: the result of a native, then the parameter of one, then what else it holds, or the parameter it is filled through; under `more` also a role every value it is given has, the role of its type `typed` where a call or a load gives its one value, and a parameter's name its one value is passed as; `made_with` where `var` is a parameter of a constructor other than its receiver.
 // ⚠ One slot may be several variables whose lives do not meet. Under `more` a slot assigned
 // several times takes a role only where every assignment gives that one role, and a parameter's
 // name names only a slot given one value, which is then what the parameter is passed.
+#[allow(clippy::too_many_arguments)]
 fn role(
     var: Var,
     facts: &Facts,
@@ -1011,11 +1438,18 @@ fn role(
     more: bool,
     typed: Option<String>,
     made_with: bool,
+    stated: Option<Stated>,
+    neutral: bool,
 ) -> Option<String> {
     if matches!(var, Var::Global { .. }) {
         return None;
     }
     let apart = !covered(var, exposed, head);
+    // Every value a handle of one stated type, an address handed only to natives that write one.
+    let handle = stated.as_ref().and_then(|stated| stated.handle.clone());
+    if let Some(role) = handle.clone().filter(|_| facts.addresses > 0 && apart) {
+        return Some(role);
+    }
     if facts.addresses > 0 {
         // ⚠ One address, handed to the native that fills the one cell: any other write, and any
         // other use of the address, is another value.
@@ -1027,14 +1461,30 @@ fn role(
     // ⚠ A parameter also holds what its caller passed: no assignment is its only value.
     let local = !matches!(var, Var::Param(_)) && apart;
     let holds_one = facts.assigned == 1 && local;
-    let every = |given: u32, differ: bool| more && local && given == facts.assigned && !differ;
+    // Under `neutral` a constant given among the values is no other role: a reset or a start.
+    let all = |given: u32| {
+        given == facts.assigned
+            || (neutral && given > 0 && given + facts.constants == facts.assigned)
+    };
+    let every = |given: u32, differ: bool| more && local && all(given) && !differ;
     let results = every(facts.results, facts.results_apart);
     if let Some(role) = facts.result_of.as_ref().filter(|_| holds_one || results) {
         return Some(role.clone());
     }
-    let always = facts.read > 0 && facts.read == facts.passed && !facts.disagree;
-    if let Some(role) = facts.parameter.as_ref().filter(|_| always) {
+    // Parameters of several names, or of no name a list gives, may agree on the type they hand.
+    let narrowest = stated.as_ref().and_then(|stated| stated.narrowest.clone());
+    let (parameter, passes, disagree) = match (&facts.parameter, &narrowest) {
+        (Some(_), _) if !facts.disagree => (facts.parameter.clone(), facts.passed, false),
+        (_, Some(_)) => (narrowest, facts.typed, false),
+        _ => (facts.parameter.clone(), facts.passed, facts.disagree),
+    };
+    let always = facts.read > 0 && facts.read == passes && !disagree;
+    if let Some(role) = parameter.as_ref().filter(|_| always) {
         return Some(role.clone());
+    }
+    // Every value given is a handle of one stated type: the printer declares it of that type.
+    if let Some(role) = handle.filter(|_| local) {
+        return Some(role);
     }
     // A value only ever stored whole to one named field is what that field holds: `this.target = target`.
     let kept = facts.read > 0 && facts.read == facts.stored && !facts.stored_apart;
@@ -1057,11 +1507,30 @@ fn role(
     }
     // A constant or a copy says nothing of where the object is from: only a call or a load.
     let fetched = more && holds_one && facts.fetched == 1;
-    if let Some(role) = typed.filter(|_| fetched) {
+    if let Some(role) = typed.clone().filter(|_| fetched) {
         return Some(role);
     }
-    let passed = more && given && facts.passed > 0 && !facts.disagree;
-    facts.parameter.clone().filter(|_| passed)
+    let passed = more && given && passes > 0 && !disagree;
+    if let Some(role) = parameter.filter(|_| passed) {
+        return Some(role);
+    }
+    // A parameter never assigned is named by the script type a list names that it is proved to hold.
+    let typed_param = stated.is_some() && matches!(var, Var::Param(_)) && facts.assigned == 0;
+    typed
+        .filter(|_| typed_param)
+        .and_then(|role| uninterfaced(&role))
+}
+
+/// `thing` for `iThing`: an interface's name without the `I` C# opens it with; `None` where that is a word of C#.
+fn uninterfaced(role: &str) -> Option<String> {
+    let mut chars = role.chars();
+    let stem = match (chars.next(), chars.next()) {
+        (Some('i'), Some(next)) if next.is_ascii_uppercase() => {
+            format!("{}{}", next.to_ascii_lowercase(), chars.as_str())
+        }
+        _ => role.to_owned(),
+    };
+    spelled(&stem).filter(|stem| !stem.starts_with('@'))
 }
 
 /// Whether a write through the address of an earlier local reaches `var`.
@@ -1363,6 +1832,18 @@ const KEYWORDS: &[&str] = &[
     "volatile",
     "while",
 ];
+
+#[path = "names_stated.rs"]
+mod stated;
+
+#[path = "names_across.rs"]
+pub mod across;
+
+#[path = "names_shapes.rs"]
+mod shapes;
+
+#[path = "names_order.rs"]
+mod order;
 
 #[cfg(test)]
 #[path = "names_tests.rs"]

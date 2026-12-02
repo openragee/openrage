@@ -339,6 +339,60 @@ fn null_constant(project: &Project, owner: TypeKey, s: &mut ir::Stmt) {
     }
 }
 
+/// Moves the constant `byte_offset`s under an access of `bytes` bytes at `offset` from `addr` into the offset, where the access so moved is of a field the layouts have: the same bytes, reached as that field.
+// ⚠ Only where it is a field: a place in a value held in place keeps the offsets it is reached by.
+fn folded(project: &Project, bases: &Bases, addr: &mut Expr, offset: &mut u32, bytes: u32) {
+    for _ in 0..CHAIN {
+        let Expr::ByteOffset {
+            addr: inner,
+            offset: by,
+        } = &*addr
+        else {
+            return;
+        };
+        let Expr::Const(c) = &**by else {
+            return;
+        };
+        let at = u32::try_from(c.bits)
+            .ok()
+            .and_then(|by| offset.checked_add(by));
+        let Some(at) = at.filter(|at| declared(project, bases, inner, *at, bytes).is_some()) else {
+            return;
+        };
+        if let Expr::ByteOffset { addr: inner, .. } = std::mem::replace(addr, Expr::GuidEmpty) {
+            *addr = *inner;
+            *offset = at;
+        }
+    }
+}
+
+/// [`folded`] over every access `stmt` makes itself.
+fn fold(stmt: &mut tree::Stmt, project: &Project, bases: &Bases) {
+    tree::own_exprs_mut(stmt, &mut |top| {
+        top.walk_mut(&mut |e| match e {
+            Expr::Load { ty, addr, offset } => folded(project, bases, addr, offset, ty.bytes()),
+            Expr::LoadBytes {
+                addr,
+                offset,
+                bytes,
+            } => folded(project, bases, addr, offset, *bytes),
+            _ => {}
+        });
+    });
+    match stmt {
+        tree::Stmt::Simple(ir::Stmt::Store {
+            kind, addr, offset, ..
+        }) => folded(project, bases, addr, offset, kind.bytes()),
+        tree::Stmt::Simple(ir::Stmt::StoreBytes {
+            addr,
+            offset,
+            bytes,
+            ..
+        }) => folded(project, bases, addr, offset, *bytes),
+        _ => {}
+    }
+}
+
 /// Reads each load in `top` of a field the layouts have as the field; returns how many.
 fn loads(top: &mut Expr, project: &Project, bases: &Bases) -> usize {
     let mut read = 0;
@@ -396,6 +450,7 @@ pub(crate) fn apply(f: &mut tree::Function, project: &Project) -> Found {
     let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
     while let Some(list) = work.pop() {
         for stmt in list {
+            fold(stmt, project, &bases);
             tree::own_exprs_mut(stmt, &mut |top| done.loads += loads(top, project, &bases));
             let owner = match &*stmt {
                 tree::Stmt::Simple(s) => stored(project, &bases, s),

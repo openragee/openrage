@@ -178,3 +178,40 @@ fn a_value_stays_before_the_writes_of_a_temporary_whose_address_someone_may_hold
         assert_eq!(folded(&body, true), read(BUILT, &body).cfg, "{body}");
     }
 }
+
+#[test]
+fn a_temporary_nothing_reads_leaves_what_may_fault_evaluated_alone() {
+    let f = ran(V, "v_000010_0 = load_u64(p0, 0x8); return;");
+    let evaluated = matches!(
+        &f.cfg.blocks[0].stmts[..],
+        [Stmt::Eval(Expr::Load { offset: 8, .. })]
+    );
+    assert!(evaluated, "{:?}", f.cfg.blocks[0].stmts);
+}
+
+/// The loads the passes of the source level leave evaluated alone in `body`.
+fn discarded(decls: &str, body: &str) -> usize {
+    use crate::gta6::script::{tree, Context, Level, Options, Project};
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), Options::at(Level::Source));
+    let done = crate::gta6::script::blocks_in(read(decls, body), &cx, &mut Stats::default());
+    let mut found = 0;
+    tree::each_simple(&done.body, &mut |simple| {
+        found += usize::from(matches!(simple, Stmt::Eval(Expr::Load { .. })));
+    });
+    found
+}
+
+#[test]
+fn a_temporary_a_later_pass_takes_into_another_is_not_left_evaluated_alone() {
+    let stacks = "VmValue stack_000040_0 = default; VmValue stack_000050_0 = default;";
+    // `x?.M()`: the else arm's copy of the tested value is read by nothing, and goes with the join.
+    let tested = "if (((as_u64(load_u64(p0, 0x10)) != 0))) { stack_000040_0 = load_u64(p0, 0x10); Native.DEMO.USE(stack_000040_0); } else { stack_000050_0 = load_u64(p0, 0x10); } return;";
+    assert_eq!(discarded(stacks, tested), 0);
+    // What nothing takes is still evaluated alone once every pass has run.
+    let alone = "stack_000050_0 = load_u64(p0, 0x10); return;";
+    assert_eq!(discarded(stacks, alone), 1);
+    // A variable whose address is handed out reads at the arm what the test just read through it.
+    let handed = "Native.DEMO.USE(Vm.Address(locals, 3)); if (((as_u64(load_u64(local_3, 0x20)) != 0))) { Native.DEMO.USE(load_u64(local_3, 0x20)); } else { stack_000050_0 = load_u64(local_3, 0x20); } return;";
+    assert_eq!(discarded(stacks, handed), 0);
+}

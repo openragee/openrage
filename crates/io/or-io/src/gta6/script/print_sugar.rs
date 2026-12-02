@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use crate::gta6::script::ir::{
-    BinOp, Callee, Expr, ExprSugar, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, Var, Width,
+    BinOp, Callee, Expr, ExprSugar, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, UnOp, Var, Width,
 };
 use crate::gta6::script::passes::closures::{self, Inline};
 use crate::gta6::script::passes::sugar_expressions::delegate_step;
@@ -192,6 +192,18 @@ pub(in crate::gta6::script) fn made_in_place(
             e,
         } => match &**e {
             Expr::Call { args, .. } => (args, true),
+            _ => return None,
+        },
+        // A setter's value, written last: `x.P = made` or `x[i] = made`.
+        Expr::Sugar {
+            kind: ExprSugar::Property,
+            e,
+        } => match &**e {
+            Expr::Call {
+                args,
+                returns: Some(0),
+                ..
+            } if args.last().is_some_and(is) => (args, true),
             _ => return None,
         },
         _ => return None,
@@ -405,6 +417,10 @@ impl Writer<'_> {
             let mut inner = Writer::in_context(&mut text, &cx, &body.head);
             inner.this = Some(Var::Param(0));
             inner.bound = Some(object);
+            inner.lambdas = self.lambdas;
+            inner.sited = (self.lambdas).map_or_else(BTreeSet::new, |all| {
+                crate::gta6::script::print::bound_in_place(body, all, &cx)
+            });
             inner.depth = self.depth + indent;
             let params = inner.params(&body.body);
             let value = match form {
@@ -814,15 +830,51 @@ impl Writer<'_> {
         };
         let whole = matches!(at, Kind::I64 | Kind::U64 | Kind::Unknown);
         let one = matches!(r, Expr::Const(c) if c.bits == 1 && !c.kind.is_float());
+        // ⚠ `~16` is an int below zero, which C# puts in no unsigned place: the place's kind
+        // says the constant's, `~16U` or `~16UL`. Only a bitwise operator, whose bits the sign
+        // of neither side changes, and only one as wide as the place or wider, whose bits the
+        // place then holds the low ones of.
+        let bitwise = matches!(op, BinOp::And | BinOp::Or | BinOp::Xor)
+            && self.options.on(Pass::UnsignedComplement);
+        let declared = match (part, owner) {
+            (Stmt::Assign { target, .. }, _) => self.head.vars.get(target).map(|v| v.kind.clone()),
+            (Stmt::Store { offset, .. }, Some(owner)) => {
+                self.project.field(owner, *offset).map(|f| f.kind.clone())
+            }
+            _ => None,
+        };
+        let unsigned = match (self.sharp && bitwise, declared) {
+            (true, Some(Kind::U32)) => Some("U"),
+            (true, Some(Kind::U64)) if whole => Some("UL"),
+            _ => None,
+        };
+        let complement = match (unsigned, r) {
+            (
+                Some(suffix),
+                Expr::Unary {
+                    op: UnOp::BitNot,
+                    e,
+                },
+            ) => match &**e {
+                Expr::Const(c)
+                    if c.kind.is_integer() && (c.bits as i64) >= 0 && c.bits < 1 << 31 =>
+                {
+                    Some(format!("~{}{suffix}", c.bits))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
         // ⚠ `p->f_10++` is the step of an `int` there, never one of a whole cell.
         let text = match (op, one && typed) {
             (BinOp::Add, true) => format!("{}++", wrap(place, binds, POSTFIX)),
             (BinOp::Sub, true) => format!("{}--", wrap(place, binds, POSTFIX)),
             _ => {
                 // The sign of a cell does not count to an operator that works on whole cells.
-                let right = match whole {
-                    true => self.expr(bits(r), 0),
-                    false => self.expr(r, 0),
+                let right = match (complement, whole) {
+                    (Some(complement), _) => complement,
+                    (None, true) => self.expr(bits(r), 0),
+                    (None, false) => self.expr(r, 0),
                 };
                 format!("{place} {}= {right}", op.symbol())
             }
@@ -857,14 +909,21 @@ impl Writer<'_> {
             _ => return None,
         };
         let text = self.simple(store);
+        // The field's integer says the reading a cast of the value would.
+        let implied = match self.sharp {
+            true => self.field_implied(owner, store),
+            false => None,
+        };
         let value = match (
             self.constant_for(Some(owner), store),
+            implied,
             self.left_whole(owner, store),
         ) {
-            (Some(value), _) => value,
+            (Some(value), ..) => value,
+            (None, Some(value), _) => assigned(&text, &base, *offset).map(|_| value)?,
             // The statement is still one the plain form writes as this store.
-            (None, Some(value)) => assigned(&text, &base, *offset).map(|_| value)?,
-            (None, None) => assigned(&text, &base, *offset)?.to_owned(),
+            (None, None, Some(value)) => assigned(&text, &base, *offset).map(|_| value)?,
+            (None, None, None) => assigned(&text, &base, *offset)?.to_owned(),
         };
         let name = self.field_name(Some(owner), *offset);
         Some((format!("{base}.{name} = {value}"), 1))
@@ -909,6 +968,9 @@ impl Writer<'_> {
         // A value of a field of an enum is the member a list names for it.
         if let Kind::Value { ty, .. } = &field.kind {
             let key = TypeKey::of_name(ty).filter(|_| self.options.on(Pass::Kinds));
+            if self.options.on(Pass::Enums) {
+                return key.and_then(|key| self.enum_value(key, c.bits));
+            }
             return key.and_then(|key| self.enum_member(key, c.bits));
         }
         if bytes > 2 {
@@ -1167,14 +1229,19 @@ impl Writer<'_> {
         let narrow = matches!(at, Kind::I32 | Kind::U32);
         let large = (values.iter().flatten()).any(|label| label.unsigned_abs() > 0x1_0000);
         let texts = self.kind_of(bits(value)) == Kind::Hash && self.options.on(Pass::HashText);
-        let labels = match (self.sharp && narrow && large, texts) {
-            (false, _) => Labels::Decimal,
-            (true, false) => Labels::Hex,
-            (true, true) => Labels::Hashes,
+        let all: Vec<i64> = values.iter().flatten().copied().collect();
+        let enumerated = self.enum_labels_of(value, &all).filter(|_| narrow);
+        let labels = match (enumerated, self.sharp && narrow && large, texts) {
+            (Some(labels), ..) => labels,
+            (None, false, _) => Labels::Decimal,
+            (None, true, false) => Labels::Hex,
+            (None, true, true) => Labels::Hashes,
         };
         let subject = match labels {
             Labels::Decimal => self.value(value),
-            Labels::Hex | Labels::Hashes | Labels::Members(_) => self.as_uint(value).0,
+            Labels::Members(_) if !self.options.on(Pass::Enums) => self.as_uint(value).0,
+            Labels::Members(_) | Labels::Read(_) => self.enum_subject(value, labels),
+            Labels::Hex | Labels::Hashes => self.as_uint(value).0,
         };
         let written = |of: &Vec<i64>| -> Vec<String> {
             of.iter().map(|label| self.label(*label, labels)).collect()

@@ -86,10 +86,37 @@ pub enum Pass {
     InPlace,
     Tests,
     HashValues,
+    NativeTypes,
+    Tails,
+    Locals,
+    AsyncLocals,
+    ImpliedCasts,
+    SlotNames,
+    SlotLikely,
+    WidenedInts,
+    Enums,
+    StatedRoles,
+    AcrossNames,
+    ShapeNames,
+    FilledLocals,
+    FieldRefs,
+    Inlined,
+    CaseBodies,
+    ImpliedThis,
+    DefaultLast,
+    Modifiers,
+    DeclaredUsed,
+    HeadLay,
+    UnsignedComplement,
+    TruthOps,
+    ZeroInit,
+    FileClass,
+    ListForeach,
+    Accessors,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 52] = [
+    pub const ALL: [Pass; 79] = [
         Pass::Values,
         Pass::Escape,
         Pass::Forward,
@@ -142,6 +169,33 @@ impl Pass {
         Pass::InPlace,
         Pass::Tests,
         Pass::HashValues,
+        Pass::NativeTypes,
+        Pass::Tails,
+        Pass::Locals,
+        Pass::AsyncLocals,
+        Pass::ImpliedCasts,
+        Pass::SlotNames,
+        Pass::SlotLikely,
+        Pass::WidenedInts,
+        Pass::Enums,
+        Pass::StatedRoles,
+        Pass::AcrossNames,
+        Pass::ShapeNames,
+        Pass::FilledLocals,
+        Pass::FieldRefs,
+        Pass::Inlined,
+        Pass::CaseBodies,
+        Pass::ImpliedThis,
+        Pass::DefaultLast,
+        Pass::Modifiers,
+        Pass::DeclaredUsed,
+        Pass::HeadLay,
+        Pass::UnsignedComplement,
+        Pass::TruthOps,
+        Pass::ZeroInit,
+        Pass::FileClass,
+        Pass::ListForeach,
+        Pass::Accessors,
     ];
 
     /// The four passes `decompile` has always run.
@@ -202,6 +256,33 @@ impl Pass {
             Pass::InPlace => "in-place",
             Pass::Tests => "tests",
             Pass::HashValues => "hash-values",
+            Pass::NativeTypes => "native-types",
+            Pass::Tails => "tails",
+            Pass::Locals => "locals",
+            Pass::AsyncLocals => "async-locals",
+            Pass::ImpliedCasts => "implied-casts",
+            Pass::SlotNames => "slot-names",
+            Pass::SlotLikely => "slot-likely",
+            Pass::WidenedInts => "widened-ints",
+            Pass::Enums => "enums",
+            Pass::StatedRoles => "stated-roles",
+            Pass::AcrossNames => "across-names",
+            Pass::ShapeNames => "shape-names",
+            Pass::FilledLocals => "filled-locals",
+            Pass::FieldRefs => "field-refs",
+            Pass::Inlined => "inlined",
+            Pass::CaseBodies => "case-bodies",
+            Pass::ImpliedThis => "implied-this",
+            Pass::DefaultLast => "default-last",
+            Pass::Modifiers => "modifiers",
+            Pass::DeclaredUsed => "declared-used",
+            Pass::HeadLay => "head-lay",
+            Pass::UnsignedComplement => "unsigned-complement",
+            Pass::TruthOps => "truth-ops",
+            Pass::ZeroInit => "zero-init",
+            Pass::FileClass => "file-class",
+            Pass::ListForeach => "list-foreach",
+            Pass::Accessors => "accessors",
         }
     }
 
@@ -211,20 +292,21 @@ impl Pass {
 
     /// The lowest level whose output the pass belongs to: a reconstruction of a source construct is `Source`.
     pub fn level(self) -> Level {
-        match self >= Pass::Fields {
+        // ⚠ The file's form is the structured level's too, which wrote it before the pass was named.
+        match self >= Pass::Fields && self != Pass::FileClass {
             true => Level::Source,
             false => Level::Structured,
         }
     }
 
-    fn bit(self) -> u64 {
+    fn bit(self) -> u128 {
         1 << self as u32
     }
 }
 
 /// A set of passes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct PassSet(u64);
+pub struct PassSet(u128);
 
 impl PassSet {
     pub fn of(passes: &[Pass]) -> PassSet {
@@ -304,7 +386,6 @@ impl Pass {
     /// The names no pass reads yet: each is taken wherever a pass is named, and rebuilds nothing.
     // ⚠ Kept by hand: a pass that starts to read one of these names takes it out of here.
     pub const INERT: &'static [Pass] = &[
-        Pass::Iterators,
         Pass::Wait,
         Pass::LocalFunctions,
         Pass::Nullable,
@@ -316,6 +397,72 @@ impl Pass {
     /// Whether any pass reads the name yet.
     pub fn rebuilds(self) -> bool {
         !Pass::INERT.contains(&self)
+    }
+}
+
+impl Pass {
+    /// Whether the pass writes a likely reading, of a value's bits or of its use, which the `exact` profile leaves out.
+    pub fn likely(self) -> bool {
+        matches!(
+            self,
+            Pass::Floats
+                | Pass::Tests
+                | Pass::HashValues
+                | Pass::SlotLikely
+                | Pass::RoleNames
+                | Pass::NativeParams
+                | Pass::StatedRoles
+                | Pass::AcrossNames
+                | Pass::ShapeNames
+                | Pass::WidenedInts
+                | Pass::FilledLocals
+                | Pass::FieldRefs
+                | Pass::Inlined
+        )
+    }
+}
+
+/// Which readings the source level writes: `source` also the likely ones, `exact` only what the code or a list states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Profile {
+    Source,
+    Exact,
+}
+
+impl Profile {
+    pub const ALL: [Profile; 2] = [Profile::Source, Profile::Exact];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::Source => "source",
+            Profile::Exact => "exact",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Profile> {
+        Profile::ALL
+            .into_iter()
+            .find(|profile| profile.name() == name)
+    }
+}
+
+impl Options {
+    /// These options under `profile`: under `exact`, every pass of a likely reading is off.
+    pub fn profiled(self, profile: Profile) -> Options {
+        match profile {
+            Profile::Source => self,
+            Profile::Exact => (Pass::ALL.into_iter())
+                .filter(|pass| pass.likely())
+                .fold(self, Options::without),
+        }
+    }
+
+    /// The profile the passes on make: `exact` where no pass of a likely reading is on.
+    pub fn profile(&self) -> Profile {
+        match self.passes.iter().any(Pass::likely) {
+            true => Profile::Source,
+            false => Profile::Exact,
+        }
     }
 }
 

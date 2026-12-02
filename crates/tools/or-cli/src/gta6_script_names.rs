@@ -1,5 +1,6 @@
-//! `script names-search` and `script natives --unnamed`: what the names of compiled GTA VI
-//! programs a word search proves, and which unnamed natives a list would name the most calls of.
+//! `script names-search`, `script names-rank` and `script natives --unnamed`: what the names of
+//! compiled GTA VI programs a word search proves, which ids an export still writes as numbers by
+//! how often, and which unnamed natives a list would name the most calls of.
 //!
 //! ⚠ **A search names nothing by 32 bits.** A type, a field and a program state two hashes of one
 //! name, and a join of words is kept only where both are its own; the list written proves each
@@ -23,6 +24,12 @@ use or_io::gta6::script::program::Program;
 use or_io::gta6::script::{Names, Project};
 use serde_json::json;
 
+#[path = "gta6_script_names_rank.rs"]
+mod rank;
+
+#[path = "gta6_script_names_texts.rs"]
+mod texts;
+
 /// The rounds a search runs where none is asked for: each feeds the words of what the last found to the next.
 const ROUNDS: usize = 3;
 
@@ -34,6 +41,9 @@ const TOP: usize = 200;
 
 const USAGE: &str = "usage: openrage-cli script names-search <program|folder>... [--words <file>]... \
      [--names <file>]... [--join <n>] [--candidates <n>] [--rounds <n>] [--threads <n>] [-o <file>]\n       \
+     openrage-cli script names-rank <export-folder> [--programs <folder>] [--names <file>]... \
+     [--threads <n>] [-o <file>]\n       \
+     openrage-cli script names-texts <export-folder> [--by-place] [--threads <n>] [-o <file>]\n       \
      openrage-cli script natives --unnamed <program|folder>... [--names <file>]... \
      [--natives-db <file>]... [--project <file>] [--threads <n>] [--json] [-o <file>]";
 
@@ -41,6 +51,8 @@ const USAGE: &str = "usage: openrage-cli script names-search <program|folder>...
 #[derive(Default)]
 struct Asked {
     paths: Vec<PathBuf>,
+    /// The folders of compiled programs `names-rank` counts the calls of slots in.
+    compiled: Vec<PathBuf>,
     words: Vec<PathBuf>,
     names: Vec<PathBuf>,
     natives: Vec<PathBuf>,
@@ -52,12 +64,14 @@ struct Asked {
     threads: usize,
     json: bool,
     unnamed: bool,
+    by_place: bool,
 }
 
 /// Runs the verb where the arguments name one of the two; `None` leaves them to the rest of `script`.
 pub fn run(args: &[String]) -> Option<ExitCode> {
     let verb = args.first().map(String::as_str)?;
-    if verb != "names-search" && !(verb == "natives" && args.iter().any(|a| a == "--unnamed")) {
+    let named = matches!(verb, "names-search" | "names-rank" | "names-texts");
+    if !named && !(verb == "natives" && args.iter().any(|a| a == "--unnamed")) {
         return None;
     }
     let asked = match asked(&args[1..]) {
@@ -69,6 +83,8 @@ pub fn run(args: &[String]) -> Option<ExitCode> {
     }
     let done = match verb {
         "names-search" => names_search(&asked),
+        "names-rank" => names_rank(&asked),
+        "names-texts" => names_texts(&asked),
         _ => unnamed(&asked),
     };
     let put = done.and_then(|text| match &asked.out {
@@ -105,6 +121,7 @@ fn asked(args: &[String]) -> Result<Asked, String> {
             "--names" => asked.names.push(PathBuf::from(value(arg)?)),
             "--natives-db" => asked.natives.push(PathBuf::from(value(arg)?)),
             "--project" => asked.project = Some(PathBuf::from(value(arg)?)),
+            "--programs" => asked.compiled.push(PathBuf::from(value(arg)?)),
             "-o" | "--out" => asked.out = Some(PathBuf::from(value(arg)?)),
             "--join" => asked.join = number(arg, value(arg)?)? as usize,
             "--candidates" => asked.candidates = number(arg, value(arg)?)?,
@@ -112,6 +129,7 @@ fn asked(args: &[String]) -> Result<Asked, String> {
             "--threads" => asked.threads = (number(arg, value(arg)?)? as usize).max(1),
             "--json" => asked.json = true,
             "--unnamed" => asked.unnamed = true,
+            "--by-place" => asked.by_place = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             path => asked.paths.push(PathBuf::from(path)),
         }
@@ -257,6 +275,82 @@ fn names_search(asked: &Asked) -> Result<String, String> {
         if all.complete { "" } else { "; the budget ended a round before its last length" }
     ));
     Ok(all.list())
+}
+
+/// Every constant of eight hex digits the export folder writes that may be a name's hash, by uses; with `--by-place`, the places by the uses of those constants.
+fn names_texts(asked: &Asked) -> Result<String, String> {
+    let [folder] = asked.paths.as_slice() else {
+        return Err(format!("names-texts reads one export folder\n{USAGE}"));
+    };
+    let (constants, files) = texts::count_folder(folder, asked.threads)?;
+    super::super::note(&format!("{files} exported file(s) read"));
+    for line in constants.summary() {
+        super::super::note(&line);
+    }
+    Ok(match asked.by_place {
+        true => constants.by_place(),
+        false => constants.table(),
+    })
+}
+
+/// Every id the export folder still writes as a number, by kind and uses; with `--programs`, each slot by the type that declares it.
+fn names_rank(asked: &Asked) -> Result<String, String> {
+    let [folder] = asked.paths.as_slice() else {
+        return Err(format!("names-rank reads one export folder\n{USAGE}"));
+    };
+    let (mut ranked, files) = rank::count_folder(folder, asked.threads)?;
+    super::super::note(&format!("{files} exported file(s) read"));
+    if !asked.compiled.is_empty() {
+        let at = asked
+            .project
+            .clone()
+            .unwrap_or_else(|| folder.join(super::PROJECT_FILE));
+        let project = super::project_at(&at)?.1;
+        let supplied = super::lists::supplied(&asked.names, &asked.natives, None)?;
+        let mut names = supplied.names;
+        let (read, refused) = programs(&asked.compiled);
+        for (_, program) in &read {
+            super::bind(&mut names, program);
+        }
+        let programs: Vec<Program> = read.into_iter().map(|(_, p)| p).collect();
+        let options = or_io::gta6::script::Options::default();
+        let derived =
+            or_io::gta6::script::names::slots::derive(&mut names, &programs, &project, &options);
+        super::super::note(&format!("slots: {derived}"));
+        let lines = rank::Lines::of(&programs, &project);
+        let next = AtomicUsize::new(0);
+        let parts: Vec<rank::Ranked> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..asked.threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut mine = Vec::new();
+                        while let Some(p) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            mine.push(rank::count_code(p, &project, &names, &lines));
+                        }
+                        mine
+                    })
+                })
+                .collect();
+            (handles.into_iter())
+                .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+        // The code counts each slot by its declaring type, which the text's slot alone stands for.
+        ranked
+            .uses
+            .retain(|(kind, _), _| *kind != rank::Kind::Method);
+        for part in parts {
+            ranked.take(part);
+        }
+        super::super::note(&format!(
+            "{} program(s) read for the slots, {refused} file(s) passed over",
+            programs.len()
+        ));
+    }
+    for line in ranked.summary() {
+        super::super::note(&line);
+    }
+    Ok(ranked.table())
 }
 
 /// What the calls of one unnamed native are.

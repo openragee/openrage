@@ -11,7 +11,7 @@ use super::bindings::{requirements, BindingError, Requirement};
 use super::store::Matched;
 
 /// What a pass's modules cannot be built into a pipeline for.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum PipelineError {
     #[error("no {0:?} entry point")]
     NoEntryPoint(ShaderStage),
@@ -345,73 +345,28 @@ pub fn position_w_as_direct3d(module: &mut naga::Module, backend: wgpu::Backend)
     }
 }
 
-/// A render pipeline from the vertex stage `vertex` and, when given, the pixel stage `fragment`, with `layout` or one the device derives from the modules.
+/// Options for building a pass or render pipeline.
+#[derive(Debug, Clone, Default)]
+pub struct PipelineDesc<'a> {
+    pub target: Target,
+    pub draw: DrawState,
+    /// When set, meshes are read from the file-layout vertex buffers `fed` describes in place of the packed buffer.
+    pub fed: Option<&'a Matched>,
+}
+
+/// A render pipeline from the vertex stage `vertex` and, when given, the pixel stage `fragment`, with `layout` or one the device derives from the modules, configured by `desc`.
 ///
-/// The vertex buffer is the packed one [`vertex_layout`] describes and the colour targets are [`fragment_targets`]'s, and a pass that writes no colour gets a depth target, since a pipeline needs one. With `depth_test`, the pipeline tests and writes depth, a nearer surface winning. A pair the device refuses is reported through the device's own error scopes and not here.
+/// The vertex buffer is the packed one [`vertex_layout`] describes (or `desc.fed` when set), with per-instance inputs in slot 1 when `desc.draw.instance_locations` is non-empty, and the colour targets are [`fragment_targets_in`]'s. A pass that writes no colour gets a depth target, since a pipeline needs one. With `desc.draw.depth_tested`, the pipeline tests and writes depth, a nearer surface winning. A pair the device refuses is reported through the device's own error scopes and not here.
 pub fn create_render_pipeline(
     device: &wgpu::Device,
     vertex: &naga::Module,
     fragment: Option<&naga::Module>,
     layout: Option<&wgpu::PipelineLayout>,
-    depth_test: bool,
+    desc: &PipelineDesc<'_>,
 ) -> Result<wgpu::RenderPipeline, PipelineError> {
-    create_render_pipeline_in(
-        device,
-        vertex,
-        fragment,
-        layout,
-        depth_test,
-        &Target::default(),
-    )
-}
-
-/// [`create_render_pipeline`] for the colour and depth targets of `target`.
-pub fn create_render_pipeline_in(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    layout: Option<&wgpu::PipelineLayout>,
-    depth_test: bool,
-    target: &Target,
-) -> Result<wgpu::RenderPipeline, PipelineError> {
-    create_render_pipeline_drawn(
-        device,
-        vertex,
-        fragment,
-        layout,
-        depth_test,
-        target,
-        &DrawState::default(),
-    )
-}
-
-/// [`create_render_pipeline_in`] drawn as `draw` says; the per-vertex buffer is always slot 0, and the per-instance one slot 1 where an input is read per instance.
-pub fn create_render_pipeline_drawn(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    layout: Option<&wgpu::PipelineLayout>,
-    depth_test: bool,
-    target: &Target,
-    draw: &DrawState,
-) -> Result<wgpu::RenderPipeline, PipelineError> {
-    create_render_pipeline_reading(
-        device, vertex, fragment, layout, depth_test, target, draw, None,
-    )
-}
-
-/// [`create_render_pipeline_drawn`] reading the vertex buffers of `fed`, a mesh's as its file lays it, in place of the packed one, where it is given.
-#[allow(clippy::too_many_arguments)]
-fn create_render_pipeline_reading(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    layout: Option<&wgpu::PipelineLayout>,
-    depth_test: bool,
-    target: &Target,
-    draw: &DrawState,
-    fed: Option<&Matched>,
-) -> Result<wgpu::RenderPipeline, PipelineError> {
+    let target = &desc.target;
+    let draw = &desc.draw;
+    let fed = desc.fed;
     let module = |module: &naga::Module| {
         device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
@@ -466,7 +421,7 @@ fn create_render_pipeline_reading(
     let no_colour = fragment_parts
         .as_ref()
         .is_none_or(|(_, _, targets, _)| targets.is_empty());
-    let depth_stencil = if depth_test {
+    let depth_stencil = if draw.depth_tested {
         Some(wgpu::DepthStencilState {
             format: target.depth,
             depth_write_enabled: Some(draw.depth_write.unwrap_or(target.blend.is_none())),
@@ -593,85 +548,16 @@ fn unfiltered(ty: wgpu::BindingType) -> wgpu::BindingType {
     }
 }
 
-/// A pass's pipeline with the bind group layouts its modules ask for, which are the shaders' own and so cannot disagree with them.
+/// A pass's pipeline with the bind group layouts its modules ask for, which are the shaders' own and so cannot disagree with them, configured by `desc`.
 pub fn build_pass_pipeline(
     device: &wgpu::Device,
     vertex: &naga::Module,
     fragment: Option<&naga::Module>,
+    desc: &PipelineDesc<'_>,
 ) -> Result<PassPipeline, PipelineError> {
-    build_pass_pipeline_with(device, vertex, fragment, false)
-}
-
-/// [`build_pass_pipeline`], testing and writing depth when `depth_test`.
-pub fn build_pass_pipeline_with(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    depth_test: bool,
-) -> Result<PassPipeline, PipelineError> {
-    build_pass_pipeline_in(device, vertex, fragment, depth_test, &Target::default())
-}
-
-/// [`build_pass_pipeline_with`] for the colour and depth targets of `target`.
-pub fn build_pass_pipeline_in(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    depth_test: bool,
-    target: &Target,
-) -> Result<PassPipeline, PipelineError> {
-    build_pass_pipeline_drawn(
-        device,
-        vertex,
-        fragment,
-        depth_test,
-        target,
-        &DrawState::default(),
-    )
-}
-
-/// [`build_pass_pipeline_in`] drawn as `draw` says.
-pub fn build_pass_pipeline_drawn(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    depth_test: bool,
-    target: &Target,
-    draw: &DrawState,
-) -> Result<PassPipeline, PipelineError> {
-    build_pass_pipeline_reading(device, vertex, fragment, depth_test, target, draw, None)
-}
-
-/// [`build_pass_pipeline_drawn`] for meshes the store holds as their file lays them: slot 0 is a mesh's own buffer read as `fed` matches it to the vertex stage, and slot 1, where `fed` has defaults, the buffer of them.
-pub fn build_pass_pipeline_fed(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    depth_test: bool,
-    target: &Target,
-    draw: &DrawState,
-    fed: &Matched,
-) -> Result<PassPipeline, PipelineError> {
-    build_pass_pipeline_reading(
-        device,
-        vertex,
-        fragment,
-        depth_test,
-        target,
-        draw,
-        Some(fed),
-    )
-}
-
-fn build_pass_pipeline_reading(
-    device: &wgpu::Device,
-    vertex: &naga::Module,
-    fragment: Option<&naga::Module>,
-    depth_test: bool,
-    target: &Target,
-    draw: &DrawState,
-    fed: Option<&Matched>,
-) -> Result<PassPipeline, PipelineError> {
+    let target = &desc.target;
+    let draw = &desc.draw;
+    let fed = desc.fed;
     let mut stages = vec![(vertex, wgpu::ShaderStages::VERTEX)];
     if let Some(fragment) = fragment {
         stages.push((fragment, wgpu::ShaderStages::FRAGMENT));
@@ -722,16 +608,7 @@ fn build_pass_pipeline_reading(
         bind_group_layouts: &in_order,
         immediate_size: 0,
     });
-    let pipeline = create_render_pipeline_reading(
-        device,
-        vertex,
-        fragment,
-        Some(&pipeline_layout),
-        depth_test,
-        target,
-        draw,
-        fed,
-    )?;
+    let pipeline = create_render_pipeline(device, vertex, fragment, Some(&pipeline_layout), desc)?;
     let vertex_entry = entry_of(vertex, ShaderStage::Vertex)?;
     let streams = vertex_streams(vertex, vertex_entry, &draw.instance_locations)?;
     let (colour_formats, writes_depth) = match fragment {
@@ -748,6 +625,7 @@ fn build_pass_pipeline_reading(
         }
         None => (Vec::new(), false),
     };
+    let depth_test = draw.depth_tested;
     let depth = depth_test || writes_depth || colour_formats.is_empty() || draw.depth_attachment;
     Ok(PassPipeline {
         pipeline,

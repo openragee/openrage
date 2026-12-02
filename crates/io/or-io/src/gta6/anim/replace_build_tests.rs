@@ -91,7 +91,7 @@ fn walk(
         if c.bodies == BODIES || Instant::now() > until {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     walk(file, keys, &child, (depth + 1, until), c);

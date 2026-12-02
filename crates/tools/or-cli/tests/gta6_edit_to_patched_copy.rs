@@ -41,8 +41,8 @@ use or_io::container::rpf::gta6_kinds::{kind_label, PLAIN_FILE};
 use or_io::container::rpf::{
     gta6_patch::{plan_patch_with, OPTIMAL_CAP},
     open_at, plan_patch, read_rpf9_body, write_planned_copy, write_rpf9_resource, BodyPatch,
-    Gta6Class, Gta6Context, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, PatchRefusal,
-    Rpf9BodyKind, Rpf9Form, Rpf9Role, Rpf9Sections, RpfArchive, GTA6_SNAPSHOT_ENV, RPF9_SLOT,
+    Gta6Context, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, PatchRefusal, Rpf9BodyKind,
+    Rpf9Form, Rpf9Role, Rpf9Sections, RpfArchive, GTA6_SNAPSHOT_ENV, RPF9_SLOT,
 };
 use or_io::gta6::headerless::{
     read_dictionary, read_drawable, read_drawable_with_bound, write_dictionary_textures,
@@ -214,7 +214,7 @@ fn walk_p_form(w: &mut Walk, file: &mut File, mount: &Gta6Mount) {
         }
         let row20 =
             (mount.archive.entry_extra(e.index as usize)).is_some_and(|x| x.nested.is_some());
-        if row20 || e.kind() == Some(Gta6Class::NestedArchive) {
+        if row20 || e.is_nested_archive() {
             continue;
         }
         let Some(end) = stored_end(mount, e).filter(|&end| end <= P_FORM_PREFIX_CAP) else {
@@ -245,7 +245,7 @@ fn walk(w: &mut Walk, file: &mut File, mount: &Gta6Mount, chain: &[u64], depth: 
         if w.done() {
             return;
         }
-        if e.kind() == Some(Gta6Class::NestedArchive) {
+        if e.is_nested_archive() {
             let near = mount.absolute_start(e).is_some_and(|s| s < PREFIX_CAP);
             if near && depth < MAX_DEPTH && nested < NESTED_PER_ARCHIVE {
                 nested += 1;

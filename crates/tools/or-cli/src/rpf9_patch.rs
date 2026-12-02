@@ -780,7 +780,7 @@ mod tests {
         let bytes = std::fs::read(&out).unwrap();
         let mount = Gta6Mount::open_root(&mut Cursor::new(&bytes[..]), &keys).expect("it reopens");
         let read = mount
-            .read_entry(Cursor::new(&bytes[..]), &mount.archive.entries[1])
+            .read_entry(&mut Cursor::new(&bytes[..]), &mount.archive.entries[1])
             .expect("the body reads");
         assert_eq!(read, new);
         assert_eq!(bytes.len(), before.len());

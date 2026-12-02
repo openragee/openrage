@@ -296,9 +296,10 @@ pub fn cmd_names(args: &[String]) -> ExitCode {
             return crawl::ControlFlow::Continue(());
         }
         census.name_tables += 1;
-        match found.read().and_then(|bytes| {
-            or_io::gta5::data::nametable::parse(&bytes).map_err(|e| e.to_string())
-        }) {
+        match found
+            .read()
+            .and_then(|bytes| or_io::gta5::data::nametable::parse(&bytes))
+        {
             Ok(table) => {
                 census.table_names += table.names.len();
                 census.skipped_entries += table.skipped.len();

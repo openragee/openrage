@@ -17,7 +17,7 @@ use crate::container::paging::chunk_map::DatResourceSizeInfo;
 
 use super::builder::RSC_VIRTUAL_LEAF_SIZE;
 use super::header::{
-    DatResourceFileHeader, DatResourceFileType, DAT_RESOURCE_HEADER_SIZE, DAT_RESOURCE_MAGIC,
+    version_nibbles, DatResourceFileHeader, DAT_RESOURCE_HEADER_SIZE, DAT_RESOURCE_MAGIC,
 };
 use super::versions_registry::{ResourceType, TitleId};
 
@@ -149,7 +149,8 @@ impl Rsc7Seal {
 /// reproduces one. Only the second can be byte-identical, and conflating
 /// them is how RBM's gate would quietly stop holding.
 pub struct Authoring<'a> {
-    pub file_type: DatResourceFileType,
+    pub file_type: Option<ResourceType>,
+    pub explicit_version: Option<u32>,
     pub generation: Generation,
     /// The bucket layout the packer produced, when there is one.
     pub virtual_sizes: Option<&'a DatResourceSizeInfo>,
@@ -158,9 +159,21 @@ pub struct Authoring<'a> {
 }
 
 impl<'a> Authoring<'a> {
-    pub fn new(file_type: DatResourceFileType, compression: Compression) -> Self {
+    pub fn new(file_type: ResourceType, compression: Compression) -> Self {
         Self {
-            file_type,
+            file_type: Some(file_type),
+            explicit_version: None,
+            generation: Generation::Gen8,
+            virtual_sizes: None,
+            physical_sizes: None,
+            compression,
+        }
+    }
+
+    pub fn for_version(version: u32, compression: Compression) -> Self {
+        Self {
+            file_type: None,
+            explicit_version: Some(version),
             generation: Generation::Gen8,
             virtual_sizes: None,
             physical_sizes: None,
@@ -182,6 +195,14 @@ impl<'a> Authoring<'a> {
         self.physical_sizes = physical_sizes;
         self
     }
+
+    fn effective_version(&self) -> u32 {
+        if let Some(version) = self.explicit_version {
+            return version;
+        }
+        self.file_type
+            .map_or(0, |ft| ft.effective_version_for(self.generation))
+    }
 }
 
 impl Rsc7 {
@@ -191,11 +212,11 @@ impl Rsc7 {
         virtual_data: Vec<u8>,
         physical_data: Vec<u8>,
     ) -> Result<Vec<u8>> {
+        let file_version = spec.effective_version();
         match spec.virtual_sizes {
             Some(virtual_sizes) => super::header::DatResourceWriter::write_with_size_info_for(
                 super::header::ResourceWriteOptions {
-                    file_type: spec.file_type,
-                    generation: spec.generation,
+                    file_version,
                     virtual_size_info: virtual_sizes,
                     physical_size_info: spec.physical_sizes,
                     compression: spec.compression,
@@ -204,7 +225,7 @@ impl Rsc7 {
                 physical_data,
             ),
             None => super::header::DatResourceWriter::write(
-                spec.file_type,
+                file_version,
                 virtual_data,
                 physical_data,
                 spec.compression,
@@ -243,8 +264,7 @@ impl Rsc7 {
             what: "Invalid data".into(),
             why: format!("{virtual_len} bytes is past what an RSC7 page size can state"),
         })?;
-        let (virtual_nibble, physical_nibble) =
-            DatResourceFileType::Custom(version).version_nibbles();
+        let (virtual_nibble, physical_nibble) = version_nibbles(version);
         let virtual_sizes = super::builder::DatResourceSizes::single_chunk(
             len,
             RSC_VIRTUAL_LEAF_SIZE,
@@ -341,7 +361,7 @@ mod tests {
     fn a_sealed_resource() -> (Vec<u8>, Vec<u8>) {
         let virtual_data = vec![0xAB; 8192];
         let bytes = super::super::header::DatResourceWriter::write(
-            super::super::header::DatResourceFileType::Ydr,
+            YDR_FILE_VERSION,
             virtual_data,
             Vec::new(),
             Compression::fast(),

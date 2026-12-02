@@ -18,6 +18,23 @@ impl AppState {
         self.gfx_movie(doc)?.save_swf().map_err(|e| e.to_string())
     }
 
+    /// Write the movie's SWF bytes to a picker-chosen `path`, gated by the edit gate.
+    pub fn export_gfx_swf(
+        &mut self,
+        swf: &[u8],
+        path: &std::path::Path,
+    ) -> Result<Option<String>, String> {
+        match self.gate_permits(Some(path)) {
+            super::GateOutcome::Proceed => {}
+            super::GateOutcome::Refused => return Ok(None),
+            super::GateOutcome::Confirm(_) => {
+                return Err(super::gta6_modding::mod_package::in_game_folder(path));
+            }
+        }
+        std::fs::write(path, swf).map_err(|e| format!("Export failed: {e}"))?;
+        Ok(Some(format!("Wrote {}", path.display())))
+    }
+
     /// Replace the movie with the one an SWF file's bytes hold; a refused SWF changes nothing.
     pub fn gfx_import_swf(&mut self, doc: DocumentId, swf: &[u8]) -> Result<(), String> {
         let imported = GfxMovie::open(swf).map_err(|e| e.to_string())?;

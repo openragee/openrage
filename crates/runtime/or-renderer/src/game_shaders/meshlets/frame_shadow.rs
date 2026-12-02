@@ -183,12 +183,12 @@ fn march_block(axes: &Axes, eye: Vec3) -> [u8; MARCH_BYTES] {
 /// bucket; then two words a tile more, the second of which the step marks where a tile's
 /// filter ran wide, for the lighting to rebuild its pixels' shares. `Err` for a frame of more
 /// tiles a side than a word numbers.
-fn tiles(size: (u32, u32)) -> Result<Vec<u32>, String> {
+fn tiles(size: (u32, u32)) -> Result<Vec<u32>, super::MeshletError> {
     let (across, down) = (size.0.div_ceil(TILE_PIXELS), size.1.div_ceil(TILE_PIXELS));
     if across > MOST_TILES || down > MOST_TILES {
-        return Err(format!(
+        return Err(super::MeshletError::Other(format!(
             "the frame is {across} by {down} tiles and the shadow's program numbers {MOST_TILES} a side"
-        ));
+        )));
     }
     let listed = (0..down).flat_map(|y| (0..across).map(move |x| x | y << 8 | CLOUDS << 16));
     let unmarked = std::iter::repeat_n(0, 2 * (across * down) as usize);
@@ -261,7 +261,7 @@ impl Cast {
         (depth, record, lights): (&wgpu::TextureView, &wgpu::Buffer, &wgpu::Buffer),
         made: &mut Made,
         size: (u32, u32),
-    ) -> Result<Self, String> {
+    ) -> Result<Self, super::MeshletError> {
         // The step reads the cascades' block as constants and as a buffer of words.
         let block = |label, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {

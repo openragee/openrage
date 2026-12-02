@@ -8,8 +8,7 @@ pub mod rpf;
 
 pub use paging::{DatResource, PgRscBuilder, FIXED_PHYSICAL_BASE, FIXED_VIRTUAL_BASE, NULL_PTR};
 pub use resource::{
-    dat_compress, dat_decompress, DatResourceFileType, ResourceEnvelope, ResourceType, Rsc7,
-    Rsc7Seal,
+    dat_compress, dat_decompress, version_nibbles, ResourceEnvelope, ResourceType, Rsc7, Rsc7Seal,
 };
 #[cfg(feature = "crypto")]
 pub use rpf::{

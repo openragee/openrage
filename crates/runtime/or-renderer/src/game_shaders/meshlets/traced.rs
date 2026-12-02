@@ -70,10 +70,14 @@ impl MeshletScene {
     }
 
     /// The traced writer's arena rewritten for `posed`, the model's triangles where a pose puts them.
-    pub fn refit_traced(&self, posed: &[Triangle]) -> Result<(), String> {
+    pub fn refit_traced(&self, posed: &[Triangle]) -> Result<(), super::MeshletError> {
         match self.traced.borrow_mut().as_mut() {
-            Some(traced) => traced.refit(posed).map_err(|e| e.to_string()),
-            None => Err("no traced writer is set".to_owned()),
+            Some(traced) => traced
+                .refit(posed)
+                .map_err(|e| super::MeshletError::Other(e.to_string())),
+            None => Err(super::MeshletError::Other(
+                "no traced writer is set".to_owned(),
+            )),
         }
     }
 

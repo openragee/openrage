@@ -39,13 +39,13 @@ impl Found<'_> {
     /// ⚠ Lazy on purpose: a crawl of a retail install visits about 400,000
     /// files, and a visitor that wants the bytes of a dozen of them must not
     /// pay for the rest.
-    pub fn read(&self) -> Result<Vec<u8>, String> {
+    pub fn read(&self) -> Result<Vec<u8>, or_io::Error> {
         match self.source {
-            Source::Loose(path) => std::fs::read(path).map_err(|e| e.to_string()),
+            Source::Loose(path) => std::fs::read(path).map_err(or_io::Error::Io),
             Source::Entry {
                 archive,
                 entry_index,
-            } => archive.read_entry(entry_index).map_err(|e| e.to_string()),
+            } => archive.read_entry(entry_index),
         }
     }
 

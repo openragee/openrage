@@ -558,7 +558,7 @@ mod tests {
 
         use or_io::container::rpf::gta6_chunk_table::entry_chunks;
         use or_io::container::rpf::{
-            plan_patch, BodyPatch, Gta6Class, Gta6Entry, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV,
+            plan_patch, BodyPatch, Gta6Entry, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV,
         };
 
         const TEXT_TABLE: u32 = 0x6F;
@@ -647,7 +647,7 @@ mod tests {
                 if w.patched || w.refused.len() >= TRIES || w.started.elapsed() > DEADLINE {
                     return;
                 }
-                if e.kind() == Some(Gta6Class::NestedArchive) {
+                if e.is_nested_archive() {
                     if depth < DEPTH {
                         if let Ok(child) = mount.open_nested(&mut w.file, e, w.keys) {
                             walk(w, &child, depth + 1);

@@ -5,7 +5,7 @@ use super::deferred::{Inputs, Screen, DEPTH_STENCIL_FORMAT, HDR_FORMAT};
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::{linear, point};
-use super::screen::{unit_quad, ScreenError, ScreenPass, Space, Written};
+use super::screen::{unit_quad, ScreenError, ScreenPass, ScreenPassDesc, Space, Written};
 use super::stand_in::Provided;
 use super::targets::render_target;
 use super::tone::Tone;
@@ -249,12 +249,14 @@ impl BloomPass {
                 device,
                 queue,
                 pack,
-                EFFECT,
-                TECHNIQUE,
-                pass,
-                &target(blend),
-                draw,
-                Space::Unit,
+                &ScreenPassDesc {
+                    effect: EFFECT,
+                    technique: TECHNIQUE,
+                    pass,
+                    target: target(blend),
+                    draw: draw.clone(),
+                    space: Space::Unit,
+                },
                 &mut |_, _| None,
             )
         };

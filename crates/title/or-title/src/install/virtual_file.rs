@@ -13,6 +13,35 @@ use or_io::container::rpf::RpfArchive;
 
 use crate::vfs::is_archive_segment;
 
+/// Why reading a virtual file from an install failed.
+#[derive(Debug, thiserror::Error)]
+pub enum VirtualFileError {
+    #[error("cannot read {}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("cannot open {}: {source}", path.display())]
+    OpenArchive {
+        path: PathBuf,
+        #[source]
+        source: or_io::Error,
+    },
+    #[error("cannot open {name}: {source}")]
+    OpenNested {
+        name: String,
+        #[source]
+        source: or_io::Error,
+    },
+    #[error("cannot read {path} from its archive: {source}")]
+    ReadEntry {
+        path: String,
+        #[source]
+        source: or_io::Error,
+    },
+}
+
 /// The bytes of the file at `path` below the install at `root`, decoded as the explorer reads them; `None` when the install holds no file there.
 ///
 /// An archive that cannot be opened is an error and not a missing file, since a person with no keys
@@ -21,7 +50,7 @@ pub fn read_virtual_file(
     root: &Path,
     path: &str,
     keys: &Arc<dyn RpfCryptoProvider>,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Vec<u8>>, VirtualFileError> {
     let parts: Vec<&str> = path
         .split(['/', '\\'])
         .filter(|part| !part.is_empty())
@@ -57,7 +86,7 @@ fn descend(
     root: &Path,
     parts: &[&str],
     keys: &Arc<dyn RpfCryptoProvider>,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Vec<u8>>, VirtualFileError> {
     let mut dir = root.to_path_buf();
     for (at, part) in parts.iter().enumerate() {
         let Some(next) = child(&dir, part) else {
@@ -71,20 +100,20 @@ fn descend(
         if rest.is_empty() {
             return std::fs::read(&next)
                 .map(Some)
-                .map_err(|e| format!("cannot read {}: {e}", next.display()));
+                .map_err(|source| VirtualFileError::Io { path: next, source });
         }
         if !is_archive_segment(part) {
             return Ok(None);
         }
         let archive = RpfArchive::open_with(&next, Arc::clone(keys))
-            .map_err(|e| format!("cannot open {}: {e}", next.display()))?;
+            .map_err(|source| VirtualFileError::OpenArchive { path: next, source })?;
         return inside(&Arc::new(archive), rest);
     }
     Ok(None)
 }
 
 /// The file `rest` names inside `archive`, going into a nested archive when the path goes through one.
-fn inside(archive: &Arc<RpfArchive>, rest: &[&str]) -> Result<Option<Vec<u8>>, String> {
+fn inside(archive: &Arc<RpfArchive>, rest: &[&str]) -> Result<Option<Vec<u8>>, VirtualFileError> {
     if let Some(entry) = archive.find(&rest.join("/")) {
         if archive
             .node_for_entry(entry)
@@ -95,7 +124,10 @@ fn inside(archive: &Arc<RpfArchive>, rest: &[&str]) -> Result<Option<Vec<u8>>, S
         return archive
             .read_entry(entry)
             .map(Some)
-            .map_err(|e| format!("cannot read {} from its archive: {e}", rest.join("/")));
+            .map_err(|source| VirtualFileError::ReadEntry {
+                path: rest.join("/"),
+                source,
+            });
     }
     for (at, part) in rest.iter().enumerate().take(rest.len().saturating_sub(1)) {
         if !is_archive_segment(part) {
@@ -106,7 +138,10 @@ fn inside(archive: &Arc<RpfArchive>, rest: &[&str]) -> Result<Option<Vec<u8>>, S
         };
         let nested = archive
             .open_nested(entry)
-            .map_err(|e| format!("cannot open {part}: {e}"))?;
+            .map_err(|source| VirtualFileError::OpenNested {
+                name: (*part).to_string(),
+                source,
+            })?;
         return inside(&Arc::new(nested), &rest[at + 1..]);
     }
     Ok(None)
@@ -153,7 +188,7 @@ mod tests {
     }
 
     fn read(root: &Path, path: &str) -> Result<Option<Vec<u8>>, String> {
-        read_virtual_file(root, path, &keys())
+        read_virtual_file(root, path, &keys()).map_err(|e| e.to_string())
     }
 
     #[test]

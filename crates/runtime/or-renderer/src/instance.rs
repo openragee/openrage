@@ -14,16 +14,16 @@ pub const UNSUPPORTED: &str =
 /// [`BACKENDS`], or those of them `WGPU_BACKEND` names.
 ///
 /// # Errors
-/// [`UNSUPPORTED`], where the variable names none of them.
-pub fn backends_from_env() -> Result<wgpu::Backends, &'static str> {
+/// [`crate::RenderError::UnsupportedBackend`] with [`UNSUPPORTED`], where the variable names none of them.
+pub fn backends_from_env() -> Result<wgpu::Backends, crate::RenderError> {
     supported(wgpu::Backends::from_env())
 }
 
-fn supported(named: Option<wgpu::Backends>) -> Result<wgpu::Backends, &'static str> {
+fn supported(named: Option<wgpu::Backends>) -> Result<wgpu::Backends, crate::RenderError> {
     match named {
         None => Ok(BACKENDS),
         Some(named) if named.intersects(BACKENDS) => Ok(named & BACKENDS),
-        Some(_) => Err(UNSUPPORTED),
+        Some(_) => Err(crate::RenderError::UnsupportedBackend(UNSUPPORTED)),
     }
 }
 
@@ -80,20 +80,31 @@ pub fn find_dxc() -> Option<PathBuf> {
     beside.or_else(on_path).or_else(in_sdk)
 }
 
-/// Puts the folder of `dxc` on `PATH` where it holds a `dxil.dll`, which the compiler loads by name.
+/// Preloads `dxil.dll` beside `dxc` on Windows so `dxcompiler.dll` resolves it by name without
+/// mutating the process `PATH` environment variable after worker threads have started.
+#[cfg(windows)]
 fn expose_dxil(dxc: &Path) {
-    let Some(dir) = dxc.parent().filter(|dir| dir.join(DXIL).is_file()) else {
+    use std::os::windows::ffi::OsStrExt;
+    let Some(dxil) = dxc
+        .parent()
+        .map(|dir| dir.join(DXIL))
+        .filter(|f| f.is_file())
+    else {
         return;
     };
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if std::env::split_paths(&path).any(|held| held == dir) {
-        return;
+    let wide: Vec<u16> = dxil.as_os_str().encode_wide().chain(Some(0)).collect();
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(lp_lib_file_name: *const u16) -> *mut std::ffi::c_void;
     }
-    let dirs = std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&path));
-    if let Ok(joined) = std::env::join_paths(dirs) {
-        std::env::set_var("PATH", joined);
+    // SAFETY: `wide` is a valid NUL-terminated UTF-16 path; `LoadLibraryW` is thread-safe.
+    unsafe {
+        LoadLibraryW(wide.as_ptr());
     }
 }
+
+#[cfg(not(windows))]
+fn expose_dxil(_dxc: &Path) {}
 
 /// The compiler Direct3D 12 is given: the one `WGPU_DX12_COMPILER` names, else DXC where
 /// [`find_dxc`] finds it, else FXC, which refuses shaders that are valid (a gradient inside a

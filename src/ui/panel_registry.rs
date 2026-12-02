@@ -114,7 +114,9 @@ fn live() -> &'static RwLock<PanelRegistry> {
 // ⚠ Refuses an id already present rather than replacing it, unlike the other
 // three registries, so a plugin cannot supersede a builtin panel.
 pub fn register(panel: &'static dyn Panel) -> bool {
-    let mut registry = live().write().expect("panel registry poisoned");
+    let mut registry = live()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if registry.get(panel.id()).is_some() {
         return false;
     }
@@ -123,7 +125,10 @@ pub fn register(panel: &'static dyn Panel) -> bool {
 }
 
 pub fn get(id: PanelId) -> Option<&'static dyn Panel> {
-    live().read().expect("panel registry poisoned").get(id)
+    live()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(id)
 }
 
 /// A `PanelId` for a name read from outside the program.
@@ -135,17 +140,27 @@ pub fn get(id: PanelId) -> Option<&'static dyn Panel> {
 /// unknown name and not one per load. The caller is what bounds how many
 /// distinct names can arrive — see `src/ui/dock_layout.rs`.
 pub fn intern(id: &str) -> PanelId {
-    if let Some(panel) = live().read().expect("panel registry poisoned").resolve(id) {
+    if let Some(panel) = live()
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .resolve(id)
+    {
         return panel.id();
     }
 
     static LEAKED: OnceLock<RwLock<HashMap<String, PanelId>>> = OnceLock::new();
     let leaked = LEAKED.get_or_init(|| RwLock::new(HashMap::new()));
 
-    if let Some(found) = leaked.read().expect("intern table poisoned").get(id) {
+    if let Some(found) = leaked
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(id)
+    {
         return found;
     }
-    let mut table = leaked.write().expect("intern table poisoned");
+    let mut table = leaked
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     table
         .entry(id.to_string())
         .or_insert_with(|| Box::leak(id.to_string().into_boxed_str()))
@@ -155,7 +170,7 @@ pub fn intern(id: &str) -> PanelId {
 pub fn all() -> Vec<&'static dyn Panel> {
     live()
         .read()
-        .expect("panel registry poisoned")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .panels()
         .collect()
 }

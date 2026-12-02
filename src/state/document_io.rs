@@ -302,7 +302,7 @@ pub(super) fn parse_payload(
             .map_err(|e| format!("Parse error: {}", e)),
         DocumentKind::Rpf => {
             let name = path.file_name().and_then(|n| n.to_str());
-            RpfArchive::from_bytes_with(name, data.to_vec(), crypto)
+            RpfArchive::from_bytes_with(data.to_vec(), name, crypto)
                 .map_err(|e| e.to_string())
                 .and_then(RpfDocument::new)
                 .map(DocPayload::Rpf)

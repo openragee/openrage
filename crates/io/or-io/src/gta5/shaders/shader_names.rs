@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 type NameMap = Arc<HashMap<u32, Arc<str>>>;
 
@@ -19,22 +19,21 @@ where
         map.insert(hash, Arc::from(s.into_boxed_str()));
     }
     let new_table = Arc::new(map);
-    if let Ok(mut slot) = table().write() {
-        *slot = new_table;
-    }
+    *table().write().unwrap_or_else(PoisonError::into_inner) = new_table;
 }
 
 pub fn lookup(hash: u32) -> Option<Arc<str>> {
-    let snapshot = table().read().ok()?.clone();
+    let snapshot = table()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     snapshot.get(&hash).cloned()
 }
 
 pub fn len() -> usize {
-    table().read().map(|t| t.len()).unwrap_or(0)
+    table().read().unwrap_or_else(PoisonError::into_inner).len()
 }
 
 pub fn clear() {
-    if let Ok(mut slot) = table().write() {
-        *slot = Arc::new(HashMap::new());
-    }
+    *table().write().unwrap_or_else(PoisonError::into_inner) = Arc::new(HashMap::new());
 }

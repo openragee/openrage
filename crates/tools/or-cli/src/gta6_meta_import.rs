@@ -3,9 +3,8 @@
 //! resource that `rpf scan-open` reads at offset 0.
 
 use std::fs;
-use std::io::Cursor;
 
-use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9Sections};
+use or_io::container::rpf::Rpf9Sections;
 use or_io::meta::binary::layout::ContainerLayout;
 use or_io::meta::binary::rbm::gta6::open;
 use or_io::meta::binary::rbm::gta6_grow_tree::write_grown;
@@ -23,18 +22,16 @@ pub(crate) fn cmd_scan_from_xml(args: &[String]) -> Result<(), String> {
     if super::navmesh_edit::same_file(path, out) {
         return Err(format!("the output is the input {path}: name another file"));
     }
-    let file = fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
-    let (find, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
-    let sections = Rpf9Sections::of(&find, &bytes)
-        .filter(|s| s.virtual_section.get(0x10..0x14) == Some(b"0DRP"))
-        .ok_or_else(|| format!("the body at {offset:#X} is no headerless GTA VI metadata body"))?;
+    let (_, sections) = super::rpf::open_rpf9_sections(path, offset, limit)?;
+    if sections.virtual_section.get(0x10..0x14) != Some(b"0DRP") {
+        return Err(format!(
+            "the body at {offset:#X} is no headerless GTA VI metadata body"
+        ));
+    }
     let text = fs::read(xml).map_err(|e| format!("read({xml}): {e}"))?;
     let (written, edited) = with_tree(&sections, text)?;
-    let saved = write_rpf9_resource(&written).map_err(|e| e.to_string())?;
     // The file is written only once it reads back to the tree the XML states.
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(&written)?;
     let (reread, _) = open(&back.virtual_section, &back.physical)
         .map_err(|e| format!("the written resource does not read back: {e}"))?;
     // Both trees go through the XML reader, so a value is typed alike on each side.

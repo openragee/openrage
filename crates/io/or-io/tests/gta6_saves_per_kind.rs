@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use flate2::read::ZlibDecoder;
 use or_io::container::rpf::gta6_chunk_table::entry_chunks;
 use or_io::container::rpf::{
-    read_rpf9_body, write_rpf9_resource, Gta6Class, Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys,
+    read_rpf9_body, write_rpf9_resource, Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys,
     Rpf9ArchiveWriter, Rpf9Piece, Rpf9Plan, Rpf9Sections, GTA6_SNAPSHOT_ENV,
 };
 use or_io::gta6::audio_data::stamped;
@@ -442,7 +442,7 @@ fn walk(file: &mut File, keys: &GtaViKeys, mount: &Gta6Mount, path: &mut Vec<u32
         }
         let i = entry.index;
         let what = |path: &[u32]| format!("entry {i} of the archive at {path:?}");
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if path.len() < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     path.push(i);

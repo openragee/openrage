@@ -39,6 +39,27 @@ pub struct Added {
     pub unplaced: Vec<String>,
 }
 
+/// Why importing, learning, forgetting, or creating weapon sources failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    MetadataExtract(String),
+    #[error("{0}")]
+    Decompile(String),
+    #[error("the pack already holds a weapon called {name}")]
+    DuplicateWeapon { name: String },
+    #[error("{0}")]
+    Serialize(String),
+    #[error("{0}")]
+    Model(#[from] crate::model::Error),
+}
+
 /// The extension of a file name, lower case.
 fn extension(name: &str) -> String {
     name.rsplit_once('.')
@@ -46,8 +67,11 @@ fn extension(name: &str) -> String {
 }
 
 /// Make a source of one game file in `folder`, and return its folder; the pack is not told of it ([`learn`] does that).
-pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, Error> {
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let stem_of = file.name.rsplit_once('.').map_or(file.name, |(s, _)| s);
     match extension(file.name).as_str() {
         "meta" => or_source::metadata::extract(
@@ -63,11 +87,13 @@ pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, String> {
             },
         )
         .map_err(|problems| {
-            problems
-                .iter()
-                .map(|p| p.message.clone())
-                .collect::<Vec<_>>()
-                .join("; ")
+            Error::MetadataExtract(
+                problems
+                    .iter()
+                    .map(|p| p.message.clone())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
         }),
         _ => game_import::decompile(
             file.bytes,
@@ -78,7 +104,8 @@ pub fn add_one(folder: &Path, file: &Incoming<'_>) -> Result<PathBuf, String> {
                 virtual_path: file.virtual_path.map(str::to_string),
                 ..Origin::default()
             },
-        ),
+        )
+        .map_err(Error::Decompile),
     }
 }
 
@@ -92,9 +119,9 @@ pub struct Learned {
 }
 
 /// Tell the pack of the source folders `made` in `folder`: the weapons their metadata defines join it, and a model or a texture goes to the weapon whose metadata names it.
-pub fn learn(folder: &Path, made: &[PathBuf]) -> Result<Learned, String> {
+pub fn learn(folder: &Path, made: &[PathBuf]) -> Result<Learned, Error> {
     let mut model = if folder.join(crate::model::FILE).is_file() {
-        Weapons::read(folder).map_err(|e| e.to_string())?
+        Weapons::read(folder)?
     } else {
         Weapons::new()
     };
@@ -147,13 +174,13 @@ pub fn learn(folder: &Path, made: &[PathBuf]) -> Result<Learned, String> {
         }
     }
     give_to_their_weapons(folder, &mut model, made, &relative, &mut learned.unplaced);
-    model.write(folder).map_err(|e| e.to_string())?;
+    model.write(folder)?;
     Ok(learned)
 }
 
 /// Take the source folders `gone` (names of the module's folder, with `/`) out of every weapon that names them, and the weapons left with no source because of it out of the pack.
-pub fn forget(folder: &Path, gone: &[String]) -> Result<bool, String> {
-    let mut model = Weapons::read(folder).map_err(|e| e.to_string())?;
+pub fn forget(folder: &Path, gone: &[String]) -> Result<bool, Error> {
+    let mut model = Weapons::read(folder)?;
     let before = model.clone();
     for weapon in &mut model.weapons {
         weapon.sources.retain(|source| !gone.contains(source));
@@ -167,18 +194,21 @@ pub fn forget(folder: &Path, gone: &[String]) -> Result<bool, String> {
     if model == before {
         return Ok(false);
     }
-    model.write(folder).map_err(|e| e.to_string())?;
+    model.write(folder)?;
     Ok(true)
 }
 
 /// Make a source of each of `incoming` in `folder`, and add the weapons they define and give the rest to their weapons.
-pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, Error> {
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let mut added = Added::default();
     for file in incoming {
         match add_one(folder, file) {
             Ok(dir) => added.made.push(dir),
-            Err(why) => added.refused.push((file.name.to_string(), why)),
+            Err(why) => added.refused.push((file.name.to_string(), why.to_string())),
         }
     }
     let learned = learn(folder, &added.made)?;
@@ -255,13 +285,16 @@ fn give_to_their_weapons(
 }
 
 /// A weapon called `name` in a metadata source of its own, a `CWeaponInfo` with every member its declaration names: the id the pack gives it, and the source folder.
-pub fn new_weapon(folder: &Path, name: &str) -> Result<(String, PathBuf), String> {
+pub fn new_weapon(folder: &Path, name: &str) -> Result<(String, PathBuf), Error> {
     use or_io::decl::File;
     use or_io::meta::typed::weapon::{CWeaponInfo, CWeaponInfoBlob, CWeaponInfoBlobInfos, InfoAny};
 
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let mut model = if folder.join(crate::model::FILE).is_file() {
-        Weapons::read(folder).map_err(|e| e.to_string())?
+        Weapons::read(folder)?
     } else {
         Weapons::new()
     };
@@ -270,7 +303,9 @@ pub fn new_weapon(folder: &Path, name: &str) -> Result<(String, PathBuf), String
         .iter()
         .any(|w| w.name.eq_ignore_ascii_case(name))
     {
-        return Err(format!("the pack already holds a weapon called {name}"));
+        return Err(Error::DuplicateWeapon {
+            name: name.to_string(),
+        });
     }
     let stem = name.to_ascii_lowercase();
     let mut info = CWeaponInfo::default();
@@ -281,7 +316,9 @@ pub fn new_weapon(folder: &Path, name: &str) -> Result<(String, PathBuf), String
     let mut blob = CWeaponInfoBlob::default();
     blob.name = stem.clone();
     blob.infos.push(group);
-    let bytes = blob.to_bytes().map_err(|e| e.to_string())?;
+    let bytes = blob
+        .to_bytes()
+        .map_err(|e| Error::Serialize(e.to_string()))?;
     let dir = or_source::metadata::extract(
         &bytes,
         &stem,
@@ -295,11 +332,13 @@ pub fn new_weapon(folder: &Path, name: &str) -> Result<(String, PathBuf), String
         },
     )
     .map_err(|problems| {
-        problems
-            .iter()
-            .map(|p| p.message.clone())
-            .collect::<Vec<_>>()
-            .join("; ")
+        Error::MetadataExtract(
+            problems
+                .iter()
+                .map(|p| p.message.clone())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
     })?;
     let mut weapon = Weapon::new(name);
     weapon.sources.push(
@@ -308,7 +347,7 @@ pub fn new_weapon(folder: &Path, name: &str) -> Result<(String, PathBuf), String
     );
     let id = weapon.id.clone();
     model.weapons.push(weapon);
-    model.write(folder).map_err(|e| e.to_string())?;
+    model.write(folder)?;
     Ok((id, dir))
 }
 

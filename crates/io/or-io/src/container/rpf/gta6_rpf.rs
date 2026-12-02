@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock};
 use super::archive::{RpfArchive, RpfBackend, RpfSource};
 use super::crypto::{CryptoTarget, RpfCryptoProvider, TocDecryptOutcome};
 use super::entry::{Compressor, RpfBinaryEntry, RpfDirectoryEntry, RpfEntry};
-use super::gta6_archive::{Gta6Class, Gta6Entry, NameResolver};
+use super::gta6_archive::{Gta6Entry, NameResolver};
 use super::gta6_mount::{open_at, Gta6Mount};
 use super::header::{RpfEncryption, RpfHeader};
 use super::layout::{Input, Toc};
@@ -249,7 +249,7 @@ const EXTENSIONS: &[(&str, &str)] = &[
 /// The kind of an entry: a 24-byte row's class byte wins over a 20-byte row's type code, and a row
 /// whose class says archive is one only when its body begins one. `None` where no table names it.
 fn row_kind(entry: &Gta6Entry, type_code: Option<u32>, archive: bool) -> Option<Rpf9Kind> {
-    if !archive && entry.kind() == Some(Gta6Class::NestedArchive) {
+    if !archive && entry.is_nested_archive() {
         return None;
     }
     let label = super::gta6_kinds::Gta6Kind::of(entry.class, type_code)?.label();
@@ -322,8 +322,8 @@ fn leaf<R: Read + Seek>(mount: &Gta6Mount, src: &mut R, at: usize, entry: &Gta6E
         u64::from(row.virtual_size & !0xF) + u64::from(row.flags & !0xF)
     };
     let real = entry.real.or(row.map(sections)).unwrap_or(0);
-    let archive = entry.kind() == Some(Gta6Class::NestedArchive)
-        && mount.entry_begins_archive(src, entry).unwrap_or(false);
+    let archive =
+        entry.is_nested_archive() && mount.entry_begins_archive(src, entry).unwrap_or(false);
     Leaf {
         segments: segments(entry, archive),
         offset: entry.start,
@@ -649,7 +649,7 @@ mod tests {
     fn leaves(entries: &[Gta6Entry]) -> Vec<Leaf> {
         (entries.iter())
             .map(|e| {
-                let archive = e.kind() == Some(Gta6Class::NestedArchive);
+                let archive = e.is_nested_archive();
                 Leaf {
                     segments: segments(e, archive),
                     offset: e.start,

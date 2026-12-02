@@ -176,6 +176,17 @@ impl AppState {
         stream: usize,
         wav: Option<PathBuf>,
     ) -> Result<(), String> {
+        if let Some(ref path) = wav {
+            match self.gate_permits(Some(path)) {
+                crate::state::GateOutcome::Proceed => {}
+                crate::state::GateOutcome::Refused => return Ok(()),
+                crate::state::GateOutcome::Confirm(_) => {
+                    return Err(crate::state::gta6_modding::mod_package::in_game_folder(
+                        path,
+                    ));
+                }
+            }
+        }
         let groups = or_media::awc::opus_groups(self.awc_file(doc)?, stream);
         let groups = groups.map_err(|e| e.to_string())?;
         let doing = if wav.is_some() {

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use or_io::container::rpf::gta6_container_write::Rpf9NewBody;
 use or_io::container::rpf::{
     gta6_patch::copy_ticking, gta6_patch::write_planned_copy_with, gta6_patch::OPTIMAL_CAP,
-    read_rpf9_body, write_rpf9_resource, BodyForm, Gta6Class, Gta6Mount, GtaViKeys, PatchPlan,
+    read_rpf9_body, write_rpf9_resource, BodyForm, Gta6Kind, Gta6Mount, GtaViKeys, PatchPlan,
     Rpf9ArchiveWriter, Rpf9Sections, RpfEntry, RpfVersion, RPF9_MAGIC, RPF9_SLOT,
 };
 use or_io::container::RpfArchive;
@@ -569,7 +569,7 @@ pub(crate) fn chains<R: Read + Seek>(
             }
         }
         for entry in entries {
-            let (Some(start), Some(len), Some(Gta6Class::NestedArchive)) =
+            let (Some(start), Some(len), Some(Gta6Kind::Archive)) =
                 (mount.absolute_start(entry), entry.stored, entry.kind())
             else {
                 continue;

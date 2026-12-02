@@ -20,8 +20,7 @@ use std::time::{Duration, Instant};
 
 use or_io::container::rpf::gta6_chunk_table::entry_chunks;
 use or_io::container::rpf::{
-    read_rpf9_body, Gta6Class, Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys, Rpf9Sections,
-    GTA6_SNAPSHOT_ENV,
+    read_rpf9_body, Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys, Rpf9Sections, GTA6_SNAPSHOT_ENV,
 };
 use or_io::gta6::headerless::{reshape_bound_body, BoundHolder, BoundReshape};
 use or_test_support::skip_install;
@@ -298,7 +297,7 @@ fn walk(file: &mut File, keys: &GtaViKeys, mount: &Gta6Mount, depth: usize, st: 
         if Instant::now() > st.until {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     walk(file, keys, &child, depth + 1, st);

@@ -379,7 +379,7 @@ fn a_text_row_of_the_build_saved_from_its_document_reads_back_from_a_patched_cop
             let held = (mount.archive.entries.iter())
                 .find(|e| e.index == entry)
                 .expect("the entry is kept");
-            let read = (mount.read_entry(Cursor::new(&copy), held)).expect("the body reads");
+            let read = (mount.read_entry(&mut Cursor::new(&copy), held)).expect("the body reads");
             assert_eq!(read, body, "the copy reads the edit back");
             return;
         }

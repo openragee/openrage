@@ -14,9 +14,7 @@ use std::time::{Duration, Instant};
 
 use or_io::awc::replace::{opus_peak_windows, NotInExtent, Refused};
 use or_io::awc::{AwcChunkKind, AwcFile, AwcKey, AwcStream, Codec};
-use or_io::container::rpf::{
-    plan_patch, BodyPatch, Gta6Class, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV,
-};
+use or_io::container::rpf::{plan_patch, BodyPatch, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_test_support::skip_install;
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
@@ -242,7 +240,7 @@ fn walk(file: &mut File, keys: &GtaViKeys, mount: &Gta6Mount, depth: usize, st: 
         if st.done() {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     walk(file, keys, &child, depth + 1, st);

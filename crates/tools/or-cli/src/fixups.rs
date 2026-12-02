@@ -358,7 +358,7 @@ where
 }
 
 /// A Legacy ped component `.ydd` made into a prop `.ydd`: carried into `frame`, laid out and shaded as the stock props `opaque` and `alpha` are (`doctor::prop`).
-pub fn as_prop_bytes(
+pub fn convert_to_prop_bytes(
     data: &[u8],
     opaque: &[u8],
     alpha: &[u8],
@@ -376,7 +376,7 @@ pub fn as_prop_bytes(
     let mut said = Vec::new();
     for (i, entry) in file.entries.iter_mut().flatten().enumerate() {
         let (made, report) =
-            or_interchange::doctor::prop::as_prop(&entry.base, &opaque, &alpha, &frame)
+            or_interchange::doctor::prop::convert_to_prop(&entry.base, &opaque, &alpha, &frame)
                 .map_err(|e| e.to_string())?;
         entry.base = made;
         said.push(format!(
@@ -786,13 +786,13 @@ mod tests {
     #[test]
     fn a_legacy_file_without_a_page_map_gets_one_with_the_counts_of_its_flags_and_nothing_else_changes(
     ) {
-        use or_io::container::resource::{Authoring, DatResourceFileType};
+        use or_io::container::resource::{Authoring, ResourceType};
         let mut virtual_data = vec![0u8; 8192];
         virtual_data[0..8].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
         virtual_data[0x40..0x48].copy_from_slice(&0x1234_5678u64.to_le_bytes());
         let physical_data = vec![7u8; 8192];
         let spec = Authoring::new(
-            DatResourceFileType::Ydd,
+            ResourceType::Ydd,
             or_io::container::resource::Compression::default(),
         )
         .for_generation(Generation::Gen8);

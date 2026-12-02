@@ -375,7 +375,7 @@ pub(super) fn add_to_pack(folder: &Path, files: &[PathBuf], watch: &Watch<'_>) -
                     from_game: false,
                     virtual_path: None,
                 };
-                or_particles::import::add_files(folder, &[incoming])
+                or_particles::import::add_files(folder, &[incoming]).map_err(|e| e.to_string())
             });
         match added {
             Err(why) => refused(report, name, why),
@@ -396,7 +396,7 @@ pub(super) fn new_in_pack(folder: &Path, name: &str) -> Report {
     let mut report = Report::default();
     match or_particles::import::new_asset(folder, name) {
         Ok(dir) => made(&mut report, name, dir),
-        Err(why) => refused(&mut report, name, why),
+        Err(why) => refused(&mut report, name, why.to_string()),
     }
     report
 }

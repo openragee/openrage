@@ -75,7 +75,9 @@ fn draws_far(
     let scene = loop {
         let surfaces = std::slice::from_ref(&surface);
         let size = (SIZE, SIZE);
-        match MeshletScene::prepare(device, queue, &mut pipelines, surfaces, size, &frame)? {
+        match MeshletScene::prepare(device, queue, &mut pipelines, surfaces, size, &frame)
+            .map_err(|e| e.to_string())?
+        {
             None => {
                 if std::time::Instant::now() >= deadline {
                     return Err("timed out waiting for MeshletScene::prepare".into());

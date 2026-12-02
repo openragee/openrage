@@ -25,17 +25,10 @@ const CONTENT_CIPHER_TYPE: u16 = 17;
 
 /// `[offset, offset + len)` of `src`.
 fn read_at<R: Read + Seek>(src: &mut R, offset: u64, len: usize) -> Result<Vec<u8>> {
-    src.seek(SeekFrom::Start(offset)).map_err(mount_io)?;
+    src.seek(SeekFrom::Start(offset))?;
     let mut buf = vec![0u8; len];
-    src.read_exact(&mut buf).map_err(mount_io)?;
+    src.read_exact(&mut buf)?;
     Ok(buf)
-}
-
-fn mount_io(source: std::io::Error) -> Error {
-    Error::Invalid {
-        what: "reading an RPF9 archive".into(),
-        why: source.to_string(),
-    }
 }
 
 fn no_entry_row(entry: &Gta6Entry) -> Error {
@@ -116,7 +109,7 @@ impl Gta6Mount {
     /// does not recognise at that start is an error. For a leaf body (a resource, a PSO, a movie); a
     /// nested archive is opened with [`Self::open_nested`], and an enciphered body
     /// (`entry.cipher.is_some()`) is not opened by this.
-    pub fn read_entry<R: Read + Seek>(&self, mut src: R, entry: &Gta6Entry) -> Result<Vec<u8>> {
+    pub fn read_entry<R: Read + Seek>(&self, src: &mut R, entry: &Gta6Entry) -> Result<Vec<u8>> {
         let start = self
             .absolute_start(entry)
             .ok_or_else(|| no_entry_row(entry))?;
@@ -130,13 +123,13 @@ impl Gta6Mount {
             let table = super::gta6_chunk_table::entry_chunks(&self.archive, entry.index as usize)
                 .map_err(|e| body_bad(format!("has a malformed chunk table ({e})")))?;
             if let Some(table) = table {
-                let end = src.seek(SeekFrom::End(0)).map_err(mount_io)?;
+                let end = src.seek(SeekFrom::End(0))?;
                 if start.checked_add(stored).is_none_or(|s| s > end) {
                     return Err(body_bad(
                         "has a stored extent that runs past the source".into(),
                     ));
                 }
-                let body = read_at(&mut src, start, stored as usize)?;
+                let body = read_at(src, start, stored as usize)?;
                 let (data, _, _) = walk_table(&body, &table).map_err(body_bad)?;
                 if data.len() as u64 != real {
                     return Err(body_bad(format!(
@@ -154,25 +147,25 @@ impl Gta6Mount {
             None => start + super::rpf9_scan::RPF9_SLOT,
             Some(_) => start,
         };
-        if let Some(body) = self.deflated_sections(&mut src, entry, at)? {
+        if let Some(body) = self.deflated_sections(src, entry, at)? {
             return Ok(body);
         }
-        if let Some(body) = self.stored_sections(&mut src, entry, at)? {
+        if let Some(body) = self.stored_sections(src, entry, at)? {
             return Ok(body);
         }
-        let found = read_rpf9_body(&mut src, at, limit);
+        let found = read_rpf9_body(&mut *src, at, limit);
         // A sized row with no chunk table whose stored size is its real size, to the slot, holds
         // its body as it is: where no coder's head is found there, the row's own length reads it.
         let slot = super::rpf9_scan::RPF9_SLOT;
         let as_it_is = match (&found, entry.stored, entry.real) {
             (Err(_), Some(stored), Some(real)) if stored == real.next_multiple_of(slot) => {
-                let end = src.seek(SeekFrom::End(0)).map_err(mount_io)?;
+                let end = src.seek(SeekFrom::End(0))?;
                 start.checked_add(real).filter(|body_end| *body_end <= end)
             }
             _ => None,
         };
         if let (Some(_), Some(real)) = (as_it_is, entry.real) {
-            return read_at(&mut src, start, real as usize);
+            return read_at(src, start, real as usize);
         }
         found
             .map(|(_, bytes)| bytes)
@@ -198,7 +191,7 @@ impl Gta6Mount {
             what: "an RPF9 entry body".into(),
             why: format!("entry {} {why}", entry.index),
         };
-        let end = src.seek(SeekFrom::End(0)).map_err(mount_io)?;
+        let end = src.seek(SeekFrom::End(0))?;
         if at.checked_add(stored).is_none_or(|body_end| body_end > end) {
             return Err(refused(
                 "has a stored extent that runs past the source".into(),
@@ -237,7 +230,7 @@ impl Gta6Mount {
         };
         let sections = u64::from(row.virtual_size & !0xF) + u64::from(row.flags & !0xF);
         let slot = super::rpf9_scan::RPF9_SLOT;
-        let end = src.seek(SeekFrom::End(0)).map_err(mount_io)?;
+        let end = src.seek(SeekFrom::End(0))?;
         if row.stored_size() != slot + sections || at.checked_add(sections).is_none_or(|e| e > end)
         {
             return Ok(None);
@@ -254,7 +247,7 @@ impl Gta6Mount {
     /// read — the chunk count and the stored bytes consumed — use [`Self::read_entry_decrypted_report`].
     pub fn read_entry_decrypted<R: Read + Seek>(
         &self,
-        src: R,
+        src: &mut R,
         entry: &Gta6Entry,
         keys: &GtaViKeys,
     ) -> Result<Vec<u8>> {
@@ -278,7 +271,7 @@ impl Gta6Mount {
     /// chunk ending at the next 16-aligned zlib head.
     pub fn read_entry_decrypted_report<R: Read + Seek>(
         &self,
-        mut src: R,
+        src: &mut R,
         entry: &Gta6Entry,
         keys: &GtaViKeys,
     ) -> Result<Gta6DecryptedBody> {
@@ -308,14 +301,14 @@ impl Gta6Mount {
         }
         // Check the stored extent against the source before allocating, so a malformed row cannot
         // force a huge allocation.
-        let end = src.seek(SeekFrom::End(0)).map_err(mount_io)?;
+        let end = src.seek(SeekFrom::End(0))?;
         if body_start.checked_add(stored).is_none_or(|s| s > end) {
             return Err(body_bad(format!(
                 "entry {}'s stored extent runs past the source",
                 entry.index
             )));
         }
-        let mut body = read_at(&mut src, body_start, stored as usize)?;
+        let mut body = read_at(src, body_start, stored as usize)?;
 
         // Decipher only the enciphered ranges, each at its absolute counter. The CTR pass itself holds
         // the key material (`content_decrypt`), so the first failure (a missing key) stops it.
@@ -398,7 +391,7 @@ impl Gta6Mount {
     /// body and is refused.
     pub fn read_entry_deciphered_stored<R: Read + Seek>(
         &self,
-        mut src: R,
+        src: &mut R,
         entry: &Gta6Entry,
         keys: &GtaViKeys,
     ) -> Result<Vec<u8>> {
@@ -427,14 +420,14 @@ impl Gta6Mount {
         }
         // Check the stored extent against the source before allocating, so a malformed row cannot
         // force a huge allocation.
-        let end = src.seek(SeekFrom::End(0)).map_err(mount_io)?;
+        let end = src.seek(SeekFrom::End(0))?;
         if body_start.checked_add(stored).is_none_or(|s| s > end) {
             return Err(body_bad(format!(
                 "entry {}'s stored extent runs past the source",
                 entry.index
             )));
         }
-        let mut body = read_at(&mut src, body_start, stored as usize)?;
+        let mut body = read_at(src, body_start, stored as usize)?;
         let mut cipher_err: Option<Error> = None;
         super::gta6_content::decrypt_extent(
             &mut body,
@@ -766,7 +759,7 @@ mod tests {
         let start = 0x40u64;
         let mut file = vec![0u8; start as usize];
         file.extend_from_slice(&stored);
-        let src = Cursor::new(file);
+        let mut src = Cursor::new(file);
 
         let entry = Gta6Entry {
             index: 3,
@@ -793,7 +786,7 @@ mod tests {
             },
         };
         let got = mount
-            .read_entry_decrypted(src, &entry, &keys)
+            .read_entry_decrypted(&mut src, &entry, &keys)
             .expect("a content entry decrypts and inflates");
         assert_eq!(got, plain, "the body round-trips to its plaintext");
     }
@@ -806,7 +799,7 @@ mod tests {
         let keys = GtaViKeys::parse(&content_snapshot(key_id)).unwrap();
 
         let start = 0x40u64;
-        let src = Cursor::new(vec![0u8; 0x200]);
+        let mut src = Cursor::new(vec![0u8; 0x200]);
         let entry = Gta6Entry {
             index: 5,
             name64: 0,
@@ -832,7 +825,7 @@ mod tests {
             },
         };
         assert!(
-            mount.read_entry_decrypted(src, &entry, &keys).is_err(),
+            mount.read_entry_decrypted(&mut src, &entry, &keys).is_err(),
             "an unrecognised framing tuple must be refused"
         );
     }

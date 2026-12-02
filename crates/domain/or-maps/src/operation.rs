@@ -273,11 +273,11 @@ impl Record {
         archetype.to_value().map(Self).map_err(|e| e.to_string())
     }
 
-    pub(crate) fn as_entity(&self) -> Result<CEntityDefAny, String> {
+    pub(crate) fn to_entity(&self) -> Result<CEntityDefAny, String> {
         CEntityDefAny::from_value(&self.0).map_err(|e| e.to_string())
     }
 
-    fn as_archetype(&self) -> Result<CBaseArchetypeDefAny, String> {
+    fn to_archetype(&self) -> Result<CBaseArchetypeDefAny, String> {
         CBaseArchetypeDefAny::from_value(&self.0).map_err(|e| e.to_string())
     }
 }
@@ -1264,7 +1264,7 @@ fn insert_entities(
     link(total)?;
     container_lods_hold(map, inserted[0])?;
     let records = (sorted.iter())
-        .map(|put| put.record.as_entity())
+        .map(|put| put.record.to_entity())
         .collect::<Result<Vec<_>, _>>()?;
     let children = sorted.iter().flat_map(|put| &put.children);
     if let Some(past) = children.clone().find(|child| **child >= held) {
@@ -1432,7 +1432,7 @@ fn sure_in_map(map: &CMapData, operation: &Operation) -> bool {
         return true;
     };
     // What the operation refuses needs no inverse.
-    let Ok(inserted) = record.as_entity() else {
+    let Ok(inserted) = record.to_entity() else {
         return true;
     };
     let free = |child: &usize| {
@@ -1473,7 +1473,7 @@ fn sure_in_types(types: &CMapTypes, operation: &Operation) -> bool {
         }
         Operation::ReplaceArchetype {
             archetype, record, ..
-        } => match (types.archetypes.get(*archetype), record.as_archetype()) {
+        } => match (types.archetypes.get(*archetype), record.to_archetype()) {
             (Some(held), Ok(replacing)) => {
                 (replacing.name.hash == held.name.hash || !shared(held.name.hash, *archetype))
                     && stay(*archetype, Some(record))
@@ -1662,7 +1662,7 @@ fn change_map(
             }
             let stated = i32::try_from(index)
                 .map_err(|_| format!("entity {index} is past what a LOD link can name"))?;
-            let inserted = record.as_entity()?;
+            let inserted = record.to_entity()?;
             if let Some(past) = children.iter().find(|child| **child >= held) {
                 return Err(format!("child {past} is past the {held} the map holds"));
             }
@@ -1805,7 +1805,7 @@ fn change_map(
             ..
         } => {
             let before = Record::entity(entity_at(map, *entity)?)?;
-            let replacing = record.as_entity()?;
+            let replacing = record.to_entity()?;
             links_hold(&replacing, *entity, map.entities.len())?;
             if let Some(extents) = extents {
                 extents.finite()?;
@@ -1939,7 +1939,7 @@ fn change_types(
                     "archetype {archetype} is past the end of the {held} the type file holds"
                 ));
             }
-            let inserted = record.as_archetype()?;
+            let inserted = record.to_archetype()?;
             if (types.archetypes.iter()).any(|a| a.name.hash == inserted.name.hash) {
                 return Err(once.to_string());
             }
@@ -1956,7 +1956,7 @@ fn change_types(
         } => {
             let held = archetype_at(types, *archetype)?;
             let before = Record::archetype(held)?;
-            let replacing = record.as_archetype()?;
+            let replacing = record.to_archetype()?;
             // A name the file declares twice already is not this operation's to refuse: only a name it would newly share is.
             if replacing.name.hash != held.name.hash
                 && (types.archetypes.iter()).any(|a| a.name.hash == replacing.name.hash)

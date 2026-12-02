@@ -380,12 +380,15 @@ fn advance(
         let (read, device, queue) = (Arc::clone(&read), device.clone(), queue.clone());
         start(move || {
             let stages = table_stages(&*made_before(&read)?)?;
-            FrameLightTables::bake(&device, &queue, &stages)
+            FrameLightTables::bake(&device, &queue, &stages).map_err(|e| e.to_string())
         })
     }));
     let tone = Arc::clone(glue.tone.get_or_insert_with(|| {
         let (read, device) = (Arc::clone(&read), device.clone());
-        start(move || FrameTone::build(&device, &tone_stages(&*made_before(&read)?)?))
+        start(move || {
+            FrameTone::build(&device, &tone_stages(&*made_before(&read)?)?)
+                .map_err(|e| e.to_string())
+        })
     }));
     let Some(scene) = scene.filter(|s| !s.lit_by_game() && glue.given_up.is_none()) else {
         return;
@@ -418,7 +421,7 @@ fn advance(
             let (read, device) = (Arc::clone(&read), device.clone());
             start(move || {
                 let stages = stages_of(&*made_before(&read)?, kind)?;
-                FrameLightPass::build(&device, &stages)
+                FrameLightPass::build(&device, &stages).map_err(|e| e.to_string())
             })
         });
         match peek(slot) {
@@ -445,7 +448,9 @@ fn advance(
     };
     // What the device refuses of the groups is the passes' refusal, and no panic.
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let bound = scene.light_with(device, queue, &built, &tables, &tone);
+    let bound = scene
+        .light_with(device, queue, &built, &tables, &tone)
+        .map_err(|e| e.to_string());
     let refused = pollster::block_on(validation.pop()).map(|error| error.to_string());
     match bound.and(refused.map_or(Ok(()), Err)) {
         Ok(()) => {

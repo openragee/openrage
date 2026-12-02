@@ -2,7 +2,7 @@
 //! and the tree becomes the copy its Save as… wrote; hermetic, with one install-gated check.
 
 use or_io::container::rpf::gta6_kinds::kind_label;
-use or_io::container::rpf::{open_at, Gta6Class, GTA6_SNAPSHOT_ENV};
+use or_io::container::rpf::{open_at, GTA6_SNAPSHOT_ENV};
 use or_io::gta6::text::{read as read_text, TextItem};
 
 use super::*;
@@ -32,7 +32,7 @@ fn text_table_row(build: &Path, keys: &GtaViKeys) -> Option<(PathBuf, u64, u64)>
                 let Some(start) = mount.absolute_start(e).filter(|&s| s < SPAN) else {
                     continue;
                 };
-                if e.kind() == Some(Gta6Class::NestedArchive) {
+                if e.is_nested_archive() {
                     let inner = (depth < 3).then(|| mount.open_nested(&mut file, e, keys));
                     if let Some(Ok(inner)) = inner {
                         stack.push((inner, depth + 1));

@@ -13,7 +13,7 @@ use super::frame::read_back;
 pub use super::frame::Rendered;
 use super::link::match_interpolation;
 use super::pack::{GamePack, PackError};
-use super::pipeline::{build_pass_pipeline, entry_of, vertex_layout, PipelineError};
+use super::pipeline::{build_pass_pipeline, entry_of, vertex_layout, PipelineDesc, PipelineError};
 use super::stand_in::{bind_groups_with, draw_vertices, Provided};
 
 #[derive(Debug, Error)]
@@ -137,7 +137,12 @@ pub fn render_pair(
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let made = (|| {
-        let built = build_pass_pipeline(device, &vertex_module, pixel_module.as_ref())?;
+        let built = build_pass_pipeline(
+            device,
+            &vertex_module,
+            pixel_module.as_ref(),
+            &PipelineDesc::default(),
+        )?;
 
         // What each binding is called, and the layout of the buffer of that name
         let mut names: BTreeMap<(u32, u32), &str> = BTreeMap::new();

@@ -97,7 +97,7 @@ pub use entry::{
 };
 #[cfg(feature = "gta6")]
 pub use gta6_archive::{
-    Gta6Archive, Gta6Cipher, Gta6Class, Gta6Entry, Gta6EntryExtra, Gta6NestedRow, NameResolver,
+    Gta6Archive, Gta6Cipher, Gta6Entry, Gta6EntryExtra, Gta6NestedRow, NameResolver,
     GROUP_CHUNK_RECORD, GROUP_CIPHER, GROUP_CONTENT_HASH, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20,
     GROUP_NAME32, GROUP_NAME64,
 };
@@ -105,6 +105,8 @@ pub use gta6_archive::{
 pub use gta6_container_write::{Rpf9ArchiveWriter, Rpf9Piece, Rpf9Plan};
 #[cfg(feature = "gta6")]
 pub use gta6_keygate::{decode_masked, encode_masked, gate_key, is_masked, MASKED_MAGIC};
+#[cfg(feature = "gta6")]
+pub use gta6_kinds::Gta6Kind;
 #[cfg(feature = "gta6")]
 pub use gta6_mods::{
     apply, list_mods, parse_manifest, revert, write_manifest, ApplyReport, ApplyTarget, ModFolder,

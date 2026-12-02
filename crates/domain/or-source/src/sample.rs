@@ -30,7 +30,7 @@ pub fn textures_of(tag: &str) -> Vec<u8> {
 }
 
 /// The bytes a test writes for the file called `name` whose content the words `tag` stand for: a small valid game file for a `.ydd` or a `.ytd` (the same words, the same bytes), and the words themselves for any other.
-pub fn as_a_game_file(name: &str, tag: &[u8]) -> Vec<u8> {
+pub fn build_game_file(name: &str, tag: &[u8]) -> Vec<u8> {
     let extension = name.rsplit('.').next().map(str::to_ascii_lowercase);
     match extension.as_deref() {
         Some("ydd") => drawables_of(&String::from_utf8_lossy(tag)),

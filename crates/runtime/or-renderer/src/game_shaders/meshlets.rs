@@ -11,10 +11,23 @@ use glam::{Mat4, Vec3};
 use naga::ShaderStage;
 use wgpu::util::DeviceExt;
 
-use super::bindings::{arrayed, Requirement, Resource};
+use super::bindings::{arrayed, BindingError, Requirement, Resource};
 use super::mesh::Image;
-use super::pipeline::{entry_of, fragment_targets_in, Target};
+use super::pipeline::{entry_of, fragment_targets_in, PipelineError, Target};
 use super::targets::render_target;
+
+/// Why building, binding, or running a GTA VI meshlet pass failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MeshletError {
+    #[error(transparent)]
+    Pipeline(#[from] PipelineError),
+    #[error(transparent)]
+    Bindings(#[from] BindingError),
+    #[error("{0}")]
+    DeviceValidation(String),
+    #[error("{0}")]
+    Other(String),
+}
 
 /// The most vertices an instance of a lowered mesh program is drawn with: three corners for
 /// each of the 128 threads of a group.
@@ -110,9 +123,10 @@ fn aids() -> &'static Aids {
 }
 
 /// The stage of WGSL in `file`.
-fn stage_of(file: &str) -> Result<naga::Module, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    naga::front::wgsl::parse_str(&text).map_err(|e| e.emit_to_string(&text))
+fn stage_of(file: &str) -> Result<naga::Module, MeshletError> {
+    let text =
+        std::fs::read_to_string(file).map_err(|e| MeshletError::Other(format!("{file}: {e}")))?;
+    naga::front::wgsl::parse_str(&text).map_err(|e| MeshletError::Other(e.emit_to_string(&text)))
 }
 
 /// The features a device draws a translated pass with, of those its adapter has, and `limits`
@@ -545,13 +559,15 @@ fn required_in(
     device: &wgpu::Device,
     module: &naga::Module,
     group: u32,
-) -> Result<Vec<(Requirement, Option<NonZeroU32>)>, String> {
-    let mut required = arrayed(module).map_err(|e| format!("a binding of a stage is {e}"))?;
+) -> Result<Vec<(Requirement, Option<NonZeroU32>)>, MeshletError> {
+    let mut required = arrayed(module)?;
     if required
         .iter()
         .any(|(r, _)| r.group % 2 != group % 2 || r.group >= GROUPS)
     {
-        return Err("a stage binds outside its groups".to_string());
+        return Err(MeshletError::Other(
+            "a stage binds outside its groups".to_string(),
+        ));
     }
     required.retain(|(r, _)| r.group == group);
     for (requirement, _) in required.iter().filter(|(_, count)| count.is_some()) {
@@ -560,7 +576,9 @@ fn required_in(
             _ => TEXTURE_ARRAYS | BUFFER_ARRAYS,
         };
         if !device.features().contains(needed) {
-            return Err("the device binds no array of textures or buffers".to_string());
+            return Err(MeshletError::Other(
+                "the device binds no array of textures or buffers".to_string(),
+            ));
         }
     }
     Ok(required)
@@ -572,7 +590,7 @@ fn layout_of(
     module: &naga::Module,
     group: u32,
     visibility: wgpu::ShaderStages,
-) -> Result<Option<wgpu::BindGroupLayout>, String> {
+) -> Result<Option<wgpu::BindGroupLayout>, MeshletError> {
     let required = required_in(device, module, group)?;
     if required.is_empty() {
         return Ok(None);
@@ -608,7 +626,7 @@ fn bind(
     layout: &wgpu::BindGroupLayout,
     feeds: &BTreeMap<(u32, u32), Feed>,
     made: &mut shared::Made,
-) -> Result<Group, String> {
+) -> Result<Group, MeshletError> {
     let required = required_in(device, module, group)?;
 
     let (mut buffers, mut textures, mut samplers) = (Vec::new(), Vec::new(), Vec::new());
@@ -728,7 +746,9 @@ fn bind(
                 Bound::Sampler(samplers.len() - 1)
             }
             // A texture a stage writes is one its frame keeps, handed as it is.
-            Resource::StorageTexture { .. } => return Err(NOTHING_KEPT.to_string()),
+            Resource::StorageTexture { .. } => {
+                return Err(MeshletError::Other(NOTHING_KEPT.to_string()));
+            }
         };
         bound.push((*binding, what));
     }
@@ -787,7 +807,7 @@ struct Built {
 
 /// A pass as far as it is built: nothing while a worker builds it, then the pass or why the
 /// device has none.
-type Slot = Arc<Mutex<Option<Result<Arc<Built>, String>>>>;
+type Slot = Arc<Mutex<Option<Result<Arc<Built>, MeshletError>>>>;
 
 /// What a device's driver compiled of the passes, and the file it is kept in between sessions.
 type Compiled = (Arc<wgpu::PipelineCache>, PathBuf);
@@ -917,7 +937,7 @@ impl MeshletPipelines {
         &mut self,
         device: &wgpu::Device,
         surface: &MeshletSurface,
-    ) -> Result<Option<Arc<Built>>, String> {
+    ) -> Result<Option<Arc<Built>>, MeshletError> {
         let key = Self::key(surface);
         if !self.built.contains_key(&key) {
             let folder = self.folder.as_deref();
@@ -945,10 +965,15 @@ impl MeshletPipelines {
                 let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     build_checked(&device, stages, cache, forward, two_sided)
                 }))
-                .unwrap_or_else(|_| Err("building the pass stopped on an internal error".into()));
+                .unwrap_or_else(|_| {
+                    Err(MeshletError::Other(
+                        "building the pass stopped on an internal error".into(),
+                    ))
+                });
                 *theirs.lock().unwrap_or_else(|p| p.into_inner()) = Some(built.map(Arc::new));
             };
-            (workers.run(work)).map_err(|e| format!("no worker to build the pass on: {e}"))?;
+            (workers.run(work))
+                .map_err(|e| MeshletError::Other(format!("no worker to build the pass on: {e}")))?;
             self.built.insert(key, slot);
         }
         let state = self.built[&key].lock().unwrap_or_else(|p| p.into_inner());
@@ -985,7 +1010,7 @@ fn build_checked(
     compiled: Option<&wgpu::PipelineCache>,
     forward: Option<Forward>,
     two_sided: bool,
-) -> Result<Built, String> {
+) -> Result<Built, MeshletError> {
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let started = std::time::Instant::now();
@@ -998,7 +1023,7 @@ fn build_checked(
         });
     }
     if let Some(error) = refused {
-        return Err(error.to_string());
+        return Err(MeshletError::DeviceValidation(error.to_string()));
     }
     built
 }
@@ -1011,10 +1036,12 @@ fn stages_drawn(
     stages: &(Arc<naga::Module>, Arc<naga::Module>),
     aids: &Aids,
     forward: bool,
-) -> Result<(naga::Module, naga::Module), String> {
+) -> Result<(naga::Module, naga::Module), MeshletError> {
     // ⚠ A loop the guard would have refused may never end, and a hardware adapter that waits on one is lost.
     if aids.unguarded && info.device_type != wgpu::DeviceType::Cpu {
-        return Err("an unguarded stage is drawn on a software adapter only".to_string());
+        return Err(MeshletError::Other(
+            "an unguarded stage is drawn on a software adapter only".to_string(),
+        ));
     }
     let mut fragment = match (&aids.pixel, aids.over.as_ref().filter(|_| forward)) {
         (_, Some(file)) | (Some(file), None) => stage_of(file)?,
@@ -1026,7 +1053,7 @@ fn stages_drawn(
         None => (*stages.0).clone(),
     };
     if let Some(why) = crate::instance::refused_by_driver(info, &vertex) {
-        return Err(why);
+        return Err(MeshletError::Other(why));
     }
     Ok((vertex, fragment))
 }
@@ -1061,7 +1088,7 @@ fn build(
     compiled: Option<&wgpu::PipelineCache>,
     forward: Option<Forward>,
     two_sided: bool,
-) -> Result<Built, String> {
+) -> Result<Built, MeshletError> {
     // The two stages come linked: the vertex stage gives the locations the pixel stage takes.
     let (mut vertex, mut fragment) =
         stages_drawn(&device.adapter_info(), &stages, aids(), forward.is_some())?;
@@ -1096,8 +1123,8 @@ fn build(
     });
     let shader =
         |module: &naga::Module| super::kept_dx12::shader(device, module, (&vertex, &fragment));
-    let vertex_entry = entry_of(&vertex, ShaderStage::Vertex).map_err(|e| e.to_string())?;
-    let fragment_entry = entry_of(&fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
+    let vertex_entry = entry_of(&vertex, ShaderStage::Vertex)?;
+    let fragment_entry = entry_of(&fragment, ShaderStage::Fragment)?;
     let vertex_module = shader(&vertex);
     let caster = sun_shadow::caster(
         device,
@@ -1183,8 +1210,8 @@ fn coated(device: &wgpu::Device) -> bool {
 fn formats_of(
     fragment: &naga::Module,
     coat: bool,
-) -> Result<Vec<Option<wgpu::ColorTargetState>>, String> {
-    let entry = entry_of(fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
+) -> Result<Vec<Option<wgpu::ColorTargetState>>, MeshletError> {
+    let entry = entry_of(fragment, ShaderStage::Fragment)?;
     let target = Target {
         colour: wgpu::TextureFormat::Rgba8Unorm,
         depth: DEPTH,
@@ -1192,8 +1219,7 @@ fn formats_of(
         blend: None,
         colour_attachments: None,
     };
-    let (mut targets, _) =
-        fragment_targets_in(fragment, entry, &target).map_err(|e| e.to_string())?;
+    let (mut targets, _) = fragment_targets_in(fragment, entry, &target)?;
     let exported = targets.get(COAT).cloned().flatten();
     targets.truncate(TARGETS);
     if coat {
@@ -1240,11 +1266,11 @@ fn resolve_group(
     targets: &[Option<wgpu::TextureView>],
     depth: &wgpu::TextureView,
     light: &wgpu::Buffer,
-) -> Result<wgpu::BindGroup, String> {
+) -> Result<wgpu::BindGroup, MeshletError> {
     let [Some(colour), Some(normal), Some(specular), Some(ambient), rest @ ..] = targets else {
-        return Err(
+        return Err(MeshletError::Other(
             "the pixel programs do not write the four targets the frame is lit from".into(),
-        );
+        ));
     };
     // A device with no room for the coat's target reads a texel of noughts, which is no coat.
     let none = render_target(
@@ -1410,7 +1436,7 @@ fn draw_of(
     surface: &MeshletSurface,
     built: &Arc<Built>,
     made: &mut shared::Made,
-) -> Result<Draw, String> {
+) -> Result<Draw, MeshletError> {
     let mut draw = Draw {
         at,
         pipeline: built.pipeline.clone(),
@@ -1452,9 +1478,9 @@ impl MeshletScene {
         surfaces: &[MeshletSurface],
         size: (u32, u32),
         frame: &Target,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Option<Self>, MeshletError> {
         if surfaces.is_empty() {
-            return Err("no surface to draw".to_string());
+            return Err(MeshletError::Other("no surface to draw".to_string()));
         }
         // Every pass is asked for before any is waited for, so that they build side by side. A
         // surface whose pass the device has none for, or none yet, is left to the caller; the
@@ -1478,6 +1504,10 @@ impl MeshletScene {
                 return Err(refused.swap_remove(0).1);
             }
         }
+        let refused: Vec<(usize, String)> = refused
+            .into_iter()
+            .map(|(at, why)| (at, why.to_string()))
+            .collect();
         let formats = match passes.first() {
             Some((_, _, built)) => built.formats.clone(),
             // Forward-only scene: the four deferred targets stay cleared (or hold only the
@@ -1488,7 +1518,7 @@ impl MeshletScene {
         let mut made = shared::Made::default();
         for (at, surface, built) in passes {
             if built.formats != formats {
-                return Err(SHAPES.to_string());
+                return Err(MeshletError::Other(SHAPES.to_string()));
             }
             draws.push(draw_of(device, queue, at, surface, &built, &mut made)?);
         }
@@ -1607,7 +1637,7 @@ impl MeshletScene {
         queue: &wgpu::Queue,
         pipelines: &mut MeshletPipelines,
         surfaces: &[MeshletSurface],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, MeshletError> {
         let waited = std::mem::take(&mut self.waiting);
         for at in &waited {
             let Some(surface) = surfaces.get(*at) else {
@@ -1617,14 +1647,16 @@ impl MeshletScene {
                 Ok(Some(built)) if surface.forward.is_some() => {
                     (self.over).take_on(device, queue, *at, surface, &built, &mut self.made)?
                 }
-                Ok(Some(built)) if built.formats != self.formats => return Err(SHAPES.to_string()),
+                Ok(Some(built)) if built.formats != self.formats => {
+                    return Err(MeshletError::Other(SHAPES.to_string()));
+                }
                 Ok(Some(built)) => {
                     let draw = draw_of(device, queue, *at, surface, &built, &mut self.made)?;
                     let place = self.draws.partition_point(|drawn| drawn.at < *at);
                     self.draws.insert(place, draw);
                 }
                 Ok(None) => self.waiting.push(*at),
-                Err(why) => self.refused.push((*at, why)),
+                Err(why) => self.refused.push((*at, why.to_string())),
             }
         }
         let fewer = self.waiting.len() < waited.len();

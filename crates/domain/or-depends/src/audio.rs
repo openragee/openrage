@@ -125,7 +125,7 @@ impl AudioIndex {
             if admitted {
                 match found.read() {
                     Ok(bytes) => out.add_file(&logical, &bytes, key),
-                    Err(e) => out.refused.push((logical, e)),
+                    Err(e) => out.refused.push((logical, e.to_string())),
                 }
             }
             ControlFlow::Continue(())

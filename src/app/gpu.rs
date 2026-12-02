@@ -344,7 +344,7 @@ impl App {
         }
 
         // `WGPU_BACKEND` is honoured, as the start-up notice of FXC tells a person to set it.
-        let backends = or_renderer::instance::backends_from_env().map_err(anyhow::Error::msg)?;
+        let backends = or_renderer::instance::backends_from_env()?;
         let instance =
             wgpu::Instance::new(or_renderer::instance::with_dxc(wgpu::InstanceDescriptor {
                 backends,

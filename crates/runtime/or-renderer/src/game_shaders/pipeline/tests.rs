@@ -81,14 +81,15 @@ fn a_pass_built_with_an_instance_stream_draws_each_instance_where_its_own_values
     let fragment = wgsl(
         "@fragment fn main(@location(0) tint: vec4<f32>) -> @location(0) vec4<f32> { return tint; }",
     );
-    let pass = build_pass_pipeline_drawn(
+    let pass = build_pass_pipeline(
         &device,
         &vertex,
         Some(&fragment),
-        false,
-        &Target::default(),
-        &DrawState {
-            instance_locations: vec![1, 2],
+        &PipelineDesc {
+            draw: DrawState {
+                instance_locations: vec![1, 2],
+                ..Default::default()
+            },
             ..Default::default()
         },
     )

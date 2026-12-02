@@ -14,21 +14,15 @@ pub const FILE: &str = "maps.json";
 pub const FORMAT: &str = "openrage-maps";
 pub const SCHEMA: u32 = 1;
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("{0}: {1}")]
-    Io(String, #[source] std::io::Error),
-    #[error("{0} is not a maps file: {1}")]
-    Json(String, #[source] serde_json::Error),
-    #[error("{0} is not a maps file: its format is `{1}`, not `{FORMAT}`")]
-    Format(String, String),
-    #[error(
-        "{0} was written by a newer OpenRage (schema {1}) than this one reads (schema {SCHEMA})"
-    )]
-    Newer(String, u32),
-    #[error("{0} is not a maps file: the map id {1:?} is not one plain file name")]
-    Id(String, String),
-}
+const SPEC: or_project::content::folder::ModelSpec = or_project::content::folder::ModelSpec {
+    file: FILE,
+    format: FORMAT,
+    schema: SCHEMA,
+    noun: "a maps file",
+    item: "map",
+};
+
+pub use or_project::content::folder::ModelError as Error;
 
 /// The map sets of one module.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,45 +107,29 @@ impl Maps {
     }
 
     pub fn to_json(&self) -> String {
-        let value = serde_json::to_value(self).expect("a maps model is JSON");
-        let mut text = serde_json::to_string_pretty(&value).expect("a JSON value serialises");
-        text.push('\n');
-        text
+        or_project::content::folder::to_canonical_json(self)
     }
 
     pub fn from_json(bytes: &[u8], shown: &str) -> Result<Self, Error> {
-        let model: Self =
-            serde_json::from_slice(bytes).map_err(|e| Error::Json(shown.to_string(), e))?;
-        if model.format != FORMAT {
-            return Err(Error::Format(shown.to_string(), model.format));
-        }
-        if model.schema > SCHEMA {
-            return Err(Error::Newer(shown.to_string(), model.schema));
-        }
         // ⚠ An id is a plain file name: it is how a person's edit names a set, and what the diff of two builds records.
-        if let Some(bad) = model
-            .maps
-            .iter()
-            .find(|m| !or_project::paths::is_component(&m.id))
-        {
-            return Err(Error::Id(shown.to_string(), bad.id.clone()));
-        }
-        Ok(model)
+        or_project::content::folder::from_model_json(
+            bytes,
+            shown,
+            SPEC,
+            |_| {},
+            |m: &Self, f| {
+                m.maps.iter().for_each(|s| f(&s.id));
+            },
+        )
     }
 
     pub fn read(folder: &Path) -> Result<Self, Error> {
-        let path = folder.join(FILE);
-        let shown = path.display().to_string();
-        let bytes = std::fs::read(&path).map_err(|e| Error::Io(shown.clone(), e))?;
-        Self::from_json(&bytes, &shown)
+        or_project::content::folder::read_model(folder, FILE, Self::from_json)
     }
 
     /// Write the model beside its sources: to a temporary file first, so a failure leaves the one that was there.
     pub fn write(&self, folder: &Path) -> Result<(), Error> {
-        let path = folder.join(FILE);
-        let shown = path.display().to_string();
-        or_project::content::folder::write_atomic(&path, &self.to_json())
-            .map_err(|e| Error::Io(shown, e))
+        or_project::content::folder::write_model(self, folder, FILE)
     }
 }
 
@@ -186,12 +164,12 @@ mod tests {
         let newer = model.to_json().replace("\"schema\": 1", "\"schema\": 2");
         assert!(matches!(
             Maps::from_json(newer.as_bytes(), "x"),
-            Err(Error::Newer(..))
+            Err(Error::Newer { .. })
         ));
         let foreign = model.to_json().replace("openrage-maps", "openrage-weapons");
         assert!(matches!(
             Maps::from_json(foreign.as_bytes(), "x"),
-            Err(Error::Format(..))
+            Err(Error::Format { .. })
         ));
     }
 }

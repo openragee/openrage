@@ -990,7 +990,7 @@ fn headless_gpu() -> Result<(std::sync::Arc<wgpu::Device>, std::sync::Arc<wgpu::
 
     // `WGPU_BACKEND` picks the backend, so the same frames are drawn through each one a machine has.
     let instance = wgpu::Instance::new(or_renderer::instance::with_dxc(wgpu::InstanceDescriptor {
-        backends: or_renderer::instance::backends_from_env()?,
+        backends: or_renderer::instance::backends_from_env().map_err(|e| e.to_string())?,
         flags: wgpu::InstanceFlags::default(),
         memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
         backend_options: wgpu::BackendOptions::default(),

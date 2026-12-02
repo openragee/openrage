@@ -1,5 +1,5 @@
 use super::*;
-use crate::game_shaders::pipeline::build_pass_pipeline;
+use crate::game_shaders::pipeline::{build_pass_pipeline, PipelineDesc};
 
 fn wgsl(source: &str) -> naga::Module {
     naga::front::wgsl::parse_str(source).expect("the WGSL parses")
@@ -104,7 +104,7 @@ fn a_depth_stand_in_is_far_so_a_comparison_against_it_finds_nothing_in_the_way()
          }",
     );
     let (pass, error) = refused(&device, || {
-        build_pass_pipeline(&device, &vertex, Some(&fragment))
+        build_pass_pipeline(&device, &vertex, Some(&fragment), &PipelineDesc::default())
     });
     assert_eq!(error, None);
     let pass = pass.expect("the pass builds");
@@ -180,7 +180,8 @@ fn contents_that_do_not_suit_a_resource_are_ignored_and_a_long_buffer_is_cut_to_
     };
     let vertex = wgsl(TEXTURED_PAIR.0);
     let fragment = wgsl(TEXTURED_PAIR.1);
-    let pass = build_pass_pipeline(&device, &vertex, Some(&fragment)).unwrap();
+    let pass =
+        build_pass_pipeline(&device, &vertex, Some(&fragment), &PipelineDesc::default()).unwrap();
     // Texels for the buffer, bytes for the texture, and far too many bytes besides
     let (groups, error) = refused(&device, || {
         bind_groups_with(

@@ -13,7 +13,7 @@ use flate2::{
     Compress, Compression, Decompress, DecompressError, FlushCompress, FlushDecompress, Status,
 };
 
-use super::gta6_archive::{Gta6Class, Gta6Entry};
+use super::gta6_archive::Gta6Entry;
 use super::gta6_chunk_table::{entry_chunks, Chunk};
 use super::gta6_content::{decrypt_extent, framing_reject_reason};
 use super::gta6_mount::{open_at, Gta6Mount};
@@ -448,7 +448,7 @@ fn protected_spans<R: Read + Seek>(
             .entries
             .iter()
             .find(|e| {
-                e.kind() == Some(Gta6Class::NestedArchive)
+                e.is_nested_archive()
                     && matches!((mount.absolute_start(e), e.stored),
                         (Some(s), Some(n)) if s > mount.base && s <= base && base < s + n)
             })
@@ -493,7 +493,7 @@ fn mount_spans<R: Read + Seek>(
         push((names, end));
     }
     for e in &mount.archive.entries {
-        if e.kind() != Some(Gta6Class::NestedArchive) {
+        if !e.is_nested_archive() {
             continue;
         }
         if let Some(start) =
@@ -638,7 +638,7 @@ pub fn every_table_span<R: Read + Seek>(
                 continue;
             };
             // A header past the file's end is not in it; one at or before its parent's would loop.
-            if e.kind() == Some(Gta6Class::NestedArchive)
+            if e.is_nested_archive()
                 && start > mount.base
                 && start + RPF9_HEADER_SIZE as u64 <= file_end
             {
@@ -704,7 +704,7 @@ fn row_chunks<R: Read + Seek>(
     let Some(entry) = mount.archive.entries.get(e as usize) else {
         return Err(no_row);
     };
-    if entry.kind() == Some(Gta6Class::NestedArchive) {
+    if entry.is_nested_archive() {
         return Err(PatchRefusal::NestedArchive { entry: e });
     }
     let Some((at, len, real)) = extent(mount, entry) else {

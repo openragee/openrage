@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read, Seek};
 
-use super::gta6_archive::{Gta6Class, Gta6Entry};
+use super::gta6_archive::Gta6Entry;
 use super::gta6_mount::Gta6Mount;
 use super::rpf9_scan::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun, RPF9_SLOT};
 use super::rpf9_toc::GtaViKeys;
@@ -38,7 +38,7 @@ pub fn navigation_cells<R: Read + Seek>(
     while let Some((mount, depth)) = stack.pop() {
         let extras = mount.archive.entry_extras();
         for (at, entry) in mount.archive.entries.iter().enumerate() {
-            if entry.kind() == Some(Gta6Class::NestedArchive) {
+            if entry.is_nested_archive() {
                 if !mount.entry_begins_archive(src, entry)? {
                     // A ciphered archive's header is not in the clear, and its rows are not read.
                     if entry.cipher.is_some() {

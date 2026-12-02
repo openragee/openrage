@@ -310,7 +310,9 @@ fn trace_once_atlas_engine(rule_name: &str, texture: &str, rows: u32, cols: u32)
     use std::sync::{Mutex, OnceLock};
     static SEEN: OnceLock<Mutex<std::collections::HashSet<(String, String)>>> = OnceLock::new();
     let lock = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
-    let mut seen = lock.lock().unwrap();
+    let mut seen = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if seen.insert((rule_name.to_string(), texture.to_string())) {
         tracing::debug!(
             rule = rule_name,
@@ -331,7 +333,9 @@ fn warn_once_atlas_inference(
     use std::sync::{Mutex, OnceLock};
     static SEEN: OnceLock<Mutex<std::collections::HashSet<(String, String)>>> = OnceLock::new();
     let lock = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
-    let mut seen = lock.lock().unwrap();
+    let mut seen = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if seen.insert((rule_name.to_string(), texture.to_string())) {
         let (rows, cols) = infer_uv_atlas(tex_frame_id_max);
         if table_empty {

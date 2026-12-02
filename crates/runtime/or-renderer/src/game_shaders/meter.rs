@@ -11,7 +11,7 @@ use super::engine::EngineConstants;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::{linear, point};
-use super::screen::{unit_quad, ScreenError, ScreenPass, Space};
+use super::screen::{unit_quad, ScreenError, ScreenPass, ScreenPassDesc, Space};
 use super::stand_in::Provided;
 use super::targets::render_target;
 use crate::recorder::Noted as _;
@@ -267,18 +267,19 @@ impl Meter {
                 blend: None,
                 colour_attachments: Some(1),
             };
-            let draw = DrawState::default();
             let unbound = &mut |_: &str, _: &Requirement| None;
             ScreenPass::new(
                 device,
                 queue,
                 pack,
-                EFFECT,
-                TECHNIQUE,
-                pass,
-                &target,
-                &draw,
-                Space::Unit,
+                &ScreenPassDesc {
+                    effect: EFFECT,
+                    technique: TECHNIQUE,
+                    pass,
+                    target,
+                    draw: DrawState::default(),
+                    space: Space::Unit,
+                },
                 unbound,
             )
         };

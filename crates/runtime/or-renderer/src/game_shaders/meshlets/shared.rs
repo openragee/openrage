@@ -319,7 +319,7 @@ impl MeshletScene {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         surfaces: &[MeshletSurface],
-    ) -> Result<Option<u32>, String> {
+    ) -> Result<Option<u32>, super::MeshletError> {
         let same = |draw: &super::Draw| {
             surfaces.get(draw.at).is_some_and(|surface| {
                 let (vertex, fragment) = &draw.built._of;
@@ -360,7 +360,7 @@ fn rebind_draw(
     draw: &mut super::Draw,
     surface: &MeshletSurface,
     made: &mut Made,
-) -> Result<u32, String> {
+) -> Result<u32, super::MeshletError> {
     let built = Arc::clone(&draw.built);
     let mut rebound = 0;
     for ((group, bound), (was, views)) in draw.groups.iter_mut().zip(&mut draw.bound_by) {

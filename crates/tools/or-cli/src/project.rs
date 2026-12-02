@@ -74,6 +74,11 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    exit_code_of(result)
+}
+
+/// Turn a command `Result<ExitCode, Failure>` into a process `ExitCode`, reporting usage or run errors.
+pub(crate) fn exit_code_of(result: Result<ExitCode, Failure>) -> ExitCode {
     match result {
         Ok(code) => code,
         Err(Usage(message)) => crate::usage_error(&message),
@@ -83,6 +88,40 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     }
 }
+
+/// Load the project at the sole positional path and return the ids of its `kind` modules, or the one `--module` names.
+pub(crate) fn modules_of(
+    positional: &[String],
+    flags: &HashMap<String, String>,
+    kind: ModuleKind,
+    label: &str,
+) -> Result<(Project, Vec<String>), Failure> {
+    let [path] = positional else {
+        return Err(Usage("expected one <project.openrage-proj>".into()));
+    };
+    let project = Project::load(Path::new(path)).map_err(|e| Run(format!("{path}: {e}")))?;
+    for finding in &project.findings {
+        eprintln!("warning: {finding}");
+    }
+    let all: Vec<String> = (project.container.modules.iter())
+        .filter(|m| m.kind == kind)
+        .map(|m| m.id.clone())
+        .collect();
+    let chosen = match flags.get("--module") {
+        Some(id) if all.contains(id) => vec![id.clone()],
+        Some(id) => return Err(Run(format!("{path} has no {label} content `{id}`"))),
+        None => all,
+    };
+    if chosen.is_empty() {
+        return Err(Run(format!("{path} holds no {label} content")));
+    }
+    Ok((project, chosen))
+}
+
+pub(crate) use crate::content_cli::{
+    plan_holds_contribution, run_validation, run_verification, CheckRow, ModuleValidation,
+    ValidationRow,
+};
 
 const USAGE: &str = "Usage:\n  \
          openrage-cli project create <folder> [--name <project>] [--resource <name>]\n                              \

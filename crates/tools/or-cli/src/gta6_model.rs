@@ -3,20 +3,16 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use or_interchange::gltf::read::lod_and_model_in_name;
 use or_interchange::{LodSlot, Mesh, Primitive, Scene};
-use or_io::container::rpf::{
-    read_rpf9_body, write_rpf9_resource, Rpf9BodyKind, Rpf9Role, Rpf9Sections,
-};
+use or_io::container::rpf::{Rpf9Role, Rpf9Sections};
 use or_io::gta6::hash::name_hash32;
-use or_io::gta6::headerless::{
-    read_dictionary, read_drawable, read_drawable_with_bound, read_skeleton_of, Drawable, Entry,
-    Geometry, SkeletonOwner,
-};
+use or_io::gta6::headerless::{read_skeleton_of, Drawable, Geometry, SkeletonOwner};
+
+use super::gta6_import::drawable_of;
 
 mod geometry;
 
@@ -77,33 +73,6 @@ pub fn replace_gta6_model(
     )?;
     lines.extend(notes);
     Ok((out, lines))
-}
-
-/// The drawable a body of `role` holds: its own, a fragment's, or the dictionary entry `entry`.
-fn drawable_of(s: &Rpf9Sections, role: Rpf9Role, entry: Option<u32>) -> Result<Drawable, String> {
-    let (v, p) = (&s.virtual_section, Some(s.physical.as_slice()));
-    match (role, entry) {
-        (Rpf9Role::Drawable, None) => read_drawable(v, p).map_err(|e| e.to_string()),
-        (Rpf9Role::DrawableWithBound, None) => read_drawable_with_bound(v, p)
-            .map(|r| r.drawable)
-            .map_err(|e| e.to_string()),
-        (Rpf9Role::Dictionary, Some(code)) => {
-            let entries = read_dictionary(v, p).map_err(|e| e.to_string())?.entries;
-            (entries.into_iter())
-                .find_map(|(c, e)| match e {
-                    Ok(Entry::Drawable(d)) if c == code => Some(*d),
-                    _ => None,
-                })
-                .ok_or(format!(
-                    "the dictionary holds no drawable under {code:#010X}"
-                ))
-        }
-        (Rpf9Role::Dictionary, None) => {
-            Err("this is a dictionary: --entry <code> names the drawable".into())
-        }
-        (_, Some(_)) => Err("--entry names a dictionary's drawable; this is none".into()),
-        _ => Err("this body is no drawable, fragment or dictionary".into()),
-    }
 }
 
 /// Refuses a glTF that weights a bone the drawable's own skeleton does not hold, by its name.
@@ -354,10 +323,7 @@ struct Options {
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
-    let fill_missing = args.iter().any(|a| a == "--fill-missing");
-    let args: Vec<String> = (args.iter().filter(|a| *a != "--fill-missing"))
-        .cloned()
-        .collect();
+    let (fill_missing, args) = super::rpf::split_flag(args, "--fill-missing");
     let (limit, args) = super::rpf::split_limit(&args)?;
     let (entry, args) = super::rpf::split_value(&args, "--entry")?;
     let (lods, args) = super::rpf::split_value(&args, "--lods")?;
@@ -401,25 +367,16 @@ fn replace(o: &Options) -> Result<Vec<String>, String> {
             "the output is the input {resource}: name a new file"
         ));
     }
-    let file = fs::File::open(&o.resource).map_err(|e| format!("open({resource}): {e}"))?;
-    let (find, bytes) = read_rpf9_body(&file, 0, o.limit).map_err(|e| e.to_string())?;
-    let sections =
-        Rpf9Sections::of(&find, &bytes).ok_or(format!("{resource} is not a loose resource"))?;
-    let role = match find.kind {
-        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
-        _ => None,
-    };
-    let role = role.ok_or(format!("{resource} is no headerless GTA VI resource"))?;
+    let (find, sections) = super::rpf::open_rpf9_sections(&resource, 0, o.limit)?;
+    let role = super::rpf::rpf9_role(&find)
+        .ok_or(format!("{resource} is no headerless GTA VI resource"))?;
     let mesh = o.mesh.to_string_lossy();
     let source = fs::read(&o.mesh).map_err(|e| format!("read({mesh}): {e}"))?;
     let scene = or_interchange::gltf::read::load(o.mesh.as_path(), &source)
         .map_err(|e| format!("{mesh} is not a mesh this can read: {e}"))?;
     let (written, mut lines) = replace_gta6_model(&sections, role, &scene, &o.how)?;
-    let saved = write_rpf9_resource(&written).map_err(|e| e.to_string())?;
     // The file is written only once it reads back as the drawable it was made from.
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(&written)?;
     drawable_of(&back, role, o.how.entry)?;
     fs::write(&o.out, &saved).map_err(|e| format!("write({out}): {e}"))?;
     lines.insert(

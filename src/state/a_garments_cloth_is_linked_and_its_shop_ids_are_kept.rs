@@ -22,7 +22,7 @@ fn write(path: &Path, body: &[u8]) -> PathBuf {
     let name = path
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    std::fs::write(path, or_source::sample::as_a_game_file(&name, body)).unwrap();
+    std::fs::write(path, or_source::sample::build_game_file(&name, body)).unwrap();
     path.to_path_buf()
 }
 

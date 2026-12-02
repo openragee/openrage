@@ -18,7 +18,7 @@ use std::process::ExitCode;
 
 use or_io::container::rpf::gta6_chunk_table::entry_chunks;
 use or_io::container::rpf::{
-    Gta6Class, Gta6Entry, Gta6EntryExtra, Gta6Mount, GtaViKeys, NameResolver,
+    Gta6Entry, Gta6EntryExtra, Gta6Kind, Gta6Mount, GtaViKeys, NameResolver,
 };
 use or_io::meta::{MetaDocument, MetaInstance, SchemaLibrary, Value};
 use serde::Serialize;
@@ -472,7 +472,7 @@ fn body_capped<R: Read + Seek>(
     }
     // A tabled body's stored bytes are its chunks, padded apart: only the table reads them.
     let untabled = matches!(entry_chunks(&mount.archive, entry.index as usize), Ok(None));
-    if let (true, Some(Gta6Class::Media), Some((start, len)), Some(real)) =
+    if let (true, Some(Gta6Kind::File), Some((start, len)), Some(real)) =
         (untabled, entry.kind(), stored, entry.real)
     {
         if real <= len {

@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use or_io::container::rpf::gta6_patch::{every_table_span, read_row_by_chunks};
 use or_io::container::rpf::RPF9_HEADER_SIZE;
-use or_io::container::rpf::{open_at, Gta6Class, Gta6Mount, GtaViKeys, NameResolver};
+use or_io::container::rpf::{open_at, Gta6Mount, GtaViKeys, NameResolver};
 
 use super::patch::PATCHED;
 use super::{load_resolver, take_common, usage, Common};
@@ -310,7 +310,7 @@ fn rows_of(
             };
             let path = format!("{prefix}{}", e.display_name());
             // The same archives `every_table_span` walks; a nested one's bytes are its own rows.
-            if e.kind() == Some(Gta6Class::NestedArchive) {
+            if e.is_nested_archive() {
                 if e.stored.is_some()
                     && start > mount.base
                     && start + RPF9_HEADER_SIZE as u64 <= file_end

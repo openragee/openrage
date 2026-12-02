@@ -10,7 +10,7 @@ use super::mesh::scene::MATERIAL_CLEAR;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::{linear, point};
-use super::screen::{unit_quad, ScreenError, ScreenPass, Space, Written};
+use super::screen::{unit_quad, ScreenError, ScreenPass, ScreenPassDesc, Space, Written};
 use super::stand_in::Provided;
 use super::tone::Tone;
 
@@ -80,55 +80,61 @@ impl ResolvePass {
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            SIMPLE,
-            &target,
-            &DrawState {
-                write_mask: to_screen.then_some(wgpu::ColorWrites::COLOR),
-                ..over_what_was_drawn()
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: SIMPLE,
+                target,
+                draw: DrawState {
+                    write_mask: to_screen.then_some(wgpu::ColorWrites::COLOR),
+                    ..over_what_was_drawn()
+                },
+                space: Space::Unit,
             },
-            Space::Unit,
             &mut |name, requirement| provide(device, inputs, &adaptation_view, name, requirement),
         )?;
         let halo = ScreenPass::new(
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            SIMPLE,
-            &Target {
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::One,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
-                    },
-                    alpha: wgpu::BlendComponent::REPLACE,
-                }),
-                ..target
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: SIMPLE,
+                target: Target {
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::REPLACE,
+                    }),
+                    ..target
+                },
+                draw: DrawState {
+                    write_mask: Some(wgpu::ColorWrites::COLOR),
+                    ..over_what_was_not_drawn()
+                },
+                space: Space::Unit,
             },
-            &DrawState {
-                write_mask: Some(wgpu::ColorWrites::COLOR),
-                ..over_what_was_not_drawn()
-            },
-            Space::Unit,
             &mut |name, requirement| provide(device, inputs, &adaptation_view, name, requirement),
         )?;
         let background = ScreenPass::new(
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            SIMPLE,
-            &target,
-            &DrawState {
-                write_mask: to_screen.then_some(wgpu::ColorWrites::COLOR),
-                ..over_what_was_not_drawn()
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: SIMPLE,
+                target,
+                draw: DrawState {
+                    write_mask: to_screen.then_some(wgpu::ColorWrites::COLOR),
+                    ..over_what_was_not_drawn()
+                },
+                space: Space::Unit,
             },
-            Space::Unit,
             &mut |name, requirement| provide(device, inputs, &adaptation_view, name, requirement),
         )?;
         let black = super::stand_in::uploaded_view(device, queue, 1, 1, &[0, 0, 0, 255], false);
@@ -144,15 +150,17 @@ impl ResolvePass {
                     device,
                     queue,
                     pack,
-                    EFFECT,
-                    TECHNIQUE,
-                    COMPOSITE,
-                    &target,
-                    &DrawState {
-                        write_mask: to_screen.then_some(wgpu::ColorWrites::COLOR),
-                        ..draw
+                    &ScreenPassDesc {
+                        effect: EFFECT,
+                        technique: TECHNIQUE,
+                        pass: COMPOSITE,
+                        target,
+                        draw: DrawState {
+                            write_mask: to_screen.then_some(wgpu::ColorWrites::COLOR),
+                            ..draw
+                        },
+                        space: Space::Unit,
                     },
-                    Space::Unit,
                     &mut |name, requirement| provide_composite(device, &of, name, requirement),
                 )
             };

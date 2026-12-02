@@ -427,17 +427,10 @@ pub(crate) fn clothing_checks(
         .filter(|m| m.kind == ModuleKind::Clothing && output.take.contains(&m.id))
     {
         // ⚠ Planned for the build it was written by, and read through the archives of a pack or a package.
-        let Ok((wardrobe, planned)) =
+        let (wardrobe, planned) =
             or_wardrobe::planned_for(&project.folder(), module, Depth::Digest, output)
-        else {
-            continue;
-        };
-        let theirs = &planned.contribution.files;
-        let held = !theirs.is_empty()
-            && theirs
-                .iter()
-                .all(|f| plan.files.iter().any(|p| p.path == f.path));
-        if !held {
+                .map_err(|e| format!("content `{}`: {e}", module.id))?;
+        if !crate::project::plan_holds_contribution(plan, &planned.contribution.files) {
             continue;
         }
         let files = or_project::built_files(plan, folder)?;

@@ -9,11 +9,12 @@ use or_io::container::rpf::crypto::{
     extract_keys_from_magic, extract_keys_with_snapshot, ExtractionMode,
 };
 use or_io::container::rpf::{
-    extract_rpf9_body, fingerprint_executable, read_rpf9_body, BodyForm, Defrag,
-    ExtractionProgress, Gta5RetailCryptoProvider, KeysCache, NoOpCryptoProvider, Rpf9BodyKind,
-    Rpf9Content, Rpf9Family, Rpf9Header, Rpf9Resource, Rpf9Role, Rpf9Scan, Rpf9ScanFind, Rpf9Walk,
-    Rpf9ZlibRun, RpfArchive, RpfBuilder, RpfCryptoProvider, RpfEncryption, RpfEntry, RpfHeader,
-    RpfNode, RpfVersion, RPF9_HEADER_SIZE, RPF9_MAGIC, RPF9_MISSING_RUN,
+    extract_rpf9_body, fingerprint_executable, read_rpf9_body, write_rpf9_resource, BodyForm,
+    Defrag, ExtractionProgress, Gta5RetailCryptoProvider, KeysCache, NoOpCryptoProvider,
+    Rpf9BodyKind, Rpf9Content, Rpf9Family, Rpf9Header, Rpf9Resource, Rpf9Role, Rpf9Scan,
+    Rpf9ScanFind, Rpf9Sections, Rpf9Walk, Rpf9ZlibRun, RpfArchive, RpfBuilder, RpfCryptoProvider,
+    RpfEncryption, RpfEntry, RpfHeader, RpfNode, RpfVersion, RPF9_HEADER_SIZE, RPF9_MAGIC,
+    RPF9_MISSING_RUN,
 };
 
 use crate::project::Failure::{self, Run, Usage};
@@ -842,9 +843,51 @@ fn effects_at_offset(
 }
 
 /// Whether `flag` is among `args`, and the other words.
-fn split_flag(args: &[String], flag: &str) -> (bool, Vec<String>) {
+pub(crate) fn split_flag(args: &[String], flag: &str) -> (bool, Vec<String>) {
     let rest: Vec<String> = args.iter().filter(|a| *a != flag).cloned().collect();
     (rest.len() < args.len(), rest)
+}
+
+/// The GTA VI resource role a scanned body's signature names, if any.
+pub(crate) fn rpf9_role(find: &Rpf9ScanFind) -> Option<Rpf9Role> {
+    match find.kind {
+        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
+        _ => None,
+    }
+}
+
+/// Read the RPF9 resource sections at `offset` in `src`.
+pub(crate) fn read_rpf9_sections(
+    src: impl Read + Seek,
+    offset: u64,
+    limit: u64,
+) -> Result<(Rpf9ScanFind, Rpf9Sections), String> {
+    let (find, bytes) = read_rpf9_body(src, offset, limit).map_err(|e| e.to_string())?;
+    let sections = Rpf9Sections::of(&find, &bytes)
+        .ok_or_else(|| format!("the body at {offset:#X} is not a resource"))?;
+    Ok((find, sections))
+}
+
+/// Open `path` and read the RPF9 resource sections at `offset`.
+pub(crate) fn open_rpf9_sections(
+    path: &str,
+    offset: u64,
+    limit: u64,
+) -> Result<(Rpf9ScanFind, Rpf9Sections), String> {
+    let file = fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
+    read_rpf9_sections(&file, offset, limit)
+}
+
+/// Serialize `sections` as a loose RPF9 resource and verify that it reads back cleanly.
+pub(crate) fn write_and_reread_rpf9(
+    sections: &Rpf9Sections,
+) -> Result<(Vec<u8>, Rpf9Sections), String> {
+    let saved = write_rpf9_resource(sections).map_err(|e| e.to_string())?;
+    let (find, bytes) = read_rpf9_body(std::io::Cursor::new(&saved), 0, u64::MAX)
+        .map_err(|e| format!("the written resource does not read back: {e}"))?;
+    let back = Rpf9Sections::of(&find, &bytes)
+        .ok_or_else(|| "the written resource does not read back".to_string())?;
+    Ok((saved, back))
 }
 
 /// The value after `flag`, and the other words.

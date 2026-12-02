@@ -8,16 +8,13 @@ use super::builder::{
     RSC_PHYSICAL_LEAF_SIZE, RSC_VIRTUAL_LEAF_SIZE,
 };
 use super::compression::{dat_compress, dat_decompress_expecting};
-use super::versions::{
-    YBD_FILE_VERSION, YBN_FILE_VERSION, YCD_FILE_VERSION, YDD_FILE_VERSION, YDR_FILE_VERSION,
-    YED_FILE_VERSION, YFD_FILE_VERSION, YFT_FILE_VERSION, YLD_FILE_VERSION, YND_FILE_VERSION,
-    YNV_FILE_VERSION, YPT_FILE_VERSION, YSC_FILE_VERSION, YTD_FILE_VERSION, YVR_FILE_VERSION,
-    YWR_FILE_VERSION,
-};
+#[cfg(test)]
+use super::versions::YPT_FILE_VERSION;
 use super::versions_registry::{validate_version, ResourceType, TitleId, GTA5};
 use crate::container::paging::chunk_map::DatResourceSizeInfo;
 use crate::decl::*;
 use crate::error::{Error, Result};
+#[cfg(test)]
 use crate::Generation;
 
 /// `RSC7`, little-endian. Private to `resource/`: a caller sniffs a file with
@@ -128,121 +125,15 @@ pub(super) const fn extract_version_nibble(flags: u32) -> u8 {
     ((flags >> 28) & 0xF) as u8
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatResourceFileType {
-    Ypt,
-    Ytd,
-    Ydr,
-    Ydd,
-    Yft,
-    Ybn,
-    Yld,
-    Ycd,
-    Yed,
-    Yfd,
-    Ybd,
-    Ynd,
-    Ynv,
-    Ysc,
-    Yvr,
-    Ywr,
-    Custom(u32),
-}
-
-impl DatResourceFileType {
-    pub fn version(self) -> u32 {
-        match self {
-            Self::Ypt => YPT_FILE_VERSION,
-            Self::Ytd => YTD_FILE_VERSION,
-            Self::Ydr => YDR_FILE_VERSION,
-            Self::Ydd => YDD_FILE_VERSION,
-            Self::Yft => YFT_FILE_VERSION,
-            Self::Ybn => YBN_FILE_VERSION,
-            Self::Yld => YLD_FILE_VERSION,
-            Self::Ycd => YCD_FILE_VERSION,
-            Self::Yed => YED_FILE_VERSION,
-            Self::Yfd => YFD_FILE_VERSION,
-            Self::Ybd => YBD_FILE_VERSION,
-            Self::Ynd => YND_FILE_VERSION,
-            Self::Ynv => YNV_FILE_VERSION,
-            Self::Ysc => YSC_FILE_VERSION,
-            Self::Yvr => YVR_FILE_VERSION,
-            Self::Ywr => YWR_FILE_VERSION,
-            Self::Custom(v) => v,
-        }
-    }
-
-    pub fn version_for(self, generation: Generation) -> Option<u32> {
-        match generation {
-            Generation::Gen8 => Some(self.version()),
-            Generation::Gen9 => match self {
-                Self::Custom(v) => Some(v),
-                _ => {
-                    let rt = self.resource_type()?;
-                    rt.gen9_versions().first().copied()
-                }
-            },
-            _ => None,
-        }
-    }
-
-    pub fn has_gen9_variant(self) -> bool {
-        self.resource_type()
-            .is_some_and(|rt| !rt.gen9_versions().is_empty())
-    }
-
-    pub fn effective_version_for(self, generation: Generation) -> u32 {
-        self.version_for(generation)
-            .unwrap_or_else(|| self.version())
-    }
-
-    // Version nibbles to stamp into the virtual and physical RSC7 flag words.
-    pub fn version_nibbles(self) -> (u8, u8) {
-        Self::nibbles_of(self.version())
-    }
-
-    /// Version nibbles for `generation`'s version of this type; the Gen9
-    /// census confirmed the same derivation for every Gen9 version (YDR 159
-    /// is `0x9F`, so `(0x9, 0xF)`).
-    pub fn version_nibbles_for(self, generation: Generation) -> (u8, u8) {
-        Self::nibbles_of(self.effective_version_for(generation))
-    }
-
-    fn nibbles_of(version: u32) -> (u8, u8) {
-        (((version >> 4) & 0xF) as u8, (version & 0xF) as u8)
-    }
-
-    pub fn resource_type(self) -> Option<ResourceType> {
-        Some(match self {
-            Self::Ypt => ResourceType::Ypt,
-            Self::Ytd => ResourceType::Ytd,
-            Self::Ydr => ResourceType::Ydr,
-            Self::Ydd => ResourceType::Ydd,
-            Self::Yft => ResourceType::Yft,
-            Self::Ybn => ResourceType::Ybn,
-            Self::Yld => ResourceType::Yld,
-            Self::Ycd => ResourceType::Ycd,
-            Self::Yed => ResourceType::Yed,
-            Self::Yfd => ResourceType::Yfd,
-            Self::Ybd => ResourceType::Ybd,
-            Self::Ynd => ResourceType::Ynd,
-            Self::Ynv => ResourceType::Ynv,
-            Self::Ysc => ResourceType::Ysc,
-            Self::Yvr => ResourceType::Yvr,
-            Self::Ywr => ResourceType::Ywr,
-            Self::Custom(_) => return None,
-        })
-    }
-
-    pub fn generation_of_version(self, version: u32) -> Option<Generation> {
-        self.resource_type()?.generation_of_version(version)
-    }
+/// Split an RSC7 version number into the high (virtual) and low (physical) flag nibbles.
+#[inline]
+pub const fn version_nibbles(version: u32) -> (u8, u8) {
+    (((version >> 4) & 0xF) as u8, (version & 0xF) as u8)
 }
 
 /// Options describing how to author an RSC7 header and payload with explicit size info.
 pub(super) struct ResourceWriteOptions<'a> {
-    pub file_type: DatResourceFileType,
-    pub generation: Generation,
+    pub file_version: u32,
     pub virtual_size_info: &'a DatResourceSizeInfo,
     pub physical_size_info: Option<&'a DatResourceSizeInfo>,
     pub compression: Compression,
@@ -259,7 +150,7 @@ pub(super) struct DatResourceWriter;
 
 impl DatResourceWriter {
     pub fn write(
-        file_type: DatResourceFileType,
+        file_version: u32,
         virtual_data: Vec<u8>,
         physical_data: Vec<u8>,
         compression: Compression,
@@ -304,7 +195,7 @@ impl DatResourceWriter {
             "Compression complete"
         );
 
-        let header = DatResourceFileHeader::new(file_type.version(), virtual_flags, physical_flags);
+        let header = DatResourceFileHeader::new(file_version, virtual_flags, physical_flags);
 
         let mut output = Vec::with_capacity(DAT_RESOURCE_HEADER_SIZE + compressed.len());
         header.write_to(&mut output);
@@ -319,17 +210,15 @@ impl DatResourceWriter {
         physical_data: Vec<u8>,
     ) -> Result<Vec<u8>> {
         let ResourceWriteOptions {
-            file_type,
-            generation,
+            file_version,
             virtual_size_info,
             physical_size_info,
             compression,
         } = options;
         let mut virtual_data = virtual_data;
         let mut physical_data = physical_data;
-        let file_version = file_type.effective_version_for(generation);
 
-        let (virtual_version, physical_version) = file_type.version_nibbles_for(generation);
+        let (virtual_version, physical_version) = version_nibbles(file_version);
 
         let virtual_sizes_from_info =
             DatResourceSizes::from_size_info(virtual_size_info, virtual_version);
@@ -484,11 +373,11 @@ mod tests {
     #[test]
     fn write_version_follows_the_requested_generation() {
         for (ft, gen8, gen9) in [
-            (DatResourceFileType::Ytd, 13u32, 5u32),
-            (DatResourceFileType::Ydr, 165, 159),
-            (DatResourceFileType::Ydd, 165, 159),
-            (DatResourceFileType::Yft, 162, 171),
-            (DatResourceFileType::Ypt, 68, 71),
+            (ResourceType::Ytd, 13u32, 5u32),
+            (ResourceType::Ydr, 165, 159),
+            (ResourceType::Ydd, 165, 159),
+            (ResourceType::Yft, 162, 171),
+            (ResourceType::Ypt, 68, 71),
         ] {
             assert_eq!(ft.version_for(Generation::Gen8), Some(gen8));
             assert_eq!(ft.version_for(Generation::Gen9), Some(gen9));
@@ -497,14 +386,14 @@ mod tests {
         }
     }
 
-    const SURVEYED_NIBBLES: &[(DatResourceFileType, u8, u8)] = &[
-        (DatResourceFileType::Ytd, 0x0, 0xD),
-        (DatResourceFileType::Ybn, 0x2, 0xB),
-        (DatResourceFileType::Ypt, 0x4, 0x4),
-        (DatResourceFileType::Yft, 0xA, 0x2),
-        (DatResourceFileType::Ydr, 0xA, 0x5),
-        (DatResourceFileType::Ydd, 0xA, 0x5),
-        (DatResourceFileType::Yld, 0x0, 0x8),
+    const SURVEYED_NIBBLES: &[(ResourceType, u8, u8)] = &[
+        (ResourceType::Ytd, 0x0, 0xD),
+        (ResourceType::Ybn, 0x2, 0xB),
+        (ResourceType::Ypt, 0x4, 0x4),
+        (ResourceType::Yft, 0xA, 0x2),
+        (ResourceType::Ydr, 0xA, 0x5),
+        (ResourceType::Ydd, 0xA, 0x5),
+        (ResourceType::Yld, 0x0, 0x8),
     ];
 
     #[test]
@@ -524,8 +413,7 @@ mod tests {
         for &(file_type, virt, phys) in SURVEYED_NIBBLES {
             let bytes = DatResourceWriter::write_with_size_info_for(
                 super::ResourceWriteOptions {
-                    file_type,
-                    generation: Generation::Gen8,
+                    file_version: file_type.effective_version_for(Generation::Gen8),
                     virtual_size_info: &size_info,
                     physical_size_info: None,
                     compression: Compression::fast(),
@@ -550,7 +438,7 @@ mod tests {
                     header.info.r#virtual,
                     header.info.physical
                 )),
-                file_type.version(),
+                file_type.effective_version_for(Generation::Gen8),
                 "{file_type:?} version round-trip"
             );
         }

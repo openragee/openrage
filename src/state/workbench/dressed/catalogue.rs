@@ -200,6 +200,15 @@ impl AppState {
         turns: u32,
         waiting: VecDeque<Order>,
     ) -> Result<(), String> {
+        match self.gate_permits(Some(&out)) {
+            crate::state::GateOutcome::Proceed => {}
+            crate::state::GateOutcome::Refused => return Ok(()),
+            crate::state::GateOutcome::Confirm(_) => {
+                return Err(crate::state::gta6_modding::mod_package::in_game_folder(
+                    &out,
+                ));
+            }
+        }
         std::fs::create_dir_all(&out)
             .map_err(|e| tr!("cannot make {out}: {e}", e = e, out = out.display()))?;
         let (sender, requests) = sync_channel(READ_AHEAD);

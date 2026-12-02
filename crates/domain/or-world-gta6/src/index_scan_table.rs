@@ -10,29 +10,20 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use or_io::container::rpf::gta6_kinds::kind_code;
-use or_io::container::rpf::{Gta6Entry, Gta6Mount, GtaViKeys, Rpf9BodyReader, RPF9_SLOT};
+use or_io::container::rpf::{Gta6Entry, Gta6Kind, Gta6Mount, GtaViKeys, Rpf9BodyReader, RPF9_SLOT};
 use or_job::Cancel;
 
 use super::scan::Shard;
 
-/// The class byte of a nested archive's row.
-const ARCHIVE: u8 = 0x00;
-/// The type codes of the rows the index takes: a drawable and a fragment by their names, the two
-/// dictionaries, a map and a map-types body by their bytes.
-const DRAWABLE: u32 = 0x02;
-const FRAGMENT: u32 = 0x03;
-const READ: [u32; 4] = [0x04, 0x05, 0x49, 0x4A];
-const MAP: u32 = 0x49;
 /// The bytes a body is read to.
 const BODY_LIMIT: u64 = 512 << 20;
 /// The rows one worker goes through before it takes the next run.
 const RUN: usize = 512;
 
-/// A row the index takes: where its body starts, its type code and the hash of its name.
+/// A row the index takes: where its body starts, its kind and the hash of its name.
 struct Leaf {
     offset: u64,
-    kind: u32,
+    kind: Gta6Kind,
     word: u64,
 }
 
@@ -59,8 +50,16 @@ fn other(error: impl std::fmt::Display) -> io::Error {
 
 /// The row `entry` of `mount`, a headerless resource of the type code `code`, where the index takes it: its body follows the slot its row starts at.
 fn leaf(mount: &Gta6Mount, entry: &Gta6Entry, code: u32) -> Option<Leaf> {
-    let kind = kind_code(code);
-    let wanted = kind == DRAWABLE || kind == FRAGMENT || READ.contains(&kind);
+    let kind = Gta6Kind::from_type_code(code)?;
+    let wanted = matches!(
+        kind,
+        Gta6Kind::Drawable
+            | Gta6Kind::Fragment
+            | Gta6Kind::DrawableDictionary
+            | Gta6Kind::TextureDictionary
+            | Gta6Kind::MapData
+            | Gta6Kind::MapTypes
+    );
     let start = mount.absolute_start(entry).filter(|_| wanted)?;
     Some(Leaf {
         offset: start + RPF9_SLOT,
@@ -82,10 +81,10 @@ fn list(
         if stop.is_set() {
             return Ok(());
         }
-        match (entry.class, extra.nested) {
-            (Some(ARCHIVE), _) => nested(file, mount, entry, keys, stop, out)?,
-            (None, Some(row)) => out.leaves.extend(leaf(mount, entry, row.resource_type)),
-            _ => {}
+        if entry.is_nested_archive() {
+            nested(file, mount, entry, keys, stop, out)?;
+        } else if let (None, Some(row)) = (entry.class, extra.nested) {
+            out.leaves.extend(leaf(mount, entry, row.resource_type));
         }
     }
     Ok(())
@@ -126,7 +125,7 @@ fn listed(path: &Path, keys: &GtaViKeys, cancel: &Cancel) -> io::Result<Listed> 
     let mut file = File::open(path)?;
     let top = Gta6Mount::open_root(&mut file, keys).map_err(other)?;
     let archives: Vec<&Gta6Entry> = (top.archive.entries.iter())
-        .filter(|entry| entry.class == Some(ARCHIVE))
+        .filter(|entry| entry.is_nested_archive())
         .collect();
     // The rows of the archive's own table, with no archive of it opened.
     let mut all = Listed::default();
@@ -185,7 +184,9 @@ pub(super) fn scan_by_table(
             for leaf in *run {
                 match leaf.kind {
                     // ⚠ A model's row is named by the word its body states, which the test over an install holds for every drawable and fragment of its level: its bytes, most of an archive, are never read.
-                    DRAWABLE | FRAGMENT => shard.models.push((leaf.word, leaf.offset)),
+                    Gta6Kind::Drawable | Gta6Kind::Fragment => {
+                        shard.models.push((leaf.word, leaf.offset))
+                    }
                     _ => match reader.read(leaf.offset, BODY_LIMIT) {
                         Ok((find, bytes)) => shard.take(&find, &bytes),
                         Err(_) => shard.unread += 1,
@@ -205,7 +206,10 @@ pub(super) fn scan_by_table(
     for (_, shard) in ranged {
         whole.append(shard);
     }
-    let maps = listed.leaves.iter().any(|leaf| leaf.kind == MAP);
+    let maps = listed
+        .leaves
+        .iter()
+        .any(|leaf| leaf.kind == Gta6Kind::MapData);
     if maps && whole.maps.is_empty() {
         return Err(other(
             "the tables list maps and none read where they place it",

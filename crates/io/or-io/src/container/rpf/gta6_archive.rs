@@ -58,31 +58,6 @@ pub const GROUP_CONTENT_HASH: u64 = 0xB6F5_BDB2_C66D_A2E9;
 /// chunk walk must reproduce. The first u32 is an unresolved byte coordinate into a chunk-length heap.
 pub const GROUP_CHUNK_RECORD: u64 = 0xE0C1_2D7A_5D48_84C5;
 
-/// The coarse content class of a 24-byte entry row, from its class byte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Gta6Class {
-    /// `0x00`: a nested RPF9 archive.
-    NestedArchive,
-    /// `0x0B`: a compressed resource (it carries the chunk/compression record).
-    CompressedResource,
-    /// `0xFF`: media, markup or raw bytes (Bink, XML, text, a pipeline cache).
-    Media,
-    /// Any other class byte; `0x0E` is the one observed example.
-    Other(u8),
-}
-
-impl Gta6Class {
-    /// The class a 24-byte row's class byte names.
-    pub fn from_byte(byte: u8) -> Self {
-        match byte {
-            0x00 => Self::NestedArchive,
-            0x0B => Self::CompressedResource,
-            0xFF => Self::Media,
-            other => Self::Other(other),
-        }
-    }
-}
-
 /// A content-cipher record: the key id, cipher type and IV an enciphered entry's body is under. The
 /// body itself is not opened here; this marks the entry and carries what the record states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,8 +91,8 @@ pub struct Gta6Entry {
     pub stored: Option<u64>,
     /// The real (inflated) size in bytes; `None` for a 20-byte row or no row.
     pub real: Option<u64>,
-    /// The class byte of the 24-byte row: a coarse content class ([`Gta6Class`], via [`Self::kind`]) —
-    /// `0x00` a nested archive, `0x0B` a compressed resource, `0xFF` media/raw, `0x0E` a lone other.
+    /// The class byte of the 24-byte row: a content class ([`super::gta6_kinds::Gta6Kind`], via [`Self::kind`]) —
+    /// `0x00` a nested archive, `0x0B` a compressed resource, `0xFF` plain file/media, and other observed classes.
     /// `None` for a 20-byte row or no row.
     pub class: Option<u8>,
     /// The content-cipher record, when the entry's body is enciphered.
@@ -140,9 +115,14 @@ impl Gta6Entry {
         }
     }
 
-    /// The coarse content class of the entry's 24-byte row, where it has one.
-    pub fn kind(&self) -> Option<Gta6Class> {
-        self.class.map(Gta6Class::from_byte)
+    /// The content kind of the entry's 24-byte row, where its class byte is known.
+    pub fn kind(&self) -> Option<super::gta6_kinds::Gta6Kind> {
+        self.class.and_then(super::gta6_kinds::Gta6Kind::from_class)
+    }
+
+    /// Whether this entry's 24-byte row marks it as a nested RPF9 archive (`0x00`).
+    pub fn is_nested_archive(&self) -> bool {
+        self.kind() == Some(super::gta6_kinds::Gta6Kind::Archive)
     }
 }
 

@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use or_io::awc::{AwcChunkKind, AwcFile, AwcKey, AwcStream};
-use or_io::container::rpf::{Gta6Class, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
+use or_io::container::rpf::{Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_io::Platform;
 use or_media::{Codec, Decoders};
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
@@ -185,7 +185,7 @@ fn walk(
         if build.containers >= CONTAINERS || started.elapsed() > DEADLINE {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     walk(file, keys, &child, depth + 1, build, started);
@@ -398,7 +398,7 @@ fn each_body(
 ) -> bool {
     let extras = mount.archive.entry_extras();
     for (entry, extra) in mount.archive.entries.iter().zip(&extras) {
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     if !each_body(file, keys, &child, depth + 1, each) {

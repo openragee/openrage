@@ -454,6 +454,30 @@ pub fn inside_of(bytes: &[u8], extension: &str, names: Names<'_>) -> Result<Insi
     }
 }
 
+/// What an in-memory [`CMapData`](or_io::meta::typed::CMapData) states, without serializing or re-parsing bytes.
+pub fn inside_of_map(
+    map: &or_io::meta::typed::CMapData,
+    names: Names<'_>,
+) -> Result<Inside, Error> {
+    let instance = map
+        .to_instance()
+        .map_err(|e| Error::Source(e.to_string()))?;
+    let view = MapData::new(&instance).ok_or(Error::NotAMap)?;
+    Ok(Inside::Map(Box::new(read_map(&view, names))))
+}
+
+/// What an in-memory [`CMapTypes`](or_io::meta::typed::CMapTypes) states, without serializing or re-parsing bytes.
+pub fn inside_of_types(
+    types: &or_io::meta::typed::CMapTypes,
+    names: Names<'_>,
+) -> Result<Inside, Error> {
+    let instance = types
+        .to_instance()
+        .map_err(|e| Error::Source(e.to_string()))?;
+    let view = MapTypes::new(&instance).ok_or(Error::NotATypeFile)?;
+    Ok(Inside::Types(Box::new(read_types(&view, names))))
+}
+
 fn entity_fact(entity: &or_world_gta5::Entity<'_>, names: Names<'_>) -> EntityFact {
     let inst = entity.instance();
     EntityFact {

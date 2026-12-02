@@ -6,8 +6,8 @@
 use std::io::{Cursor, Read, Seek};
 
 use crate::container::rpf::{
-    open_at, read_rpf9_body, Gta6Class, Gta6Mount, GtaViKeys, NameResolver, Rpf9BodyKind,
-    Rpf9Content, Rpf9ScanFind, Rpf9Sections, Rpf9ZlibRun, RPF9_SLOT,
+    open_at, read_rpf9_body, Gta6Mount, GtaViKeys, NameResolver, Rpf9BodyKind, Rpf9Content,
+    Rpf9ScanFind, Rpf9Sections, Rpf9ZlibRun, RPF9_SLOT,
 };
 use crate::gta6::text::TextTable;
 
@@ -281,7 +281,7 @@ impl<R: Read + Seek> Walk<'_, R> {
                 });
                 continue;
             }
-            if entry.kind() != Some(Gta6Class::NestedArchive) {
+            if !entry.is_nested_archive() {
                 continue;
             }
             match mount.entry_begins_archive(&mut *self.src, entry) {

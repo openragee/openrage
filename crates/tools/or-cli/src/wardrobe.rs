@@ -9,7 +9,7 @@ use or_wardrobe::import::{self, Options};
 use or_wardrobe::{Depth, Finding, Severity};
 use serde_json::{json, Value};
 
-use crate::project::{parse, planned as planned_plans, root_of, Failure};
+use crate::project::{exit_code_of, parse, planned as planned_plans, root_of, Failure};
 use Failure::{Run, Usage};
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -51,14 +51,7 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match result {
-        Ok(code) => code,
-        Err(Usage(message)) => crate::usage_error(&message),
-        Err(Run(message)) => {
-            eprintln!("error: {message}");
-            ExitCode::FAILURE
-        }
-    }
+    exit_code_of(result)
 }
 
 fn print_usage() {
@@ -162,29 +155,7 @@ pub(crate) fn clothing_of(
     positional: &[String],
     flags: &HashMap<String, String>,
 ) -> Result<(Project, Vec<String>), Failure> {
-    let [path] = positional else {
-        return Err(Usage("expected one <project.openrage-proj>".into()));
-    };
-    let project = Project::load(Path::new(path)).map_err(|e| Run(format!("{path}: {e}")))?;
-    for finding in &project.findings {
-        eprintln!("warning: {finding}");
-    }
-    let all: Vec<String> = project
-        .container
-        .modules
-        .iter()
-        .filter(|m| m.kind == ModuleKind::Clothing)
-        .map(|m| m.id.clone())
-        .collect();
-    let chosen = match flags.get("--module") {
-        Some(id) if all.contains(id) => vec![id.clone()],
-        Some(id) => return Err(Run(format!("{path} has no clothing content `{id}`"))),
-        None => all,
-    };
-    if chosen.is_empty() {
-        return Err(Run(format!("{path} holds no clothing content")));
-    }
-    Ok((project, chosen))
+    crate::project::modules_of(positional, flags, ModuleKind::Clothing, "clothing")
 }
 
 /// `wardrobe rules`: the rule list, as lines a person reads or as the document a script reads, on the screen or in a file.
@@ -217,68 +188,38 @@ fn rules_of(args: &[String]) -> Result<ExitCode, Failure> {
 }
 
 fn validate(args: &[String]) -> Result<ExitCode, Failure> {
-    let json_out = args.iter().any(|a| a == "--json");
-    let rest: Vec<String> = args.iter().filter(|a| *a != "--json").cloned().collect();
-    let (positional, flags) = parse(&rest, &["--module"])?;
-    let (project, modules) = clothing_of(&positional, &flags)?;
-    let mut blocked = false;
-    let mut reports = Vec::new();
-    for id in modules {
-        let module = project
-            .container
-            .module(&id)
-            .expect("chosen from the container");
-        let planned = or_wardrobe::planned(&project.folder(), module, Depth::Open)
-            .map_err(|e| Run(format!("content `{id}`: {e}")))?;
-        blocked |= planned.findings.iter().any(Finding::blocks);
-        if json_out {
-            reports.push(json!({ "module": id, "findings": planned.findings }));
-            continue;
-        }
-        let count = |severity| {
-            planned
+    crate::project::run_validation(
+        args,
+        ModuleKind::Clothing,
+        "clothing",
+        20,
+        |project, module| {
+            let planned = or_wardrobe::planned(&project.folder(), module, Depth::Open)
+                .map_err(|e| Run(format!("content `{}`: {e}", module.id)))?;
+            let blocked = planned.findings.iter().any(Finding::blocks);
+            let findings_json = json!(planned.findings);
+            let rows = planned
                 .findings
                 .iter()
-                .filter(|f| f.severity == severity && f.waived.is_none())
-                .count()
-        };
-        println!(
-            "content {id}: {} garment(s) placed, {} error(s), {} warning(s), {} note(s), {} waived",
-            planned.allocation.placed.len(),
-            count(Severity::Error),
-            count(Severity::Warning),
-            count(Severity::Info),
-            planned
-                .findings
-                .iter()
-                .filter(|f| f.waived.is_some())
-                .count()
-        );
-        for f in &planned.findings {
-            let word = match f.severity {
-                Severity::Error => "error",
-                Severity::Warning => "warning",
-                Severity::Info => "note",
-            };
-            match &f.waived {
-                Some(reason) => {
-                    println!("  waived  {:<20} {} (waived: {reason})", f.code, f.message)
-                }
-                None => println!("  {word:<7} {:<20} {}", f.code, f.message),
-            }
-        }
-    }
-    if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&Value::Array(reports)).expect("JSON serialises")
-        );
-    }
-    Ok(if blocked {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    })
+                .map(|f| crate::project::ValidationRow {
+                    code: f.code.to_string(),
+                    severity: match f.severity {
+                        Severity::Error => "error",
+                        Severity::Warning => "warning",
+                        Severity::Info => "note",
+                    },
+                    message: f.message.clone(),
+                    waived: f.waived.clone(),
+                })
+                .collect();
+            Ok(crate::project::ModuleValidation {
+                subject: format!("{} garment(s) placed", planned.allocation.placed.len()),
+                blocked,
+                findings_json,
+                rows,
+            })
+        },
+    )
 }
 
 fn plan_of(args: &[String]) -> Result<ExitCode, Failure> {

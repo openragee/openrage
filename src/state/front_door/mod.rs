@@ -238,6 +238,15 @@ impl AppState {
 
     /// Save the open project's content, builds and layout as a template at `file`; what it left out, one sentence each.
     pub fn save_project_as_template(&mut self, file: &Path) -> Result<Vec<String>, String> {
+        match self.gate_permits(Some(file)) {
+            crate::state::GateOutcome::Proceed => {}
+            crate::state::GateOutcome::Refused => return Ok(Vec::new()),
+            crate::state::GateOutcome::Confirm(_) => {
+                return Err(crate::state::gta6_modding::mod_package::in_game_folder(
+                    file,
+                ));
+            }
+        }
         let Some(project) = self.project_path.clone() else {
             return Err(tr!("No project is open").into());
         };

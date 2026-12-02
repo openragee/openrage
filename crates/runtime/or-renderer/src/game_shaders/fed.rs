@@ -21,7 +21,7 @@ use super::mesh::scene::declared_states;
 use super::mesh::{is_palette, missing, MeshError};
 use super::pack::{GamePack, PackError};
 use super::pipeline::{
-    build_pass_pipeline_fed, entry_of, DrawState, PassPipeline, PipelineError, Target,
+    build_pass_pipeline, entry_of, DrawState, PassPipeline, PipelineDesc, PipelineError, Target,
 };
 use super::quad::pair_of;
 use super::samplers::{comparing, point, smooth};
@@ -191,11 +191,21 @@ pub fn build(
         _ => None,
     });
     let draw = DrawState {
+        depth_tested: true,
         dynamic_uniforms: dynamic.collect(),
         ..draw.clone()
     };
-    let built = build_pass_pipeline_fed(device, &vertex, pixel.as_ref(), true, target, &draw, &fed)
-        .map_err(pipeline_error)?;
+    let built = build_pass_pipeline(
+        device,
+        &vertex,
+        pixel.as_ref(),
+        &PipelineDesc {
+            target: *target,
+            draw,
+            fed: Some(&fed),
+        },
+    )
+    .map_err(pipeline_error)?;
     let defaults = (!fed.default_bytes.is_empty()).then(|| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fed-defaults"),

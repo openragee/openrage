@@ -178,7 +178,7 @@ fn small_archive_and_one_replaced(
             continue;
         };
         for entry in &top.archive.entries {
-            let (Some(Gta6Class::NestedArchive), None, Some(start), Some(stored)) = (
+            let (Some(Gta6Kind::Archive), None, Some(start), Some(stored)) = (
                 entry.kind(),
                 entry.cipher,
                 top.absolute_start(entry),
@@ -200,7 +200,7 @@ fn small_archive_and_one_replaced(
             mount.archive.resolve_names(resolver);
             let leaves = mount.archive.entries.iter().filter(|e| {
                 e.cipher.is_none()
-                    && e.kind().is_some_and(|k| k != Gta6Class::NestedArchive)
+                    && e.kind().is_some_and(|k| k != Gta6Kind::Archive)
                     && e.real.is_some_and(|r| r > 0 && r <= LEAF_CAP)
             });
             for leaf in leaves.take(TRIES) {

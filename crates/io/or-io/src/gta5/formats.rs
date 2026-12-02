@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::container::paging::PgRscBuilder;
-use crate::container::resource::{Authoring, DatResourceFileType, Rsc7};
+use crate::container::resource::{Authoring, ResourceType, Rsc7};
 use crate::decl::{describe, root, Described, Reach};
 use crate::desc::value::{BlobCodecs, ElementTypes};
 use crate::desc::{Image, Pack, Value};
@@ -41,7 +41,7 @@ pub struct Format {
     pub ext: &'static str,
     /// How a user names one: "a fragment".
     pub noun: &'static str,
-    pub file_type: DatResourceFileType,
+    pub file_type: Option<ResourceType>,
     /// A root per target whose files it reads. A target that ships the other's
     /// layout under the same version is not listed twice.
     roots: &'static [Root],
@@ -114,7 +114,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "yfd",
         noun: "a frame filter dictionary",
-        file_type: DatResourceFileType::Yfd,
+        file_type: Some(ResourceType::Yfd),
         codecs: None,
         roots: &[root_for::<
             crate::decl::Raw<frame_filter_dict::CrFrameFilterDictionary>,
@@ -124,7 +124,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ybn",
         noun: "a bounds file",
-        file_type: DatResourceFileType::Ybn,
+        file_type: Some(ResourceType::Ybn),
         codecs: Some(bounds_codecs),
         roots: &[root_for::<crate::decl::Raw<bounds::PhBoundAny>>(
             Generation::Gen8,
@@ -135,7 +135,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ybd",
         noun: "a bounds dictionary",
-        file_type: DatResourceFileType::Ybd,
+        file_type: Some(ResourceType::Ybd),
         codecs: Some(bounds_codecs),
         roots: &[root_for::<
             crate::decl::Raw<shared::PgDictionary<bounds::PhBoundAny>>,
@@ -145,7 +145,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "yld",
         noun: "a cloth dictionary",
-        file_type: DatResourceFileType::Yld,
+        file_type: Some(ResourceType::Yld),
         codecs: Some(bounds_codecs),
         roots: &[root_for::<
             crate::decl::Raw<shared::PgDictionary<cloth_dict::CharacterCloth>>,
@@ -155,7 +155,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "yed",
         noun: "an expression dictionary",
-        file_type: DatResourceFileType::Yed,
+        file_type: Some(ResourceType::Yed),
         codecs: None,
         roots: &[root_for::<
             crate::decl::Raw<expression_dict::CrExpressionsDictionary>,
@@ -165,7 +165,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ynd",
         noun: "a path node region",
-        file_type: DatResourceFileType::Ynd,
+        file_type: Some(ResourceType::Ynd),
         codecs: None,
         roots: &[root_for::<crate::decl::Raw<path_region::CPathRegion>>(
             Generation::Gen8,
@@ -176,7 +176,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ynv",
         noun: "a navmesh",
-        file_type: DatResourceFileType::Ynv,
+        file_type: Some(ResourceType::Ynv),
         codecs: None,
         roots: &[root_for::<crate::decl::Raw<navmesh::CNavMesh>>(
             Generation::Gen8,
@@ -187,7 +187,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "yvr",
         noun: "a vehicle recording",
-        file_type: DatResourceFileType::Yvr,
+        file_type: Some(ResourceType::Yvr),
         codecs: None,
         roots: &[root_for::<
             crate::decl::Raw<vehicle_recording::CVehicleRecording>,
@@ -197,7 +197,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ywr",
         noun: "a waypoint recording",
-        file_type: DatResourceFileType::Ywr,
+        file_type: Some(ResourceType::Ywr),
         codecs: None,
         roots: &[root_for::<
             crate::decl::Raw<waypoint_recording::FwWaypointRecordingRoute>,
@@ -207,7 +207,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ydd",
         noun: "a drawable dictionary",
-        file_type: DatResourceFileType::Ydd,
+        file_type: Some(ResourceType::Ydd),
         codecs: Some(drawable_codecs),
         roots: &[
             with_references::<
@@ -227,7 +227,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "yft",
         noun: "a fragment",
-        file_type: DatResourceFileType::Yft,
+        file_type: Some(ResourceType::Yft),
         codecs: Some(fragment_codecs),
         roots: &[
             with_references::<
@@ -249,7 +249,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ydr",
         noun: "a drawable",
-        file_type: DatResourceFileType::Ydr,
+        file_type: Some(ResourceType::Ydr),
         codecs: Some(drawable_codecs),
         roots: &[
             ydr_gen8(165),
@@ -264,7 +264,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ycd",
         noun: "a clip dictionary",
-        file_type: DatResourceFileType::Ycd,
+        file_type: Some(ResourceType::Ycd),
         codecs: None,
         roots: &[root_for::<crate::decl::Raw<clip_dict::CrClipDictionary>>(
             Generation::Gen8,
@@ -275,7 +275,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ypt",
         noun: "a particle effects file",
-        file_type: DatResourceFileType::Ypt,
+        file_type: Some(ResourceType::Ypt),
         codecs: Some(drawable_codecs),
         roots: &[
             with_references::<
@@ -293,7 +293,7 @@ pub static FORMATS: &[Format] = &[
     Format {
         ext: "ytd",
         noun: "a texture dictionary",
-        file_type: DatResourceFileType::Ytd,
+        file_type: Some(ResourceType::Ytd),
         codecs: None,
         roots: &[
             root_for::<crate::decl::Raw<shared::PgDictionary<texture_dict::gen8::GrcTexture>>>(
@@ -546,8 +546,16 @@ impl Format {
             reason: reason.into(),
         })?;
 
-        let mut spec =
-            Authoring::new(self.file_type, flate2::Compression::default()).for_generation(target);
+        let mut spec = match self.file_type {
+            Some(ft) => Authoring::new(ft, flate2::Compression::default()).for_generation(target),
+            None => Authoring::for_version(
+                self.roots
+                    .iter()
+                    .find(|r| r.target == target)
+                    .map_or(0, |r| r.version),
+                flate2::Compression::default(),
+            ),
+        };
         if let Some(ref sizes) = virtual_sizes {
             spec = spec.with_sizes(sizes, physical_sizes.as_ref());
         }

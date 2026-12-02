@@ -210,8 +210,7 @@ fn export(
         state.awc_opus_decode(doc_id, stream, Some(path))?;
         return Ok(None);
     };
-    std::fs::write(&path, wav).map_err(|e| format!("Export failed: {e}"))?;
-    Ok(Some(format!("Wrote {}", path.display())))
+    state.export_awc_wav_to(&wav, &path)
 }
 
 /// Writes a GTA VI stream's Ogg Opus files into a folder the person picks.
@@ -224,16 +223,7 @@ fn export_ogg(
     let Some(dir) = crate::platform::file_dialogs::pick_folder("Export Stream as Ogg Opus") else {
         return Ok(None);
     };
-    for (name, bytes) in &files {
-        std::fs::write(dir.join(name), bytes).map_err(|e| tr!("Export failed: {e}", e = e))?;
-    }
-    Ok(Some(tr_n!(
-        "Wrote {count} Ogg Opus file to {dir}, with a pre-skip of {skip} samples that is inferred, not stated by the file",
-        "Wrote {count} Ogg Opus files to {dir}, with a pre-skip of {skip} samples that is inferred, not stated by the file",
-        files.len(),
-        dir = dir.display(),
-        skip = or_io::awc::ogg::PRE_SKIP
-    )))
+    state.export_awc_ogg_to(&files, &dir)
 }
 
 /// Every codec's replace runs on a worker, which says what fitting the WAV did once it ends; an XMA

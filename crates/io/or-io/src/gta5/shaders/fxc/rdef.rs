@@ -162,7 +162,7 @@ impl DxbcConstantBuffer {
     /// ⚠ Offsets are stated rather than implied. A constant buffer is not
     /// tightly packed — a `float4` never straddles a 16-byte boundary — so a
     /// struct written from the member list alone does not lay out the same.
-    pub fn as_struct(&self) -> String {
+    pub fn to_hlsl_struct(&self) -> String {
         let mut out = format!("cbuffer {} {{  // {} bytes\n", self.name, self.size);
         for v in &self.variables {
             out.push_str(&format!(

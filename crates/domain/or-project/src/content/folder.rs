@@ -111,6 +111,154 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&temp, path)
 }
 
+/// Schema and diagnostic labels for a canonical JSON content model file.
+#[derive(Debug, Clone, Copy)]
+pub struct ModelSpec {
+    pub file: &'static str,
+    pub format: &'static str,
+    pub schema: u32,
+    /// Phrase used in errors, e.g. `"an addon ped file"`.
+    pub noun: &'static str,
+    /// Item kind whose ids must be plain file names, e.g. `"ped"`.
+    pub item: &'static str,
+}
+
+/// Why reading, parsing, validating, or writing a content model file failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ModelError {
+    #[error("{path}: {source}")]
+    Io {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{path} is not {noun}: {source}")]
+    Json {
+        path: String,
+        noun: &'static str,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("{path} is not {noun}: its format is `{found}`, not `{expected}`")]
+    Format {
+        path: String,
+        noun: &'static str,
+        found: String,
+        expected: &'static str,
+    },
+    #[error(
+        "{path} was written by a newer OpenRage (schema {found}) than this one reads (schema {supported})"
+    )]
+    Newer {
+        path: String,
+        found: u32,
+        supported: u32,
+    },
+    #[error("{path} is not {noun}: the {item} id {id:?} is not one plain file name")]
+    Id {
+        path: String,
+        noun: &'static str,
+        item: &'static str,
+        id: String,
+    },
+}
+
+/// Serialise a content model in canonical JSON form: keys sorted, two-space indent, trailing LF.
+pub fn to_canonical_json<T: serde::Serialize>(model: &T) -> String {
+    let value = serde_json::to_value(model).expect("content model is JSON");
+    let mut text = serde_json::to_string_pretty(&value).expect("JSON value serialises");
+    text.push('\n');
+    text
+}
+
+/// Parse, validate format/schema/ids, and optionally migrate a content model JSON blob.
+pub fn from_model_json<T>(
+    bytes: &[u8],
+    shown: &str,
+    spec: ModelSpec,
+    migrate: impl FnOnce(&mut serde_json::Value),
+    visit_ids: impl FnOnce(&T, &mut dyn FnMut(&str)),
+) -> Result<T, ModelError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let mut value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|source| ModelError::Json {
+            path: shown.to_string(),
+            noun: spec.noun,
+            source,
+        })?;
+    if let Some(format) = value["format"].as_str().filter(|f| *f != spec.format) {
+        return Err(ModelError::Format {
+            path: shown.to_string(),
+            noun: spec.noun,
+            found: format.to_string(),
+            expected: spec.format,
+        });
+    }
+    if let Some(schema) = value["schema"]
+        .as_u64()
+        .filter(|s| *s > u64::from(spec.schema))
+    {
+        return Err(ModelError::Newer {
+            path: shown.to_string(),
+            found: u32::try_from(schema).unwrap_or(u32::MAX),
+            supported: spec.schema,
+        });
+    }
+    migrate(&mut value);
+    let model: T = serde_json::from_value(value).map_err(|source| ModelError::Json {
+        path: shown.to_string(),
+        noun: spec.noun,
+        source,
+    })?;
+    let mut bad_id: Option<String> = None;
+    visit_ids(&model, &mut |id| {
+        if bad_id.is_none() && !is_component(id) {
+            bad_id = Some(id.to_string());
+        }
+    });
+    if let Some(id) = bad_id {
+        return Err(ModelError::Id {
+            path: shown.to_string(),
+            noun: spec.noun,
+            item: spec.item,
+            id,
+        });
+    }
+    Ok(model)
+}
+
+/// Read a content model file from `folder` using `from_json`.
+pub fn read_model<T>(
+    folder: &Path,
+    file: &str,
+    from_json: impl FnOnce(&[u8], &str) -> Result<T, ModelError>,
+) -> Result<T, ModelError> {
+    let path = folder.join(file);
+    let shown = path.display().to_string();
+    let bytes = std::fs::read(&path).map_err(|source| ModelError::Io {
+        path: shown.clone(),
+        source,
+    })?;
+    from_json(&bytes, &shown)
+}
+
+/// Write a content model file atomically into `folder`.
+pub fn write_model<T: serde::Serialize>(
+    model: &T,
+    folder: &Path,
+    file: &str,
+) -> Result<(), ModelError> {
+    let path = folder.join(file);
+    let shown = path.display().to_string();
+    write_atomic(&path, &to_canonical_json(model)).map_err(|source| ModelError::Io {
+        path: shown,
+        source,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -298,8 +298,35 @@ impl super::AppState {
         self.active_document = in_front;
     }
 
+    /// Write `texture` to `path` (every mip for `.dds`, else mip `level` as PNG), gated by the edit gate.
+    /// Returns `Ok(true)` when written, `Ok(false)` when refused by the gate (already reported), or `Err` on failure.
+    pub fn export_texture_to(
+        &mut self,
+        texture: &super::textures::Texture<'_>,
+        level: u32,
+        path: &Path,
+    ) -> Result<bool, String> {
+        match self.gate_permits(Some(path)) {
+            super::GateOutcome::Proceed => {}
+            super::GateOutcome::Refused => return Ok(false),
+            super::GateOutcome::Confirm(_) => {
+                return Err(super::gta6_modding::mod_package::in_game_folder(path));
+            }
+        }
+        super::textures::export_texture(texture, level, path)?;
+        Ok(true)
+    }
+
     /// Write that texture to `path`: every mip for a `.dds`, else its top mip as a PNG.
     pub fn export_bound_texture(&mut self, doc: super::DocumentId, name: &str, path: &Path) {
+        match self.gate_permits(Some(path)) {
+            super::GateOutcome::Proceed => {}
+            super::GateOutcome::Refused => return,
+            super::GateOutcome::Confirm(_) => {
+                self.show_error_toast(super::gta6_modding::mod_package::in_game_folder(path));
+                return;
+            }
+        }
         let written = resolved_for_gta6(self, doc, None, name)
             .ok_or_else(|| {
                 tr!(

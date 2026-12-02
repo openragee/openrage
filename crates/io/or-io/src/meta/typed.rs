@@ -1487,6 +1487,50 @@ fn save_root_as(
     )
 }
 
+/// Build the validated [`MetaInstance`] for a world root without encoding it to bytes.
+fn build_world_instance(
+    ext: &'static str,
+    broken: Option<Broken>,
+    write: impl Fn() -> Result<MetaInstance, String>,
+    carry: &Carry,
+    reshaped: bool,
+) -> Result<MetaInstance, Error> {
+    if let Some(reason) = broken {
+        return Err(Error::Refused {
+            ext,
+            reason: crate::error::Reason::new(reason),
+        });
+    }
+    let arrival = carry.arrival.as_deref();
+    if let (Some(arrival), false) = (arrival, reshaped) {
+        let root = write();
+        let copied = match (&root, &arrival.layout) {
+            (Ok(root), Some(layout)) => world_types::first_class_unstated(layout, root).is_some(),
+            (Err(_), Some(layout)) => world_types::judges(layout),
+            _ => false,
+        };
+        if !copied {
+            let root = root.map_err(|why| Error::Save { ext, why })?;
+            let layout = arrival.layout.as_ref();
+            if let Some((class, member)) =
+                layout.and_then(|layout| world_types::first_member_unstated(layout, &root))
+            {
+                let why = world_types::would_drop_stated(class, member);
+                return Err(Error::Save { ext, why });
+            }
+            if !layout
+                .is_some_and(|layout| world_types::first_member_missing(layout, &root).is_some())
+            {
+                return Ok(root);
+            }
+        }
+    }
+    let saving = Rc::new(world_types::Saving::of(arrival));
+    while_saving(&saving, write)
+        .and_then(|root| saving.refuse_what_has_no_place(&root).map(|()| root))
+        .map_err(|why| Error::Save { ext, why })
+}
+
 /// [`save_root`] for a map, a type file and a region that arrived, each laid out by the classes its own type table
 /// states: a record built here takes the members its class has there, with a snapshot installed and with none.
 ///
@@ -1718,6 +1762,40 @@ impl CMapData {
     pub fn carried(&self, member: &str) -> Option<&Value> {
         let key = name_hash(member);
         (self.carry.carried().find(|(held, _)| *held == key)).map(|(_, value)| value)
+    }
+
+    /// Translate this in-memory map into a validated [`MetaInstance`] without serializing to bytes.
+    pub fn to_instance(&self) -> Result<MetaInstance, Error> {
+        let broken = broken_hierarchy(&self.entities)
+            .or_else(|| map_records::broken(self).map(Broken::MapRecords));
+        let reshaped = self.entities.iter().any(CEntityDefAny::reshaped)
+            || map_records::holds_a_record_built_here(self);
+        build_world_instance(
+            Self::EXTENSION,
+            broken,
+            || self.write(),
+            &self.carry,
+            reshaped,
+        )
+    }
+}
+
+impl CMapTypes {
+    /// Translate this in-memory type file into a validated [`MetaInstance`] without serializing to bytes.
+    pub fn to_instance(&self) -> Result<MetaInstance, Error> {
+        let broken = broken_interior(&self.archetypes);
+        let reshaped = self.archetypes.iter().any(|a| {
+            a.reshaped()
+                || matches!(a, CBaseArchetypeDefAny::CMloArchetypeDef(mlo)
+                    if interior::holds_a_record_built_here(mlo))
+        });
+        build_world_instance(
+            Self::EXTENSION,
+            broken,
+            || self.write(),
+            &self.carry,
+            reshaped,
+        )
     }
 }
 

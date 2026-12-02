@@ -135,8 +135,7 @@ fn export(state: &mut AppState, doc_id: DocumentId) -> Result<Option<String>, St
     }) else {
         return Ok(None);
     };
-    std::fs::write(&path, swf).map_err(|e| format!("Export failed: {e}"))?;
-    Ok(Some(format!("Wrote {}", path.display())))
+    state.export_gfx_swf(&swf, &path)
 }
 
 fn import(state: &mut AppState, doc_id: DocumentId) -> Result<Option<String>, String> {

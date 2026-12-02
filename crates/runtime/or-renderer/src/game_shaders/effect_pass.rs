@@ -15,8 +15,8 @@ use super::link::match_interpolation;
 use super::mesh::Image;
 use super::pack::{GamePack, PackError};
 use super::pipeline::{
-    build_pass_pipeline_drawn, entry_of, vertex_streams, DrawState, PassPipeline, PipelineError,
-    Streams, Target,
+    build_pass_pipeline, entry_of, vertex_streams, DrawState, PassPipeline, PipelineDesc,
+    PipelineError, Streams, Target,
 };
 use super::quad::pair_of;
 use super::stand_in::{bind_resources_with, Provided};
@@ -316,16 +316,19 @@ impl EffectPass {
                 cull_mode: kind.cull,
                 depth_write: Some(kind.depth_write),
                 depth_attachment: true,
+                depth_tested: kind.depth_test,
                 unfiltered_at,
                 ..DrawState::default()
             };
-            let built = build_pass_pipeline_drawn(
+            let built = build_pass_pipeline(
                 device,
                 &vertex,
                 pixel.as_ref(),
-                kind.depth_test,
-                &target,
-                &draw,
+                &PipelineDesc {
+                    target,
+                    draw,
+                    fed: None,
+                },
             )
             .map(Arc::new)
             .map_err(pipeline_error);

@@ -1,7 +1,8 @@
+use std::io::Cursor;
 use std::path::Path;
 
 use or_interchange::gltf::{self, Container};
-use or_io::container::rpf::Rpf9Form;
+use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9Form};
 
 use super::*;
 

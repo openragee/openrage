@@ -305,11 +305,5 @@ fn export_to_file(state: &mut AppState) {
     }) else {
         return;
     };
-    match std::fs::write(&path, state.search.export()) {
-        Ok(()) => state.show_toast(tr!(
-            "Wrote {count} results",
-            count = state.search.hits.len()
-        )),
-        Err(e) => state.show_error_toast(tr!("Export failed: {e}", e = e)),
-    }
+    state.export_search_results(&path);
 }

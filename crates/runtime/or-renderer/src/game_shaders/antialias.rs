@@ -6,7 +6,7 @@ use super::engine::EngineConstants;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::linear;
-use super::screen::{unit_quad, ScreenError, ScreenPass, Space};
+use super::screen::{unit_quad, ScreenError, ScreenPass, ScreenPassDesc, Space};
 use super::stand_in::Provided;
 
 const EFFECT: &str = "postfx";
@@ -44,16 +44,18 @@ impl AntiAliasPass {
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            FXAA,
-            &target,
-            // The alpha of the mapped frame is the luminance the pass reads, and the screen keeps the one it was cleared to
-            &DrawState {
-                write_mask: Some(wgpu::ColorWrites::COLOR),
-                ..DrawState::default()
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: FXAA,
+                target,
+                // The alpha of the mapped frame is the luminance the pass reads, and the screen keeps the one it was cleared to
+                draw: DrawState {
+                    write_mask: Some(wgpu::ColorWrites::COLOR),
+                    ..DrawState::default()
+                },
+                space: Space::Unit,
             },
-            Space::Unit,
             &mut |name, requirement| provide(device, inputs, name, requirement),
         )?;
         Ok(Self { screen })

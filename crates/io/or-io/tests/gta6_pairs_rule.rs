@@ -11,7 +11,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 
-use or_io::container::rpf::{Gta6Class, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
+use or_io::container::rpf::{Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_test_support::skip_install;
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
@@ -79,7 +79,7 @@ fn a_row_names_a_body_in_its_own_file_and_a_concat_holds_only_archives_that_moun
             if !concat {
                 continue;
             }
-            if entry.kind() != Some(Gta6Class::NestedArchive) {
+            if !entry.is_nested_archive() {
                 broken.push(format!("{label}: entry {} is no archive", entry.index));
             } else if let Err(e) = mount.open_nested(&mut file, entry, &keys) {
                 broken.push(format!(

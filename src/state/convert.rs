@@ -565,4 +565,46 @@ impl AppState {
         };
         self.jobs.record(JobKind::Conversion, outcome, said);
     }
+
+    /// Write a decoded AWC WAV stream to a picker-chosen `path`, gated by the edit gate.
+    pub fn export_awc_wav_to(
+        &mut self,
+        wav: &[u8],
+        path: &std::path::Path,
+    ) -> Result<Option<String>, String> {
+        match self.gate_permits(Some(path)) {
+            GateOutcome::Proceed => {}
+            GateOutcome::Refused => return Ok(None),
+            GateOutcome::Confirm(_) => {
+                return Err(super::gta6_modding::mod_package::in_game_folder(path));
+            }
+        }
+        std::fs::write(path, wav).map_err(|e| format!("Export failed: {e}"))?;
+        Ok(Some(format!("Wrote {}", path.display())))
+    }
+
+    /// Write a GTA VI stream's Ogg Opus files into a picker-chosen folder `dir`, gated by the edit gate.
+    pub fn export_awc_ogg_to(
+        &mut self,
+        files: &[(String, Vec<u8>)],
+        dir: &std::path::Path,
+    ) -> Result<Option<String>, String> {
+        match self.gate_permits(Some(dir)) {
+            GateOutcome::Proceed => {}
+            GateOutcome::Refused => return Ok(None),
+            GateOutcome::Confirm(_) => {
+                return Err(super::gta6_modding::mod_package::in_game_folder(dir));
+            }
+        }
+        for (name, bytes) in files {
+            std::fs::write(dir.join(name), bytes).map_err(|e| tr!("Export failed: {e}", e = e))?;
+        }
+        Ok(Some(tr_n!(
+            "Wrote {count} Ogg Opus file to {dir}, with a pre-skip of {skip} samples that is inferred, not stated by the file",
+            "Wrote {count} Ogg Opus files to {dir}, with a pre-skip of {skip} samples that is inferred, not stated by the file",
+            files.len(),
+            dir = dir.display(),
+            skip = or_io::awc::ogg::PRE_SKIP
+        )))
+    }
 }

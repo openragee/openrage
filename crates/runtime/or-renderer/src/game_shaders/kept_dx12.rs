@@ -13,8 +13,26 @@ use naga::back::hlsl;
 use naga::ShaderStage;
 use sha1::{Digest, Sha1};
 
-use super::bindings::arrayed;
-use super::pipeline::entry_of;
+use super::bindings::{arrayed, BindingError};
+use super::pipeline::{entry_of, PipelineError};
+
+/// Why writing HLSL or compiling DXIL for the Direct3D 12 stage cache failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Dx12CacheError {
+    #[error(transparent)]
+    Pipeline(#[from] PipelineError),
+    #[error(transparent)]
+    Bindings(#[from] BindingError),
+    #[error("the stage is not valid: {0}")]
+    Validation(String),
+    #[error("{0}")]
+    Hlsl(String),
+    #[error("{0}")]
+    Layout(String),
+    #[cfg_attr(not(windows), allow(dead_code))]
+    #[error("{0}")]
+    Dxc(String),
+}
 
 /// The wgpu-hal whose Direct3D 12 registers [`options`] lays out as it does.
 // ⚠ The layout is the backend's own and private: another version may number registers otherwise,
@@ -201,26 +219,22 @@ fn hlsl_of(
     stages: (&naga::Module, &naga::Module),
     stage: ShaderStage,
     model: hlsl::ShaderModel,
-) -> Result<Written, String> {
+) -> Result<Written, Dx12CacheError> {
     let (vertex, fragment) = stages;
     let module = match stage {
         ShaderStage::Vertex => vertex,
         _ => fragment,
     };
     let options = options(&groups_of(vertex, fragment)?, model)?;
-    let entry = (entry_of(module, stage).map_err(|e| e.to_string())?.name).clone();
+    let entry = entry_of(module, stage)?.name.clone();
     let pixel_entry = match stage {
-        ShaderStage::Vertex => Some(
-            (entry_of(fragment, ShaderStage::Fragment)
-                .map_err(|e| e.to_string())?
-                .name)
-                .clone(),
-        ),
+        ShaderStage::Vertex => Some(entry_of(fragment, ShaderStage::Fragment)?.name.clone()),
         _ => None,
     };
     let pixel = match &pixel_entry {
         Some(name) => Some(
-            hlsl::FragmentEntryPoint::new(fragment, name).ok_or("the pixel stage has no entry")?,
+            hlsl::FragmentEntryPoint::new(fragment, name)
+                .ok_or_else(|| Dx12CacheError::Hlsl("the pixel stage has no entry".to_owned()))?,
         ),
         None => None,
     };
@@ -231,7 +245,7 @@ fn hlsl_of(
     .subgroup_stages(naga::valid::ShaderStages::all())
     .subgroup_operations(naga::valid::SubgroupOperationSet::all())
     .validate(module)
-    .map_err(|e| format!("the stage is not valid: {}", e.as_inner()))?;
+    .map_err(|e| Dx12CacheError::Validation(e.as_inner().to_string()))?;
     let constants = naga::back::PipelineConstants::default();
     let (module, info) = naga::back::pipeline_constants::process_overrides(
         module,
@@ -239,17 +253,17 @@ fn hlsl_of(
         Some((stage, entry.as_str())),
         &constants,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| Dx12CacheError::Hlsl(e.to_string()))?;
     let pipeline = hlsl::PipelineOptions {
         entry_point: Some((stage, entry.clone())),
     };
     let mut source = String::new();
     let mut reflection = hlsl::Writer::new(&mut source, &options, &pipeline)
         .write(&module, &info, pixel.as_ref())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Dx12CacheError::Hlsl(e.to_string()))?;
     let entry = (reflection.entry_point_names.pop())
-        .ok_or("no entry point was written")?
-        .map_err(|e| e.to_string())?;
+        .ok_or_else(|| Dx12CacheError::Hlsl("no entry point was written".to_owned()))?
+        .map_err(|e| Dx12CacheError::Hlsl(e.to_string()))?;
     Ok(Written { source, entry })
 }
 
@@ -258,15 +272,17 @@ fn hlsl_of(
 fn groups_of(
     vertex: &naga::Module,
     fragment: &naga::Module,
-) -> Result<Vec<Option<Vec<wgpu::BindGroupLayoutEntry>>>, String> {
+) -> Result<Vec<Option<Vec<wgpu::BindGroupLayoutEntry>>>, Dx12CacheError> {
     let mut groups: Vec<Option<Vec<wgpu::BindGroupLayoutEntry>>> = Vec::new();
     for (module, parity, visibility) in [
         (vertex, 0, wgpu::ShaderStages::VERTEX),
         (fragment, 1, wgpu::ShaderStages::FRAGMENT),
     ] {
-        for (requirement, count) in arrayed(module).map_err(|e| e.to_string())? {
+        for (requirement, count) in arrayed(module)? {
             if requirement.group % 2 != parity {
-                return Err("a stage binds outside its groups".to_string());
+                return Err(Dx12CacheError::Layout(
+                    "a stage binds outside its groups".to_string(),
+                ));
             }
             let at = requirement.group as usize;
             if groups.len() <= at {
@@ -287,7 +303,7 @@ fn groups_of(
 fn options(
     groups: &[Option<Vec<wgpu::BindGroupLayoutEntry>>],
     shader_model: hlsl::ShaderModel,
-) -> Result<hlsl::Options, String> {
+) -> Result<hlsl::Options, Dx12CacheError> {
     use wgpu::{BindingType as B, BufferBindingType as Buffer};
     let mut binding_map = hlsl::BindingMap::default();
     let mut sampler_buffer_binding_map = hlsl::SamplerIndexBufferBindingMap::default();
@@ -310,7 +326,9 @@ fn options(
                 }
                 | B::AccelerationStructure { .. }
                 | B::ExternalTexture => {
-                    return Err("a binding whose registers are not laid out here".to_string())
+                    return Err(Dx12CacheError::Layout(
+                        "a binding whose registers are not laid out here".to_string(),
+                    ))
                 }
                 B::Buffer {
                     ty: Buffer::Uniform,
@@ -617,7 +635,7 @@ mod dxc {
     }
 
     impl Compiler {
-        fn load(path: &Path) -> Result<Self, String> {
+        fn load(path: &Path) -> Result<Self, super::Dx12CacheError> {
             let meta = std::fs::metadata(path).ok();
             let length = meta.as_ref().map_or(0, |meta| meta.len());
             let stamp = (meta.and_then(|meta| meta.modified().ok()))
@@ -625,7 +643,8 @@ mod dxc {
                 .map_or(0, |since| since.as_nanos());
             // SAFETY: the library is the compiler the instance loaded from the same file, whose
             // initialisers have run in this process already.
-            let library = unsafe { libloading::Library::new(path) }.map_err(|e| e.to_string())?;
+            let library = unsafe { libloading::Library::new(path) }
+                .map_err(|e| super::Dx12CacheError::Dxc(e.to_string()))?;
             let mut compiler = Self {
                 library,
                 identity: String::new(),
@@ -653,10 +672,10 @@ mod dxc {
         }
 
         /// A compiler of its own for each stage: one is not shared between threads.
-        fn instance(&self) -> Result<Dxc::IDxcCompiler3, String> {
+        fn instance(&self) -> Result<Dxc::IDxcCompiler3, super::Dx12CacheError> {
             // SAFETY: every `dxcompiler.dll` exports `DxcCreateInstance` of this signature.
             let create = unsafe { self.library.get::<CreateInstance>(b"DxcCreateInstance") }
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| super::Dx12CacheError::Dxc(e.to_string()))?;
             let mut made: Option<Dxc::IDxcCompiler3> = None;
             // SAFETY: `made` is where the interface of the identifier asked for is written.
             unsafe {
@@ -667,8 +686,8 @@ mod dxc {
                 )
             }
             .ok()
-            .map_err(|e| e.to_string())?;
-            made.ok_or_else(|| "DXC made no compiler".to_owned())
+            .map_err(|e| super::Dx12CacheError::Dxc(e.to_string()))?;
+            made.ok_or_else(|| super::Dx12CacheError::Dxc("DXC made no compiler".to_owned()))
         }
 
         /// The DXIL of `source` compiled with `arguments`; `Err` holds what DXC said.
@@ -676,7 +695,7 @@ mod dxc {
             &self,
             source: &str,
             arguments: &[String],
-        ) -> Result<Vec<u8>, String> {
+        ) -> Result<Vec<u8>, super::Dx12CacheError> {
             let compiler = self.instance()?;
             let wide: Vec<Vec<u16>> = (arguments.iter())
                 .map(|argument| argument.encode_utf16().chain(Some(0)).collect())
@@ -690,19 +709,22 @@ mod dxc {
             // SAFETY: the source and the arguments, each ending in a nought, outlive the call.
             let result: Dxc::IDxcResult =
                 unsafe { compiler.Compile(&buffer, Some(pointers.as_slice()), None) }
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::Dx12CacheError::Dxc(e.to_string()))?;
             let errors: Dxc::IDxcBlobUtf8 = output(&result, Dxc::DXC_OUT_ERRORS)?;
             // SAFETY: a blob holds so many bytes from its pointer while it lives.
             let said = unsafe { errors.GetStringLength() };
             if said != 0 {
                 let said = unsafe { std::slice::from_raw_parts(errors.GetStringPointer().0, said) };
-                return Err(format!("DXC: {}", String::from_utf8_lossy(said)));
+                return Err(super::Dx12CacheError::Dxc(format!(
+                    "DXC: {}",
+                    String::from_utf8_lossy(said)
+                )));
             }
             let object: Dxc::IDxcBlob = output(&result, Dxc::DXC_OUT_OBJECT)?;
             // SAFETY: as above.
             let length = unsafe { object.GetBufferSize() };
             if length == 0 {
-                return Err("DXC wrote nothing".to_owned());
+                return Err(super::Dx12CacheError::Dxc("DXC wrote nothing".to_owned()));
             }
             let dxil = unsafe {
                 std::slice::from_raw_parts(object.GetBufferPointer().cast::<u8>(), length)
@@ -714,11 +736,12 @@ mod dxc {
     fn output<T: Interface>(
         result: &Dxc::IDxcResult,
         kind: Dxc::DXC_OUT_KIND,
-    ) -> Result<T, String> {
+    ) -> Result<T, super::Dx12CacheError> {
         let mut out: Option<T> = None;
         // SAFETY: `out` is where the output, of the interface `T`, is written.
-        unsafe { result.GetOutput::<T>(kind, &mut None, &mut out) }.map_err(|e| e.to_string())?;
-        out.ok_or_else(|| "DXC gave no output of that kind".to_owned())
+        unsafe { result.GetOutput::<T>(kind, &mut None, &mut out) }
+            .map_err(|e| super::Dx12CacheError::Dxc(e.to_string()))?;
+        out.ok_or_else(|| super::Dx12CacheError::Dxc("DXC gave no output of that kind".to_owned()))
     }
 }
 
@@ -736,7 +759,11 @@ mod dxc {
             match *self {}
         }
 
-        pub(super) fn compile(&self, _: &str, _: &[String]) -> Result<Vec<u8>, String> {
+        pub(super) fn compile(
+            &self,
+            _: &str,
+            _: &[String],
+        ) -> Result<Vec<u8>, super::Dx12CacheError> {
             match *self {}
         }
     }

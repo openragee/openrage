@@ -4,14 +4,11 @@
 //! loose resource that `rpf scan-open` reads at offset 0.
 
 use std::fs;
-use std::io::Cursor;
 
 use or_io::authoring::texture_import;
 use or_io::authoring::{encode_texture_with_options, FormatChoice, TextureBuildOptions};
 use or_io::codec::texture::{decode_level, GrcTextureFormat, RgbaImage};
-use or_io::container::rpf::{
-    read_rpf9_body, write_rpf9_resource, Rpf9BodyKind, Rpf9Role, Rpf9Sections,
-};
+use or_io::container::rpf::{Rpf9Role, Rpf9Sections};
 use or_io::gta6::headerless::{read_dictionary, write_dictionary_textures, Entry, HeldTexture};
 
 const USAGE: &str = "usage: rpf scan-texture <archive.rpf|file> <offset> <texture> <out> \
@@ -40,11 +37,8 @@ pub(crate) fn cmd_scan_texture(args: &[String]) -> Result<(), String> {
     let (limit, args) = super::rpf::split_limit(args)?;
     let (image, args) = super::rpf::split_value(&args, "--image")?;
     let (slice, args) = super::rpf::split_value(&args, "--slice")?;
-    let add = args.iter().any(|a| a == "--add");
-    let remove = args.iter().any(|a| a == "--remove");
-    let args: Vec<String> = (args.into_iter())
-        .filter(|a| a != "--add" && a != "--remove")
-        .collect();
+    let (add, args) = super::rpf::split_flag(&args, "--add");
+    let (remove, args) = super::rpf::split_flag(&args, "--remove");
     let (encode, words) = super::texture::parse_flags(&args)?;
     let [path, offset, name, out] = words.as_slice() else {
         return Err(USAGE.to_string());
@@ -69,14 +63,8 @@ pub(crate) fn cmd_scan_texture(args: &[String]) -> Result<(), String> {
         slice,
         encode,
     };
-    let file = fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
-    let (find, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
-    let sections = Rpf9Sections::of(&find, &bytes)
-        .ok_or_else(|| format!("the body at {offset:#X} is not a resource"))?;
-    let role = match find.kind {
-        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
-        _ => None,
-    };
+    let (find, sections) = super::rpf::open_rpf9_sections(path, offset, limit)?;
+    let role = super::rpf::rpf9_role(&find);
     let fragment = match role {
         Some(Rpf9Role::Drawable) => Some(false),
         Some(Rpf9Role::DrawableWithBound) => Some(true),
@@ -228,11 +216,8 @@ fn edit(sections: &Rpf9Sections, name: &str, ask: &Ask) -> Result<(Vec<u8>, Stri
     let textures: Vec<HeldTexture> = held.iter().map(|h| h.texture.clone()).collect();
     let mut out = sections.clone();
     write_dictionary_textures(&mut out, &textures).map_err(|e| e.to_string())?;
-    let saved = write_rpf9_resource(&out).map_err(|e| e.to_string())?;
     // The file is written only once its textures read back as the ones the edit made.
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(&out)?;
     let read = self::textures(&back)?;
     for h in textures.iter().filter(|h| !h.pixels.is_empty()) {
         let again = read
@@ -418,8 +403,8 @@ mod tests {
 
     /// The textures the loose resource `saved` holds, by name.
     fn held_in(saved: &[u8]) -> Vec<Shown> {
-        let (find, bytes) = read_rpf9_body(Cursor::new(saved), 0, u64::MAX).expect("it reads");
-        let back = Rpf9Sections::of(&find, &bytes).expect("a resource");
+        let (_, back) = crate::rpf::read_rpf9_sections(std::io::Cursor::new(saved), 0, u64::MAX)
+            .expect("it reads");
         let mut held: Vec<_> = (textures(&back).expect("textures").into_iter())
             .map(|h| {
                 let t = h.texture;
@@ -442,7 +427,7 @@ mod tests {
         assert!(said.contains("in its own size"), "{said}");
         let held = held_in(&saved);
         assert_eq!((held[0].1, held[0].2, held[0].3), (64, 64, 1));
-        let was = held_in(&write_rpf9_resource(&sections).expect("written"));
+        let was = held_in(&or_io::container::rpf::write_rpf9_resource(&sections).expect("written"));
         assert_ne!(held[0].4, was[0].4, "the pixels changed");
     }
 }

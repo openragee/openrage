@@ -10,8 +10,7 @@ use std::process::ExitCode;
 use or_io::container::rpf::gta6_chunk_table::{cell_offset, decode};
 use or_io::container::rpf::gta6_kinds::entry_kinds;
 use or_io::container::rpf::{
-    read_rpf9_body, Gta6Archive, Gta6Class, Gta6Entry, Gta6EntryExtra, Gta6Mount, GtaViKeys,
-    NameResolver,
+    read_rpf9_body, Gta6Archive, Gta6Entry, Gta6EntryExtra, Gta6Mount, GtaViKeys, NameResolver,
 };
 use or_title::dlc::{DlcList, SetupContentType, SetupData};
 use or_title::gta6_mount::table::{Entry, Table};
@@ -427,8 +426,7 @@ impl Merge<'_> {
             // A nested archive is a folder; one that does not open is listed as the entry it is.
             // ⚠ Only a row whose class says archive is read for its head: reading every row's is
             // past 15 minutes over a build.
-            let says_archive =
-                entry.class.map(Gta6Class::from_byte) == Some(Gta6Class::NestedArchive);
+            let says_archive = entry.is_nested_archive();
             let begins = match says_archive {
                 true => mount.entry_begins_archive(&mut *self.file, entry),
                 false => Ok(false),

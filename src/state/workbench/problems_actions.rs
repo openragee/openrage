@@ -27,6 +27,16 @@ impl AppState {
         }) else {
             return;
         };
+        match self.gate_permits(Some(&path)) {
+            crate::state::GateOutcome::Proceed => {}
+            crate::state::GateOutcome::Refused => return,
+            crate::state::GateOutcome::Confirm(_) => {
+                self.show_error_toast(crate::state::gta6_modding::mod_package::in_game_folder(
+                    &path,
+                ));
+                return;
+            }
+        }
         let text = export(&shown, Format::of(&path.to_string_lossy()), &container);
         match std::fs::write(&path, text) {
             Ok(()) => self.toasts.success(tr!(
@@ -53,6 +63,16 @@ impl AppState {
         }) else {
             return;
         };
+        match self.gate_permits(Some(&path)) {
+            crate::state::GateOutcome::Proceed => {}
+            crate::state::GateOutcome::Refused => return,
+            crate::state::GateOutcome::Confirm(_) => {
+                self.show_error_toast(crate::state::gta6_modding::mod_package::in_game_folder(
+                    &path,
+                ));
+                return;
+            }
+        }
         let text = match Format::of(&path.to_string_lossy()) {
             Format::Json => {
                 let mut text =

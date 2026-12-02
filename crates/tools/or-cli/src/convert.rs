@@ -3636,7 +3636,8 @@ pub fn run(args: &[String]) -> ExitCode {
             let read = |p: &String| fs::read(p).map_err(|e| format!("{p}: {e}"));
             let made = (|| {
                 let (data, opaque, alpha) = (read(&args[1])?, read(&args[3])?, read(&args[4])?);
-                let (said, bytes) = super::fixups::as_prop_bytes(&data, &opaque, &alpha, frame)?;
+                let (said, bytes) =
+                    super::fixups::convert_to_prop_bytes(&data, &opaque, &alpha, frame)?;
                 fs::write(&args[2], &bytes).map_err(|e| format!("{}: {e}", args[2]))?;
                 println!(
                     "{said}\nWrote {} ({} bytes, was {})",

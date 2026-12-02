@@ -122,7 +122,7 @@ impl AppState {
                         match read_virtual_file(root, path, &keys) {
                             Ok(Some(bytes)) => Installed::Found(bytes),
                             Ok(None) => Installed::Missing,
-                            Err(why) => Installed::Unreadable(why),
+                            Err(why) => Installed::Unreadable(why.to_string()),
                         }
                     })
                 }

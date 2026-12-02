@@ -24,8 +24,8 @@ use or_io::container::rpf::gta6_dependencies::{self, Dependencies};
 use or_io::container::rpf::rpf9_scan::{extract_rpf9_body, read_rpf9_body};
 use or_io::container::rpf::rpf9_write::Rpf9Sections;
 use or_io::container::rpf::{
-    Gta6Archive, Gta6Class, Gta6Entry, Gta6Mount, GtaViKeys, Rpf9ArchiveWriter, Rpf9Piece,
-    Rpf9Plan, GTA6_SNAPSHOT_ENV,
+    Gta6Archive, Gta6Entry, Gta6Kind, Gta6Mount, GtaViKeys, Rpf9ArchiveWriter, Rpf9Piece, Rpf9Plan,
+    GTA6_SNAPSHOT_ENV,
 };
 use or_test_support::skip_install;
 
@@ -132,8 +132,7 @@ fn first_leaf(mount: &Gta6Mount, file: &mut File, keys: &GtaViKeys) -> Option<(u
         .entries
         .iter()
         .filter(|e| {
-            e.kind().is_some_and(|k| k != Gta6Class::NestedArchive)
-                && e.real.is_some_and(|r| r <= CAP)
+            e.kind().is_some_and(|k| k != Gta6Kind::Archive) && e.real.is_some_and(|r| r <= CAP)
         })
         .take(TRIES)
         .find_map(|e| body_of(mount, file, keys, e).map(|b| (e.index, b)))
@@ -184,7 +183,7 @@ fn every_build_archive_copies_byte_identical_and_takes_structural_edits() {
                 .archive
                 .entries
                 .iter()
-                .filter(|e| e.kind() == Some(Gta6Class::NestedArchive))
+                .filter(|e| e.is_nested_archive())
             {
                 let Ok(child) = mount.open_nested(&mut file, entry, &keys) else {
                     continue;
@@ -442,7 +441,7 @@ fn a_headerless_entry_replaced_by_its_own_loose_form_reads_back() {
             if reads >= NESTED_READS {
                 break;
             }
-            let (Some(Gta6Class::NestedArchive), Some(start), Some(stored)) =
+            let (Some(Gta6Kind::Archive), Some(start), Some(stored)) =
                 (entry.kind(), mount.absolute_start(entry), entry.stored)
             else {
                 continue;
@@ -586,7 +585,7 @@ fn a_dependency_key_a_nested_table_lacks_grows_its_key_table() {
             if grown >= GROWN_TABLES {
                 break 'archives;
             }
-            let (Some(Gta6Class::NestedArchive), Some(start), Some(stored)) =
+            let (Some(Gta6Kind::Archive), Some(start), Some(stored)) =
                 (entry.kind(), mount.absolute_start(entry), entry.stored)
             else {
                 continue;

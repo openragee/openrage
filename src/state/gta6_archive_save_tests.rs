@@ -118,7 +118,7 @@ fn an_edited_pso_body_saved_into_a_copy_reopens_with_the_edit() {
     let entry = (mount.archive.entries.iter())
         .find(|e| e.name64 == name_hash64(PSO.as_bytes()))
         .expect("the entry");
-    let body = (mount.read_entry(Cursor::new(&copy), entry)).expect("the body reads");
+    let body = (mount.read_entry(&mut Cursor::new(&copy), entry)).expect("the body reads");
     let reopened = or_io::meta::MetaDocument::parse(&Default::default(), body).expect("it reads");
     assert_eq!(reopened.instance.fields[0].1, Value::UInt(78));
     assert_eq!(

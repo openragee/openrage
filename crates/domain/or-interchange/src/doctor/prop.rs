@@ -146,7 +146,7 @@ fn shader_of(stock: &RmcDrawable<Gen8>, opaque: bool) -> Result<&gen8::GrcInstan
 }
 
 /// `component` as a prop worn at the bone `frame` stands for, drawn with the shaders of `opaque` and `alpha` (stock props) and laid out as `opaque` is.
-pub fn as_prop(
+pub fn convert_to_prop(
     component: &RmcDrawable<Gen8>,
     opaque: &RmcDrawable<Gen8>,
     alpha: &RmcDrawable<Gen8>,

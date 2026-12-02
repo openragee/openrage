@@ -67,14 +67,20 @@ impl<R: 'static> Live<R> {
             Ok(found) => return found,
             Err(f) => f,
         };
-        f(&self.shared().read().expect("registry poisoned"))
+        f(&self
+            .shared()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 
     pub fn write(&self, f: impl FnOnce(&mut R)) {
         #[cfg(test)]
         here::write(self.build, f);
         #[cfg(not(test))]
-        f(&mut self.shared().write().expect("registry poisoned"));
+        f(&mut self
+            .shared()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner));
     }
 }
 

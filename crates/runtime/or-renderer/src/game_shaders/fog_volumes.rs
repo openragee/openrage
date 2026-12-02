@@ -11,7 +11,7 @@ use super::engine::{columns, EngineConstants};
 use super::light_volumes::{corner_value, record_bytes, sphere};
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
-use super::screen::{vertex_inputs, ScreenError, ScreenPass, Space};
+use super::screen::{vertex_inputs, ScreenError, ScreenPass, ScreenPassDesc, Space};
 
 const EFFECT: &str = "vfx_fogvolume";
 /// The technique for a sphere and the one for an ellipsoid, each with a pass for a camera outside the volume and one for a camera inside it.
@@ -208,12 +208,14 @@ impl FogVolumes {
                 device,
                 queue,
                 pack,
-                EFFECT,
-                technique,
-                inside,
-                &target,
-                &draw,
-                Space::Unit,
+                &ScreenPassDesc {
+                    effect: EFFECT,
+                    technique,
+                    pass: inside,
+                    target,
+                    draw,
+                    space: Space::Unit,
+                },
                 &mut |name, requirement| provide(device, frame, name, requirement),
             )?;
             let streams = pass.streams();

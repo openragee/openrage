@@ -23,7 +23,7 @@ use super::pipeline::{DrawState, Target};
 use super::point_lights::{PointLight, PointLights};
 use super::resolve::ResolvePass;
 use super::samplers::{point, smooth};
-use super::screen::{ScreenError, ScreenPass, Space};
+use super::screen::{ScreenError, ScreenPass, ScreenPassDesc, Space};
 use super::shadow::{sphere_of, Fit, ShadowPass};
 use super::spot_lights::{SpotLight, SpotLights};
 use super::stand_in::Provided;
@@ -485,12 +485,14 @@ impl LightingPass {
                 device,
                 queue,
                 pack,
-                "directional",
-                "directional",
-                pass,
-                &target,
-                draw,
-                Space::Unit,
+                &ScreenPassDesc {
+                    effect: "directional",
+                    technique: "directional",
+                    pass,
+                    target,
+                    draw: draw.clone(),
+                    space: Space::Unit,
+                },
                 &mut |name, requirement| provide(device, inputs, name, requirement),
             )
         };

@@ -11,7 +11,7 @@ use super::engine::EngineConstants;
 use super::light_volumes::record_bytes;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
-use super::screen::{vertex_inputs, ScreenError, ScreenPass, Space};
+use super::screen::{vertex_inputs, ScreenError, ScreenPass, ScreenPassDesc, Space};
 use super::stand_in::Provided;
 
 const EFFECT: &str = "im";
@@ -120,12 +120,14 @@ impl Coronas {
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            PASS,
-            &target,
-            &draw,
-            Space::Unit,
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: PASS,
+                target,
+                draw,
+                space: Space::Unit,
+            },
             &mut Self::provide(depth),
         )?;
         let vertices = device.create_buffer(&wgpu::BufferDescriptor {

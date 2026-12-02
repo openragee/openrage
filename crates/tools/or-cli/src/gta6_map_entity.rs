@@ -4,12 +4,9 @@
 //! changed written as a loose resource that `rpf scan-open` reads at offset 0.
 
 use std::fs::File;
-use std::io::Cursor;
 use std::path::Path;
 
-use or_io::container::rpf::{
-    read_rpf9_body, write_rpf9_resource, Rpf9BodyKind, Rpf9Scan, Rpf9Sections, Rpf9ZlibRun,
-};
+use or_io::container::rpf::{Rpf9BodyKind, Rpf9Scan, Rpf9Sections, Rpf9ZlibRun};
 use or_io::gta6::hash::{name_hash32, name_hash64};
 use or_io::gta6::map::grow::lod_parent;
 use or_io::gta6::map::links::{self, Links};
@@ -31,9 +28,9 @@ enum Request {
 
 pub(crate) fn cmd_map_entity(args: &[String]) -> Result<(), String> {
     let (limit, args) = super::rpf::split_limit(args)?;
-    let (orphan, args) = take_flag(args, "--orphan");
-    let (shift, args) = take_value(args, "--offset")?;
-    let (from, args) = take_value(args, "--from")?;
+    let (orphan, args) = super::rpf::split_flag(&args, "--orphan");
+    let (shift, args) = super::rpf::split_value(&args, "--offset")?;
+    let (from, args) = super::rpf::split_value(&args, "--from")?;
     let [verb, path, offset, what, rest @ ..] = args.as_slice() else {
         return Err(USAGE.to_string());
     };
@@ -160,25 +157,6 @@ pub(crate) fn cmd_map_entity(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `args` without `flag`, and whether it was there.
-fn take_flag(args: Vec<String>, flag: &str) -> (bool, Vec<String>) {
-    let had = args.iter().any(|a| a == flag);
-    (had, args.into_iter().filter(|a| a != flag).collect())
-}
-
-/// `args` without `flag` and the word after it, and that word.
-fn take_value(mut args: Vec<String>, flag: &str) -> Result<(Option<String>, Vec<String>), String> {
-    let Some(i) = args.iter().position(|a| a == flag) else {
-        return Ok((None, args));
-    };
-    if i + 1 >= args.len() {
-        return Err(format!("{flag} needs a value"));
-    }
-    let value = args.remove(i + 1);
-    args.remove(i);
-    Ok((Some(value), args))
-}
-
 fn entity_number(word: &str) -> Result<usize, String> {
     (word.trim().parse()).map_err(|_| format!("'{word}' is not an entity number"))
 }
@@ -275,9 +253,7 @@ fn archive_said((before, after): (usize, usize)) -> &'static str {
 }
 
 fn body_at(file: &File, offset: u64, limit: u64) -> Result<Rpf9Sections, String> {
-    let (find, bytes) = read_rpf9_body(file, offset, limit).map_err(|e| e.to_string())?;
-    Rpf9Sections::of(&find, &bytes)
-        .ok_or_else(|| format!("the body at {offset:#X} is not a resource"))
+    Ok(super::rpf::read_rpf9_sections(file, offset, limit)?.1)
 }
 
 /// Every CMapData body of the archive but the one at `skip` that names the map `name` as a parent
@@ -341,10 +317,7 @@ fn related(
 
 /// `s` as a loose resource, once it reads back as a map.
 fn loose(s: &Rpf9Sections) -> Result<Vec<u8>, String> {
-    let saved = write_rpf9_resource(s).map_err(|e| e.to_string())?;
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(s)?;
     match map::open(&back.virtual_section, &back.physical) {
         Ok(MapBody::Data(_)) => Ok(saved),
         Ok(MapBody::Types(_)) => Err("the written map reads back as map types".to_string()),

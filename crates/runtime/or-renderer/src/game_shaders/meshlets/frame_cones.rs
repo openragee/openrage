@@ -189,7 +189,7 @@ impl Open {
         steps: &Arc<FrameTone>,
         (resolve, record): (&wgpu::BindGroupLayout, &wgpu::Buffer),
         size: (u32, u32),
-    ) -> Result<Self, String> {
+    ) -> Result<Self, super::MeshletError> {
         // A block a frame writes; a lighting program reads the lights' as a buffer of words.
         let block = |label, size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {

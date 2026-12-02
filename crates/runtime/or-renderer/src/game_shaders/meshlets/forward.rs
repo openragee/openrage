@@ -188,15 +188,12 @@ fn farthest_first(centres: &[Vec3], camera: Vec3) -> Vec<usize> {
     order
 }
 
-/// The lit frame, the program that lights the targets into it and shows it, and the program that
-/// tones it onto the frame.
+/// The lit frame, which the game's lighting programs light the targets into: the program that
+/// shows a target raw in its place, and the one that tones it onto the frame.
 const LIT_FRAME: &str = r#"
 // The frame lit in the light's own units, which the forward surfaces are laid over: the light,
-// and one where the model or the ground laid under it is shown.
+// and one where a surface is shown.
 @group(2) @binding(0) var lit_frame: texture_2d<f32>;
-
-// The most a texel of the lit frame holds: a half float holds no more.
-const HELD: vec3<f32> = vec3<f32>(65000.0);
 
 // What target `shown` holds at `texel`, raw.
 fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
@@ -212,62 +209,49 @@ fn raw_at(texel: vec2<i32>, shown: u32) -> vec3<f32> {
     return vec3<f32>(albedo.a, packed_normal.a, terms.a);
 }
 
-// The light `lit` would show, before its exposure and tone.
-@fragment fn lit_light(corner: Corner) -> @location(0) vec4<f32> {
+// The target the developer asked to see raw, over what the lighting programs wrote of each
+// surface.
+@fragment fn raw_shown(corner: Corner) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(corner.at.xy);
-    let far = textureLoad(depth, texel, 0);
     let shown = u32(light.camera.w);
-    if far <= 0.0 {
-        let ground = ground_at(corner.clip);
-        if light.laid.w <= 0.0 || !ground.met || shown != 0u {
-            discard;
-        }
-        return vec4<f32>(min(shade(ground.surface, vec2<f32>(texel)), HELD), 1.0);
+    if shown == 0u || textureLoad(depth, texel, 0) <= 0.0 {
+        discard;
     }
-    if shown != 0u {
-        return vec4<f32>(raw_at(texel, shown), 1.0);
-    }
-    return vec4<f32>(min(lit_at(texel, corner.clip, far), HELD), 1.0);
+    return vec4<f32>(raw_at(texel, shown), 1.0);
 }
 
-// Whether no surface of the model and no ground lies under `corner`, as `lit_light` tells it:
-// the lit frame holds there only what the forward surfaces laid on, whose alpha a lit one's blend
-// leaves as its own.
+// Whether no surface, of the model or of the ground laid under it, lies under `corner`: the lit
+// frame holds there only what the forward surfaces laid on, whose alpha a lit one's blend leaves
+// as its own.
 fn behind_all(corner: Corner) -> bool {
-    if textureLoad(depth, vec2<i32>(corner.at.xy), 0) > 0.0 {
-        return false;
-    }
-    return light.laid.w <= 0.0 || !ground_at(corner.clip).met;
+    return textureLoad(depth, vec2<i32>(corner.at.xy), 0) <= 0.0;
 }
 
-// The lit frame, the forward surfaces laid over it, exposed, toned and encoded, with the depth
-// `lit` writes.
+// The lit frame with the forward surfaces laid over it, as the game's own programs exposed and
+// toned it, with the depth the targets were drawn with.
 @fragment fn shown_frame(corner: Corner) -> Lit {
     let texel = vec2<i32>(corner.at.xy);
     let held = textureLoad(lit_frame, texel, 0);
     if behind_all(corner) {
-        // No surface of the model and no ground lies here: what a forward surface laid over
-        // nothing is added to the viewport's own frame, its alpha nought, at the farthest.
+        // No surface lies here: what a forward surface laid over nothing is added to the
+        // viewport's own frame, its alpha nought, at the farthest.
         if max(held.r, max(held.g, held.b)) <= 0.0 || u32(light.camera.w) != 0u {
             discard;
         }
-        return Lit(vec4<f32>(shown_of(held.rgb), 0.0), 0.0);
+        return Lit(vec4<f32>(textureLoad(toned_frame, texel, 0).rgb, 0.0), 0.0);
     }
-    var far = textureLoad(depth, texel, 0);
-    if far <= 0.0 {
-        far = ground_at(corner.clip).far;
-    }
+    let far = textureLoad(depth, texel, 0);
     if u32(light.camera.w) != 0u {
         return Lit(vec4<f32>(held.rgb, 1.0), far);
     }
-    return Lit(vec4<f32>(shown_of(held.rgb), 1.0), far);
+    return Lit(vec4<f32>(textureLoad(toned_frame, texel, 0).rgb, 1.0), far);
 }
 
 // What the forward surfaces let through of what lies behind them: a product, from one.
 @group(3) @binding(0) var let_through: texture_2d<f32>;
 
-// Where no surface of the model and no ground lies, what the forward surfaces let through of the
-// viewport's own frame, which the frame is multiplied by before their light is added.
+// Where no surface lies, what the forward surfaces let through of the viewport's own frame,
+// which the frame is multiplied by before their light is added.
 @fragment fn through_frame(corner: Corner) -> @location(0) vec4<f32> {
     if !behind_all(corner) || u32(light.camera.w) != 0u {
         discard;
@@ -291,9 +275,9 @@ pub(super) struct Over {
     /// What the surfaces let through of the frame behind them, and its group.
     through: wgpu::TextureView,
     through_group: wgpu::BindGroup,
-    /// Lights the targets into the lit frame.
-    lights: wgpu::RenderPipeline,
-    /// Tones the lit frame onto the frame.
+    /// Shows a target raw in the lit frame, where a developer asks for one.
+    raws: wgpu::RenderPipeline,
+    /// Shows the toned frame on the frame.
     shows: wgpu::RenderPipeline,
     /// Multiplies the frame behind the surfaces, where no surface of the model lies, by `through`.
     lets_through: wgpu::RenderPipeline,
@@ -316,7 +300,7 @@ fn lit_group_of(
     })
 }
 
-fn lit_of(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
+pub(super) fn lit_of(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
     render_target(
         device,
         "meshlet-lit",
@@ -326,10 +310,10 @@ fn lit_of(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
     )
 }
 
-/// The layouts the passes of a scene read: the resolve's, and the metered stops'.
+/// The layouts the passes of a scene read: the resolve's, and the toned frame's.
 pub(super) struct Layouts<'l> {
     pub resolve: &'l wgpu::BindGroupLayout,
-    pub metered: &'l wgpu::BindGroupLayout,
+    pub toned: &'l wgpu::BindGroupLayout,
 }
 
 impl Over {
@@ -366,7 +350,7 @@ impl Over {
                         groups: &[Option<&wgpu::BindGroupLayout>],
                         entry: &str,
                         colour: wgpu::ColorTargetState,
-                        depth: wgpu::DepthStencilState| {
+                        depth: Option<wgpu::DepthStencilState>| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: groups,
@@ -382,7 +366,7 @@ impl Over {
                     buffers: &[],
                 },
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(depth),
+                depth_stencil: depth,
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -394,25 +378,25 @@ impl Over {
                 cache: None,
             })
         };
-        // Drawn in the pass of the forward surfaces, whose depth target is read and not written.
-        let lights = pipeline(
-            "meshlet-lit-light",
+        // Drawn in the lit frame's pass, whose depth target is read and not written.
+        let raws = pipeline(
+            "meshlet-lit-raw",
             &[Some(layouts.resolve)],
-            "lit_light",
+            "raw_shown",
             LIT.into(),
-            wgpu::DepthStencilState {
+            Some(wgpu::DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
-            },
+            }),
         );
         let shows = pipeline(
             "meshlet-lit-shown",
             &[
                 Some(layouts.resolve),
-                Some(layouts.metered),
+                Some(layouts.toned),
                 Some(&lit_layout),
             ],
             "shown_frame",
@@ -422,13 +406,13 @@ impl Over {
                 blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             },
-            wgpu::DepthStencilState {
+            Some(wgpu::DepthStencilState {
                 format: frame.depth,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(frame.depth_compare),
                 stencil: Default::default(),
                 bias: Default::default(),
-            },
+            }),
         );
         let multiplied = |dst_factor| wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
@@ -439,7 +423,7 @@ impl Over {
             "meshlet-lit-through",
             &[
                 Some(layouts.resolve),
-                Some(layouts.metered),
+                Some(layouts.toned),
                 Some(&lit_layout),
                 Some(&lit_layout),
             ],
@@ -452,13 +436,13 @@ impl Over {
                 }),
                 write_mask: wgpu::ColorWrites::COLOR,
             },
-            wgpu::DepthStencilState {
+            Some(wgpu::DepthStencilState {
                 format: frame.depth,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
-            },
+            }),
         );
         let lit = lit_of(device, size);
         let lit_group = lit_group_of(device, &lit_layout, &lit);
@@ -471,7 +455,7 @@ impl Over {
             lit_group,
             through,
             through_group,
-            lights,
+            raws,
             shows,
             lets_through,
             camera: Default::default(),
@@ -531,17 +515,22 @@ impl Over {
         self.through_group = lit_group_of(device, &self.lit_layout, &self.through);
     }
 
-    /// Light the targets of `scene` into the lit frame and lay the forward surfaces over it, in a
-    /// pass of their own.
-    pub(super) fn record(&self, scene: &MeshletScene, encoder: &mut wgpu::CommandEncoder) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    /// A pass into the lit frame, tested against the targets' depth: cleared first, or with
+    /// `load` over what it holds.
+    fn lit_pass<'e>(
+        &self,
+        scene: &MeshletScene,
+        encoder: &'e mut wgpu::CommandEncoder,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) -> wgpu::RenderPass<'e> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("meshlet-forward"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.lit,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -554,11 +543,36 @@ impl Over {
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
+        })
+    }
+
+    /// The lit frame.
+    pub(super) fn lit(&self) -> &wgpu::TextureView {
+        &self.lit
+    }
+
+    /// Light the targets of `scene` into the lit frame, lay the forward surfaces over it, and
+    /// have the game's own programs meter, expose and tone it.
+    pub(super) fn record(&self, scene: &MeshletScene, encoder: &mut wgpu::CommandEncoder) {
+        scene.record_around(encoder);
+        let cleared = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let mut pass = self.lit_pass(scene, encoder, cleared);
+        let lit_binds = scene.record_frame_light(&mut pass);
+        // A target a developer asked to see raw, over what was lit.
+        let raw = super::aids().target != 0.0;
+        if raw {
+            pass.set_pipeline(&self.raws);
+            pass.set_bind_group(0, &scene.resolve_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        drop(pass);
+        scene.count(|calls| {
+            calls.passes += 1;
+            calls.draws += u32::from(raw);
+            calls.binds += lit_binds + u32::from(raw);
         });
-        pass.set_pipeline(&self.lights);
-        pass.set_bind_group(0, &scene.resolve_group, &[]);
-        pass.draw(0..3, 0..1);
-        let (mut binds, mut vertices) = (1, 0);
+        let mut pass = self.lit_pass(scene, encoder, wgpu::LoadOp::Load);
+        let (mut binds, mut vertices) = (0, 0);
         let centres: Vec<Vec3> = self.draws.iter().map(|(_, centre)| *centre).collect();
         for at in farthest_first(&centres, self.camera.get()) {
             let (draw, _) = &self.draws[at];
@@ -579,12 +593,13 @@ impl Over {
         let drawn = self.draws.len() as u32;
         scene.count(|calls| {
             calls.passes += 1;
-            calls.draws += 1 + drawn;
+            calls.draws += drawn;
             calls.surface_draws += drawn;
             calls.binds += binds;
             calls.vertices += vertices;
         });
         self.record_through(scene, encoder);
+        scene.record_tone(encoder);
     }
 
     /// Multiply a target cleared to one by what each surface lets through of the frame behind it,
@@ -639,20 +654,20 @@ impl Over {
         });
     }
 
-    /// Tone the lit frame onto the frame `pass` draws, with the depth the resolve writes.
+    /// Show the toned frame on the frame `pass` draws, with the depth the targets hold.
     pub(super) fn show(&self, scene: &MeshletScene, pass: &mut wgpu::RenderPass<'_>) {
         // What lies behind the surfaces where the model does not is multiplied first, then their
         // light is added over it.
         pass.set_pipeline(&self.lets_through);
         pass.set_bind_group(0, &scene.resolve_group, &[]);
-        pass.set_bind_group(1, &scene.metered_group, &[]);
+        pass.set_bind_group(1, &scene.toned_group, &[]);
         pass.set_bind_group(2, &self.lit_group, &[]);
         pass.set_bind_group(3, &self.through_group, &[]);
         pass.draw(0..3, 0..1);
         scene.count_full_screen(0, 4);
         pass.set_pipeline(&self.shows);
         pass.set_bind_group(0, &scene.resolve_group, &[]);
-        pass.set_bind_group(1, &scene.metered_group, &[]);
+        pass.set_bind_group(1, &scene.toned_group, &[]);
         pass.set_bind_group(2, &self.lit_group, &[]);
         pass.draw(0..3, 0..1);
         scene.count_full_screen(0, 3);
@@ -989,7 +1004,10 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                     (SIZE, SIZE),
                     &frame,
                 ) {
-                    Ok(Some(scene)) if scene.waiting.is_empty() => break scene,
+                    Ok(Some(scene)) if scene.waiting.is_empty() => {
+                        super::super::tests::light(&device, &queue, &scene);
+                        break scene;
+                    }
                     Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
                     Err(why) => panic!("the scene does not prepare: {why}"),
                 }
@@ -1004,7 +1022,7 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                 3,
                 "the opaque surface, the square, and the square into what it lets through"
             );
-            let over = scene.over.as_ref().expect("a forward surface");
+            let over = &scene.over;
             let lit = crate::game_shaders::frame::read_back(
                 &device,
                 &queue,
@@ -1150,7 +1168,10 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
                     (SIZE, SIZE),
                     &frame,
                 ) {
-                    Ok(Some(scene)) if scene.waiting.is_empty() => break scene,
+                    Ok(Some(scene)) if scene.waiting.is_empty() => {
+                        super::super::tests::light(&device, &queue, &scene);
+                        break scene;
+                    }
                     Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
                     Err(why) => panic!("the scene does not prepare: {why}"),
                 }
@@ -1160,7 +1181,7 @@ struct Out { @location(0) light: vec4<f32>, @location(1) through: vec4<f32> }
             let mut encoder = device.create_command_encoder(&Default::default());
             scene.record_targets(&mut encoder, |_, _| {});
             queue.submit([encoder.finish()]);
-            let over = scene.over.as_ref().expect("a forward surface");
+            let over = &scene.over;
             let at = ((SIZE / 2 * SIZE + SIZE / 2) * 8) as usize;
             let texel = |texture: &wgpu::Texture| {
                 let read =

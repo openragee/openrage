@@ -17601,8 +17601,14 @@ msgstr "このスクリプトは単独で逆コンパイルされました。ほ
 msgid "A lit one among them takes the sun with no shadow: the game's cascades are stated empty, and the editor's shadow tile is not handed to it"
 msgstr "その中の照明されるものは影なしで太陽を受けます。ゲームのカスケードは空と指定され、エディターの影タイルは渡されません"
 
-msgid "Of the game's thirty material kinds, the standard, the translucent and skin are lit by their own arithmetic; clear coat, sheen and the rest are lit as the standard one for now"
-msgstr "ゲームの30種類の材質のうち、標準、半透明、肌はそれぞれの計算で照らされます。クリアコート、シーンなどの残りは当面、標準として照らされます"
+msgid "Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind"
+msgstr "GTA VI 自身のライティングプログラム（変換済み）で照らされます。標準、クリアコート、発光、半透明、肌の各種類にそれぞれ1つ、その他の種類には標準のものを使います"
+
+msgid "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}"
+msgstr "GTA VI のライティングプログラムを準備できなかったため、モデルはマテリアルとして描画されます: {why}"
+
+msgid "GTA VI's lighting programs are being prepared: the model is drawn as Material until they are"
+msgstr "GTA VI のライティングプログラムを準備中です。それまでモデルはマテリアルとして描画されます"
 
 msgid "No GTA VI keys: the {platform} build's folder holds no executable OpenRage reads them from, so they come only from a key snapshot of that build."
 msgstr "GTA VI の鍵がありません。{platform} ビルドのフォルダーに OpenRage が鍵を読み取れる実行ファイルがないため、鍵はそのビルドの鍵スナップショットからのみ得られます。"

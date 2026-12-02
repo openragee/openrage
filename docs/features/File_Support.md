@@ -123,7 +123,10 @@ folder's view offers the scan and the name harvest.
 - **Shaded.** Shaded draws a pass of a GTA VI drawable with the game's own programs where both its
   vertex and its pixel program translate and bind, lit by the hour and the weather the install's
   time cycle states, and its button says how many programs were refused and why the first was.
-  The sky, the exposure and every pass that is not a model's are the editor's own.
+  What its surfaces make of that light is the game's too: its lighting programs, one for each
+  kind of material, translated, and until they are built the model is drawn as Material. The
+  sky, the light from all around, the sun's shadow, the exposure and the tone are the editor's
+  own, handed to those programs as the engine would hand them its own.
 - **Weapons.** A weapon is a carrier model and a model for each part. Where the archive's names are
   harvested, the carrier is drawn as the first variant of each kind of part at its own level of
   detail, each with its root bone on the bone of the same name that the carrier or another part

@@ -17761,8 +17761,14 @@ msgstr "Этот скрипт декомпилирован отдельно: у 
 msgid "A lit one among them takes the sun with no shadow: the game's cascades are stated empty, and the editor's shadow tile is not handed to it"
 msgstr "Освещаемая из них получает солнце без тени: каскады игры заданы пустыми, а плитка тени редактора ей не передаётся"
 
-msgid "Of the game's thirty material kinds, the standard, the translucent and skin are lit by their own arithmetic; clear coat, sheen and the rest are lit as the standard one for now"
-msgstr "Из тридцати видов материала игры стандартный, просвечивающий и кожа освещаются по собственной арифметике; лак, блеск и остальные пока освещаются как стандартный"
+msgid "Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind"
+msgstr "Освещается собственными программами освещения GTA VI в переводе: по одной для стандартного вида, лака, излучающего, просвечивающего и кожи, и стандартная для любого другого вида"
+
+msgid "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}"
+msgstr "Программы освещения GTA VI не удалось подготовить, поэтому модель рисуется как Материал: {why}"
+
+msgid "GTA VI's lighting programs are being prepared: the model is drawn as Material until they are"
+msgstr "Программы освещения GTA VI готовятся: до тех пор модель рисуется как Материал"
 
 msgid "No GTA VI keys: the {platform} build's folder holds no executable OpenRage reads them from, so they come only from a key snapshot of that build."
 msgstr "Нет ключей GTA VI: в папке сборки {platform} нет исполняемого файла, из которого OpenRage их читает, поэтому они приходят только из снимка ключей этой сборки."

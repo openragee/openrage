@@ -21,6 +21,36 @@ pub enum Frame {
     ProbeRadiance,
     /// How far each probe sees along every way, in tiles laid out as its light's.
     ProbeVisibility,
+    /// One of the targets the deferred passes wrote, by its location: what a lighting pass
+    /// lights ([`super::lighting`]).
+    Target(u8),
+    /// The depth the deferred passes drew with, the farthest at nought.
+    Depth,
+    /// The screen's mask of the directional light: the root of the share that reaches a pixel.
+    SunMask,
+    /// The view's own record of a lighting pass, 288 bytes: the rows that take a pixel to the
+    /// ray through it, the two planes a depth is taken to a distance by, and the frame's size.
+    ViewRecord,
+    /// The table a disc of light's share above a surface's horizon is read from.
+    Falloff,
+    /// The light from all around that falls on what each pixel shows, over pi, before the
+    /// surface's colour: what a lighting pass takes as the indirect matte light.
+    AroundMatte,
+    /// The light that comes to each pixel along the way its surface mirrors the eye, spread by
+    /// its roughness: the indirect gloss; under a clear coat, the coat's.
+    AroundGloss,
+    /// The same for the surface under a clear coat, which a coated pixel takes its second gloss
+    /// from.
+    AroundGlossUnder,
+    /// The lights by cell of the screen, one cell that holds none.
+    NoLights,
+    /// A texture, a buffer or a block of constants the frame keeps for the passes that follow
+    /// its lighting, by the hash of its name: what one pass writes and another reads, or what
+    /// the renderer states of the frame it shows.
+    Kept(u32),
+    /// A texture the frame keeps under that name, where a comparison sampler reads it: the
+    /// depths themselves, which a plain sampler's binding of the same name cannot be.
+    Compared(u32),
 }
 
 /// The directional light's record.
@@ -42,6 +72,20 @@ pub const AT_REST: &[u32] = &[VIEW_LIGHTING];
 pub const VIEW_WORDS: [(u32, u32); 1] = [(super::trees::VIEW_LEVELS as u32, 2)];
 
 impl Frame {
+    /// Whether it is filled with the frame's own picture or a table of the editor's, behind
+    /// which no state of the game's stands: what a lighting pass reads of the frame it lights.
+    pub fn own(self) -> bool {
+        !matches!(
+            self,
+            Self::DirectionalLight
+                | Self::AmbientMap
+                | Self::ViewLighting
+                | Self::EnvironmentFit
+                | Self::ProbeRadiance
+                | Self::ProbeVisibility
+        )
+    }
+
     /// The hash of the name of the binding it fills; of a texture picked from the heap, the
     /// record's that picks it.
     pub fn hash(self) -> u32 {
@@ -51,6 +95,20 @@ impl Frame {
             Self::ViewLighting | Self::ProbeRadiance => VIEW_LIGHTING,
             Self::EnvironmentFit => ENVIRONMENT_FIT,
             Self::ProbeVisibility => PROBE_VISIBILITY,
+            Self::Target(0) => 0xFE00_AECB,
+            Self::Target(1) => 0x25CD_C3C1,
+            Self::Target(2) => 0x8FDE_7540,
+            Self::Target(3) => 0x819F_BAEC,
+            Self::Target(_) => 0x26AC_6217,
+            Self::Depth => 0x0CDE_1598,
+            Self::SunMask => 0x7549_43FC,
+            Self::ViewRecord => 0x314B_8C17,
+            Self::Falloff => 0xF10E_2D76,
+            Self::AroundMatte => 0x8128_44E6,
+            Self::AroundGloss => 0x28F6_C2DF,
+            Self::AroundGlossUnder => 0xFC3B_DE55,
+            Self::NoLights => 0xB95E_05A2,
+            Self::Kept(hash) | Self::Compared(hash) => hash,
         }
     }
 }
@@ -69,7 +127,7 @@ pub fn frame_of(hash: u32) -> Option<Frame> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use or_io::gta5::shaders::sgd5::{Sgd5Resource, Sgd5Table};
 
     use super::*;
@@ -86,7 +144,15 @@ mod tests {
     /// A lit forward pixel program (targets 0 and 1 written whole) whose four constant buffers,
     /// at registers 0 to 3, are named `names`.
     fn native(names: &[u32; 4]) -> (Native, Sgd5Table) {
-        let exports = [(9u32, 0u32), (0, 15), (1, 15)];
+        exporting(&[(9, 0), (0, 15), (1, 15)], names)
+    }
+
+    /// A pixel program that exports `exports`, each a target and a component mask, whose four
+    /// constant buffers, at registers 0 to 3, are named `names`.
+    pub(in crate::rdna_bind) fn exporting(
+        exports: &[(u32, u32)],
+        names: &[u32; 4],
+    ) -> (Native, Sgd5Table) {
         let words = (exports.iter())
             .flat_map(|(target, en)| [(0x3E << 26) | (target << 4) | en, 0])
             .collect();
@@ -136,7 +202,7 @@ mod tests {
 
     /// The stage: the probe levels' do-while as the lit program runs it, on binding 0's dword
     /// `count` (it goes on while `count - 1` is past the level), and a read of each other buffer.
-    fn lowered(count: &str) -> Lowered {
+    pub(in crate::rdna_bind) fn lowered(count: &str) -> Lowered {
         let wgsl = format!(
             "@group(0) @binding(0) var<uniform> cb0_: array<vec4<u32>, 128>;
 @group(0) @binding(1) var<uniform> cb1_: array<vec4<u32>, 41>;

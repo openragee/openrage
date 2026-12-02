@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use glam::Vec3;
 
 use super::shared::Made;
-use super::{Bound, Feed, Sky};
+use super::{Bound, Cones, Feed, Sky};
 use crate::game_shaders::bindings::Resource;
 
 /// A binding of a forward stage the frame fills, each time the light it is lit by moves.
@@ -27,6 +27,30 @@ pub enum FrameFeed {
     ProbeRadiance,
     /// How far each probe sees along every way.
     ProbeVisibility,
+    /// One of the targets the surfaces were drawn into, by its location: what the game's
+    /// lighting program lights ([`super::frame_light`]).
+    Target(u8),
+    /// The depth the surfaces were drawn with.
+    Depth,
+    /// The screen's mask of the directional light.
+    SunMask,
+    /// The view's own record of a lighting pass: from a pixel to the ray through it.
+    ViewRecord,
+    /// The table a disc of light's share above a surface's horizon is read from.
+    Falloff,
+    /// The light from all around on what each pixel shows: the matte light, the gloss, and the
+    /// gloss of a surface under a clear coat ([`super::frame_around`]).
+    AroundMatte,
+    AroundGloss,
+    AroundGlossUnder,
+    /// The lights by cell of the screen: one cell that holds none.
+    NoLights,
+    /// A texture, a buffer or a block of constants the frame keeps for the steps beside its
+    /// lighting, by the hash of the name the game's programs know it by
+    /// ([`super::frame_steps`]).
+    Kept(u32),
+    /// A texture the frame keeps under that name, as a comparison sampler reads it.
+    Compared(u32),
 }
 
 /// The view's lighting record, 2,044 bytes, as a lit forward program reads it, with one probe
@@ -51,7 +75,10 @@ pub(super) struct ViewLighting {
     /// The tangent and the cosine of the angle the lit body's disc is seen half of.
     pub disc_tangent: f32,
     pub disc_cosine: f32,
-    _before_fog: [u32; 68],
+    _before_occlusion: [u32; 66],
+    /// How much of the occlusion a lighting program takes.
+    pub occlusion: f32,
+    _before_fog: [u32; 1],
     /// How far blue noise moves the fog's lookup: nought while the game's jitter is off.
     pub fog_jitter: [f32; 2],
     _fog: [u32; 2],
@@ -165,7 +192,11 @@ impl ViewLighting {
             haze_blend_scale: clouds.haze_blend,
             disc_tangent: disc,
             disc_cosine: half_angle.cos(),
-            _before_fog: [0; 68],
+            _before_occlusion: [0; 66],
+            occlusion: (sky.tone)
+                .map_or(Cones::UNSTATED, |tone| tone.cones)
+                .strength,
+            _before_fog: [0; 1],
             fog_jitter: [0.0; 2],
             _fog: [0; 2],
             fog_reach: FOG_REACH,
@@ -237,6 +268,7 @@ impl ViewLighting {
             self.disc_cosine,
         ];
         put(offset_of!(Self, roughness_mod), &bits(&direct));
+        put(offset_of!(Self, occlusion), &bits(&[self.occlusion]));
         put(offset_of!(Self, fog_jitter), &bits(&self.fog_jitter));
         let fog = [
             self.fog_reach,
@@ -283,24 +315,6 @@ impl ViewLighting {
         put(offset_of!(Self, ambient_place), &bits(&ambient));
         bytes
     }
-}
-
-/// The environment fit's table as a texture: each texel the fit at its middle, so that a lookup
-/// filtered between texels gives the fit where it is sampled.
-fn fit_texels() -> &'static [u8] {
-    static TEXELS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    TEXELS.get_or_init(|| {
-        let side = super::env_fit::SIDE;
-        let middle = |place: usize| (place as f32 + 0.5) / side as f32;
-        (0..side * side)
-            .flat_map(|i| {
-                let [grazing, whole, matte] =
-                    super::env_fit::fit_at(middle(i % side), middle(i / side));
-                [grazing, whole, matte, 1.0]
-            })
-            .flat_map(|value| or_io::half::f32_to_half(value).to_le_bytes())
-            .collect()
-    })
 }
 
 /// The way a place `(u, v)` of a probe's tile, each from -1 to 1, stands for, as the lit program
@@ -512,26 +526,32 @@ impl FrameHeld {
         record(device, &mut self.views, size, VIEW_BYTES)
     }
 
-    /// The environment fit's table.
+    /// The environment fit's table: noughts until a scene's lighting passes hand it the one the
+    /// game's own program baked ([`super::frame_light`]).
     fn fit(&mut self, device: &wgpu::Device) -> wgpu::TextureView {
-        let side = super::env_fit::SIDE as u32;
+        let (width, height) = super::frame_light::FIT;
         let texture = self.fit.get_or_insert_with(|| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("meshlet-environment-fit"),
                 size: wgpu::Extent3d {
-                    width: side,
-                    height: side,
+                    width,
+                    height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
+                format: super::frame_light::FIT_FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             })
         });
         texture.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// The texture of [`Self::fit`], where a surface reads it.
+    pub(super) fn fit_texture(&self) -> Option<&wgpu::Texture> {
+        self.fit.as_ref()
     }
 
     /// The probes' light, one tile and its border.
@@ -611,28 +631,6 @@ impl FrameHeld {
                 writes += 1;
                 bytes += record.len() as u64;
             }
-        }
-        // ponytail: the table is the same every frame and is written again with the light, 2 KiB;
-        // write it once when it is made if a frame's writes are counted that finely.
-        if let Some(texture) = &self.fit {
-            let side = super::env_fit::SIDE as u32;
-            let texels = fit_texels();
-            queue.write_texture(
-                texture.as_image_copy(),
-                texels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(8 * side),
-                    rows_per_image: Some(side),
-                },
-                wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-            );
-            writes += 1;
-            bytes += texels.len() as u64;
         }
         if let Some(texture) = &self.probe {
             let texels: Vec<[f32; 4]> = (probe_light(sky).iter())

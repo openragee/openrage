@@ -84,6 +84,20 @@ fn digests(bytes: &[u8]) -> (u64, u64) {
 }
 
 impl Made {
+    /// What a pass that samples the screen and tables makes: its sampler holds a place past an
+    /// edge to the edge, where a material's repeats.
+    pub(super) fn clamped(device: &wgpu::Device) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            samplers: HashMap::from([(false, sampler)]),
+            ..Self::default()
+        }
+    }
+
     /// A buffer holding `bytes` for `usage`: with `shared`, the one already made of the same
     /// where there is one. A buffer a frame writes, or a stage may write, is never shared.
     pub(super) fn buffer(
@@ -277,6 +291,8 @@ pub(super) fn digest(feeds: &BTreeMap<(u32, u32), Feed>, group: u32) -> u64 {
             Feed::View { bytes, view_proj } => (1u8, bytes, view_proj).hash(&mut digest),
             Feed::Frame(frame) => (3u8, frame).hash(&mut digest),
             Feed::Volume(volume) => (4u8, Arc::as_ptr(volume) as usize).hash(&mut digest),
+            // What the scene holds is bound once, by whoever states it.
+            Feed::Held(_) => 5u8.hash(&mut digest),
             Feed::Textures(images) => {
                 2u8.hash(&mut digest);
                 for image in images {
@@ -314,7 +330,7 @@ impl MeshletScene {
             .waiting
             .iter()
             .chain(self.refused.iter().map(|(at, _)| at));
-        let forward = self.over.iter().flat_map(|over| over.draws());
+        let forward = self.over.draws();
         if !self.draws.iter().chain(forward).all(same)
             || others.max().is_some_and(|at| *at >= surfaces.len())
         {
@@ -322,7 +338,7 @@ impl MeshletScene {
         }
         let mut rebound = 0;
         // The forward surfaces' maps too: a lit frame drawn again draws them again.
-        let over = self.over.iter_mut().flat_map(|over| over.draws_mut());
+        let over = self.over.draws_mut();
         for draw in self.draws.iter_mut().chain(over) {
             rebound += rebind_draw(device, queue, draw, &surfaces[draw.at], &mut self.made)?;
         }

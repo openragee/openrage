@@ -31,15 +31,53 @@ enum Draws {
 
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
-const SITES: [(&str, Draws, [usize; 3]); 16] = [
+const SITES: [(&str, Draws, [usize; 3]); 21] = [
     ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/dome.rs", Draws::Frame, [1, 0, 0]),
     ("game_shaders/frame.rs", Draws::Apart, [3, 0, 0]),
-    ("game_shaders/meshlets.rs", Draws::Model, [3, 0, 0]),
-    // The forward surfaces over the lit frame, and before them what each lets through of it.
+    ("game_shaders/meshlets.rs", Draws::Model, [2, 0, 0]),
+    // The lit frame with the forward surfaces over it, and what each lets through of it.
     ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
-    ("game_shaders/meshlets/sun_mask.rs", Draws::Model, [1, 0, 0]),
+    // The light from all around GTA VI's lighting programs read, written before they light.
+    (
+        "game_shaders/meshlets/frame_around.rs",
+        Draws::Model,
+        [1, 0, 0],
+    ),
+    // The copies of the normals and of the depth the game's occlusion program reads.
+    (
+        "game_shaders/meshlets/frame_cones.rs",
+        Draws::Model,
+        [1, 0, 0],
+    ),
+    // The editor's count of the pixels nothing covers, which the meter is told to leave out.
+    (
+        "game_shaders/meshlets/frame_covered.rs",
+        Draws::Model,
+        [0, 1, 0],
+    ),
+    // The tables GTA VI's lighting programs read, each baked once a device.
+    (
+        "game_shaders/meshlets/frame_light.rs",
+        Draws::Apart,
+        [1, 0, 1],
+    ),
+    // The copy of the shadow's map the game's resolve of it samples, or of the traced rays'
+    // mask into the mask the lighting reads.
+    (
+        "game_shaders/meshlets/frame_shadow.rs",
+        Draws::Model,
+        [1, 0, 0],
+    ),
+    // A step of a GTA VI frame taken by a pass or a compute program of the game's own: those
+    // that take each pixel's occlusion and resolve the sun's shadow, and that meter, expose
+    // and tone the lit frame.
+    (
+        "game_shaders/meshlets/frame_steps.rs",
+        Draws::Model,
+        [1, 1, 0],
+    ),
     // The passes that measure a world's lit frame, and the copy of the exposure into each texel it is read from.
     ("game_shaders/meter.rs", Draws::Frame, [1, 0, 1]),
     ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),

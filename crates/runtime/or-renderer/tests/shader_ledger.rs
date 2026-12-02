@@ -47,6 +47,14 @@ const BUILD: &str = "crates/runtime/or-renderer/src/viewport/build.rs";
 const WORLD_PIPELINES: &str = "crates/runtime/or-renderer/src/world/pipelines.rs";
 const PLAIN: &str = "crates/runtime/or-renderer/src/plain.rs";
 const MESHLETS: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets.rs";
+const AROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_around.rs";
+const CONES: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_cones.rs";
+const COVERED: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_covered.rs";
+const SHADOW: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_shadow.rs";
+const GROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/ground.rs";
+const APP_FRAME_LIGHT: &str = "src/render/gta6_frame_light.rs";
+/// The row that feeds a GTA VI world's light by the game's own programs.
+const WORLD_LIGHT: &str = "R74p";
 const FORWARD: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/forward.rs";
 const TRACE: &str = "crates/runtime/or-renderer/src/game_shaders/trace/pass.rs";
 
@@ -85,10 +93,40 @@ const LEDGER: &[Entry] = &[
         Kind::OtherMode,
     ),
     entry(
-        MESHLETS,
-        "RESOLVE",
-        "a GTA VI model's targets lit, metered and toned",
-        debt("GTA VI's lighting, exposure and tone programs", FRAME_LIGHT),
+        AROUND,
+        "format!(\"{RESOLVE}{AROUND}\")",
+        "the light from all around a GTA VI model, written by the editor for the game's lighting programs to read",
+        debt("GTA VI's own programs that gather the light from all around", WORLD_LIGHT),
+    ),
+    entry(
+        CONES,
+        "format!(\"{RESOLVE}{COPIES}\")",
+        "copies of a frame's normals and depth for the game's occlusion program to read",
+        Kind::HostUtility,
+    ),
+    entry(
+        SHADOW,
+        "COPIES",
+        "a copy of the shadow's map, or of the traced mask, for the game's shadow resolve to read",
+        Kind::HostUtility,
+    ),
+    entry(
+        APP_FRAME_LIGHT,
+        "TABLE_VERTEX",
+        "a triangle over a whole target, by which the game's own program bakes a table",
+        Kind::HostUtility,
+    ),
+    entry(
+        GROUND,
+        "GROUND",
+        "the ground a model stands on when it is viewed alone, written into the targets as a surface",
+        Kind::Studio,
+    ),
+    entry(
+        COVERED,
+        "SHARES",
+        "the share of a model's frame nothing covers, which its meter is told to leave out",
+        Kind::Studio,
     ),
     entry(
         FORWARD,
@@ -112,7 +150,7 @@ const LEDGER: &[Entry] = &[
 
 /// The debts as they are pinned: a debt entered in the ledger and not here fails, and so does one here that the ledger lost.
 const PINNED_DEBTS: &[(&str, &str, &str)] = &[
-    (MESHLETS, "RESOLVE", FRAME_LIGHT),
+    (AROUND, "format!(\"{RESOLVE}{AROUND}\")", WORLD_LIGHT),
     (FORWARD, "source", FRAME_LIGHT),
     (TRACE, "rays_program()", FRAME_LIGHT),
 ];

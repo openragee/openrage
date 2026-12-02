@@ -79,7 +79,8 @@ fn draw_shaded(
         state.try_open_texture_pack();
         let packs = !state.texture_packs_opening()
             && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs());
-        let whole = !crate::render::gta6_meshlets::awaits_programs();
+        let whole = !crate::render::gta6_meshlets::awaits_programs()
+            && !crate::render::gta6_frame_light::awaits();
         if bridge.frame_gta6(state, px) && packs && whole {
             quiet += 1;
         } else {

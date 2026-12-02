@@ -1,5 +1,5 @@
-//! Frames of a small model lit onto a target and read back: its shadow, the clouds over it and
-//! the ground under it.
+//! Frames of a small model lit onto a target and read back: the ground under it and the light
+//! from all around it.
 
 use super::tests::{surface, SIZE};
 use super::*;
@@ -85,7 +85,10 @@ pub(super) fn frames_on(
     let mut scene = loop {
         let scene = MeshletScene::prepare(&device, &queue, &mut pipelines, &surfaces, size, &frame);
         match scene.expect("the scene prepares") {
-            Some(scene) => break scene,
+            Some(scene) => {
+                super::tests::light(&device, &queue, &scene);
+                break scene;
+            }
             None => std::thread::sleep(std::time::Duration::from_millis(5)),
         }
     };
@@ -167,9 +170,8 @@ pub(super) fn leaning() -> Sky {
 
 /// The box the two levels fill.
 pub(super) const BOX: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, 0.1), Vec3::new(1.0, 1.0, 0.6));
-/// The light leans towards +x, so the triangle's shadow falls three eighths of a unit towards
-/// -x: a place under it beside the triangle, where the camera sees it, and one in the open.
-const SHADOWED: (f32, f32) = (-0.5, -0.2);
+/// Two places of the floor beside the triangle, where the camera sees it.
+const BESIDE: (f32, f32) = (-0.5, -0.2);
 const OPEN: (f32, f32) = (0.6, -0.2);
 
 #[cfg_attr(
@@ -177,24 +179,29 @@ const OPEN: (f32, f32) = (0.6, -0.2);
     ignore = "needs a GPU adapter: acquisition can hang, not just fail"
 )]
 #[test]
-fn the_upper_triangle_shadows_the_floor_on_the_side_away_from_the_light() {
+fn a_ground_laid_under_the_model_is_lit_where_no_surface_is() {
     let mut boxed = leaning();
     boxed.scene.bounds = Some(BOX);
+    let mut laid = boxed;
+    laid.scene.laid = Some(Vec3::splat(0.5));
     let Some(frames) = frames_of(
-        "the_upper_triangle_shadows_the_floor",
-        two_levels(true),
-        &[leaning(), boxed],
+        "a_ground_laid_under_the_model",
+        two_levels(false),
+        &[boxed, laid],
     ) else {
         return;
     };
-    let (plain, cast) = (&frames[0], &frames[1]);
-    // With no box stated nothing is cast: the floor is lit alike on both sides.
-    assert_eq!(seen_at(plain, SHADOWED), seen_at(plain, OPEN));
-    let (dark, lit) = (seen_at(cast, SHADOWED), seen_at(cast, OPEN));
-    assert_eq!(lit, seen_at(plain, OPEN), "the open floor is as it was");
-    assert!(lit[0] > 100 && dark[0] < lit[0] / 4, "{dark:?} {lit:?}");
-    // The triangle itself faces the light and nothing stands before it.
-    assert_eq!(seen_at(cast, (0.0, -0.1)), seen_at(plain, (0.0, -0.1)));
+    let (bare, ground) = (&frames[0], &frames[1]);
+    // No floor of the model's own: nothing is drawn beside the triangle until a ground is laid.
+    assert_eq!(seen_at(bare, OPEN), [0; 4]);
+    assert_eq!(seen_at(bare, BESIDE), [0; 4]);
+    let lit = seen_at(ground, OPEN);
+    assert!(
+        lit[0] > 60 && lit[0] == lit[1] && lit[1] == lit[2] && lit[3] == 255,
+        "a grey ground in the light: {lit:?}"
+    );
+    // The model is drawn over its ground as it was without.
+    assert_eq!(seen_at(ground, (0.0, -0.1)), seen_at(bare, (0.0, -0.1)));
 }
 
 #[cfg_attr(

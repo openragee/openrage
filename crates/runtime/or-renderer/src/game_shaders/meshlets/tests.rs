@@ -4,6 +4,10 @@ fn wgsl(source: &str) -> naga::Module {
     naga::front::wgsl::parse_str(source).expect("the WGSL parses")
 }
 
+pub(super) fn gpu(test: &str) -> Option<(wgpu::Device, wgpu::Queue)> {
+    gpu_with(test, false)
+}
+
 /// A device of the adapter's own limits, or `plain`, one asked for nothing: the limits every
 /// adapter gives.
 fn gpu_with(test: &str, plain: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -100,6 +104,127 @@ struct Targets {
 
 pub(super) const SIZE: u32 = 16;
 
+/// A lighting pass shaped as the game's is, for a test that has none of the game's programs:
+/// a triangle over the frame at the farthest depth, and a pixel stage that lights the colour
+/// target by the directional light's record through the square of the sun's mask, and by the
+/// matte light from all around.
+const LIGHT_VERTEX: &str = "
+@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    return vec4<f32>(corner, 0.0, 1.0);
+}";
+const LIGHT_PIXEL: &str = "
+@group(1) @binding(0) var colour: texture_2d<f32>;
+@group(1) @binding(1) var normal: texture_2d<f32>;
+@group(1) @binding(2) var mask: texture_2d<f32>;
+@group(1) @binding(3) var around: texture_2d<f32>;
+// The way the light travels in the words from 68, and its light in those from 75.
+@group(1) @binding(4) var<uniform> sun: array<vec4<f32>, 21>;
+
+@fragment fn main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let texel = vec2<i32>(at.xy);
+    let bytes = vec3<u32>(round(textureLoad(normal, texel, 0).yzw * 255.0));
+    let packed = bytes.x | (bytes.y << 8u) | (bytes.z << 16u);
+    let e = vec2<f32>(f32(packed & 0xFFFu), f32(packed >> 12u)) / 2047.5 - 1.0;
+    let n = normalize(vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y)));
+    let from_sun = vec3<f32>(sun[18].w, sun[19].x, sun[19].y);
+    let root = textureLoad(mask, texel, 0).r;
+    let direct = from_sun * max(dot(n, -sun[17].xyz), 0.0) * root * root / 3.14159265;
+    let lit = textureLoad(colour, texel, 0).rgb * (direct + textureLoad(around, texel, 0).rgb);
+    return vec4<f32>(lit, 1.0);
+}";
+
+/// Steps shaped as the game's are that meter, expose and tone a frame, for a test that has
+/// none of the game's programs: compute programs that take no range and count nothing, a pass that states
+/// no stop, and a pass that shows the lit frame times the editor's exposure by a curve of the
+/// tests' own, encoded for the frame.
+const TONE_COUNTS: &str = "@compute @workgroup_size(1) fn main() {}";
+const TONE_CORNER: &str = "
+@vertex fn main(@location(0) corner: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(corner, 0.0, 1.0);
+}";
+const TONE_STOPS: &str = "
+@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 0.0); }";
+const TONE_PIXEL: &str = "
+@group(1) @binding(0) var lit: texture_2d<f32>;
+@group(1) @binding(1) var<uniform> scale: vec4<f32>;
+@fragment fn main(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let x = textureLoad(lit, vec2<i32>(at.xy), 0).rgb * scale.x;
+    let rolled = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+    let linear = clamp(rolled, vec3<f32>(0.0), vec3<f32>(1.0));
+    let high = 1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return vec4<f32>(select(high, linear * 12.92, linear <= vec3<f32>(0.0031308)), 1.0);
+}";
+
+/// A step shaped as the game's resolve of the sun's shadow is, for a test that has none of the
+/// game's programs: a group a tile, in one row, that writes every pixel's share as one.
+const SUN_ROOTS: &str = "
+@group(0) @binding(0) var roots: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(16, 16, 1)
+fn main(@builtin(local_invocation_id) thread: vec3<u32>, @builtin(workgroup_id) group: vec3<u32>) {
+    let across = (textureDimensions(roots).x + 15u) / 16u;
+    let tile = vec2<u32>(group.x % across, group.x / across);
+    textureStore(roots, vec2<i32>(tile * 16u + thread.xy), vec4<f32>(1.0));
+}";
+
+/// The stand-in steps built for `device`.
+pub(super) fn tone(device: &wgpu::Device) -> Arc<FrameTone> {
+    use super::frame_tone::{FRAME_SCALE, TONED};
+    let counts = || FrameComputeStages {
+        module: Arc::new(wgsl(TONE_COUNTS)),
+        feeds: BTreeMap::new(),
+    };
+    let draws = |pixel: &str, feeds| FrameDrawStages {
+        vertex: Arc::new(wgsl(TONE_CORNER)),
+        fragment: Arc::new(wgsl(pixel)),
+        feeds,
+    };
+    let kept = |hash| Feed::Frame(FrameFeed::Kept(hash));
+    let stages = FrameToneStages {
+        cones: counts(),
+        cascades: FrameComputeStages {
+            module: Arc::new(wgsl(SUN_ROOTS)),
+            feeds: BTreeMap::from([((0, 0), kept(super::frame_shadow::ROOTS))]),
+        },
+        range: [counts(), counts(), counts()],
+        bins: counts(),
+        means: counts(),
+        exposure: draws(TONE_STOPS, BTreeMap::new()),
+        tone: draws(
+            TONE_PIXEL,
+            BTreeMap::from([((1, 0), kept(TONED)), ((1, 1), kept(FRAME_SCALE))]),
+        ),
+    };
+    Arc::new(FrameTone::build(device, &stages).expect("the stand-in steps build"))
+}
+
+/// Light `scene` by the stand-in pass, as a caller hands a scene the game's.
+pub(super) fn light(device: &wgpu::Device, queue: &wgpu::Queue, scene: &MeshletScene) {
+    let frame = |feed: FrameFeed| Feed::Frame(feed);
+    let stages = FrameLightStages {
+        kind: 0,
+        vertex: Arc::new(wgsl(LIGHT_VERTEX)),
+        fragment: Arc::new(wgsl(LIGHT_PIXEL)),
+        feeds: BTreeMap::from([
+            ((1, 0), frame(FrameFeed::Target(0))),
+            ((1, 1), frame(FrameFeed::Target(1))),
+            ((1, 2), frame(FrameFeed::SunMask)),
+            ((1, 3), frame(FrameFeed::AroundMatte)),
+            ((1, 4), frame(FrameFeed::DirectionalLight)),
+        ]),
+    };
+    let pass = FrameLightPass::build(device, &stages).expect("the stand-in pass builds");
+    scene
+        .light_with(
+            device,
+            queue,
+            &[Arc::new(pass)],
+            &Default::default(),
+            &tone(device),
+        )
+        .expect("the stand-in pass binds");
+}
+
 fn dwords(values: &[u32]) -> Vec<u8> {
     bytemuck::cast_slice(values).to_vec()
 }
@@ -112,8 +237,8 @@ pub(super) fn surface() -> MeshletSurface {
         [0.6, -0.6, 0.5],
         [0.0, 0.6, 0.5],
         [-1.0, 1.0, 0.5],
-        [-0.5, 1.0, 0.5],
         [-1.0, 0.5, 0.5],
+        [-0.5, 1.0, 0.5],
     ];
     let positions: Vec<u32> = vertices.iter().flatten().map(|v| v.to_bits()).collect();
     let red = Image {

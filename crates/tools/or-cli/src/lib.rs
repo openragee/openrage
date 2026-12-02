@@ -57,6 +57,7 @@ mod gta6_name_sources;
 mod gta6_names;
 mod gta6_names_mine;
 pub use gta6_names_mine::read_mined_parser_names;
+mod gta6_frame_pass;
 mod gta6_navmesh;
 mod gta6_navmesh_edit;
 mod gta6_other_bodies;
@@ -162,6 +163,12 @@ pub use dlc::{create_dlc_pack, dlc_pack_of_folder, dlc_refusals};
 pub use gta6_anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
 pub use gta6_export::carry_images as gta6_carry_images;
 pub use gta6_export::{scene as gta6_scene, Names as Gta6Names};
+pub use gta6_frame_pass::{
+    gta6_frame_programs, gta6_post_programs, gta6_step_program, gta6_table_program,
+    translate_gta6_compute_step, translate_gta6_draw_step, translate_gta6_frame_pass,
+    translate_gta6_table_pass, Gta6FramePass, Gta6Table, Lights as Gta6Lights,
+    EXPOSURE_PASS as GTA6_EXPOSURE_PASS, LIT_KINDS as GTA6_LIT_KINDS, TONE_PASS as GTA6_TONE_PASS,
+};
 pub use gta6_import::geometry::{replace_gta6_geometry, GeometryReplace};
 pub use gta6_import::{replace_gta6_mesh, replace_gta6_mesh_with};
 pub use gta6_map_entity::place::{

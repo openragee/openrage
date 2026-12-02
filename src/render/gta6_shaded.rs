@@ -367,10 +367,6 @@ pub(crate) fn said_of_own(
                     zeroed = own.zeroed,
                 ),
             };
-            if by_cycles {
-                said.push('\n');
-                said.push_str(tr!("Of the game's thirty material kinds, the standard, the translucent and skin are lit by their own arithmetic; clear coat, sheen and the rest are lit as the standard one for now"));
-            }
             if own.forward > 0 {
                 said.push('\n');
                 said.push_str(&tr!(

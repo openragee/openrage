@@ -7,7 +7,9 @@ use std::f32::consts::{PI, TAU};
 use glam::Vec3;
 use or_io::gta5::data::timecycle::{Keyframe, TimeTable};
 use or_io::gta5::data::visual_settings::VisualSettings;
-use or_renderer::game_shaders::meshlets::{nine_of, Clouds, Curve, Dome, Filmic, Scene, Sky, Tone};
+use or_renderer::game_shaders::meshlets::{
+    nine_of, Cascades, Clouds, Cones, Curve, Dome, Filmic, Scene, Sky, Tone,
+};
 use or_title::TimecycleData;
 
 use super::gta6_air::Air;
@@ -257,6 +259,41 @@ fn filmic(
     (Filmic(numbers.map(|(name, tuned)| value(name, tuned))), at)
 }
 
+/// What the install's tuning values and `frame` state of the occlusion, with the game's own
+/// number where they state none.
+fn cones_of(frame: &Keyframe, settings: &VisualSettings) -> Cones {
+    let stated =
+        |name: &str, unstated: f32| settings.get_f32(&format!("gi.bent_cones.{name}"), unstated);
+    let unstated = Cones::UNSTATED;
+    Cones {
+        falloff: stated("falloff", unstated.falloff),
+        radius: stated("radius_multiplier", unstated.radius),
+        radius_hair: stated("radius_multiplier_hair", unstated.radius_hair),
+        thin: stated("thin_occluder_compensation", unstated.thin),
+        strength: frame.get_or("indirect_light_specular_occlusion_intensity", 1.0)
+            * stated("specular_occlusion_scale", unstated.strength),
+        low: stated("specular_occlusion_min", unstated.low),
+        high: stated("specular_occlusion_max", unstated.high),
+    }
+}
+
+/// What the install's tuning values state of the sun's shadow, with the game's own number
+/// where they state none.
+fn cascades_of(settings: &VisualSettings) -> Cascades {
+    let unstated = Cascades::UNSTATED;
+    let soft = |name: &str, unstated: f32| {
+        settings.get_f32(&format!("cascadeshadow.softshadows.{name}"), unstated)
+    };
+    Cascades {
+        edge_filter: settings.get_f32("cascadeshadows.edgeFilterScale", unstated.edge_filter),
+        slope_bias: settings.get_f32("cascadeshadows.shaderSlopeBiasFactor", unstated.slope_bias),
+        soft_within: soft("maxDistance", unstated.soft_within),
+        sun: soft("angularDiameterOfSun", unstated.sun),
+        sun_covered: soft("angularDiameterFullyCloudCoveredSun", unstated.sun_covered),
+        interior: soft("interiorsoftness", unstated.interior),
+    }
+}
+
 /// How a frame lit by `frame` is metered and toned, with the install's tuning values; `disc`
 /// is the tangent of half the lighting body's disc.
 fn tone_of(frame: &Keyframe, settings: &VisualSettings, disc: f32) -> Tone {
@@ -295,11 +332,12 @@ fn tone_of(frame: &Keyframe, settings: &VisualSettings, disc: f32) -> Tone {
         least: frame.get_or("postfx_exposure_min", -11.0),
         most: frame.get_or("postfx_exposure_max", 32.0),
         added: frame.get_or("postfx_exposure", 0.0) + frame.get_or("postfx_exposure_tweak", 0.0),
+        cones: cones_of(frame, settings),
+        shadow: cascades_of(settings),
         bright,
         dark,
         bright_at,
         dark_at,
-        whole_frame: false,
     }
 }
 

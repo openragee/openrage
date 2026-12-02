@@ -581,7 +581,13 @@ those `OPENRAGE_RDNA_WALKS` lists, has the sun's mask written by the game's own 
 where the adapter offers a ray query under Vulkan or Direct3D 12 the device is then
 asked for it and the walk tests its nodes by it, and `no-query` (or `plain-device`)
 keeps the walk testing them in software on such a device, for comparing the two; the
-Shaded line says which runs. `Aids` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs` reads it, and
+Shaded line says which runs. The pixels of each kind of material a frame's targets
+hold are lit by the game's own lighting program for that kind, translated (a kind
+with no program of its own is the standard program's), and until those passes are
+built the model is drawn as Material; `lit=all` builds the pass of every kind that
+has one whatever the targets hold, and `light=FILE` draws the standard material's pass with a pixel
+stage of WGSL of one's own, such as one `openrage-cli rpf scan-frame-pass … --wgsl`
+wrote. `Aids` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs` reads it, and
 `crates/runtime/or-renderer/src/game_shaders/trace/mod.rs` reads the traced words.
 
 ⚠ A translated program that never ends resets the display driver of a hardware

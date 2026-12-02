@@ -39,8 +39,19 @@ pub fn technique_programs<'f>(
     effect: &Sgd5Effect,
     technique: &str,
 ) -> Option<(&'f Sgd5Program, &'f Sgd5Program)> {
+    technique_pass(file, effect, technique, 0)
+}
+
+/// The bank-0 and bank-1 programs of pass `nth` of `effect`'s technique `technique`, where both
+/// are on disk and the pass binds no other.
+pub fn technique_pass<'f>(
+    file: &'f Sgd5File,
+    effect: &Sgd5Effect,
+    technique: &str,
+    nth: usize,
+) -> Option<(&'f Sgd5Program, &'f Sgd5Program)> {
     let at = (effect.techniques.iter()).position(|t| t.name == technique)?;
-    if effect.techniques[at].passes == 0 {
+    if nth >= usize::from(effect.techniques[at].passes) {
         return None;
     }
     let first: usize = (effect.techniques[..at].iter())
@@ -48,7 +59,7 @@ pub fn technique_programs<'f>(
         .sum();
     vertex_pixel_passes(file, effect)
         .into_iter()
-        .find(|(pass, _, _)| *pass == first)
+        .find(|(pass, _, _)| *pass == first + nth)
         .map(|(_, vertex, pixel)| (vertex, pixel))
 }
 

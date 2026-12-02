@@ -1,6 +1,6 @@
 //! A GTA VI model's shading pass: its mesh program, lowered to a vertex stage, reads the model's
-//! own data blocks, its pixel program writes the targets the game's deferred pass writes, and a
-//! last draw lights them onto the frame.
+//! own data blocks, its pixel program writes the targets the game's deferred pass writes, and the
+//! game's own lighting programs light them into a frame that is toned onto the viewport's.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -48,10 +48,12 @@ const STAGE_BINDINGS: u32 = 64;
 /// material's numbers head, the rest of which only the game fills; `plain-device` asks the
 /// device for no optional feature and no raised limit, as a device that has none; `unguarded`
 /// has the binder let through a stage whose loop counts to a number only the game fills, and
-/// no pass is then built but on a software adapter; `meter=frame` has a frame lit by an
-/// install's cycles metered whole, as the game meters one, and not by the model's surfaces alone.
+/// no pass is then built but on a software adapter.
 /// `traced` and `traced=FILE` have the sun's mask written by the game's walk, which
-/// [`super::trace::traced_aid`] reads.
+/// [`super::trace::traced_aid`] reads. `lit=all` has a caller hand the scene the lighting pass
+/// ([`FrameLightPass`]) of every kind of material that has one, whatever its targets hold, and
+/// `light=FILE` draws the standard material's pass with a pixel stage of WGSL of one's
+/// own, such as one `rpf scan-frame-pass --wgsl` wrote.
 #[derive(Debug, Default, PartialEq)]
 struct Aids {
     target: f32,
@@ -61,7 +63,8 @@ struct Aids {
     record: Option<String>,
     plain_device: bool,
     unguarded: bool,
-    whole_frame: bool,
+    every_kind: bool,
+    light: Option<String>,
 }
 
 impl Aids {
@@ -74,7 +77,8 @@ impl Aids {
                 Some(("over", file)) => aids.over = Some(file.to_owned()),
                 Some(("mesh", file)) => aids.mesh = Some(file.to_owned()),
                 Some(("record", file)) => aids.record = Some(file.to_owned()),
-                Some(("meter", "frame")) => aids.whole_frame = true,
+                Some(("lit", "all")) => aids.every_kind = true,
+                Some(("light", file)) => aids.light = Some(file.to_owned()),
                 None if word == "plain-device" => aids.plain_device = true,
                 None if word == "unguarded" => aids.unguarded = true,
                 _ => {}
@@ -91,9 +95,9 @@ pub fn record_aid() -> Option<Vec<u32>> {
     Some(dwords.iter().map(|c| u32::from_le_bytes(*c)).collect())
 }
 
-/// Whether the developer's aid `meter=frame` is given.
-pub fn whole_frame_meter() -> bool {
-    aids().whole_frame
+/// Whether the developer's aid `lit=all` is given.
+pub fn lit_every_kind_aid() -> bool {
+    aids().every_kind
 }
 
 fn aids() -> &'static Aids {
@@ -120,10 +124,15 @@ pub fn device_needs(
     // Where a backend keeps what its driver compiled of a pipeline, the passes are built with it;
     // Direct3D 12 is handed the stages `kept_dx12` compiled.
     // A lit forward pass blends the two colours its pixel stage exports into one target.
+    // The step that takes a GTA VI frame's range reads and writes one texture of half floats,
+    // which a device allows only with its adapter's own format features; the step that takes
+    // its occlusion samples a copy of the depth in floats of 32 bits.
     let kept = features
         & (wgpu::Features::PIPELINE_CACHE
             | super::kept_dx12::FEATURES
-            | wgpu::Features::DUAL_SOURCE_BLENDING);
+            | wgpu::Features::DUAL_SOURCE_BLENDING
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+            | wgpu::Features::FLOAT32_FILTERABLE);
     let raised = |asked: u32, has: u32| asked.max(has.min(STAGE_BINDINGS));
     limits.max_storage_buffers_per_shader_stage = raised(
         limits.max_storage_buffers_per_shader_stage,
@@ -175,6 +184,15 @@ pub enum Feed {
     Frame(FrameFeed),
     /// A volume texture, bound where the stage declares a three-dimensional one.
     Volume(Arc<Volume>),
+    /// What the scene itself holds on the device: a target a pass of its own reads back.
+    Held(Held),
+}
+
+/// A texture or a buffer made already, bound as it is.
+#[derive(Debug, Clone)]
+pub enum Held {
+    View(wgpu::TextureView),
+    Buffer(wgpu::Buffer),
 }
 
 /// A volume texture's texels: slice after slice, each row after row, of one level.
@@ -348,29 +366,30 @@ pub struct MeshletScene {
     formats: Vec<Option<wgpu::TextureFormat>>,
     targets: Vec<Option<wgpu::TextureView>>,
     depth: wgpu::TextureView,
-    resolve: wgpu::RenderPipeline,
     resolve_layout: wgpu::BindGroupLayout,
     resolve_group: wgpu::BindGroup,
-    /// The pass that meters the lit surfaces, the texel it writes and the group the resolve
-    /// reads it by.
-    meter: wgpu::RenderPipeline,
-    metered: wgpu::TextureView,
-    metered_group: wgpu::BindGroup,
+    /// The lit frame as the game's own programs toned it, and the group it is shown with.
+    toned: wgpu::TextureView,
+    toned_group: wgpu::BindGroup,
     light: wgpu::Buffer,
-    /// The screen's mask of the directional light, which the frame is lit through, and the pass
-    /// that fills it from the shadow's tile.
+    /// The mask of the directional light as the traced rays write it.
     mask: SunMask,
-    mask_layout: wgpu::BindGroupLayout,
-    mask_writer: wgpu::RenderPipeline,
-    /// The mask's second writer, the game's walk over the model's arena, where one is set.
+    /// A writer of the mask in the place of the game's own resolve of the map: the game's walk
+    /// over the model's arena, where one is set.
     traced: std::cell::RefCell<Option<super::trace::TracedMask>>,
-    /// The tile the sun's shadow is cast into, and the camera's matrix and the light's, which a
+    /// The game's own lighting passes bound to the targets, where any is set.
+    frame_light: std::cell::RefCell<Option<frame_light::Lit>>,
+    /// Its number among the scenes prepared: a caller tells a scene from the one before it by it.
+    number: u64,
+    /// The ground laid under the model, drawn into the targets after its surfaces.
+    ground: ground::Ground,
+    /// The map whose first row the sun's shadow is cast into, and the camera's matrix and the light's, which a
     /// frame copies in turn to where the surfaces read the view.
     shadow_map: wgpu::TextureView,
     matrices: wgpu::Buffer,
-    /// Its forward surfaces and the lit frame they are laid over, where it has any: the frame is
-    /// then lit into that, and toned from it.
-    over: Option<forward::Over>,
+    /// The lit frame, which the targets are lit into and the frame is toned from, and the
+    /// forward surfaces laid over it.
+    over: forward::Over,
     /// The meshes of the model its programs do not draw, which the frame draws as a material.
     pub rest: Vec<usize>,
     /// The surfaces it was prepared from that the device has no pass for, each by its place
@@ -559,6 +578,8 @@ fn layout_of(
 
 /// The groups a pass binds: a stage's own, then each stage's arrays.
 const GROUPS: u32 = 4;
+/// Why a stage that writes a texture does not bind where its feed hands it none.
+const NOTHING_KEPT: &str = "a stage writes a texture the frame keeps none for";
 
 /// The bind group `module` reads as group `group`, laid out as `layout`, each binding filled
 /// by its feed.
@@ -596,6 +617,20 @@ fn bind(
             &mut textures,
         );
         if let Some(what) = framed {
+            bound.push((*binding, what));
+            continue;
+        }
+        if let Some(Feed::Held(held)) = feed {
+            let what = match held {
+                Held::View(view) => {
+                    textures.push(view.clone());
+                    Bound::View(textures.len() - 1)
+                }
+                Held::Buffer(buffer) => {
+                    buffers.push(buffer.clone());
+                    Bound::Buffer(buffers.len() - 1)
+                }
+            };
             bound.push((*binding, what));
             continue;
         }
@@ -675,9 +710,8 @@ fn bind(
                 samplers.push(made.sampler(device, *comparison));
                 Bound::Sampler(samplers.len() - 1)
             }
-            Resource::StorageTexture { .. } => {
-                return Err("a stage writes a texture".to_string());
-            }
+            // A texture a stage writes is one its frame keeps, handed as it is.
+            Resource::StorageTexture { .. } => return Err(NOTHING_KEPT.to_string()),
         };
         bound.push((*binding, what));
     }
@@ -1189,7 +1223,6 @@ fn resolve_group(
     targets: &[Option<wgpu::TextureView>],
     depth: &wgpu::TextureView,
     light: &wgpu::Buffer,
-    mask: &SunMask,
 ) -> Result<wgpu::BindGroup, String> {
     let [Some(colour), Some(normal), Some(specular), Some(ambient), rest @ ..] = targets else {
         return Err(
@@ -1235,14 +1268,6 @@ fn resolve_group(
                 resource: view(ambient),
             },
             wgpu::BindGroupEntry {
-                binding: 7,
-                resource: view(&mask.roots),
-            },
-            wgpu::BindGroupEntry {
-                binding: 8,
-                resource: view(&mask.tiles),
-            },
-            wgpu::BindGroupEntry {
                 binding: 9,
                 resource: view(coat.unwrap_or(&none)),
             },
@@ -1261,8 +1286,8 @@ pub struct Sky {
     pub sky: Vec3,
     pub ground: Vec3,
     pub exposure: f32,
-    /// GTA VI's metering and tone curve, where an install's cycle states them: the frame is
-    /// then exposed by what its surfaces meter to, times `exposure`.
+    /// What an install's cycle states of GTA VI's metering and tone curve: the game's own
+    /// programs then expose the frame by what it meters to, times `exposure`.
     pub tone: Option<Tone>,
     pub scene: Scene,
 }
@@ -1320,9 +1345,7 @@ impl Default for Sky {
 }
 
 /// The bytes of what the resolve reads of a frame's light.
-const LIGHT_BYTES: usize = 912 + 16 * env_fit::SIDE * env_fit::SIDE;
-/// The format of the texel the surfaces are metered into: the stops the frame is exposed by.
-const METERED: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const LIGHT_BYTES: usize = 768;
 
 /// What a frame lights the targets by.
 #[derive(Debug, Clone, Copy)]
@@ -1334,29 +1357,30 @@ pub struct Lighting {
     pub camera: Vec3,
 }
 
+/// The bytes the resolve reads of `lighting`: with `casts`, a shadow is cast.
 fn light_bytes(lighting: &Lighting, casts: bool) -> [u8; LIGHT_BYTES] {
     let sky = &lighting.sky;
     let towards = sky.towards.try_normalize().unwrap_or(Vec3::Z);
     let mut words = [0f32; LIGHT_BYTES / 4];
-    words[..4].copy_from_slice(&[towards.x, towards.y, towards.z, 0.0]);
-    words[4..8].copy_from_slice(&[sky.sun.x, sky.sun.y, sky.sun.z, sky.exposure]);
-    words[8..12].copy_from_slice(&[sky.sky.x, sky.sky.y, sky.sky.z, sky.scene.hidden]);
+    words[..3].copy_from_slice(&towards.to_array());
+    words[4..7].copy_from_slice(&sky.sun.to_array());
+    words[8..11].copy_from_slice(&sky.sky.to_array());
     words[12..16].copy_from_slice(&[sky.ground.x, sky.ground.y, sky.ground.z, sky.scene.studio]);
     let camera = lighting.camera;
     words[16..20].copy_from_slice(&[camera.x, camera.y, camera.z, aids().target]);
     words[20..36].copy_from_slice(&lighting.view_proj.inverse().to_cols_array());
-    words[36..72].copy_from_slice(&Tone::words(sky.tone.as_ref()));
     let to_tile = sun_shadow::cast_of(sky).unwrap_or(Mat4::IDENTITY);
-    words[72..88].copy_from_slice(&to_tile.to_cols_array());
-    words[88..92].copy_from_slice(&sun_shadow::words(sky, casts));
-    words[92..212].copy_from_slice(&sky.scene.words());
-    words[212..228].copy_from_slice(&lighting.view_proj.to_cols_array());
-    let (fits, _) = words[228..].as_chunks_mut::<4>();
-    for (held, fit) in fits.iter_mut().zip(env_fit::table()) {
-        held[..3].copy_from_slice(fit);
-    }
+    words[36..52].copy_from_slice(&to_tile.to_cols_array());
+    words[52..54].copy_from_slice(&[f32::from(u8::from(casts)), sun_shadow::disc_of(sky)]);
+    words[56..176].copy_from_slice(&sky.scene.words());
+    // The ground is a surface of the targets ([`ground`]): the resolve lays none of its own.
+    words[56 + 7] = 0.0;
+    words[176..192].copy_from_slice(&lighting.view_proj.to_cols_array());
     bytemuck::cast(words)
 }
+
+/// How many scenes were prepared so far.
+static PREPARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Why no scene draws two surfaces whose passes do not write the same targets.
 const SHAPES: &str = "two pixel programs write targets of different shapes";
@@ -1447,10 +1471,6 @@ impl MeshletScene {
         }
 
         let (targets, depth) = targets_of(device, &formats, size);
-        let resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("meshlet-resolve"),
-            source: wgpu::ShaderSource::Wgsl(RESOLVE.into()),
-        });
         let texture =
             |binding: u32, sample_type: wgpu::TextureSampleType| wgpu::BindGroupLayoutEntry {
                 binding,
@@ -1471,8 +1491,6 @@ impl MeshletScene {
                 texture(2, wgpu::TextureSampleType::Depth),
                 texture(4, unfiltered),
                 texture(5, unfiltered),
-                texture(7, unfiltered),
-                texture(8, wgpu::TextureSampleType::Uint),
                 texture(9, unfiltered),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
@@ -1491,123 +1509,41 @@ impl MeshletScene {
             contents: &[0; LIGHT_BYTES],
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let metered_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("meshlet-metered"),
+        let toned_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("meshlet-toned"),
             entries: &[texture(0, unfiltered)],
         });
-        let metered = render_target(
-            device,
-            "meshlet-metered",
-            (1, 1),
-            METERED,
-            wgpu::TextureUsages::empty(),
-        );
-        let metered_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("meshlet-metered"),
-            layout: &metered_layout,
+        let toned = forward::lit_of(device, size);
+        let toned_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("meshlet-toned"),
+            layout: &toned_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&metered),
+                resource: wgpu::BindingResource::TextureView(&toned),
             }],
         });
-        let meter_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("meshlet-meter"),
-            bind_group_layouts: &[Some(&resolve_layout)],
-            immediate_size: 0,
-        });
-        let meter = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("meshlet-meter"),
-            layout: Some(&meter_layout),
-            vertex: wgpu::VertexState {
-                module: &resolve_shader,
-                entry_point: Some("at_corner"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &resolve_shader,
-                entry_point: Some("metered"),
-                compilation_options: Default::default(),
-                targets: &[Some(METERED.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("meshlet-resolve"),
-            bind_group_layouts: &[Some(&resolve_layout), Some(&metered_layout)],
-            immediate_size: 0,
-        });
-        let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("meshlet-resolve"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &resolve_shader,
-                entry_point: Some("at_corner"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: frame.depth,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(frame.depth_compare),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &resolve_shader,
-                entry_point: Some("lit"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: frame.colour,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let shadow_map = sun_shadow::tile(device);
+        let shadow_map = sun_shadow::map(device);
         let matrices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("meshlet-matrices"),
             size: 128,
             usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mask_layout = sun_mask::layout(device);
-        let mask_writer = sun_mask::writer(device, &mask_layout, &resolve_shader);
-        let mask = SunMask::new(
+        let mask = SunMask::new(device, size);
+        let resolve_group = resolve_group(device, &resolve_layout, &targets, &depth, &light)?;
+        let over = forward::Over::new(
             device,
-            &mask_layout,
+            queue,
+            forward::Layouts {
+                resolve: &resolve_layout,
+                toned: &toned_layout,
+            },
+            frame,
             size,
-            (targets.as_slice(), &depth),
-            &light,
-            &shadow_map,
+            &laid,
+            &mut made,
         )?;
-        let resolve_group =
-            resolve_group(device, &resolve_layout, &targets, &depth, &light, &mask)?;
-        // Lit into a frame of its own from the first where any surface is a forward one, those
-        // whose pass a worker still builds among them.
-        let over = match surfaces.iter().any(|surface| surface.forward.is_some()) {
-            true => Some(forward::Over::new(
-                device,
-                queue,
-                forward::Layouts {
-                    resolve: &resolve_layout,
-                    metered: &metered_layout,
-                },
-                frame,
-                size,
-                &laid,
-                &mut made,
-            )?),
-            false => None,
-        };
+        let ground = ground::Ground::new(device, &formats);
         Ok(Some(Self {
             draws,
             made,
@@ -1618,17 +1554,16 @@ impl MeshletScene {
             formats,
             targets,
             depth,
-            resolve,
             resolve_layout,
             resolve_group,
-            meter,
-            metered,
-            metered_group,
+            toned,
+            toned_group,
             light,
             mask,
-            mask_layout,
-            mask_writer,
             traced: Default::default(),
+            frame_light: Default::default(),
+            number: PREPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            ground,
             shadow_map,
             matrices,
             rest: Vec::new(),
@@ -1654,12 +1589,9 @@ impl MeshletScene {
                 continue;
             };
             match pipelines.of(device, surface) {
-                Ok(Some(built)) if surface.forward.is_some() => match &mut self.over {
-                    Some(over) => {
-                        over.take_on(device, queue, *at, surface, &built, &mut self.made)?
-                    }
-                    None => self.refused.push((*at, forward::ALONE.to_string())),
-                },
+                Ok(Some(built)) if surface.forward.is_some() => {
+                    (self.over).take_on(device, queue, *at, surface, &built, &mut self.made)?
+                }
                 Ok(Some(built)) if built.formats != self.formats => return Err(SHAPES.to_string()),
                 Ok(Some(built)) => {
                     let draw = draw_of(device, queue, *at, surface, &built, &mut self.made)?;
@@ -1682,30 +1614,26 @@ impl MeshletScene {
     /// Make the targets anew for a frame of `size`.
     pub fn resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         let (targets, depth) = targets_of(device, &self.formats, size);
-        let Ok(mask) = SunMask::new(
-            device,
-            &self.mask_layout,
-            size,
-            (targets.as_slice(), &depth),
-            &self.light,
-            &self.shadow_map,
-        ) else {
-            return;
-        };
+        let mask = SunMask::new(device, size);
         let lit_by = &self.resolve_layout;
-        if let Ok(group) = resolve_group(device, lit_by, &targets, &depth, &self.light, &mask) {
+        if let Ok(group) = resolve_group(device, lit_by, &targets, &depth, &self.light) {
             self.resolve_group = group;
             self.targets = targets;
             self.depth = depth;
             self.mask = mask;
-            if let Some(over) = &mut self.over {
-                over.resize(device, size);
-            }
+            self.over.resize(device, size);
             if let Some(traced) = self.traced.get_mut() {
                 traced.resized();
             }
+            // Bound to the targets that went: its caller hands the pass again.
+            *self.frame_light.get_mut() = None;
             self.forget();
         }
+    }
+
+    /// Its number among the scenes prepared, which no other scene of the process has.
+    pub fn number(&self) -> u64 {
+        self.number
     }
 
     /// Forget what was drawn and written: the next frame asks the device for all of it again.
@@ -1730,7 +1658,7 @@ impl MeshletScene {
 
     /// How many of them draw by a forward pass, laid over the lit frame.
     pub fn drawn_forward(&self) -> usize {
-        self.over.as_ref().map_or(0, forward::Over::drawn)
+        self.over.drawn()
     }
 
     /// The meshlets of the surfaces that draw.
@@ -1823,12 +1751,19 @@ impl MeshletScene {
             for (buffer, at) in self.draws.iter().flat_map(|draw| &draw.views) {
                 self.write(queue, buffer, *at as u64, &view);
             }
-            for (buffer, at) in self.over.iter().flat_map(|over| over.views()) {
+            for (buffer, at) in self.over.views() {
                 self.write(queue, buffer, *at as u64, &view);
             }
         }
-        if let Some(over) = &self.over {
-            over.update(lighting.camera);
+        self.over.update(lighting.camera);
+        if writes.view || writes.light {
+            let (written, moved) = self.ground.write(queue, lighting);
+            // The ground is a surface of the targets: one that moved is drawn into them again.
+            self.kept.borrow_mut().stale.targets |= moved;
+            self.count(|calls| {
+                calls.writes += 1;
+                calls.written += written as u64;
+            });
         }
         if let (Some(tile), true) = (tile, writes.matrices) {
             self.write(
@@ -1845,6 +1780,9 @@ impl MeshletScene {
                 calls.writes += writes;
                 calls.written += written;
             });
+            if let Some(lit) = self.frame_light.borrow().as_ref() {
+                lit.write(queue, lighting, cast);
+            }
         }
         self.update_traced(queue, lighting);
     }
@@ -1871,6 +1809,8 @@ impl MeshletScene {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let [across, down, width, height] = sun_shadow::FIRST_ROW;
+        pass.set_viewport(across, down, width, height, 0.0, 1.0);
         self.draw_surfaces(&mut pass, true);
         drop(pass);
         for (buffer, at) in views() {
@@ -1880,8 +1820,8 @@ impl MeshletScene {
     }
 
     /// Draw what the last [`MeshletScene::update`] left stale, and tell `mark` where each stage ends.
-    // The surfaces into the shadow's tile, the surfaces into the targets, then the mask and what
-    // they meter to, each in a pass of its own; a stage is marked whether it drew or not.
+    // The surfaces into the shadow's tile, the surfaces into the targets, the mask, then the lit
+    // frame with what it meters to; a stage is marked whether it drew or not.
     pub fn record_targets(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1898,16 +1838,10 @@ impl MeshletScene {
         mark(encoder, "model targets");
         // The traced mask moves with no stale of its own: what reads it is drawn again after it.
         now.lit |= self.record_traced(encoder);
-        if now.lit {
-            self.record_lit(encoder);
+        if forward::redraws(now) {
+            self.over.record(self, encoder);
         }
         mark(encoder, "model meter");
-        if let Some(over) = &self.over {
-            if forward::redraws(now) {
-                over.record(self, encoder);
-            }
-            mark(encoder, "model forward");
-        }
     }
 
     /// Draw the surfaces into the targets, in a pass of their own.
@@ -1941,67 +1875,50 @@ impl MeshletScene {
             multiview_mask: None,
         });
         self.draw_surfaces(&mut pass, false);
-    }
-
-    /// Fill the mask from the tile and the targets, and meter what the surfaces come to.
-    fn record_lit(&self, encoder: &mut wgpu::CommandEncoder) {
-        if !self.traced_writes() && self.mask.record(encoder, &self.mask_writer) {
-            self.count_full_screen(1, 1);
+        if self.ground.record(&mut pass) {
+            self.count(|calls| {
+                calls.draws += 2;
+                calls.binds += 1;
+            });
         }
-        // What the surfaces meter to, before the frame is lit by it.
-        let mut meter = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("meshlet-meter"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.metered,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        meter.set_pipeline(&self.meter);
-        meter.set_bind_group(0, &self.resolve_group, &[]);
-        meter.draw(0..3, 0..1);
-        self.count_full_screen(1, 1);
     }
 
-    /// Light what the targets hold onto the frame `pass` draws, with its depth.
+    /// Tone the lit frame onto the frame `pass` draws, with its depth.
     pub fn record(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let Some(over) = &self.over {
-            return over.show(self, pass);
-        }
-        pass.set_pipeline(&self.resolve);
-        pass.set_bind_group(0, &self.resolve_group, &[]);
-        pass.set_bind_group(1, &self.metered_group, &[]);
-        pass.draw(0..3, 0..1);
-        self.count_full_screen(0, 2);
+        self.over.show(self, pass);
     }
 }
 
-mod env_fit;
 mod forward;
 mod forward_frame;
+mod frame_around;
+mod frame_cones;
+mod frame_covered;
+mod frame_light;
+mod frame_shadow;
+mod frame_steps;
+mod frame_tone;
+mod ground;
 mod resolve;
 mod scene;
 mod shared;
 mod sun_mask;
 mod sun_shadow;
-mod tone;
 mod traced;
 pub use forward::Forward;
 pub use forward_frame::FrameFeed;
+pub use frame_cones::Cones;
+pub use frame_light::{
+    FrameLightPass, FrameLightStages, FrameLightTables, FrameTableStages, TableStages, LIT_KINDS,
+};
+pub use frame_shadow::Cascades;
+pub use frame_steps::{FrameCompute, FrameComputeStages, FrameDraw, FrameDrawStages};
+pub use frame_tone::{Curve, Filmic, FrameTone, FrameToneStages, Tone};
 use resolve::RESOLVE;
 pub use scene::{falls_on, nine_of, Clouds, Dome, Scene};
 pub use shared::Uploads;
 use sun_mask::SunMask;
 pub use sun_shadow::to_tile;
-pub use tone::{metered, Curve, Filmic, Tone};
 pub use traced::light_for;
 pub(crate) use traced::resolve_program;
 
@@ -2010,14 +1927,8 @@ mod calls_tests;
 #[cfg(test)]
 mod far_tests;
 #[cfg(test)]
-mod mask_tests;
-#[cfg(test)]
 mod scene_tests;
-#[cfg(test)]
-mod skin_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod traced_tests;
-#[cfg(test)]
-mod translucency_tests;

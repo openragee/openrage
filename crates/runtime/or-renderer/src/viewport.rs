@@ -921,6 +921,12 @@ impl ViewportRenderer {
         let mode = match (mode, &self.game_scene) {
             // What is lit is drawn already, and what blends over it is in it
             (ShadingMode::Shaded, _) if self.deferred_in(ShadingMode::Shaded).is_some() => return,
+            // A GTA VI model its lighting passes do not light yet is drawn as a material would
+            (ShadingMode::Shaded, _)
+                if (self.gta6_scene.as_ref()).is_some_and(|scene| !scene.lit_by_game()) =>
+            {
+                ShadingMode::Material
+            }
             (ShadingMode::Shaded, _) if self.gta6_scene.is_some() => {
                 if let Some(scene) = &self.gta6_scene {
                     scene.record(pass);

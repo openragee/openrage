@@ -123,12 +123,12 @@ pub(crate) fn light_as_a_studio() {
 
 /// The share of the open sky's light a studio leaves all around a model.
 const STUDIO_AROUND: f32 = 0.4;
-/// The least and the most stops a studio's frame is exposed by: about what the game meters a
-/// street at noon to, and two stops and a quarter more, which a dark model is lifted by.
-const STUDIO_STOPS: (f32, f32) = (-10.5, -8.25);
+/// The least and the most stops a studio's frame is exposed by. The game's meter counts the lit
+/// ground, so a model on its ground stands at the least and a dark one alone at the most.
+const STUDIO_STOPS: (f32, f32) = (-9.6, -8.25);
 
-/// `sky` as a studio lights a model that stands alone: less light from all around, hidden
-/// where the model's own parts stand close, and an exposure held to a narrow range.
+/// `sky` as a studio lights a model that stands alone: less light from all around, and an
+/// exposure held to a narrow range.
 ///
 /// ⚠ A model alone is no scene. The game traces what a smooth surface reflects and hides the
 /// light from all around where things stand close; a lone model has the whole open sky in every
@@ -147,7 +147,6 @@ fn studio(sky: &mut or_renderer::game_shaders::meshlets::Sky) {
     if let Some(nine) = sky.scene.around.as_mut() {
         nine.iter_mut().for_each(|number| *number = white(*number));
     }
-    sky.scene.hidden = 1.0;
     sky.scene.studio = 1.0;
     if let Some(tone) = sky.tone.as_mut() {
         (tone.least, tone.most, tone.added) = (STUDIO_STOPS.0, STUDIO_STOPS.1, 0.0);
@@ -187,14 +186,8 @@ fn sky_by_cycles(
         *kept = Some((key.0, key.1, key.2, sky));
         sky
     });
-    // A developer's switch has the frame metered whole, as the game meters one.
-    use or_renderer::game_shaders::meshlets::{whole_frame_meter, Sky, Tone};
-    sky.map(|sky| Sky {
+    sky.map(|sky| or_renderer::game_shaders::meshlets::Sky {
         exposure: exposure_times(exposure),
-        tone: sky.tone.map(|tone| Tone {
-            whole_frame: whole_frame_meter(),
-            ..tone
-        }),
         ..sky
     })
 }

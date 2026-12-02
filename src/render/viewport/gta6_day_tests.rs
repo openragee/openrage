@@ -129,7 +129,6 @@ fn the_cycle_states_the_light_by_its_lux_its_tint_its_multipliers_and_the_air() 
         "{untinted} {}",
         by_day[0]
     );
-    assert!(!noon.tone.expect("stated").whole_frame);
     // A shadow that shows by half hides half as much, and the rows of the light under it are
     // the cycle's.
     let mut stated = Keyframe::default();

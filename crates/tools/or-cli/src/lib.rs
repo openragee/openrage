@@ -4,12 +4,11 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod addonped;
 mod analyse;
-mod archive_census;
 mod awc;
 mod awc_decode;
-mod bounds_census;
 mod bulk;
-mod census_cap;
+mod census;
+mod content_cli;
 mod convert;
 mod deflate;
 mod depends;
@@ -22,164 +21,62 @@ pub(crate) use or_world_gta5::test_fixtures::forest_fixture;
 mod format_summary;
 mod formats;
 mod gfx;
-mod gta6_anim;
-mod gta6_anim_scene;
-mod gta6_bound_edits;
-mod gta6_dlc;
-mod gta6_dlc_inspect;
-mod gta6_embedded_texture;
-mod gta6_export;
-mod gta6_expression_tracks;
-mod gta6_expressions;
-mod gta6_fragment;
-mod gta6_fragment_regroup;
-mod gta6_group_map;
-mod gta6_hashes;
-mod gta6_ids;
-mod gta6_import;
-mod gta6_install;
-mod gta6_inverse;
-mod gta6_keys;
-mod gta6_map;
-mod gta6_map_entities;
-mod gta6_map_entity;
-mod gta6_matcher;
-mod gta6_meta_census;
-mod gta6_meta_import;
-mod gta6_meta_names;
-mod gta6_mission;
-mod gta6_mod;
-mod gta6_model;
-mod gta6_mods;
-mod gta6_motion_detail;
-mod gta6_name_pool;
-mod gta6_name_sources;
-mod gta6_names;
-mod gta6_names_mine;
-pub use gta6_names_mine::read_mined_parser_names;
-mod content_cli;
-mod gta6_frame_pass;
-mod gta6_navmesh;
-mod gta6_navmesh_edit;
-mod gta6_other_bodies;
-mod gta6_particle_copies;
-mod gta6_particles;
-mod gta6_ped_catalogue;
-mod gta6_project;
-mod gta6_rdna;
-mod gta6_rdna_backends;
-mod gta6_rdna_bind;
-mod gta6_rdna_diff;
-mod gta6_rdna_limits;
-mod gta6_rdna_pairs;
-mod gta6_rdna_run;
-mod gta6_refs;
-mod gta6_relayout;
-mod gta6_resource;
-mod gta6_save;
-mod gta6_scripts;
-mod gta6_shaders;
-mod gta6_shading;
-mod gta6_spans;
-mod gta6_text;
-mod gta6_texture;
-mod gta6_texture_replace;
-mod gta6_trace;
-mod gta6_translate;
-mod gta6_uidata;
-mod gta6_world;
+mod gta6;
+pub use gta6::names_mine::read_mined_parser_names;
 mod import;
 mod inspect;
 mod jobs;
 mod keys;
 mod maps;
-mod maps_changes;
-mod maps_collision;
-mod maps_doors;
-mod maps_edit_game;
-mod maps_interior;
-mod maps_merge;
-mod maps_put_back;
-mod maps_roads;
 mod mcp;
 mod mesh;
 mod meta;
 mod names;
-mod navmesh_census;
 mod navmesh_edit;
 mod particles;
 mod photo;
 mod project;
-mod project_acceptance;
-mod project_checks;
-mod project_mapping;
-mod project_resource;
-mod project_server;
-mod project_steps;
 mod registry;
 mod retarget;
 mod rpf;
-mod rpf9;
-mod rpf9_diff;
 #[cfg(test)]
 pub(crate) use or_io::test_fixtures::rpf9_fixture;
-mod rpf9_write;
 mod script;
 mod search;
 mod serve;
 mod source;
 mod texture;
-mod texture_census;
 mod ttpf;
-mod unfixtured_census;
 mod verify;
-mod version_census;
-mod vertex_census;
 mod wardrobe;
-mod wardrobe_dump;
-mod wardrobe_exchange;
-mod wardrobe_fix;
-mod wardrobe_maps;
-mod wardrobe_mesh;
-mod wardrobe_places;
-mod wardrobe_power;
 mod weapons;
 mod world;
-mod world_archetypes;
-mod world_edit;
-mod world_find;
 // The install built by hand that the world verbs' tests share with `or-world-gta5`'s own.
 #[cfg(test)]
 pub(crate) use or_world_gta5::test_fixtures::world_fixture;
-mod world_ground;
-mod world_index;
-mod world_models;
-mod world_neutral;
-mod world_new;
-mod world_select;
 
 pub use depends::DependencyIndex;
 pub use dlc::{create_dlc_pack, dlc_pack_of_folder, dlc_refusals};
-pub use gta6_anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
-pub use gta6_export::carry_images as gta6_carry_images;
-pub use gta6_export::{scene as gta6_scene, Names as Gta6Names};
-pub use gta6_frame_pass::{
+pub use gta6::anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
+pub use gta6::export::carry_images as gta6_carry_images;
+pub use gta6::export::{scene as gta6_scene, Names as Gta6Names};
+pub use gta6::frame_pass::{
     gta6_frame_programs, gta6_post_programs, gta6_step_program, gta6_table_program,
     translate_gta6_compute_step, translate_gta6_draw_step, translate_gta6_frame_pass,
     translate_gta6_table_pass, Gta6FramePass, Gta6Table, Lights as Gta6Lights,
     EXPOSURE_PASS as GTA6_EXPOSURE_PASS, LIT_KINDS as GTA6_LIT_KINDS, TONE_PASS as GTA6_TONE_PASS,
 };
-pub use gta6_import::geometry::{replace_gta6_geometry, GeometryReplace};
-pub use gta6_import::{replace_gta6_mesh, replace_gta6_mesh_with};
-pub use gta6_map_entity::place::{
+pub use gta6::import::geometry::{replace_gta6_geometry, GeometryReplace};
+pub use gta6::import::{replace_gta6_mesh, replace_gta6_mesh_with};
+pub use gta6::map_entity::place::{
     gta6_entity_edit, EditEntitiesError, Gta6Archetypes, Gta6EntityEdit, Gta6EntityEdited,
     Gta6Extents, Gta6Placement,
 };
-pub use gta6_map_entity::{archetype_named as gta6_archetype_named, template as gta6_template};
-pub use gta6_model::{replace_gta6_model, ModelLods, ModelReplace};
-pub use gta6_name_pool::listing as gta6_name_pool;
-pub use gta6_shading::Frame as Gta6Frame;
-pub use gta6_shading::{
+pub use gta6::map_entity::{archetype_named as gta6_archetype_named, template as gta6_template};
+pub use gta6::model::{replace_gta6_model, ModelLods, ModelReplace};
+pub use gta6::name_pool::listing as gta6_name_pool;
+pub use gta6::shading::Frame as Gta6Frame;
+pub use gta6::shading::{
     drawing_pass as gta6_drawing_pass, drawing_pass_at as gta6_drawing_pass_at, gta6_kept,
     held_streams as gta6_held_streams, is_gta6_shading_pass, mesh_streams as gta6_mesh_streams,
     translate_gta6_mesh_stage, translate_gta6_pixel_stage, translate_gta6_shading,
@@ -187,11 +84,11 @@ pub use gta6_shading::{
     Gta6ShadingPass, MergedBuffer as Gta6MergedBuffer, MergedPart as Gta6MergedPart,
     Stage as Gta6Stage,
 };
-pub use gta6_shading::{
+pub use gta6::shading::{
     in_technique as gta6_in_technique, view_techniques as gta6_view_techniques, Faces as Gta6Faces,
 };
-pub use gta6_shading::{is_gta6_forward_pass, Blend as Gta6Blend, Factor as Gta6Factor};
-pub use gta6_translate::{translate_gta6_program, Gta6Program, Gta6Refusal, DXIL_FRONT};
+pub use gta6::shading::{is_gta6_forward_pass, Blend as Gta6Blend, Factor as Gta6Factor};
+pub use gta6::translate::{translate_gta6_program, Gta6Program, Gta6Refusal, DXIL_FRONT};
 pub use mesh::{export_scene, replace_mesh, Exported};
 pub use or_shader_front::rdna_bind::instances::{
     InstanceRecord as Gta6InstanceRecord, IDENTITY as GTA6_IN_PLACE,
@@ -201,14 +98,14 @@ pub use or_shader_front::rdna_bind::ped_skin as gta6_ped_skin;
 pub use or_shader_front::rdna_bind::shading::drawn_by_hardware as gta6_drawn_by_hardware;
 pub use or_shader_front::rdna_bind::shading::LAYER_TILE_ENTRIES as GTA6_LAYER_TILE_ENTRIES;
 pub use or_shader_front::rdna_bind::terrain as gta6_terrain;
-pub use project_resource::check_resource_folder;
-pub use project_server::{check_build_against, check_server_folder, BuildCheck, BuildConcerns};
+pub use project::resource::check_resource_folder;
+pub use project::server::{check_build_against, check_server_folder, BuildCheck, BuildConcerns};
 pub use retarget::{retarget_file, Retargeted, CONVERTED as RETARGETED};
-pub use rpf9::export::{
+pub use rpf::rpf9::export::{
     run as gta6_bulk_export, BulkExport as Gta6BulkExport, BulkRoot as Gta6BulkRoot,
     BulkSummary as Gta6BulkSummary, Tally as Gta6BulkTally,
 };
-pub use rpf9_diff::installed::{
+pub use rpf::rpf9_diff::installed::{
     changes as gta6_mod_changes, Change as Gta6ModChange, Changes as Gta6ModChanges,
 };
 pub use script::listing as script_listing;
@@ -334,7 +231,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "describe" => with_cli_tracing(|| describe::run(rest)),
         "inspect" => with_cli_tracing(|| inspect::run(rest)),
         "mesh" => with_cli_tracing_at("warn", || mesh::run(rest)),
-        "model" => with_cli_tracing_at("warn", || gta6_model::run(rest)),
+        "model" => with_cli_tracing_at("warn", || gta6::model::run(rest)),
         "meta" => with_cli_tracing(|| meta::run(rest)),
         "world" => with_cli_tracing(|| world::run(rest)),
         "project" => with_cli_tracing(|| match rest.split_first() {
@@ -348,7 +245,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "weapons" => with_cli_tracing(|| weapons::run(rest)),
         "photo" => photo::run(rest),
         "rpf" => rpf::run(rest),
-        "rpf9" => with_cli_tracing(|| rpf9::run(rest)),
+        "rpf9" => with_cli_tracing(|| rpf::rpf9::run(rest)),
         "script" => with_cli_tracing(|| script::run(rest)),
         "search" => {
             let level = if rest.iter().any(|a| a == "--verify") {
@@ -361,43 +258,43 @@ pub fn run(args: &[String]) -> ExitCode {
         "hash" => names::cmd_hash(rest),
         "names" => with_cli_tracing(|| names::cmd_names(rest)),
         "hashes" if rest.first().is_some_and(|w| w == "mine" || w == "cross") => {
-            with_cli_tracing(|| gta6_names_mine::run(rest))
+            with_cli_tracing(|| gta6::names_mine::run(rest))
         }
         "serve" => serve::run(rest),
         "mcp" => mcp::run(rest),
         "source" => with_cli_tracing(|| source::run(rest)),
         "texture" if rest.first().is_some_and(|w| w == "replace") => {
-            with_cli_tracing(|| gta6_texture_replace::run(&rest[1..]))
+            with_cli_tracing(|| gta6::texture_replace::run(&rest[1..]))
         }
         "texture" => with_cli_tracing(|| texture::run(rest)),
         "ttpf" => ttpf::run(rest),
-        "gta6-save" => gta6_save::run(rest),
-        "gta6-project" => with_cli_tracing(|| gta6_project::run(rest)),
+        "gta6-save" => gta6::save::run(rest),
+        "gta6-project" => with_cli_tracing(|| gta6::project::run(rest)),
         "gta6" if rest.first().is_some_and(|w| w == "anim") => {
-            with_cli_tracing(|| gta6_anim::run(&rest[1..]))
+            with_cli_tracing(|| gta6::anim::run(&rest[1..]))
         }
-        "gta6" if rest.first().is_some_and(|w| w == "mod") => gta6_mod::run(&rest[1..]),
+        "gta6" if rest.first().is_some_and(|w| w == "mod") => gta6::package::run(&rest[1..]),
         "gta6" if rest.first().is_some_and(|w| w == "text") => {
-            with_cli_tracing(|| gta6_text::run(&rest[1..]))
+            with_cli_tracing(|| gta6::text::run(&rest[1..]))
         }
         "gta6" if rest.first().is_some_and(|w| w == "refs") => {
-            with_cli_tracing_at("warn", || gta6_refs::run(&rest[1..]))
+            with_cli_tracing_at("warn", || gta6::refs::run(&rest[1..]))
         }
-        "mod" => with_cli_tracing(|| gta6_mods::run(rest)),
-        "keys" => with_cli_tracing(|| gta6_keys::run(rest)),
-        "hashes" => with_cli_tracing_at("warn", || gta6_hashes::run(rest)),
-        "gta6-mission" => gta6_mission::run(rest),
-        "versions" => with_cli_tracing(|| version_census::run(rest)),
-        "gaps" => with_cli_tracing(|| unfixtured_census::run(rest)),
+        "mod" => with_cli_tracing(|| gta6::mods::run(rest)),
+        "keys" => with_cli_tracing(|| gta6::keys::run(rest)),
+        "hashes" => with_cli_tracing_at("warn", || gta6::hashes::run(rest)),
+        "gta6-mission" => gta6::mission::run(rest),
+        "versions" => with_cli_tracing(|| census::version::run(rest)),
+        "gaps" => with_cli_tracing(|| census::unfixtured::run(rest)),
         "formats" => with_cli_tracing_at("warn", || formats::run(rest)),
         "analyse" | "analyze" => with_cli_tracing(|| analyse::run(rest)),
-        "archives" => with_cli_tracing(|| archive_census::run(rest)),
-        "channels" => with_cli_tracing_at("warn", || vertex_census::run(rest)),
-        "bounds" => with_cli_tracing_at("warn", || bounds_census::run(rest)),
+        "archives" => with_cli_tracing(|| census::archive::run(rest)),
+        "channels" => with_cli_tracing_at("warn", || census::vertex::run(rest)),
+        "bounds" => with_cli_tracing_at("warn", || census::bounds::run(rest)),
         "navmesh" => with_cli_tracing_at("warn", || match rest.first().map(String::as_str) {
             Some("disable" | "delete") => navmesh_edit::run(rest),
-            Some("scan") => gta6_navmesh::run(&rest[1..]),
-            _ => navmesh_census::run(rest),
+            Some("scan") => gta6::navmesh::run(&rest[1..]),
+            _ => census::navmesh::run(rest),
         }),
         "dlc" => with_cli_tracing(|| dlc::run(rest)),
         "dlc-list" | "dlc_list" => with_cli_tracing(|| search::run_dlc_list(rest)),

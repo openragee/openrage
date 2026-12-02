@@ -14,7 +14,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let rest = args.get(1..).unwrap_or_default();
     let result = match args.first().map(String::as_str) {
         Some("import-model") => import_model(rest, &mut std::io::stdout().lock()),
-        Some("compile") => crate::project_steps::compile(rest),
+        Some("compile") => crate::project::steps::compile(rest),
         Some("-h" | "--help" | "help") => {
             print_usage();
             return ExitCode::SUCCESS;

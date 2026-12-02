@@ -74,7 +74,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "the pictures of a `shots` call that names no folder, which its caller reads afterwards and no test makes; and a test's path to an install that is not there, where nothing is written",
     ),
     (
-        "crates/tools/or-cli/src/gta6_rdna.rs",
+        "crates/tools/or-cli/src/gta6/rdna.rs",
         "the scratch of one scan a person runs, which the command removes when it ends and no test makes",
     ),
     (
@@ -82,7 +82,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "default output folder of `cargo xtask game-pack`, run by a person and never by a test",
     ),
     (
-        "crates/tools/or-cli/src/rpf9_import.rs",
+        "crates/tools/or-cli/src/rpf/rpf9/import.rs",
         "the scratch of one import a person runs, which its drop removes however the command ends and no test makes",
     ),
     (

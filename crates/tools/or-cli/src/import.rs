@@ -100,7 +100,7 @@ fn import_to(args: &[String], out: &mut impl Write) -> Result<ExitCode, Failure>
         })
         .collect();
     let report = import(&project_folder(project_path), &inputs, &Options::default());
-    crate::project_steps::keep_import_step(project_path, &report.created);
+    crate::project::steps::keep_import_step(project_path, &report.created);
 
     let text = if json {
         format!(

@@ -15,7 +15,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("create") => cmd_create(&args[1..]),
         Some("inspect") => cmd_inspect(&args[1..]),
-        Some("create-gta6") => crate::gta6_dlc::run(&args[1..]),
+        Some("create-gta6") => crate::gta6::dlc::run(&args[1..]),
         Some("-h") | Some("--help") | Some("help") => {
             print_usage();
             return ExitCode::SUCCESS;
@@ -259,7 +259,7 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
     };
     let path = PathBuf::from(path);
     if crate::rpf::is_rpf9(&path) {
-        return crate::gta6_dlc_inspect::run(&path, keys_override.as_deref(), &args[1..]);
+        return crate::gta6::dlc_inspect::run(&path, keys_override.as_deref(), &args[1..]);
     }
     if is_xml_document(&path)? {
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;

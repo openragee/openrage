@@ -17,7 +17,7 @@ const FILES: &[&str] = &[
     "crates/domain/or-project/src/oiv.rs",
     "crates/domain/or-project/src/split.rs",
     "crates/domain/or-project/src/diff.rs",
-    "crates/tools/or-cli/src/project.rs",
+    "crates/tools/or-cli/src/project/mod.rs",
     "src/state/workbench/builds.rs",
 ];
 

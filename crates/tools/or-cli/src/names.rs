@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use or_io::names::{HashFlavour, NameIndex};
 
-use super::census_cap::{Cap, CapUnit, UNLIMITED};
+use crate::census::cap::{Cap, CapUnit, UNLIMITED};
 
 use or_title::install::crawl;
 

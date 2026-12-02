@@ -37,7 +37,7 @@ pub fn run(args: &[String]) -> ExitCode {
         }
         // GTA VI's form puts the polygon third, after an offset, where GTA V's puts its output.
         [_, _, polygon, _, ..] if polygon.parse::<usize>().is_ok() => {
-            super::gta6_navmesh_edit::run(verb, rest)
+            crate::gta6::navmesh_edit::run(verb, rest)
         }
         _ => usage_error(&format!("{verb} needs <in.ynv> <polygon> <out.ynv>")),
     }

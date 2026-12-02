@@ -310,7 +310,7 @@ A neutral verb takes a world as a screen does: an install, the game where the fo
 |---|---|---|
 | `world index`, `at`, `ground`, `find`, `select` | neutral, for any registered title, by capability | R71d |
 | `world info`, `check`, `extents`, `manifest`, `partition`, `create`, `new-map`, `states`, `prefab`, `to-xml`, `from-xml`, `archetypes` | GTA V's file verbs: unchanged, then spelled under the title's name | R71l |
-| `world delete-entity`, `delete-map`; `maps apply`, `delete`, `edit-game`, `collision`, `roads`, `doors`; `rpf map-entity` of `crates/tools/or-cli/src/gta6_map_entity.rs` | edits: one apply verb that takes any title's operations through its store; a verb that only spells one operation refuses with its new spelling | R71i |
+| `world delete-entity`, `delete-map`; `maps apply`, `delete`, `edit-game`, `collision`, `roads`, `doors`; `rpf map-entity` of `crates/tools/or-cli/src/gta6/map_entity.rs` | edits: one apply verb that takes any title's operations through its store; a verb that only spells one operation refuses with its new spelling | R71i |
 | `maps changes`, `merge` | by the capability of a base, which GTA V alone has | R71i |
 
 ## The developer's experience

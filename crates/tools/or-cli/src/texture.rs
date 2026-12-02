@@ -571,7 +571,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let rest = &args[1..];
 
     if command == "census" {
-        return match super::texture_census::run(rest) {
+        return match crate::census::texture::run(rest) {
             Ok(code) => code,
             Err(message) => {
                 error!("{message}");

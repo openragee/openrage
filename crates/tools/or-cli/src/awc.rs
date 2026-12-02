@@ -298,7 +298,7 @@ fn export(args: &[String]) -> ExitCode {
     let comments = match common
         .dialogue
         .as_deref()
-        .map(super::gta6_uidata::dialogue_comments)
+        .map(crate::gta6::uidata::dialogue_comments)
     {
         Some(Err(e)) => return usage_error(&e),
         Some(Ok(comments)) => comments,

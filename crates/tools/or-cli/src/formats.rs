@@ -19,10 +19,10 @@ use or_io::meta::binary::Container;
 use or_io::meta::SchemaLibrary;
 use or_title::install::crawl::{self, ControlFlow};
 
-use super::census_cap::{Cap, CapUnit};
 use super::keys::resolve_crypto;
 use super::search::resolve_game_root;
 use super::usage_error;
+use crate::census::cap::{Cap, CapUnit};
 
 /// How many files of each extension are opened. The count per extension is
 /// exact; the classification is a sample, and the report says which is which.
@@ -60,7 +60,7 @@ struct Sampling {
 }
 
 /// Caps bytes classified where `names` and `search` cap a count of results;
-/// [`Cap`](super::census_cap::Cap) gives all three the same rules: zero is
+/// [`Cap`](crate::census::cap::Cap) gives all three the same rules: zero is
 /// refused, lifting the ceiling is spelled as a word, and a run that stopped
 /// short says so.
 impl Sampling {

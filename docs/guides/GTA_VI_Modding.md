@@ -167,7 +167,7 @@ Lenny's Mod Loader's model, for a game whose base archives cannot be rewritten f
 
 A PlayStation 5 build's tables stay enciphered, and no key snapshot for that build is held yet, so applying mods to one is refused by name, saying so: its mods wait on a snapshot. Authoring them does not: a row found by a scan extracts and edits as any other.
 
-What is checked: the manifest round-trips and refuses what it cannot apply, mods apply to archives built by the writer under a synthetic key (a row changed, read back, the tables kept byte for byte, a nested archive's row reached, a row two mods name, one that does not fit), and one gated check runs the whole apply over a real build of each platform, holding the PlayStation 5 build to its refusal (`crates/io/or-io/tests/gta6_mods.rs`).
+What is checked: the manifest round-trips and refuses what it cannot apply, mods apply to archives built by the writer under a synthetic key (a row changed, read back, the tables kept byte for byte, a nested archive's row reached, a row two mods name, one that does not fit), and one gated check runs the whole apply over a real build of each platform, holding the PlayStation 5 build to its refusal (`crates/domain/or-project/tests/gta6_mods.rs`).
 
 ## The limit
 

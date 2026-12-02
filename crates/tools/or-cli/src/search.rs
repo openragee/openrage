@@ -14,11 +14,11 @@ use or_title::install::crawl;
 
 use or_title::install::content;
 
-use super::census_cap::{Cap, CapUnit, UNLIMITED};
 use super::keys::resolve_crypto;
 use super::registry;
 use super::usage_error;
 use super::verify;
+use crate::census::cap::{Cap, CapUnit, UNLIMITED};
 
 const BUILD_TO_PACK: &[(u32, &str)] = &[
     (1604, "mpchristmas2018"),

@@ -1535,6 +1535,193 @@ fn a_lambda_two_binders_read_apart_is_written_at_each_as_its_binder_reads_it() {
     );
 }
 
+#[test]
+fn property_accessors_and_async_or_yield_methods_dissolve_closure_classes() {
+    let project = installed(&[]);
+    let owner = TypeKey(0xAB);
+
+    // A property setter captures its `value` parameter (`p1`); dissolved, the lambda reads `value`.
+    let mut setter_fn = tree::Function {
+        head: head(0x40, 2),
+        body: vec![
+            simple(Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::NewObject(closure_type()),
+            }),
+            given(Var::Local(0), 8, param(1)),
+            bound_here(),
+            eval(local_call(0x90, vec![local(1)])),
+        ],
+    };
+    setter_fn.head.name = "set_Prop".to_owned();
+    let setter_owner = Class {
+        key: owner,
+        kind: ClassKind::Class,
+        base: None,
+        interfaces: Vec::new(),
+        fields: Vec::new(),
+        methods: vec![Method {
+            role: Role::Setter,
+            is_static: false,
+            ..Method::free(setter_fn)
+        }],
+        nested: Vec::new(),
+    };
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), Vec::new());
+    unit.classes
+        .extend([setter_owner, closure_class(lambda_body())]);
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, Some((owner, "Owner")), true);
+    assert!(text.contains("=> func_000080(value, p1));"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+
+    // A property getter captures `this` (`p0`); dissolved, the lambda reads `this`.
+    let mut getter_head = head(0x40, 1);
+    getter_head.name = "get_Prop".to_owned();
+    getter_head.returns = Returns::Cell;
+    let getter_fn = tree::Function {
+        head: getter_head,
+        body: vec![
+            simple(Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::NewObject(closure_type()),
+            }),
+            given(Var::Local(0), 8, param(0)),
+            bound_here(),
+            tree::Stmt::Return(Some(local(1))),
+        ],
+    };
+    let getter_owner = Class {
+        key: owner,
+        kind: ClassKind::Class,
+        base: None,
+        interfaces: Vec::new(),
+        fields: Vec::new(),
+        methods: vec![Method {
+            role: Role::Getter,
+            is_static: false,
+            ..Method::free(getter_fn)
+        }],
+        nested: Vec::new(),
+    };
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), Vec::new());
+    unit.classes
+        .extend([getter_owner, closure_class(lambda_body())]);
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, Some((owner, "Owner")), true);
+    assert!(text.contains("=> func_000080(this, p1);"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+
+    // An async method with an `await` dissolves its closure class.
+    let awaited = construct(tree::Sugar::Await {
+        before: Vec::new(),
+        ready: param(1),
+        suspend: vec![tree::Stmt::Return(None)],
+        resumed: tree::Label::Block(3),
+        resume: Vec::new(),
+        after: Vec::new(),
+    });
+    let async_fn = maker(Vec::new(), vec![awaited]);
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), Vec::new());
+    unit.functions.push(Method {
+        is_async: true,
+        ..Method::free(async_fn)
+    });
+    unit.classes.push(closure_class(lambda_body()));
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, None, true);
+    assert!(text.contains("=> func_000080(p2, p1));"), "{text}");
+    assert!(!text.contains("type_00000000000000CD"), "{text}");
+
+    // A method holding a `yield` also dissolves its closure class.
+    let yielded = construct(tree::Sugar::Yield {
+        value: Vec::new(),
+        suspend: vec![tree::Stmt::Return(None)],
+        resumed: tree::Label::Block(4),
+        resume: Vec::new(),
+    });
+    let unit = unit_of(vec![maker(Vec::new(), vec![yielded])], lambda_body());
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+}
+
+#[test]
+fn a_closure_class_with_a_trivial_empty_constructor_is_hidden_when_nothing_else_calls_it() {
+    let project = installed(&[]);
+    let ctor_method = |body: Vec<tree::Stmt>| Method {
+        role: Role::Constructor,
+        is_static: false,
+        ..Method::free(tree::Function {
+            head: head(0x180, 1),
+            body,
+        })
+    };
+    let class_with_ctor = |ctor_body: Vec<tree::Stmt>| {
+        let mut class = closure_class(lambda_body());
+        class.methods.insert(0, ctor_method(ctor_body));
+        class
+    };
+
+    // Standalone call to a trivial `return;` constructor right after `new`.
+    let mut standalone = maker(Vec::new(), Vec::new());
+    standalone
+        .body
+        .insert(1, eval(local_call(0x180, vec![local(0)])));
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![standalone]);
+    unit.classes
+        .push(class_with_ctor(vec![tree::Stmt::Return(None)]));
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, None, true);
+    assert!(text.contains("=> func_000080(p2, p1));"), "{text}");
+    assert!(
+        !text.contains("func_000180") && !text.contains("type_00000000000000CD"),
+        "{text}"
+    );
+
+    // Grouped `Group::Construct` holding a trivial empty constructor call.
+    let mut grouped = maker(Vec::new(), Vec::new());
+    let parts = vec![
+        Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::NewObject(closure_type()),
+        },
+        Stmt::Eval(local_call(0x180, vec![local(0)])),
+        Stmt::Store {
+            kind: StoreKind::U64,
+            addr: local(0),
+            offset: 8,
+            value: param(2),
+        },
+    ];
+    grouped.body.splice(
+        0..2,
+        [construct(tree::Sugar::Group {
+            kind: tree::Group::Construct,
+            parts,
+        })],
+    );
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![grouped.clone()]);
+    unit.classes.push(class_with_ctor(Vec::new()));
+    assert!(hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+    let text = written(&unit, &project, 0x40, None, true);
+    assert!(text.contains("=> func_000080(p2, p1));"), "{text}");
+    assert!(!text.contains("func_000180"), "{text}");
+
+    // ⚠ A non-empty constructor keeps the closure class.
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![grouped.clone()]);
+    unit.classes
+        .push(class_with_ctor(vec![eval(local_call(0x99, Vec::new()))]));
+    assert!(!hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+
+    // ⚠ Another function calling the trivial constructor keeps the closure class.
+    let other = tree::Function {
+        head: head(0x60, 1),
+        body: vec![eval(local_call(0x180, vec![param(0)]))],
+    };
+    let mut unit = Unit::flat(PROGRAM, Vec::new(), vec![grouped, other]);
+    unit.classes.push(class_with_ctor(Vec::new()));
+    assert!(!hidden_in(&unit, &project, Options::default()).hides(CLOSURE));
+}
+
 /// The method of `unit` at `at`, free or of a class.
 fn method_at(unit: &Unit, at: u32) -> &Method {
     let mut all = unit.functions.iter();

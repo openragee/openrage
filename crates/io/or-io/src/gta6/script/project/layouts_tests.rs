@@ -1153,6 +1153,231 @@ fn what_is_reached_through_a_variable_assigned_a_field_once_is_reached_through_t
     );
 }
 
+#[test]
+fn bool_property_getter_and_setter_unstick_truths_on_refine() {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::ir::VarInfo;
+    use crate::gta6::script::project::{Member, Signature};
+
+    let mut getter = function(0x40, Vec::new());
+    getter.head.params = 1;
+    getter.head.returns = Returns::Cell;
+    getter.cfg.blocks[0].term = Terminator::Return(Some(load(Scalar::U8, param(0), 0x10)));
+
+    let setter = function(0x50, vec![store(StoreKind::U8, param(0), 0x10, param(1))]);
+
+    let mut project = classes();
+    // Reading 0 (no Pass::Kinds, no settled signatures): both getter and setter poison `truths`.
+    let receiver = field(0, 0, Kind::Object(MADE.to_string()));
+    for f in [&getter, &setter] {
+        let mut part = Project::default();
+        if let Some(key) = waiting(f.head.at) {
+            part.fields.insert(key, vec![receiver.clone()]);
+        }
+        of_function(&mut part, f);
+        absorb(&mut project, &mut part);
+    }
+    settle(&mut project);
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::U8)
+    );
+    assert_eq!(project.rows.truths.get(&(MADE, 0x10)), Some(&false));
+
+    // Reading 1: members, getter's `bool` return signature, and setter's `bool` parameter are known.
+    let member = Member {
+        owner: MADE,
+        role: Role::Method,
+        is_static: false,
+        slot: None,
+    };
+    let getter_key = FunctionKey::new(PROGRAM, 0x40);
+    let setter_key = FunctionKey::new(PROGRAM, 0x50);
+    project.members.insert(getter_key, member.clone());
+    project.members.insert(setter_key, member);
+    project.signatures.insert(
+        getter_key,
+        Signature {
+            params: vec![Param {
+                kind: Kind::Object(MADE.to_string()),
+                cells: 1,
+            }],
+            returns: 1,
+            result: Kind::Bool,
+        },
+    );
+    let mut setter_typed = setter;
+    let mut bool_param = VarInfo::new(Width::Cell);
+    bool_param.kind = Kind::Bool;
+    setter_typed.head.vars.insert(Var::Param(1), bool_param);
+
+    let mut part = Project::default();
+    of_typed_function(&mut part, &getter, &project);
+    of_typed_function(&mut part, &setter_typed, &project);
+    refine(&mut project, vec![part]);
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::Bool)
+    );
+
+    // Re-settling with no new parts preserves the unstuck truths.
+    refine(&mut project, Vec::new());
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::Bool)
+    );
+}
+
+#[test]
+fn bool_call_result_eq_one_and_bool_copy_do_not_poison_bool_field() {
+    use crate::gta6::script::project::Signature;
+
+    let is_ready = Expr::Call {
+        callee: Callee::Local {
+            at: 0x90,
+            name: "IsReady".to_owned(),
+        },
+        args: Vec::new(),
+        returns: Some(1),
+    };
+    let mut first = function(
+        0x40,
+        vec![
+            set(Var::Local(0), made()),
+            store(StoreKind::U8, local(0), 0x10, is_ready.clone()),
+            Stmt::Eval(Expr::binary(
+                BinOp::Eq,
+                load(Scalar::U8, local(0), 0x10),
+                int(1),
+            )),
+            Stmt::Eval(call_of(0xA0, vec![load(Scalar::U8, local(0), 0x10)])),
+            store(StoreKind::U8, local(0), 0x12, is_ready),
+            Stmt::Eval(Expr::binary(
+                BinOp::Eq,
+                load(Scalar::U8, local(0), 0x12),
+                int(2),
+            )),
+        ],
+    );
+    first.cfg.blocks[0].term = Terminator::Branch {
+        cond: load(Scalar::U8, local(0), 0x10),
+        then: 0,
+        els: 0,
+    };
+
+    let mut project = classes();
+    project.signatures.insert(
+        FunctionKey::new(PROGRAM, 0x90),
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::Bool,
+        },
+    );
+    project.signatures.insert(
+        FunctionKey::new(PROGRAM, 0xA0),
+        Signature {
+            params: vec![Param {
+                kind: Kind::Bool,
+                cells: 1,
+            }],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let mut project = read_twice(project, &[first.clone()]);
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::Bool)
+    );
+    assert_eq!(
+        project.field(MADE, 0x12).map(|f| f.kind.clone()),
+        Some(Kind::U8)
+    );
+
+    // Copying a settled `bool` field (`f_11 = f_10`) and selecting on `f_11` keeps both `bool`.
+    let copy = function(
+        0x50,
+        vec![
+            set(Var::Local(0), made()),
+            store(
+                StoreKind::U8,
+                local(0),
+                0x11,
+                load(Scalar::U8, local(0), 0x10),
+            ),
+            Stmt::Eval(Expr::Select {
+                cond: Box::new(load(Scalar::U8, local(0), 0x11)),
+                then: Box::new(int(1)),
+                els: Box::new(int(0)),
+            }),
+        ],
+    );
+    let mut part = Project::default();
+    of_typed_function(&mut part, &first, &project);
+    of_typed_function(&mut part, &copy, &project);
+    refine(&mut project, vec![part]);
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::Bool)
+    );
+    assert_eq!(
+        project.field(MADE, 0x11).map(|f| f.kind.clone()),
+        Some(Kind::Bool)
+    );
+}
+
+#[test]
+fn apply_stated_fields_upgrades_u8_byte_field_to_bool_unless_non_bool_numeric() {
+    let body = vec![
+        set(Var::Local(0), made()),
+        // Plain U8 load (not tested) with no non-bool numeric evidence.
+        set(Var::Local(1), load(Scalar::U8, local(0), 0x10)),
+        // U8 field stored constant > 1.
+        set(Var::Local(1), load(Scalar::U8, local(0), 0x11)),
+        store(StoreKind::U8, local(0), 0x11, int(5)),
+        // U8 field used in arithmetic.
+        set(
+            Var::Local(1),
+            Expr::binary(BinOp::Add, load(Scalar::U8, local(0), 0x12), int(1)),
+        ),
+        // Signed I8 load.
+        set(Var::Local(1), load(Scalar::I8, local(0), 0x13)),
+    ];
+    let mut project = read_twice(classes(), &[function(0x40, body)]);
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::U8)
+    );
+    for offset in [0x10, 0x11, 0x12, 0x13] {
+        project
+            .rows
+            .stated_signs
+            .insert((MADE, offset), Some(Kind::Bool));
+    }
+    apply_stated_fields(&mut project);
+    assert_eq!(
+        project.field(MADE, 0x10).map(|f| f.kind.clone()),
+        Some(Kind::Bool)
+    );
+    assert!(project
+        .stated
+        .fields
+        .get(&MADE)
+        .is_some_and(|offs| offs.contains(&0x10)));
+    for (offset, expected) in [(0x11, Kind::U8), (0x12, Kind::U8), (0x13, Kind::I8)] {
+        assert_eq!(
+            project.field(MADE, offset).map(|f| f.kind.clone()),
+            Some(expected)
+        );
+        assert!(!project
+            .stated
+            .fields
+            .get(&MADE)
+            .is_some_and(|offs| offs.contains(&offset)));
+    }
+}
+
 const UPPER: TypeKey = TypeKey(0x0A0A_0000_0000_0001);
 
 const LOWER: TypeKey = TypeKey(0x0A0A_0000_0000_0002);

@@ -5,7 +5,7 @@ use super::*;
 use crate::gta6::script::cfg::{self, Block, Cfg, Terminator};
 use crate::gta6::script::class::{Carried, Role};
 use crate::gta6::script::ir::{self, Callee, Head, Returns, Scalar, StoreKind, VmType};
-use crate::gta6::script::project::FieldFacts;
+use crate::gta6::script::project::{FieldFacts, TypeFacts};
 
 const PROGRAM: u32 = 0x73;
 /// A builtin type: the base of a class that derives from no script type.
@@ -328,5 +328,29 @@ fn delegate_bound_field_and_receiver_mentions_settle_together_and_on_settle_agai
         &[f100, f200],
         &[0x200],
     );
+    assert_eq!(settled, [Some(method(PART))]);
+}
+
+#[test]
+fn a_struct_member_handing_its_reference_field_proves_a_method_on_that_fields_class() {
+    const STRUCT_HOLDER: TypeKey = TypeKey(0x75 << 40);
+    const STRUCT: u32 = 0x04;
+    let holds = |ty: TypeKey| Kind::Object(ty.to_string());
+    let mut project = stated(&[(STRUCT_HOLDER, 0x08, holds(PART))]);
+    project.types.insert(
+        STRUCT_HOLDER,
+        TypeFacts {
+            byte_size: 24,
+            flags: STRUCT,
+            home: PROGRAM,
+            slots: BTreeMap::from([(8, key(0x150))]),
+            ..TypeFacts::default()
+        },
+    );
+    let direct = [
+        hands_field(0x150, 0x200, 0x08),
+        function(0x200, vec![writes(8)]),
+    ];
+    let settled = said(project, &direct, &[0x200]);
     assert_eq!(settled, [Some(method(PART))]);
 }

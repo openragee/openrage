@@ -1602,3 +1602,416 @@ fn a_function_only_bound_as_an_instance_delegate_closes_cell_0_and_keeps_cell_1_
     let raw_case = run(&[target, binder, raw_ref, direct]);
     assert_eq!(param(&raw_case, 0x100, 0), Kind::Unknown);
 }
+
+#[test]
+fn a_flagged_function_ref_is_masked_to_its_24_bit_offset() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function};
+    use crate::gta6::script::ir::VmType;
+
+    const BUILTIN: u32 = 0x8000_0000;
+    const DELEGATE: u32 = 2;
+    const FLAGGED: u32 = 0x100 | 0x0100_0000;
+    let del_ty = VmType {
+        name: TypeKey(u64::from(BUILTIN | DELEGATE)).to_string(),
+        byte_size: 48,
+        id: BUILTIN | DELEGATE,
+        flags: 0,
+    };
+    let cls_ty = VmType {
+        name: invented(1).to_string(),
+        byte_size: 24,
+        id: 1,
+        flags: 0,
+    };
+    let ctor = Callee::Builtin {
+        path: format!("type_{:08X}.Method_0", BUILTIN | DELEGATE),
+        ty: DELEGATE,
+        method: 0,
+    };
+    let mk_fn = |at: u32, params: u32, stmts: Vec<Stmt>| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Void,
+            params,
+            locals: 2,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts,
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+    let run = |fns: &[Function]| -> Project {
+        let mut project = Project::default();
+        classes(&mut project, &[(1, None)]);
+        project.arguments.compiled.insert(1);
+        for f in fns {
+            let first = first_read(f);
+            of_function_read(&mut project, f, first);
+        }
+        solved(&mut project);
+        project
+    };
+
+    let target = mk_fn(0x100, 2, vec![]);
+    let binder = mk_fn(
+        0x200,
+        0,
+        vec![
+            Stmt::Assign {
+                target: Var::Local(1),
+                value: Expr::NewObject(cls_ty.clone()),
+            },
+            Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::NewObject(del_ty),
+            },
+            Stmt::Eval(Expr::Call {
+                callee: ctor,
+                args: vec![
+                    Expr::Var(Var::Local(0)),
+                    Expr::Var(Var::Local(1)),
+                    Expr::FunctionRef {
+                        program: 1,
+                        at: FLAGGED,
+                    },
+                ],
+                returns: None,
+            }),
+        ],
+    );
+    let direct = mk_fn(
+        0x300,
+        0,
+        vec![Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                at: 0x100,
+                name: "func_000100".to_owned(),
+            },
+            args: vec![Expr::NewObject(cls_ty), Expr::Const(Const::i32(42))],
+            returns: None,
+        })],
+    );
+    let ok = run(&[target.clone(), binder.clone(), direct.clone()]);
+    assert_eq!(param(&ok, 0x100, 0), object(1));
+    assert_eq!(param(&ok, 0x100, 1), Kind::Unknown);
+
+    // Raw flagged FunctionRef outside a delegate bind marks 0x100 raw-taken and leaves cell 0 open.
+    let raw_ref = mk_fn(
+        0x220,
+        0,
+        vec![Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::FunctionRef {
+                program: 1,
+                at: FLAGGED,
+            },
+        }],
+    );
+    let raw_case = run(&[target, binder, raw_ref, direct]);
+    assert_eq!(param(&raw_case, 0x100, 0), Kind::Unknown);
+}
+
+#[test]
+fn a_proved_script_object_global_or_static_propagates_to_callees_while_untyped_globals_do_not() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function};
+
+    let mk_fn = |at: u32, params: u32, stmts: Vec<Stmt>| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Void,
+            params,
+            locals: 1,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts,
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+    let call_with = |at: u32, arg: Expr| {
+        Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                at,
+                name: format!("func_{at:06X}"),
+            },
+            args: vec![arg],
+            returns: None,
+        })
+    };
+    let global_var = |offset: u32, statics: bool| {
+        Expr::Var(Var::Global {
+            program: 1,
+            offset,
+            statics,
+        })
+    };
+
+    let caller = mk_fn(
+        0x100,
+        0,
+        vec![
+            call_with(0x10, global_var(0x10, false)),
+            call_with(0x20, global_var(0x20, true)),
+            call_with(
+                0x30,
+                Expr::Load {
+                    ty: Scalar::U64,
+                    addr: Box::new(global_var(0x10, false)),
+                    offset: 0x18,
+                },
+            ),
+            call_with(0x40, global_var(0x40, false)),
+            call_with(0x50, global_var(0x50, false)),
+        ],
+    );
+    let fns = [
+        mk_fn(0x10, 1, vec![]),
+        mk_fn(0x20, 1, vec![]),
+        mk_fn(0x30, 1, vec![]),
+        mk_fn(0x40, 1, vec![]),
+        mk_fn(0x50, 1, vec![]),
+        caller,
+    ];
+    let mut project = Project::default();
+    classes(&mut project, &[(1, None), (2, None)]);
+    field(&mut project, 1, 0x18, 2);
+    let info = project.programs.entry(1).or_default();
+    info.program = 1;
+    info.globals.insert(0x10, object(1));
+    info.globals.insert(0x50, Kind::Pointer);
+    info.statics.insert(0x20, object(2));
+    project.arguments.compiled.insert(1);
+    for f in &fns {
+        let first = first_read(f);
+        of_function_read(&mut project, f, first);
+    }
+    let project = solved(&mut project);
+    assert_eq!(param(project, 0x10, 0), object(1));
+    assert_eq!(param(project, 0x20, 0), object(2));
+    assert_eq!(param(project, 0x30, 0), object(2));
+    assert_eq!(param(project, 0x40, 0), Kind::Unknown);
+    assert_eq!(param(project, 0x50, 0), Kind::Unknown);
+}
+
+#[test]
+fn builtin_virtual_call_does_not_poison_unrelated_object_rooted_slot_and_taints_derived() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function};
+
+    const BUILTIN_BASE: TypeKey = TypeKey(0x8000_0005);
+    let vcall = |ty: TypeKey, slot: u32, recv: Expr| Expr::Call {
+        callee: Callee::Virtual {
+            class: ty.to_string(),
+            method: format!("Method_{slot}"),
+            ty: ty.to_string(),
+            slot,
+        },
+        args: vec![recv],
+        returns: Some(1),
+    };
+    let ret_one = |at: u32| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Cell,
+            params: 1,
+            locals: 0,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts: vec![],
+                term: Terminator::Return(Some(Expr::Const(Const::i32(1)))),
+            }],
+        },
+    };
+    let caller = Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at: 0x100,
+            name: "func_000100".to_owned(),
+            returns: Returns::Void,
+            params: 3,
+            locals: 0,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts: vec![
+                    Stmt::Eval(Expr::Truth(Box::new(vcall(
+                        invented(1),
+                        5,
+                        Expr::Var(Var::Param(0)),
+                    )))),
+                    Stmt::Eval(Expr::Truth(Box::new(vcall(
+                        invented(2),
+                        5,
+                        Expr::Var(Var::Param(1)),
+                    )))),
+                    Stmt::Eval(Expr::Call {
+                        callee: Callee::Native {
+                            namespace: None,
+                            name: "USE".to_owned(),
+                            hash: 1,
+                            rva: 0,
+                        },
+                        args: vec![vcall(BUILTIN_BASE, 5, Expr::Var(Var::Param(2)))],
+                        returns: None,
+                    }),
+                ],
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+    let mut project = Project::default();
+    project.types.insert(
+        invented(1),
+        TypeFacts {
+            base: Some(OBJECT),
+            slots: BTreeMap::from([(5, key(0x10))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        invented(2),
+        TypeFacts {
+            base: Some(BUILTIN_BASE),
+            slots: BTreeMap::from([(5, key(0x20))]),
+            ..TypeFacts::default()
+        },
+    );
+    for f in [ret_one(0x10), ret_one(0x20), caller] {
+        let first = first_read(&f);
+        of_function_read(&mut project, &f, first);
+    }
+    settle(&mut project);
+    assert_eq!(project.signatures[&key(0x10)].result, Kind::Bool);
+    assert_eq!(project.signatures[&key(0x20)].result, Kind::Unknown);
+}
+
+#[test]
+fn truths_resolves_script_interface_slot_and_reruns_agreed_for_constant_overrides() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function};
+
+    let ret_expr = |at: u32, params: u32, expr: Expr| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Cell,
+            params,
+            locals: 0,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts: vec![],
+                term: Terminator::Return(Some(expr)),
+            }],
+        },
+    };
+    let iface_call = Expr::Call {
+        callee: Callee::Virtual {
+            class: invented(10).to_string(),
+            method: "Method_0".to_owned(),
+            ty: invented(10).to_string(),
+            slot: 0,
+        },
+        args: vec![Expr::Var(Var::Param(0))],
+        returns: Some(1),
+    };
+    let fns = [
+        ret_expr(0x10, 2, Expr::Truth(Box::new(Expr::Var(Var::Param(1))))),
+        ret_expr(0x20, 2, Expr::Const(Const::i32(0))),
+        ret_expr(0x30, 1, iface_call),
+        ret_expr(0x40, 1, Expr::Const(Const::i32(1))),
+    ];
+    let mut project = Project::default();
+    project.types.insert(invented(10), TypeFacts::default());
+    project.implemented.insert(
+        invented(10),
+        BTreeMap::from([(0, BTreeSet::from([key(0x10), key(0x20)]))]),
+    );
+    project.types.insert(
+        invented(20),
+        TypeFacts {
+            base: Some(OBJECT),
+            slots: BTreeMap::from([(4, key(0x30))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        invented(21),
+        TypeFacts {
+            base: Some(invented(20)),
+            slots: BTreeMap::from([(4, key(0x40))]),
+            ..TypeFacts::default()
+        },
+    );
+    for f in &fns {
+        let first = first_read(f);
+        of_function_read(&mut project, f, first);
+    }
+    settle(&mut project);
+    for at in [0x10, 0x20, 0x30, 0x40] {
+        assert_eq!(
+            project.signatures[&key(at)].result,
+            Kind::Bool,
+            "func_{at:06X}"
+        );
+    }
+    assert_eq!(project.slot_result(invented(20), 4), Some(&Kind::Bool));
+}
+
+#[test]
+fn switched_reverts_one_byte_stated_bool_field_to_u8() {
+    let mut project = Project::default();
+    project.fields.insert(
+        invented(1),
+        vec![
+            FieldFacts {
+                offset: 8,
+                bytes: 1,
+                kind: Kind::Bool,
+            },
+            FieldFacts {
+                offset: 12,
+                bytes: 4,
+                kind: Kind::U32,
+            },
+        ],
+    );
+    project
+        .stated
+        .fields
+        .insert(invented(1), BTreeSet::from([8, 12]));
+    switched(&mut project, &Options::default().without(Pass::NativeTypes));
+    let fields = &project.fields[&invented(1)];
+    assert_eq!(fields[0].kind, Kind::U8);
+    assert_eq!(fields[1].kind, Kind::Unknown);
+    assert!(project.stated.fields.is_empty());
+}

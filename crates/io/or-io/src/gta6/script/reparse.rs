@@ -20,9 +20,11 @@ use super::passes::sugar_expressions::delegate_step;
 use super::passes::sugar_statements::enumerated;
 use super::passes::{async_await, closures};
 use super::print::{
-    axis, bare_elsewhere, bits_equal, bound_in_place_with, callee_name, cells_of, declared_at,
-    fits_int, hoisted_at, made_in_place, reads_through, script_enum, true_csharp, Tally,
+    axis, bare_elsewhere, bits_equal, bound_in_place_with, callee_name, cells_of,
+    clear_matches_var, declared_at, field_store_addr, fits_int, hoisted_at, made_in_place,
+    reads_through, reads_through_expr, script_enum, true_csharp, Tally,
 };
+use super::project::TypeFacts;
 use super::tree;
 use super::{Level, Options, Pass, Project};
 
@@ -1397,21 +1399,32 @@ impl<'a> Parser<'a> {
     /// Whether the `(` here opens a cast: `(int)`, `(var[2])`, and in true C# `(Cells2)x`, `(type_1)x`.
     // ⚠ A type no keyword names is a cast only before what starts an operand: `(x) - 1` is no cast.
     fn cast_ahead(&self) -> bool {
-        let keyword = |word: &str| word == "var" || Scalar::ALL.iter().any(|s| s.keyword() == word);
+        let keyword = |word: &str| {
+            matches!(word, "var" | "object") || Scalar::ALL.iter().any(|s| s.keyword() == word)
+        };
         let mut ahead = self.clone();
         if ahead.bump().is_err() {
             return false;
         }
         let named = matches!(ahead.tok, Tok::Ident(word) if keyword(word));
         let typed = matches!(ahead.tok, Tok::Ident(_) | Tok::Str(_));
-        if !(typed && ahead.ty().is_ok() && ahead.is(")")) {
+        if !typed {
             return false;
         }
+        let Ok(ty) = ahead.ty() else {
+            return false;
+        };
+        if !ahead.is(")") {
+            return false;
+        }
+        let pointer = ty.ends_with('*');
         let operand = ahead.bump().is_ok()
             && match &ahead.tok {
                 Tok::Ident(word) => !matches!(*word, "as" | "is" | "in"),
                 Tok::Num(..) | Tok::Str(_) => true,
-                Tok::Punct(p) => matches!(*p, "(" | "!" | "~"),
+                Tok::Punct(p) => {
+                    matches!(*p, "(" | "!" | "~") || (pointer && matches!(*p, "*" | "&"))
+                }
                 Tok::End => false,
             };
         named || operand
@@ -2885,7 +2898,10 @@ impl Held<'_> {
     /// `nodes`, those of `body`, under the mark that names the locals the source level declares at the top of it.
     // ⚠ Each body has its own: a lambda's variable may go by the name of one of its binder's.
     fn hoisted(&self, body: &[tree::Stmt], nodes: Vec<Node>) -> Vec<Node> {
-        let names = (hoisted_at(body, self.head).into_iter()).map(|var| Sk::Name(self.var(var)));
+        let typed = self.on(Pass::Kinds);
+        let project = typed.then_some(self.project).flatten();
+        let names = (hoisted_at(body, self.head, project, typed).into_iter())
+            .map(|var| Sk::Name(self.var(var)));
         let mut marked = vec![Node::held(HOISTED, names.collect(), Vec::new())];
         marked.extend(nodes);
         marked
@@ -3109,9 +3125,16 @@ impl Held<'_> {
         let Expr::AddrOf { var, cell: 0 } = addr else {
             return None;
         };
-        let cells = self.cells(*var)?;
-        let whole = u64::from(bytes) == u64::from(cells) * 8;
-        (self.sharp() && whole).then_some(*var)
+        if !self.sharp() {
+            return None;
+        }
+        let whole = match self.on(Pass::Kinds) {
+            true => clear_matches_var(self.head, self.project, *var, bytes),
+            false => self
+                .cells(*var)
+                .is_some_and(|cells| u64::from(bytes) == u64::from(cells) * 8),
+        };
+        whole.then_some(*var)
     }
 
     /// `x = new T(a) { f_8 = b }`: the statement a construct group reads as at the source level, and how many of its parts it holds; `None` where it is written as its parts.
@@ -3185,8 +3208,10 @@ impl Held<'_> {
             (Some(args), true) => made(ty, self.list(args.get(1..).unwrap_or_default(), d)?),
             (passed, false) => {
                 let ctor = match passed {
-                    Some(args) => Sk::Op(CTOR, self.list(args.get(1..).unwrap_or_default(), d)?),
-                    None => none(),
+                    Some(args) if args.len() > 1 => {
+                        Sk::Op(CTOR, self.list(args.get(1..).unwrap_or_default(), d)?)
+                    }
+                    _ => none(),
                 };
                 let mut items = vec![Sk::Name(ty), ctor];
                 items.extend(fields);
@@ -3661,6 +3686,7 @@ impl Held<'_> {
 
     /// A field read through `addr` as the source level writes it: a variable's own bytes as the place they are, `(&x)->f_N` where `x` holds one cell and `x.f_N` where it holds several.
     fn field_sk(&self, addr: &Expr, offset: u32, d: u32) -> Result<Sk, ReparseError> {
+        let addr = under_wide(addr);
         Ok(match addr {
             Expr::AddrOf { var, cell: 0 } => {
                 let name = Sk::Name(self.var(*var));
@@ -3668,6 +3694,9 @@ impl Held<'_> {
                     true => Sk::Op("->", vec![Sk::Op("&", vec![name]), num(offset)]),
                     false => Sk::Op(".f", vec![name, num(offset)]),
                 }
+            }
+            Expr::Var(var) if self.this == Some(*var) => {
+                Sk::Op("->", vec![Sk::Name(self.var(*var)), num(offset)])
             }
             _ => {
                 let place = self.sk(addr, d)?;
@@ -4004,9 +4033,15 @@ impl Held<'_> {
             base = &**addr;
         }
         let embedded = fields.len() > 1;
-        // ⚠ With `fields` on, a dot after a variable of one cell goes through what it holds, as
-        // the printer writes it, and the bytes of the variable itself are `(&x)->f_N`.
-        let held = matches!(under_wide(base), Expr::Var(var) if self.this != Some(*var) && self.single(*var));
+        // ⚠ With `fields` on, a dot after a one-cell variable or expression goes through what it
+        // holds, as the printer writes it, and the bytes of the variable itself are `(&x)->f_N`.
+        let held = self.sharp()
+            && self.on(Pass::Fields)
+            && !matches!(under_wide(base), Expr::Var(var) if self.this == Some(*var))
+            && match self.project {
+                Some(project) => reads_through_expr(self.head, project, base),
+                None => reads_through_expr(self.head, Project::empty(), base),
+            };
         let mut boxed = matches!(base, Expr::AddrOf { var, cell: 0 } if self.single(*var));
         let (mut place, variable) = match base {
             Expr::AddrOf { var, cell: 0 } => (Sk::Name(self.var(*var)), true),
@@ -4030,10 +4065,19 @@ impl Held<'_> {
         };
         let part = self.sharp()
             && match (base, bytes) {
-                (Expr::AddrOf { var, cell: 0 }, Some(bytes)) => match self.cells(*var) {
-                    Some(cells) => cells >= 2 && u64::from(bytes) < u64::from(cells) * 8,
-                    None => true,
-                },
+                (Expr::AddrOf { var, cell: 0 }, Some(bytes)) => {
+                    let value = self
+                        .head
+                        .vars
+                        .get(var)
+                        .is_some_and(|info| matches!(info.kind, Kind::Value { .. }));
+                    match self.cells(*var) {
+                        Some(cells) => {
+                            (cells >= 2 || value) && u64::from(bytes) < u64::from(cells) * 8
+                        }
+                        None => true,
+                    }
+                }
                 _ => false,
             };
         // A field of an element of an array of values held in place is `a[i].f_N` as much as
@@ -4726,7 +4770,9 @@ impl Held<'_> {
         }
         let read = match kind {
             tree::Group::Compound if self.on(Pass::Compound) => self.compound(parts, d)?,
-            tree::Group::Field { .. } if self.on(Pass::Fields) => self.field_store(parts, d)?,
+            tree::Group::Field { owner } if self.on(Pass::Fields) => {
+                self.field_store(owner, parts, d)?
+            }
             _ => None,
         };
         match read {
@@ -4775,7 +4821,11 @@ impl Held<'_> {
             true => Sk::Name(name),
             false => member(self.sk(under_wide(read.target), d)?, &name),
         };
-        let keeps = Sk::Op("??=", vec![Sk::Name(self.var(read.cache)), delegate]);
+        let cache = match read.cache {
+            closures::Cache::Global(var) => Sk::Name(self.var(var)),
+            closures::Cache::Field { load, .. } => self.sk(load, d)?,
+        };
+        let keeps = Sk::Op("??=", vec![cache, delegate]);
         if taker.is_none() {
             out.push(Node::held("", vec![keeps.clone()], Vec::new()));
         }
@@ -5055,54 +5105,49 @@ impl Held<'_> {
         Ok(Some(Node::held("", vec![stated], Vec::new())))
     }
 
-    /// `base.f_10 = value`: the one store a field group is, through a variable or a field read as one; `None` where it reads as the statement it is.
-    fn field_store(&self, parts: &[Stmt], d: u32) -> Result<Option<Node>, ReparseError> {
+    /// `base.f_10 = value`: the one store a field group is; `None` where it reads as the statement it is.
+    fn field_store(
+        &self,
+        owner: TypeKey,
+        parts: &[Stmt],
+        d: u32,
+    ) -> Result<Option<Node>, ReparseError> {
         let [store] = parts else {
             return Ok(None);
         };
-        let through = |addr: &Expr| {
-            let field = |kind: &ExprSugar| matches!(kind, ExprSugar::Field { .. });
-            matches!(addr, Expr::Sugar { kind, .. } if field(kind))
-        };
-        let (kind, addr, offset, value) = match store {
-            Stmt::Store {
-                kind,
+        let (addr, offset) = match store {
+            Stmt::Store { addr, offset, .. } => (addr, *offset),
+            Stmt::StoreBytes {
                 addr,
                 offset,
+                bytes,
                 value,
-            } => (kind, addr, offset, value),
-            // Whole cells through a field read as a reference: the statement the plain form
-            // holds, at the place the group writes it through.
-            Stmt::StoreBytes { addr, offset, .. } if *offset != 0 && through(addr) => {
-                let unread = || Ok(Some(unread_node("a field stored by its name")));
-                let Sk::Op("=", mut pair) = self.simple(store, d)? else {
-                    return unread();
-                };
-                if pair.len() != 2 {
-                    return unread();
-                }
-                let place = Sk::Op(".f", vec![self.sk(addr, d)?, num(*offset)]);
-                let stated = assign(place, pair.remove(1));
-                return Ok(Some(Node::held("", vec![stated], Vec::new())));
+            } if bytes.is_multiple_of(8) && cells_of(value, self.head) == Some(bytes / 8) => {
+                (addr, *offset)
             }
             _ => return Ok(None),
         };
-        if *offset == 0 {
+        let value_ty = self
+            .project
+            .and_then(|project| project.types.get(&owner))
+            .is_some_and(TypeFacts::is_value);
+        if offset == 0 && !value_ty {
             return Ok(None);
         }
-        let base = match addr {
-            Expr::Var(base) => Sk::Name(self.var(*base)),
-            // What a field read as one refers to: the store is written through the same text as a load is.
-            addr if through(addr) => self.sk(addr, d)?,
+        if !field_store_addr(addr) {
+            return Ok(None);
+        }
+        let place = self.field_sk(addr, offset, d)?;
+        let value = match store {
+            Stmt::Store { kind, value, .. } => match kind {
+                StoreKind::U8 => self.stored(Scalar::U8, value, d)?,
+                StoreKind::U16 => self.stored(Scalar::U16, value, d)?,
+                StoreKind::I32 => self.stored(Scalar::I32, value, d)?,
+                StoreKind::U64 | StoreKind::Ref => self.sk(value, d)?,
+            },
+            Stmt::StoreBytes { value, .. } => self.sk(value, d)?,
             _ => return Ok(None),
         };
-        let value = match kind {
-            StoreKind::U8 => self.stored(Scalar::U8, value, d)?,
-            StoreKind::U16 => self.stored(Scalar::U16, value, d)?,
-            StoreKind::I32 => self.stored(Scalar::I32, value, d)?,
-            StoreKind::U64 | StoreKind::Ref => self.sk(value, d)?,
-        };
-        let place = Sk::Op(".f", vec![base, num(*offset)]);
         Ok(Some(Node::held("", vec![assign(place, value)], Vec::new())))
     }
 

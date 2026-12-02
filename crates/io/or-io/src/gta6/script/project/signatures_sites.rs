@@ -9,7 +9,7 @@ use super::{key_of, Found, Reader, MAX_DEPTH, ROUNDS};
 use crate::gta6::script::cfg::{self, Terminator};
 use crate::gta6::script::ir::{
     BinOp, Callee, Expr, FunctionKey, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, UnOp, Var,
-    Width,
+    Width, FUNCTION_OFFSET,
 };
 use crate::gta6::script::print::cells_of;
 use crate::gta6::script::project::Project;
@@ -323,7 +323,8 @@ impl Scan<'_, '_> {
                 self.call(callee, args);
             }
             Expr::FunctionRef { program, at } => {
-                self.taken.insert(FunctionKey::new(*program, *at));
+                self.taken
+                    .insert(FunctionKey::new(*program, *at & FUNCTION_OFFSET));
             }
             // A delegate of a slot is called where no code says.
             Expr::VirtualFunctionRef { ty, slot, .. } => {
@@ -729,7 +730,7 @@ impl Firsts {
             Expr::Call { callee, args, .. } => first.call(callee, args, &mut cells),
             Expr::FunctionRef { program, at } => {
                 *ref_counts
-                    .entry(FunctionKey::new(*program, *at))
+                    .entry(FunctionKey::new(*program, *at & FUNCTION_OFFSET))
                     .or_default() += 1;
             }
             Expr::VirtualFunctionRef { ty, slot, .. } => {

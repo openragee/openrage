@@ -789,6 +789,46 @@ fn only_a_label_the_inlined_calls_hid_is_a_label_passed() {
     assert!(forward_only(&[call, hid]));
 }
 
+#[test]
+fn a_cached_instance_delegate_folds_to_field_coalesce_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let d = Var::Local(2);
+    let join = Var::Local(3);
+    let load = field(P0, 0x28);
+    let store = Stmt::Simple(ir::Stmt::Store {
+        kind: StoreKind::Ref,
+        addr: var(P0),
+        offset: 0x28,
+        value: var(d),
+    });
+    let mut made_arm = pair(d, var(P0), function(0x400));
+    made_arm.push(store);
+    made_arm.push(assign(join, var(d)));
+    let kept_arm = vec![assign(join, load.clone())];
+    let body = vec![Stmt::If {
+        cond: Expr::binary(BinOp::Eq, load, Expr::Const(Const::i32(0))),
+        then: made_arm,
+        els: kept_arm,
+    }];
+    let (done, found) = rewritten(body, &[Pass::Lambdas, Pass::Delegates]);
+    assert_eq!(found.kept, 1, "{found:?}");
+    assert_eq!(found.cached, 0, "instance method is not a global lambda");
+    let f = tree::Function {
+        head: head(),
+        body: done,
+    };
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), Options::default());
+    let mut text = String::new();
+    print::function_in(&mut text, &f, &cx);
+    assert!(
+        text.contains("local_3 = p0.f_28 ??= p0.func_000400;"),
+        "{text}"
+    );
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("cached instance delegate reads back");
+}
+
 /// `if (cache != 0) { JOIN = cache; } else { d = holder.function; cache = d; JOIN = d; }`
 fn kept_form(cache: u32, bound: u32) -> Vec<Stmt> {
     let taken = vec![assign(JOIN, var(global(cache)))];

@@ -1134,12 +1134,11 @@ fn declarer(
         let facts = project.types.get(&ty)?;
         if facts.is_value() {
             let own = facts.home == function.program();
-            let generic = facts.generic.is_some() || facts.parameters > 0;
             let fits = end <= facts.byte_size;
             let ok = ty == arrived
                 && facts.flags & STRUCT != 0
                 && own
-                && !generic
+                && facts.parameters == 0
                 && fits
                 && needs.is_empty();
             return ok.then_some(ty);
@@ -1148,7 +1147,7 @@ fn declarer(
         let fits = end <= HEADER.saturating_add(facts.byte_size);
         let holds = fits && needs.iter().all(|need| derives(project, ty, *need));
         let own = facts.home == function.program();
-        let generic = facts.generic.is_some() || facts.parameters > 0;
+        let generic = facts.parameters > 0 || (facts.generic.is_some() && !own);
         if holds && (generic || (own && facts.base.is_none())) {
             return None;
         }

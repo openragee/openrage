@@ -113,6 +113,10 @@ pub fn rewrite(f: &mut tree::Function, cx: &Context<'_>) -> Found {
                 let Some((cache, null)) = null_test(cond) else {
                     continue;
                 };
+                // A cache field on a compiler-made closure object dissolves with the closure class.
+                if matches!(cache, Cache::Field { base, .. } if objects.contains(&base)) {
+                    continue;
+                }
                 let (made_in, kept_in) = match null {
                     true => (then, els),
                     false => (els, then),
@@ -120,7 +124,9 @@ pub fn rewrite(f: &mut tree::Function, cx: &Context<'_>) -> Found {
                 let Some(at) = cached(cache, made_in, kept_in, program) else {
                     continue;
                 };
-                found.cached += usize::from(read_as_lambda(made_in, at));
+                if matches!(cache, Cache::Global(_)) {
+                    found.cached += usize::from(read_as_lambda(made_in, at));
+                }
                 if !kept_whole(cache, made_in, kept_in, at, &uses) {
                     continue;
                 }
@@ -465,11 +471,27 @@ fn labelled<'s>(
     }
 }
 
-/// What the construct of a delegate kept in a global says in the source.
+/// Where a delegate made on first use is kept: a global, or a field of an object held by a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cache<'a> {
+    /// Kept in a global or static variable.
+    Global(Var),
+    /// Kept in a field of the object `base` holds, at byte `offset`.
+    Field {
+        /// The load tested against null, kept as written so the printer and read-back spell the field alike.
+        load: &'a Expr,
+        /// The variable holding the object whose field caches the delegate.
+        base: Var,
+        /// The byte offset of the cache field on `base`.
+        offset: u32,
+    },
+}
+
+/// What the construct of a delegate kept in a global or an object's field says in the source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept<'a> {
-    /// The global the delegate is kept in.
-    pub cache: Var,
+    /// Where the delegate is kept.
+    pub cache: Cache<'a>,
     /// The object the delegate is bound to.
     pub target: &'a Expr,
     /// The function bound, under its reading as a lambda's body.
@@ -479,7 +501,7 @@ pub struct Kept<'a> {
 }
 
 /// Reads the parts of a `Sugar::Cached`: `cache ??= target.function`, taken by one statement of `kept` or by none.
-pub fn kept_delegate<'a>(test: &Expr, making: &'a [Stmt], kept: &'a [Stmt]) -> Option<Kept<'a>> {
+pub fn kept_delegate<'a>(test: &'a Expr, making: &'a [Stmt], kept: &'a [Stmt]) -> Option<Kept<'a>> {
     let (cache, _) = null_test(test)?;
     let at = (0..making.len()).find(|i| made(making, *i).is_some())?;
     let (bound, _) = made(making, at)?;
@@ -1150,8 +1172,8 @@ fn read_as_lambda(list: &mut [Stmt], i: usize) -> bool {
     true
 }
 
-/// The global a condition tests against null, and whether the condition holds where the global is null.
-fn null_test(cond: &Expr) -> Option<(Var, bool)> {
+/// The global or object field a condition tests against null, and whether the condition holds where it is null.
+fn null_test<'a>(cond: &'a Expr) -> Option<(Cache<'a>, bool)> {
     let (mut e, mut negated) = (bare(cond), false);
     while let Expr::Unary {
         op: UnOp::Not,
@@ -1169,11 +1191,81 @@ fn null_test(cond: &Expr) -> Option<(Var, bool)> {
         BinOp::Ne => false,
         _ => return None,
     };
-    match (bare(l), bare(r)) {
-        (Expr::Var(global @ Var::Global { .. }), Expr::Const(zero)) if zero.bits == 0 => {
-            Some((*global, null != negated))
-        }
-        _ => None,
+    if !matches!(bare(r), Expr::Const(zero) if zero.bits == 0) {
+        return None;
+    }
+    if let Expr::Var(global @ Var::Global { .. }) = bare(l) {
+        return Some((Cache::Global(*global), null != negated));
+    }
+    // Strip outer 64-bit casts while preserving any `ExprSugar::Field` wrapper on the load.
+    let mut load = &**l;
+    while let Expr::Cast {
+        to: Scalar::U64 | Scalar::I64,
+        e: inner,
+    } = load
+    {
+        load = &**inner;
+    }
+    let Expr::Load {
+        ty: Scalar::U64,
+        addr,
+        offset,
+    } = bare(load)
+    else {
+        return None;
+    };
+    let Expr::Var(base) = bare(addr) else {
+        return None;
+    };
+    (*offset > 0 && !is_global(*base)).then_some((
+        Cache::Field {
+            load,
+            base: *base,
+            offset: *offset,
+        },
+        null != negated,
+    ))
+}
+
+/// Whether `stmt` stores `delegate` into the 8-byte field at `offset` of `base` (plain or wrapped in `Group::Field`).
+fn stores_field(stmt: &Stmt, base: Var, offset: u32, delegate: Var) -> bool {
+    let store = match stmt {
+        Stmt::Simple(s) => s,
+        Stmt::Sugar(sugar) => match &**sugar {
+            Sugar::Group {
+                kind: Group::Field { .. },
+                parts,
+            } => match parts.as_slice() {
+                [s] => s,
+                _ => return false,
+            },
+            _ => return false,
+        },
+        _ => return false,
+    };
+    matches!(
+        store,
+        ir::Stmt::Store {
+            kind: ir::StoreKind::U64 | ir::StoreKind::Ref,
+            addr,
+            offset: at,
+            value,
+        } if *at == offset && *bare(addr) == Expr::Var(base) && *bare(value) == Expr::Var(delegate)
+    )
+}
+
+/// Whether `e` reads the cached delegate from `cache`.
+fn reads_cache(e: &Expr, cache: Cache<'_>) -> bool {
+    match cache {
+        Cache::Global(global) => *bare(e) == Expr::Var(global),
+        Cache::Field { base, offset, .. } => matches!(
+            bare(e),
+            Expr::Load {
+                ty: Scalar::U64,
+                addr,
+                offset: at,
+            } if *at == offset && *bare(addr) == Expr::Var(base)
+        ),
     }
 }
 
@@ -1192,28 +1284,32 @@ fn carried(stmt: &Stmt) -> bool {
     quiet
 }
 
-/// Where the arm that runs while the global `cache` is null makes the delegate it keeps there, when that is all the two arms do.
-// The compiler's own form for a lambda that captures nothing: bound to a holder kept in a
-// global, made once and kept in `cache`. The arms may carry values to where they meet, as the
-// stack does across a branch; anything else leaves the function a method someone wrote a
-// cache for.
-fn cached(cache: Var, made_in: &[Stmt], kept_in: &[Stmt], program: u32) -> Option<usize> {
+/// Where the arm that runs while `cache` is null makes the delegate it keeps there, when that is all the two arms do.
+// For a global cache, the compiler's form for a lambda that captures nothing is bound to a holder
+// kept in another global; for an instance field cache, the delegate is bound to the same object.
+fn cached(cache: Cache<'_>, made_in: &[Stmt], kept_in: &[Stmt], program: u32) -> Option<usize> {
     let at = (0..made_in.len()).find(|i| made(made_in, *i).is_some())?;
     let (bound, taken) = made(made_in, at)?;
-    let holder = matches!(
-        bare(bound.target),
-        Expr::Var(held @ Var::Global { .. }) if *held != cache
-    );
+    let holder = match cache {
+        Cache::Global(global) => matches!(
+            bare(bound.target),
+            Expr::Var(held @ Var::Global { .. }) if *held != global
+        ),
+        Cache::Field { base, .. } => *bare(bound.target) == Expr::Var(base),
+    };
     let own = matches!(
         bare(bound.function),
         Expr::FunctionRef { program: of, .. } if *of == program
     );
     let (kept, after) = made_in.get(at + taken..)?.split_first()?;
-    let keeps = matches!(
-        kept,
-        Stmt::Simple(ir::Stmt::Assign { target, value })
-            if *target == cache && *bare(value) == Expr::Var(bound.delegate)
-    );
+    let keeps = match cache {
+        Cache::Global(global) => matches!(
+            kept,
+            Stmt::Simple(ir::Stmt::Assign { target, value })
+                if *target == global && *bare(value) == Expr::Var(bound.delegate)
+        ),
+        Cache::Field { base, offset, .. } => stores_field(kept, base, offset, bound.delegate),
+    };
     let only = made_in[..at]
         .iter()
         .chain(after)
@@ -1222,10 +1318,9 @@ fn cached(cache: Var, made_in: &[Stmt], kept_in: &[Stmt], program: u32) -> Optio
     (holder && own && keeps && only).then_some(at)
 }
 
-/// Where the one statement of `kept` that takes what the global `cache` holds stands, where one does; `None` where two do.
-fn take_of(kept: &[Stmt], cache: Var) -> Option<Option<usize>> {
-    let takes =
-        |stmt: &Stmt| assignment(stmt).is_some_and(|(_, value)| *bare(value) == Expr::Var(cache));
+/// Where the one statement of `kept` that takes what `cache` holds stands, where one does; `None` where two do.
+fn take_of(kept: &[Stmt], cache: Cache<'_>) -> Option<Option<usize>> {
+    let takes = |stmt: &Stmt| assignment(stmt).is_some_and(|(_, value)| reads_cache(value, cache));
     let mut taking = kept.iter().enumerate().filter(|(_, stmt)| takes(stmt));
     let take = taking.next().map(|(i, _)| i);
     taking.next().is_none().then_some(take)
@@ -1261,7 +1356,13 @@ fn frame_only(e: &Expr) -> bool {
 // that takes it; and a statement that the arm which makes the delegate ran on the other side of
 // the making may read the frame alone, which the making does not write. The delegate's own
 // variable is not written at all, so nothing else may mention it.
-fn kept_whole(cache: Var, made_in: &[Stmt], kept_in: &[Stmt], at: usize, uses: &Uses) -> bool {
+fn kept_whole(
+    cache: Cache<'_>,
+    made_in: &[Stmt],
+    kept_in: &[Stmt],
+    at: usize,
+    uses: &Uses,
+) -> bool {
     let Some((bound, taken)) = made(made_in, at) else {
         return false;
     };
@@ -1272,6 +1373,15 @@ fn kept_whole(cache: Var, made_in: &[Stmt], kept_in: &[Stmt], at: usize, uses: &
     if is_global(delegate) {
         return false;
     }
+    let (cache_var, base_var) = match cache {
+        Cache::Global(global) => (Some(global), None),
+        Cache::Field { base, .. } => {
+            if base == delegate {
+                return false;
+            }
+            (None, Some(base))
+        }
+    };
     let join = take
         .and_then(|i| kept_in.get(i))
         .and_then(assignment)
@@ -1299,11 +1409,18 @@ fn kept_whole(cache: Var, made_in: &[Stmt], kept_in: &[Stmt], at: usize, uses: &
         .filter(|(i, _)| Some(*i) != take)
         .map(|(_, stmt)| stmt)
         .collect();
-    let named = [Some(cache), Some(delegate), join];
+    let named = [cache_var, Some(delegate), join];
+    let reads_any_cache = |e: &Expr| {
+        let mut found = false;
+        e.walk(&mut |node| found |= reads_cache(node, cache));
+        found
+    };
     let apart = in_kept.iter().all(|stmt| {
         assignment(stmt).is_some_and(|(target, value)| {
             !named.contains(&Some(target))
+                && base_var != Some(target)
                 && named.iter().flatten().all(|var| !mentions(value, *var))
+                && !reads_any_cache(value)
         })
     });
     if in_made != in_kept || !apart {

@@ -612,13 +612,43 @@ impl Writer<'_> {
             inner = &**under;
         }
         match inner {
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e: load,
+            } if self.options.on(Pass::Fields) => match &**load {
+                Expr::Load {
+                    ty: Scalar::I32 | Scalar::U32,
+                    addr,
+                    offset,
+                } => {
+                    let place = format!(
+                        "{}{}",
+                        self.field_base(addr),
+                        self.field_name(Some(*owner), *offset)
+                    );
+                    let unsigned = self.project.field(*owner, *offset).is_some_and(|field| {
+                        field.bytes == 4 && matches!(field.kind, Kind::U32 | Kind::Hash)
+                    });
+                    match unsigned {
+                        true => (place, POSTFIX),
+                        false => (format!("(uint){place}"), UNARY),
+                    }
+                }
+                _ => self.cast(Scalar::U32, e),
+            },
             Expr::Load {
                 ty: Scalar::I32 | Scalar::U32,
                 addr,
                 offset,
             } => {
                 let (place, binds) = self.place_of(addr, *offset, false, Some(4));
-                (format!("(uint){}", wrap(place, binds, UNARY)), UNARY)
+                let unsigned = self
+                    .named_field(addr, *offset, 4)
+                    .is_some_and(|field| matches!(field.kind, Kind::U32 | Kind::Hash));
+                match unsigned {
+                    true => (place, binds),
+                    false => (format!("(uint){}", wrap(place, binds, UNARY)), UNARY),
+                }
             }
             _ => self.cast(Scalar::U32, e),
         }
@@ -775,6 +805,9 @@ impl Writer<'_> {
         };
         if let Some(test) = test.filter(|_| is_zero(r) && self.reference(bits(l))) {
             return Some((format!("{} {test} null", self.expr(bits(l), 8)), 7));
+        }
+        if matches!(op, BinOp::Eq | BinOp::Ne) && is_zero(l) && self.reference(bits(r)) {
+            return Some((format!("null {} {}", op.symbol(), self.expr(bits(r), 8)), 7));
         }
         // ⚠ `(int)x == 0x9A3B5C7D` widens both sides to `long` in C# and never holds: equality of 32
         // bits does not ask their sign, so the other side is read as the `uint` the constant is.

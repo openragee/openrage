@@ -16,7 +16,7 @@ use super::{
     ProjectError,
 };
 use crate::gta6::script::ir::{
-    Callee, Expr, FunctionKey, Kind, Scalar, Stmt, StoreKind, TypeKey, Var,
+    Callee, Expr, FunctionKey, Kind, Scalar, Stmt, StoreKind, TypeKey, Var, FUNCTION_OFFSET,
 };
 use crate::gta6::script::listing::Listing;
 use crate::gta6::script::opcode::Op;
@@ -496,7 +496,9 @@ fn named_by(program: &Program, tables: &Project, row: &FunctionRow) -> Option<Na
             }
             Op::Push { e, .. } => e.walk(&mut |e| match e {
                 Expr::FunctionRef { program, at } => {
-                    named.functions.insert(FunctionKey::new(*program, *at));
+                    named
+                        .functions
+                        .insert(FunctionKey::new(*program, *at & FUNCTION_OFFSET));
                 }
                 Expr::VirtualFunctionRef { ty, slot, .. } => {
                     named.slots.insert(*slot);

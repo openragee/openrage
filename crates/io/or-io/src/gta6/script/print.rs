@@ -1198,7 +1198,13 @@ impl<'a> Writer<'a> {
     /// Writes a body `indent` levels in, under the variables it declares at its top.
     fn block(&mut self, body: &[tree::Stmt], indent: usize) {
         self.tails(body);
-        let placement = placement(body, self.old, self.sharp.then_some(self.head));
+        let placement = placement_with(
+            body,
+            self.old,
+            self.sharp.then_some(self.head),
+            self.sharp.then_some(self.project),
+            self.sharp && self.options.on(Pass::Kinds),
+        );
         self.sites = placement.sites;
         let unwritten = self.out_of_sight(body);
         let folds = self.sharp && self.options.on(Pass::InPlace);
@@ -1976,7 +1982,8 @@ impl<'a> Writer<'a> {
                     crate::gta6::script::passes::sugar_expressions::type_test(test)
                 {
                     // As weak as `as`, so that a comparison puts it in parentheses.
-                    let text = format!("{} is {}", self.expr(value, 9), self.type_name(ty));
+                    let text =
+                        format!("{} is {}", self.tested_object(value, 9), self.type_name(ty));
                     return match holds {
                         true => (text, 6),
                         false => (format!("!({text})"), UNARY),
@@ -2049,7 +2056,7 @@ impl<'a> Writer<'a> {
         let text = self.simple(s);
         let declared = match s {
             Stmt::Assign { target, .. } => Some(*target),
-            Stmt::ZeroBytes { .. } => whole_clear(s, self.head),
+            Stmt::ZeroBytes { .. } => self.whole_clear(s),
             _ => None,
         };
         match declared {
@@ -2057,6 +2064,73 @@ impl<'a> Writer<'a> {
                 format!("{} {text}", self.declared_type(var))
             }
             _ => text,
+        }
+    }
+
+    /// The variable `s` clears whole in true C#, where `s` is a `ZeroBytes` matching every byte of that variable.
+    fn whole_clear(&self, s: &Stmt) -> Option<Var> {
+        self.sharp
+            .then(|| {
+                whole_clear(
+                    s,
+                    self.head,
+                    Some(self.project),
+                    self.options.on(Pass::Kinds),
+                )
+            })
+            .flatten()
+    }
+
+    /// `value` on the left of `is` or `as` at minimum precedence `min`: in true C#, wraps `void*` or unproved `Cell` via `object` so C# accepts `is`/`as`.
+    fn tested_object(&mut self, value: &Expr, min: u8) -> String {
+        if self.sharp {
+            let inner = bits(value);
+            let cast_ref = matches!(
+                inner,
+                Expr::Call { callee: Callee::Intrinsic { name, .. }, args, .. }
+                    if (name.starts_with("try_cast<") || name.starts_with("cast<")) && args.len() == 1
+            );
+            if !cast_ref {
+                match self.kind_of(inner) {
+                    Kind::Pointer => {
+                        let (operand, binds) = self.spelled(value);
+                        return format!("((object)(Cell){})", cast_wrap("Cell", operand, binds));
+                    }
+                    Kind::Unknown => {
+                        let (operand, binds) = self.spelled(value);
+                        return format!("((object){})", cast_wrap("object", operand, binds));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.expr(value, min)
+    }
+
+    /// The right-hand side of a `Stmt::Store` of `kind` writing `value`, when no field-specific spelling replaced it.
+    fn store_rhs(&mut self, kind: StoreKind, value: &Expr) -> String {
+        let narrow = match kind {
+            StoreKind::U8 => Some(Scalar::U8),
+            StoreKind::U16 => Some(Scalar::U16),
+            StoreKind::I32 => Some(Scalar::I32),
+            StoreKind::U64 | StoreKind::Ref => None,
+        };
+        match (narrow, kind, bits(value)) {
+            (Some(Scalar::I32), ..) if self.kind_of(value) == Kind::Bool => self.expr(value, 0),
+            (Some(to), ..) => self.stored(to, value),
+            // Eight bytes of a number: a bare one would read as the four an `int` takes.
+            (None, StoreKind::U64, Expr::Const(c)) if c.kind.is_integer() => {
+                let text = self.value(value);
+                // An `(int)` in front already says how the eight bytes come about.
+                // ⚠ The suffix belongs to the number, before a note on what its bits say.
+                let cast = text.starts_with('(') || text.starts_with("unchecked(");
+                match (cast, text.split_once(" /*")) {
+                    (true, _) => text,
+                    (false, Some((number, note))) => format!("{number}L /*{note}"),
+                    (false, None) => format!("{text}L"),
+                }
+            }
+            (None, ..) => self.widened(value),
         }
     }
 
@@ -2249,22 +2323,7 @@ impl<'a> Writer<'a> {
                 {
                     return format!("{place} = {text}");
                 }
-                let value = match (narrow, kind, bits(value)) {
-                    (Some(to), ..) => self.stored(to, value),
-                    // Eight bytes of a number: a bare one would read as the four an `int` takes.
-                    (None, StoreKind::U64, Expr::Const(c)) if c.kind.is_integer() => {
-                        let text = self.value(value);
-                        // An `(int)` in front already says how the eight bytes come about.
-                        // ⚠ The suffix belongs to the number, before a note on what its bits say.
-                        let cast = text.starts_with('(') || text.starts_with("unchecked(");
-                        match (cast, text.split_once(" /*")) {
-                            (true, _) => text,
-                            (false, Some((number, note))) => format!("{number}L /*{note}"),
-                            (false, None) => format!("{text}L"),
-                        }
-                    }
-                    (None, ..) => self.widened(value),
-                };
+                let value = self.store_rhs(*kind, value);
                 format!("{place} = {value}")
             }
             // Whole cells of a value as wide as the store are the field assigned.
@@ -2305,12 +2364,10 @@ impl<'a> Writer<'a> {
                 self.expr(value, 0)
             ),
             // ⚠ In true C# only: the readable form is read back, where a clear is no assignment.
-            Stmt::ZeroBytes { addr, bytes } => {
-                match whole_clear(stmt, self.head).filter(|_| self.sharp) {
-                    Some(var) => format!("{} = default", self.var(var)),
-                    None => format!("zero_bytes({}, {bytes})", self.expr(addr, 0)),
-                }
-            }
+            Stmt::ZeroBytes { addr, bytes } => match self.whole_clear(stmt) {
+                Some(var) => format!("{} = default", self.var(var)),
+                None => format!("zero_bytes({}, {bytes})", self.expr(addr, 0)),
+            },
             Stmt::StepI32 { addr, offset, down } if self.plain => {
                 let helper = if *down {
                     "decrement_i32"
@@ -2442,6 +2499,12 @@ impl<'a> Writer<'a> {
             }
             // What the parameter is said first: a float it takes is no `int` without its cast.
             let given = takers.get(n).and_then(|kind| self.given(kind, arg));
+            // A multi-cell zero passed to a parameter whose signature states those cells is `default`.
+            let given = given.or_else(|| {
+                let zero = matches!(bits(arg), Expr::ZeroSlots(cells) if *cells >= 2);
+                (zero && self.options.on(Pass::Kinds) && takers.get(n).is_some())
+                    .then(|| "default".to_owned())
+            });
             let given = given.or_else(|| self.native_argument(callee, args, n));
             // An integer the parameter is says the reading a cast to it would.
             let given = given.or_else(|| self.assigned_implied(takers.get(n), arg));
@@ -2480,17 +2543,24 @@ impl<'a> Writer<'a> {
         (headed && whole).then(|| self.place_of(addr, *offset, false, Some(*bytes)).0)
     }
 
-    /// Zero cells a function returns, as `default` where its head is written with as many cells as the project proves it returns: the head's type says which.
+    /// Zero cells a function returns, as `default` where its head is written with as many cells as the project proves it returns, or in an `async Task<T>` method.
     fn returned_zero(&self, value: &Expr) -> Option<String> {
         let Expr::ZeroSlots(cells) = bits(value) else {
             return None;
         };
+        if !(self.sharp && self.options.on(Pass::Kinds)) {
+            return None;
+        }
+        if self
+            .task
+            .as_deref()
+            .is_some_and(|task| task.starts_with("Task<"))
+        {
+            return Some("default".to_owned());
+        }
         let key = FunctionKey::new(self.head.program, self.head.at);
         let proved = self.project.signatures.get(&key);
-        let headed = self.sharp
-            && self.options.on(Pass::Kinds)
-            && self.task.is_none()
-            && self.head.returns == Returns::Cells;
+        let headed = self.task.is_none() && self.head.returns == Returns::Cells;
         let whole = *cells >= 2 && proved.is_some_and(|sig| sig.returns == *cells);
         (headed && whole).then(|| "default".to_owned())
     }
@@ -2790,11 +2860,11 @@ impl<'a> Writer<'a> {
     // ⚠ A comparison is 1 or 0, so `(a == 0 | b == 0) != 0` is `a == 0 | b == 0`: C# compares
     // no `bool` with an `int`.
     fn truthy(&self, e: &Expr) -> bool {
-        let written = |e: &Expr| match e {
+        let written = |e: &Expr| match unread(e) {
             Expr::Binary { op, .. } if op.is_comparison() => true,
             e => self.truthy(e),
         };
-        match e {
+        match unread(e) {
             Expr::Binary {
                 op: BinOp::And | BinOp::Or | BinOp::Xor,
                 l,
@@ -2864,13 +2934,23 @@ impl<'a> Writer<'a> {
             Expr::Binary { op, .. } if op.is_logical() => return self.truth(e, false, false),
             Expr::Binary { op, at, l, r } => return self.binary(*op, at, l, r),
             Expr::Select { cond, then, els } => {
-                let text = format!(
-                    "{} ? {} : {}",
-                    self.cond(cond, 2),
-                    self.expr(bits(then), 2),
-                    self.expr(bits(els), 2)
-                );
-                return (text, 1);
+                let arm = |this: &mut Self, chosen: &Expr, other: &Expr| {
+                    if this.sharp && this.options.on(Pass::Kinds) {
+                        if let Expr::ZeroSlots(cells) = bits(chosen) {
+                            let typed = *cells >= 2
+                                && !matches!(bits(other), Expr::ZeroSlots(_))
+                                && cells_of(other, this.head) == Some(*cells);
+                            if typed {
+                                return "default".to_owned();
+                            }
+                        }
+                    }
+                    this.expr(bits(chosen), 2)
+                };
+                let cond_text = self.cond(cond, 2);
+                let then_text = arm(self, then, els);
+                let els_text = arm(self, els, then);
+                return (format!("{cond_text} ? {then_text} : {els_text}"), 1);
             }
             Expr::Call { callee, args, .. } => return self.readable_call(callee, args),
             Expr::Load { ty, addr, offset } => {
@@ -2930,7 +3010,10 @@ impl<'a> Writer<'a> {
             Expr::Vector3(parts) => format!("new Vector3({})", self.list(&parts[..])),
             Expr::NewObject(ty) => format!("new {}()", self.type_name(&ty.name)),
             Expr::NewArray { ty, len, .. } => {
-                format!("new {}[{}]", self.type_name(&ty.name), self.value(len))
+                let len = self
+                    .implied(Scalar::I32, len, false)
+                    .unwrap_or_else(|| self.value(len));
+                format!("new {}[{len}]", self.type_name(&ty.name))
             }
             Expr::FunctionRef { program, at } => {
                 return (format!("&{}", self.function_ref(*program, *at)), UNARY);
@@ -2977,14 +3060,22 @@ impl<'a> Writer<'a> {
             }
         }
         // A narrower integer under this one that C# widens to it unasked is the value alone.
-        if let Expr::Cast { to: under, .. } = inner {
-            let integers = to.kind().is_integer() && under.kind().is_integer();
-            if self.implies()
-                && integers
-                && under.bytes() < to.bytes()
-                && csharp::widens(*under, to)
-            {
-                return self.spelled(inner);
+        if self.implies() && to.kind().is_integer() {
+            let under = match inner {
+                Expr::Cast { to: under, .. } if under.kind().is_integer() => Some(*under),
+                _ if matches!(to, Scalar::I32 | Scalar::U32) => match self.kind_of(inner) {
+                    Kind::I8 => Some(Scalar::I8),
+                    Kind::U8 => Some(Scalar::U8),
+                    Kind::I16 => Some(Scalar::I16),
+                    Kind::U16 => Some(Scalar::U16),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(under) = under {
+                if under.bytes() < to.bytes() && csharp::widens(under, to) {
+                    return self.spelled(inner);
+                }
             }
         }
         // A field read as an integer of its own width says that width by the cast alone.
@@ -3005,9 +3096,11 @@ impl<'a> Writer<'a> {
         }
         let kind = self.kind_of(inner);
         // Zero or one is zero or one under any integer reading, and a hash is its 32 bits.
+        // ⚠ In true C# a `bool` cannot be used or cast as an integer, and a `Hash` is `uint`,
+        // so `(int)h` stays while `(uint)h` says nothing.
         let says_nothing = kind == to.kind()
-            || (kind == Kind::Bool && !to.kind().is_float())
-            || (kind == Kind::Hash && matches!(to, Scalar::I32 | Scalar::U32));
+            || (!self.sharp && kind == Kind::Bool && !to.kind().is_float())
+            || (kind == Kind::Hash && (to == Scalar::U32 || (!self.sharp && to == Scalar::I32)));
         // ⚠ Between a float and an integer a C# cast converts, and this reads the same bits: it
         // keeps the listing's own name. In true C# so does a float read of a cell of no known
         // kind, so that a cast to a float there is always a conversion.
@@ -3016,6 +3109,16 @@ impl<'a> Writer<'a> {
             true => to.kind().is_float() || kind.is_float(),
             false => (to.kind().is_float() && whole) || (!to.kind().is_float() && kind.is_float()),
         };
+        if self.sharp && !says_nothing && kind == Kind::Bool && !to.kind().is_float() {
+            let text = self.expr(inner, 0);
+            return match to {
+                Scalar::I32 | Scalar::U32 | Scalar::I64 => {
+                    (format!("as_{}({text})", to.name()), POSTFIX)
+                }
+                Scalar::U64 => (format!("(ulong)as_i64({text})"), UNARY),
+                _ => (format!("({})as_i32({text})", to.keyword()), UNARY),
+            };
+        }
         match (says_nothing, reread) {
             (true, _) => self.spelled(inner),
             (false, true) => (
@@ -3135,6 +3238,20 @@ impl<'a> Writer<'a> {
                     _ => (self.expr(call, POSTFIX), POSTFIX),
                 };
             }
+            if matches!(
+                unread(l),
+                Expr::Binary {
+                    op: BinOp::And | BinOp::Or | BinOp::Xor,
+                    ..
+                }
+            ) && self.truthy(l)
+            {
+                let inner = unread(l);
+                return match op {
+                    BinOp::Eq => (format!("!{}", self.expr(inner, POSTFIX)), UNARY),
+                    _ => self.spelled(inner),
+                };
+            }
         }
         let typed = match self.sharp {
             true => self.typed(op, at, l, r),
@@ -3150,7 +3267,51 @@ impl<'a> Writer<'a> {
             return tested;
         }
         let p = op.precedence();
+        let truth_op = self.sharp
+            && self.options.on(Pass::TruthOps)
+            && matches!(op, BinOp::And | BinOp::Or | BinOp::Xor)
+            && {
+                let is_bool = |e: &Expr| match unread(e) {
+                    Expr::Binary { op, .. } if op.is_comparison() => true,
+                    e => self.truthy(e),
+                };
+                is_bool(l) && is_bool(r)
+            };
+        if truth_op {
+            let left = self.expr(unread(l), p);
+            let right = self.expr(unread(r), p + 1);
+            return (format!("{left} {} {right}", op.symbol()), p);
+        }
         let whole = matches!(at, Kind::I64 | Kind::U64 | Kind::Unknown);
+        let unsigned_complement = |this: &Self, e: &Expr, other: &Expr| -> Option<String> {
+            if !(this.sharp
+                && this.options.on(Pass::UnsignedComplement)
+                && matches!(op, BinOp::And | BinOp::Or | BinOp::Xor))
+            {
+                return None;
+            }
+            let suffix = match (this.kind_of(bits(other)), at, whole) {
+                (Kind::U32 | Kind::Hash, _, _) => "U",
+                (Kind::U64, _, true) => "UL",
+                (Kind::Unknown, Kind::U32, _) => "U",
+                (Kind::Unknown, Kind::U64, true) => "UL",
+                _ => return None,
+            };
+            match bits(e) {
+                Expr::Unary {
+                    op: UnOp::BitNot,
+                    e: inner,
+                } => match &**inner {
+                    Expr::Const(c)
+                        if c.kind.is_integer() && (c.bits as i64) >= 0 && c.bits < 1 << 31 =>
+                    {
+                        Some(format!("~{}{suffix}", c.bits))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
         let (left, right) = match op {
             BinOp::LogicalAnd | BinOp::LogicalOr => {
                 // `a || (b || c)` tests `a`, `b` and `c` in that order with or without the
@@ -3173,11 +3334,17 @@ impl<'a> Writer<'a> {
                 // A sum, a difference or a product of two narrower numbers is one of 64 bits here.
                 let sums = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul);
                 let marked = sums && self.thin(bits(l)) && self.thin(bits(r));
-                let left = self.whole_operand(l, marked, p);
+                let left = unsigned_complement(self, l, r)
+                    .unwrap_or_else(|| self.whole_operand(l, marked, p));
                 let unmarked = !left.starts_with("(long)");
-                (left, self.whole_operand(r, marked && unmarked, p + 1))
+                let right = unsigned_complement(self, r, l)
+                    .unwrap_or_else(|| self.whole_operand(r, marked && unmarked, p + 1));
+                (left, right)
             }
-            _ => (self.expr(l, p), self.expr(r, p + 1)),
+            _ => (
+                unsigned_complement(self, l, r).unwrap_or_else(|| self.expr(l, p)),
+                unsigned_complement(self, r, l).unwrap_or_else(|| self.expr(r, p + 1)),
+            ),
         };
         // A sign straight after `+` or `-` would run into it in the form of old; true C# reads
         // `a + -1.5f` as it is.
@@ -3223,9 +3390,9 @@ impl<'a> Writer<'a> {
         // ⚠ Not in a lambda's body written where it is bound: its object is a variable there.
         let dotted = sharp && self.bound.is_none();
         let own = dotted && matches!(bits(base), Expr::Var(var) if self.this == Some(*var));
-        // A variable of one cell has no field of its own: a dot after it goes through what it
-        // holds, as one after the receiver does, in a lambda's body too.
-        let held = sharp && matches!(bits(base), Expr::Var(var) if self.single(*var));
+        // A variable or expression of one cell has no field of its own: a dot after it goes through
+        // what it holds, as one after the receiver does, in a lambda's body too.
+        let held = sharp && reads_through_expr(self.head, self.project, base);
         // ⚠ A byte of the receiver's own cell would then read as a member of the object: that
         // one is spelled through the cell's address, and so is one of any variable of one cell.
         let mut boxed =
@@ -3279,7 +3446,11 @@ impl<'a> Writer<'a> {
             pointer if own => (self.expr(bits(pointer), POSTFIX), false),
             // The first bytes of what a pointer points at are the thing itself.
             pointer if !embedded && offset == 0 => {
-                return (format!("*{}", self.expr(pointer, UNARY)), UNARY);
+                let text = match self.sharp && self.kind_of(bits(pointer)) == Kind::Pointer {
+                    true => format!("*(Cell*){}", self.expr(pointer, UNARY)),
+                    false => format!("*{}", self.expr(pointer, UNARY)),
+                };
+                return (text, UNARY);
             }
             pointer if held => (self.expr(bits(pointer), POSTFIX), false),
             pointer => (self.expr(pointer, POSTFIX), false),
@@ -3290,13 +3461,20 @@ impl<'a> Writer<'a> {
         // after it is `(&local_3)->f_8`.
         let dot = own || held;
         let mut through = !variable;
-        // ⚠ Fewer bytes than a variable of several cells holds are a part of it, as a narrow
-        // store is of a cell: the variable's name alone is every cell of it.
+        // ⚠ Fewer bytes than a variable of several cells (or a one-cell value type) holds are a
+        // part of it, as a narrow store is of a cell: the variable's name alone is every cell of it.
         let part = self.sharp
             && match (base, bytes) {
                 (Expr::AddrOf { var, cell: 0 }, Some(bytes)) => {
+                    let value = self
+                        .head
+                        .vars
+                        .get(var)
+                        .is_some_and(|info| matches!(info.kind, Kind::Value { .. }));
                     match flat_cells(&Expr::Var(*var), self.head) {
-                        Some(cells) => cells >= 2 && u64::from(bytes) < u64::from(cells) * 8,
+                        Some(cells) => {
+                            (cells >= 2 || value) && u64::from(bytes) < u64::from(cells) * 8
+                        }
                         None => true,
                     }
                 }
@@ -3341,12 +3519,19 @@ impl<'a> Writer<'a> {
     }
 
     fn element(&mut self, array: &Expr, index: &Expr) -> String {
-        let base = self.expr(array, POSTFIX);
-        let base = match !self.plain && matches!(unread(array), Expr::NewArray { .. }) {
-            true => format!("({base})"),
-            false => base,
+        let base = if self.sharp && self.kind_of(bits(array)) == Kind::Pointer {
+            format!("((Cell*){})", self.expr(array, UNARY))
+        } else {
+            let base = self.expr(array, POSTFIX);
+            match !self.plain && matches!(unread(array), Expr::NewArray { .. }) {
+                true => format!("({base})"),
+                false => base,
+            }
         };
-        format!("{base}[{}]", self.value(index))
+        let index = self
+            .implied(Scalar::I32, index, false)
+            .unwrap_or_else(|| self.value(index));
+        format!("{base}[{index}]")
     }
 
     /// Whether `callee` is the function the project proves the constructor of `ty`.
@@ -3665,7 +3850,11 @@ impl<'a> Writer<'a> {
                 let chained = matches!(bits(value), Expr::Call { callee: Callee::Intrinsic { name, .. }, args, .. }
                     if name.starts_with("try_cast<") && args.len() == 1);
                 let min = if chained { 6 } else { 9 };
-                let text = format!("{} as {}", self.expr(value, min), self.type_name(ty));
+                let text = format!(
+                    "{} as {}",
+                    self.tested_object(value, min),
+                    self.type_name(ty)
+                );
                 // Weaker than C# has it, so that a comparison puts it in parentheses.
                 Some((text, 6))
             }
@@ -3678,7 +3867,15 @@ impl<'a> Writer<'a> {
             [array, index] => {
                 let ty = Scalar::from_name(name.strip_prefix("array_get_")?)?;
                 let element = self.element(array, index);
-                Some(self.read_as(ty, element, POSTFIX))
+                let own = matches!(
+                    self.kind_of(array),
+                    Kind::Array(of)
+                        if *of == ty.kind() || (*of == Kind::Hash && ty == Scalar::U32)
+                );
+                Some(match own {
+                    true => (element, POSTFIX),
+                    false => self.read_as(ty, element, POSTFIX),
+                })
             }
             _ => None,
         }
@@ -4146,13 +4343,97 @@ pub(super) fn reads_through(head: &Head, var: Var) -> bool {
     }
 }
 
+/// Whether `e` holds a one-cell reference or address that with `fields` on is read through with a dot rather than `->`.
+// ⚠ The read-back holds the tree by the same rule: a change here changes both `print.rs` and `reparse.rs`.
+pub(super) fn reads_through_expr(head: &Head, project: &Project, e: &Expr) -> bool {
+    match bits(e) {
+        Expr::Var(Var::Global {
+            program,
+            offset,
+            statics,
+        }) => {
+            let info = project.programs.get(program);
+            let stated = info.and_then(|info| match statics {
+                true => info.statics.get(offset),
+                false => info.globals.get(offset),
+            });
+            let cell = project.cell(*program, *offset, *statics);
+            let seen = cell.filter(|cell| cell.bytes == 8).map(|cell| &cell.kind);
+            stated
+                .or(seen)
+                .is_some_and(|kind| reference(kind) || *kind == Kind::Pointer)
+        }
+        Expr::Var(var) => reads_through(head, *var),
+        Expr::NewObject(_) => true,
+        Expr::Call {
+            callee: Callee::Intrinsic { name, .. },
+            ..
+        } => name == "array_get_u64" || name.starts_with("try_cast<") || name.starts_with("cast<"),
+        Expr::Sugar {
+            kind: ExprSugar::Method | ExprSugar::Property,
+            e: inner,
+        } => reads_through_expr(head, project, inner),
+        _ => false,
+    }
+}
+
+/// Whether `addr` is a base expression `field_store` writes a field assignment through (under 64-bit casts).
+// ⚠ Shared with `reparse.rs` so both sides accept the exact same field store bases.
+pub(super) fn field_store_addr(addr: &Expr) -> bool {
+    match bits(addr) {
+        Expr::Var(_)
+        | Expr::AddrOf { cell: 0, .. }
+        | Expr::NewObject(_)
+        | Expr::Sugar {
+            kind: ExprSugar::Field { .. } | ExprSugar::Method | ExprSugar::Property,
+            ..
+        } => true,
+        Expr::Call { callee, .. } => match callee {
+            Callee::Local { .. } | Callee::Import { .. } | Callee::Virtual { .. } => true,
+            Callee::Intrinsic { name, .. } => {
+                name == "array_get_u64"
+                    || name == "array_element_address"
+                    || name.starts_with("try_cast<")
+                    || name.starts_with("cast<")
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Whether a value of `kind` is a reference: to an object, a string or an array.
 fn reference(kind: &Kind) -> bool {
     matches!(kind, Kind::Object(_) | Kind::String | Kind::Array(_))
 }
 
+/// Whether a `ZeroBytes` of `bytes` bytes at `var` clears every byte of `var`: whole cell count, or in true C# with `kinds` on, the exact byte size of a `Vector3`, value type, or one-cell scalar.
+pub(super) fn clear_matches_var(
+    head: &Head,
+    project: Option<&Project>,
+    var: Var,
+    bytes: u32,
+) -> bool {
+    if flat_cells(&Expr::Var(var), head)
+        .is_some_and(|cells| u64::from(bytes) == u64::from(cells) * 8)
+    {
+        return true;
+    }
+    let Some(info) = head.vars.get(&var) else {
+        return false;
+    };
+    match &info.kind {
+        Kind::Vector => bytes == 12,
+        Kind::Value { ty, .. } => project
+            .and_then(|p| TypeKey::of_name(ty).and_then(|key| p.types.get(&key)))
+            .is_some_and(|facts| facts.byte_size > 0 && facts.byte_size == bytes),
+        kind if info.width == Width::Cell => kind_bytes(kind) == Some(bytes),
+        _ => false,
+    }
+}
+
 /// The variable a clear empties whole: `zero_bytes(&x, n)` where `n` is every byte of `x`.
-fn whole_clear(s: &Stmt, head: &Head) -> Option<Var> {
+fn whole_clear(s: &Stmt, head: &Head, project: Option<&Project>, typed: bool) -> Option<Var> {
     let Stmt::ZeroBytes {
         addr: Expr::AddrOf { var, cell: 0 },
         bytes,
@@ -4160,8 +4441,12 @@ fn whole_clear(s: &Stmt, head: &Head) -> Option<Var> {
     else {
         return None;
     };
-    let cells = flat_cells(&Expr::Var(*var), head)?;
-    (u64::from(*bytes) == u64::from(cells) * 8).then_some(*var)
+    let matches = match typed {
+        true => clear_matches_var(head, project, *var, *bytes),
+        false => flat_cells(&Expr::Var(*var), head)
+            .is_some_and(|cells| u64::from(*bytes) == u64::from(cells) * 8),
+    };
+    matches.then_some(*var)
 }
 
 /// The address `addr` is, where a load or a store of `bytes` bytes at `offset` through it reaches only bytes of the variable whose address it is.
@@ -4230,6 +4515,10 @@ enum Visit<'b> {
 struct Placer<'h> {
     /// The function's head, where a clear of a whole variable is written as its assignment.
     head: Option<&'h Head>,
+    /// The project layouts, for sizing value types cleared by `ZeroBytes`.
+    project: Option<&'h Project>,
+    /// Whether `kinds` is on so `clear_matches_var` recognizes typed byte sizes.
+    typed: bool,
     /// The parent and the depth of each block; block 0 is the function's.
     blocks: Vec<(u32, u32)>,
     seen: BTreeMap<Var, Seen>,
@@ -4381,7 +4670,10 @@ impl Placer<'_> {
     /// A simple statement: what it reads, then what it assigns; `declares` where an assignment standing here may declare its target.
     fn simple(&mut self, s: &Stmt, block: u32, declares: bool) {
         // A clear of a whole variable is written as its assignment, which may declare it.
-        if let Some(var) = self.head.and_then(|head| whole_clear(s, head)) {
+        if let Some(var) = self
+            .head
+            .and_then(|head| whole_clear(s, head, self.project, self.typed))
+        {
             let site = declares.then(|| std::ptr::from_ref(s));
             self.mention(var, block, site, false);
             return;
@@ -4416,8 +4708,13 @@ fn zero_of(ty: &str) -> &'static str {
 }
 
 /// The variables of `body` the source level declares at the top of it, as no assignment declares them.
-pub(super) fn hoisted_at(body: &[tree::Stmt], head: &Head) -> BTreeSet<Var> {
-    placement(body, false, Some(head)).hoisted
+pub(super) fn hoisted_at(
+    body: &[tree::Stmt],
+    head: &Head,
+    project: Option<&Project>,
+    typed: bool,
+) -> BTreeSet<Var> {
+    placement_with(body, false, Some(head), project, typed).hoisted
 }
 
 /// The assignments of `body` the source level declares their target at.
@@ -4431,8 +4728,21 @@ pub(super) fn declared_at(body: &[tree::Stmt], head: &Head) -> HashSet<*const St
 // ⚠ `old` is the form that writes a construct's statements from a copy: there every variable a
 // construct mentions is declared at the top.
 fn placement(body: &[tree::Stmt], old: bool, head: Option<&Head>) -> Placement {
+    placement_with(body, old, head, None, false)
+}
+
+/// [`placement`], threading the project and whether `kinds` is on for typed `ZeroBytes` clears.
+fn placement_with(
+    body: &[tree::Stmt],
+    old: bool,
+    head: Option<&Head>,
+    project: Option<&Project>,
+    typed: bool,
+) -> Placement {
     let mut placer = Placer {
         head,
+        project,
+        typed,
         blocks: vec![(0, 0)],
         ..Placer::default()
     };

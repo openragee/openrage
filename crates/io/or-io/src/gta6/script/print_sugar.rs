@@ -12,12 +12,13 @@ use crate::gta6::script::ir::{
 };
 use crate::gta6::script::passes::closures::{self, Inline};
 use crate::gta6::script::passes::sugar_expressions::delegate_step;
+use crate::gta6::script::project::TypeFacts;
 use crate::gta6::script::tree::{self, Group};
 use crate::gta6::script::{Context, Pass};
 
 use super::{
-    assigned_receiver, bits, bound_lambda, falls, is_zero, receiver, spell, takes, underneath,
-    unread, wrap, Labels, Work, Writer, POSTFIX,
+    assigned_receiver, bits, bound_lambda, cells_of, falls, field_store_addr, is_zero, receiver,
+    spell, takes, underneath, unread, wrap, Labels, Work, Writer, POSTFIX,
 };
 
 /// How often a body assigns and reads each variable, and which have their address taken.
@@ -559,7 +560,11 @@ impl Writer<'_> {
             true => function,
             false => format!("{}.{function}", self.expr(bits(read.target), POSTFIX)),
         };
-        let keeps = format!("{} ??= {delegate}", self.var(read.cache));
+        let cache = match read.cache {
+            closures::Cache::Global(var) => self.var(var),
+            closures::Cache::Field { load, .. } => self.expr(load, 2),
+        };
+        let keeps = format!("{cache} ??= {delegate}");
         if taker.is_none() {
             self.line(indent, &format!("{keeps};"));
         }
@@ -656,7 +661,9 @@ impl Writer<'_> {
         }
         let mut text = format!("new {}", self.type_name(&ty.name));
         if let Some((callee, args)) = passed {
-            let _ = write!(text, "({})", self.arguments(callee, args, 1));
+            if args.len() > 1 || fields.is_empty() {
+                let _ = write!(text, "({})", self.arguments(callee, args, 1));
+            }
         }
         if !fields.is_empty() {
             let _ = write!(text, " {{ {} }}", fields.join(", "));
@@ -949,43 +956,69 @@ impl Writer<'_> {
         let [store] = parts else {
             return None;
         };
-        let (Stmt::Store { addr, offset, .. } | Stmt::StoreBytes { addr, offset, .. }) = store
-        else {
-            return None;
-        };
-        if *offset == 0 {
-            return None;
-        }
-        let base = match addr {
-            Expr::Var(base) => self.var(*base),
-            // What a field read as one refers to: the store is written through the same text as a load is.
-            Expr::Sugar {
-                kind: ExprSugar::Field { .. },
-                ..
-            } => self.expr(addr, POSTFIX),
-            // An element of an array of values: the store is written in place, as its load is.
-            Expr::Call { .. } => self.element_at(addr)?,
+        let (addr, offset) = match store {
+            Stmt::Store { addr, offset, .. } => (addr, *offset),
+            Stmt::StoreBytes {
+                addr,
+                offset,
+                bytes,
+                value,
+            } if !self.plain
+                && bytes.is_multiple_of(8)
+                && cells_of(value, self.head) == Some(bytes / 8) =>
+            {
+                (addr, *offset)
+            }
             _ => return None,
         };
-        let text = self.simple(store);
-        // The field's integer says the reading a cast of the value would.
-        let implied = match self.sharp {
-            true => self.field_implied(owner, store),
-            false => None,
+        let value_ty = self
+            .project
+            .types
+            .get(&owner)
+            .is_some_and(TypeFacts::is_value);
+        if offset == 0 && !value_ty {
+            return None;
+        }
+        if !field_store_addr(addr) {
+            return None;
+        }
+        let prefix = self.field_base(bits(addr));
+        let stem = prefix
+            .strip_suffix("->")
+            .or_else(|| prefix.strip_suffix('.'))
+            .unwrap_or(&prefix);
+        let value = match store {
+            Stmt::Store { kind, value, .. } => {
+                // The field's integer says the reading a cast of the value would.
+                let implied = match self.sharp {
+                    true => self.field_implied(owner, store),
+                    false => None,
+                };
+                match (
+                    self.constant_for(Some(owner), store),
+                    implied,
+                    self.left_whole(owner, store),
+                ) {
+                    (Some(value), ..) => value,
+                    (None, Some(value), _) => value,
+                    (None, None, Some(value)) => value,
+                    (None, None, None) => {
+                        let text = self.simple(store);
+                        match assigned(&text, stem, offset) {
+                            Some(rhs) => rhs.to_owned(),
+                            None => self.store_rhs(*kind, value),
+                        }
+                    }
+                }
+            }
+            Stmt::StoreBytes { value, .. } => match bits(value) {
+                Expr::ZeroSlots(_) => "default".to_owned(),
+                _ => self.value(value),
+            },
+            _ => return None,
         };
-        let value = match (
-            self.constant_for(Some(owner), store),
-            implied,
-            self.left_whole(owner, store),
-        ) {
-            (Some(value), ..) => value,
-            (None, Some(value), _) => assigned(&text, &base, *offset).map(|_| value)?,
-            // The statement is still one the plain form writes as this store.
-            (None, None, Some(value)) => assigned(&text, &base, *offset).map(|_| value)?,
-            (None, None, None) => assigned(&text, &base, *offset)?.to_owned(),
-        };
-        let name = self.field_name(Some(owner), *offset);
-        Some((format!("{base}.{name} = {value}"), 1))
+        let name = self.field_name(Some(owner), offset);
+        Some((format!("{prefix}{name} = {value}"), 1))
     }
 
     /// The value a store of four bytes gives a field declared four bytes of no proved kind, with no word on the narrowing: the field's width says what is kept.

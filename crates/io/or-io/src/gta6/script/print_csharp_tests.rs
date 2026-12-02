@@ -621,3 +621,64 @@ fn a_switch_needs_no_uint_where_an_int_holds_every_label() {
     let text = written_in(&switch(&[Some(0x2DAB_CF39), Some(7)]), &off);
     assert!(text.contains("switch ((uint)p1)"), "{text}");
 }
+
+#[test]
+fn implied_unwraps_field_sugar_and_elides_cast_on_cell_field() {
+    use crate::gta6::script::ir::{Expr, ExprSugar, Kind, Scalar, Stmt, TypeKey, Var};
+    use crate::gta6::script::print::tests::{kinds, load, param};
+    use crate::gta6::script::print::Writer;
+    use crate::gta6::script::project::FieldFacts;
+    use crate::gta6::script::{Context, Names, Options, Project};
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![
+            FieldFacts {
+                offset: 0x10,
+                bytes: 4,
+                kind: Kind::I32,
+            },
+            FieldFacts {
+                offset: 0x18,
+                bytes: 8,
+                kind: Kind::Unknown,
+            },
+        ],
+    );
+    let mut head = kinds(&[
+        (
+            Var::Param(0),
+            Kind::Object("type_00000000000000AB".to_owned()),
+        ),
+        (Var::Local(0), Kind::I32),
+    ]);
+    head.params = 1;
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let mut out = String::new();
+    let sugar_i32 = Expr::sugar(
+        ExprSugar::Field { owner },
+        load(Scalar::I32, param(0), 0x10),
+    );
+    let s1 = Stmt::Assign {
+        target: Var::Local(0),
+        value: sugar_i32,
+    };
+    assert_eq!(
+        Writer::in_context(&mut out, &cx, &head).simple(&s1),
+        "local_0 = p0.f_10"
+    );
+    let cell_field = Expr::sugar(
+        ExprSugar::Field { owner },
+        load(Scalar::U64, param(0), 0x18),
+    );
+    let s2 = Stmt::Assign {
+        target: Var::Local(0),
+        value: Expr::cast(Scalar::I32, cell_field),
+    };
+    assert_eq!(
+        Writer::in_context(&mut out, &cx, &head).simple(&s2),
+        "local_0 = p0.f_18"
+    );
+}

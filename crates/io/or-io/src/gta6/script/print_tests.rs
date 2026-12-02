@@ -2394,3 +2394,265 @@ fn try_get_value_writes_out_and_dotnet_bool_methods_omit_zero_test_and_read_back
     reparse::agrees_source_named(&f, &text, cx.options, cx.project, &names)
         .expect("TryGetValue out and bool-method tests read back");
 }
+
+#[test]
+fn typed_array_reads_and_widening_casts_elide_redundant_casts_while_bool_and_hash_keep_csharp_types(
+) {
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Array(Box::new(Kind::I32))),
+        (Var::Param(1), Kind::Array(Box::new(Kind::Hash))),
+        (Var::Local(0), Kind::U8),
+        (Var::Local(1), Kind::I16),
+        (Var::Local(2), Kind::Bool),
+        (Var::Local(3), Kind::Hash),
+        (Var::Local(4), Kind::U32),
+        (Var::Local(5), Kind::I32),
+        (Var::Local(6), Kind::U64),
+    ]);
+    h.params = 2;
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    // Typed array element reads skip the redundant scalar cast.
+    let get_i32 = intrinsic("array_get_i32", vec![param(0), int(0)]);
+    let get_hash = intrinsic(
+        "array_get_u32",
+        vec![param(1), Expr::cast(Scalar::I32, local(7))],
+    );
+    assert_eq!(sharp_in(&h, &cx, &get_i32), "p0[0]");
+    assert_eq!(sharp_in(&h, &cx, &get_hash), "p1[local_7]");
+    // Widening casts on narrower integer locals elide; signed -> uint stays.
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::I32, local(0))),
+        "local_0"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::U32, local(0))),
+        "local_0"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::I32, local(1))),
+        "local_1"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::U32, local(1))),
+        "(uint)local_1"
+    );
+    // Bool never drops integer casts under sharp; Hash keeps (int) and drops (uint).
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::I32, local(2))),
+        "as_i32(local_2)"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::U32, local(2))),
+        "as_u32(local_2)"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::U8, local(2))),
+        "(byte)as_i32(local_2)"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::I32, local(3))),
+        "(int)local_3"
+    );
+    assert_eq!(
+        sharp_in(&h, &cx, &Expr::cast(Scalar::U32, local(3))),
+        "local_3"
+    );
+    // NewArray length uses implied(I32) to elide redundant (int).
+    let arr = Expr::NewArray {
+        ty: VmType {
+            name: "System.Int32".to_owned(),
+            byte_size: 4,
+            id: 0,
+            flags: 0,
+        },
+        len: Box::new(Expr::cast(Scalar::I32, local(7))),
+        wrapper: "new_array".to_owned(),
+    };
+    assert_eq!(sharp_in(&h, &cx, &arr), "new int[local_7]");
+    // Symmetric `0 == refVar` writes `null == refVar`.
+    let zero_eq = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::U64,
+        l: Box::new(int(0)),
+        r: Box::new(param(0)),
+    };
+    assert_eq!(sharp_in(&h, &cx, &zero_eq), "null == p0");
+    // UnsignedComplement extends to binary bitwise ops on U32/U64.
+    let bit_not = |n: i32| Expr::Unary {
+        op: UnOp::BitNot,
+        e: Box::new(int(n)),
+    };
+    let u32_and = Expr::Binary {
+        op: BinOp::And,
+        at: Kind::U32,
+        l: Box::new(local(4)),
+        r: Box::new(bit_not(16)),
+    };
+    let u64_and = Expr::Binary {
+        op: BinOp::And,
+        at: Kind::U64,
+        l: Box::new(local(6)),
+        r: Box::new(bit_not(16)),
+    };
+    let i32_and = Expr::Binary {
+        op: BinOp::And,
+        at: Kind::I32,
+        l: Box::new(local(5)),
+        r: Box::new(bit_not(16)),
+    };
+    assert_eq!(sharp_in(&h, &cx, &u32_and), "local_4 & ~16U");
+    assert_eq!(sharp_in(&h, &cx, &u64_and), "local_6 & ~16UL");
+    assert_eq!(sharp_in(&h, &cx, &i32_and), "local_5 & ~16");
+}
+
+#[test]
+fn pointer_deref_index_and_is_as_box_for_csharp_and_read_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[(Var::Param(0), Kind::Pointer)]);
+    h.params = 2;
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let ty = "type_00000000000000AB";
+    let deref = load(Scalar::U64, param(0), 0);
+    let indexed = intrinsic("array_get_u64", vec![param(0), int(2)]);
+    let ptr_as = intrinsic(&format!("try_cast<{ty}>"), vec![param(0)]);
+    let cell_as = intrinsic(&format!("try_cast<{ty}>"), vec![param(1)]);
+    let ptr_is = Expr::sugar(
+        ExprSugar::Is,
+        Expr::Binary {
+            op: BinOp::Ne,
+            at: Kind::U64,
+            l: Box::new(ptr_as.clone()),
+            r: Box::new(int(0)),
+        },
+    );
+    let cell_is = Expr::sugar(
+        ExprSugar::Is,
+        Expr::Binary {
+            op: BinOp::Ne,
+            at: Kind::U64,
+            l: Box::new(cell_as.clone()),
+            r: Box::new(int(0)),
+        },
+    );
+    let body = vec![
+        simple(assign(Var::Local(0), deref)),
+        simple(assign(Var::Local(1), indexed)),
+        simple(assign(Var::Local(2), ptr_as)),
+        simple(assign(Var::Local(3), cell_as)),
+        simple(Stmt::Eval(native("USE", vec![ptr_is, cell_is]))),
+    ];
+    let f = function_of(h, body);
+    let text = written_in(&f, &cx);
+    assert!(text.contains("*(Cell*)p0;"), "{text}");
+    assert!(text.contains("((Cell*)p0)[2];"), "{text}");
+    assert!(
+        text.contains(&format!("((object)(Cell)p0) as {ty};")),
+        "{text}"
+    );
+    assert!(text.contains(&format!("((object)p1) as {ty};")), "{text}");
+    assert!(
+        text.contains(&format!("((object)(Cell)p0) is {ty}, ((object)p1) is {ty}")),
+        "{text}"
+    );
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("pointer deref/index and boxed is/as read back");
+}
+
+#[test]
+fn typed_zero_bytes_and_bitwise_truthy_and_default_idioms_read_back() {
+    use crate::gta6::script::project::Signature;
+    use crate::gta6::script::reparse;
+    let ty = "type_00000000000000CD";
+    let key = TypeKey::of_name(ty).expect("key");
+    let mut project = Project::default();
+    project.types.insert(
+        key,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.signatures.insert(
+        FunctionKey::new(0x1122_3344, 0x200),
+        Signature {
+            params: vec![Param {
+                kind: Kind::Aggregate(2),
+                cells: 2,
+            }],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let mut h = kinds(&[
+        (Var::Local(0), Kind::I32),
+        (
+            Var::Local(1),
+            Kind::Value {
+                ty: ty.to_owned(),
+                cells: 1,
+            },
+        ),
+        (Var::Local(3), Kind::Bool),
+        (Var::Local(4), Kind::Bool),
+    ]);
+    let mut vec_info = VarInfo::new(Width::Cells);
+    vec_info.kind = Kind::Vector;
+    h.vars.insert(Var::Local(2), vec_info);
+    let call_default = Expr::Call {
+        callee: Callee::Local {
+            at: 0x200,
+            name: "func_000200".to_owned(),
+        },
+        args: vec![Expr::ZeroSlots(2)],
+        returns: Some(0),
+    };
+    let select_default = Expr::Select {
+        cond: Box::new(local(3)),
+        then: Box::new(local(2)),
+        els: Box::new(Expr::ZeroSlots(2)),
+    };
+    let bit_truth = Expr::Binary {
+        op: BinOp::Ne,
+        at: Kind::I32,
+        l: Box::new(Expr::Binary {
+            op: BinOp::Or,
+            at: Kind::I32,
+            l: Box::new(Expr::cast(Scalar::I32, local(3))),
+            r: Box::new(Expr::cast(Scalar::I32, local(4))),
+        }),
+        r: Box::new(int(0)),
+    };
+    let body = vec![
+        simple(Stmt::ZeroBytes {
+            addr: address(Var::Local(0), 0),
+            bytes: 4,
+        }),
+        simple(Stmt::ZeroBytes {
+            addr: address(Var::Local(1), 0),
+            bytes: 4,
+        }),
+        simple(Stmt::ZeroBytes {
+            addr: address(Var::Local(2), 0),
+            bytes: 12,
+        }),
+        simple(Stmt::Eval(call_default)),
+        simple(assign(Var::Local(5), select_default)),
+        simple(assign(Var::Local(6), bit_truth)),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("int local_0 = default;"), "{text}");
+    assert!(text.contains(&format!("{ty} local_1 = default;")), "{text}");
+    assert!(text.contains("Vector3 local_2 = default;"), "{text}");
+    assert!(text.contains("func_000200(default);"), "{text}");
+    assert!(text.contains("local_3 ? local_2 : default;"), "{text}");
+    assert!(text.contains("local_3 | local_4;"), "{text}");
+    assert!(!text.contains("!= 0"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("typed zero_bytes, default idioms, and bitwise truthy read back");
+}

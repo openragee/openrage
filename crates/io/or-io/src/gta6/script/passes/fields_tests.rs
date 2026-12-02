@@ -431,3 +431,335 @@ fn a_field_through_an_object_array_element_writes_with_a_dot_and_reads_back() {
     reparse::agrees_source_named(&done, &text, options, &project, &names)
         .unwrap_or_else(|why| panic!("{why} in {text}"));
 }
+
+const STRUCT: TypeKey = TypeKey(0x0B0B_0000_0000_0005);
+
+#[test]
+fn a_64bit_cast_around_try_cast_wraps_as_a_field() {
+    use crate::gta6::script::ir::Callee;
+    let project = project();
+    let cast_call = || {
+        Expr::cast(
+            Scalar::U64,
+            Expr::Call {
+                callee: Callee::Intrinsic {
+                    name: format!("try_cast<{MADE}>"),
+                    ty: None,
+                    wrapper: None,
+                },
+                args: vec![param(1)],
+                returns: Some(1),
+            },
+        )
+    };
+    let body = vec![
+        set(Var::Local(0), load(Scalar::I32, cast_call(), 0x10)),
+        tree::Stmt::Simple(ir::Stmt::Store {
+            kind: StoreKind::I32,
+            addr: cast_call(),
+            offset: 0x10,
+            value: Expr::Const(Const::i32(7)),
+        }),
+    ];
+    let done = read(function(body), &project, Options::default());
+    assert_eq!(
+        done.body[0],
+        set(
+            Var::Local(0),
+            of(MADE, load(Scalar::I32, cast_call(), 0x10))
+        )
+    );
+    assert!(matches!(
+        &done.body[1],
+        tree::Stmt::Sugar(sugar)
+            if matches!(&**sugar, Sugar::Group { kind: Group::Field { owner }, .. } if *owner == MADE)
+    ));
+}
+
+#[test]
+fn a_value_struct_local_resolves_its_fields_and_chains_through_references() {
+    use crate::gta6::script::{print, Level};
+    let mut project = project();
+    project.types.insert(
+        STRUCT,
+        TypeFacts {
+            byte_size: 16,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        HELD,
+        TypeFacts {
+            byte_size: 24,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        STRUCT,
+        vec![
+            typed(0, 4, Kind::I32),
+            typed(8, 8, Kind::Object(HELD.to_string())),
+        ],
+    );
+    project.fields.insert(HELD, vec![typed(0x10, 4, Kind::I32)]);
+
+    let addr = || Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let direct = load(Scalar::I32, addr(), 0);
+    let chained = load(Scalar::I32, load(Scalar::U64, addr(), 8), 0x10);
+    let mut f = function(vec![
+        set(Var::Local(1), direct.clone()),
+        set(Var::Local(2), chained),
+    ]);
+    let mut info = VarInfo::new(ir::Width::Cells);
+    info.kind = Kind::Value {
+        ty: STRUCT.to_string(),
+        cells: 2,
+    };
+    f.head.vars.insert(Var::Local(0), info);
+
+    let options = Options::at(Level::Source);
+    let done = read(f, &project, options);
+    assert_eq!(done.body[0], set(Var::Local(1), of(STRUCT, direct)));
+    assert_eq!(
+        done.body[1],
+        set(
+            Var::Local(2),
+            of(
+                HELD,
+                load(Scalar::I32, of(STRUCT, load(Scalar::U64, addr(), 8)), 0x10)
+            )
+        )
+    );
+    let names = Names::default();
+    let cx = Context::new(&names, &project, options);
+    let mut text = String::new();
+    print::function_in(&mut text, &done, &cx);
+    assert!(text.contains("local_0.f_0"), "{text}");
+    assert!(text.contains("local_0.f_8.f_10"), "{text}");
+    assert!(!text.contains("->"), "{text}");
+}
+
+#[test]
+fn global_objects_and_arrays_resolve_fields_from_program_tables_and_cells() {
+    use crate::gta6::script::ir::Callee;
+    use crate::gta6::script::project::ProgramInfo;
+
+    let mut project = project();
+    project.types.insert(
+        STRUCT,
+        TypeFacts {
+            byte_size: 16,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(STRUCT, vec![typed(0, 4, Kind::I32)]);
+
+    let mut info = ProgramInfo {
+        program: PROGRAM,
+        ..ProgramInfo::default()
+    };
+    info.globals.insert(0x10, Kind::Object(MADE.to_string()));
+    info.globals
+        .insert(0x20, Kind::Array(Box::new(Kind::Object(MADE.to_string()))));
+    info.globals.insert(
+        0x30,
+        Kind::Array(Box::new(Kind::Value {
+            ty: STRUCT.to_string(),
+            cells: 2,
+        })),
+    );
+    info.statics.insert(0x40, Kind::Pointer);
+    info.static_cells
+        .push(typed(0x40, 8, Kind::Object(MADE.to_string())));
+    project.programs.insert(PROGRAM, info);
+
+    let g_obj = Expr::Var(Var::Global {
+        program: PROGRAM,
+        offset: 0x10,
+        statics: false,
+    });
+    let s_obj = Expr::cast(
+        Scalar::U64,
+        Expr::Var(Var::Global {
+            program: PROGRAM,
+            offset: 0x40,
+            statics: true,
+        }),
+    );
+    let g_arr = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "array_get_u64".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![
+            Expr::cast(
+                Scalar::U64,
+                Expr::Var(Var::Global {
+                    program: PROGRAM,
+                    offset: 0x20,
+                    statics: false,
+                }),
+            ),
+            Expr::Const(Const::i32(0)),
+        ],
+        returns: Some(1),
+    };
+    let g_val_elem = Expr::cast(
+        Scalar::U64,
+        Expr::Call {
+            callee: Callee::Intrinsic {
+                name: "array_element_address".to_owned(),
+                ty: None,
+                wrapper: None,
+            },
+            args: vec![
+                Expr::cast(
+                    Scalar::U64,
+                    Expr::Var(Var::Global {
+                        program: PROGRAM,
+                        offset: 0x30,
+                        statics: false,
+                    }),
+                ),
+                Expr::Const(Const::i32(0)),
+            ],
+            returns: Some(1),
+        },
+    );
+
+    let body = vec![
+        set(Var::Local(0), load(Scalar::I32, g_obj.clone(), 0x10)),
+        set(Var::Local(1), load(Scalar::I32, s_obj.clone(), 0x10)),
+        set(Var::Local(2), load(Scalar::I32, g_arr.clone(), 0x10)),
+        set(Var::Local(3), load(Scalar::I32, g_val_elem.clone(), 0)),
+    ];
+    let done = read(function(body), &project, Options::default());
+    assert_eq!(
+        done.body[0],
+        set(Var::Local(0), of(MADE, load(Scalar::I32, g_obj, 0x10)))
+    );
+    assert_eq!(
+        done.body[1],
+        set(Var::Local(1), of(MADE, load(Scalar::I32, s_obj, 0x10)))
+    );
+    assert_eq!(
+        done.body[2],
+        set(Var::Local(2), of(MADE, load(Scalar::I32, g_arr, 0x10)))
+    );
+    assert_eq!(
+        done.body[3],
+        set(Var::Local(3), of(STRUCT, load(Scalar::I32, g_val_elem, 0)))
+    );
+}
+
+#[test]
+fn calls_with_none_returns_and_selects_of_one_class_resolve_fields() {
+    use crate::gta6::script::ir::Callee;
+    use crate::gta6::script::project::Signature;
+
+    let mut project = project();
+    project.types.insert(
+        HELD,
+        TypeFacts {
+            byte_size: 24,
+            ..TypeFacts::default()
+        },
+    );
+    project.signatures.insert(
+        FunctionKey::new(PROGRAM, 0x90),
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::Object(MADE.to_string()),
+        },
+    );
+    project.signatures.insert(
+        FunctionKey::new(PROGRAM, 0x94),
+        Signature {
+            params: Vec::new(),
+            returns: 0,
+            result: Kind::Object(MADE.to_string()),
+        },
+    );
+
+    let call_one = Expr::Call {
+        callee: Callee::Local {
+            at: 0x90,
+            name: "func_000090".to_owned(),
+        },
+        args: Vec::new(),
+        returns: None,
+    };
+    let call_void = Expr::Call {
+        callee: Callee::Local {
+            at: 0x94,
+            name: "func_000094".to_owned(),
+        },
+        args: Vec::new(),
+        returns: None,
+    };
+    let select_null = Expr::Select {
+        cond: Box::new(param(0)),
+        then: Box::new(param(1)),
+        els: Box::new(Expr::Const(Const::i32(0))),
+    };
+    let select_same = Expr::Select {
+        cond: Box::new(param(0)),
+        then: Box::new(param(1)),
+        els: Box::new(local(0)),
+    };
+    let select_mixed = Expr::Select {
+        cond: Box::new(param(0)),
+        then: Box::new(param(1)),
+        els: Box::new(local(1)),
+    };
+
+    let mut f = function(vec![
+        set(Var::Local(2), load(Scalar::I32, call_one.clone(), 0x10)),
+        set(Var::Local(3), load(Scalar::I32, call_void.clone(), 0x10)),
+        set(Var::Local(2), load(Scalar::I32, select_null.clone(), 0x10)),
+        set(Var::Local(2), load(Scalar::I32, select_same.clone(), 0x10)),
+        set(Var::Local(3), load(Scalar::I32, select_mixed.clone(), 0x10)),
+    ]);
+    let mut made_var = VarInfo::new(ir::Width::Cell);
+    made_var.kind = Kind::Object(MADE.to_string());
+    f.head.vars.insert(Var::Param(1), made_var.clone());
+    f.head.vars.insert(Var::Local(0), made_var);
+    let mut held_var = VarInfo::new(ir::Width::Cell);
+    held_var.kind = Kind::Object(HELD.to_string());
+    f.head.vars.insert(Var::Local(1), held_var);
+
+    let done = read(f, &project, Options::default());
+    assert_eq!(
+        done.body[0],
+        set(Var::Local(2), of(MADE, load(Scalar::I32, call_one, 0x10)))
+    );
+    assert_eq!(
+        done.body[1],
+        set(Var::Local(3), load(Scalar::I32, call_void, 0x10))
+    );
+    assert_eq!(
+        done.body[2],
+        set(
+            Var::Local(2),
+            of(MADE, load(Scalar::I32, select_null, 0x10))
+        )
+    );
+    assert_eq!(
+        done.body[3],
+        set(
+            Var::Local(2),
+            of(MADE, load(Scalar::I32, select_same, 0x10))
+        )
+    );
+    assert_eq!(
+        done.body[4],
+        set(Var::Local(3), load(Scalar::I32, select_mixed, 0x10))
+    );
+}

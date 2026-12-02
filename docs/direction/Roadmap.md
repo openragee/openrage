@@ -9121,8 +9121,8 @@ them checks.
 `every_rs_file_in_src_is_declared_by_a_module` reads a `mod` only at column 0 and rejects
 `pub(in path) mod x;`; its `#[path]` branch and the main, cli_main and mod rule for a module's
 directory are exercised by no test, it passed on its first run and was never seen failing, and the
-`#[path]` module that `src/render/meshes.rs` declares into
-`crates/domain/or-interchange/tests/baseline/mod.rs` leaves that directory unjudged;
+`#[path]` module that `src/render/meshes.rs` declared into `or-interchange`'s baseline
+(now `crates/foundation/or-test-support/src/baseline.rs`) left that directory unjudged;
 `src/doc_counts.rs` and `src/state/tests.rs` read `src/state/mod.rs` as text, so another move out of
 it can break them as `every_confirmable_action_can_be_applied` was broken;
 `no_file_in_src_exceeds_the_code_line_gate` asserts only a count over the gate, so no test failed

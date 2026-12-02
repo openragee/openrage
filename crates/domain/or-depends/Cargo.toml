@@ -20,6 +20,8 @@ or-world-gta5.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# Hand-built GTA V installs, maps, type files and catalogues for the resolver and index tests.
+or-world-gta5 = { workspace = true, features = ["made-up"] }
 # The collision probe the fixture of the world index asks the ground with.
 or-world.workspace = true
 # The positions the tests of the world index place their maps at.

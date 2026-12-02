@@ -4,8 +4,7 @@
 //! ⚠ Every map here is written as the bytes the game ships one in and read back through a mount,
 //! so a test that draws nothing has read nothing: each says what it expects to draw.
 
-mod forest_fixture;
-mod world_fixture;
+use or_world_gta5::test_fixtures::{forest_fixture, world_fixture};
 
 use std::f32::consts::FRAC_PI_2;
 

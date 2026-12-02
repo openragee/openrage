@@ -2,9 +2,7 @@
 //! and an index of its own, a second start reads no archive, an archive that changed is the only
 //! one read again, and the rows joined from the sections are the index `world_index` builds itself.
 
-mod forest_fixture;
-mod hand_built;
-mod world_fixture;
+use or_world_gta5::test_fixtures::{forest_fixture, hand_built, world_fixture};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

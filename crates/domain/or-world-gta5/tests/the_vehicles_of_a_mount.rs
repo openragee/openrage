@@ -4,7 +4,7 @@
 //! ⚠ Every expected value is computed from the fixture's own lists: a vehicle's pack is the last file to state its model
 //! in the order the fixture gives its files, and a filter's answer is the fixture's rows that pass it.
 
-mod world_fixture;
+use or_world_gta5::test_fixtures::world_fixture;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

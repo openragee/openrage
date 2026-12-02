@@ -5,15 +5,12 @@
 //! its own process, so each runs in a child of this test binary that calls
 //! `or_cli::run` between two markers.
 
-#[path = "../../../domain/or-interchange/tests/baseline/mod.rs"]
-mod baseline;
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use baseline::{Key, Now};
+use or_test_support::baseline::{self, Key, Now};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
 const KIND: &str = "cli";

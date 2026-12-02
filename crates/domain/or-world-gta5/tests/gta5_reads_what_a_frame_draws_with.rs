@@ -3,9 +3,7 @@
 //! a texture through the dictionaries its own falls through to, and a map's far lights and
 //! occluders.
 
-mod forest_fixture;
-mod hand_built;
-mod world_fixture;
+use or_world_gta5::test_fixtures::{forest_fixture, hand_built, world_fixture};
 
 use std::path::Path;
 use std::sync::Arc;

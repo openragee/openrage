@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+pub mod baseline;
 pub mod ledger;
 
 pub const FIXTURE_ROOT_ENV: &str = "OPENRAGE_FIXTURES";

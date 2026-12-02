@@ -6,7 +6,7 @@
 //! takes minutes to read, so the first test to run keeps it in a file of the machine's scratch folder and the others
 //! read that file; `.config/nextest.toml` runs the tests of this binary one at a time for that.
 
-mod world_fixture;
+use or_world_gta5::test_fixtures::world_fixture;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};

@@ -3,9 +3,8 @@
 //! cut nearest first and says what it left out, and the same question asked again opens no file.
 
 mod compare;
-mod forest_fixture;
-mod hand_built;
-mod world_fixture;
+
+use or_world_gta5::test_fixtures::{forest_fixture, hand_built, world_fixture};
 
 use std::sync::Arc;
 

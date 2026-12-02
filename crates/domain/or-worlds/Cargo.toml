@@ -17,6 +17,8 @@ or-title.workspace = true
 or-maps.workspace = true
 
 [dev-dependencies]
+# Hand-built GTA V installs for the conformance kit and edit-flush tests.
+or-world-gta5 = { workspace = true, features = ["made-up"] }
 glam.workspace = true
 or-io = { workspace = true, features = ["meta"] }
 or-job.workspace = true

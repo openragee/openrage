@@ -1,14 +1,11 @@
 //! The alignment census and the structural diff, on the synthetic declarations.
 
-#[path = "../../or-io/tests/synthetic/mod.rs"]
-mod synthetic;
-
 use std::sync::Arc;
 
 use or_io::decl::{self, Aligned, Doc, Error, Gen8, Gen9, Raw, View};
 use or_io::desc::{self, FieldRepr, Pack, Pointee};
+use or_io::test_fixtures::synthetic::*;
 use or_io_verify::{census, diff};
-use synthetic::*;
 
 fn legacy() -> Pack {
     decl::describe("synthetic", "gen8", &[decl::root::<Raw<Catalogue>>]).expect("describes")

@@ -862,24 +862,15 @@ pub(super) fn face_normals(positions: &[[f32; 3]], indices: &[u16], normals: &mu
         }
     }
 }
-// ⚠ Declared here, not inside `as_recorded`: there `#[path]` resolves from
-// src/render/meshes/as_recorded/, which does not exist, and Linux refuses the path.
-#[cfg(test)]
-#[allow(dead_code)]
-#[path = "../../crates/domain/or-interchange/tests/baseline/mod.rs"]
-mod baseline;
-
 /// Every Gen8 corpus drawable uploads the geometry, and names the textures, it did when the baselines were recorded.
 #[cfg(test)]
 mod as_recorded {
-    use super::baseline;
-
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use baseline::{Key, Now};
     use or_io::decl::Gen8;
     use or_io::gta5::{File, GtaDrawable, GtaFragType, PgDictionary, RmcDrawable};
+    use or_test_support::baseline::{self, Key, Now};
     use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8, TARGET_GEN9};
 
     use super::MeshUpload;

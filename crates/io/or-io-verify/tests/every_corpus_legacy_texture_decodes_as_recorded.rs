@@ -2,15 +2,12 @@
 //! when the baseline was recorded (OD-TEXTURE-DIGESTS): the check that
 //! outlives the compiled reader it was first held to.
 
-#[path = "../../../domain/or-interchange/tests/baseline/mod.rs"]
-mod baseline;
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use baseline::{Key, Now};
 use or_io::codec::texture::decode_level;
 use or_io::gta5::{gen8::GrcTexture, File as _, PgDictionary};
+use or_test_support::baseline::{self, Key, Now};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
 const KIND: &str = "texture";

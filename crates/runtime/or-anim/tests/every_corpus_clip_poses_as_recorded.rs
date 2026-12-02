@@ -3,19 +3,16 @@
 //! duration, and the decoded value of each DOF the player does not bind at
 //! each of its animation's frames.
 
-#[path = "../../../domain/or-interchange/tests/baseline/mod.rs"]
-mod baseline;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use baseline::{Key, Now};
 use or_anim::{clip, ClipBinding, ClipPlayer, Skeleton};
 use or_io::codec::anim::{track, DofDecoder};
 use or_io::gta5::{
     CrAnimation, CrBoneData, CrClipAny, CrClipDictionary, CrSkeletonData, File as _, Vec4V,
 };
+use or_test_support::baseline::{self, Key, Now};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
 const KIND: &str = "pose";

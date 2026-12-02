@@ -3299,11 +3299,16 @@ name = "or-plugin"
 version = "0.2.0"
 dependencies = [
  "or-io",
+ "or-plugin-guest",
  "or-test-support",
  "serde_json",
  "wasmi",
  "wat",
 ]
+
+[[package]]
+name = "or-plugin-guest"
+version = "0.2.0"
 
 [[package]]
 name = "or-project"
@@ -3523,6 +3528,7 @@ dependencies = [
  "or-test-support",
  "or-title",
  "or-world",
+ "or-world-gta5",
  "serde",
  "serde_json",
  "tempfile",

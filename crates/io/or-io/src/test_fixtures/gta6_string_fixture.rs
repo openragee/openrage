@@ -1,15 +1,14 @@
 //! A GTA VI table-form PSO whose root holds one `StringHash`, its text in the enciphered category-1
 //! `LSNS` run, and a key snapshot whose string tables are synthetic and of the shape the encrypt side
-//! inverts, so a save that enciphers a new text is tested with no game byte. Shared by the app's and
-//! the CLI's tests.
+//! inverts, so a save that enciphers a new text is tested with no game byte.
 
-use or_io::container::rpf::GtaViKeys;
-use or_io::meta::binary::pso::string_blob::CATEGORY_1_RUN;
-use or_io::meta::instance::HashedString;
-use or_io::meta::Value;
+use crate::container::rpf::GtaViKeys;
+use crate::meta::binary::pso::string_blob::CATEGORY_1_RUN;
+use crate::meta::instance::HashedString;
+use crate::meta::Value;
 
 /// The text the document's run holds and its member names.
-pub(crate) const HELD: &str = "zq_held";
+pub const HELD: &str = "zq_held";
 
 const ROOT: u32 = 0x1111_0001;
 const MEMBER: u32 = 0x2222_0000;
@@ -28,7 +27,7 @@ fn mix8(b: u8) -> u8 {
 
 /// An `ORGTAVIK` snapshot with no index or content key and a string section of synthetic tables:
 /// permutation maps and invertible round tables. Never the real material.
-pub(crate) fn string_keys() -> GtaViKeys {
+pub fn string_keys() -> GtaViKeys {
     let mut out = b"ORGTAVIK".to_vec();
     out.extend(1u32.to_le_bytes()); // version
     out.extend(0x4342u32.to_le_bytes()); // CBC mode tag
@@ -80,11 +79,11 @@ fn frame(out: &mut Vec<u8>, ident: &[u8; 4], content: &[u8]) {
 
 /// The table-form document: one root of one `StringHash` holding [`HELD`], whose text is the one
 /// string of its category-1 run, enciphered with `keys`.
-pub(crate) fn document(keys: &GtaViKeys) -> Vec<u8> {
+pub fn document(keys: &GtaViKeys) -> Vec<u8> {
     let mut psin = [ROOT.to_le_bytes(), 4u32.to_le_bytes()].concat();
     psin.extend([0xAA; 8]);
     psin.extend([0x70; 8]);
-    psin.extend(or_io::string_hash(HELD.as_bytes()).to_le_bytes());
+    psin.extend(crate::string_hash(HELD.as_bytes()).to_le_bytes());
     psin.resize(40, 0);
     let mut lsch = [ROOT.to_le_bytes(), 0x5151_5151u32.to_le_bytes()].concat();
     lsch.extend([0, 3, 0, 0, 0, 0, 0, 0]);
@@ -123,7 +122,7 @@ pub(crate) fn document(keys: &GtaViKeys) -> Vec<u8> {
 }
 
 /// The 32-bit hash a `StringHash` value holds.
-pub(crate) fn hash_of(value: &Value) -> Option<u32> {
+pub fn hash_of(value: &Value) -> Option<u32> {
     match value {
         Value::Hash(h) => Some(h.hash),
         Value::String(s) => Some(HashedString::from_xml_text(s).hash),

@@ -14,10 +14,6 @@ use super::extract_job::{ExtractItem, OnClash};
 use super::gta6_resource_save::EditedSave;
 use super::{AppState, DocumentId};
 
-#[cfg(test)]
-#[path = "../../crates/tools/or-cli/src/gta6_string_fixture.rs"]
-mod string_fixture;
-
 #[path = "gta6_data_xml_splice.rs"]
 pub(super) mod splice;
 
@@ -345,8 +341,8 @@ mod tests {
 
     /// The table-form document whose category-1 run is enciphered, its root's text set to `text`.
     fn with_a_text(text: &str) -> (Vec<u8>, crate::state::MetaDocument, Arc<GtaViKeys>) {
-        let keys = super::string_fixture::string_keys();
-        let doc = super::string_fixture::document(&keys);
+        let keys = or_io::test_fixtures::gta6_string_fixture::string_keys();
+        let doc = or_io::test_fixtures::gta6_string_fixture::document(&keys);
         let mut meta = crate::state::MetaDocument::from_bytes(doc.clone());
         let parsed = meta.parsed.as_mut().expect("it parsed");
         parsed.instance.fields[0].1 = Value::String(text.into());
@@ -356,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_new_text_in_a_document_with_an_enciphered_run_saves_and_reads_back_named() {
-        use super::string_fixture::{hash_of, HELD};
+        use or_io::test_fixtures::gta6_string_fixture::{hash_of, HELD};
         let (_, meta, keys) = with_a_text("zq_new");
         let saved = super::meta_bytes(&meta, || Some(keys.clone())).expect("it saves");
         let strings = crate::state::DocumentStrings::of(&saved, || Some(keys.clone()));

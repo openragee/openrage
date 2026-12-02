@@ -5,9 +5,8 @@
 //! the change sets of the packs leave in the game.
 
 mod compare;
-mod forest_fixture;
-mod hand_built;
-mod world_fixture;
+
+use or_world_gta5::test_fixtures::{forest_fixture, hand_built, world_fixture};
 
 use std::path::Path;
 use std::sync::Arc;

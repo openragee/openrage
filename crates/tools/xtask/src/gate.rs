@@ -19,7 +19,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::affected::{self, Scope, Workspace};
 use crate::git;
-use crate::slow_tier::SlowTier;
+use crate::slow_tier::{SlowTier, WORKSPACE_SOURCE_SCANS};
 use crate::tiers;
 
 /// A binary of the default tier still running after this is ended and named.
@@ -112,7 +112,7 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Scope::Workspace => vec!["--workspace".to_string()],
-        Scope::Packages(packages) => {
+        Scope::Packages { packages, .. } => {
             let names: Vec<&str> = packages.iter().map(String::as_str).collect();
             println!("checking what the change touches: {}", names.join(", "));
             packages
@@ -154,13 +154,30 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     // in five, and it changes which crates are built for the host alone:
     // `or-io-macros`' own tests then fail to link (`undefined symbol:
     // core::unicode::unicode_data::white_space::WHITESPACE_MAP`).
-    let Some((binaries, ledger)) = build(&root, &selection)? else {
+    let Some((mut binaries, ledger)) = build(&root, &selection)? else {
         if let Some(clippy) = &mut clippy {
             clippy.kill()?;
             clippy.wait()?;
         }
         return Ok(ExitCode::FAILURE);
     };
+    // ⚠ Workspace-wide source-scanning tests live in lower crates (`or-io`,
+    // `or-test-support`) and walk `crates/` and `src/`. An edit to `src/` or a
+    // higher crate does not put those crates in `selection`, so build the
+    // missing scan binaries with `--workspace --test ...` (unifying features
+    // with the workspace so `or-io` is never compiled twice).
+    let extra_scans = missing_source_scans(&scope, &binaries);
+    if !extra_scans.is_empty() {
+        let scan_selection = source_scan_selection(&extra_scans);
+        let Some((scan_binaries, _)) = build(&root, &scan_selection)? else {
+            if let Some(clippy) = &mut clippy {
+                clippy.kill()?;
+                clippy.wait()?;
+            }
+            return Ok(ExitCode::FAILURE);
+        };
+        binaries.extend(scan_binaries);
+    }
     let built = started.elapsed();
 
     let tier = SlowTier::read(&root)?;
@@ -187,7 +204,9 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     let run_or_io_docs = filters.is_empty()
         && match &scope {
             Scope::Workspace => true,
-            Scope::Packages(pkgs) => pkgs.iter().any(|p| p == "or-io" || p == "or-io-macros"),
+            Scope::Packages { packages, .. } => {
+                packages.iter().any(|p| p == "or-io" || p == "or-io-macros")
+            }
             Scope::Nothing => false,
         };
     let docs_ok = if run_or_io_docs {
@@ -481,9 +500,104 @@ fn what_failed(log: &Path) -> String {
     out
 }
 
+/// Workspace-wide source-scanning test targets not yet in `built` when a `.rs` file changed.
+fn missing_source_scans(scope: &Scope, built: &[Binary]) -> Vec<&'static str> {
+    let Scope::Packages {
+        rust_changed: true, ..
+    } = scope
+    else {
+        return Vec::new();
+    };
+    WORKSPACE_SOURCE_SCANS
+        .iter()
+        .filter(|(package, test)| {
+            let id = format!("{package}::{test}");
+            !built.iter().any(|b| b.id == id)
+        })
+        .map(|(_, test)| *test)
+        .collect()
+}
+
+/// Cargo selection that builds only `tests` while keeping workspace feature unification.
+fn source_scan_selection(tests: &[&str]) -> Vec<String> {
+    std::iter::once("--workspace".to_string())
+        .chain(
+            tests
+                .iter()
+                .flat_map(|test| ["--test".to_string(), (*test).to_string()]),
+        )
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+
+    fn binary(id: &str) -> Binary {
+        Binary {
+            id: id.to_string(),
+            package: id.split("::").next().unwrap_or(id).to_string(),
+            package_dir: PathBuf::new(),
+            executable: PathBuf::new(),
+            only: None,
+            one_at_a_time: false,
+            without: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_rust_edit_in_the_app_still_adds_every_workspace_source_scan() {
+        let scope = Scope::Packages {
+            packages: BTreeSet::from(["openrage".to_string()]),
+            rust_changed: true,
+        };
+        let built = [binary("openrage::bin/openrage")];
+        let missing = missing_source_scans(&scope, &built);
+        let expected: Vec<&str> = WORKSPACE_SOURCE_SCANS.iter().map(|(_, t)| *t).collect();
+        assert_eq!(missing, expected);
+        assert_eq!(
+            source_scan_selection(&missing),
+            [
+                "--workspace",
+                "--test",
+                "a_paging_base_is_named_and_never_spelled",
+                "--test",
+                "what_still_names_the_envelope",
+                "--test",
+                "no_test_leaves_a_folder_in_the_temporary_folder",
+                "--test",
+                "the_ledger_is_the_only_way_to_skip",
+            ]
+        );
+    }
+
+    #[test]
+    fn already_built_scans_and_non_rust_or_workspace_runs_add_nothing_extra() {
+        let scope = Scope::Packages {
+            packages: BTreeSet::from(["or-io".to_string(), "openrage".to_string()]),
+            rust_changed: true,
+        };
+        let built = [
+            binary("or-io::a_paging_base_is_named_and_never_spelled"),
+            binary("or-io::what_still_names_the_envelope"),
+        ];
+        assert_eq!(
+            missing_source_scans(&scope, &built),
+            [
+                "no_test_leaves_a_folder_in_the_temporary_folder",
+                "the_ledger_is_the_only_way_to_skip",
+            ]
+        );
+
+        let docs_only = Scope::Packages {
+            packages: BTreeSet::from(["openrage".to_string()]),
+            rust_changed: false,
+        };
+        assert!(missing_source_scans(&docs_only, &[]).is_empty());
+        assert!(missing_source_scans(&Scope::Workspace, &[]).is_empty());
+    }
 
     #[test]
     fn a_passing_run_is_counted_from_its_summary_lines() {

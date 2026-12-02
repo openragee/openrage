@@ -1,8 +1,6 @@
 //! A GTA V install built by hand: maps, type files, a manifest and bounds written as the bytes the
 //! game ships them in, put in archives and mounted with no game present.
 
-#![allow(dead_code)]
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -160,7 +158,7 @@ pub fn placing_map_bytes(name: &str, spec: &MapSpec, placed: &[Placed]) -> Vec<u
             entity.set("position", Value::Vec3(placed.position));
             entity.set(
                 "rotation",
-                Value::Vec4(or_world_gta5::Placement::Entity.store(turn)),
+                Value::Vec4(crate::Placement::Entity.store(turn)),
             );
             Value::Pointer(Some(Box::new(entity)))
         })
@@ -292,7 +290,7 @@ const MODELS_PSC: &str = r#"<?xml version="1.0"?>
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArchetypeSpec {
     pub name: &'static str,
-    pub kind: or_world_gta5::ArchetypeKind,
+    pub kind: crate::ArchetypeKind,
     pub span: Span,
     /// `bsCentre` and `bsRadius`.
     pub sphere: ([f32; 3], f32),
@@ -312,7 +310,7 @@ impl ArchetypeSpec {
         let centre = [0, 1, 2].map(|axis| (span.0[axis] + span.1[axis]) * 0.5);
         Self {
             name,
-            kind: or_world_gta5::ArchetypeKind::Base,
+            kind: crate::ArchetypeKind::Base,
             span,
             sphere: (centre, (span.1[0] - span.0[0]).abs()),
             lod_dist: 100.0,
@@ -338,9 +336,9 @@ pub fn typed_bytes(name: &str, archetypes: &[ArchetypeSpec]) -> Vec<u8> {
     };
     let items = archetypes.iter().map(|spec| {
         let mut arch = MetaInstance::new(match spec.kind {
-            or_world_gta5::ArchetypeKind::Base => "CBaseArchetypeDef",
-            or_world_gta5::ArchetypeKind::Time => "CTimeArchetypeDef",
-            or_world_gta5::ArchetypeKind::Mlo => "CMloArchetypeDef",
+            crate::ArchetypeKind::Base => "CBaseArchetypeDef",
+            crate::ArchetypeKind::Time => "CTimeArchetypeDef",
+            crate::ArchetypeKind::Mlo => "CMloArchetypeDef",
         });
         arch.set("lodDist", Value::Float(f64::from(spec.lod_dist)));
         arch.set("bbMin", Value::Vec3(spec.span.0));
@@ -353,9 +351,9 @@ pub fn typed_bytes(name: &str, archetypes: &[ArchetypeSpec]) -> Vec<u8> {
         arch.set("drawableDictionary", hashed(spec.drawable_dictionary));
         arch.set("assetName", hashed(spec.asset_name));
         match spec.kind {
-            or_world_gta5::ArchetypeKind::Base => {}
-            or_world_gta5::ArchetypeKind::Time => arch.set("timeFlags", Value::UInt(0)),
-            or_world_gta5::ArchetypeKind::Mlo => {
+            crate::ArchetypeKind::Base => {}
+            crate::ArchetypeKind::Time => arch.set("timeFlags", Value::UInt(0)),
+            crate::ArchetypeKind::Mlo => {
                 arch.set("mloFlags", Value::UInt(0));
                 arch.set("entities", held(&spec.entities));
                 let mut set = MetaInstance::new("CMloEntitySet");
@@ -582,7 +580,7 @@ pub fn mount(root: &Path) -> MountedGame {
 
 /// A source that counts what an index asks of it, by root archive.
 pub struct Counting<'a> {
-    pub source: &'a dyn or_world_gta5::WorldSource,
+    pub source: &'a dyn crate::WorldSource,
     /// How often each archive's entries were listed.
     pub listed: std::cell::RefCell<Vec<u32>>,
     /// How many files of each archive were opened, whole or by their front.
@@ -590,7 +588,7 @@ pub struct Counting<'a> {
 }
 
 impl<'a> Counting<'a> {
-    pub fn new(source: &'a dyn or_world_gta5::WorldSource) -> Self {
+    pub fn new(source: &'a dyn crate::WorldSource) -> Self {
         let archives = source.archives().len();
         Self {
             source,
@@ -605,12 +603,12 @@ impl<'a> Counting<'a> {
     }
 }
 
-impl or_world_gta5::WorldSource for Counting<'_> {
+impl crate::WorldSource for Counting<'_> {
     fn identity(&self) -> String {
         self.source.identity()
     }
 
-    fn archives(&self) -> Vec<or_world_gta5::world_index::Archive> {
+    fn archives(&self) -> Vec<crate::world_index::Archive> {
         self.source.archives()
     }
 
@@ -633,7 +631,7 @@ impl or_world_gta5::WorldSource for Counting<'_> {
         self.source.patch_of(archive)
     }
 
-    fn switching(&self) -> or_world_gta5::world_index::Switching {
+    fn switching(&self) -> crate::world_index::Switching {
         self.source.switching()
     }
 }
@@ -650,7 +648,7 @@ fn winners(game: &MountedGame, extension: &str) -> std::collections::BTreeMap<St
 /// [`winners`] among the files the game holds, as the change sets of the mount's packs leave its archives: a file of an archive that is off, and a map a pack's copy stands in for or a change set invalidates by name, is the copy of no name.
 // ⚠ How an archive stands and which map a copy stands in for are asked of the index's own `Switching` and `Copies`: what is held here is that the index names the last copy the game holds, by a walk that is not the index's.
 fn winners_held(game: &MountedGame, extension: &str) -> std::collections::BTreeMap<String, String> {
-    use or_world_gta5::world_index::{Copies, Switching};
+    use crate::world_index::{Copies, Switching};
     let switching = Switching::of(game);
     if extension != ".ymap" {
         return winners_where(game, extension, &|_, own| switching.holds(own));
@@ -766,12 +764,12 @@ pub struct Held {
 /// Hold the index of the install at `root`, kept in `file`, to everything a mount of it lists: once
 /// built with no kept file, and once from the file by a mount made anew.
 pub fn held_to_its_mount(mount: &dyn Fn() -> MountedGame, root: &Path, file: &Path) -> Held {
-    use or_world_gta5::world_index::{refresh, KeptState};
-    use or_world_gta5::WorldSource as _;
+    use crate::world_index::{refresh, KeptState};
+    use crate::WorldSource as _;
     use std::collections::BTreeMap;
 
     let game = mount();
-    let source = or_world_gta5::MountedWorld::new(&game, root);
+    let source = crate::MountedWorld::new(&game, root);
     let counting = Counting::new(&source);
     let started = std::time::Instant::now();
     let (index, report) = refresh(&counting, file);
@@ -853,7 +851,7 @@ pub fn held_to_its_mount(mount: &dyn Fn() -> MountedGame, root: &Path, file: &Pa
     for map in index.maps() {
         for carried in index.bounds_of_map(map.hash) {
             // An interior's bound states its box about the interior, which is no position.
-            if carried.via == or_world_gta5::Via::ManifestInterior {
+            if carried.via == crate::Via::ManifestInterior {
                 continue;
             }
             let Some(bound) = carried.bound else { continue };
@@ -898,7 +896,7 @@ pub fn held_to_its_mount(mount: &dyn Fn() -> MountedGame, root: &Path, file: &Pa
 
     // A second start reads the kept index and opens nothing.
     let game = mount();
-    let source = or_world_gta5::MountedWorld::new(&game, root);
+    let source = crate::MountedWorld::new(&game, root);
     let counting = Counting::new(&source);
     let started = std::time::Instant::now();
     let (again, report) = refresh(&counting, file);
@@ -945,24 +943,21 @@ pub struct ModelsHeld {
 }
 
 /// Find up to `handful` models of `source` by their own names, spread over the names its files state, and hold each placement listed to the entity at that index of the map file it names, read again here.
-pub fn models_held_to_their_maps(
-    source: &dyn or_world_gta5::WorldSource,
-    handful: usize,
-) -> ModelsHeld {
-    use or_world_gta5::find::{
+pub fn models_held_to_their_maps(source: &dyn crate::WorldSource, handful: usize) -> ModelsHeld {
+    use crate::find::{
         find, names_of, place_maps, placements_of, Asked, Budget, Detail, Install, Rank,
         SearchNames,
     };
 
-    let (index, _) = or_world_gta5::WorldIndex::build(source, None);
+    let (index, _) = crate::WorldIndex::build(source, None);
     let (catalogue, names) = names_of(source);
     let search = SearchNames::new(&index, &names);
-    let mut placements = or_world_gta5::PlacementIndex::new();
+    let mut placements = crate::PlacementIndex::new();
     place_maps(&index, source, &mut placements);
     let mut named: Vec<(String, u32)> = (index.archetypes())
         .filter(|archetype| {
             let mut placed = placements.of(archetype.name).iter();
-            placed.any(|placement| placement.placed != or_world_gta5::placement::Placed::GrassBatch)
+            placed.any(|placement| placement.placed != crate::placement::Placed::GrassBatch)
         })
         .filter_map(|archetype| {
             let flavour = or_io::names::HashFlavour::CaseFolding;
@@ -1029,12 +1024,11 @@ pub fn models_held_to_their_maps(
             let (tree, _) =
                 or_io::meta::binary::parse_meta_binary_full(library, &bytes, &mut diags)
                     .expect("the map reads");
-            let data = or_world_gta5::MapData::new(&tree).expect("a map");
+            let data = crate::MapData::new(&tree).expect("a map");
             // The index is a place in the array as the file holds it, where a pointer to nothing has one too.
-            let array =
-                or_world_gta5::field::array_at(data.instance(), or_world_gta5::keys::ENTITIES);
-            let entity = array.get(at).and_then(or_world_gta5::field::as_struct);
-            let entity = entity.map(or_world_gta5::Entity::new);
+            let array = crate::field::array_at(data.instance(), crate::keys::ENTITIES);
+            let entity = array.get(at).and_then(crate::field::as_struct);
+            let entity = entity.map(crate::Entity::new);
             let entity = entity.unwrap_or_else(|| panic!("{} has no entity {at}", map.logical));
             let which = format!("{name} in {} at {at}", map.logical);
             assert_eq!(entity.archetype(), *hash, "{which}");
@@ -1101,7 +1095,7 @@ fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> 
 }
 
 /// Read every map and type file `game` would load and say what they state beside `index`.
-pub fn stated_by_the_files(game: &MountedGame, index: &or_world_gta5::WorldIndex) -> Stated {
+pub fn stated_by_the_files(game: &MountedGame, index: &crate::WorldIndex) -> Stated {
     use or_io::meta::binary::parse_meta_binary_full;
     use or_io::meta::{DecodeGaps, ErrorMode};
     use std::collections::HashMap;
@@ -1120,7 +1114,7 @@ pub fn stated_by_the_files(game: &MountedGame, index: &or_world_gta5::WorldIndex
     // A map's name, its parent and each interior it places, with where.
     let read = each(&maps, |(_, logical)| {
         let root = parsed(logical)?;
-        let map = or_world_gta5::MapData::new(&root)?;
+        let map = crate::MapData::new(&root)?;
         let interiors: Vec<(u32, glam::Vec3)> = (map.entities())
             .filter(|entity| entity.is_interior_instance())
             .map(|entity| (entity.archetype(), entity.position()))
@@ -1150,7 +1144,7 @@ pub fn stated_by_the_files(game: &MountedGame, index: &or_world_gta5::WorldIndex
     let type_files: Vec<(String, String)> = winners_held(game, ".ytyp").into_iter().collect();
     let read = each(&type_files, |(_, logical)| {
         let root = parsed(logical)?;
-        let types = or_world_gta5::MapTypes::new(&root)?;
+        let types = crate::MapTypes::new(&root)?;
         let rows = types.archetypes().filter(|a| a.name() != 0).map(|a| {
             let now: Declared = (
                 a.bounds().map(|bounds| (bounds.min, bounds.max)),
@@ -1260,14 +1254,14 @@ pub struct NodesHeld {
 /// place at `scale` units a metre, over the static collision `index` names.
 pub fn ground_at_the_road_nodes(
     game: &MountedGame,
-    index: &or_world_gta5::WorldIndex,
-    source: &dyn or_world_gta5::WorldSource,
+    index: &crate::WorldIndex,
+    source: &dyn crate::WorldSource,
     scale: (f32, f32),
     every: usize,
 ) -> NodesHeld {
     use or_world::collision::GroundProbe;
 
-    let mut world = or_world_gta5::WorldCollision::new(index, source, 512 << 20);
+    let mut world = crate::WorldCollision::new(index, source, 512 << 20);
     // A step up and a step down: ground the probe meets is ground within a step of the node.
     let probe = GroundProbe {
         max_rise: STEP,

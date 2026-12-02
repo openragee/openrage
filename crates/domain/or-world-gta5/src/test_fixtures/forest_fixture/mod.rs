@@ -1,21 +1,18 @@
 //! Maps, type files and a manifest written with what a level-of-detail forest reads of them: each
 //! entity's link, level and distances, an interior's entities, an archetype's files and a group's gate.
 
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 
 use or_io::meta::canonical;
 use or_io::meta::instance::HashedString;
 use or_io::meta::{build_library, write_meta_binary, BinaryFormat, MetaInstance, Value};
-use or_world_gta5::world_forest::{interior_key, Model, NoModel};
-use or_world_gta5::world_index::Map;
-use or_world_gta5::{WorldForest, WorldIndex};
-
 use or_world::streaming::{NodeId, NodeState, View};
-use or_world_gta5::WorldState;
 
-use crate::world_fixture::{write_archive, Span};
+use crate::world_forest::{interior_key, Model, NoModel};
+use crate::world_index::Map;
+use crate::{WorldForest, WorldIndex, WorldState};
+
+use super::world_fixture::{write_archive, Span};
 
 /// The members a forest reads of a map, a type file and a manifest, and no other.
 const PSC: &str = r#"<?xml version="1.0"?>

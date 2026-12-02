@@ -1,12 +1,12 @@
 //! An RPF9 archive laid out by hand and its table enciphered under a synthetic white-box key, so the
 //! verbs' tests read, extract and search an archive with no game byte in it.
 
-use or_io::container::rpf::gta6_chunk_table::{author, Chunk, Table as ChunkTable};
-use or_io::container::rpf::{
+use crate::container::rpf::gta6_chunk_table::{author, Chunk, Table as ChunkTable};
+use crate::container::rpf::{
     GtaViKeys, Rpf9Builder, Rpf9Toc, GROUP_CHUNK_RECORD, GROUP_CONTENT_HASH, GROUP_ENTRY_ROW,
     GROUP_NAME32, GROUP_NAME64, RPF9_MAGIC,
 };
-use or_io::gta6::hash::{name_hash32, name_hash64};
+use crate::gta6::hash::{name_hash32, name_hash64};
 
 const REGISTRY_ID: u64 = 0xDEAD_BEEF_0200_0000;
 const KEY_ID: u32 = 0xDEAD_BEEF;
@@ -82,14 +82,14 @@ fn snapshot() -> Vec<u8> {
 }
 
 /// The keys the fixture's tables are enciphered under.
-pub(super) fn keys() -> GtaViKeys {
+pub fn keys() -> GtaViKeys {
     GtaViKeys::parse(&snapshot()).expect("the synthetic snapshot parses")
 }
 
 /// An entry's body: raw bytes (class `0xFF`), bytes stored as one zlib stream at its best level,
 /// whose `78 DA` head the body reader finds (class `0xFF`), a whole nested archive (class `0x00`), or
 /// chunks, each `(inflated bytes, deflated?)`, 16-aligned under a mode-3 `0xe0c1` table (class `0xFF`).
-pub(super) enum Body {
+pub enum Body {
     Raw(Vec<u8>),
     Zlib(Vec<u8>),
     Nested(Vec<u8>),
@@ -130,7 +130,7 @@ type Stored = (u64, Vec<u8>, u64, Option<Vec<Chunk>>);
 /// 5, 6 and 9) in 0x150 bytes of metadata, the columns row24, name64, name32 and `0xe0c1` in the main
 /// region and `0xb6f5` external, bodies `GAP` apart, and a names heap. Each entry is named by the
 /// hashes of its path. `0xe0c1` holds a cell per chunked entry only, its descriptors after every cell.
-pub(super) fn archive(entries: &[(&str, Body)]) -> Vec<u8> {
+pub fn archive(entries: &[(&str, Body)]) -> Vec<u8> {
     let n = entries.len();
     let stored: Vec<Stored> = entries
         .iter()
@@ -288,7 +288,7 @@ pub(super) fn archive(entries: &[(&str, Body)]) -> Vec<u8> {
 
 /// A PSO document whose `LSNS` holds `text` in one clear run, closed by `CHKS` stating its length, so
 /// the body reader finds its end.
-pub(super) fn pso(text: &str) -> Vec<u8> {
+pub fn pso(text: &str) -> Vec<u8> {
     let frame = |body: &mut Vec<u8>, ident: &[u8; 4], content: &[u8]| {
         body.extend_from_slice(ident);
         body.extend_from_slice(&(content.len() as u32 + 8).to_be_bytes());

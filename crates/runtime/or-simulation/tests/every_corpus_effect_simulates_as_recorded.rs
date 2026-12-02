@@ -2,18 +2,15 @@
 //! the baseline was recorded: the manager's snapshot after a fixed run of
 //! fixed ticks, set up as the app sets up its preview.
 
-#[path = "../../../domain/or-interchange/tests/baseline/mod.rs"]
-mod baseline;
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use baseline::{Key, Now};
 use or_io::gta5::particle::PtxFxList;
 use or_simulation::manager::{rules_of, EmitterSnapshot, SnapshotFrame};
 use or_simulation::point::{PointBuffer, PointFlags};
 use or_simulation::{build, PreviewTarget, PtfxManager};
+use or_test_support::baseline::{self, Key, Now};
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
 const KIND: &str = "simulation";

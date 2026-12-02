@@ -1,14 +1,12 @@
 //! The file half of the D16 target, run on a copy of each staged Legacy
 //! `.ytd` so the corpus is never written.
 
-#[path = "../../or-io/examples/the_target/sample.rs"]
-mod sample;
-
 use std::path::{Path, PathBuf};
 
 use or_io::codec::texture::{save_png, RgbaImage};
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::{File, GtaDrawable, PgDictionary};
+use or_io::test_fixtures::the_target_sample as sample;
 use or_io::Generation;
 use or_io_verify::gates;
 

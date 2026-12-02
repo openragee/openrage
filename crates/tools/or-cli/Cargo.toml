@@ -68,6 +68,8 @@ tracing-subscriber.workspace = true
 ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
+# Hand-built GTA V installs, maps and type files for the world and maps verb tests.
+or-world-gta5 = { workspace = true, features = ["made-up"] }
 # The map bodies built by hand the entity verbs are tested on.
 or-world-gta6 = { workspace = true, features = ["made-up"] }
 # The made-up tables file and coded bodies the texture pack tests list and export.

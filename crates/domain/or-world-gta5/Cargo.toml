@@ -24,9 +24,17 @@ serde.workspace = true
 serde_json.workspace = true
 # A sealed index of an archive's rows is a zlib stream, whose checksum says it is whole.
 flate2.workspace = true
+# Scratch folders the made-up fixtures remove when they end.
+tempfile = { workspace = true, optional = true }
+
+[features]
+# Hand-built GTA V installs, maps, type files and catalogues for tests in crates above.
+made-up = ["dep:tempfile"]
 
 [dev-dependencies]
 or-test-support.workspace = true
+# Integration tests use this crate's own made-up fixtures.
+or-world-gta5 = { path = ".", features = ["made-up"] }
 # The fixtures of this crate's own suites write maps, type files, manifests and bounds as the
 # bytes the game ships them in.
 or-io = { workspace = true, features = ["meta"] }

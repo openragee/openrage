@@ -4,8 +4,7 @@
 //! ⚠ Every expected value is computed from the fixture's own lists, and each test says how many
 //! things it compared: an index that named nothing would agree with a mount that listed nothing.
 
-#[path = "../../or-world-gta5/tests/world_fixture/mod.rs"]
-mod world_fixture;
+use or_world_gta5::test_fixtures::world_fixture;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

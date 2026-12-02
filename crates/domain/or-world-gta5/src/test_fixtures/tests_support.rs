@@ -5,7 +5,7 @@ use or_io::meta::instance::value::HashedString;
 use or_io::meta::{MetaInstance, Value};
 use or_title::vfs::EntryFacts;
 
-use or_world_gta5::catalogue::Catalogue;
+use crate::catalogue::Catalogue;
 
 /// A catalogue over a list of logical paths, as a mount would produce them.
 pub fn catalogue_of(paths: &[&str]) -> Catalogue {

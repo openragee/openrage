@@ -367,11 +367,281 @@ pub(super) fn absorb(into: &mut Project, from: &mut Project) {
     mine.foreign.append(&mut theirs.foreign);
 }
 
+/// The most local cells a single bounded in-place write spans before it is treated as escaping.
+const MAX_LOCAL_SPAN: u32 = 256;
+
+/// What a bounded in-place write through an address touches.
+enum WriteSpan {
+    /// Zero bytes written.
+    None,
+    /// Inclusive range of local cells `[first..=last]`.
+    Locals(u32, u32),
+    /// A single-cell temporary variable.
+    Temp(Var),
+}
+
+/// Peels 64-bit casts, source sugar and pointer moves down to an `AddrOf`, for read-only derefs.
+fn peeled_addrof(mut e: &Expr) -> Option<*const Expr> {
+    for _ in 0..MAX_DEPTH {
+        match e {
+            Expr::AddrOf { .. } => return Some(std::ptr::from_ref(e)),
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            }
+            | Expr::ByteOffset { addr: inner, .. } => e = inner,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The bounded frame cells written by `bytes` bytes at `offset` past `addr`, where `addr` is a
+/// local's or temporary's address moved only by constant non-negative counts.
+fn local_write_span(addr: &Expr, offset: u32, bytes: u32) -> Option<(*const Expr, WriteSpan)> {
+    let mut e = addr;
+    let mut moved: u64 = 0;
+    for _ in 0..MAX_DEPTH {
+        match e {
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            } => e = inner,
+            Expr::ByteOffset {
+                addr: inner,
+                offset: by,
+            } => match &**by {
+                Expr::Const(c) if c.bits < 0x8000_0000 => {
+                    moved = moved.checked_add(c.bits)?;
+                    e = inner;
+                }
+                _ => return None,
+            },
+            Expr::AddrOf { var, cell } => {
+                let total = moved.checked_add(u64::from(offset))?;
+                let ptr = std::ptr::from_ref(e);
+                return match *var {
+                    Var::Local(n) => {
+                        let start = u64::from(n)
+                            .checked_add(u64::from(*cell))?
+                            .checked_mul(8)?
+                            .checked_add(total)?;
+                        if bytes == 0 {
+                            return Some((ptr, WriteSpan::None));
+                        }
+                        let first = u32::try_from(start / 8).ok()?;
+                        let last =
+                            u32::try_from(start.checked_add(u64::from(bytes - 1))? / 8).ok()?;
+                        Some((ptr, WriteSpan::Locals(first, last)))
+                    }
+                    Var::Value { .. } | Var::Stack { .. } if *cell == 0 => {
+                        if total.checked_add(u64::from(bytes))? > 8 {
+                            return None;
+                        }
+                        match bytes == 0 {
+                            true => Some((ptr, WriteSpan::None)),
+                            false => Some((ptr, WriteSpan::Temp(*var))),
+                        }
+                    }
+                    _ => None,
+                };
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The bounded in-place write span of `stmt`, where `stmt` writes only through a bounded local or
+/// temporary address.
+fn stmt_write_span(stmt: &Stmt) -> Option<(*const Expr, WriteSpan)> {
+    match stmt {
+        Stmt::ZeroBytes { addr, bytes } => local_write_span(addr, 0, *bytes),
+        Stmt::Store {
+            kind, addr, offset, ..
+        } => local_write_span(addr, *offset, kind.bytes()),
+        Stmt::StoreBytes {
+            addr,
+            offset,
+            bytes,
+            ..
+        } => local_write_span(addr, *offset, *bytes),
+        Stmt::StepI32 { addr, offset, .. } => local_write_span(addr, *offset, 4),
+        _ => None,
+    }
+}
+
+/// Marks `AddrOf` nodes inside `top` that are consumed only by read-only derefs or boxing (`Load`,
+/// `LoadBytes`, `box_at`, `bytes_equal_*`).
+fn mark_read_only_addrofs(top: &Expr, accounted: &mut BTreeSet<*const Expr>) {
+    top.walk(&mut |e| match e {
+        Expr::Load { addr, .. } | Expr::LoadBytes { addr, .. } => {
+            if let Some(ptr) = peeled_addrof(addr) {
+                accounted.insert(ptr);
+            }
+        }
+        Expr::Call {
+            callee: Callee::Intrinsic { name, .. },
+            args,
+            ..
+        } if name == "box_at"
+            || name.starts_with("box_at<")
+            || name.starts_with("bytes_equal_") =>
+        {
+            for arg in args {
+                if let Some(ptr) = peeled_addrof(arg) {
+                    accounted.insert(ptr);
+                }
+            }
+        }
+        _ => {}
+    });
+}
+
+/// Whether an intrinsic is pure, read-only, or boxing and therefore cannot write an escaped local.
+fn intrinsic_read_only(name: &str) -> bool {
+    let base = name.split('<').next().unwrap_or(name);
+    let converts = base.split_once("_to_").is_some_and(|(from, to)| {
+        Scalar::from_name(from).is_some() && Scalar::from_name(to).is_some()
+    });
+    let family = ["abs_", "min_", "max_", "clamp_", "packed_vector_"]
+        .iter()
+        .any(|prefix| base.starts_with(*prefix));
+    converts
+        || family
+        || base.starts_with("array_get_")
+        || base.starts_with("bytes_equal_")
+        || matches!(
+            base,
+            "array_length"
+                | "array_element_address"
+                | "try_cast"
+                | "cast"
+                | "box"
+                | "box_at"
+                | "stack_alloc_zeroed"
+                | "lerp_f32"
+                | "sign_f32"
+                | "round_half_up_f32"
+                | "sinf"
+                | "cosf"
+                | "tanf"
+                | "asinf"
+                | "acosf"
+                | "atanf"
+                | "atan2f"
+                | "sqrtf"
+                | "powf"
+                | "floorf"
+                | "ceilf"
+        )
+}
+
+/// Which local and temporary addresses in a function escape versus only perform bounded in-place
+/// reads or writes.
+#[derive(Default)]
+struct LocalAddresses {
+    /// The lowest local cell whose address escapes (not accounted for by a read-only or bounded
+    /// in-place access); locals at or above this may be aliased by pointers.
+    escaping_lowest_local: Option<u32>,
+    /// Individual local cells written by a bounded in-place statement (`ZeroBytes`, `Store`, etc.).
+    written_locals: BTreeSet<u32>,
+    /// Temporaries whose address escapes.
+    escaping_temps: BTreeSet<Var>,
+    /// Temporaries written by a bounded in-place statement.
+    written_temps: BTreeSet<Var>,
+}
+
+impl LocalAddresses {
+    fn of(f: &cfg::Function) -> LocalAddresses {
+        let mut info = LocalAddresses::default();
+        let mut accounted: BTreeSet<*const Expr> = BTreeSet::new();
+        for block in &f.cfg.blocks {
+            for stmt in &block.stmts {
+                accounted.clear();
+                if let Some((ptr, span)) = stmt_write_span(stmt) {
+                    match span {
+                        WriteSpan::None => {
+                            accounted.insert(ptr);
+                        }
+                        WriteSpan::Locals(first, last)
+                            if last.saturating_sub(first) <= MAX_LOCAL_SPAN =>
+                        {
+                            accounted.insert(ptr);
+                            for cell in first..=last {
+                                info.written_locals.insert(cell);
+                            }
+                        }
+                        WriteSpan::Temp(var) => {
+                            accounted.insert(ptr);
+                            info.written_temps.insert(var);
+                        }
+                        WriteSpan::Locals(..) => {}
+                    }
+                }
+                stmt.each_expr(&mut |top| mark_read_only_addrofs(top, &mut accounted));
+                stmt.each_expr(&mut |top| info.note_escapes(top, &accounted));
+            }
+            if let Some(top) = block.term.expr() {
+                accounted.clear();
+                mark_read_only_addrofs(top, &mut accounted);
+                info.note_escapes(top, &accounted);
+            }
+        }
+        info
+    }
+
+    fn note_escapes(&mut self, top: &Expr, accounted: &BTreeSet<*const Expr>) {
+        top.walk(&mut |e| {
+            let Expr::AddrOf { var, .. } = e else {
+                return;
+            };
+            if accounted.contains(&std::ptr::from_ref(e)) {
+                return;
+            }
+            match *var {
+                Var::Local(n) => {
+                    self.escaping_lowest_local =
+                        Some(self.escaping_lowest_local.map_or(n, |low| low.min(n)));
+                }
+                Var::Value { .. } | Var::Stack { .. } => {
+                    self.escaping_temps.insert(*var);
+                }
+                Var::Param(_) | Var::Global { .. } => {}
+            }
+        });
+    }
+
+    /// Whether an escaping pointer in the function may alias `var`.
+    fn escapes(&self, var: Var) -> bool {
+        match var {
+            Var::Local(n) => self.escaping_lowest_local.is_some_and(|low| n >= low),
+            Var::Value { .. } | Var::Stack { .. } => self.escaping_temps.contains(&var),
+            Var::Param(_) | Var::Global { .. } => true,
+        }
+    }
+
+    /// Whether `var` is written only by direct assignments (neither escaped nor written in place).
+    fn sealed(&self, var: Var) -> bool {
+        match var {
+            Var::Local(n) => !self.escapes(var) && !self.written_locals.contains(&n),
+            Var::Value { .. } | Var::Stack { .. } => {
+                !self.escapes(var) && !self.written_temps.contains(&var)
+            }
+            Var::Param(_) | Var::Global { .. } => false,
+        }
+    }
+}
+
 /// One reading of a function for what its arguments are made of.
 struct Reading<'f> {
     head: &'f Head,
     /// The parameter cells that may no longer hold what the caller handed: assigned, or at or past one whose address is taken.
     changed: BTreeSet<u32>,
+    /// What local and temporary addresses escape versus stay bounded in place.
+    addresses: LocalAddresses,
     /// What each variable only its assignments write is made of, over all of them; `None` where it may be anything.
     vars: HashMap<Var, Option<BTreeSet<Source>>>,
 }
@@ -383,21 +653,15 @@ impl<'f> Reading<'f> {
         if let Some(low) = body.lowest_param {
             changed.extend(low..head.params.max(low));
         }
+        let addresses = LocalAddresses::of(f);
         let one = |var: &Var| {
             head.vars
                 .get(var)
                 .is_none_or(|info| info.width == Width::Cell)
         };
         // ⚠ Only a variable nothing but an assignment writes: a local at or past one whose
-        // address is taken, or a temporary whose address is, may be written through it.
-        let sealed = |var: &Var| {
-            let alone = match var {
-                Var::Local(n) => body.lowest_local.is_none_or(|low| *n < low),
-                Var::Value { .. } | Var::Stack { .. } => !body.addressed.contains(var),
-                Var::Param(_) | Var::Global { .. } => false,
-            };
-            alone && one(var)
-        };
+        // address escapes, one written in place through its address, or a temporary so reached,
+        // may be written outside direct assignments.
         let mut sets: Vec<(Var, Option<&Expr>)> = Vec::new();
         for stmt in f.cfg.blocks.iter().flat_map(|block| &block.stmts) {
             match stmt {
@@ -415,10 +679,11 @@ impl<'f> Reading<'f> {
         let mut reading = Reading {
             head,
             changed,
+            addresses,
             vars: HashMap::new(),
         };
         for (target, _) in &sets {
-            let held = sealed(target).then(BTreeSet::new);
+            let held = (reading.addresses.sealed(*target) && one(target)).then(BTreeSet::new);
             reading.vars.insert(*target, held);
         }
         // Each round only adds to what a variable is made of, or makes it anything: the least
@@ -448,8 +713,26 @@ impl<'f> Reading<'f> {
         reading
     }
 
-    /// What `e` may be made of; `None` where it may be anything, empty where it is null alone.
+    fn is_one_cell(&self, var: Var) -> bool {
+        self.head
+            .vars
+            .get(&var)
+            .is_none_or(|info| info.width == Width::Cell)
+    }
+
+    /// What `e` may be made of using function-wide facts alone; `None` where it may be anything, empty where it is null alone.
     fn sources(&self, e: &Expr, depth: u32) -> Option<BTreeSet<Source>> {
+        self.sources_with(e, None, depth)
+    }
+
+    /// What `e` may be made of, consulting intra-block `reaching` values before falling back to
+    /// function-wide `self.vars`; `None` where it may be anything, empty where it is null alone.
+    fn sources_with(
+        &self,
+        e: &Expr,
+        reaching: Option<&HashMap<Var, Option<BTreeSet<Source>>>>,
+        depth: u32,
+    ) -> Option<BTreeSet<Source>> {
         if depth > MAX_DEPTH {
             return None;
         }
@@ -461,15 +744,14 @@ impl<'f> Reading<'f> {
             | Expr::Cast {
                 to: Scalar::I64 | Scalar::U64,
                 e: inner,
-            } => self.sources(inner, d),
-            Expr::Select { then, els, .. } => union(self.sources(then, d)?, self.sources(els, d)?),
+            } => self.sources_with(inner, reaching, d),
+            Expr::Select { then, els, .. } => union(
+                self.sources_with(then, reaching, d)?,
+                self.sources_with(els, reaching, d)?,
+            ),
             Expr::NewObject(ty) => one(Source::Made(TypeKey::of(ty)?)),
             Expr::Var(var @ Var::Param(n)) => {
-                let whole = self
-                    .head
-                    .vars
-                    .get(var)
-                    .is_none_or(|info| info.width == Width::Cell);
+                let whole = self.is_one_cell(*var);
                 (whole && !self.changed.contains(n)).then(|| BTreeSet::from([Source::Param(*n)]))
             }
             Expr::Var(
@@ -479,11 +761,7 @@ impl<'f> Reading<'f> {
                     statics,
                 },
             ) => {
-                let whole = self
-                    .head
-                    .vars
-                    .get(var)
-                    .is_none_or(|info| info.width == Width::Cell);
+                let whole = self.is_one_cell(*var);
                 whole.then(|| {
                     BTreeSet::from([Source::Global {
                         program: *program,
@@ -492,7 +770,10 @@ impl<'f> Reading<'f> {
                     }])
                 })
             }
-            Expr::Var(var) => self.vars.get(var).cloned().flatten(),
+            Expr::Var(var) => match reaching.and_then(|map| map.get(var)) {
+                Some(held) => held.clone(),
+                None => self.vars.get(var).cloned().flatten(),
+            },
             Expr::Call {
                 callee,
                 returns: None | Some(1),
@@ -507,7 +788,7 @@ impl<'f> Reading<'f> {
                     (Some(ty), _) => one(Source::Cast(ty)),
                     (None, [array, _]) if name == ELEMENT => {
                         let mut held = BTreeSet::new();
-                        for of in self.sources(array, d)? {
+                        for of in self.sources_with(array, reaching, d)? {
                             if chain(&of) >= MAX_CHAIN {
                                 return None;
                             }
@@ -525,7 +806,7 @@ impl<'f> Reading<'f> {
                 offset,
             } => {
                 let mut fields = BTreeSet::new();
-                for of in self.sources(addr, d)? {
+                for of in self.sources_with(addr, reaching, d)? {
                     if chain(&of) >= MAX_CHAIN {
                         return None;
                     }
@@ -538,6 +819,223 @@ impl<'f> Reading<'f> {
             }
             _ => plain(self.head, e).map(|source| BTreeSet::from([source])),
         }
+    }
+
+    /// Walks `e` in left-to-right execution order while updating intra-block `reaching` state on
+    /// side-effecting calls, invoking `on_ref` for function references and `on_call` for calls.
+    fn walk_expr_exec<'e>(
+        &self,
+        e: &'e Expr,
+        reaching: &mut HashMap<Var, Option<BTreeSet<Source>>>,
+        on_ref: &mut impl FnMut(&'e Expr),
+        on_call: &mut impl FnMut(&'e Expr, &'e Callee, &'e [Expr], Vec<Option<BTreeSet<Source>>>),
+        record_call_args: bool,
+    ) {
+        match e {
+            Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::GuidEmpty
+            | Expr::AddrOf { .. }
+            | Expr::ZeroSlots(_)
+            | Expr::NewObject(_)
+            | Expr::BuiltinFunctionRef { .. }
+            | Expr::StringConstant { .. }
+            | Expr::BuiltinGlobal(_) => {}
+            Expr::FunctionRef { .. } => on_ref(e),
+            Expr::VirtualFunctionRef { receiver, .. } => {
+                self.walk_expr_exec(receiver, reaching, on_ref, on_call, record_call_args);
+                on_ref(e);
+            }
+            Expr::Cell { base: inner, .. }
+            | Expr::Sugar { e: inner, .. }
+            | Expr::Cast { e: inner, .. }
+            | Expr::Truth(inner)
+            | Expr::Unary { e: inner, .. }
+            | Expr::Load { addr: inner, .. }
+            | Expr::LoadBytes { addr: inner, .. }
+            | Expr::ExtractBytes { value: inner, .. }
+            | Expr::NewArray { len: inner, .. } => {
+                self.walk_expr_exec(inner, reaching, on_ref, on_call, record_call_args);
+            }
+            Expr::Binary { l, r, .. } => {
+                self.walk_expr_exec(l, reaching, on_ref, on_call, record_call_args);
+                self.walk_expr_exec(r, reaching, on_ref, on_call, record_call_args);
+            }
+            Expr::ByteOffset { addr, offset } => {
+                self.walk_expr_exec(addr, reaching, on_ref, on_call, record_call_args);
+                self.walk_expr_exec(offset, reaching, on_ref, on_call, record_call_args);
+            }
+            Expr::Select { cond, then, els } => {
+                self.walk_expr_exec(cond, reaching, on_ref, on_call, record_call_args);
+                let mut els_reaching = reaching.clone();
+                self.walk_expr_exec(then, reaching, on_ref, on_call, record_call_args);
+                self.walk_expr_exec(els, &mut els_reaching, on_ref, on_call, record_call_args);
+                // Only escaped vars could have been invalidated by a call in either branch.
+                reaching.retain(|var, _| els_reaching.contains_key(var));
+            }
+            Expr::Cells(items) => {
+                for item in items {
+                    self.walk_expr_exec(item, reaching, on_ref, on_call, record_call_args);
+                }
+            }
+            Expr::Vector3(items) => {
+                for item in items.iter() {
+                    self.walk_expr_exec(item, reaching, on_ref, on_call, record_call_args);
+                }
+            }
+            Expr::Call { callee, args, .. } => {
+                let delegate_ctor = matches!(
+                    (callee, args.as_slice()),
+                    (Callee::Builtin { .. }, [_, _, Expr::FunctionRef { .. }])
+                );
+                let tracked_call = record_call_args
+                    && (delegate_ctor
+                        || key_of(self.head.program, callee).is_some()
+                        || matches!(callee, Callee::Virtual { .. }));
+                let mut arg_sources = if tracked_call {
+                    Vec::with_capacity(args.len())
+                } else {
+                    Vec::new()
+                };
+                for arg in args {
+                    self.walk_expr_exec(arg, reaching, on_ref, on_call, record_call_args);
+                    if tracked_call {
+                        arg_sources.push(self.sources_with(arg, Some(reaching), 0));
+                    }
+                }
+                if tracked_call {
+                    on_call(e, callee, args, arg_sources);
+                }
+                if !matches!(callee, Callee::Intrinsic { name, .. } if intrinsic_read_only(name)) {
+                    reaching.retain(|var, _| !self.addresses.escapes(*var));
+                }
+            }
+        }
+    }
+
+    /// Updates intra-block `reaching` after `stmt`'s expressions have been evaluated and its write
+    /// takes effect.
+    fn apply_stmt_write(
+        &self,
+        stmt: &Stmt,
+        reaching: &mut HashMap<Var, Option<BTreeSet<Source>>>,
+        assigned_sources: Vec<Option<BTreeSet<Source>>>,
+    ) {
+        let clear_target = |reaching: &mut HashMap<Var, Option<BTreeSet<Source>>>,
+                            target: Var,
+                            cells: Option<u32>| {
+            match target {
+                Var::Local(k) => {
+                    if cells == Some(1) && self.is_one_cell(target) {
+                        reaching.insert(target, None);
+                    } else if let Some(c) = cells.filter(|c| *c > 1 && *c <= MAX_LOCAL_SPAN) {
+                        for m in k..k.saturating_add(c) {
+                            reaching.insert(Var::Local(m), None);
+                        }
+                    } else {
+                        reaching.retain(|v, _| !matches!(v, Var::Local(m) if *m >= k));
+                        reaching.insert(target, None);
+                    }
+                }
+                Var::Value { .. } | Var::Stack { .. } => {
+                    reaching.insert(target, None);
+                }
+                Var::Param(_) | Var::Global { .. } => {}
+            }
+        };
+        match stmt {
+            Stmt::Assign { target, value } => {
+                let tracked = matches!(
+                    target,
+                    Var::Local(_) | Var::Value { .. } | Var::Stack { .. }
+                );
+                let width = cells_of(value, self.head);
+                if tracked && self.is_one_cell(*target) && width.is_none_or(|n| n == 1) {
+                    let val = assigned_sources.into_iter().next().flatten();
+                    reaching.insert(*target, val);
+                } else {
+                    clear_target(reaching, *target, width);
+                }
+            }
+            Stmt::AssignMany { targets, values } => {
+                if targets.len() == values.len() {
+                    let mut sources = assigned_sources.into_iter();
+                    for (target, value) in targets.iter().zip(values) {
+                        let val = sources.next().flatten();
+                        let tracked = matches!(
+                            target,
+                            Var::Local(_) | Var::Value { .. } | Var::Stack { .. }
+                        );
+                        let width = cells_of(value, self.head);
+                        if tracked && self.is_one_cell(*target) && width.is_none_or(|n| n == 1) {
+                            reaching.insert(*target, val);
+                        } else {
+                            clear_target(reaching, *target, width);
+                        }
+                    }
+                } else {
+                    for target in targets {
+                        clear_target(reaching, *target, None);
+                    }
+                }
+            }
+            Stmt::ZeroBytes { .. }
+            | Stmt::Store { .. }
+            | Stmt::StoreBytes { .. }
+            | Stmt::StepI32 { .. } => match stmt_write_span(stmt) {
+                Some((_, WriteSpan::None)) => {}
+                Some((_, WriteSpan::Locals(first, last)))
+                    if last.saturating_sub(first) <= MAX_LOCAL_SPAN =>
+                {
+                    for m in first..=last {
+                        reaching.insert(Var::Local(m), None);
+                    }
+                }
+                Some((_, WriteSpan::Temp(var))) => {
+                    reaching.insert(var, None);
+                }
+                _ => {
+                    reaching.retain(|var, _| !self.addresses.escapes(*var));
+                }
+            },
+            Stmt::StoreF32Slots { .. } => {
+                reaching.retain(|var, _| !self.addresses.escapes(*var));
+            }
+            Stmt::Eval(_) => {}
+        }
+    }
+
+    /// Evaluates `stmt`'s expressions in execution order and applies its write to `reaching`.
+    fn step_stmt<'e>(
+        &self,
+        stmt: &'e Stmt,
+        reaching: &mut HashMap<Var, Option<BTreeSet<Source>>>,
+        on_ref: &mut impl FnMut(&'e Expr),
+        on_call: &mut impl FnMut(&'e Expr, &'e Callee, &'e [Expr], Vec<Option<BTreeSet<Source>>>),
+        record_call_args: bool,
+    ) {
+        let mut assigned_sources = Vec::new();
+        match stmt {
+            Stmt::Assign { value, .. } => {
+                self.walk_expr_exec(value, reaching, on_ref, on_call, record_call_args);
+                assigned_sources.push(self.sources_with(value, Some(reaching), 0));
+            }
+            Stmt::AssignMany { targets, values } => {
+                let paired = targets.len() == values.len();
+                for value in values {
+                    self.walk_expr_exec(value, reaching, on_ref, on_call, record_call_args);
+                    if paired {
+                        assigned_sources.push(self.sources_with(value, Some(reaching), 0));
+                    }
+                }
+            }
+            other => {
+                other.each_expr(&mut |top| {
+                    self.walk_expr_exec(top, reaching, on_ref, on_call, record_call_args);
+                });
+            }
+        }
+        self.apply_stmt_write(stmt, reaching, assigned_sources);
     }
 
     /// What every call of a function of a program, or through a virtual slot, in `f` hands each parameter cell, the fewest cells each such call hands, and the slots `f` takes a delegate of.
@@ -553,44 +1051,54 @@ impl<'f> Reading<'f> {
         let mut handled_refs: BTreeSet<*const Expr> = BTreeSet::new();
         let mut handled_counts: BTreeMap<FunctionKey, u32> = BTreeMap::new();
         let mut seen_refs: Vec<(*const Expr, FunctionKey)> = Vec::new();
-        let mut visit = |e: &Expr| {
-            if let Expr::VirtualFunctionRef { ty, slot, .. } = e {
+        let mut on_ref = |e: &Expr| match e {
+            Expr::VirtualFunctionRef { ty, slot, .. } => {
                 delegates.insert((TypeKey::of(ty), *slot));
             }
-            if let Expr::FunctionRef { program, at } = e {
+            Expr::FunctionRef { program, at } => {
                 seen_refs.push((
                     std::ptr::from_ref(e),
                     FunctionKey::new(*program, *at & FUNCTION_OFFSET),
                 ));
-                return;
             }
-            let Expr::Call { callee, args, .. } = e else {
-                return;
-            };
+            _ => {}
+        };
+        let mut on_call = |_e: &Expr,
+                           callee: &Callee,
+                           args: &[Expr],
+                           arg_sources: Vec<Option<BTreeSet<Source>>>| {
             // An instance delegate constructor binds `target` as cell 0 of the bound function.
             // Static delegates pass `null` (`0`) as target and pass caller arg 0 as cell 0, so
             // only a proved non-null target with non-empty sources closes cell 0.
             if let (
                 Callee::Builtin { ty: of, .. },
-                [object, target, bound @ Expr::FunctionRef { program: home, at }],
-            ) = (callee, args.as_slice())
+                [_object, target, bound @ Expr::FunctionRef { program: home, at }],
+            ) = (callee, args)
             {
-                let is_delegate = self.sources(object, 0).is_some_and(|from| {
-                    from.len() == 1
-                        && matches!(
-                            from.first(),
-                            Some(Source::Made(ty))
-                                if ty.builtin().is_some_and(|id| (id & !0x8000_0000) == *of)
-                        )
-                });
+                let is_delegate =
+                    arg_sources
+                        .first()
+                        .and_then(Option::as_ref)
+                        .is_some_and(|from| {
+                            from.len() == 1
+                                && matches!(
+                                    from.first(),
+                                    Some(Source::Made(ty))
+                                        if ty.builtin().is_some_and(|id| (id & !0x8000_0000) == *of)
+                                )
+                        });
                 let non_null = !matches!(target, Expr::Const(c) if c.bits == 0)
                     && cells_of(target, self.head) == Some(1)
                     && !matches!(target, Expr::Cells(_));
                 if is_delegate && non_null {
-                    if let Some(from) = self.sources(target, 0).filter(|from| !from.is_empty()) {
+                    if let Some(from) = arg_sources
+                        .get(1)
+                        .and_then(|from| from.as_ref())
+                        .filter(|from| !from.is_empty())
+                    {
                         let fn_key = FunctionKey::new(*home, *at & FUNCTION_OFFSET);
                         let held = sent.entry((To::Function(fn_key), 0)).or_default();
-                        match union(held.0.clone(), from) {
+                        match union(held.0.clone(), from.clone()) {
                             Some(joined) => held.0 = joined,
                             None => held.1 = true,
                         }
@@ -607,7 +1115,7 @@ impl<'f> Reading<'f> {
                 _ => return,
             };
             let mut at = Some(0u32);
-            for arg in args {
+            for (arg, arg_source) in args.iter().zip(arg_sources) {
                 let Some(cell) = at else {
                     break;
                 };
@@ -616,10 +1124,7 @@ impl<'f> Reading<'f> {
                 match width {
                     Some(1) if !matches!(arg, Expr::Cells(_)) => {
                         let held = sent.entry((key, cell)).or_default();
-                        match self
-                            .sources(arg, 0)
-                            .and_then(|from| union(held.0.clone(), from))
-                        {
+                        match arg_source.and_then(|from| union(held.0.clone(), from)) {
                             Some(from) => held.0 = from,
                             None => {
                                 held.1 = true;
@@ -651,11 +1156,12 @@ impl<'f> Reading<'f> {
             }
         };
         for block in &f.cfg.blocks {
+            let mut reaching: HashMap<Var, Option<BTreeSet<Source>>> = HashMap::new();
             for stmt in &block.stmts {
-                stmt.each_expr(&mut |top| top.walk(&mut visit));
+                self.step_stmt(stmt, &mut reaching, &mut on_ref, &mut on_call, true);
             }
             if let Some(e) = block.term.expr() {
-                e.walk(&mut visit);
+                self.walk_expr_exec(e, &mut reaching, &mut on_ref, &mut on_call, true);
             }
         }
         let mut raw_taken: BTreeSet<FunctionKey> = BTreeSet::new();
@@ -743,11 +1249,36 @@ impl<'f> Reading<'f> {
             return Returned::Not;
         }
         let mut held = BTreeSet::new();
+        let mut noop_ref = |_: &Expr| {};
+        let mut noop_call = |_: &Expr, _: &Callee, _: &[Expr], _: Vec<Option<BTreeSet<Source>>>| {};
         for block in &f.cfg.blocks {
             let Terminator::Return(value) = &block.term else {
                 continue;
             };
-            let given = value.as_ref().and_then(|value| self.sources(value, 0));
+            let Some(value) = value else {
+                return Returned::Vague;
+            };
+            let mut reaching: HashMap<Var, Option<BTreeSet<Source>>> = HashMap::new();
+            for stmt in &block.stmts {
+                self.step_stmt(stmt, &mut reaching, &mut noop_ref, &mut noop_call, false);
+            }
+            let top = std::ptr::from_ref(value);
+            let mut has_inner_call = false;
+            value.walk(&mut |node| {
+                if let Expr::Call { callee, .. } = node {
+                    let read_only = matches!(
+                        callee,
+                        Callee::Intrinsic { name, .. } if intrinsic_read_only(name)
+                    );
+                    if std::ptr::from_ref(node) != top && !read_only {
+                        has_inner_call = true;
+                    }
+                }
+            });
+            if has_inner_call {
+                reaching.retain(|var, _| !self.addresses.escapes(*var));
+            }
+            let given = self.sources_with(value, Some(&reaching), 0);
             match given.and_then(|given| union(held, given)) {
                 Some(joined) => held = joined,
                 None => return Returned::Vague,

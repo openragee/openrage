@@ -197,3 +197,59 @@ fn a_local_call_with_unsaid_returns_counts_as_a_handed_value() {
     assert_eq!(settle_with(Some(0)), None);
     assert_eq!(settle_with(Some(2)), None);
 }
+
+#[test]
+fn select_coalesce_method_and_property_sugars_count_as_handed_values() {
+    use crate::gta6::script::ir::{Const, ExprSugar};
+
+    let settle_first = |first: Expr| {
+        let mut project = project(Some(of(BASE)));
+        let works = function(0x200, vec![writes(8)]);
+        let caller = hands_on(0x300, first);
+        of_function(&mut project, &works);
+        of_function(&mut project, &caller);
+        settle(&mut project);
+        project.members.get(&key(0x200)).cloned()
+    };
+
+    let null = || Expr::Const(Const::i32(0));
+    let select = |then: Expr, els: Expr| Expr::Select {
+        cond: Box::new(p(0)),
+        then: Box::new(then),
+        els: Box::new(els),
+    };
+
+    assert_eq!(settle_first(select(local(0), local(1))), method(BASE));
+    assert_eq!(settle_first(select(local(0), null())), method(BASE));
+    assert_eq!(settle_first(select(null(), local(0))), method(BASE));
+    assert_eq!(
+        settle_first(Expr::sugar(ExprSugar::Coalesce, select(local(0), local(1)),)),
+        method(BASE)
+    );
+    assert_eq!(
+        settle_first(Expr::sugar(
+            ExprSugar::Method,
+            called(0x400, vec![local(0)], Some(1)),
+        )),
+        method(BASE)
+    );
+    assert_eq!(
+        settle_first(Expr::sugar(
+            ExprSugar::Property,
+            called(0x400, vec![local(0)], Some(1)),
+        )),
+        method(BASE)
+    );
+    assert_eq!(
+        settle_first(Expr::sugar(
+            ExprSugar::NullConditional,
+            select(called(0x400, vec![local(0)], Some(1)), null()),
+        )),
+        method(BASE)
+    );
+
+    // Negative cases: both arms null, or an unproved parameter in one arm.
+    assert_eq!(settle_first(select(null(), null())), None);
+    assert_eq!(settle_first(select(local(0), p(1))), None);
+    assert_eq!(settle_first(select(p(1), local(0))), None);
+}

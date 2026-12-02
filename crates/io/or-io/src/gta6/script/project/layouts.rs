@@ -34,6 +34,49 @@ use crate::gta6::script::{cfg, decode, lift};
 mod flows;
 pub use flows::{Does, Flow, Origin};
 
+/// Primitive element scalar evidence gathered from `array_get_<scalar>` and `array_set_<scalar>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrayElem {
+    /// Only an unsigned store opcode (`array_set_u8`/`u16`/`u32`), which writes signed or unsigned elements of that width.
+    Set(Scalar),
+    /// A read (`array_get_<scalar>`) or a signed/float store naming a concrete element scalar.
+    Read(Scalar),
+    /// Conflicting element scalars or a non-scalar array access (`u64`, `ref`, `value`, `slots`).
+    Conflict,
+}
+
+impl ArrayElem {
+    fn join(self, other: ArrayElem) -> ArrayElem {
+        let compat = |read: Scalar, set: Scalar| {
+            read == set
+                || matches!(
+                    (read, set),
+                    (Scalar::I8, Scalar::U8)
+                        | (Scalar::I16, Scalar::U16)
+                        | (Scalar::I32 | Scalar::F32, Scalar::U32)
+                )
+        };
+        match (self, other) {
+            (ArrayElem::Conflict, _) | (_, ArrayElem::Conflict) => ArrayElem::Conflict,
+            (ArrayElem::Read(a), ArrayElem::Read(b)) if a == b => ArrayElem::Read(a),
+            (ArrayElem::Set(a), ArrayElem::Set(b)) if a == b => ArrayElem::Set(a),
+            (ArrayElem::Read(r), ArrayElem::Set(s)) | (ArrayElem::Set(s), ArrayElem::Read(r))
+                if compat(r, s) =>
+            {
+                ArrayElem::Read(r)
+            }
+            _ => ArrayElem::Conflict,
+        }
+    }
+
+    fn scalar(self) -> Option<Scalar> {
+        match self {
+            ArrayElem::Read(s) | ArrayElem::Set(s) => Some(s),
+            ArrayElem::Conflict => None,
+        }
+    }
+}
+
 /// The rows of each type's fields, the truths of its bytes and the objects stored in its references, before they are settled.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rows {
@@ -61,6 +104,14 @@ pub struct Rows {
     pub stated_signs: BTreeMap<(TypeKey, u32), Option<Kind>>,
     /// 1-byte fields with positive non-bool numeric evidence (signed `i8` load, store of constant > 1 or arithmetic, or load used in arithmetic, ordering, shift, switch, or comparison/bitop with constant > 1), by `(base_type, offset)`.
     pub non_bool: BTreeSet<(TypeKey, u32)>,
+    /// Concrete `Kind::Array(...)` evidence from `NewArray` stores and array-typed variables, by `(base_type, offset)`; `None` on conflict or non-array store.
+    pub arrays: BTreeMap<(TypeKey, u32), Option<Kind>>,
+    /// Primitive scalar array element evidence from `array_get_<scalar>` / `array_set_<scalar>` on field loads, by `(base_type, offset)`.
+    pub array_elems: BTreeMap<(TypeKey, u32), ArrayElem>,
+    /// 8-byte fields with positive managed heap reference evidence (`StoreKind::Ref` of non-raw values, managed casts, `System.Object` uses), by `(base_type, offset)`.
+    pub managed_refs: BTreeSet<(TypeKey, u32)>,
+    /// 8-byte fields whose loaded values are raw-dereferenced (`Load`/`Store`/`ByteOffset`/array/delegate/raw-ptr intrinsics) or that interact with `void*` (`Kind::Pointer`), by `(base_type, offset)`.
+    pub raw_derefed: BTreeSet<(TypeKey, u32)>,
 }
 
 /// What code reaches through the parameters a function leaves as they were handed, and what calls hand those parameters.
@@ -826,6 +877,138 @@ fn collect_tested(e: &Expr, depth: u32, marks: &mut Vec<*const Expr>) {
     }
 }
 
+/// The .NET delegate base type name.
+const DELEGATE: &str = "System.Delegate";
+/// The .NET root reference type name.
+const OBJECT: &str = "System.Object";
+
+/// Whether `name` (resolved through `names` when available) names `System.Delegate` or `System.MulticastDelegate`.
+fn is_delegate_type_name(name: &str, names: Option<&crate::gta6::script::Names>) -> bool {
+    let resolved = names.and_then(|n| n.listed_type(name)).unwrap_or(name);
+    matches!(resolved, "System.Delegate" | "System.MulticastDelegate")
+}
+
+/// How a builtin method on `System.Delegate` types its arguments and return value.
+enum DelegateBuiltin {
+    /// `Combine` / `Remove` / `RemoveAll`: returns delegate; with 2 args, both args are delegates.
+    CombineOrRemove,
+    /// `CreateDelegate`: returns delegate.
+    ReturnsDelegate,
+    /// `Ctor` / `Invoke` / `DynamicInvoke` / `GetInvocationList` / `Clone` / getters: arg 0 is delegate.
+    FirstArg,
+    /// `op_Equality` / `op_Inequality`: with 2 args, both args are delegates.
+    BothArgs,
+}
+
+/// Recognizes builtin method paths on `System.Delegate` / `System.MulticastDelegate`.
+fn delegate_builtin(path: &str) -> Option<DelegateBuiltin> {
+    let mut parts = path.rsplit('.');
+    let method = parts.next()?;
+    let ty = parts.next()?;
+    if !matches!(ty, "Delegate" | "MulticastDelegate") {
+        return None;
+    }
+    match method {
+        "Combine" | "Remove" | "RemoveAll" => Some(DelegateBuiltin::CombineOrRemove),
+        "CreateDelegate" => Some(DelegateBuiltin::ReturnsDelegate),
+        "Ctor"
+        | "Invoke"
+        | "DynamicInvoke"
+        | "GetInvocationList"
+        | "Clone"
+        | "get_HasSingleTarget"
+        | "get_Target"
+        | "get_Method" => Some(DelegateBuiltin::FirstArg),
+        "op_Equality" | "op_Inequality" => Some(DelegateBuiltin::BothArgs),
+        _ => None,
+    }
+}
+
+/// The primitive element scalar an array intrinsic reads or writes, excluding 64-bit integer
+/// accesses (`i64` / `u64`) which also serve reference arrays. Returns `(scalar, is_set)`.
+fn array_scalar(name: &str) -> Option<(Scalar, bool)> {
+    let (rest, is_set) = match name.strip_prefix("array_get_") {
+        Some(rest) => (rest, false),
+        None => (name.strip_prefix("array_set_")?, true),
+    };
+    let scalar = Scalar::from_name(rest)?;
+    match scalar {
+        Scalar::I8
+        | Scalar::U8
+        | Scalar::I16
+        | Scalar::U16
+        | Scalar::I32
+        | Scalar::U32
+        | Scalar::F32
+        | Scalar::F64 => Some((scalar, is_set)),
+        Scalar::I64 | Scalar::U64 => None,
+    }
+}
+
+/// The concrete `Kind::Array(...)` created by `Expr::NewArray { ty, .. }`, matching `passes::types`.
+fn new_array_kind(ty: &crate::gta6::script::ir::VmType, project: Option<&Project>) -> Option<Kind> {
+    if ty.name.is_empty() {
+        return None;
+    }
+    if let Some(key) = TypeKey::of(ty) {
+        if waits(key) {
+            return None;
+        }
+        if project.is_some_and(|p| p.types.get(&key).is_some_and(|f| f.parameters > 0)) {
+            return None;
+        }
+    }
+    let element = match ty.flags & VALUE != 0 {
+        true => Kind::Value {
+            ty: ty.name.clone(),
+            cells: ty.byte_size.div_ceil(8).max(1),
+        },
+        false => Kind::Object(ty.name.clone()),
+    };
+    Some(Kind::Array(Box::new(element)))
+}
+
+/// Merges one concrete array observation for a field; conflicting kinds or `None` poison to `None`.
+fn note_array(
+    map: &mut BTreeMap<(TypeKey, u32), Option<Kind>>,
+    place: (TypeKey, u32),
+    kind: Option<Kind>,
+) {
+    match map.get_mut(&place) {
+        None => {
+            map.insert(place, kind);
+        }
+        Some(slot @ Some(_)) if *slot != kind => *slot = None,
+        Some(_) => {}
+    }
+}
+
+/// Merges one primitive array element observation for a field.
+fn note_array_elem(
+    map: &mut BTreeMap<(TypeKey, u32), ArrayElem>,
+    place: (TypeKey, u32),
+    elem: ArrayElem,
+) {
+    map.entry(place)
+        .and_modify(|held| *held = held.join(elem))
+        .or_insert(elem);
+}
+
+/// Peels 64-bit casts and source sugar off `e`.
+fn peel_ref(mut e: &Expr) -> &Expr {
+    for _ in 0..MAX_ORIGIN_DEPTH {
+        match e {
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            } => e = inner,
+            _ => break,
+        }
+    }
+    e
+}
+
 /// One reading of a function for the fields its accesses show.
 struct Seen<'a> {
     bases: &'a BTreeMap<Var, TypeKey>,
@@ -833,6 +1016,8 @@ struct Seen<'a> {
     elements: &'a BTreeMap<Var, TypeKey>,
     /// The settled project of a second reading, whose fields of object types a base's loads go through; `None` in the first.
     project: Option<&'a Project>,
+    /// Optional names table for resolving builtin delegate/native names.
+    names: Option<&'a crate::gta6::script::Names>,
     /// The types among the bases' that are held in place: a base of one points at the value's first byte, where its first field lies.
     values: &'a BTreeSet<TypeKey>,
     head: &'a Head,
@@ -863,6 +1048,24 @@ struct Seen<'a> {
     copies: BTreeMap<Var, (Var, u32)>,
     /// What the function reaches through and hands on of its parameters, in a second reading.
     calls: Calls,
+    /// Builtin type ids structurally proved to be `System.Delegate` in this function.
+    delegate_builtins: BTreeSet<u32>,
+    /// Variables proved to hold a `System.Delegate` (or null) in this function.
+    delegates: BTreeSet<Var>,
+    /// Variables holding a single concrete `Kind::Array(...)` (or null) in this function.
+    made_arrays: BTreeMap<Var, Kind>,
+    /// Single-assignment variables assigned an 8-byte load of `(base_ty, offset)`.
+    single_field_loads: BTreeMap<Var, (TypeKey, u32)>,
+    /// All 8-byte `(base_ty, offset)` field loads flowing into each variable (for `raw_derefed`).
+    field_loads: BTreeMap<Var, Vec<(TypeKey, u32)>>,
+    /// Concrete `Kind::Array(...)` observations for fields; `None` poisons the field.
+    field_arrays: Vec<((TypeKey, u32), Option<Kind>)>,
+    /// Primitive scalar array element observations for fields.
+    field_array_elems: Vec<((TypeKey, u32), ArrayElem)>,
+    /// 8-byte fields with positive managed heap reference evidence.
+    managed_refs: Vec<(TypeKey, u32)>,
+    /// 8-byte fields raw-dereferenced or interacting with `Kind::Pointer`.
+    raw_derefed: Vec<(TypeKey, u32)>,
 }
 
 impl Seen<'_> {
@@ -1562,6 +1765,260 @@ impl Seen<'_> {
         }
     }
 
+    /// Effective path of a builtin call, resolving through `self.names` when available.
+    fn builtin_path<'b>(&'b self, path: &'b str, ty: u32, method: u32) -> &'b str {
+        self.names
+            .and_then(|n| n.builtin(ty, method))
+            .unwrap_or(path)
+    }
+
+    /// Whether `ty` is `System.Delegate` (by name, `self.names`, or structural delegate ctor proof).
+    fn is_delegate_vmtype(&self, ty: &crate::gta6::script::ir::VmType) -> bool {
+        if is_delegate_type_name(&ty.name, self.names) {
+            return true;
+        }
+        ty.id & BUILTIN != 0 && self.delegate_builtins.contains(&(ty.id & !BUILTIN))
+    }
+
+    /// Whether `e` evaluates to a `System.Delegate` (or conditional delegate / null).
+    fn is_delegate_expr(&self, e: &Expr) -> bool {
+        self.is_delegate_at(e, 0)
+    }
+
+    fn is_delegate_at(&self, e: &Expr, depth: u32) -> bool {
+        if depth > MAX_ORIGIN_DEPTH {
+            return false;
+        }
+        let d = depth + 1;
+        match peel_ref(e) {
+            Expr::NewObject(ty) => self.is_delegate_vmtype(ty),
+            Expr::Var(var) => self.delegates.contains(var),
+            Expr::Call {
+                callee: Callee::Builtin { path, ty, method },
+                returns: None | Some(1),
+                ..
+            } => matches!(
+                delegate_builtin(self.builtin_path(path, *ty, *method)),
+                Some(DelegateBuiltin::CombineOrRemove | DelegateBuiltin::ReturnsDelegate)
+            ),
+            Expr::Select { then, els, .. } => {
+                let a = self.is_delegate_at(then, d);
+                let b = self.is_delegate_at(els, d);
+                (a && (b || is_zero(peel_ref(els)))) || (b && is_zero(peel_ref(then)))
+            }
+            _ => false,
+        }
+    }
+
+    /// The concrete `Kind::Array(...)` of `value`, if `value` is a `NewArray` or array-typed variable.
+    fn stored_array(&self, value: &Expr) -> Option<Kind> {
+        self.stored_array_at(value, 0)
+    }
+
+    fn stored_array_at(&self, value: &Expr, depth: u32) -> Option<Kind> {
+        if depth > MAX_ORIGIN_DEPTH {
+            return None;
+        }
+        let d = depth + 1;
+        match peel_ref(value) {
+            Expr::NewArray { ty, .. } => new_array_kind(ty, self.project),
+            Expr::Var(var) => self.made_arrays.get(var).cloned(),
+            Expr::Select { then, els, .. } => {
+                let a = self.stored_array_at(then, d);
+                let b = self.stored_array_at(els, d);
+                match (a, b) {
+                    (Some(a), Some(b)) if a == b => Some(a),
+                    (Some(a), None) if is_zero(peel_ref(els)) => Some(a),
+                    (None, Some(b)) if is_zero(peel_ref(then)) => Some(b),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a non-array concrete managed object/string/box that must poison array typing.
+    fn is_non_array_concrete(&self, value: &Expr) -> bool {
+        match peel_ref(value) {
+            Expr::NewObject(_) | Expr::StringConstant { .. } => true,
+            Expr::Call {
+                callee: Callee::Intrinsic { name, .. },
+                returns: Some(1),
+                ..
+            } => {
+                name.starts_with("box<")
+                    || name == "box_at"
+                    || name.starts_with("box_at<")
+                    || name == "weak_reference"
+                    || name.starts_with("try_cast<")
+                    || name.starts_with("cast<")
+            }
+            Expr::Var(var) => self
+                .head
+                .vars
+                .get(var)
+                .is_some_and(|info| matches!(info.kind, Kind::Object(_) | Kind::String)),
+            _ => false,
+        }
+    }
+
+    /// Whether `value` carries raw-pointer evidence (`AddrOf`, `ByteOffset`, raw-ptr intrinsics, or `Kind::Pointer` param/result/var).
+    fn is_raw_ptr_expr(&self, value: &Expr) -> bool {
+        self.is_raw_ptr_at(value, 0)
+    }
+
+    fn is_raw_ptr_at(&self, value: &Expr, depth: u32) -> bool {
+        if depth > MAX_ORIGIN_DEPTH {
+            return false;
+        }
+        let d = depth + 1;
+        match peel_ref(value) {
+            Expr::AddrOf { .. } | Expr::ByteOffset { .. } => true,
+            Expr::Select { then, els, .. } => {
+                self.is_raw_ptr_at(then, d) || self.is_raw_ptr_at(els, d)
+            }
+            Expr::Call { callee, .. } => match callee {
+                Callee::Intrinsic { name, .. } => matches!(
+                    name.as_str(),
+                    "stack_alloc_zeroed"
+                        | "stack_address"
+                        | "array_element_address"
+                        | "byte_offset"
+                ),
+                Callee::Local { .. } | Callee::Import { .. } => {
+                    self.project.is_some_and(|project| {
+                        signatures::key_of(self.head.program, callee).is_some_and(|key| {
+                            project.signatures.get(&key).is_some_and(|sig| {
+                                signatures::settled(sig)
+                                    && sig.returns == 1
+                                    && sig.result == Kind::Pointer
+                            })
+                        })
+                    })
+                }
+                Callee::Virtual { ty, slot, .. } => self.project.is_some_and(|project| {
+                    TypeKey::of_name(ty).and_then(|key| project.slot_result(key, *slot))
+                        == Some(&Kind::Pointer)
+                }),
+                Callee::Native { hash, rva, .. } => self.names.is_some_and(|names| {
+                    let hash = match *hash {
+                        0 => names.native_hashes.get(rva).copied().unwrap_or(0),
+                        h => h,
+                    };
+                    names
+                        .native_signature(hash)
+                        .and_then(|s| s.result.as_ref())
+                        .is_some_and(|r| r.cells == 1 && r.kind == Kind::Pointer)
+                }),
+                _ => false,
+            },
+            Expr::Var(var) => {
+                if let Var::Param(cell) = var {
+                    let own = FunctionKey::new(self.head.program, self.head.at);
+                    if self.project.is_some_and(|project| {
+                        project.signatures.get(&own).is_some_and(|sig| {
+                            signatures::settled(sig)
+                                && signatures::param_at(sig, *cell)
+                                    .and_then(|n| sig.params.get(n))
+                                    .is_some_and(|p| p.cells == 1 && p.kind == Kind::Pointer)
+                        })
+                    }) {
+                        return true;
+                    }
+                }
+                self.project.is_some()
+                    && self
+                        .head
+                        .vars
+                        .get(var)
+                        .is_some_and(|info| info.kind == Kind::Pointer)
+            }
+            _ => false,
+        }
+    }
+
+    /// Direct or single-assignment 8-byte field place loaded by `e`.
+    fn single_field_place(&self, e: &Expr) -> Option<(TypeKey, u32)> {
+        match peel_ref(e) {
+            Expr::Load {
+                ty: Scalar::U64 | Scalar::I64,
+                addr,
+                offset,
+            } => {
+                let (key, at, links, false) = self.place(addr, *offset, 8)? else {
+                    return None;
+                };
+                (links.is_empty() && key != UNTYPED && at >= self.start(key)).then_some((key, at))
+            }
+            Expr::Var(var) => self.single_field_loads.get(var).copied(),
+            _ => None,
+        }
+    }
+
+    /// All 8-byte field places `(base_ty, offset)` that may flow into `e` (including multi-assigned locals).
+    fn field_places(&self, e: &Expr) -> Vec<(TypeKey, u32)> {
+        let mut out = Vec::new();
+        self.collect_field_places(e, 0, &mut out);
+        out
+    }
+
+    fn collect_field_places(&self, e: &Expr, depth: u32, out: &mut Vec<(TypeKey, u32)>) {
+        if depth > MAX_ORIGIN_DEPTH {
+            return;
+        }
+        let d = depth + 1;
+        match peel_ref(e) {
+            Expr::Load {
+                ty: Scalar::U64 | Scalar::I64,
+                addr,
+                offset,
+            } => {
+                if let Some((key, at, links, false)) = self.place(addr, *offset, 8) {
+                    if links.is_empty() && key != UNTYPED && at >= self.start(key) {
+                        out.push((key, at));
+                    }
+                }
+            }
+            Expr::Var(var) => {
+                if let Some(places) = self.field_loads.get(var) {
+                    out.extend(places.iter().copied());
+                }
+            }
+            Expr::Select { then, els, .. } => {
+                self.collect_field_places(then, d, out);
+                self.collect_field_places(els, d, out);
+            }
+            _ => {}
+        }
+    }
+
+    /// Marks all 8-byte fields flowing into `e` as raw-dereferenced (ineligible for `System.Object`).
+    fn mark_raw_deref(&mut self, e: &Expr) {
+        let places = self.field_places(e);
+        self.raw_derefed.extend(places);
+    }
+
+    /// Marks all 8-byte fields flowing into `e` as having positive managed-reference evidence.
+    fn mark_managed_ref(&mut self, e: &Expr) {
+        let places = self.field_places(e);
+        self.managed_refs.extend(places);
+    }
+
+    /// Records `System.Delegate` on the 8-byte field directly (or via single-assignment copy) read by `e`.
+    fn note_delegate_field(&mut self, e: &Expr) {
+        if let Some((key, offset)) = self.single_field_place(e) {
+            self.rows.push((
+                key,
+                FieldFacts {
+                    offset,
+                    bytes: 8,
+                    kind: Kind::Object(DELEGATE.to_owned()),
+                },
+            ));
+            self.field_arrays.push(((key, offset), None));
+        }
+    }
+
     fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Store {
@@ -1570,6 +2027,7 @@ impl Seen<'_> {
                 offset,
                 value,
             } => {
+                self.mark_raw_deref(addr);
                 let zero = matches!(value, Expr::Const(c) if c.bits == 0);
                 if *kind == StoreKind::U8 {
                     let truth = self.is_truth(value);
@@ -1582,6 +2040,11 @@ impl Seen<'_> {
                 }
                 if matches!(kind, StoreKind::U64) && !zero {
                     self.covering_store(addr, *offset, 8);
+                    if let Some((key, at, links, false)) = self.place(addr, *offset, 8) {
+                        if links.is_empty() && key != UNTYPED && at >= self.start(key) {
+                            self.raw_derefed.push((key, at));
+                        }
+                    }
                 }
                 let held = match kind {
                     StoreKind::Ref => {
@@ -1590,7 +2053,27 @@ impl Seen<'_> {
                             None => self.held_as(addr, *offset, value),
                         }
                         self.reference_store(addr, *offset, value);
-                        Kind::Pointer
+                        let is_del = self.is_delegate_expr(value);
+                        if let Some((key, at, links, false)) = self.place(addr, *offset, 8) {
+                            if links.is_empty() && key != UNTYPED && at >= self.start(key) {
+                                if self.is_raw_ptr_expr(value) {
+                                    self.raw_derefed.push((key, at));
+                                } else {
+                                    self.managed_refs.push((key, at));
+                                }
+                                if is_del {
+                                    self.field_arrays.push(((key, at), None));
+                                } else if let Some(arr_kind) = self.stored_array(value) {
+                                    self.field_arrays.push(((key, at), Some(arr_kind)));
+                                } else if !zero && self.is_non_array_concrete(value) {
+                                    self.field_arrays.push(((key, at), None));
+                                }
+                            }
+                        }
+                        match is_del {
+                            true => Kind::Object(DELEGATE.to_owned()),
+                            false => Kind::Pointer,
+                        }
                     }
                     // Eight zero bytes clear a reference as well as a number.
                     StoreKind::U64 if !zero => Kind::U64,
@@ -1606,18 +2089,26 @@ impl Seen<'_> {
                 bytes,
                 ..
             } => {
+                self.mark_raw_deref(addr);
                 if *bytes == 1 {
                     self.truth(addr, *offset, false);
                 }
                 self.covering_store(addr, *offset, *bytes);
                 self.field(addr, *offset, *bytes, whole(*bytes));
             }
-            Stmt::ZeroBytes { addr, bytes } => self.field(addr, 0, *bytes, whole(*bytes)),
+            Stmt::ZeroBytes { addr, bytes } => {
+                self.mark_raw_deref(addr);
+                self.field(addr, 0, *bytes, whole(*bytes));
+            }
             // One up or down is arithmetic, which is listed signed.
-            Stmt::StepI32 { addr, offset, .. } => self.field(addr, *offset, 4, Kind::I32),
+            Stmt::StepI32 { addr, offset, .. } => {
+                self.mark_raw_deref(addr);
+                self.field(addr, *offset, 4, Kind::I32);
+            }
             Stmt::Assign { .. } => self.kept(stmt),
             // Floats one after another, as many as the value has cells: no width is stated.
-            Stmt::StoreF32Slots { .. } | Stmt::AssignMany { .. } | Stmt::Eval(_) => {}
+            Stmt::StoreF32Slots { addr, .. } => self.mark_raw_deref(addr),
+            Stmt::AssignMany { .. } | Stmt::Eval(_) => {}
         }
         self.lends(Some(stmt), &tops_of(stmt));
         stmt.each_expr(&mut |top| self.expr(top));
@@ -1628,6 +2119,7 @@ impl Seen<'_> {
         self.handed(top);
         top.walk(&mut |e| match e {
             Expr::Load { ty, addr, offset } => {
+                self.mark_raw_deref(addr);
                 if ty.bytes() == 1 {
                     let tested = self.tested.contains(&std::ptr::from_ref(e));
                     self.truth(addr, *offset, tested);
@@ -1647,7 +2139,11 @@ impl Seen<'_> {
                 addr,
                 offset,
                 bytes,
-            } => self.field(addr, *offset, *bytes, whole(*bytes)),
+            } => {
+                self.mark_raw_deref(addr);
+                self.field(addr, *offset, *bytes, whole(*bytes));
+            }
+            Expr::ByteOffset { addr, .. } => self.mark_raw_deref(addr),
             Expr::Unary {
                 op: UnOp::Neg | UnOp::BitNot,
                 e,
@@ -1685,21 +2181,164 @@ impl Seen<'_> {
                     BinOp::LogicalAnd | BinOp::LogicalOr => {}
                 }
             }
-            Expr::Call { callee, args, .. } if through_first(callee) => {
-                if let Some(first) = args.first() {
-                    self.reference(first);
-                    if let Callee::Virtual { ty, .. } = callee {
-                        self.receiver(first, ty);
+            Expr::Call { callee, args, .. } => {
+                if through_first(callee) {
+                    if let Some(first) = args.first() {
+                        self.reference(first);
+                        if let Callee::Virtual { ty, .. } = callee {
+                            self.receiver(first, ty);
+                        }
                     }
                 }
-            }
-            Expr::Call {
-                callee: Callee::Intrinsic { name, .. },
-                args,
-                ..
-            } => {
-                if let (Some(sign), [read]) = (converted(name), args.as_slice()) {
-                    self.operand(&sign, read, false);
+                match callee {
+                    Callee::Intrinsic { name, .. } => {
+                        if let (Some(sign), [read]) = (converted(name), args.as_slice()) {
+                            self.operand(&sign, read, false);
+                        }
+                        if let Some(first) = args.first() {
+                            if name == "invoke_delegate" || name.starts_with("invoke_delegate<") {
+                                self.note_delegate_field(first);
+                                self.mark_raw_deref(first);
+                            } else if let Some((scalar, is_set)) = array_scalar(name) {
+                                self.mark_raw_deref(first);
+                                if let Some(place) = self.single_field_place(first) {
+                                    let elem = match is_set
+                                        && matches!(scalar, Scalar::U8 | Scalar::U16 | Scalar::U32)
+                                    {
+                                        true => ArrayElem::Set(scalar),
+                                        false => ArrayElem::Read(scalar),
+                                    };
+                                    self.field_array_elems.push((place, elem));
+                                }
+                            } else if name.starts_with("array_") {
+                                self.mark_raw_deref(first);
+                                if name.starts_with("array_get_") || name.starts_with("array_set_")
+                                {
+                                    if let Some(place) = self.single_field_place(first) {
+                                        self.field_array_elems.push((place, ArrayElem::Conflict));
+                                    }
+                                }
+                            }
+                            if name.starts_with("cast_mode_")
+                                || name.starts_with("bytes_equal_")
+                                || name == "box_at"
+                                || name.starts_with("box_at<")
+                            {
+                                self.mark_raw_deref(first);
+                            }
+                            if name.starts_with("try_cast<")
+                                || name.starts_with("cast<")
+                                || name == "is_instance"
+                                || name.starts_with("is_instance<")
+                            {
+                                self.mark_managed_ref(first);
+                            }
+                        }
+                        if name.starts_with("bytes_equal_") {
+                            if let Some(second) = args.get(1) {
+                                self.mark_raw_deref(second);
+                            }
+                        }
+                        if name == "array_set_ref" {
+                            if let Some(val) = args.get(2) {
+                                self.mark_managed_ref(val);
+                            }
+                        }
+                    }
+                    Callee::Builtin { path, ty, method } => {
+                        let effective = self.builtin_path(path, *ty, *method).to_owned();
+                        match delegate_builtin(&effective) {
+                            Some(DelegateBuiltin::CombineOrRemove | DelegateBuiltin::BothArgs)
+                                if args.len() == 2 =>
+                            {
+                                self.note_delegate_field(&args[0]);
+                                self.note_delegate_field(&args[1]);
+                            }
+                            Some(DelegateBuiltin::FirstArg) => {
+                                if let Some(first) = args.first() {
+                                    self.note_delegate_field(first);
+                                }
+                            }
+                            _ => {}
+                        }
+                        if effective.ends_with(".CompareExchange")
+                            && args.len() == 3
+                            && self.is_delegate_expr(&args[1])
+                        {
+                            self.row(&args[0], 0, 8, Kind::Object(DELEGATE.to_owned()));
+                            if let Some((key, at, links, false)) = self.place(&args[0], 0, 8) {
+                                if links.is_empty() && key != UNTYPED && at >= self.start(key) {
+                                    self.field_arrays.push(((key, at), None));
+                                }
+                            }
+                        }
+                        if matches!(
+                            effective.as_str(),
+                            "System.Object.Equals"
+                                | "System.Object.ToString"
+                                | "System.Object.GetHashCode"
+                                | "System.Object.GetType"
+                        ) {
+                            if let Some(first) = args.first() {
+                                self.mark_managed_ref(first);
+                            }
+                            if effective == "System.Object.Equals" {
+                                if let Some(second) = args.get(1) {
+                                    self.mark_managed_ref(second);
+                                }
+                            }
+                        }
+                    }
+                    Callee::Virtual { ty, .. } => {
+                        if let Some(first) = args.first() {
+                            let is_root = ty == OBJECT || ty == "type_80000000";
+                            let is_script = TypeKey::of_name(ty)
+                                .is_some_and(|k| k.builtin().is_none() && !waits(k));
+                            if !is_root && !is_script {
+                                self.mark_raw_deref(first);
+                            }
+                        }
+                    }
+                    Callee::Native { hash, rva, .. } => {
+                        if let Some(names) = self.names {
+                            let hash = match *hash {
+                                0 => names.native_hashes.get(rva).copied().unwrap_or(0),
+                                h => h,
+                            };
+                            if let Some(params) =
+                                names.native_signature(hash).and_then(|s| s.params.as_ref())
+                            {
+                                if params.len() == args.len() {
+                                    for (arg, param) in args.iter().zip(params) {
+                                        if param.ty.cells == 1 && param.ty.kind == Kind::Pointer {
+                                            self.mark_raw_deref(arg);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if let Some(project) = self.project {
+                    if let Some(params) = parameters_of(self.head.program, callee, project) {
+                        let mut at = Some(0u32);
+                        for arg in args {
+                            let Some(cell) = at else {
+                                break;
+                            };
+                            if let Some(param) =
+                                param_at_slice(params, cell).filter(|p| p.cells == 1)
+                            {
+                                if param.kind == Kind::Pointer {
+                                    self.mark_raw_deref(arg);
+                                } else if matches!(&param.kind, Kind::Object(n) if n == OBJECT) {
+                                    self.mark_managed_ref(arg);
+                                }
+                            }
+                            at = cells_of(arg, self.head).and_then(|cells| cell.checked_add(cells));
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1721,12 +2360,30 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
     };
     let sets = Sets::of(f, None);
     let bases = sets.bases(receiver);
-    seen_through(project, f, &bases, &BTreeMap::new(), &BTreeSet::new(), None);
+    seen_through(
+        project,
+        f,
+        &bases,
+        &BTreeMap::new(),
+        &BTreeSet::new(),
+        &sets.frame,
+        None,
+        None,
+    );
 }
 
 /// Adds the fields one function's loads and stores show through what a settled project proves of it: the variables the kinds pass types as an object of a script type, and the receiver of a member, an object or a value.
 // ⚠ Read after every program is in, with the kinds the project gives: a part for [`refine`].
 pub fn of_typed_function(part: &mut Project, f: &cfg::Function, project: &Project) {
+    of_typed_function_with(part, f, project, None);
+}
+
+fn of_typed_function_with(
+    part: &mut Project,
+    f: &cfg::Function,
+    project: &Project,
+    names: Option<&crate::gta6::script::Names>,
+) {
     let own = FunctionKey::new(f.head.program, f.head.at);
     let object = |key: TypeKey| project.types.get(&key).is_some_and(|ty| !ty.is_value());
     let receiver = (project.members.get(&own))
@@ -1759,7 +2416,16 @@ pub fn of_typed_function(part: &mut Project, f: &cfg::Function, project: &Projec
             values.insert(key);
         }
     }
-    seen_through(part, f, &bases, &elements, &values, Some(project));
+    seen_through(
+        part,
+        f,
+        &bases,
+        &elements,
+        &values,
+        &sets.frame,
+        Some(project),
+        names,
+    );
 }
 
 /// [`of_typed_function`], also recording stated-grade stores into fields from `full` and `names` in `part.rows.stated_signs`.
@@ -1770,7 +2436,7 @@ pub fn of_typed_function_stated(
     full: &Project,
     names: &crate::gta6::script::Names,
 ) {
-    of_typed_function(part, f, project);
+    of_typed_function_with(part, f, project, Some(names));
     if full.stated.is_empty() && !names.natives_typed() {
         return;
     }
@@ -1991,84 +2657,136 @@ fn note_stated_sign(
     }
 }
 
-/// Applies unanimous stated-grade field kinds onto `Kind::Unknown` fields (and `Kind::U8` 1-byte fields with no non-bool numeric evidence for `Kind::Bool`) after proved settling, grading each in `project.stated.fields`.
+/// Applies unanimous stated-grade field kinds onto `Kind::Unknown` fields (and `Kind::U8` 1-byte fields with no non-bool numeric evidence for `Kind::Bool`) after proved settling, grading each in `project.stated.fields`, and promotes non-raw-dereferenced managed reference fields to `System.Object`.
 pub fn apply_stated_fields(project: &mut Project) {
     project.stated.fields.clear();
-    if project.rows.stated_signs.is_empty() {
-        return;
-    }
-    let mut non_bool: BTreeSet<(TypeKey, u32)> = BTreeSet::new();
-    for (ty, offset) in &project.rows.non_bool {
-        let row = FieldFacts {
-            offset: *offset,
-            bytes: 1,
-            kind: Kind::Unknown,
-        };
-        if let Some(owner) = declarer(&project.types, *ty, &row) {
-            non_bool.insert((owner, *offset));
-        }
-    }
-    for (ty, rows) in &project.rows.fields {
-        if waits(*ty) {
-            continue;
-        }
-        for row in rows {
-            if row.bytes == 1 && row.kind == Kind::I8 {
-                if let Some(owner) = declarer(&project.types, *ty, row) {
-                    non_bool.insert((owner, row.offset));
-                }
-            }
-        }
-    }
-    let mut by_owner: BTreeMap<(TypeKey, u32), Option<Kind>> = BTreeMap::new();
-    for ((ty, offset), kind) in &project.rows.stated_signs {
-        let Some(kind) = kind else {
+    if !project.rows.stated_signs.is_empty() {
+        let mut non_bool: BTreeSet<(TypeKey, u32)> = BTreeSet::new();
+        for (ty, offset) in &project.rows.non_bool {
             let row = FieldFacts {
                 offset: *offset,
                 bytes: 1,
                 kind: Kind::Unknown,
             };
             if let Some(owner) = declarer(&project.types, *ty, &row) {
-                note_stated_sign(&mut by_owner, (owner, *offset), None);
+                non_bool.insert((owner, *offset));
             }
-            continue;
-        };
-        let Some(bytes) = stated_field_bytes(kind) else {
-            continue;
-        };
-        let row = FieldFacts {
-            offset: *offset,
-            bytes,
-            kind: Kind::Unknown,
-        };
-        if let Some(owner) = declarer(&project.types, *ty, &row) {
-            note_stated_sign(&mut by_owner, (owner, *offset), Some(kind.clone()));
+        }
+        for (ty, rows) in &project.rows.fields {
+            if waits(*ty) {
+                continue;
+            }
+            for row in rows {
+                if row.bytes == 1 && row.kind == Kind::I8 {
+                    if let Some(owner) = declarer(&project.types, *ty, row) {
+                        non_bool.insert((owner, row.offset));
+                    }
+                }
+            }
+        }
+        let mut by_owner: BTreeMap<(TypeKey, u32), Option<Kind>> = BTreeMap::new();
+        for ((ty, offset), kind) in &project.rows.stated_signs {
+            let Some(kind) = kind else {
+                let row = FieldFacts {
+                    offset: *offset,
+                    bytes: 1,
+                    kind: Kind::Unknown,
+                };
+                if let Some(owner) = declarer(&project.types, *ty, &row) {
+                    note_stated_sign(&mut by_owner, (owner, *offset), None);
+                }
+                continue;
+            };
+            let Some(bytes) = stated_field_bytes(kind) else {
+                continue;
+            };
+            let row = FieldFacts {
+                offset: *offset,
+                bytes,
+                kind: Kind::Unknown,
+            };
+            if let Some(owner) = declarer(&project.types, *ty, &row) {
+                note_stated_sign(&mut by_owner, (owner, *offset), Some(kind.clone()));
+            }
+        }
+        for ((owner, offset), kind) in by_owner {
+            let Some(kind) = kind else {
+                continue;
+            };
+            let Some(bytes) = stated_field_bytes(&kind) else {
+                continue;
+            };
+            let is_bool = kind == Kind::Bool;
+            if is_bool && non_bool.contains(&(owner, offset)) {
+                continue;
+            }
+            if let Some(fields) = project.fields.get_mut(&owner) {
+                if let Some(field) = fields.iter_mut().find(|f| {
+                    f.offset == offset
+                        && f.bytes == bytes
+                        && (f.kind == Kind::Unknown || (is_bool && f.kind == Kind::U8))
+                }) {
+                    field.kind = kind;
+                    project
+                        .stated
+                        .fields
+                        .entry(owner)
+                        .or_default()
+                        .insert(offset);
+                }
+            }
         }
     }
-    for ((owner, offset), kind) in by_owner {
-        let Some(kind) = kind else {
-            continue;
-        };
-        let Some(bytes) = stated_field_bytes(&kind) else {
-            continue;
-        };
-        let is_bool = kind == Kind::Bool;
-        if is_bool && non_bool.contains(&(owner, offset)) {
-            continue;
+    promote_managed_fields(project);
+}
+
+/// Promotes 8-byte `Kind::Pointer` fields with managed reference evidence and no raw pointer
+/// dereference or `void*` interaction anywhere in the project to `Kind::Object("System.Object")`.
+pub fn promote_managed_fields(project: &mut Project) {
+    let mut managed: BTreeSet<(TypeKey, u32)> = BTreeSet::new();
+    let row8 = |offset: u32| FieldFacts {
+        offset,
+        bytes: 8,
+        kind: Kind::Pointer,
+    };
+    for &(ty, offset) in &project.rows.managed_refs {
+        if let Some(owner) = declarer(&project.types, ty, &row8(offset)) {
+            managed.insert((owner, offset));
         }
-        if let Some(fields) = project.fields.get_mut(&owner) {
-            if let Some(field) = fields.iter_mut().find(|f| {
-                f.offset == offset
-                    && f.bytes == bytes
-                    && (f.kind == Kind::Unknown || (is_bool && f.kind == Kind::U8))
-            }) {
-                field.kind = kind;
-                project
-                    .stated
-                    .fields
-                    .entry(owner)
-                    .or_default()
-                    .insert(offset);
+    }
+    for &(ty, offset) in project.rows.made.keys().chain(project.rows.held.keys()) {
+        if let Some(owner) = declarer(&project.types, ty, &row8(offset)) {
+            managed.insert((owner, offset));
+        }
+    }
+    if managed.is_empty() {
+        return;
+    }
+    let mut raw: BTreeSet<(TypeKey, u32)> = BTreeSet::new();
+    for &(ty, offset) in &project.rows.raw_derefed {
+        if let Some(owner) = declarer(&project.types, ty, &row8(offset)) {
+            raw.insert((owner, offset));
+        }
+    }
+    for (place, end) in project.rows.calls.reached(project) {
+        if end > 0 {
+            raw.insert(place);
+        }
+    }
+    for seen in &project.rows.chained {
+        if seen.links.last().is_some_and(|link| link.refers == UNTYPED) {
+            if let Some((place, _)) = through_field(project, seen) {
+                raw.insert(place);
+            }
+        }
+    }
+    for (owner, fields) in &mut project.fields {
+        for field in fields.iter_mut() {
+            if field.bytes == 8 && field.kind == Kind::Pointer {
+                let place = (*owner, field.offset);
+                if managed.contains(&place) && !raw.contains(&place) {
+                    field.kind = Kind::Object(OBJECT.to_owned());
+                }
             }
         }
     }
@@ -2200,14 +2918,242 @@ fn assigned(f: &cfg::Function, seen: &mut Seen<'_>, project: &Project) {
     }
 }
 
+/// Pre-scans `f` to populate `seen.delegate_builtins`, `seen.delegates`, `seen.made_arrays`,
+/// `seen.single_field_loads`, and `seen.field_loads`.
+fn prescan_vars(f: &cfg::Function, seen: &mut Seen<'_>, frame: &Frame) {
+    let one = |var: Var| {
+        f.head
+            .vars
+            .get(&var)
+            .is_none_or(|info| info.width == crate::gta6::script::ir::Width::Cell)
+    };
+    let sealed = |var: Var| match var {
+        Var::Local(_) | Var::Value { .. } | Var::Stack { .. } => !frame.reaches(var) && one(var),
+        Var::Param(_) | Var::Global { .. } => false,
+    };
+    let mut sets: Vec<(Var, Option<&Expr>)> = Vec::new();
+    let mut times: BTreeMap<Var, usize> = BTreeMap::new();
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            match stmt {
+                Stmt::Assign { target, value } => {
+                    sets.push((*target, Some(value)));
+                    *times.entry(*target).or_default() += 1;
+                }
+                other => {
+                    for target in other.targets() {
+                        sets.push((*target, None));
+                        *times.entry(*target).or_default() += 1;
+                    }
+                }
+            }
+            if let Some(var) = own_cell_store(stmt) {
+                sets.push((var, None));
+                *times.entry(var).or_default() += 1;
+            }
+        }
+    }
+    // 1. Structurally identify builtin delegate types via `v = new builtin_T(); builtin_T.Ctor(v, target, fn_ref)`.
+    let mut builtin_new: BTreeMap<Var, Option<u32>> = BTreeMap::new();
+    for &(target, value) in &sets {
+        let id = value.and_then(|v| match peel_ref(v) {
+            Expr::NewObject(ty) if ty.id & BUILTIN != 0 => Some(ty.id & !BUILTIN),
+            _ => None,
+        });
+        match builtin_new.get_mut(&target) {
+            None => {
+                builtin_new.insert(target, id);
+            }
+            Some(slot) if *slot != id => *slot = None,
+            Some(_) => {}
+        }
+    }
+    let mut check_delegate_ctor = |e: &Expr| {
+        let Expr::Call {
+            callee: Callee::Builtin { ty: builtin_ty, .. },
+            args,
+            ..
+        } = e
+        else {
+            return;
+        };
+        let [obj, _target, fn_ref] = args.as_slice() else {
+            return;
+        };
+        let is_fn_ref = matches!(
+            peel_ref(fn_ref),
+            Expr::FunctionRef { .. }
+                | Expr::BuiltinFunctionRef { .. }
+                | Expr::VirtualFunctionRef { .. }
+        );
+        if !is_fn_ref {
+            return;
+        }
+        if let Expr::Var(v) = peel_ref(obj) {
+            if builtin_new.get(v).copied().flatten() == Some(*builtin_ty) {
+                seen.delegate_builtins.insert(*builtin_ty);
+            }
+        }
+    };
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            stmt.each_expr(&mut |top| top.walk(&mut check_delegate_ctor));
+        }
+        if let Some(e) = block.term.expr() {
+            e.walk(&mut check_delegate_ctor);
+        }
+    }
+    // 2. Seed `delegates` and `made_arrays` from `head.vars` (typed pass results).
+    for (&var, info) in &f.head.vars {
+        if frame.reaches(var) {
+            continue;
+        }
+        match &info.kind {
+            Kind::Object(name)
+                if is_delegate_type_name(name, seen.names)
+                    || TypeKey::of_name(name)
+                        .and_then(TypeKey::builtin)
+                        .is_some_and(|id| seen.delegate_builtins.contains(&(id & !BUILTIN))) =>
+            {
+                seen.delegates.insert(var);
+            }
+            Kind::Array(_) => {
+                seen.made_arrays.insert(var, info.kind.clone());
+            }
+            _ => {}
+        }
+    }
+    // Group assignments per sealed variable for delegate & array propagation.
+    let mut by_var: BTreeMap<Var, Vec<Option<&Expr>>> = BTreeMap::new();
+    for &(target, value) in &sets {
+        if sealed(target) {
+            by_var.entry(target).or_default().push(value);
+        }
+    }
+    for _ in 0..8 {
+        let before = (seen.delegates.len(), seen.made_arrays.len());
+        for (&var, vals) in &by_var {
+            if !seen.delegates.contains(&var) {
+                let mut any_del = false;
+                let mut all_ok = true;
+                for val in vals {
+                    match val {
+                        Some(v) if seen.is_delegate_expr(v) => any_del = true,
+                        Some(v) if is_zero(peel_ref(v)) => {}
+                        _ => {
+                            all_ok = false;
+                            break;
+                        }
+                    }
+                }
+                if any_del && all_ok {
+                    seen.delegates.insert(var);
+                }
+            }
+            if !seen.made_arrays.contains_key(&var) {
+                let mut found: Option<Kind> = None;
+                let mut all_ok = true;
+                for val in vals {
+                    match val {
+                        Some(v) => {
+                            if let Some(arr) = seen.stored_array(v) {
+                                if found.as_ref().is_some_and(|prev| *prev != arr) {
+                                    all_ok = false;
+                                    break;
+                                }
+                                found = Some(arr);
+                            } else if !is_zero(peel_ref(v)) {
+                                all_ok = false;
+                                break;
+                            }
+                        }
+                        None => {
+                            all_ok = false;
+                            break;
+                        }
+                    }
+                }
+                if all_ok {
+                    if let Some(arr) = found {
+                        seen.made_arrays.insert(var, arr);
+                    }
+                }
+            }
+        }
+        if (seen.delegates.len(), seen.made_arrays.len()) == before {
+            break;
+        }
+    }
+    // 3. Collect direct 8-byte field loads into variables (`single_field_loads` and `field_loads`).
+    for &(target, value) in &sets {
+        let Some(value) = value else {
+            continue;
+        };
+        if let Expr::Load {
+            ty: Scalar::U64 | Scalar::I64,
+            addr,
+            offset,
+        } = peel_ref(value)
+        {
+            if let Some((key, at, links, false)) = seen.place(addr, *offset, 8) {
+                if links.is_empty() && key != UNTYPED && at >= seen.start(key) {
+                    let entry = seen.field_loads.entry(target).or_default();
+                    if !entry.contains(&(key, at)) && entry.len() < 16 {
+                        entry.push((key, at));
+                    }
+                    if times.get(&target) == Some(&1) && sealed(target) {
+                        seen.single_field_loads.insert(target, (key, at));
+                    }
+                }
+            }
+        }
+    }
+    // Propagate field loads across copies and `Select` so raw derefs on copies mark the source field.
+    for _ in 0..4 {
+        let mut changed = false;
+        for &(target, value) in &sets {
+            let Some(value) = value else {
+                continue;
+            };
+            let places = seen.field_places(value);
+            if !places.is_empty() {
+                let entry = seen.field_loads.entry(target).or_default();
+                for place in places {
+                    if !entry.contains(&place) && entry.len() < 16 {
+                        entry.push(place);
+                        changed = true;
+                    }
+                }
+            }
+            if times.get(&target) == Some(&1)
+                && sealed(target)
+                && !seen.single_field_loads.contains_key(&target)
+            {
+                if let Expr::Var(src) = peel_ref(value) {
+                    if let Some(&place) = seen.single_field_loads.get(src) {
+                        seen.single_field_loads.insert(target, place);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 /// Adds the rows, the truths and the objects stored the accesses of `f` through `bases` and the elements of the arrays `elements` holds show; a base of a type in `values` points at a value held in place, and `settled`, where given, types the fields loaded below a base.
+#[allow(clippy::too_many_arguments)]
 fn seen_through(
     project: &mut Project,
     f: &cfg::Function,
     bases: &BTreeMap<Var, TypeKey>,
     elements: &BTreeMap<Var, TypeKey>,
     values: &BTreeSet<TypeKey>,
+    frame: &Frame,
     settled: Option<&Project>,
+    names: Option<&crate::gta6::script::Names>,
 ) {
     // ⚠ A second reading notes every reference store, through a base of no known type too.
     if bases.is_empty() && elements.is_empty() && settled.is_none() {
@@ -2217,6 +3163,7 @@ fn seen_through(
         bases,
         elements,
         project: settled,
+        names,
         values,
         head: &f.head,
         rows: Vec::new(),
@@ -2233,23 +3180,47 @@ fn seen_through(
         objects: BTreeMap::new(),
         copies: BTreeMap::new(),
         calls: Calls::default(),
+        delegate_builtins: BTreeSet::new(),
+        delegates: BTreeSet::new(),
+        made_arrays: BTreeMap::new(),
+        single_field_loads: BTreeMap::new(),
+        field_loads: BTreeMap::new(),
+        field_arrays: Vec::new(),
+        field_array_elems: Vec::new(),
+        managed_refs: Vec::new(),
+        raw_derefed: Vec::new(),
     };
     if let Some(settled) = settled {
         assigned(f, &mut seen, settled);
     }
+    prescan_vars(f, &mut seen, frame);
     let own = FunctionKey::new(f.head.program, f.head.at);
-    let returns_bool = settled.is_some_and(|p| {
-        p.signatures.get(&own).is_some_and(|sig| {
-            signatures::settled(sig) && sig.returns == 1 && sig.result == Kind::Bool
-        }) || p.slot_results.get(&own) == Some(&Kind::Bool)
+    let own_result = settled.and_then(|p| {
+        p.signatures
+            .get(&own)
+            .filter(|sig| signatures::settled(sig) && sig.returns == 1)
+            .map(|sig| &sig.result)
+            .or_else(|| p.slot_results.get(&own))
     });
+    let returns_bool = own_result == Some(&Kind::Bool);
+    let returns_ptr = own_result == Some(&Kind::Pointer);
+    let returns_obj = matches!(own_result, Some(Kind::Object(name)) if name == OBJECT);
     for block in &f.cfg.blocks {
         for stmt in &block.stmts {
             seen.stmt(stmt);
         }
         match &block.term {
             cfg::Terminator::Branch { cond, .. } => seen.mark_tested(cond),
-            cfg::Terminator::Return(Some(val)) if returns_bool => seen.mark_tested(val),
+            cfg::Terminator::Return(Some(val)) => {
+                if returns_bool {
+                    seen.mark_tested(val);
+                }
+                if returns_ptr {
+                    seen.mark_raw_deref(val);
+                } else if returns_obj {
+                    seen.mark_managed_ref(val);
+                }
+            }
             _ => {}
         }
         if let Some(e) = block.term.expr() {
@@ -2271,6 +3242,14 @@ fn seen_through(
         *project.truths.entry(place).or_insert(true) &= truth;
     }
     project.rows.non_bool.extend(seen.non_bool);
+    for (place, kind) in seen.field_arrays {
+        note_array(&mut project.rows.arrays, place, kind);
+    }
+    for (place, elem) in seen.field_array_elems {
+        note_array_elem(&mut project.rows.array_elems, place, elem);
+    }
+    project.rows.managed_refs.extend(seen.managed_refs);
+    project.rows.raw_derefed.extend(seen.raw_derefed);
     for (key, offset, ty) in seen.made {
         project
             .rows
@@ -2381,7 +3360,9 @@ fn unread_truths(part: &mut Project, f: &cfg::Function, project: &Project) {
         &bases,
         &BTreeMap::new(),
         &values,
+        &sets.frame,
         Some(project),
+        None,
     );
     for (place, truth) in tmp.truths {
         *part.truths.entry(place).or_insert(true) &= truth;
@@ -2393,6 +3374,7 @@ fn unread_truths(part: &mut Project, f: &cfg::Function, project: &Project) {
             .filter(|seen| matches!(seen.fact, Fact::Truth(_, _))),
     );
     part.rows.non_bool.extend(tmp.rows.non_bool);
+    part.rows.raw_derefed.extend(tmp.rows.raw_derefed);
 }
 
 /// Notes what the function of `program` at `row`, which does not lift, may store, by its instructions where they decode.
@@ -2571,6 +3553,14 @@ pub fn absorb(into: &mut Project, from: &mut Project) {
         note_stated_sign(&mut into.rows.stated_signs, place, kind);
     }
     into.rows.non_bool.append(&mut from.rows.non_bool);
+    for (place, kind) in std::mem::take(&mut from.rows.arrays) {
+        note_array(&mut into.rows.arrays, place, kind);
+    }
+    for (place, elem) in std::mem::take(&mut from.rows.array_elems) {
+        note_array_elem(&mut into.rows.array_elems, place, elem);
+    }
+    into.rows.managed_refs.append(&mut from.rows.managed_refs);
+    into.rows.raw_derefed.append(&mut from.rows.raw_derefed);
 }
 
 /// What a member table's field of another program's type holds, where a settled project knows that type: the value in place, or a reference to an object.
@@ -2727,17 +3717,31 @@ struct Through {
 fn settle_argued(project: &mut Project, through: &Through) {
     let flows = std::mem::take(&mut project.rows.flows);
     let unread = std::mem::take(&mut project.rows.unread);
-    settle_core(project, through, &flows, &unread, true);
+    let arrays = std::mem::take(&mut project.rows.arrays);
+    let array_elems = std::mem::take(&mut project.rows.array_elems);
+    settle_core(
+        project,
+        through,
+        &flows,
+        &unread,
+        &arrays,
+        &array_elems,
+        true,
+    );
     project.rows.flows = flows;
     project.rows.unread = unread;
+    project.rows.arrays = arrays;
+    project.rows.array_elems = array_elems;
 }
 
-/// Core layout settling against `flows` and `unread`; when `keep_rows` is false, scratch rows are not copied back into `project.rows`.
+/// Core layout settling against `flows`, `unread`, and array evidence; when `keep_rows` is false, scratch rows are not copied back into `project.rows`.
 fn settle_core(
     project: &mut Project,
     through: &Through,
     flows: &[Flow],
     unread: &BTreeSet<u32>,
+    arrays: &BTreeMap<(TypeKey, u32), Option<Kind>>,
+    array_elems: &BTreeMap<(TypeKey, u32), ArrayElem>,
     keep_rows: bool,
 ) {
     let argued = &through.argued;
@@ -2769,6 +3773,10 @@ fn settle_core(
             calls: std::mem::take(&mut project.rows.calls),
             stated_signs: std::mem::take(&mut project.rows.stated_signs),
             non_bool: std::mem::take(&mut project.rows.non_bool),
+            arrays: BTreeMap::new(),
+            array_elems: BTreeMap::new(),
+            managed_refs: std::mem::take(&mut project.rows.managed_refs),
+            raw_derefed: std::mem::take(&mut project.rows.raw_derefed),
         };
     }
     // The objects stored in each field, under the type that declares it.
@@ -2872,6 +3880,29 @@ fn settle_core(
             settled.insert(owner, fields);
         }
     }
+    // Aggregate array evidence by declaring owner type.
+    let mut arrays_by_owner: BTreeMap<(TypeKey, u32), Option<Kind>> = BTreeMap::new();
+    for ((key, offset), kind) in arrays {
+        let row = FieldFacts {
+            offset: *offset,
+            bytes: 8,
+            kind: Kind::Pointer,
+        };
+        if let Some(owner) = declarer(&known.types, *key, &row) {
+            note_array(&mut arrays_by_owner, (owner, *offset), kind.clone());
+        }
+    }
+    let mut elems_by_owner: BTreeMap<(TypeKey, u32), ArrayElem> = BTreeMap::new();
+    for ((key, offset), elem) in array_elems {
+        let row = FieldFacts {
+            offset: *offset,
+            bytes: 8,
+            kind: Kind::Pointer,
+        };
+        if let Some(owner) = declarer(&known.types, *key, &row) {
+            note_array_elem(&mut elems_by_owner, (owner, *offset), *elem);
+        }
+    }
     let solved = flows::solve(known, flows, unread, &called, &open);
     for (owner, fields) in &mut settled {
         for field in fields.iter_mut() {
@@ -2885,6 +3916,17 @@ fn settle_core(
                 let stored = held.get(&place).unwrap_or(&none);
                 if let Some(held) = holder(known, stored, *end) {
                     field.kind = Kind::Object(held.to_string());
+                }
+            }
+            if field.bytes == 8
+                && field.kind == Kind::Pointer
+                && made.get(&place).is_none_or(BTreeSet::is_empty)
+                && !called.contains_key(&place)
+            {
+                if let Some(Some(arr_kind)) = arrays_by_owner.get(&place) {
+                    field.kind = arr_kind.clone();
+                } else if let Some(scalar) = elems_by_owner.get(&place).and_then(|e| e.scalar()) {
+                    field.kind = Kind::Array(Box::new(scalar.kind()));
                 }
             }
         }
@@ -2932,11 +3974,19 @@ pub fn refine(project: &mut Project, parts: Vec<Project>) {
         calls,
         stated_signs,
         non_bool,
+        arrays,
+        array_elems,
+        managed_refs,
+        raw_derefed,
     } = std::mem::take(&mut project.rows);
     project.rows.unread = unread;
     project.rows.calls = calls;
     project.rows.stated_signs = stated_signs;
     project.rows.non_bool = non_bool;
+    project.rows.arrays = arrays;
+    project.rows.array_elems = array_elems;
+    project.rows.managed_refs = managed_refs;
+    project.rows.raw_derefed = raw_derefed;
     // ⚠ The parts are a whole reading: what an earlier one saw of the ways into the fields and of
     // whether a byte is a truth, through bases and kinds it typed less, is read again.
     if parts.is_empty() {
@@ -3013,7 +4063,15 @@ fn settle_with<'a>(
             }
         }
     }
-    settle_core(project, through, &plain.flows, &plain.unread, false);
+    settle_core(
+        project,
+        through,
+        &plain.flows,
+        &plain.unread,
+        &plain.arrays,
+        &plain.array_elems,
+        false,
+    );
 }
 
 /// The field each fact read through a field last went through, as the declaring type and the offset, and the bytes the fact reaches past the start of what that field refers to.

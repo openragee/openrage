@@ -179,11 +179,32 @@ fn a_function_every_call_hands_a_typed_field_of_a_members_receiver_is_a_method_o
         id: 1,
         flags: 0,
     };
-    let made = ir::Stmt::Assign {
+    let piece = VmType {
+        name: PIECE.to_string(),
+        byte_size: 24,
+        id: 2,
+        flags: 0,
+    };
+    let made_part = ir::Stmt::Assign {
         target: fresh,
         value: Expr::NewObject(part),
     };
+    let made_piece = ir::Stmt::Assign {
+        target: fresh,
+        value: Expr::NewObject(piece),
+    };
     let runs = call(0x200, vec![Expr::Var(fresh), p(1)]);
+    // Run on a freshly made PART and on a PART field: demotes from constructor to a PART method.
+    let demoted = [
+        hands_field(0x100, 0x200, 0x10),
+        function(0x110, vec![made_part, runs.clone()]),
+        function(0x200, vec![writes(8)]),
+    ];
+    assert_eq!(
+        said(stated(&typed), &demoted, &[0x200]),
+        [Some(method(PART))]
+    );
+
     // Each of these leaves it a function like any other.
     let left: [Case; 7] = [
         // The project types the field as nothing, or as a builtin type.
@@ -215,12 +236,12 @@ fn a_function_every_call_hands_a_typed_field_of_a_members_receiver_is_a_method_o
                 function(0x200, vec![writes(8)]),
             ],
         ),
-        // It is run on an object just made too: no constructor either.
+        // It is run on an unrelated freshly made type too: neither constructor nor method.
         (
             typed.to_vec(),
             vec![
                 hands_field(0x100, 0x200, 0x10),
-                function(0x110, vec![made, runs]),
+                function(0x110, vec![made_piece, runs]),
                 function(0x200, vec![writes(8)]),
             ],
         ),
@@ -353,4 +374,132 @@ fn a_struct_member_handing_its_reference_field_proves_a_method_on_that_fields_cl
     ];
     let settled = said(project, &direct, &[0x200]);
     assert_eq!(settled, [Some(method(PART))]);
+}
+
+#[test]
+fn a_byte_offset_to_an_embedded_value_struct_field_proves_a_method_on_that_struct() {
+    const EMBEDDED: TypeKey = TypeKey(0x76 << 40);
+    const NESTED: TypeKey = TypeKey(0x77 << 40);
+    const ENUM_TY: TypeKey = TypeKey(0x78 << 40);
+    const STRUCT_FLAG: u32 = 0x04;
+    const ENUM_FLAG: u32 = 0x10;
+
+    let field_addr = |offset: u32| Expr::ByteOffset {
+        addr: Box::new(p(0)),
+        offset: Box::new(Expr::Const(ir::Const::i32(offset as i32))),
+    };
+    let hands_addr = |at: u32, to: u32, offset: u32| {
+        function(at, vec![call(to, vec![field_addr(offset), p(1)])])
+    };
+
+    let make_project = || {
+        let mut project = stated(&[]);
+        project.types.insert(
+            EMBEDDED,
+            TypeFacts {
+                byte_size: 16,
+                flags: STRUCT_FLAG,
+                home: PROGRAM,
+                ..TypeFacts::default()
+            },
+        );
+        project.types.insert(
+            NESTED,
+            TypeFacts {
+                byte_size: 8,
+                flags: STRUCT_FLAG,
+                home: PROGRAM,
+                ..TypeFacts::default()
+            },
+        );
+        project.types.insert(
+            ENUM_TY,
+            TypeFacts {
+                byte_size: 4,
+                flags: ENUM_FLAG,
+                home: PROGRAM,
+                ..TypeFacts::default()
+            },
+        );
+        project.fields.insert(
+            HOLDER,
+            vec![
+                FieldFacts {
+                    offset: 0x08,
+                    bytes: 8,
+                    kind: Kind::Object(PART.to_string()),
+                },
+                FieldFacts {
+                    offset: 0x10,
+                    bytes: 16,
+                    kind: Kind::Value {
+                        ty: EMBEDDED.to_string(),
+                        cells: 2,
+                    },
+                },
+                FieldFacts {
+                    offset: 0x20,
+                    bytes: 4,
+                    kind: Kind::Value {
+                        ty: ENUM_TY.to_string(),
+                        cells: 1,
+                    },
+                },
+            ],
+        );
+        project.fields.insert(
+            EMBEDDED,
+            vec![FieldFacts {
+                offset: 0x08,
+                bytes: 8,
+                kind: Kind::Value {
+                    ty: NESTED.to_string(),
+                    cells: 1,
+                },
+            }],
+        );
+        project
+    };
+
+    // Method 0x100 on HOLDER passes `&this.f_10` (embedded struct EMBEDDED) to 0x200,
+    // which writes offset 4 (within 16 bytes) and passes `&this.f_8` (nested struct NESTED) to 0x210.
+    let chained = [
+        hands_addr(0x100, 0x200, 0x10),
+        function(
+            0x200,
+            vec![writes(4), call(0x210, vec![field_addr(0x08), p(1)])],
+        ),
+        function(0x210, vec![writes(0)]),
+    ];
+    let settled = said(make_project(), &chained, &[0x200, 0x210]);
+    assert_eq!(settled, [Some(method(EMBEDDED)), Some(method(NESTED))]);
+
+    // Negative cases:
+    // 1. ByteOffset of a reference field (`Kind::Object(PART)`) does NOT prove a method on PART.
+    let ref_addr = [
+        hands_addr(0x100, 0x200, 0x08),
+        function(0x200, vec![writes(8)]),
+    ];
+    assert_eq!(said(make_project(), &ref_addr, &[0x200]), [None]);
+
+    // 2. Load of an 8-byte embedded value struct does NOT pass `ref this` and does NOT attach.
+    let val_load = [
+        hands_field(0x100, 0x200, 0x10),
+        function(0x200, vec![writes(0)]),
+    ];
+    assert_eq!(said(make_project(), &val_load, &[0x200]), [None]);
+
+    // 3. ByteOffset of an enum field (is_value() without STRUCT flag) does NOT attach.
+    let enum_addr = [
+        hands_addr(0x100, 0x200, 0x20),
+        function(0x200, vec![writes(0)]),
+    ];
+    assert_eq!(said(make_project(), &enum_addr, &[0x200]), [None]);
+
+    // 4. Out-of-bounds write past EMBEDDED.byte_size (16) refuses attachment.
+    let oob = [
+        hands_addr(0x100, 0x200, 0x10),
+        function(0x200, vec![writes(16)]),
+    ];
+    assert_eq!(said(make_project(), &oob, &[0x200]), [None]);
 }

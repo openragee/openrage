@@ -170,8 +170,8 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
         "public struct AnyEnumerator",
         "    public AnyEnumerator GetEnumerator() => default;",
         "    public static AnyEnumerator GetEnumerator(this object self) => default;",
-        // Pointer helpers return Cell* so dereferencing and pointer arithmetic bind; Cell beats object without void* ambiguity.
-        "    public static void* addr<T>(ref T v) => default;",
+        // Pointer helpers: addr<T> returns Cell so it boxes to object AND converts to void*; stack/byte_offset return Cell*.
+        "    public static Cell addr<T>(ref T v) => default;",
         "    public static Cell* stack_alloc_zeroed(int count, int align) => default;",
         "    public static Cell* stack_address(int offset) => default;",
         "    public static Cell* byte_offset(Cell at, Cell by) => default;",
@@ -308,7 +308,7 @@ fn script_helpers_avoid_void_pointer_vs_object_ambiguity_for_cell() {
             "unexpected `{forbidden}` in:\n{text}"
         );
     }
-    assert!(text.contains("public static void* addr<T>(ref T v) => default;"));
+    assert!(text.contains("public static Cell addr<T>(ref T v) => default;"));
 }
 
 #[test]
@@ -370,4 +370,118 @@ fn handle_ref_natives_and_hashed_native_calls_emit_typed_and_call_site_overloads
             "no line `{line}` in:\n{text}"
         );
     }
+}
+
+#[test]
+fn named_native_calls_emit_matching_pointer_and_ref_overloads_without_db_collisions() {
+    let untyped_item = native(
+        Some("ITEMDATABASE"),
+        "ITEMDATABASE_FILLOUT_ITEM_INFO",
+        Vec::new(),
+        Some("BOOL"),
+    );
+    let untyped_transform = native(Some("SCRIPT"), "_TAG_GET_TRANSFORM", Vec::new(), None);
+    let void_ptr_native = native(
+        Some("PED"),
+        "GET_PED_NEARBY_VEHICLES",
+        vec![param("Ped", "ped"), param("Any*", "sizeAndVehs")],
+        Some("int"),
+    );
+    let arity_drift = native(
+        Some("TASK"),
+        "TASK_LOOK_AT_ENTITY",
+        vec![
+            param("Ped", "ped"),
+            param("Entity", "lookAtTarget"),
+            param("int", "duration"),
+        ],
+        Some("void"),
+    );
+    let four_refs = native(
+        Some("DEMO"),
+        "GET_FOUR",
+        vec![
+            param("int*", "a"),
+            param("int*", "b"),
+            param("float*", "c"),
+            param("float*", "d"),
+        ],
+        Some("void"),
+    );
+    let non_ptr_typed = native(
+        Some("DEMO"),
+        "NON_PTR",
+        vec![param("int", "flags"), param("float", "amount")],
+        Some("void"),
+    );
+    let cell_covered = native(
+        Some("GRAPHICS"),
+        "REMOVE_VEG_MODIFIER_SPHERE",
+        vec![param("Any", "vegModifierHandle"), param("int", "p1")],
+        Some("void"),
+    );
+    let names = Names {
+        natives: Some(NativeDb::from_names(
+            "a test's",
+            [
+                (0x1, untyped_item),
+                (0x2, untyped_transform),
+                (0x3, void_ptr_native),
+                (0x4, arity_drift),
+                (0x5, four_refs),
+                (0x6, non_ptr_typed),
+                (0x7, cell_covered),
+            ],
+        )),
+        ..Names::default()
+    };
+    let mut used = Used::default();
+    used.read(
+        "ITEMDATABASE.ITEMDATABASE_FILLOUT_ITEM_INFO(local_41, &local_42, 0);\n\
+         ITEMDATABASE.ITEMDATABASE_FILLOUT_ITEM_INFO(local_56, ref local_57, 0);\n\
+         SCRIPT._TAG_GET_TRANSFORM(0x04170027,\n\
+             HUD.HAS_ADDITIONAL_TEXT_LOADED(1), &local_46, &local_48);\n\
+         SCRIPT._TAG_GET_TRANSFORM(0x2D569F04, 1, &local_4, ref local_6);\n\
+         PED.GET_PED_NEARBY_VEHICLES(ped, ref local_10);\n\
+         TASK.TASK_LOOK_AT_ENTITY(ped, &local_0, local_43, 41);\n\
+         GRAPHICS.REMOVE_VEG_MODIFIER_SPHERE(&local_1.f_14, 1);\n",
+    );
+    let mut more = Used::default();
+    more.read(
+        "DEMO.GET_FOUR(&a, ref b, &c, ref d);\n\
+         DEMO.NON_PTR(1, &local_5);\n",
+    );
+    used.add(&more);
+    let text = prelude(&names, &used);
+    for line in [
+        // Untyped DB natives (`params: None`) get matching ptr/ref overloads + `params object[]`.
+        "    public static bool ITEMDATABASE_FILLOUT_ITEM_INFO(object a0, Cell a1, object a2) => default;",
+        "    public static bool ITEMDATABASE_FILLOUT_ITEM_INFO<TRef0>(object a0, ref TRef0 a1, object a2) => default;",
+        "    public static bool ITEMDATABASE_FILLOUT_ITEM_INFO(params object[] args) => default;",
+        "    public static Cell _TAG_GET_TRANSFORM(object a0, object a1, Cell a2, Cell a3) => default;",
+        "    public static Cell _TAG_GET_TRANSFORM<TRef0>(object a0, object a1, Cell a2, ref TRef0 a3) => default;",
+        // Mismatched `ref` at a `void*` DB param emits a disjoint generic `ref` overload.
+        "    public static int GET_PED_NEARBY_VEHICLES(Ped ped, void* sizeAndVehs) => default;",
+        "    public static int GET_PED_NEARBY_VEHICLES<TRef0>(object a0, ref TRef0 a1) => default;",
+        // Different arity from DB `params` emits a disjoint arity overload.
+        "    public static void TASK_LOOK_AT_ENTITY(Ped ped, Entity lookAtTarget, int duration) { }",
+        "    public static void TASK_LOOK_AT_ENTITY(object a0, Cell a1, object a2, object a3) { }",
+        // DB native with `>3` `ref` params gets the observed mixed ptr/ref generic overload.
+        "    public static void GET_FOUR<TRef0, TRef1>(Cell a0, ref TRef0 a1, Cell a2, ref TRef1 a3) { }",
+        // Same-arity pointer at a non-pointer DB param preserves DB types at non-ptr slots to avoid CS0121.
+        "    public static void NON_PTR(int flags, float amount) { }",
+        "    public static void NON_PTR(int flags, Cell amount) { }",
+    ] {
+        assert!(
+            text.lines().any(|l| l == line),
+            "no line `{line}` in:\n{text}"
+        );
+    }
+    // Already-covered `Cell` DB param does not emit a redundant `(Cell, object)` overload.
+    assert!(
+        !text.contains("REMOVE_VEG_MODIFIER_SPHERE(Cell a0, object a1)"),
+        "{text}"
+    );
+    // Same-arity extra pointer does not downgrade non-pointer DB params to `object`.
+    assert!(!text.contains("NON_PTR(object a0, Cell a1)"), "{text}");
 }

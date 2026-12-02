@@ -17,8 +17,9 @@ use crate::gta6::script::tree::{self, Group};
 use crate::gta6::script::{Context, Pass};
 
 use super::{
-    assigned_receiver, bits, bound_lambda, cells_of, falls, field_store_addr, is_zero, receiver,
-    spell, takes, underneath, unread, wrap, Labels, Work, Writer, POSTFIX,
+    assigned_receiver, bits, bound_lambda, cast_wrap, cells_of, enum_underlying_keyword, falls,
+    field_store_addr, is_zero, receiver, reread, spell, switch_scalar, takes, underneath, unread,
+    wrap, Labels, StoreTarget, Work, Writer, POSTFIX, UNARY,
 };
 
 /// How often a body assigns and reads each variable, and which have their address taken.
@@ -816,21 +817,30 @@ impl Writer<'_> {
             return None;
         }
         // What follows the place is what the field takes.
-        let signed_i32 = self.sharp
+        let target_32 = if self.sharp
             && matches!(
                 store,
                 Stmt::Store {
                     kind: StoreKind::I32,
                     ..
                 }
-            )
-            && owner
+            ) {
+            match owner
                 .and_then(|owner| self.project.field(owner, *offset))
-                .is_some_and(|field| field.bytes == 4 && field.kind == Kind::I32);
+                .filter(|field| field.bytes == 4)
+                .map(|field| &field.kind)
+            {
+                Some(Kind::I32) => StoreTarget::SignedI32,
+                Some(Kind::U32 | Kind::Hash) => StoreTarget::UnsignedU32,
+                _ => StoreTarget::Plain,
+            }
+        } else {
+            StoreTarget::Plain
+        };
         let value = match self.constant_for(owner, store) {
             Some(value) => value,
-            None if signed_i32 => match store {
-                Stmt::Store { kind, value, .. } => self.store_rhs_for(*kind, value, true),
+            None if target_32 != StoreTarget::Plain => match store {
+                Stmt::Store { kind, value, .. } => self.store_rhs_target(*kind, value, target_32),
                 _ => return None,
             },
             None => {
@@ -838,7 +848,7 @@ impl Writer<'_> {
                 assigned(&text, &self.var(object), *offset)?.to_owned()
             }
         };
-        let value = match signed_i32 {
+        let value = match target_32 == StoreTarget::SignedI32 {
             true => spell::unchecked_int(value),
             false => value,
         };
@@ -874,6 +884,15 @@ impl Writer<'_> {
         if sets.is_empty() || len.bits != sets.len() as u64 || len.bits > ELEMENTS {
             return None;
         }
+        let ty_name = self.type_name(&ty.name);
+        let enum_info = self
+            .sharp
+            .then(|| TypeKey::of(ty))
+            .flatten()
+            .and_then(|key| {
+                let of = crate::gta6::script::project::types::enumeration(self.project, key)?;
+                Some((key, enum_underlying_keyword(&of.underlying)))
+            });
         let mut items = Vec::with_capacity(sets.len());
         for (index, set) in sets.iter().enumerate() {
             let Stmt::Eval(call) = set else {
@@ -882,11 +901,86 @@ impl Writer<'_> {
             // The statement is written `x[3] = value`.
             let text = self.assignment(bare(call))?;
             let place = format!("{}[{index}] = ", self.var(*target));
-            items.push(text.strip_prefix(&place)?.to_owned());
+            let item = text.strip_prefix(&place)?.to_owned();
+            let item = match (enum_info, bare(call)) {
+                (
+                    Some((enum_key, via)),
+                    Expr::Call {
+                        callee: Callee::Intrinsic { name, .. },
+                        args,
+                        ..
+                    },
+                ) => match args.as_slice() {
+                    [_, _, elem_val] => {
+                        let elem_scalar = match name.strip_prefix("array_set_") {
+                            Some("u8") => Some(Scalar::U8),
+                            Some("u16") => Some(Scalar::U16),
+                            Some("u32") => Some(Scalar::U32),
+                            _ => None,
+                        };
+                        self.enum_array_element(
+                            enum_key,
+                            &ty_name,
+                            via,
+                            elem_scalar,
+                            elem_val,
+                            item,
+                        )
+                    }
+                    _ => item,
+                },
+                _ => item,
+            };
+            items.push(item);
         }
-        let ty = self.type_name(&ty.name);
-        let text = format!("new {ty}[] {{ {} }}", items.join(", "));
+        let text = format!("new {ty_name}[] {{ {} }}", items.join(", "));
         Some((text, parts.len()))
+    }
+
+    /// Formats one element of a `new Enum[] { ... }` initialiser so C# does not reject `uint`/`int`/`Cell` elements with CS0266/CS0030.
+    fn enum_array_element(
+        &mut self,
+        enum_key: TypeKey,
+        ty_name: &str,
+        via: &str,
+        elem_scalar: Option<Scalar>,
+        elem_val: &Expr,
+        item: String,
+    ) -> String {
+        if let Some(c) = spell::folded(bits(elem_val)) {
+            let masked = elem_scalar.map_or(c.bits, |s| reread(s, &c).bits);
+            if self.options.on(Pass::Enums) {
+                if let Some(written) = self.enum_value(enum_key, masked) {
+                    return written;
+                }
+            }
+            if masked == 0 {
+                return "0".to_owned();
+            }
+            if item.starts_with("Hash(") {
+                return format!("({ty_name})({via}){item}");
+            }
+            return match item.starts_with('-') {
+                true => format!("({ty_name})({item})"),
+                false => format!("({ty_name}){item}"),
+            };
+        }
+        if matches!(
+            self.kind_of(bits(elem_val)),
+            Kind::Value { ref ty, .. } if TypeKey::of_name(ty) == Some(enum_key)
+        ) {
+            return item;
+        }
+        let inner = bits(elem_val);
+        let (inner_text, inner_binds) = self.spelled(inner);
+        if self.prints_non_primitive_switch(inner) {
+            format!(
+                "({ty_name})({via}){}",
+                cast_wrap(via, inner_text, inner_binds)
+            )
+        } else {
+            format!("({ty_name}){}", cast_wrap(ty_name, inner_text, inner_binds))
+        }
     }
 
     /// `d = receiver.Name`: a delegate made and bound, to a function of this program by its name.
@@ -1004,16 +1098,17 @@ impl Writer<'_> {
         // says the constant's, `~16U` or `~16UL`. Only a bitwise operator, whose bits the sign
         // of neither side changes, and only one as wide as the place or wider, whose bits the
         // place then holds the low ones of.
-        let bitwise = matches!(op, BinOp::And | BinOp::Or | BinOp::Xor)
-            && self.options.on(Pass::UnsignedComplement);
+        let is_bitwise = matches!(op, BinOp::And | BinOp::Or | BinOp::Xor);
+        let bitwise = is_bitwise && self.options.on(Pass::UnsignedComplement);
         let declared = match (part, owner) {
             (Stmt::Assign { target, .. }, _) => self.head.vars.get(target).map(|v| v.kind.clone()),
-            (Stmt::Store { offset, .. }, Some(owner)) => {
-                self.project.field(owner, *offset).map(|f| f.kind.clone())
-            }
+            (Stmt::Store { addr, offset, .. }, owner) => owner
+                .or_else(|| self.field_owner_of(addr, *offset))
+                .and_then(|owner| self.project.field(owner, *offset))
+                .map(|f| f.kind.clone()),
             _ => None,
         };
-        let unsigned = match (self.sharp && bitwise, declared) {
+        let unsigned = match (self.sharp && bitwise, &declared) {
             (true, Some(Kind::U32)) => Some("U"),
             (true, Some(Kind::U64)) if whole => Some("UL"),
             _ => None,
@@ -1041,10 +1136,20 @@ impl Writer<'_> {
             (BinOp::Sub, true) => format!("{}--", wrap(place, binds, POSTFIX)),
             _ => {
                 // The sign of a cell does not count to an operator that works on whole cells.
-                let right = match (complement, whole) {
+                let rhs_expr = if whole { bits(r) } else { r };
+                let cast_64 = if self.sharp && is_bitwise && complement.is_none() {
+                    match (&declared, self.printed_64_kind(rhs_expr)) {
+                        (Some(Kind::U64), Some(Kind::I64)) => Some("ulong"),
+                        (Some(Kind::I64), Some(Kind::U64)) => Some("long"),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let right = match (complement, cast_64) {
                     (Some(complement), _) => complement,
-                    (None, true) => self.expr(bits(r), 0),
-                    (None, false) => self.expr(r, 0),
+                    (None, Some(kw)) => self.cast_64(kw, rhs_expr),
+                    (None, None) => self.expr(rhs_expr, 0),
                 };
                 format!("{place} {}= {right}", op.symbol())
             }
@@ -1093,12 +1198,20 @@ impl Writer<'_> {
             .unwrap_or(&prefix);
         let value = match store {
             Stmt::Store { kind, value, .. } => {
-                let signed_i32 = self.sharp
-                    && *kind == StoreKind::I32
-                    && self
+                let target_32 = if self.sharp && *kind == StoreKind::I32 {
+                    match self
                         .project
                         .field(owner, offset)
-                        .is_some_and(|field| field.bytes == 4 && field.kind == Kind::I32);
+                        .filter(|field| field.bytes == 4)
+                        .map(|field| &field.kind)
+                    {
+                        Some(Kind::I32) => StoreTarget::SignedI32,
+                        Some(Kind::U32 | Kind::Hash) => StoreTarget::UnsignedU32,
+                        _ => StoreTarget::Plain,
+                    }
+                } else {
+                    StoreTarget::Plain
+                };
                 // The field's integer says the reading a cast of the value would.
                 let implied = match self.sharp {
                     true => self.field_implied(owner, store),
@@ -1112,7 +1225,9 @@ impl Writer<'_> {
                     (Some(value), ..) => value,
                     (None, Some(value), _) => value,
                     (None, None, Some(value)) => value,
-                    (None, None, None) if signed_i32 => self.store_rhs_for(*kind, value, true),
+                    (None, None, None) if target_32 != StoreTarget::Plain => {
+                        self.store_rhs_target(*kind, value, target_32)
+                    }
                     (None, None, None) => {
                         let text = self.simple(store);
                         match assigned(&text, stem, offset) {
@@ -1121,7 +1236,7 @@ impl Writer<'_> {
                         }
                     }
                 };
-                match signed_i32 {
+                match target_32 == StoreTarget::SignedI32 {
                     true => spell::unchecked_int(rhs),
                     false => rhs,
                 }
@@ -1445,6 +1560,14 @@ impl Writer<'_> {
             (None, true, true) => Labels::Hashes,
         };
         let subject = match labels {
+            Labels::Decimal if self.sharp => {
+                let target = switch_scalar(&all);
+                if self.prints_non_primitive_switch(value) {
+                    format!("({}){}", target.keyword(), self.expr(bits(value), UNARY))
+                } else {
+                    self.value(value)
+                }
+            }
             Labels::Decimal => self.value(value),
             Labels::Members(_) if !self.options.on(Pass::Enums) => self.as_uint(value).0,
             Labels::Members(_) | Labels::Read(_) => self.enum_subject(value, labels),

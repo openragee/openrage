@@ -11,8 +11,8 @@ use or_io::meta::instance::HashedString;
 use or_maps::edit::{read_archetype, read_entity};
 use or_maps::import::{add_files, Incoming};
 use or_maps::operation::{
-    apply, digest_of, At, Attached, Error, Extents, Inserted, Operation, PortalMembers, PoseData,
-    Record, RoomMembers, Session,
+    apply, digest_of, Attached, EntityAddress, Error, Extents, Inserted, Operation, PortalMembers,
+    PoseData, Record, RoomMembers, Session,
 };
 use or_maps::sample::{
     child_map_file, map_file, types_file, types_file_with_interiors, Archetype, Entity, VILLA,
@@ -216,7 +216,7 @@ const STEPS: &[Step] = &[
         source: HARBOUR.into(),
         archetype: format!("hash_{:08X}", or_io::string_hash(b"prop_crate_a")),
         pose: pose([20.0, 20.0, 1.0]),
-        donor: Some(At {
+        donor: Some(EntityAddress {
             source: YARD.into(),
             index: 0,
         }),
@@ -274,7 +274,7 @@ const STEPS: &[Step] = &[
         source: TYPES.into(),
         name: "prop_new_crate".into(),
         asset: Some("prop_new_crate_lod".into()),
-        donor: Some(At {
+        donor: Some(EntityAddress {
             source: TYPES.into(),
             index: 1,
         }),
@@ -741,7 +741,7 @@ fn a_source_changed_on_disk_under_a_session_is_named_and_read_again_or_kept_over
     let there = session.apply(&place(YARD, 0, [60.0, 61.0, 1.0])).unwrap();
     session.apply(&there.inverse).unwrap();
     assert_eq!(session.changed_on_disk(), Vec::<String>::new());
-    let at = |source: &str, index| At {
+    let at = |source: &str, index| EntityAddress {
         source: source.to_string(),
         index,
     };
@@ -889,7 +889,7 @@ fn the_last_record_of_a_class_taken_out_of_a_file_is_put_back_by_the_xml() {
         source: YARD.into(),
         archetype: "prop_crate_a".into(),
         pose: pose([1.0, 2.0, 3.0]),
-        donor: Some(At {
+        donor: Some(EntityAddress {
             source: HARBOUR.into(),
             index: 0,
         }),

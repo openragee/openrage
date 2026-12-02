@@ -45,8 +45,8 @@ use crate::edit::{grow_extents, in_parent_map};
 use crate::facts::map_name;
 use crate::model::{self, Maps};
 use crate::operation::{
-    self, apply_to_map, boxes_of, digest_of, Applied, At, Boxes, Counted, Extents, Inserted,
-    Operation, Record,
+    self, apply_to_map, boxes_of, digest_of, Applied, Boxes, Counted, EntityAddress, Extents,
+    Inserted, Operation, Record,
 };
 
 /// Why nothing was planned to be put back.
@@ -132,8 +132,8 @@ fn problems(found: Vec<or_source::Problem>) -> String {
 /// The entity to put back: one the map file holds, by its index there, or one of the base, by its index in the base, which is how a deleted one is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Named {
-    Now(At),
-    Base(At),
+    Now(EntityAddress),
+    Base(EntityAddress),
 }
 
 /// Why an entity comes back.
@@ -467,8 +467,8 @@ impl Pack {
         Ok(Self { files })
     }
 
-    fn at(&self, (file, index): Node) -> At {
-        At {
+    fn at(&self, (file, index): Node) -> EntityAddress {
+        EntityAddress {
             source: self.files[file].source.clone(),
             index,
         }
@@ -516,7 +516,7 @@ impl Pack {
 
     fn above(&self, (file, index): Node) -> Result<Above, Error> {
         let compared = self.files[file].compared()?;
-        let named = |at: &At| format!("{} entity {} of the base", at.source, at.index);
+        let named = |at: &EntityAddress| format!("{} entity {} of the base", at.source, at.index);
         let at = self.at((file, index));
         Ok(match link_of(&compared.base.entities[index]) {
             Link::None => Above::None,

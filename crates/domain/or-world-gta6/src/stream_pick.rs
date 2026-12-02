@@ -15,7 +15,7 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
 use or_io::gta6::map::stream::StreamMap;
 use or_world::contract::NodeName;
 use or_world::model::{AssetKey, Instance as Column, Instances, MapId};
-use or_world::pick::{self, Met, Picked, Ray, Shape, Shaped};
+use or_world::pick::{self, PickShape, Picked, Ray, RayHit, Shape};
 use or_world::streaming::Level;
 
 use super::read::link;
@@ -356,8 +356,8 @@ pub fn pick(
     let columns = columns(selected, ready);
     let model_at = |key: AssetKey| selected.models.get(key.0 as usize).copied();
     let shaped = |key: AssetKey| match model_at(key).and_then(|model| shapes.get(&model)) {
-        Some(shape) => Shaped::Mesh(shape),
-        None => Shaped::Unseen,
+        Some(shape) => PickShape::Mesh(shape),
+        None => PickShape::Unseen,
     };
     let Some(met) = pick::pick(ray, &columns, shaped) else {
         return Ok(None);
@@ -369,7 +369,7 @@ pub fn pick(
 fn describe(
     selected: &Selected,
     columns: &Instances,
-    met: &Met,
+    met: &RayHit,
     bodies: &Bodies,
     named: &dyn Fn(u64) -> Option<String>,
 ) -> Result<Found, PickError> {

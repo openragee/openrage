@@ -73,7 +73,7 @@ impl DistantLightGroup {
 
 impl DistantLights {
     /// Reads a whole file, refusing a length no block grid matches or a range outside its arrays.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader { bytes, at: 0 };
         let num_points = r.count("the point count")?;
         let num_groups = r.count("the group count")?;
@@ -136,8 +136,8 @@ impl DistantLights {
         Ok(lights)
     }
 
-    /// Writes the file, refusing what [`DistantLights::open`] would refuse.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    /// Writes the file, refusing what [`DistantLights::from_bytes`] would refuse.
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.check()?;
         let hd = self.blocks() == BLOCKS_HD;
         let mut out = Vec::with_capacity(file_len(
@@ -269,7 +269,7 @@ fn file_len(blocks: usize, points: usize, groups: usize) -> usize {
     8 + 3 * 4 * blocks * blocks + POINT_LEN * points + group * groups
 }
 
-/// Reads big-endian values; [`DistantLights::open`] checks the whole length first.
+/// Reads big-endian values; [`DistantLights::from_bytes`] checks the whole length first.
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -347,9 +347,9 @@ mod tests {
     fn both_grids_save_their_length_and_reopen_equal() {
         for blocks in [BLOCKS, BLOCKS_HD] {
             let file = lights(blocks);
-            let bytes = file.save().expect("saves");
+            let bytes = file.to_bytes().expect("saves");
             assert_eq!(bytes.len(), file_len(blocks, 5, 2));
-            let back = DistantLights::open(&bytes).expect("reopens");
+            let back = DistantLights::from_bytes(&bytes).expect("reopens");
             assert_eq!(back.blocks(), blocks);
             assert_eq!(back, file);
             assert_eq!(back.points_of(&back.groups[1]).len(), 2);

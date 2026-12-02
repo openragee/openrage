@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use super::{
     archetype_at, change_map, change_types, context, declare, digest_of, entity_at, opened,
     problems, proven, refused, restores, settle_notes, sure_in_map, sure_in_types, text_of,
-    write_all, At, Boxes, Changed, Context, Error, Linked, Operation, Pack,
+    write_all, Boxes, Changed, Context, EntityAddress, Error, Linked, Operation, Pack,
 };
 use crate::model::Maps;
 
@@ -507,7 +507,7 @@ impl Session {
     }
 
     /// The entity `at` names, as the operations done so far leave it.
-    pub fn entity(&mut self, at: &At) -> Result<CEntityDefAny, Error> {
+    pub fn entity(&mut self, at: &EntityAddress) -> Result<CEntityDefAny, Error> {
         Pack::entity(self, at).map_err(|why| Error::Source {
             at: at.source.clone(),
             why,
@@ -515,7 +515,7 @@ impl Session {
     }
 
     /// The archetype `at` names, as the operations done so far leave it.
-    pub fn archetype(&mut self, at: &At) -> Result<CBaseArchetypeDefAny, Error> {
+    pub fn archetype(&mut self, at: &EntityAddress) -> Result<CBaseArchetypeDefAny, Error> {
         Pack::archetype(self, at).map_err(|why| Error::Source {
             at: at.source.clone(),
             why,
@@ -815,11 +815,11 @@ impl Pack for Session {
         read
     }
 
-    fn entity(&mut self, at: &At) -> Result<CEntityDefAny, String> {
+    fn entity(&mut self, at: &EntityAddress) -> Result<CEntityDefAny, String> {
         (self.map_of(&at.source)).and_then(|map| entity_at(map, at.index).cloned())
     }
 
-    fn archetype(&mut self, at: &At) -> Result<CBaseArchetypeDefAny, String> {
+    fn archetype(&mut self, at: &EntityAddress) -> Result<CBaseArchetypeDefAny, String> {
         (self.types_of(&at.source)).and_then(|types| archetype_at(types, at.index).cloned())
     }
 

@@ -38,7 +38,7 @@ use or_world_gta5::MapData;
 use crate::edit::in_parent_map;
 use crate::facts::{map_name, named_paths, stays_inside, Name};
 use crate::model::{self, Maps};
-use crate::operation::{self, Applied, At, Operation};
+use crate::operation::{self, Applied, EntityAddress, Operation};
 use or_world_gta5::script_text::{self, ScriptForm};
 
 /// Why a deletion was not planned.
@@ -81,67 +81,70 @@ struct MapFile {
 /// An entity as a plan names it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entity {
-    pub at: At,
+    pub at: EntityAddress,
     pub archetype: Name,
     pub position: [f32; 3],
 }
 
 /// Why an entity goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Why {
+pub enum DeleteReason {
     /// It was asked for.
     Chosen,
     /// Its LOD parent, which this names, goes.
-    Under(At),
+    Under(EntityAddress),
     /// It stood for entities that go and for no other.
     LeftWithNoChild,
 }
 
 /// An entity the deletion takes out.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Going {
+pub struct DeletedEntity {
     pub entity: Entity,
-    pub why: Why,
+    pub why: DeleteReason,
 }
 
 /// A LOD parent of an entity that goes, which stays because it stands for others too.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Staying {
+pub struct RetainedParent {
     pub entity: Entity,
     /// The entities among the sources that still name it.
     pub children_left: usize,
     /// The children it counted that no source holds.
     pub children_elsewhere: u32,
     /// The children it counts before and after.
-    pub counted: u32,
-    pub counts: u32,
+    pub children_before: u32,
+    pub children_after: u32,
 }
 
 /// A chosen entity that is left, because the entities of `twins` are of its archetype at its pose and were not all chosen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ambiguous {
     pub entity: Entity,
-    pub twins: Vec<At>,
+    pub twins: Vec<EntityAddress>,
 }
 
 /// What the sources do not hold of the chain of an entity that goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
     /// Its LOD parent is in the map `parent`, which is not among the sources: the far model stays, and counts a child it has lost.
-    ParentMapNotAmongSources { entity: At, parent: Name },
+    ParentMapNotAmongSources { entity: EntityAddress, parent: Name },
     /// Its link leads into a parent map, and its own map names none.
-    NoParentMap { entity: At },
+    NoParentMap { entity: EntityAddress },
     /// Its LOD parent is in a map that several sources each hold entities of, so its index names none of them.
-    ParentMapSplit { entity: At, sources: Vec<String> },
+    ParentMapSplit {
+        entity: EntityAddress,
+        sources: Vec<String>,
+    },
     /// Its link into the parent map is past the entities that map holds.
     ParentPastTheEnd {
-        entity: At,
+        entity: EntityAddress,
         index: usize,
         len: usize,
     },
     /// It counts more children than the sources hold: the rest are in a map that is not among them, and lose their parent.
     ChildrenNotAmongSources {
-        entity: At,
+        entity: EntityAddress,
         counted: u32,
         found: usize,
     },
@@ -149,7 +152,7 @@ pub enum Note {
 
 impl std::fmt::Display for Note {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let named = |at: &At| format!("{} entity {}", at.source, at.index);
+        let named = |at: &EntityAddress| format!("{} entity {}", at.source, at.index);
         match self {
             Self::ParentMapNotAmongSources { entity, parent } => write!(
                 f,
@@ -219,8 +222,8 @@ pub struct Hidden {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Deletion {
     /// The entities taken out: the chosen first, then what is under them, then the parents left with no child.
-    pub goes: Vec<Going>,
-    pub stays: Vec<Staying>,
+    pub goes: Vec<DeletedEntity>,
+    pub stays: Vec<RetainedParent>,
     pub ambiguous: Vec<Ambiguous>,
     pub notes: Vec<Note>,
     /// Every file the operations write, and no other.
@@ -501,8 +504,8 @@ impl<'a> Links<'a> {
         links
     }
 
-    fn at(&self, (file, index): Node) -> At {
-        At {
+    fn at(&self, (file, index): Node) -> EntityAddress {
+        EntityAddress {
             source: self.files[file].source.clone(),
             index,
         }
@@ -578,7 +581,7 @@ fn change<'a>(
 /// The plan that takes the entities `chosen` out of `files`, the map files of one pack, with `names` giving the text of a hash.
 fn plan_over(
     files: &[MapFile],
-    chosen: &[At],
+    chosen: &[EntityAddress],
     names: &dyn Fn(u32) -> Option<String>,
 ) -> Result<Deletion, Error> {
     if chosen.is_empty() {
@@ -628,14 +631,17 @@ fn plan_over(
     }
 
     // Down the tree: what names an entity that goes, goes.
-    let mut goes: Vec<(Node, Why)> = roots.iter().map(|root| (*root, Why::Chosen)).collect();
+    let mut goes: Vec<(Node, DeleteReason)> = roots
+        .iter()
+        .map(|root| (*root, DeleteReason::Chosen))
+        .collect();
     let mut doomed: BTreeSet<Node> = roots.iter().copied().collect();
     let mut next = 0;
     while let Some((node, _)) = goes.get(next).cloned() {
         next += 1;
         for &child in links.children(node) {
             if doomed.insert(child) {
-                goes.push((child, Why::Under(links.at(node))));
+                goes.push((child, DeleteReason::Under(links.at(node))));
             }
         }
     }
@@ -649,7 +655,7 @@ fn plan_over(
         let left = (links.children(parent).iter()).any(|child| !doomed.contains(child));
         if !left && links.children_elsewhere(parent) == 0 {
             doomed.insert(parent);
-            goes.push((parent, Why::LeftWithNoChild));
+            goes.push((parent, DeleteReason::LeftWithNoChild));
         }
     }
 
@@ -687,16 +693,16 @@ fn plan_over(
             });
         }
     }
-    let stays: Vec<Staying> = (losing.iter())
+    let stays: Vec<RetainedParent> = (losing.iter())
         .map(|(&parent, &(here, below))| {
-            let counted = links.entity(parent).num_children;
+            let children_before = links.entity(parent).num_children;
             let left = (links.children(parent).iter()).filter(|child| !doomed.contains(child));
-            Staying {
+            RetainedParent {
                 entity: entity(parent),
                 children_left: left.count(),
                 children_elsewhere: links.children_elsewhere(parent),
-                counted,
-                counts: counted.saturating_sub(here).saturating_sub(below),
+                children_before,
+                children_after: children_before.saturating_sub(here).saturating_sub(below),
             }
         })
         .collect();
@@ -791,7 +797,7 @@ fn plan_over(
     }
     Ok(Deletion {
         goes: (goes.into_iter())
-            .map(|(node, why)| Going {
+            .map(|(node, why)| DeletedEntity {
                 entity: entity(node),
                 why,
             })
@@ -806,14 +812,17 @@ fn plan_over(
 }
 
 /// The plan that takes the entities `chosen` out of the map files of the pack of maps in `folder`; nothing is written.
-pub fn plan(folder: &Path, chosen: &[At]) -> Result<Deletion, Error> {
+pub fn plan(folder: &Path, chosen: &[EntityAddress]) -> Result<Deletion, Error> {
     let model = Maps::read(folder)?;
     let files = map_files(folder, &model, &mut |_| None)?;
     plan_over(&files, chosen, &|hash| model.name_of(hash))
 }
 
 /// [`plan`] of the pack `session` is over, with each source the session holds read as the operations done to it leave it, written or not; nothing is changed.
-pub fn plan_in(session: &mut operation::Session, chosen: &[At]) -> Result<Deletion, Error> {
+pub fn plan_in(
+    session: &mut operation::Session,
+    chosen: &[EntityAddress],
+) -> Result<Deletion, Error> {
     let folder = session.folder().to_path_buf();
     let model = Maps::read(&folder)?;
     let files = map_files(&folder, &model, &mut |source| session.held_map(source))?;
@@ -829,7 +838,7 @@ pub fn plan_in(session: &mut operation::Session, chosen: &[At]) -> Result<Deleti
 pub fn plan_reaching(
     folder: &Path,
     reached: Vec<Reached>,
-    chosen: &[At],
+    chosen: &[EntityAddress],
     beyond: &mut dyn Beyond,
 ) -> Result<(Deletion, Vec<Reached>), Error> {
     plan_reaching_held(folder, reached, chosen, beyond, &mut |_| None)
@@ -839,7 +848,7 @@ pub fn plan_reaching(
 pub(crate) fn plan_reaching_held(
     folder: &Path,
     reached: Vec<Reached>,
-    chosen: &[At],
+    chosen: &[EntityAddress],
     beyond: &mut dyn Beyond,
     held: &mut dyn FnMut(&str) -> Option<HeldMap>,
 ) -> Result<(Deletion, Vec<Reached>), Error> {

@@ -26,7 +26,7 @@ pub fn run(args: &[String]) -> ExitCode {
             Err(e) => fail(&e),
         },
         ("export", [from, to]) => convert(from, to, GfxMovie::save_swf),
-        ("import", [from, to]) => convert(from, to, GfxMovie::save),
+        ("import", [from, to]) => convert(from, to, GfxMovie::to_bytes),
         ("info", _) => usage_error("info needs <file.gfx>"),
         ("export", _) => usage_error("export needs <file.gfx> <out.swf>"),
         ("import", _) => usage_error("import needs <file.swf> <out.gfx>"),
@@ -40,7 +40,7 @@ pub fn run(args: &[String]) -> ExitCode {
 
 fn open(path: &str) -> Result<GfxMovie, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
-    GfxMovie::open(&bytes).map_err(|e| format!("{path}: {e}"))
+    GfxMovie::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))
 }
 
 fn convert(from: &str, to: &str, save: fn(&GfxMovie) -> or_io::Result<Vec<u8>>) -> ExitCode {

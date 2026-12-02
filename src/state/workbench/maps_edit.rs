@@ -12,8 +12,8 @@
 
 use std::path::{Path, PathBuf};
 
-use or_maps::delete::{self, Why};
-use or_maps::operation::{At, Done, Error, Operation, Record};
+use or_maps::delete::{self, DeleteReason};
+use or_maps::operation::{Done, EntityAddress, Error, Operation, Record};
 use or_maps::Maps;
 use or_project::ModuleKind;
 use or_world::transform::Pose;
@@ -70,7 +70,7 @@ impl AppState {
                 extents: None,
                 ..
             } => {
-                let at = At {
+                let at = EntityAddress {
                     source: source.clone(),
                     index: *entity,
                 };
@@ -84,7 +84,7 @@ impl AppState {
                 record,
                 ..
             } => {
-                let at = At {
+                let at = EntityAddress {
                     source: source.clone(),
                     index: *archetype,
                 };
@@ -197,10 +197,10 @@ impl AppState {
             Some(Pick {
                 source,
                 kind: PickKind::Entity(index),
-            }) => Some(At { source, index }),
+            }) => Some(EntityAddress { source, index }),
             _ => None,
         };
-        let first = |source: &String| At {
+        let first = |source: &String| EntityAddress {
             source: source.clone(),
             index: 0,
         };
@@ -258,7 +258,7 @@ impl AppState {
         let Some(folder) = self.maps_pack_folder() else {
             return;
         };
-        let chosen = [At { source, index }];
+        let chosen = [EntityAddress { source, index }];
         let planned = (self.workbench.maps.sessions.open(&folder)).and_then(|open| {
             delete::plan_in(&mut open.session, &chosen).map_err(|refused| refused.to_string())
         });
@@ -285,12 +285,12 @@ impl AppState {
                 for note in &planned.notes {
                     self.show_warning_toast(note.to_string());
                 }
-                let went = |why: fn(&Why) -> bool| {
+                let went = |why: fn(&DeleteReason) -> bool| {
                     (planned.goes.iter())
                         .filter(|going| why(&going.why))
                         .count()
                 };
-                let far = went(|why| *why == Why::LeftWithNoChild);
+                let far = went(|why| *why == DeleteReason::LeftWithNoChild);
                 if far > 0 {
                     self.show_warning_toast(tr_n!(
                         "{count} far model that stood for nothing else went with it",
@@ -298,7 +298,7 @@ impl AppState {
                         far
                     ));
                 }
-                let under = went(|why| matches!(why, Why::Under(_)));
+                let under = went(|why| matches!(why, DeleteReason::Under(_)));
                 if under > 0 {
                     self.show_warning_toast(tr_n!(
                         "{count} entity it was the far model of went with it",
@@ -397,7 +397,7 @@ impl AppState {
             return;
         };
         // The record as the person changed it, which the operation puts in the place of the one the session holds.
-        let at = At {
+        let at = EntityAddress {
             source: source.clone(),
             index,
         };
@@ -442,7 +442,7 @@ impl AppState {
         let Some(folder) = self.maps_pack_folder() else {
             return;
         };
-        let at = At {
+        let at = EntityAddress {
             source: source.clone(),
             index,
         };
@@ -539,7 +539,7 @@ impl AppState {
             Some(Pick {
                 source,
                 kind: PickKind::Archetype(index),
-            }) => Some(At { source, index }),
+            }) => Some(EntityAddress { source, index }),
             _ => None,
         };
         let donor = match self.workbench.maps.sessions.open(&folder) {

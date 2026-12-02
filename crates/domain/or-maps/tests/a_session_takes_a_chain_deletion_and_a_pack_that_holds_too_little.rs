@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use or_maps::delete;
 use or_maps::edit::read_entity;
 use or_maps::import::{add_files, Incoming};
-use or_maps::operation::{apply, At, Error, Operation, PoseData, Record, Session};
+use or_maps::operation::{apply, EntityAddress, Error, Operation, PoseData, Record, Session};
 use or_maps::sample::{child_map_file, map_file, Entity};
 
 const SLOD: &str = "city_slod.metadata.src";
@@ -88,8 +88,8 @@ fn pose(position: [f32; 3]) -> PoseData {
     }
 }
 
-fn at(source: &str, index: usize) -> At {
-    At {
+fn at(source: &str, index: usize) -> EntityAddress {
+    EntityAddress {
         source: source.to_string(),
         index,
     }
@@ -174,7 +174,7 @@ fn city(dir: &Path) -> PathBuf {
 
 /// The tower and the shed of `city`: the far model of each goes with it, the far model of the shed's far model too, and the block
 /// stays, since it still stands for the row.
-fn tower_and_shed() -> [At; 2] {
+fn tower_and_shed() -> [EntityAddress; 2] {
     [at(CITY, 0), at(CITY, 3)]
 }
 

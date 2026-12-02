@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use or_maps::first_edit::{plan, Change, Edit, Game, Place, Refusal, Which};
+use or_maps::first_edit::{plan, Change, Edit, EntitySelector, Game, Place, Refusal};
 use or_project::{Container, Module, Project, Target};
 use or_title::MountedGame;
 
@@ -105,7 +105,7 @@ pub fn census(game: &MountedGame, stride: usize) -> Census {
                 let Some(logical) = asked.get(at) else { break };
                 let edit = Edit {
                     map: (*logical).clone(),
-                    entity: Which::Index(0),
+                    entity: EntitySelector::Index(0),
                     change: Change::Move { position: [0.0; 3] },
                 };
                 let refused = plan(&place, &Files(game), &edit).err();

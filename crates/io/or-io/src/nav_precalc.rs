@@ -38,7 +38,7 @@ impl NavPrecalcCell {
 
 impl NavPrecalc {
     /// Reads a whole file, refusing a tag, count or length the bytes do not bear out.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader { bytes, at: 0 };
         if r.take(4)? != TAG {
             return Err(refuse("the tag is not `NAVP`".into()));
@@ -93,7 +93,7 @@ impl NavPrecalc {
     }
 
     /// Writes the file, refusing a group of more than 255 entries or a count past u32.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let u32_of = |n: usize, what: &str| {
             u32::try_from(n).map_err(|_| refuse(format!("{n} {what} passes u32")))
         };
@@ -187,10 +187,10 @@ mod tests {
 
     #[test]
     fn cells_and_bits_round_trip_with_their_counts() {
-        let bytes = precalc().save().expect("saves");
+        let bytes = precalc().to_bytes().expect("saves");
         assert_eq!(&bytes[8..16], &[2, 0, 0, 0, 2, 0, 0, 0]);
         assert_eq!(&bytes[24..32], &[0xfa, 0xff, 4, 0, 0, 1, 0, 1]);
         assert_eq!(&bytes[40..48], b"BITS\x03\0\0\0");
-        assert_eq!(NavPrecalc::open(&bytes).expect("reopens"), precalc());
+        assert_eq!(NavPrecalc::from_bytes(&bytes).expect("reopens"), precalc());
     }
 }

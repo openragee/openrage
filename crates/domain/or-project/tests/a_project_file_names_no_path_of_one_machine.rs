@@ -1,6 +1,6 @@
 //! What Check before sharing reads from a project file: a path that is a drive, a share or a root, and a path that climbs out of the project folder, each with where in the file it is.
 
-use or_project::check::{machine_paths, MachinePath, Why};
+use or_project::check::{machine_paths, MachinePath, MachinePathReason};
 
 fn found(text: &str) -> Vec<MachinePath> {
     machine_paths(text.as_bytes()).expect("a project file")
@@ -18,7 +18,7 @@ fn a_drive_a_share_a_root_and_a_climb_out_of_the_folder_are_each_found_where_the
             { "id": "up", "kind": "files", "link": true, "path": "../pack" }
         ]
     }"#;
-    let at_and_why: Vec<(String, String, Why)> = found(text)
+    let at_and_why: Vec<(String, String, MachinePathReason)> = found(text)
         .into_iter()
         .map(|m| (m.at, m.path, m.why))
         .collect();
@@ -28,27 +28,27 @@ fn a_drive_a_share_a_root_and_a_climb_out_of_the_folder_are_each_found_where_the
             (
                 "documents[1].path".to_string(),
                 r"D:\Mods\b.ytd".to_string(),
-                Why::Absolute
+                MachinePathReason::Absolute
             ),
             (
                 "modules[1].path".to_string(),
                 "D:/shared/pack".to_string(),
-                Why::Absolute
+                MachinePathReason::Absolute
             ),
             (
                 "modules[2].path".to_string(),
                 r"\\server\share\pack".to_string(),
-                Why::Absolute
+                MachinePathReason::Absolute
             ),
             (
                 "modules[3].path".to_string(),
                 "/home/me/pack".to_string(),
-                Why::Absolute
+                MachinePathReason::Absolute
             ),
             (
                 "modules[4].path".to_string(),
                 "../pack".to_string(),
-                Why::LeavesTheFolder
+                MachinePathReason::LeavesTheFolder
             ),
         ]
     );

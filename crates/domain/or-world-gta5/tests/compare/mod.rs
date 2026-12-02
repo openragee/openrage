@@ -137,8 +137,8 @@ pub fn by_the_driver(
     let mut seen = Seen::default();
     for (map, why) in &streamed.wanted {
         let why = match why {
-            or_world::driver::Why::Own => None,
-            or_world::driver::Why::ParentOf(child) => Some(hash_of(*child)),
+            or_world::driver::StreamReason::Own => None,
+            or_world::driver::StreamReason::ParentOf(child) => Some(hash_of(*child)),
         };
         seen.wanted.insert(hash_of(*map), why);
     }

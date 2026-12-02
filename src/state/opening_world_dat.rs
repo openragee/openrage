@@ -28,7 +28,7 @@ fn height_map() -> Vec<u8> {
         min: vec![0, 10, 20, 0, 0, 0],
         water_mask: Vec::new(),
     }
-    .save()
+    .to_bytes()
     .expect("saves")
 }
 
@@ -53,7 +53,7 @@ fn distant_lights() -> Vec<u8> {
             random_seed: 42,
         }],
     }
-    .save()
+    .to_bytes()
     .expect("saves")
 }
 

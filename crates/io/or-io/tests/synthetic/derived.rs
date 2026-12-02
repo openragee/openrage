@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use std::sync::Arc;
 
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::decl::{self, Aligned, Cx, Doc, Owned, Raw, View};
+use or_io::decl::{self, Aligned, Doc, Owned, Raw, View, WriteCtx};
 use or_io::desc::{self, Pack, Value};
 
 /// How many bytes each row takes.
@@ -69,7 +69,7 @@ fn build(tree: &Value) -> Saved {
 
 fn tree(strip: &Strip) -> Result<Value, String> {
     strip
-        .to_element(&Cx::new(pack().plans().clone()))
+        .to_element(&WriteCtx::new(pack().plans().clone()))
         .map_err(|e| e.to_string())
 }
 

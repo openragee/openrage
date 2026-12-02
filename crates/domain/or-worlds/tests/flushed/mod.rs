@@ -353,12 +353,12 @@ pub fn an_add_is_refused_outside_a_map_of_the_projects_own_and_a_guid_given_agai
 // ⚠ Each of the two suites that share this module runs it: with a snapshot installed the inverse was once refused.
 pub fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_and_written() {
     use or_io::decl::File;
-    use or_maps::operation::{At, PoseData};
+    use or_maps::operation::{EntityAddress, PoseData};
 
     let (_fixture, _scratch, folder, mut session) = opened();
     let own = Address(OWN_SOURCE.to_owned());
     let archetype = u64::from(crate::world_fixture::hash("hd_a"));
-    let add = |session: &mut dyn EditSession, x: f32, donor: Option<At>| {
+    let add = |session: &mut dyn EditSession, x: f32, donor: Option<EntityAddress>| {
         let pose = PoseData {
             position: (OWN_AT + glam::Vec3::X * x).to_array(),
             rotation: glam::Quat::IDENTITY.to_array(),
@@ -369,7 +369,7 @@ pub fn an_object_taken_out_of_the_projects_own_map_is_put_back_by_the_inverse_an
         session.apply(&op).expect("the object is added")
     };
     let built = add(&mut *session, 0.0, None);
-    let first = At {
+    let first = EntityAddress {
         source: OWN_SOURCE.to_owned(),
         index: 0,
     };

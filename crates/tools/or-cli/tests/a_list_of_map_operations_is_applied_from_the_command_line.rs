@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use or_maps::import::{add_files, Incoming};
-use or_maps::operation::{apply_all, digest_of, At, Operation, Operations, PoseData};
+use or_maps::operation::{apply_all, digest_of, EntityAddress, Operation, Operations, PoseData};
 use or_maps::sample::{map_file, types_file, Archetype, Entity};
 
 const HARBOUR: &str = "harbour.metadata.src";
@@ -133,7 +133,7 @@ fn a_list() -> Vec<Operation> {
             source: TYPES.into(),
             name: "prop_new_crate".into(),
             asset: None,
-            donor: Some(At {
+            donor: Some(EntityAddress {
                 source: TYPES.into(),
                 index: 1,
             }),

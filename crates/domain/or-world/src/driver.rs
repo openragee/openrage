@@ -29,7 +29,7 @@ use crate::streaming::{Forest, ListDraw, Node, NodeDraw, NodeId, NodeState, Sele
 
 /// Why a map is in the forest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Why {
+pub enum StreamReason {
     /// The view is where its policy streams it in, and its gate lets it in.
     Own,
     /// It is a parent of this map, which is wanted.
@@ -55,7 +55,7 @@ impl InteriorAt {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Streamed {
     /// The maps in the forest, each with why.
-    pub wanted: Vec<(MapId, Why)>,
+    pub wanted: Vec<(MapId, StreamReason)>,
     /// Those of them whose body came in for this view.
     pub read: Vec<MapId>,
     /// The maps wanted whose body has not come in.
@@ -119,7 +119,7 @@ pub struct Driver<'w> {
     /// The maps in the forest.
     streamed: BTreeSet<MapId>,
     /// What the last view wanted, each with why and how far its entities stand from the eye.
-    wanted: BTreeMap<MapId, (Why, f32)>,
+    wanted: BTreeMap<MapId, (StreamReason, f32)>,
     /// The maps whose body came in since the last [`Self::settle`].
     came_in: Vec<MapId>,
     interiors: BTreeMap<u64, (InteriorAt, Arc<dyn MapBody>)>,
@@ -202,7 +202,12 @@ impl<'w> Driver<'w> {
     }
 
     /// The maps `view` wants at `at` under `switched`: those its policy streams in and whose gate lets them in, of the index and of the session's own, and their parents.
-    fn wanted(&self, view: &View, at: &Moment, switched: &Switched) -> BTreeMap<MapId, (Why, f32)> {
+    fn wanted(
+        &self,
+        view: &View,
+        at: &Moment,
+        switched: &Switched,
+    ) -> BTreeMap<MapId, (StreamReason, f32)> {
         let mut wanted = BTreeMap::new();
         let rows = (0u32..).map(MapId).zip(self.index.maps());
         let rows = rows.map(|(id, row)| (id, &row.boxes, &row.gate));
@@ -216,7 +221,7 @@ impl<'w> Driver<'w> {
                     true => view.eye.distance(view.eye.clamp(min, max)),
                     false => view.eye.distance((min + max) / 2.0),
                 };
-                wanted.insert(id, (Why::Own, away));
+                wanted.insert(id, (StreamReason::Own, away));
             }
         }
         let own: Vec<(MapId, f32)> = (wanted.iter())
@@ -233,7 +238,7 @@ impl<'w> Driver<'w> {
                     // A parent that is no row and no map of the session's own names nothing to want.
                     let known = self.index.map(*parent).is_some() || self.own.contains_key(parent);
                     if known && !wanted.contains_key(parent) {
-                        wanted.insert(*parent, (Why::ParentOf(child), away));
+                        wanted.insert(*parent, (StreamReason::ParentOf(child), away));
                         // Before those of the same child already there, so its first parent is followed first.
                         open.insert(first, *parent);
                     }

@@ -70,7 +70,7 @@ fn sounds(items: &[(&str, SoundItem)]) -> Vec<u8> {
         hash_offsets: Vec::new(),
         pack_offsets: Vec::new(),
     }
-    .save()
+    .to_bytes()
     .expect("save")
 }
 

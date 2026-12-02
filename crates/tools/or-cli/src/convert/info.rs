@@ -223,15 +223,15 @@ where
             text,
         ),
         Subject::HeightMap => info_height_map(
-            &HeightMap::open(data).map_err(failed_to_parse("height map"))?,
+            &HeightMap::from_bytes(data).map_err(failed_to_parse("height map"))?,
             text,
         ),
         Subject::DistantLights => info_distant_lights(
-            &DistantLights::open(data).map_err(failed_to_parse("distant lights"))?,
+            &DistantLights::from_bytes(data).map_err(failed_to_parse("distant lights"))?,
             text,
         ),
         Subject::WaterMap => info_water_map(
-            &WaterMap::open(data).map_err(failed_to_parse("water height map"))?,
+            &WaterMap::from_bytes(data).map_err(failed_to_parse("water height map"))?,
             text,
         ),
         Subject::WaterData => info_water_data(
@@ -239,15 +239,15 @@ where
             text,
         ),
         Subject::WorldBlanket => info_world_blanket(
-            &WorldBlanket::open(data).map_err(failed_to_parse("world blanket"))?,
+            &WorldBlanket::from_bytes(data).map_err(failed_to_parse("world blanket"))?,
             text,
         ),
         Subject::NavPrecalc => info_nav_precalc(
-            &NavPrecalc::open(data).map_err(failed_to_parse("nav precalc"))?,
+            &NavPrecalc::from_bytes(data).map_err(failed_to_parse("nav precalc"))?,
             text,
         ),
         Subject::Mrf => info_mrf(
-            &MvNetworkDef::open(data).map_err(failed_to_parse("move network"))?,
+            &MvNetworkDef::from_bytes(data).map_err(failed_to_parse("move network"))?,
             text,
         ),
         Subject::CacheFile | Subject::SocialClubMetadata | Subject::AudioWorldSectors => {

@@ -125,7 +125,7 @@ impl GrmMatrixSet {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         raw.max_matrix_count = raw.max_matrix_count.max(raw.matrix_count);
         Ok(())
@@ -447,7 +447,7 @@ impl<T: DrawableTarget> FragPhysicsLOD<T> {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         raw.max_num_self_collisions = raw.max_num_self_collisions.max(raw.num_self_collisions);
         Ok(())
@@ -596,20 +596,25 @@ impl Owned for FwVehicleGlassWindowData {
     type Raw = Raw<FwVehicleGlassWindowDataHeader>;
     const LEAF: bool = false;
 
-    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, _: Kids<'_>, at: usize, _: &ReadCtx<'_>) -> Result<Self, Error> {
         Err(glass_invalid(format!(
             "a glass block is reached through a pointer, not embedded at {at:#x}"
         )))
     }
 
-    fn to_raw(&self, _: &mut Vec<(u32, Value)>, at: usize, _: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        _: &mut Vec<(u32, Value)>,
+        at: usize,
+        _: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         Err(glass_invalid(format!(
             "a glass block is reached through a pointer, not embedded at {at:#x}"
         )))
     }
 
     /// ⚠ Refuses a block that is not its own re-encoding, so a save never drops what the value could not state.
-    fn from_value(v: &Value, _: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, _: &ReadCtx<'_>) -> Result<Self, Error> {
         let bytes = glass_bytes(v)
             .ok_or_else(|| glass_invalid("the value was not read by the glass codec".into()))?;
         let block =
@@ -624,7 +629,7 @@ impl Owned for FwVehicleGlassWindowData {
         Ok(block)
     }
 
-    fn to_element(&self, _: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, _: &WriteCtx) -> Result<Value, Error> {
         Ok(Value::Blob {
             codec: GLASS.into(),
             parts: vec![(BYTES.into(), Value::Bytes(self.write()))],

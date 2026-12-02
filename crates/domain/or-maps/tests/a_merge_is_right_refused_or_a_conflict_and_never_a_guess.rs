@@ -16,7 +16,9 @@ use or_io::meta::{
 };
 use or_maps::edit::{add_entity, place_entity, pose_of, remove_entity};
 use or_maps::facts::Name;
-use or_maps::merge::{merge_maps, merge_types, Conflict, Disagreement, Error, Merge, Ref, Take};
+use or_maps::merge::{
+    merge_maps, merge_types, Conflict, ConflictPolicy, Disagreement, Error, Merge, Ref,
+};
 use or_maps::sample::{map_file, map_file_with_container_lods, Entity};
 use or_world::transform::Pose;
 
@@ -77,7 +79,12 @@ fn added(map: &mut CMapData, archetype: &str, at: [f32; 3], parent: Option<usize
     index
 }
 
-fn merged(base: &CMapData, ours: &CMapData, theirs: &CMapData, take: Take) -> Merge<CMapData> {
+fn merged(
+    base: &CMapData,
+    ours: &CMapData,
+    theirs: &CMapData,
+    take: ConflictPolicy,
+) -> Merge<CMapData> {
     merge_maps(base, ours, theirs, &mut |_| take).unwrap()
 }
 
@@ -139,7 +146,7 @@ fn a_guid_each_side_gave_another_entity_is_stated_twice_in_the_merged_map_and_is
     let (mut ours, mut theirs) = (base.clone(), base.clone());
     ours.entities[2].guid = 300;
     theirs.entities[5].guid = 300;
-    let merge = merged(&base, &ours, &theirs, Take::Stop);
+    let merge = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert_eq!(merge.report.conflicts, Vec::<Conflict>::new());
     let map = merge.merged.unwrap();
     assert_eq!((map.entities[2].guid, map.entities[5].guid), (300, 300));
@@ -156,7 +163,9 @@ fn entities_both_sides_added_under_one_guid_both_take_a_new_guid_and_merging_a_s
     let b = added(&mut theirs, "prop_tree", [60.0, 60.0, 0.0], None);
     let shared = ours.entities[a].guid;
     assert_eq!(shared, theirs.entities[b].guid);
-    let map = merged(&base, &ours, &theirs, Take::Stop).merged.unwrap();
+    let map = merged(&base, &ours, &theirs, ConflictPolicy::Stop)
+        .merged
+        .unwrap();
     let (bench, tree) = (
         map.entities[standing(&map, [40.0, 40.0, 0.0])].guid,
         map.entities[standing(&map, [60.0, 60.0, 0.0])].guid,
@@ -167,7 +176,7 @@ fn entities_both_sides_added_under_one_guid_both_take_a_new_guid_and_merging_a_s
     );
 
     // The side still holds its entity under the guid it gave it: merged with the result, the two are a double that differs in its guid.
-    let again = merged(&base, &map, &ours, Take::Stop);
+    let again = merged(&base, &map, &ours, ConflictPolicy::Stop);
     assert!(again.merged.is_none());
     let said: Vec<(&Disagreement, Vec<usize>, Vec<usize>)> = (again.report.conflicts.iter())
         .map(|c| (&c.what, indexes(&c.ours), indexes(&c.theirs)))
@@ -182,7 +191,9 @@ fn entities_both_sides_added_under_one_guid_both_take_a_new_guid_and_merging_a_s
             vec![a]
         )]
     );
-    let kept = merged(&base, &map, &ours, Take::Ours).merged.unwrap();
+    let kept = merged(&base, &map, &ours, ConflictPolicy::Ours)
+        .merged
+        .unwrap();
     assert_eq!(
         kept.to_bytes().unwrap(),
         map.to_bytes().unwrap(),
@@ -203,16 +214,19 @@ fn a_twin_a_side_moved_is_a_conflict_though_the_other_side_is_the_base_itself_an
 ) {
     let base = twins([14.0, 20.0, 0.0]);
     let ours = twins([14.0, 23.0, 0.0]);
-    for (first, second, mover) in [(&ours, &base, Take::Ours), (&base, &ours, Take::Theirs)] {
+    for (first, second, mover) in [
+        (&ours, &base, ConflictPolicy::Ours),
+        (&base, &ours, ConflictPolicy::Theirs),
+    ] {
         // With no answer nothing is merged, and the report names the twin as each file indexes it and where each has it.
-        let stopped = merged(&base, first, second, Take::Stop);
+        let stopped = merged(&base, first, second, ConflictPolicy::Stop);
         assert!(stopped.merged.is_none());
         assert_eq!(stopped.report.conflicts.len(), 1);
         let conflict = &stopped.report.conflicts[0];
         assert_eq!(conflict.what, Disagreement::Ambiguous);
         assert_eq!(indexes(&conflict.base), [2]);
         let (of_mover, of_base) = match mover {
-            Take::Ours => (&conflict.ours, &conflict.theirs),
+            ConflictPolicy::Ours => (&conflict.ours, &conflict.theirs),
             _ => (&conflict.theirs, &conflict.ours),
         };
         let at = |refs: &[Ref]| -> Vec<[f32; 3]> {
@@ -228,10 +242,10 @@ fn a_twin_a_side_moved_is_a_conflict_though_the_other_side_is_the_base_itself_an
         // Answered with the side that moved it, the result is that side; with the other, the base.
         let taken = merged(&base, first, second, mover).merged.unwrap();
         assert_eq!(taken.to_bytes().unwrap(), ours.to_bytes().unwrap());
-        let other = if mover == Take::Ours {
-            Take::Theirs
+        let other = if mover == ConflictPolicy::Ours {
+            ConflictPolicy::Theirs
         } else {
-            Take::Ours
+            ConflictPolicy::Ours
         };
         let left = merged(&base, first, second, other).merged.unwrap();
         assert_eq!(left.entities, base.entities);
@@ -252,7 +266,7 @@ fn an_entity_given_the_guid_of_one_its_side_deleted_is_read_as_that_one_moved_an
     remove_entity(&mut ours, 1).unwrap();
     ours.entities[0].guid = 2;
     theirs.entities[1].lod_dist = 250.0;
-    let merge = merged(&base, &ours, &theirs, Take::Stop);
+    let merge = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert_eq!(merge.report.conflicts, Vec::<Conflict>::new());
     let map = merge.merged.unwrap();
     assert_eq!(map.entities.len(), 2);
@@ -288,7 +302,7 @@ fn a_link_into_the_parent_map_that_both_sides_changed_is_a_conflict_of_its_own_t
     ours.entities[2].parent_index = 8;
     theirs.entities[2].parent_index = 8;
 
-    let stopped = merged(&base, &ours, &theirs, Take::Stop);
+    let stopped = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert!(
         stopped.merged.is_none(),
         "one number from both sides was taken as agreed"
@@ -309,7 +323,7 @@ fn a_link_into_the_parent_map_that_both_sides_changed_is_a_conflict_of_its_own_t
     );
 
     // Answered for a side, the links are that side's numbers, and the report says that no parent map was read for them.
-    let taken = merged(&base, &ours, &theirs, Take::Ours);
+    let taken = merged(&base, &ours, &theirs, ConflictPolicy::Ours);
     let map = taken.merged.unwrap();
     let links: Vec<i32> = map.entities.iter().map(|e| e.parent_index).collect();
     assert_eq!(links, [-1, 3, 8]);
@@ -443,7 +457,7 @@ fn an_interior_and_a_time_archetype_merge_their_own_members_one_by_one_and_an_in
     office(&mut theirs, &|o| o.mlo_flags = 9);
     clock(&mut theirs, &|c| c.time_flags = 77);
     for (first, second) in [(&ours, &theirs), (&theirs, &ours)] {
-        let merge = merge_types(&base, first, second, &mut |_| Take::Stop).unwrap();
+        let merge = merge_types(&base, first, second, &mut |_| ConflictPolicy::Stop).unwrap();
         assert_eq!(merge.report.conflicts, Vec::<Conflict>::new());
         assert_eq!(
             held(&merge.merged.unwrap()),
@@ -456,7 +470,7 @@ fn an_interior_and_a_time_archetype_merge_their_own_members_one_by_one_and_an_in
     office(&mut theirs, &|o| {
         o.entities.remove(0);
     });
-    let stopped = merge_types(&base, &ours, &theirs, &mut |_| Take::Stop).unwrap();
+    let stopped = merge_types(&base, &ours, &theirs, &mut |_| ConflictPolicy::Stop).unwrap();
     let said: Vec<&Disagreement> = stopped.report.conflicts.iter().map(|c| &c.what).collect();
     assert_eq!(
         said,
@@ -467,8 +481,12 @@ fn an_interior_and_a_time_archetype_merge_their_own_members_one_by_one_and_an_in
         }]
     );
     for (take, mirrored, entities) in [
-        (Take::Ours, Take::Theirs, vec![0.0, 0.0, 1.5]),
-        (Take::Theirs, Take::Ours, vec![0.0, 0.0]),
+        (
+            ConflictPolicy::Ours,
+            ConflictPolicy::Theirs,
+            vec![0.0, 0.0, 1.5],
+        ),
+        (ConflictPolicy::Theirs, ConflictPolicy::Ours, vec![0.0, 0.0]),
     ] {
         let merged = merge_types(&base, &ours, &theirs, &mut |_| take)
             .unwrap()
@@ -524,7 +542,7 @@ fn a_merge_that_takes_out_an_entity_before_one_a_container_lod_names_is_refused_
 
     let mut ours = base.clone();
     remove_entity(&mut ours, 2).unwrap();
-    let refused = merge_maps(&base, &ours, &theirs, &mut |_| Take::Stop).unwrap_err();
+    let refused = merge_maps(&base, &ours, &theirs, &mut |_| ConflictPolicy::Stop).unwrap_err();
     assert!(matches!(refused, Error::Invalid(_)), "{refused}");
     let refused = refused.to_string();
     assert!(
@@ -534,7 +552,7 @@ fn a_merge_that_takes_out_an_entity_before_one_a_container_lod_names_is_refused_
 
     let mut ours = base.clone();
     remove_entity(&mut ours, 6).unwrap();
-    let merge = merged(&base, &ours, &theirs, Take::Stop);
+    let merge = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     let map = merge.merged.expect("no conflict");
     assert_eq!(map.entities.len(), 6);
     assert_eq!(place(&map.entities[5]), [30.0, 15.0, 0.0]);
@@ -693,7 +711,11 @@ fn files_with_broken_links_counts_and_places_merge_to_a_valid_map_or_are_refused
             }
         }
         let [base, ours, theirs] = files;
-        for take in [Take::Ours, Take::Theirs, Take::Stop] {
+        for take in [
+            ConflictPolicy::Ours,
+            ConflictPolicy::Theirs,
+            ConflictPolicy::Stop,
+        ] {
             match merge_maps(&base, &ours, &theirs, &mut |_| take) {
                 Ok(merge) => {
                     merged_or_stopped += 1;
@@ -777,7 +799,7 @@ fn a_merge_of_four_times_the_entities_takes_nowhere_near_sixteen_times_as_long()
         let mut least = Duration::MAX;
         for _ in 0..3 {
             let started = Instant::now();
-            let merge = merge_maps(&base, &ours, &theirs, &mut |_| Take::Stop).unwrap();
+            let merge = merge_maps(&base, &ours, &theirs, &mut |_| ConflictPolicy::Stop).unwrap();
             least = least.min(started.elapsed());
             assert_eq!(merge.report.conflicts, Vec::<Conflict>::new());
             let merged = merge.merged.unwrap();

@@ -151,7 +151,7 @@ fn invalid(e: impl ToString) -> Error {
 /// `value` laid out by the canonical writer: the image, its virtual size and where its root is.
 fn build<T: Owned>(target: &str, value: &T) -> Result<(Vec<u8>, usize, usize), Error> {
     let pack = pack(target);
-    let tree = value.to_element(&Cx::new(pack.plans().clone()))?;
+    let tree = value.to_element(&WriteCtx::new(pack.plans().clone()))?;
     let built = or_io::write::build(&pack, &tree).map_err(invalid)?;
     let virtual_size = built.virtual_data.len();
     let mut bytes = built.virtual_data;

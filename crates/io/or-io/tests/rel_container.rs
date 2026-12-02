@@ -115,19 +115,19 @@ fn every_shipped_rel_reads_and_saves_to_its_fixed_point() {
                 Err(e) => return failed.push(format!("{label}: {e}")),
             };
             seen += 1;
-            let file = match RelFile::open(&bytes) {
+            let file = match RelFile::from_bytes(&bytes) {
                 Ok(file) => file,
                 Err(e) => return failed.push(format!("{label}: open: {e}")),
             };
-            let saved = match file.save() {
+            let saved = match file.to_bytes() {
                 Ok(saved) => saved,
                 Err(e) => return failed.push(format!("{label}: save: {e}")),
             };
-            let again = match RelFile::open(&saved) {
+            let again = match RelFile::from_bytes(&saved) {
                 Ok(again) => again,
                 Err(e) => return failed.push(format!("{label}: reopen: {e}")),
             };
-            if again.save().ok().as_deref() != Some(&saved[..]) {
+            if again.to_bytes().ok().as_deref() != Some(&saved[..]) {
                 return failed.push(format!("{label}: the second save differs from the first"));
             }
             let (items, kept) = (file.items().unwrap(), again.items().unwrap());
@@ -245,7 +245,7 @@ fn every_shipped_rel_type_4_item_reads_typed_and_writes_back_its_bytes() {
                 Ok(bytes) => bytes,
                 Err(e) => return failed.push(format!("{label}: {e}")),
             };
-            let mut file = match RelFile::open(&bytes) {
+            let mut file = match RelFile::from_bytes(&bytes) {
                 Ok(file) if file.rel_type == 4 => file,
                 Ok(_) => return,
                 Err(e) => return failed.push(format!("{label}: open: {e}")),
@@ -272,7 +272,7 @@ fn every_shipped_rel_type_4_item_reads_typed_and_writes_back_its_bytes() {
                 *census.entry(kind).or_default() += 1;
                 items += 1;
             }
-            match file.save() {
+            match file.to_bytes() {
                 Ok(saved) if saved == bytes => {}
                 Ok(_) => failed.push(format!("{label}: the typed items save other bytes")),
                 Err(e) => failed.push(format!("{label}: save: {e}")),
@@ -331,7 +331,7 @@ fn every_other_shipped_rel_item_reads_typed_and_writes_back_its_bytes() {
                 Ok(bytes) => bytes,
                 Err(e) => return failed.push(format!("{label}: {e}")),
             };
-            let mut file = match RelFile::open(&bytes) {
+            let mut file = match RelFile::from_bytes(&bytes) {
                 Ok(file) if file.rel_type != 4 => file,
                 Ok(_) => return,
                 Err(e) => return failed.push(format!("{label}: open: {e}")),
@@ -362,7 +362,7 @@ fn every_other_shipped_rel_item_reads_typed_and_writes_back_its_bytes() {
                 file.data[offset..offset + encoded.len()].copy_from_slice(&encoded);
                 *census.entry((file.rel_type, kind)).or_default() += 1;
             }
-            match file.save() {
+            match file.to_bytes() {
                 Ok(saved) if saved == bytes => {}
                 Ok(_) => failed.push(format!("{label}: the typed items save other bytes")),
                 Err(e) => failed.push(format!("{label}: save: {e}")),
@@ -422,12 +422,12 @@ fn a_corrupted_item_table_is_refused_by_name() {
     let mut bytes = hand_built();
     let at = second_entry_length_at(&bytes);
     bytes[at..at + 4].copy_from_slice(&0x100u32.to_le_bytes());
-    let why = RelFile::open(&bytes).unwrap_err().to_string();
+    let why = RelFile::from_bytes(&bytes).unwrap_err().to_string();
     assert!(why.contains("item table"), "{why}");
 
     let mut empty = hand_built();
     empty[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
-    let why = RelFile::open(&empty).unwrap_err().to_string();
+    let why = RelFile::from_bytes(&empty).unwrap_err().to_string();
     assert!(why.contains("item table"), "{why}");
 }
 

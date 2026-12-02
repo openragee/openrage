@@ -1898,19 +1898,19 @@ fn emit_tagged_any(args: &Args, params: &Params, sig: &RecordSig<'_>) -> syn::Re
         impl<#(#owned_params),*> #io::Owned for #any_self #where_clause {
             type Raw = #raw_self;
             const LEAF: bool = false;
-            fn from_raw(_: &Self::Raw, _: #io::Kids<'_>, at: usize, _: &#io::Rx<'_>) -> ::core::result::Result<Self, #error> {
+            fn from_raw(_: &Self::Raw, _: #io::Kids<'_>, at: usize, _: &#io::ReadCtx<'_>) -> ::core::result::Result<Self, #error> {
                 ::core::result::Result::Err(#error::Invalid {
                     what: ::std::string::String::from(#name_str),
                     why: ::std::format!("a tagged base is reached through a pointer, not embedded at {at:#x}"),
                 })
             }
-            fn to_raw(&self, _: &mut ::std::vec::Vec<(u32, #value)>, at: usize, _: &#io::Cx) -> ::core::result::Result<Self::Raw, #error> {
+            fn to_raw(&self, _: &mut ::std::vec::Vec<(u32, #value)>, at: usize, _: &#io::WriteCtx) -> ::core::result::Result<Self::Raw, #error> {
                 ::core::result::Result::Err(#error::Invalid {
                     what: ::std::string::String::from(#name_str),
                     why: ::std::format!("a tagged base is reached through a pointer, not embedded at {at:#x}"),
                 })
             }
-            fn from_value(v: &#value, rx: &#io::Rx<'_>) -> ::core::result::Result<Self, #error> {
+            fn from_value(v: &#value, rx: &#io::ReadCtx<'_>) -> ::core::result::Result<Self, #error> {
                 let found = v.type_name().unwrap_or_default().to_string();
                 #(
                     if found == <#vraws as #io::Described>::name() {
@@ -1919,7 +1919,7 @@ fn emit_tagged_any(args: &Args, params: &Params, sig: &RecordSig<'_>) -> syn::Re
                 )*
                 ::core::result::Result::Ok(Self::Base(<#self_ty as #io::Owned>::from_value(v, rx)?))
             }
-            fn to_element(&self, cx: &#io::Cx) -> ::core::result::Result<#value, #error> {
+            fn to_element(&self, cx: &#io::WriteCtx) -> ::core::result::Result<#value, #error> {
                 match self {
                     #( Self::#vidents(x) => #io::Owned::to_element(x, cx), )*
                     Self::Base(x) => #io::Owned::to_element(x, cx),
@@ -2037,7 +2037,7 @@ pub fn owned_record(args: Args, item: ItemStruct) -> syn::Result<Tokens> {
             type Raw = #raw_self;
             const LEAF: bool = true #(&& #leaf)*;
 
-            fn from_raw(raw: &Self::Raw, kids: #io::Kids<'_>, at: usize, rx: &#io::Rx<'_>) -> ::core::result::Result<Self, #error> {
+            fn from_raw(raw: &Self::Raw, kids: #io::Kids<'_>, at: usize, rx: &#io::ReadCtx<'_>) -> ::core::result::Result<Self, #error> {
                 let mut __carry = #io::Carry::default();
                 #(#lends)*
                 #(#keep)*
@@ -2051,7 +2051,7 @@ pub fn owned_record(args: Args, item: ItemStruct) -> syn::Result<Tokens> {
                 ::core::result::Result::Ok(__value)
             }
 
-            fn to_raw(&self, kids: &mut ::std::vec::Vec<(u32, #value)>, at: usize, cx: &#io::Cx) -> ::core::result::Result<Self::Raw, #error> {
+            fn to_raw(&self, kids: &mut ::std::vec::Vec<(u32, #value)>, at: usize, cx: &#io::WriteCtx) -> ::core::result::Result<Self::Raw, #error> {
                 let mut raw = <Self::Raw as #io::Plain>::zeroed();
                 #(#to)*
                 #(#links)*
@@ -2061,7 +2061,7 @@ pub fn owned_record(args: Args, item: ItemStruct) -> syn::Result<Tokens> {
                 ::core::result::Result::Ok(raw)
             }
 
-            fn to_element(&self, cx: &#io::Cx) -> ::core::result::Result<#value, #error> {
+            fn to_element(&self, cx: &#io::WriteCtx) -> ::core::result::Result<#value, #error> {
                 let value = {
                     let _entered = cx.enter(::core::any::type_name::<Self>());
                     let mut kids = ::std::vec::Vec::new();
@@ -2081,7 +2081,7 @@ pub fn owned_record(args: Args, item: ItemStruct) -> syn::Result<Tokens> {
                 self.__carry.__anchored()
             }
 
-            fn run_to_value(items: &[Self], capacity: ::core::option::Option<usize>, cx: &#io::Cx) -> ::core::result::Result<#value, #error> {
+            fn run_to_value(items: &[Self], capacity: ::core::option::Option<usize>, cx: &#io::WriteCtx) -> ::core::result::Result<#value, #error> {
                 if <Self as #io::Owned>::LEAF {
                     #io::records_value(items, &<Self::Raw as #io::Described>::name(), capacity, cx)
                 } else {
@@ -2222,20 +2222,20 @@ pub fn union_record(attr: Tokens, item: ItemEnum) -> syn::Result<Tokens> {
         impl #io::Owned for #name {
             type Raw = #raw_name;
             const LEAF: bool = true;
-            fn from_raw(_: &Self::Raw, _: #io::Kids<'_>, at: usize, _: &#io::Rx<'_>) -> ::core::result::Result<Self, #error> {
+            fn from_raw(_: &Self::Raw, _: #io::Kids<'_>, at: usize, _: &#io::ReadCtx<'_>) -> ::core::result::Result<Self, #error> {
                 ::core::result::Result::Err(#error::Invalid {
                     what: ::std::string::String::from(#name_str),
                     why: ::std::format!("the union at {at:#x} is read beside the field that selects its arm"),
                 })
             }
-            fn to_raw(&self, kids: &mut ::std::vec::Vec<(u32, #value)>, at: usize, cx: &#io::Cx) -> ::core::result::Result<Self::Raw, #error> {
+            fn to_raw(&self, kids: &mut ::std::vec::Vec<(u32, #value)>, at: usize, cx: &#io::WriteCtx) -> ::core::result::Result<Self::Raw, #error> {
                 let mut raw = <Self::Raw as #io::Plain>::zeroed();
                 match self {
                     #( Self::#idents(x) => raw.#slots = <#tys as #io::Owned>::to_raw(x, kids, at, cx)?, )*
                 }
                 ::core::result::Result::Ok(raw)
             }
-            fn to_element(&self, _: &#io::Cx) -> ::core::result::Result<#value, #error> {
+            fn to_element(&self, _: &#io::WriteCtx) -> ::core::result::Result<#value, #error> {
                 ::core::result::Result::Err(#error::Invalid {
                     what: ::std::string::String::from(#name_str),
                     why: ::std::string::String::from("a union is held in its owner's bytes, not as an element"),
@@ -2253,7 +2253,7 @@ pub fn union_record(attr: Tokens, item: ItemEnum) -> syn::Result<Tokens> {
 
             #(
                 #[doc(hidden)]
-                pub fn #readers(raw: &#raw_name, kids: #io::Kids<'_>, at: usize, rx: &#io::Rx<'_>) -> ::core::result::Result<Self, #error> {
+                pub fn #readers(raw: &#raw_name, kids: #io::Kids<'_>, at: usize, rx: &#io::ReadCtx<'_>) -> ::core::result::Result<Self, #error> {
                     let arm = <<#tys as #io::Owned>::Raw as #io::Plain>::read_from(#io::Plain::as_bytes(raw))
                         .ok_or_else(|| #error::Invalid {
                             what: ::std::string::String::from(#name_str),

@@ -38,7 +38,7 @@ pub struct AudSector {
 
 impl AudioWorldSectors {
     /// Reads the whole grid, refusing any length but 100 x 100 sectors.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let expected = SECTORS_ACROSS * SECTORS_ACROSS * SECTOR_LEN;
         if bytes.len() != expected {
             return Err(refuse(format!(
@@ -62,7 +62,7 @@ impl AudioWorldSectors {
     }
 
     /// Writes the grid back, refusing a count the file cannot hold.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         if self.sectors.len() != SECTORS_ACROSS * SECTORS_ACROSS {
             return Err(refuse(format!(
                 "{} sectors, not {SECTORS_ACROSS} x {SECTORS_ACROSS}",
@@ -110,13 +110,16 @@ mod tests {
             is_water_sector: false,
         };
         grid.sectors[2].is_water_sector = true;
-        let bytes = grid.save().expect("saves");
+        let bytes = grid.to_bytes().expect("saves");
         assert_eq!(bytes.len(), 40_000);
         assert_eq!(&bytes[4..12], &[0, 0x21, 4, 0x22, 0, 0, 0, 1]);
-        assert_eq!(AudioWorldSectors::open(&bytes).expect("reopens"), grid);
+        assert_eq!(
+            AudioWorldSectors::from_bytes(&bytes).expect("reopens"),
+            grid
+        );
 
-        assert!(AudioWorldSectors::open(&bytes[..39_996]).is_err());
+        assert!(AudioWorldSectors::from_bytes(&bytes[..39_996]).is_err());
         grid.sectors[0].num_trees = 128;
-        assert!(grid.save().is_err());
+        assert!(grid.to_bytes().is_err());
     }
 }

@@ -12,7 +12,7 @@ use common::{garment, JBIB, LOWR, P_HEAD};
 use or_io::decl::File;
 use or_io::meta::CPedVariationInfo;
 use or_project::Origin;
-use or_wardrobe::audio::{self, Which};
+use or_wardrobe::audio::{self, AudioIdSlot};
 use or_wardrobe::behaviour::{apply, Behaviour};
 use or_wardrobe::flags::{self, Flag};
 use or_wardrobe::mask::{Property, RenderFlag};
@@ -44,7 +44,7 @@ fn pack(dir: &Path) -> Wardrobe {
     apply(&mut top, Behaviour::Property(Property::Alpha, true)).unwrap();
     apply(
         &mut top,
-        Behaviour::Audio(Which::First, Some("hash_49BC7916".into())),
+        Behaviour::Audio(AudioIdSlot::First, Some("hash_49BC7916".into())),
     )
     .unwrap();
     let mut hat = garment(Ped::Male, P_HEAD, Some(0), "hat.ydd", &["hat.ytd"]);
@@ -187,7 +187,7 @@ fn an_import_gives_back_the_behaviour_the_build_stated() {
             && or_wardrobe::mask::has_property(top, Property::RaceTex)
     );
     assert_eq!(top.skin, Skin::Race);
-    assert_eq!(audio::get(top, Which::First), "hash_49BC7916");
+    assert_eq!(audio::get(top, AudioIdSlot::First), "hash_49BC7916");
     assert_eq!(
         flags::word(hat),
         Flag::DefaultHelmet.mask() | Flag::UsePhysicsHat2.mask()

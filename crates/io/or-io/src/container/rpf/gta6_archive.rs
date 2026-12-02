@@ -182,9 +182,9 @@ pub struct Gta6Archive {
 }
 
 impl Gta6Archive {
-    /// Open the RPF9 archive at the start of `archive`, deciphering its table of contents with
+    /// Parse the RPF9 archive at the start of `archive`, deciphering its table of contents with
     /// `keys`. `archive` need only hold the header and table of contents.
-    pub fn open(archive: &[u8], keys: &GtaViKeys) -> Result<Self> {
+    pub fn from_bytes(archive: &[u8], keys: &GtaViKeys) -> Result<Self> {
         let toc = Rpf9Toc::decrypt(archive, keys)?;
         let entries = read_entries(&toc);
         Ok(Self { toc, entries })

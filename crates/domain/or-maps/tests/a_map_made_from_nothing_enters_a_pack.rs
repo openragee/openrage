@@ -18,7 +18,7 @@ use or_maps::edit::{
 use or_maps::facts::{cooked, Name};
 use or_maps::import::{add_files, Incoming};
 use or_maps::model::Maps;
-use or_maps::operation::{apply, At, Operation};
+use or_maps::operation::{apply, EntityAddress, Operation};
 use or_maps::{check, inspect, Depth, Severity};
 use or_world::transform::Pose;
 use or_world_gta5::archetypes::ArchetypeIndex;
@@ -217,7 +217,7 @@ fn the_first_record_an_operation_builds_is_to_the_byte_the_one_a_copy_of_another
             expects: None,
             archetype: CRATE.into(),
             pose: pose.into(),
-            donor: Some(At {
+            donor: Some(EntityAddress {
                 source: YARD.into(),
                 index: 0,
             }),
@@ -240,7 +240,7 @@ fn the_first_record_an_operation_builds_is_to_the_byte_the_one_a_copy_of_another
             expects: None,
             name: "prop_quay_crate".into(),
             asset: None,
-            donor: Some(At {
+            donor: Some(EntityAddress {
                 source: TYPES.into(),
                 index: 0,
             }),

@@ -39,10 +39,10 @@ use or_world::model::{Index, MapId};
 use or_world_gta5::{linked, Addressed, Gta5World, EDIT_LABELS};
 use serde::{Deserialize, Serialize};
 
-use crate::first_edit::{self, Change, Edit, Place, Record, Which};
+use crate::first_edit::{self, Change, Edit, EntitySelector, Place, Record};
 use crate::import::{self, Incoming};
 use crate::model::Maps;
-use crate::operation::{self, At, Extents, Operation, PoseData, Session};
+use crate::operation::{self, EntityAddress, Extents, Operation, PoseData, Session};
 
 /// Stand an entity at a pose.
 pub const PLACE: OperationId = OperationId(1);
@@ -245,7 +245,7 @@ struct Added {
     archetype: String,
     pose: PoseData,
     /// The entity it is a copy of, where it is one.
-    donor: Option<At>,
+    donor: Option<EntityAddress>,
 }
 
 /// What an envelope of [`PLACE`] or [`DELETE`] holds: the entity as a pick names it, and what to do to it.
@@ -332,7 +332,7 @@ pub fn add(
     source: &str,
     archetype: &str,
     pose: PoseData,
-    donor: Option<At>,
+    donor: Option<EntityAddress>,
     guard: Guard,
 ) -> Envelope {
     let added = Added {
@@ -583,7 +583,7 @@ pub fn added_map(
 /// The entity of the content an added one may be a copy of: the one `at` names, where its map file is a source of the content and it has no far model and stands for nothing.
 // ⚠ Never an entity of another level than the highest, which the caller knows by where it was picked: a copy keeps the level its
 // donor states, and the map added objects go to states objects of the highest detail alone.
-pub fn donor_of(world: &World<'_>, session: &mut Session, at: &Addressed) -> Option<At> {
+pub fn donor_of(world: &World<'_>, session: &mut Session, at: &Addressed) -> Option<EntityAddress> {
     let folder = session.folder().to_path_buf();
     let source = source_of(world, &folder, &at.file).ok().flatten()?;
     let entity = session.map(&source).ok()?.entities.get(at.place as usize)?;
@@ -591,7 +591,7 @@ pub fn donor_of(world: &World<'_>, session: &mut Session, at: &Addressed) -> Opt
         && entity.as_mlo_instance().is_none()
         && entity.num_children == 0
         && matches!(crate::changes::link_of(entity), crate::changes::Link::None);
-    plain.then_some(At {
+    plain.then_some(EntityAddress {
         source,
         index: at.place as usize,
     })
@@ -694,7 +694,7 @@ pub fn apply_in(
             };
             let edit = Edit {
                 map,
-                entity: Which::Index(asked.place as usize),
+                entity: EntitySelector::Index(asked.place as usize),
                 change: asked.change,
             };
             let (record, _) =

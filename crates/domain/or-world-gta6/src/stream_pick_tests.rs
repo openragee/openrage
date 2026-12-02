@@ -5,7 +5,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use or_io::gta6::map::stream::{StreamEntity, StreamLink, StreamMap, StreamPropList};
 use or_io::gta6::map::Aabb;
-use or_world::pick::{By, Ray, Shape, ShapeLod};
+use or_world::pick::{HitSource, Ray, Shape, ShapeLod};
 use or_world::streaming::{Level, View};
 
 use super::*;
@@ -195,7 +195,7 @@ fn a_ray_meets_the_entity_it_points_at_which_is_named_by_its_archive_its_body_an
     assert_eq!(picked.position, Vec3::new(0.0, 20.0, 0.0));
     assert_eq!(picked.scale, Vec3::ONE);
     assert_eq!(picked.level, Level::OrphanHd);
-    assert_eq!((picked.by, picked.distance), (By::Triangles, 19.5));
+    assert_eq!((picked.by, picked.distance), (HitSource::Triangles, 19.5));
     assert_eq!(found.body, (index.archives[0].clone(), OFFSET, 0));
     assert_eq!((found.tinted.node, found.tinted.whole), ((MAP, 0), false));
 

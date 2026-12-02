@@ -54,7 +54,7 @@ mod tests {
             nodes: Vec::new(),
             string_table: Vec::new(),
         }
-        .save()
+        .to_bytes()
         .expect("the network saves");
         let dir = tempfile::tempdir().expect("a scratch directory");
         let path = dir.path().join("taskexitvehicle.mrf");
@@ -67,7 +67,7 @@ mod tests {
         );
         let network = state.move_network(doc).expect("a move network");
         assert_eq!(network.requests.len(), 1);
-        assert_eq!(network.save().expect("saves"), bytes);
+        assert_eq!(network.to_bytes().expect("saves"), bytes);
     }
 
     #[test]

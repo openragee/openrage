@@ -165,7 +165,7 @@ mod tests {
             fade: 1.0,
             parent: None,
             distance: 5.0,
-            by: or_world::pick::By::Triangles,
+            by: or_world::pick::HitSource::Triangles,
             twins: Vec::new(),
         }))
     }

@@ -14,7 +14,7 @@ use glam::Vec3;
 use or_io::decl::File;
 use or_io::meta::typed::CMapData;
 use or_maps::facts::Inside;
-use or_maps::operation::{apply, At, Operation, PoseData};
+use or_maps::operation::{apply, EntityAddress, Operation, PoseData};
 use or_maps::sample::{
     child_map_file, map_file, map_file_with_container_lods, types_file, Archetype, Entity,
 };
@@ -470,7 +470,7 @@ fn a_deletion_takes_the_far_models_as_one_step_and_one_undo_puts_the_chain_back(
     state.redo_maps_change();
     assert_eq!(counts(&mut state), [3, 2, 1]);
     save(&mut state);
-    let shed = [At {
+    let shed = [EntityAddress {
         source: CITY.to_string(),
         index: 3,
     }];

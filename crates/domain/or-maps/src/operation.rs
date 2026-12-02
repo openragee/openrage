@@ -257,7 +257,7 @@ impl Extents {
 /// An entity of a map file or an archetype of a type file, by the source it is in and its index there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct At {
+pub struct EntityAddress {
     pub source: String,
     pub index: usize,
 }
@@ -410,7 +410,7 @@ pub enum Operation {
         archetype: String,
         pose: PoseData,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        donor: Option<At>,
+        donor: Option<EntityAddress>,
     },
     /// Take an entity out of a map file with the LOD links renumbered, and state `extents` when it carries some.
     RemoveEntity {
@@ -513,7 +513,7 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        donor: Option<At>,
+        donor: Option<EntityAddress>,
     },
     /// Take an archetype out of a type file.
     RemoveArchetype {
@@ -2253,9 +2253,9 @@ trait Pack {
     /// The boxes of the archetypes that the type files of every set naming `source` declare, and a sentence for each type file that does not cook, which declares none.
     fn boxes(&mut self, source: &str) -> (Arc<Boxes>, Vec<String>);
     /// The entity `at` names.
-    fn entity(&mut self, at: &At) -> Result<CEntityDefAny, String>;
+    fn entity(&mut self, at: &EntityAddress) -> Result<CEntityDefAny, String>;
     /// The archetype `at` names.
-    fn archetype(&mut self, at: &At) -> Result<CBaseArchetypeDefAny, String>;
+    fn archetype(&mut self, at: &EntityAddress) -> Result<CBaseArchetypeDefAny, String>;
     /// Every source the pack names, once each.
     fn sources(&self) -> Vec<String>;
     /// What the map file `source` states of its place among the maps; none for a source that is no map file or does not cook.
@@ -2265,8 +2265,8 @@ trait Pack {
 /// What `operation` reads besides the file it edits.
 fn context(pack: &mut impl Pack, operation: &Operation) -> Result<Context, String> {
     let source = operation.source();
-    let elsewhere = |donor: &Option<At>| donor.clone().filter(|at| at.source != source);
-    let named = |at: &At, why: String| format!("the donor in `{}`: {why}", at.source);
+    let elsewhere = |donor: &Option<EntityAddress>| donor.clone().filter(|at| at.source != source);
+    let named = |at: &EntityAddress, why: String| format!("the donor in `{}`: {why}", at.source);
     let mut context = Context::default();
     match operation {
         Operation::PlaceEntity { .. } | Operation::GrowExtents { .. } => {
@@ -2532,11 +2532,11 @@ impl Pack for Work<'_> {
         (Arc::new(boxes), notes)
     }
 
-    fn entity(&mut self, at: &At) -> Result<CEntityDefAny, String> {
+    fn entity(&mut self, at: &EntityAddress) -> Result<CEntityDefAny, String> {
         (self.root::<CMapData>(&at.source)).and_then(|map| entity_at(&map, at.index).cloned())
     }
 
-    fn archetype(&mut self, at: &At) -> Result<CBaseArchetypeDefAny, String> {
+    fn archetype(&mut self, at: &EntityAddress) -> Result<CBaseArchetypeDefAny, String> {
         (self.root::<CMapTypes>(&at.source))
             .and_then(|types| archetype_at(&types, at.index).cloned())
     }

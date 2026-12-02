@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use or_io::meta::{MetaDocument, MetaInstance};
 use or_maps::changes::{self, EntityChange, SourceChanges};
 use or_maps::first_edit::{
-    self, apply, plan, take_back, told, Change, Edit, Place, Record, Refusal, Which,
+    self, apply, plan, take_back, told, Change, Edit, EntitySelector, Place, Record, Refusal,
 };
 use or_maps::import::{add_files, Incoming};
 use or_maps::operation::apply_all;
@@ -298,7 +298,7 @@ fn differing(one: &BTreeMap<String, Vec<u8>>, other: &BTreeMap<String, Vec<u8>>)
         .collect()
 }
 
-fn moved(map: &str, entity: Which, position: [f32; 3]) -> Edit {
+fn moved(map: &str, entity: EntitySelector, position: [f32; 3]) -> Edit {
     Edit {
         map: map.to_string(),
         entity,
@@ -309,7 +309,7 @@ fn moved(map: &str, entity: Which, position: [f32; 3]) -> Edit {
 fn deleted(map: &str, index: usize) -> Edit {
     Edit {
         map: map.to_string(),
-        entity: Which::Index(index),
+        entity: EntitySelector::Index(index),
         change: Change::Delete,
     }
 }
@@ -386,7 +386,7 @@ fn moving_an_entity_the_game_placed_imports_exactly_its_map_with_the_games_file_
     let record = apply(
         &project.place(),
         &mounted,
-        &moved(&town, Which::Index(BENCH), [12.0, 21.0, 1.5]),
+        &moved(&town, EntitySelector::Index(BENCH), [12.0, 21.0, 1.5]),
     )
     .unwrap();
 
@@ -476,7 +476,7 @@ fn taking_a_first_edit_back_leaves_no_source_and_the_projects_files_as_they_were
     let before = files(&project.folder());
 
     let town = mounted.logical("m_town");
-    let edit = moved(&town, Which::Guid(BENCH_GUID), [12.0, 21.0, 1.5]);
+    let edit = moved(&town, EntitySelector::Guid(BENCH_GUID), [12.0, 21.0, 1.5]);
     let record = apply(&project.place(), &mounted, &edit).unwrap();
     assert_ne!(
         differing(&before, &files(&project.folder())),
@@ -673,7 +673,7 @@ fn a_second_edit_in_a_map_the_project_holds_imports_nothing_and_is_taken_back_fi
     let first = apply(
         &project.place(),
         &mounted,
-        &moved(&lod, Which::Index(LOD_SHOP), [11.0, 12.0, 3.0]),
+        &moved(&lod, EntitySelector::Index(LOD_SHOP), [11.0, 12.0, 3.0]),
     )
     .unwrap();
     assert_eq!(project.sources(), ["block_lod.metadata.src"]);
@@ -700,7 +700,7 @@ fn a_second_edit_in_a_map_the_project_holds_imports_nothing_and_is_taken_back_fi
     let third = apply(
         &project.place(),
         &mounted,
-        &moved(&lod, Which::Index(0), [21.0, 10.0, 0.0]),
+        &moved(&lod, EntitySelector::Index(0), [21.0, 10.0, 0.0]),
     )
     .unwrap();
     assert_eq!(third.imported, Vec::new());
@@ -780,7 +780,11 @@ fn an_edit_of_an_object_the_project_added_imports_nothing() {
     let before = files(&project.folder());
 
     for edit in [
-        moved("mine.metadata.src", Which::Guid(2), [7.0, 8.0, 9.0]),
+        moved(
+            "mine.metadata.src",
+            EntitySelector::Guid(2),
+            [7.0, 8.0, 9.0],
+        ),
         deleted("mine.metadata.src", 0),
     ] {
         let record = apply(&project.place(), &mounted, &edit).unwrap();
@@ -835,7 +839,10 @@ fn a_map_that_cannot_become_a_source_refuses_the_whole_edit_by_name_and_writes_n
     // A map file that does not read, the entity's own and the one its chain leads into.
     let garbage = mounted.logical("garbage");
     for (edit, file) in [
-        (moved(&garbage, Which::Index(0), [1.0; 3]), garbage.clone()),
+        (
+            moved(&garbage, EntitySelector::Index(0), [1.0; 3]),
+            garbage.clone(),
+        ),
         (
             deleted(&mounted.logical("ruin"), 0),
             mounted.logical("ruin_lod"),
@@ -860,7 +867,7 @@ fn a_map_that_cannot_become_a_source_refuses_the_whole_edit_by_name_and_writes_n
         &mounted,
         &moved(
             &garbage.replace("garbage.ymap", "notes.txt"),
-            Which::Index(0),
+            EntitySelector::Index(0),
             [1.0; 3],
         ),
     );
@@ -873,7 +880,7 @@ fn a_map_that_cannot_become_a_source_refuses_the_whole_edit_by_name_and_writes_n
         &mounted,
         &moved(
             &garbage.replace("garbage", "nowhere"),
-            Which::Index(0),
+            EntitySelector::Index(0),
             [1.0; 3],
         ),
     );
@@ -886,7 +893,7 @@ fn a_map_that_cannot_become_a_source_refuses_the_whole_edit_by_name_and_writes_n
     let refused = apply(
         &project.place(),
         &mounted,
-        &moved(&town, Which::Index(5), [1.0; 3]),
+        &moved(&town, EntitySelector::Index(5), [1.0; 3]),
     );
     assert!(
         matches!(
@@ -902,7 +909,7 @@ fn a_map_that_cannot_become_a_source_refuses_the_whole_edit_by_name_and_writes_n
     let refused = apply(
         &project.place(),
         &mounted,
-        &moved(&town, Which::Index(0), [f32::NAN, 0.0, 0.0]),
+        &moved(&town, EntitySelector::Index(0), [f32::NAN, 0.0, 0.0]),
     );
     assert!(matches!(refused, Err(Refusal::NotFinite)), "{refused:?}");
     unchanged("an edit refused for what it names");
@@ -918,7 +925,10 @@ fn a_map_that_cannot_become_a_source_refuses_the_whole_edit_by_name_and_writes_n
     add_files(&project.maps(), &[incoming], None).unwrap();
     let with_own = files(&project.folder());
     // ⚠ The entity named is past what the content's own map holds: it is not looked for there.
-    for edit in [moved(&town, Which::Index(4), [1.0; 3]), deleted(&town, 4)] {
+    for edit in [
+        moved(&town, EntitySelector::Index(4), [1.0; 3]),
+        deleted(&town, 4),
+    ] {
         let refused = apply(&project.place(), &mounted, &edit).unwrap_err();
         assert!(matches!(refused, Refusal::InTheWay { .. }), "{refused}");
         assert_eq!(
@@ -946,7 +956,7 @@ fn an_entity_named_by_a_guid_two_entities_of_its_map_state_is_refused_as_ambiguo
     ] {
         let edit = Edit {
             map: town.clone(),
-            entity: Which::Guid(LAMP_GUID),
+            entity: EntitySelector::Guid(LAMP_GUID),
             change,
         };
         for refused in [
@@ -964,7 +974,7 @@ fn an_entity_named_by_a_guid_two_entities_of_its_map_state_is_refused_as_ambiguo
             );
         }
     }
-    let edit = moved(&town, Which::Guid(999), [1.0; 3]);
+    let edit = moved(&town, EntitySelector::Guid(999), [1.0; 3]);
     let refused = apply(&project.place(), &mounted, &edit).unwrap_err();
     assert!(
         matches!(refused, Refusal::NoSuchGuid { guid: 999, .. }),
@@ -989,7 +999,7 @@ fn an_entity_named_by_a_guid_two_entities_of_its_map_state_is_refused_as_ambiguo
     );
 
     // The guid one entity states names it.
-    let edit = moved(&town, Which::Guid(BENCH_GUID), [1.0; 3]);
+    let edit = moved(&town, EntitySelector::Guid(BENCH_GUID), [1.0; 3]);
     let record = apply(&project.place(), &mounted, &edit).unwrap();
     assert_eq!(record.entity.index, BENCH);
 }
@@ -1015,7 +1025,7 @@ fn a_map_of_an_install_of_the_other_edition_than_a_build_targets_is_refused_with
     let town = mounted.logical("m_town");
 
     for edit in [
-        moved(&town, Which::Index(BENCH), [1.0, 2.0, 3.0]),
+        moved(&town, EntitySelector::Index(BENCH), [1.0, 2.0, 3.0]),
         deleted(&mounted.logical("shed"), 0),
     ] {
         for refused in [
@@ -1045,7 +1055,7 @@ fn a_map_of_an_install_of_the_other_edition_than_a_build_targets_is_refused_with
         edition: Target::Enhanced,
         ..Mounted::new(&game, &root)
     };
-    let edit = moved(&town, Which::Index(BENCH), [1.0, 2.0, 3.0]);
+    let edit = moved(&town, EntitySelector::Index(BENCH), [1.0, 2.0, 3.0]);
     apply(&project.place(), &of_the_target, &edit).unwrap();
 }
 
@@ -1060,7 +1070,7 @@ fn an_edit_the_disk_refuses_after_the_import_leaves_the_project_as_it_was() {
     let mounted = Mounted::new(&game, &root);
     let project = Made::new(scratch.path(), Vec::new());
     let lod = mounted.logical("block_lod");
-    let edit = moved(&lod, Which::Index(LOD_SHOP), [11.0, 12.0, 3.0]);
+    let edit = moved(&lod, EntitySelector::Index(LOD_SHOP), [11.0, 12.0, 3.0]);
     apply(&project.place(), &mounted, &edit).unwrap();
     let before = files(&project.folder());
 
@@ -1103,7 +1113,7 @@ fn a_deletion_in_a_map_the_project_holds_imports_nothing_of_an_install_of_the_ot
         ..Mounted::new(&game, &root)
     };
     let lod = of_the_target.logical("block_lod");
-    let edit = moved(&lod, Which::Index(0), [21.0, 10.0, 0.0]);
+    let edit = moved(&lod, EntitySelector::Index(0), [21.0, 10.0, 0.0]);
     apply(&project.place(), &of_the_target, &edit).unwrap();
     let before = files(&project.folder());
 
@@ -1126,7 +1136,11 @@ fn a_deletion_in_a_map_the_project_holds_imports_nothing_of_an_install_of_the_ot
         );
     }
     // An edit that imports nothing asks nothing of the install's edition.
-    let edit = moved("block_lod.metadata.src", Which::Index(0), [22.0, 10.0, 0.0]);
+    let edit = moved(
+        "block_lod.metadata.src",
+        EntitySelector::Index(0),
+        [22.0, 10.0, 0.0],
+    );
     apply(&project.place(), &other, &edit).unwrap();
 }
 
@@ -1174,7 +1188,7 @@ fn a_folder_in_the_place_a_map_of_the_game_would_take_refuses_the_plan_as_it_ref
     let dir = or_maps::import::add_one(&project.maps().join("city"), &incoming).unwrap();
     or_maps::import::learn(&project.maps(), &[dir], None).unwrap();
     let before = files(&project.folder());
-    let edit = moved(&town, Which::Index(BENCH), [12.0, 21.0, 1.5]);
+    let edit = moved(&town, EntitySelector::Index(BENCH), [12.0, 21.0, 1.5]);
     for refused in [
         plan(&project.place(), &mounted, &edit).map(drop),
         apply(&project.place(), &mounted, &edit).map(drop),
@@ -1196,7 +1210,7 @@ fn a_folder_in_the_place_a_map_of_the_game_would_take_refuses_the_plan_as_it_ref
     // Named as the content names it, the object is edited there.
     let edit = moved(
         "city/m_town.metadata.src",
-        Which::Index(BENCH),
+        EntitySelector::Index(BENCH),
         [12.0, 21.0, 1.5],
     );
     let record = apply(&project.place(), &mounted, &edit).unwrap();
@@ -1211,7 +1225,7 @@ fn a_record_that_names_a_folder_outside_the_content_removes_nothing() {
     let mounted = Mounted::new(&game, &root);
     let project = Made::new(scratch.path(), Vec::new());
     let town = mounted.logical("m_town");
-    let edit = moved(&town, Which::Index(BENCH), [12.0, 21.0, 1.5]);
+    let edit = moved(&town, EntitySelector::Index(BENCH), [12.0, 21.0, 1.5]);
     let done = apply(&project.place(), &mounted, &edit).unwrap();
     let standing = files(&project.folder());
 
@@ -1324,7 +1338,7 @@ fn a_place_in_the_games_file_names_the_same_object_after_an_earlier_edit_took_on
 
     // The bench, entity 1 of the game's file, goes. The game still numbers the lamp 2, and that is what is asked to move.
     apply(&project.place(), &mounted, &deleted(&logical, 1)).unwrap();
-    let lamp = moved(&logical, Which::Index(2), [30.0, 25.0, 1.0]);
+    let lamp = moved(&logical, EntitySelector::Index(2), [30.0, 25.0, 1.0]);
     let record = apply(&project.place(), &mounted, &lamp).unwrap();
     assert_eq!(
         changed_and_deleted(&project, "m_row"),
@@ -1343,7 +1357,11 @@ fn a_place_in_the_games_file_names_the_same_object_after_an_earlier_edit_took_on
     );
 
     // The same place given with the source's own name is a place in the source: entity 2 there is the sign.
-    let sign = moved("m_row.metadata.src", Which::Index(2), [40.0, 25.0, 1.0]);
+    let sign = moved(
+        "m_row.metadata.src",
+        EntitySelector::Index(2),
+        [40.0, 25.0, 1.0],
+    );
     apply(&project.place(), &mounted, &sign).unwrap();
     assert_eq!(
         changed_and_deleted(&project, "m_row").0,
@@ -1396,7 +1414,7 @@ fn a_copy_of_a_map_that_a_later_archive_replaces_is_refused_with_the_copy_the_in
         game.vfs.open(replaced).is_some(),
         "the replaced copy still opens at its path"
     );
-    let edit = moved(replaced, Which::Index(0), [11.0, 21.0, 2.0]);
+    let edit = moved(replaced, EntitySelector::Index(0), [11.0, 21.0, 2.0]);
     for refused in [
         plan(&project.place(), &mounted, &edit).map(drop),
         apply(&project.place(), &mounted, &edit).map(drop),
@@ -1415,7 +1433,7 @@ fn a_copy_of_a_map_that_a_later_archive_replaces_is_refused_with_the_copy_the_in
     apply(
         &project.place(),
         &mounted,
-        &moved(&loaded, Which::Index(0), [31.0, 21.0, 2.0]),
+        &moved(&loaded, EntitySelector::Index(0), [31.0, 21.0, 2.0]),
     )
     .unwrap();
     assert_eq!(project.sources(), ["m_town.metadata.src"]);
@@ -1462,7 +1480,7 @@ fn a_move_alone_leaves_the_rotation_of_an_object_as_the_game_stores_it() {
         apply(
             &project.place(),
             &mounted,
-            &moved(&logical, Which::Index(i), to),
+            &moved(&logical, EntitySelector::Index(i), to),
         )
         .unwrap();
     }
@@ -1496,7 +1514,7 @@ fn a_first_edit_says_what_it_leaves_where_it_was_the_far_model_on_a_move_and_the
     // The shop of `block` is the one child of the far model `lod_shop` of `block_lod`, which a move of the shop leaves.
     let shop = moved(
         &mounted.logical("block"),
-        Which::Index(SHOP),
+        EntitySelector::Index(SHOP),
         [40.0, 40.0, 3.0],
     );
     let record = plan(&project.place(), &mounted, &shop).unwrap().record;
@@ -1508,7 +1526,7 @@ fn a_first_edit_says_what_it_leaves_where_it_was_the_far_model_on_a_move_and_the
     // A far model that is moved leaves the models it stands for.
     let lod = moved(
         &mounted.logical("block_lod"),
-        Which::Index(0),
+        EntitySelector::Index(0),
         [21.0, 10.0, 0.0],
     );
     let record = plan(&project.place(), &mounted, &lod).unwrap().record;
@@ -1523,7 +1541,7 @@ fn a_first_edit_says_what_it_leaves_where_it_was_the_far_model_on_a_move_and_the
     // An object with no far model is said to leave none, and a deletion says the collision stays too.
     let bench = moved(
         &mounted.logical("m_town"),
-        Which::Index(BENCH),
+        EntitySelector::Index(BENCH),
         [11.0, 21.0, 2.0],
     );
     let record = plan(&project.place(), &mounted, &bench).unwrap().record;

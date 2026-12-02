@@ -92,7 +92,7 @@ impl Side {
 /// What a policy answers a conflict with: the side whose copy is taken, or that the merge stops and makes no file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Take {
+pub enum ConflictPolicy {
     Ours,
     Theirs,
     Stop,
@@ -101,14 +101,14 @@ pub enum Take {
 /// Which side a change that was applied is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum By {
+pub enum MergeSource {
     Ours,
     Theirs,
     /// Both made it, to one value.
     Both,
 }
 
-impl From<Side> for By {
+impl From<Side> for MergeSource {
     fn from(side: Side) -> Self {
         match side {
             Side::Ours => Self::Ours,
@@ -189,14 +189,14 @@ pub struct Conflict {
     pub base: Vec<Ref>,
     pub ours: Vec<Ref>,
     pub theirs: Vec<Ref>,
-    /// [`Take::Stop`] while the policy is asked.
-    pub taken: Take,
+    /// [`ConflictPolicy::Stop`] while the policy is asked.
+    pub taken: ConflictPolicy,
 }
 
 /// What became of a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Did {
+pub enum MergeAction {
     Changed,
     Deleted,
     Added,
@@ -207,14 +207,14 @@ pub enum Did {
 pub struct MemberBy {
     /// The engine's name of the member, or of each family of records taken whole, or the words for what no typed member names.
     pub member: String,
-    pub by: By,
+    pub by: MergeSource,
 }
 
 /// One change that was applied with no conflict: what a conflict decided is said by the conflict.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Applied {
-    pub did: Did,
-    pub by: By,
+    pub did: MergeAction,
+    pub by: MergeSource,
     pub base: Option<Ref>,
     pub ours: Option<Ref>,
     pub theirs: Option<Ref>,
@@ -257,10 +257,10 @@ pub struct Report {
 }
 
 impl Report {
-    /// How many conflicts the policy answered with [`Take::Stop`].
+    /// How many conflicts the policy answered with [`ConflictPolicy::Stop`].
     pub fn stopped(&self) -> usize {
         (self.conflicts.iter())
-            .filter(|c| c.taken == Take::Stop)
+            .filter(|c| c.taken == ConflictPolicy::Stop)
             .count()
     }
 }
@@ -335,7 +335,7 @@ fn stated(value: &Stated) -> String {
 
 /// The policy, and what it answered.
 struct Asked<'p> {
-    policy: &'p mut dyn FnMut(&Conflict) -> Take,
+    policy: &'p mut dyn FnMut(&Conflict) -> ConflictPolicy,
     conflicts: Vec<Conflict>,
     stopped: bool,
 }
@@ -354,13 +354,13 @@ impl Asked<'_> {
             base,
             ours,
             theirs,
-            taken: Take::Stop,
+            taken: ConflictPolicy::Stop,
         };
         conflict.taken = (self.policy)(&conflict);
         let side = match conflict.taken {
-            Take::Ours => Side::Ours,
-            Take::Theirs => Side::Theirs,
-            Take::Stop => {
+            ConflictPolicy::Ours => Side::Ours,
+            ConflictPolicy::Theirs => Side::Theirs,
+            ConflictPolicy::Stop => {
                 self.stopped = true;
                 Side::Ours
             }
@@ -372,8 +372,8 @@ impl Asked<'_> {
     /// Whether every conflict so far was answered with `side`.
     fn all_took(&self, side: Side) -> bool {
         let take = match side {
-            Side::Ours => Take::Ours,
-            Side::Theirs => Take::Theirs,
+            Side::Ours => ConflictPolicy::Ours,
+            Side::Theirs => ConflictPolicy::Theirs,
         };
         self.conflicts.iter().all(|c| c.taken == take)
     }
@@ -385,12 +385,12 @@ fn three_way(
     theirs: bool,
     same: impl FnOnce() -> bool,
     ask: impl FnOnce() -> Side,
-) -> Option<(Side, Option<By>)> {
+) -> Option<(Side, Option<MergeSource>)> {
     match (ours, theirs) {
         (false, false) => None,
-        (true, false) => Some((Side::Ours, Some(By::Ours))),
-        (false, true) => Some((Side::Theirs, Some(By::Theirs))),
-        (true, true) if same() => Some((Side::Ours, Some(By::Both))),
+        (true, false) => Some((Side::Ours, Some(MergeSource::Ours))),
+        (false, true) => Some((Side::Theirs, Some(MergeSource::Theirs))),
+        (true, true) if same() => Some((Side::Ours, Some(MergeSource::Both))),
         (true, true) => Some((ask(), None)),
     }
 }
@@ -470,17 +470,17 @@ fn container_of<T: File>(root: &T) -> Option<BinaryFormat> {
 /// came with. Where both sides state the same of it, the side in the container of the base is the one taken, so that the two
 /// orders of a merge give one file.
 fn root_from<T: File>(
-    other: Option<(Side, Option<By>)>,
+    other: Option<(Side, Option<MergeSource>)>,
     rest: &str,
     base: &T,
     sides: [&T; 2],
-) -> Result<Option<(Side, Option<By>)>, Error> {
+) -> Result<Option<(Side, Option<MergeSource>)>, Error> {
     let Some((mut side, by)) = other else {
         return Ok(None);
     };
     let of_base = container_of(base);
     let like_base = |side: Side| container_of(sides[side as usize]) == of_base;
-    if by == Some(By::Both) && !like_base(side) && like_base(side.other()) {
+    if by == Some(MergeSource::Both) && !like_base(side) && like_base(side.other()) {
         side = side.other();
     }
     if like_base(side) {
@@ -538,7 +538,7 @@ fn merge_file_members(
     ours: &[MemberChange],
     theirs: &[MemberChange],
     asked: &mut Asked<'_>,
-) -> Vec<(&'static str, Side, Option<By>)> {
+) -> Vec<(&'static str, Side, Option<MergeSource>)> {
     let mut taken = Vec::new();
     for &member in members {
         let of = |root: &[MemberChange]| root.iter().find(|c| c.member == member).cloned();
@@ -570,8 +570,8 @@ fn merge_file_members(
 
 /// What a side changed of the file's own with no conflict, as the report lists it.
 fn file_said(
-    members: &[(&'static str, Side, Option<By>)],
-    other: Option<(Side, Option<By>)>,
+    members: &[(&'static str, Side, Option<MergeSource>)],
+    other: Option<(Side, Option<MergeSource>)>,
     rest: &str,
 ) -> Vec<MemberBy> {
     (members.iter())
@@ -588,7 +588,7 @@ fn other_from(
     theirs: bool,
     same: impl FnOnce() -> bool,
     asked: &mut Asked<'_>,
-) -> Option<(Side, Option<By>)> {
+) -> Option<(Side, Option<MergeSource>)> {
     three_way(ours, theirs, same, || {
         let what = Disagreement::File {
             member: rest.to_string(),

@@ -601,7 +601,7 @@ of its archetype's name is not measured. `own_align()`, generated on every item 
   or a room that a `StaticEmitter` or an `AlarmSettings` of the file names
   (`an_interior_or_a_room_another_item_names_is_not_removed`).
 - **What holds it by hand.** `crates/io/or-io/tests/rel_interiors.rs`, on a file laid out by hand
-  and written by `RelFile::save`: an interior and its rooms added from nothing or by copy read back
+  and written by `RelFile::to_bytes`: an interior and its rooms added from nothing or by copy read back
   typed and equal, the save reaches its fixed point, every other item is untouched, and removing a
   copy gives the first bytes back.
 - **What the installs hold**, Legacy / Enhanced, each copy of each file counted
@@ -1979,9 +1979,9 @@ rules (the selecting half, above) emptied it: both ledgers hold nothing.
 - `pick` is the pick every title's world is clicked through
   ([R71j](../direction/Roadmap.md#r71j-the-world-tools-built-once)). `pick` meets a `Ray` with the
   instances of a selection and returns the one met first: an instance whose model's triangles are
-  in hand (`Shaped::Mesh`, a `Shape` of one `ShapeLod` a level) is tested by the level drawn at
-  its distance, one whose model is not by the sphere it states (`Shaped::Sphere`), and one that is
-  not drawn not at all (`Shaped::Unseen`). `describe` adds what the world says of it, as `Picked`:
+  in hand (`PickShape::Mesh`, a `Shape` of one `ShapeLod` a level) is tested by the level drawn at
+  its distance, one whose model is not by the sphere it states (`PickShape::Sphere`), and one that is
+  not drawn not at all (`PickShape::Unseen`). `describe` adds what the world says of it, as `Picked`:
   its map, its name, where it stands with its rotation and scale, its level, and the node that
   draws in its place from afar. ⚠ A model in hand is found by its own box and never by its
   instance's sphere, since a title may state a sphere about where the instance stands
@@ -3283,7 +3283,7 @@ the format-agnostic timeline both previews use.
   (`src/ui/shortcuts/presets.rs`), then the table's; two commands share a key
   only when both are read by panels, in two places (`taken_by`), and
   `src/ui/shortcuts/position.rs` names a key bound by where it sits by what it
-  types once a press has shown it. A command that acts on something (`On`) takes a `Target`: what
+  types once a press has shown it. A command that acts on something (`TargetHandler`) takes a `Target`: what
   a context menu was opened on, else the focused panel's selection
   (`src/ui/commands/target.rs`). The menu bar, the context menus, the command
   palette, Settings ▸ Keyboard shortcuts and the key dispatcher read it, and

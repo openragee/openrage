@@ -71,7 +71,7 @@ pub struct GfxMovie {
 
 impl GfxMovie {
     /// Opens a `.gfx` (`GFX`, `CFX`) or an SWF (`FWS`, `CWS`).
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < HEADER_BYTES {
             return Err(refuse(format!(
                 "{} bytes is shorter than the 8-byte header",
@@ -130,7 +130,7 @@ impl GfxMovie {
     }
 
     /// The movie as a `.gfx`.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.save_with(if self.compressed { b"CFX" } else { b"GFX" })
     }
 

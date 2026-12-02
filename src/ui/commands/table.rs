@@ -206,7 +206,7 @@ pub enum Action {
 
 /// What a command that acts on something does: a context menu names what was
 /// clicked, and the menu bar, the palette and its keys act on what `focused` finds.
-pub struct On {
+pub struct TargetHandler {
     pub focused: fn(&AppState) -> Result<Target, &'static str>,
     /// `Err` says why it cannot run on that.
     pub enabled: fn(&AppState, &Target) -> Result<(), &'static str>,
@@ -264,7 +264,7 @@ pub struct Spec {
     pub by_position: bool,
     pub run: fn(&mut AppState, &egui::Context),
     /// In place of `enabled` and `run`, for a command that acts on what was clicked.
-    pub on: Option<On>,
+    pub on: Option<TargetHandler>,
 }
 
 // What a row leaves out; each row still names its own action, id, label, category and run.

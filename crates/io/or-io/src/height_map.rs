@@ -35,7 +35,7 @@ impl HeightMap {
     pub const WATER_MASK: u32 = 1 << 1;
 
     /// Reads a whole `heightmap.dat`, refusing any length or span the bytes do not bear out.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let header = bytes
             .get(..HEADER_LEN)
             .ok_or_else(|| refuse(format!("{} bytes is shorter than the header", bytes.len())))?;
@@ -146,7 +146,7 @@ impl HeightMap {
     }
 
     /// Writes the file, refusing a grid or water mask whose size the header does not state.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let cols = self.num_cols as usize;
         let cells = cols * self.num_rows as usize;
         if self.max.len() != cells || self.min.len() != cells {
@@ -274,29 +274,29 @@ mod tests {
         let mut map = grid();
         map.flags = HeightMap::WATER_MASK;
         map.water_mask = vec![0b1010_0101, 0b0000_1111];
-        let bytes = map.save().expect("saves");
+        let bytes = map.to_bytes().expect("saves");
         assert_eq!(bytes.len(), 44 + 24 + 2);
-        assert_eq!(HeightMap::open(&bytes).expect("reopens"), map);
+        assert_eq!(HeightMap::from_bytes(&bytes).expect("reopens"), map);
     }
 
     #[test]
     fn damaged_bytes_are_refused_by_name() {
-        let bytes = grid().save().expect("saves");
+        let bytes = grid().to_bytes().expect("saves");
         let mut short = bytes.clone();
         short.pop();
-        assert!(HeightMap::open(&short)
+        assert!(HeightMap::from_bytes(&short)
             .unwrap_err()
             .to_string()
             .contains("heightmap"));
         let mut wide = bytes.clone();
         wide[44 + 2..44 + 4].copy_from_slice(&9u16.to_be_bytes());
-        let error = HeightMap::open(&wide).unwrap_err().to_string();
+        let error = HeightMap::from_bytes(&wide).unwrap_err().to_string();
         assert!(error.contains("row 0"), "{error}");
         let mut little = bytes;
         little[..4].copy_from_slice(b"PAMH");
-        assert!(HeightMap::open(&little).is_err());
+        assert!(HeightMap::from_bytes(&little).is_err());
         let mut wrong = grid();
         wrong.max.pop();
-        assert!(wrong.save().is_err());
+        assert!(wrong.to_bytes().is_err());
     }
 }

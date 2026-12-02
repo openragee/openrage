@@ -93,7 +93,9 @@ fn pack(target: &str) -> Arc<Pack> {
 /// `value` laid out by the canonical writer: the image, its virtual size and where its root is.
 fn build<T: Owned>(target: &str, value: &T) -> (Vec<u8>, usize, usize) {
     let pack = pack(target);
-    let tree = value.to_element(&Cx::new(pack.plans().clone())).unwrap();
+    let tree = value
+        .to_element(&WriteCtx::new(pack.plans().clone()))
+        .unwrap();
     image_of(or_io::write::build(&pack, &tree).unwrap())
 }
 

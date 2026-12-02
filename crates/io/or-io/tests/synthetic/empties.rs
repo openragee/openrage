@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::decl::{self, Aligned, Cx, Doc, NullIsEmpty, Owned, Raw, Record, View};
+use or_io::decl::{self, Aligned, Doc, NullIsEmpty, Owned, Raw, Record, View, WriteCtx};
 use or_io::desc::{self, Pack, Value};
 
 /// Indices behind a pointer whose length a count states, as a skeleton's child
@@ -61,7 +61,9 @@ fn build(tree: &Value) -> Saved {
 }
 
 fn tree<T: Owned>(value: &T) -> Value {
-    value.to_element(&Cx::new(pack().plans().clone())).unwrap()
+    value
+        .to_element(&WriteCtx::new(pack().plans().clone()))
+        .unwrap()
 }
 
 fn save<T: Owned>(value: &T) -> Saved {

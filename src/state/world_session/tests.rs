@@ -378,7 +378,7 @@ fn a_click_is_answered_on_the_sessions_thread_with_the_entity_that_stands_under_
     assert_eq!(name.archetype_name.as_deref(), Some("hd_a"));
     assert_eq!(picked.position, Vec3::new(150.0, 0.0, 0.0));
     assert_eq!(picked.level, or_world::streaming::Level::Hd);
-    assert_eq!(picked.by, or_world::pick::By::Triangles);
+    assert_eq!(picked.by, or_world::pick::HitSource::Triangles);
     let away = OVER_THE_CHILD.distance(CHILD_MIDDLE);
     assert!((picked.distance - away).abs() < 0.05, "{}", picked.distance);
     // Its far model is the parent of the ladder, an entity of another map file.

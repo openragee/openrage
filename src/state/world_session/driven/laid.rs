@@ -12,7 +12,7 @@ use or_world::contract::{
 };
 use or_world::driver::Driver;
 use or_world::model::{AssetKey, Index, Instances, MapId};
-use or_world::pick::{self, Ray, Shaped};
+use or_world::pick::{self, PickShape, Ray};
 use or_world::streaming::NodeId;
 
 use super::super::{LaidMap, Probed, ProbedBy};
@@ -61,7 +61,7 @@ pub(super) fn probe<'s>(
     worker: &mut Worker,
     (ray, ahead): (Ray, f32),
     instances: &Instances,
-    shaped: impl Fn(AssetKey) -> Shaped<'s>,
+    shaped: impl Fn(AssetKey) -> PickShape<'s>,
 ) -> Probed {
     if let Some(met) = pick::pick(&ray, instances, shaped) {
         return Probed {
@@ -96,11 +96,11 @@ pub(super) fn drawn(
     eye: Vec3,
 ) -> Option<pick::Picked> {
     let at = instances.node.iter().position(|drawn| *drawn == node)?;
-    let met = pick::Met {
+    let met = pick::RayHit {
         at,
         node,
         distance: eye.distance(instances.position(at)?),
-        by: pick::By::Sphere,
+        by: pick::HitSource::Sphere,
     };
     pick::describe(driver, instances, &met).ok()
 }

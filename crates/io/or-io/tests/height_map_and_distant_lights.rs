@@ -59,7 +59,7 @@ fn every_shipped_heightmap_reads_and_saves_byte_identical() {
         let files = shipped(&root, "heightmap");
         assert!(!files.is_empty(), "{}: no heightmap.dat", root.display());
         for (label, bytes) in files {
-            let map = HeightMap::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+            let map = HeightMap::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
             let live = map.max.iter().filter(|&&h| h != 0).count();
             eprintln!(
                 "{label}: {}x{} cells over {:?}..{:?}, flags {:#x}, {live} with a maximum",
@@ -67,7 +67,7 @@ fn every_shipped_heightmap_reads_and_saves_byte_identical() {
             );
             assert!(live > 0, "{label}: every cell is empty");
             assert!(
-                map.save().expect("saves") == bytes,
+                map.to_bytes().expect("saves") == bytes,
                 "{label}: the save differs"
             );
         }
@@ -91,7 +91,8 @@ fn every_shipped_distant_lights_file_reads_and_saves_byte_identical() {
             files.len()
         );
         for (label, bytes) in files {
-            let lights = DistantLights::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+            let lights =
+                DistantLights::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
             let expected = if label.ends_with("_hd.dat") {
                 BLOCKS_HD
             } else {
@@ -114,7 +115,7 @@ fn every_shipped_distant_lights_file_reads_and_saves_byte_identical() {
                     .count(),
             );
             assert!(
-                lights.save().expect("saves") == bytes,
+                lights.to_bytes().expect("saves") == bytes,
                 "{label}: the save differs"
             );
         }
@@ -142,7 +143,7 @@ fn every_shipped_water_height_map_reads_and_saves_byte_identical() {
         "every shipped waterheight.dat byte-identical",
         "waterheight",
     ) {
-        let map = WaterMap::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let map = WaterMap::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
         let kinds = [
             WaterMapRefType::River,
             WaterMapRefType::Lake,
@@ -171,7 +172,7 @@ fn every_shipped_water_height_map_reads_and_saves_byte_identical() {
         );
         assert!(wet > 0, "{label}: no tile holds water");
         assert!(
-            map.save().expect("saves") == bytes,
+            map.to_bytes().expect("saves") == bytes,
             "{label}: the save differs"
         );
     }
@@ -183,14 +184,17 @@ fn every_shipped_world_blanket_reads_and_saves_byte_identical() {
         "every shipped worldblanket.dat byte-identical",
         "worldblanket",
     ) {
-        let blanket = WorldBlanket::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let blanket = WorldBlanket::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
         let set: std::collections::BTreeSet<u16> = blanket.cells.iter().copied().collect();
         eprintln!(
             "{label}: {0}x{0} cells, values {set:?}, {1} non-zero",
             blanket.side(),
             blanket.cells.iter().filter(|&&c| c != 0).count()
         );
-        assert!(blanket.save() == bytes, "{label}: the save differs");
+        assert!(
+            blanket.to_bytes().expect("saves") == bytes,
+            "{label}: the save differs"
+        );
     }
 }
 
@@ -198,7 +202,7 @@ fn every_shipped_world_blanket_reads_and_saves_byte_identical() {
 fn every_shipped_nav_precalc_reads_and_saves_byte_identical() {
     for (label, bytes) in every_shipped("every shipped navprecalc.dat byte-identical", "navprecalc")
     {
-        let precalc = NavPrecalc::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let precalc = NavPrecalc::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
         let filled = precalc.cells.iter().filter(|c| c.entries() > 0).count();
         eprintln!(
             "{label}: header {:?}, {} cells, {filled} with entries, {} entries, {} BITS bytes",
@@ -209,7 +213,7 @@ fn every_shipped_nav_precalc_reads_and_saves_byte_identical() {
         );
         assert!(filled > 0, "{label}: every cell is empty");
         assert!(
-            precalc.save().expect("saves") == bytes,
+            precalc.to_bytes().expect("saves") == bytes,
             "{label}: the save differs"
         );
     }

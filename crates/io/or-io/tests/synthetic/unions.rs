@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::*;
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::decl::{self, Aligned, Cx, Doc, Owned, Raw, Record, View};
+use or_io::decl::{self, Aligned, Doc, Owned, Raw, Record, View, WriteCtx};
 use or_io::desc::{self, Pack};
 
 fn pack() -> Arc<Pack> {
@@ -29,7 +29,7 @@ impl Saved {
 fn save(shelf: &Shelf) -> Result<Saved, String> {
     let pack = pack();
     let tree = shelf
-        .to_element(&Cx::new(pack.plans().clone()))
+        .to_element(&WriteCtx::new(pack.plans().clone()))
         .map_err(|e| e.to_string())?;
     let built = or_io::write::build(&pack, &tree).map_err(|e| e.to_string())?;
     let virtual_size = built.virtual_data.len();

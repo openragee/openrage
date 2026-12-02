@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use or_maps::import::{add_files, Incoming};
-use or_maps::operation::At;
+use or_maps::operation::EntityAddress;
 use or_maps::sample::{child_map_file, map_file, Entity};
 use or_maps::Maps;
 use serde_json::{json, Value};
@@ -164,7 +164,7 @@ fn a_deleted_building_is_planned_by_its_index_in_the_base_written_only_when_aske
     let project = text(&file);
     let maps_folder = dir.path().join("maps");
     let made = sources(dir.path());
-    let crane = At {
+    let crane = EntityAddress {
         source: NEAR.into(),
         index: 0,
     };

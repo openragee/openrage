@@ -20,8 +20,8 @@ use or_maps::delete;
 use or_maps::edit::read_entity;
 use or_maps::import::{add_files, Incoming};
 use or_maps::operation::{
-    apply, apply_all, digest_of, inverses, At, Error as Refused, Operation, PoseData, Record,
-    Session,
+    apply, apply_all, digest_of, inverses, EntityAddress, Error as Refused, Operation, PoseData,
+    Record, Session,
 };
 use or_maps::put_back::{self, Error, Named, PutBack, Why};
 use or_maps::sample::{child_map_file, map_file, types_file, Archetype, Entity};
@@ -55,8 +55,8 @@ const LINK_RULES: [&str; 4] = [
     "hierarchy-broken",
 ];
 
-fn at(source: &str, index: usize) -> At {
-    At {
+fn at(source: &str, index: usize) -> EntityAddress {
+    EntityAddress {
         source: source.to_string(),
         index,
     }
@@ -340,7 +340,7 @@ fn recounted(planned: &PutBack) -> Vec<(&str, usize, u32, u32)> {
 }
 
 /// Delete the entities `chosen` with their chains, as `openrage-cli maps delete --apply` does.
-fn delete(folder: &Path, chosen: &[At]) -> delete::Deletion {
+fn delete(folder: &Path, chosen: &[EntityAddress]) -> delete::Deletion {
     let planned = delete::plan(folder, chosen).expect("the deletion plans");
     delete::apply(folder, &planned).expect("the deletion applies");
     planned

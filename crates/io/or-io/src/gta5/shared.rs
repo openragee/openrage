@@ -111,7 +111,7 @@ impl AtString {
         raw: &mut Raw<Self>,
         _: &mut [(u32, Value)],
         _: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         let length = u16::try_from(self.data.len())
             .ok()
@@ -176,7 +176,7 @@ where
         _: &mut Raw<Self>,
         kids: &mut [(u32, Value)],
         at: usize,
-        _: &Cx,
+        _: &WriteCtx,
     ) -> Result<(), Error> {
         if Self::codes_are_sorted(&self.codes) || self.codes.len() != self.entries.len() {
             return Ok(());

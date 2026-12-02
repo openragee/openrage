@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::decl::{self, Aligned, Cx, Doc, Member, Owned, Raw, Record, View};
+use or_io::decl::{self, Aligned, Doc, Member, Owned, Raw, Record, View, WriteCtx};
 use or_io::desc::{self, Pack, Value};
 
 use super::Mark;
@@ -53,7 +53,9 @@ fn build(tree: &Value) -> Saved {
 }
 
 fn tree<T: Owned>(value: &T) -> Value {
-    value.to_element(&Cx::new(pack().plans().clone())).unwrap()
+    value
+        .to_element(&WriteCtx::new(pack().plans().clone()))
+        .unwrap()
 }
 
 fn open<T: Owned>(saved: &Saved) -> Result<T, String>

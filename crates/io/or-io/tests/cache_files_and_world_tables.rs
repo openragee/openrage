@@ -92,13 +92,13 @@ fn every_shipped_cache_file_reads_and_saves_byte_identical() {
         );
         let (mut entries, mut dated) = (0, 0);
         for (label, bytes) in &files {
-            let cache = CacheFile::open(bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+            let cache = CacheFile::from_bytes(bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
             entries += cache.map_data_store.len()
                 + cache.interior_proxies.len()
                 + cache.bounds_store.len();
             dated += cache.file_dates.len();
             assert!(
-                &cache.save().expect("saves") == bytes,
+                &cache.to_bytes().expect("saves") == bytes,
                 "{label}: the save differs"
             );
         }
@@ -127,14 +127,14 @@ fn every_shipped_metadata_dat_reads_and_saves_byte_identical() {
             };
             let label = format!("{}/{at}", root.display());
             let metadata =
-                SocialClubMetadata::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+                SocialClubMetadata::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
             eprintln!(
                 "{label}: built {}, {} body bytes",
                 metadata.built,
                 metadata.body.len()
             );
             assert!(
-                metadata.save().expect("saves") == bytes,
+                metadata.to_bytes().expect("saves") == bytes,
                 "{label}: the save differs"
             );
             read += 1;
@@ -160,7 +160,7 @@ fn every_shipped_audio_world_sectors_file_reads_and_saves_byte_identical() {
         );
         for (label, bytes) in files {
             let sectors =
-                AudioWorldSectors::open(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
+                AudioWorldSectors::from_bytes(&bytes).unwrap_or_else(|e| panic!("{label}: {e}"));
             let water = sectors.sectors.iter().filter(|s| s.is_water_sector).count();
             eprintln!(
                 "{label}: {} sectors, {water} over water",
@@ -168,7 +168,7 @@ fn every_shipped_audio_world_sectors_file_reads_and_saves_byte_identical() {
             );
             assert!(water > 0 && water < sectors.sectors.len(), "{label}");
             assert!(
-                sectors.save().expect("saves") == bytes,
+                sectors.to_bytes().expect("saves") == bytes,
                 "{label}: the save differs"
             );
         }

@@ -125,7 +125,7 @@ impl Shape {
 
 /// What a pick tests an instance of a model by.
 #[derive(Debug, Clone, Copy)]
-pub enum Shaped<'a> {
+pub enum PickShape<'a> {
     /// The model's triangles, which are in hand.
     Mesh(&'a Shape),
     /// The sphere the instance states.
@@ -136,20 +136,20 @@ pub enum Shaped<'a> {
 
 /// What a ray met an instance by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum By {
+pub enum HitSource {
     Triangles,
     Sphere,
 }
 
 /// The instance a ray meets first.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Met {
+pub struct RayHit {
     /// Its place among the instances.
     pub at: usize,
     pub node: NodeId,
     /// Metres from the ray's origin.
     pub distance: f32,
-    pub by: By,
+    pub by: HitSource,
 }
 
 /// How far along the ray from `origin` along `direction` the triangle `a`, `b`, `c` is met, from either side.
@@ -219,8 +219,8 @@ type Near<'a> = (f32, usize, Option<(&'a ShapeLod, Vec3, Vec3)>);
 pub fn pick<'a>(
     ray: &Ray,
     instances: &Instances,
-    shaped: impl Fn(AssetKey) -> Shaped<'a>,
-) -> Option<Met> {
+    shaped: impl Fn(AssetKey) -> PickShape<'a>,
+) -> Option<RayHit> {
     pick_named(ray, instances, shaped, |_| true)
 }
 
@@ -228,9 +228,9 @@ pub fn pick<'a>(
 pub fn pick_named<'a>(
     ray: &Ray,
     instances: &Instances,
-    shaped: impl Fn(AssetKey) -> Shaped<'a>,
+    shaped: impl Fn(AssetKey) -> PickShape<'a>,
     named: impl Fn(NodeId) -> bool,
-) -> Option<Met> {
+) -> Option<RayHit> {
     // Asked once a node: a list lays out thousands of instances of one.
     let mut asked: HashMap<NodeId, bool> = HashMap::new();
     let mut near: Vec<Near<'_>> = Vec::new();
@@ -244,13 +244,13 @@ pub fn pick_named<'a>(
         };
         let sphere = instances.sphere[at];
         match shaped(model) {
-            Shaped::Unseen => {}
-            Shaped::Sphere => {
+            PickShape::Unseen => {}
+            PickShape::Sphere => {
                 if let Some(met) = sphere_met(ray, sphere) {
                     near.push((met, at, None));
                 }
             }
-            Shaped::Mesh(shape) => {
+            PickShape::Mesh(shape) => {
                 let centre = Vec3::new(sphere[0], sphere[1], sphere[2]);
                 let away = (centre.distance(ray.origin) - sphere[3].max(LEAST_RADIUS)).max(0.0);
                 let Some((lod, bounds)) =
@@ -274,23 +274,23 @@ pub fn pick_named<'a>(
         }
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut best: Option<Met> = None;
+    let mut best: Option<RayHit> = None;
     for (entered, at, mesh) in near {
         // Nothing entered past the nearest thing met is met before it.
         if best.is_some_and(|best| best.distance <= entered) {
             break;
         }
         let met = match mesh {
-            None => Some((entered, By::Sphere)),
+            None => Some((entered, HitSource::Sphere)),
             Some((lod, origin, direction)) => {
-                (lod.meet(origin, direction)).map(|at| (at, By::Triangles))
+                (lod.meet(origin, direction)).map(|at| (at, HitSource::Triangles))
             }
         };
         let Some((distance, by)) = met else { continue };
         if best.is_none_or(|best| distance < best.distance)
             && *(asked.entry(instances.node[at])).or_insert_with(|| named(instances.node[at]))
         {
-            best = Some(Met {
+            best = Some(RayHit {
                 at,
                 node: instances.node[at],
                 distance,
@@ -321,7 +321,7 @@ pub struct Picked {
     pub parent: Option<(NodeId, Option<NodeName>)>,
     /// Metres from the ray's origin to where it was met.
     pub distance: f32,
-    pub by: By,
+    pub by: HitSource,
     /// The other instances of its model that stand exactly where it does, each by its name: a title's files may place one thing twice.
     pub twins: Vec<NodeName>,
 }
@@ -330,7 +330,7 @@ pub struct Picked {
 pub fn describe(
     driver: &Driver<'_>,
     instances: &Instances,
-    met: &Met,
+    met: &RayHit,
 ) -> Result<Picked, WorldError> {
     let gone = WorldError::Lacks("node of that place in the forest");
     let (node, at) = (met.node, met.at);

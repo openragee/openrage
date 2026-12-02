@@ -109,13 +109,13 @@ fn a_ray_passes_through_an_instance_the_world_names_none_for_and_meets_what_stan
     let opened = open();
     let (_, selected) = opened.seen_from(fake::NEAR_EYE);
     let cube = opened.shape(fake::CUBE);
-    let shaped = |_| Shaped::Mesh(&cube);
+    let shaped = |_| PickShape::Mesh(&cube);
     let (west, east) = (opened.node(fake::NEAR, 0), opened.node(fake::NEAR, 1));
     let along = ray([30.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
     // The nearer of the two is an instance of a list, which has no address: the one behind it is met, where it stands.
     let behind = pick_named(&along, &selected.instances, shaped, |node| node != east)
         .expect("the ray runs on to the one behind");
-    assert_eq!((behind.node, behind.by), (west, By::Triangles));
+    assert_eq!((behind.node, behind.by), (west, HitSource::Triangles));
     assert!((behind.distance - 39.5).abs() < 1e-4, "{}", behind.distance);
     // With nothing named along the ray, nothing is met.
     assert_eq!(
@@ -129,17 +129,17 @@ fn a_ray_through_a_gap_between_two_meshes_of_a_model_meets_what_stands_behind() 
     let opened = open();
     let (_, selected) = opened.seen_from(fake::NEAR_EYE);
     let gapped = gapped();
-    let shaped = |_| Shaped::Mesh(&gapped);
+    let shaped = |_| PickShape::Mesh(&gapped);
     let (west, east) = (opened.node(fake::NEAR, 0), opened.node(fake::NEAR, 1));
     // Through y = 0 at the western instance, which is its gap, and y = 0.3 at the eastern, which is a strip.
     let slanted = ray([-30.0, -0.3, 0.0], [40.0, 0.6, 0.0]);
     let met = pick(&slanted, &selected.instances, shaped).expect("the eastern strip");
-    assert_eq!((met.node, met.by), (east, By::Triangles));
+    assert_eq!((met.node, met.by), (east, HitSource::Triangles));
     // The same ray against the spheres alone stops at the western instance, whose sphere it enters first.
-    let by_sphere = pick(&slanted, &selected.instances, |_| Shaped::Sphere);
+    let by_sphere = pick(&slanted, &selected.instances, |_| PickShape::Sphere);
     assert_eq!(
         by_sphere.map(|met| (met.node, met.by)),
-        Some((west, By::Sphere))
+        Some((west, HitSource::Sphere))
     );
     // Along the gap of both, nothing is met.
     let level = ray([-30.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
@@ -154,7 +154,7 @@ fn what_a_pick_met_is_named_by_an_address_the_title_reads_back_to_it() {
     let met = pick(
         &ray([30.0, 0.0, 0.0], [-1.0, 0.0, 0.0]),
         &selected.instances,
-        |_| Shaped::Mesh(&cube),
+        |_| PickShape::Mesh(&cube),
     )
     .expect("the eastern child");
     let picked = describe(&driver, &selected.instances, &met).expect("its body is in the forest");
@@ -206,11 +206,11 @@ fn what_a_pick_met_is_named_by_an_address_the_title_reads_back_to_it() {
     let within = (selected.instances.node.iter())
         .position(|node| crate::model::is_interior_key(node.0))
         .expect("the interior draws from the yard");
-    let met = Met {
+    let met = RayHit {
         at: within,
         node: selected.instances.node[within],
         distance: 1.0,
-        by: By::Sphere,
+        by: HitSource::Sphere,
     };
     let picked = describe(&driver, &selected.instances, &met).expect("the interior is in");
     assert_eq!(picked.map, yard);
@@ -220,7 +220,7 @@ fn what_a_pick_met_is_named_by_an_address_the_title_reads_back_to_it() {
         assert!(driver.node_at(bad).is_err(), "`{bad}` names no node");
     }
     // A node whose body left the forest is not described.
-    let gone = Met {
+    let gone = RayHit {
         node: (met.node.0, 99),
         ..met
     };
@@ -253,7 +253,7 @@ fn a_model_is_tested_by_the_level_drawn_at_its_distance_and_by_its_own_box() {
         fade: 1.0,
         words: &[],
     });
-    let shaped = |_| Shaped::Mesh(&shape);
+    let shaped = |_| PickShape::Mesh(&shape);
     let off = |x: f32| ray([x, 0.0, 2.0], [-1.0, 0.0, 0.0]);
     // From 20 m the near level draws, which the ray passes over; from 200 m the far level, which it meets.
     assert_eq!(pick(&off(20.0), &instances, shaped), None);
@@ -299,7 +299,7 @@ fn an_instance_turned_and_scaled_is_met_where_its_rows_put_its_triangles() {
         fade: 1.0,
         words: &[],
     });
-    let shaped = |_| Shaped::Mesh(&shape);
+    let shaped = |_| PickShape::Mesh(&shape);
     // The square stands in the plane y = 3, from x = 9.5 to 10.5.
     let south = |x: f32| ray([x, 20.0, 0.2], [0.0, -1.0, 0.0]);
     let met = pick(&south(10.3), &instances, shaped).expect("the square, turned to face +Y");
@@ -326,7 +326,7 @@ fn a_triangle_behind_where_the_ray_starts_is_not_met() {
         fade: 1.0,
         words: &[],
     });
-    let shaped = |_| Shaped::Mesh(&shape);
+    let shaped = |_| PickShape::Mesh(&shape);
     let between = pick(&ray([2.0, 0.0, 0.0], [1.0, 0.0, 0.0]), &instances, shaped);
     let met = between.expect("the square ahead");
     assert!((met.distance - 3.0).abs() < 1e-5, "{}", met.distance);

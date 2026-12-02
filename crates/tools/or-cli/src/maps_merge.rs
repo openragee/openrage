@@ -7,7 +7,8 @@ use std::process::ExitCode;
 
 use or_maps::changes::SourceChanges;
 use or_maps::merge::{
-    merge_files, Applied, By, Conflict, Did, Disagreement, Ref, Report, Side, Take,
+    merge_files, Applied, Conflict, ConflictPolicy, Disagreement, MergeAction, MergeSource, Ref,
+    Report, Side,
 };
 use serde_json::json;
 
@@ -44,9 +45,9 @@ pub(crate) fn report(args: &[String]) -> Result<(String, bool), Failure> {
         named("--out")?,
     );
     let take = match flags.get("--take").map(String::as_str) {
-        None => Take::Stop,
-        Some("ours") => Take::Ours,
-        Some("theirs") => Take::Theirs,
+        None => ConflictPolicy::Stop,
+        Some("ours") => ConflictPolicy::Ours,
+        Some("theirs") => ConflictPolicy::Theirs,
         Some(other) => {
             return Err(Usage(format!(
                 "--take is `ours` or `theirs`, and `{other}` is neither"
@@ -105,11 +106,11 @@ fn counts(changes: &SourceChanges) -> String {
     format!("{added} added, {deleted} deleted, {changed} changed, {ambiguous} ambiguous, {unchanged} unchanged")
 }
 
-fn by(side: By) -> &'static str {
+fn by(side: MergeSource) -> &'static str {
     match side {
-        By::Ours => "ours",
-        By::Theirs => "theirs",
-        By::Both => "both",
+        MergeSource::Ours => "ours",
+        MergeSource::Theirs => "theirs",
+        MergeSource::Both => "both",
     }
 }
 
@@ -144,14 +145,14 @@ fn applied(change: &Applied) -> String {
         .merged
         .map_or(String::new(), |at| format!(", {at} in the merged file"));
     match change.did {
-        Did::Changed => {
+        MergeAction::Changed => {
             let members: Vec<String> = (change.members.iter())
                 .map(|m| format!("{} by {}", m.member, by(m.by)))
                 .collect();
             format!("changed {places} {what}{merged}: {}", members.join("; "))
         }
-        Did::Deleted => format!("deleted {places} {what}: by {}", by(change.by)),
-        Did::Added => {
+        MergeAction::Deleted => format!("deleted {places} {what}: by {}", by(change.by)),
+        MergeAction::Added => {
             let guid = (change.guid.filter(|_| change.merged.is_some()))
                 .map_or(String::new(), |g| format!(" with the guid {g}"));
             format!(
@@ -232,9 +233,9 @@ fn conflict(conflict: &Conflict) -> String {
         ),
     };
     let side = match conflict.taken {
-        Take::Ours => Some(Side::Ours),
-        Take::Theirs => Some(Side::Theirs),
-        Take::Stop => None,
+        ConflictPolicy::Ours => Some(Side::Ours),
+        ConflictPolicy::Theirs => Some(Side::Theirs),
+        ConflictPolicy::Stop => None,
     };
     let taken = match (side, &conflict.what) {
         (None, _) => "stopped".to_string(),
@@ -286,7 +287,7 @@ fn conflict(conflict: &Conflict) -> String {
     said
 }
 
-fn text(report: &Report, out: &str, take: Take) -> String {
+fn text(report: &Report, out: &str, take: ConflictPolicy) -> String {
     let mut text = String::new();
     let _ = writeln!(text, "ours:   {}", counts(&report.ours));
     let _ = writeln!(text, "theirs: {}", counts(&report.theirs));
@@ -321,10 +322,12 @@ fn text(report: &Report, out: &str, take: Take) -> String {
     }
     if report.merged {
         let decided = match take {
-            Take::Stop => String::new(),
+            ConflictPolicy::Stop => String::new(),
             _ if report.conflicts.is_empty() => String::new(),
-            Take::Ours => format!(", {} conflict(s) decided for ours", report.conflicts.len()),
-            Take::Theirs => format!(
+            ConflictPolicy::Ours => {
+                format!(", {} conflict(s) decided for ours", report.conflicts.len())
+            }
+            ConflictPolicy::Theirs => format!(
                 ", {} conflict(s) decided for theirs",
                 report.conflicts.len()
             ),

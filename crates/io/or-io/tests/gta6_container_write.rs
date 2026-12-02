@@ -224,7 +224,8 @@ fn every_build_archive_copies_byte_identical_and_takes_structural_edits() {
         let Rpf9Piece::Bytes(toc) = &plan.pieces[0] else {
             panic!("{name}: the plan starts with the table");
         };
-        let after = Gta6Archive::open(toc, &keys).expect("the re-laid table deciphers and parses");
+        let after =
+            Gta6Archive::from_bytes(toc, &keys).expect("the re-laid table deciphers and parses");
         assert_eq!(
             after.entries[..],
             entries[..last],

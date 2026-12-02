@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use or_project::check::{machine_paths, Why};
+use or_project::check::{machine_paths, MachinePathReason};
 use or_project::paths::find_files;
 use or_project::snapshot::PRIVATE_DIR;
 use or_project::{find_sources, project_folder, relative_inside};
@@ -33,10 +33,10 @@ pub struct Concern {
 }
 
 /// Why a path in a file that is sent is no use to the machine it is sent to.
-fn in_words(why: &Why) -> &'static str {
+fn in_words(why: &MachinePathReason) -> &'static str {
     match why {
-        Why::Absolute => "a place on this machine, which another one does not have",
-        Why::LeavesTheFolder => {
+        MachinePathReason::Absolute => "a place on this machine, which another one does not have",
+        MachinePathReason::LeavesTheFolder => {
             "above the project folder, so a zip of the folder alone does not carry it"
         }
     }

@@ -126,7 +126,7 @@ fn every_build_archive_lists_every_entry_with_decoded_rows() {
         let prefix = read_toc_prefix(path);
         let toc_end = prefix.len() as u64;
         let file_len = std::fs::metadata(path).expect("archive length").len();
-        let archive = Gta6Archive::open(&prefix, &keys)
+        let archive = Gta6Archive::from_bytes(&prefix, &keys)
             .unwrap_or_else(|e| panic!("open {}: {e}", path.display()));
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap();
 

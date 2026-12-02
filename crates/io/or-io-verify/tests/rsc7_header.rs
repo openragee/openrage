@@ -7,7 +7,7 @@ mod declared;
 
 use declared::{corpus_root, name};
 use or_io::container::resource::{DatResourceFileHeader, ResourceEnvelope, Rsc7};
-use or_io::decl::{Aligned, Owned, Plain, Raw, Rx, View};
+use or_io::decl::{Aligned, Owned, Plain, Raw, ReadCtx, View};
 use or_io::desc::{Image, Value};
 use or_test_support::Corpus;
 
@@ -63,7 +63,7 @@ fn every_rsc7_header_reads_typed_as_the_envelope_reads() {
     };
     let (mut same, mut nibbles, mut failures) = (0usize, 0usize, Vec::new());
     let tree = Value::Bytes(Vec::new());
-    let rx = Rx::new(&tree);
+    let rx = ReadCtx::new(&tree);
     for (path, bytes) in &files {
         let header = typed(bytes);
         let words = [

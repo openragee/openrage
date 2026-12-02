@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use or_project::{ModuleKind, Plan, Project};
-use or_wardrobe::audio::Which;
+use or_wardrobe::audio::AudioIdSlot;
 use or_wardrobe::behaviour::Behaviour;
 use or_wardrobe::edit::{self, Edit, Watch};
 use or_wardrobe::flags::Flag;
@@ -243,11 +243,11 @@ fn edits_of(params: &Map<String, Value>) -> Result<Vec<Edit>, String> {
             "hairScale" => edits.push(behave(Behaviour::HairScale(number(value, key)?))),
             "hairHeight" => edits.push(behave(Behaviour::HairHeight(number(value, key)?))),
             "audio" => edits.push(behave(Behaviour::Audio(
-                Which::First,
+                AudioIdSlot::First,
                 nullable(value, key)?.map(String::from),
             ))),
             "audio2" => edits.push(behave(Behaviour::Audio(
-                Which::Second,
+                AudioIdSlot::Second,
                 nullable(value, key)?.map(String::from),
             ))),
             "firstPerson" => edits.push(behave(Behaviour::FirstPerson(match value {

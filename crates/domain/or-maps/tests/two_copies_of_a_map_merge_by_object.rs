@@ -14,7 +14,7 @@ use or_io::meta::{
 };
 use or_maps::changes::map_changes;
 use or_maps::edit::{place_entity, pose_of};
-use or_maps::merge::{merge_maps, Conflict, Disagreement, Merge, Ref, Take};
+use or_maps::merge::{merge_maps, Conflict, ConflictPolicy, Disagreement, Merge, Ref};
 use or_maps::sample::{map_file, Entity};
 use or_world::transform::Pose;
 
@@ -38,7 +38,12 @@ fn position_of(map: &CMapData, guid: u32) -> [f32; 3] {
     ]
 }
 
-fn merged(base: &CMapData, ours: &CMapData, theirs: &CMapData, take: Take) -> Merge<CMapData> {
+fn merged(
+    base: &CMapData,
+    ours: &CMapData,
+    theirs: &CMapData,
+    take: ConflictPolicy,
+) -> Merge<CMapData> {
     merge_maps(base, ours, theirs, &mut |_| take).unwrap()
 }
 
@@ -60,7 +65,7 @@ fn twins_one_side_moved_are_a_conflict_that_names_them_and_nothing_is_merged_for
     let mut theirs = base.clone();
     moved(&mut theirs, 0, [2.0, 2.0, 0.0]);
 
-    let stopped = merged(&base, &ours, &theirs, Take::Stop);
+    let stopped = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert!(stopped.merged.is_none());
     assert_eq!(stopped.report.conflicts.len(), 1);
     let conflict = &stopped.report.conflicts[0];
@@ -88,12 +93,16 @@ fn twins_one_side_moved_are_a_conflict_that_names_them_and_nothing_is_merged_for
     );
 
     // Theirs keeps the twin where the base has it, and ours has it where ours moved it; the crate theirs moved is moved in both.
-    let kept = merged(&base, &ours, &theirs, Take::Theirs).merged.unwrap();
+    let kept = merged(&base, &ours, &theirs, ConflictPolicy::Theirs)
+        .merged
+        .unwrap();
     assert_eq!(
         [kept.entities[2].position.x, kept.entities[2].position.y],
         [14.0, 20.0]
     );
-    let taken = merged(&base, &ours, &theirs, Take::Ours).merged.unwrap();
+    let taken = merged(&base, &ours, &theirs, ConflictPolicy::Ours)
+        .merged
+        .unwrap();
     assert_eq!(
         [taken.entities[2].position.x, taken.entities[2].position.y],
         [14.0, 23.0]
@@ -104,10 +113,10 @@ fn twins_one_side_moved_are_a_conflict_that_names_them_and_nothing_is_merged_for
     }
 
     // The twins are a conflict though the other side is the base itself: nothing says which twin moved.
-    let alone = merged(&base, &ours, &base.clone(), Take::Stop);
+    let alone = merged(&base, &ours, &base.clone(), ConflictPolicy::Stop);
     assert!(alone.merged.is_none());
     assert_eq!(alone.report.conflicts.len(), 1);
-    let whole = merged(&base, &ours, &base.clone(), Take::Ours)
+    let whole = merged(&base, &ours, &base.clone(), ConflictPolicy::Ours)
         .merged
         .unwrap();
     assert_eq!(whole.to_bytes().unwrap(), ours.to_bytes().unwrap());
@@ -224,7 +233,7 @@ fn a_record_a_map_types_besides_its_entities_is_taken_whole_from_the_side_that_c
     assert!(!changes.other, "a parked vehicle is a record the map types");
     assert_eq!(changes.records, ["carGenerators"]);
 
-    let merge = merged(&base, &ours, &theirs, Take::Stop);
+    let merge = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert_eq!(merge.report.conflicts, Vec::<Conflict>::new());
     let map = CMapData::from_bytes(&merge.merged.unwrap().to_bytes().unwrap()).unwrap();
     let model_of = |map: &CMapData| map.car_generators[0].car_model.hash;
@@ -233,7 +242,7 @@ fn a_record_a_map_types_besides_its_entities_is_taken_whole_from_the_side_that_c
 
     // Both sides giving it another model is a conflict, and the merged map holds the vehicle of the side taken.
     let theirs = parked("a_bus");
-    let stopped = merged(&base, &ours, &theirs, Take::Stop);
+    let stopped = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert_eq!(stopped.report.conflicts.len(), 1, "{:?}", stopped.report);
     assert!(
         matches!(&stopped.report.conflicts[0].what, Disagreement::File { member, .. } if member == "carGenerators"),
@@ -241,7 +250,9 @@ fn a_record_a_map_types_besides_its_entities_is_taken_whole_from_the_side_that_c
         stopped.report.conflicts[0].what
     );
     assert!(stopped.merged.is_none());
-    let taken = merged(&base, &ours, &theirs, Take::Theirs).merged.unwrap();
+    let taken = merged(&base, &ours, &theirs, ConflictPolicy::Theirs)
+        .merged
+        .unwrap();
     assert_eq!(model_of(&taken), HashedString::new("a_bus").hash);
 }
 
@@ -340,7 +351,7 @@ fn the_members_of_an_interior_instance_merge_one_by_one() {
     interior(&mut ours, &|i| i.group_id = 7);
     interior(&mut theirs, &|i| i.floor_id = 8);
     moved(&mut theirs, 0, [12.0, 10.0, 0.0]);
-    let merge = merged(&base, &ours, &theirs, Take::Stop);
+    let merge = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert_eq!(merge.report.conflicts, Vec::<Conflict>::new());
     let map = CMapData::from_bytes(&merge.merged.unwrap().to_bytes().unwrap()).unwrap();
     let held = map.entities[0]
@@ -359,7 +370,7 @@ fn the_members_of_an_interior_instance_merge_one_by_one() {
 
     // One member both changed to different values is a conflict that names it by the engine's name.
     interior(&mut theirs, &|i| i.group_id = 9);
-    let stopped = merged(&base, &ours, &theirs, Take::Stop);
+    let stopped = merged(&base, &ours, &theirs, ConflictPolicy::Stop);
     assert_eq!(
         stopped.report.conflicts[0].what,
         Disagreement::Member {
@@ -368,7 +379,9 @@ fn the_members_of_an_interior_instance_merge_one_by_one() {
             theirs: "9".to_string(),
         }
     );
-    let map = merged(&base, &ours, &theirs, Take::Theirs).merged.unwrap();
+    let map = merged(&base, &ours, &theirs, ConflictPolicy::Theirs)
+        .merged
+        .unwrap();
     assert_eq!(
         map.entities[0].as_mlo_instance().map(|i| i.group_id),
         Some(9)
@@ -394,12 +407,14 @@ fn roots_built_here_and_never_saved_are_refused_with_the_reason_and_merge_once_s
     };
     // ⚠ An operation carries a record as the value tree its file saves it as, and a record built here has none until it is saved.
     let (ours, theirs) = sides(&base);
-    let refused = merge_maps(&base, &ours, &theirs, &mut |_| Take::Stop).unwrap_err();
+    let refused = merge_maps(&base, &ours, &theirs, &mut |_| ConflictPolicy::Stop).unwrap_err();
     assert!(refused.to_string().contains("cannot be saved"), "{refused}");
 
     let base = CMapData::from_bytes(&base.to_bytes().unwrap()).unwrap();
     let (ours, theirs) = sides(&base);
-    let map = merged(&base, &ours, &theirs, Take::Stop).merged.unwrap();
+    let map = merged(&base, &ours, &theirs, ConflictPolicy::Stop)
+        .merged
+        .unwrap();
     assert_eq!(position_of(&map, 1), [2.0, 1.0, 0.0]);
     assert_eq!(position_of(&map, 2), [9.0, 1.0, 0.0]);
 }

@@ -40,7 +40,9 @@ use crate::edit::pose_of;
 use crate::facts::{named_paths, stays_inside};
 use crate::import::{self, Incoming};
 use crate::model::{self, Maps};
-use crate::operation::{self, digest_of, At, Done, Operation, PoseData, Session, Written};
+use crate::operation::{
+    self, digest_of, Done, EntityAddress, Operation, PoseData, Session, Written,
+};
 use or_world::transform::Pose;
 
 /// The file a record states it is.
@@ -106,7 +108,7 @@ pub struct Place<'a> {
 /// Which entity of a map file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Which {
+pub enum EntitySelector {
     /// By its place among the entities of the file.
     Index(usize),
     /// By the guid it states, which names it only while no other entity of the file states the same.
@@ -138,7 +140,7 @@ pub enum Change {
 pub struct Edit {
     /// The logical path of the map file in the mounted install, or a source of the content as its `maps.json` names it.
     pub map: String,
-    pub entity: Which,
+    pub entity: EntitySelector,
     pub change: Change,
 }
 
@@ -200,7 +202,7 @@ pub enum Refusal {
     Twin {
         map: String,
         index: usize,
-        twins: Vec<At>,
+        twins: Vec<EntityAddress>,
     },
     #[error(
         "entity {index} of `{map}` is not in `{source_there}`, the project's source of that map file, where it was deleted: there is nothing to edit"
@@ -260,7 +262,7 @@ fn strangers_said(added: &[String]) -> String {
     }
 }
 
-fn twins_said(twins: &[At]) -> String {
+fn twins_said(twins: &[EntityAddress]) -> String {
     let said: Vec<String> = (twins.iter())
         .map(|twin| format!("entity {} of {}", twin.index, twin.source))
         .collect();
@@ -378,7 +380,7 @@ pub struct Record {
     pub done: bool,
     pub edit: Edit,
     /// The entity the edit named, by the source that holds it now and its index there.
-    pub entity: At,
+    pub entity: EntityAddress,
     pub imported: Vec<Imported>,
     /// The operations the edit is, in the order they are done.
     pub operations: Vec<Operation>,
@@ -555,7 +557,7 @@ pub const COLLISION_STAYS: &str = "the static collision of the area is not chang
 /// What an edit comes to, before anything is written.
 struct Prepared {
     folder: PathBuf,
-    entity: At,
+    entity: EntityAddress,
     /// The map files to import, by the source each becomes.
     imports: Vec<(String, Fetched)>,
     operations: Vec<Operation>,
@@ -565,16 +567,16 @@ struct Prepared {
     gone: usize,
 }
 
-fn index_of(map: &CMapData, named: &str, which: Which) -> Result<usize, Refusal> {
+fn index_of(map: &CMapData, named: &str, which: EntitySelector) -> Result<usize, Refusal> {
     let len = map.entities.len();
     match which {
-        Which::Index(index) if index < len => Ok(index),
-        Which::Index(index) => Err(Refusal::NoSuchEntity {
+        EntitySelector::Index(index) if index < len => Ok(index),
+        EntitySelector::Index(index) => Err(Refusal::NoSuchEntity {
             map: named.to_string(),
             index,
             len,
         }),
-        Which::Guid(guid) => {
+        EntitySelector::Guid(guid) => {
             let stating: Vec<usize> = (0..len)
                 .filter(|index| map.entities[*index].guid == guid)
                 .collect();
@@ -748,13 +750,13 @@ fn prepare(
         }
     };
     let (index, of_the_game) = match (edit.entity, &held) {
-        (Which::Index(place), Some(held)) if *held != edit.map => {
+        (EntitySelector::Index(place), Some(held)) if *held != edit.map => {
             let there = carried(game, &edit.map, held, &map, place)?;
             (there, (there != place).then_some(place))
         }
         (which, _) => (index_of(&map, &edit.map, which)?, None),
     };
-    let entity = At {
+    let entity = EntityAddress {
         source: source.clone(),
         index,
     };
@@ -1374,8 +1376,8 @@ impl Edit {
     /// The edit in words, as a command line says it.
     pub fn said(&self) -> String {
         let entity = match self.entity {
-            Which::Index(index) => format!("entity {index}"),
-            Which::Guid(guid) => format!("the entity of guid {guid}"),
+            EntitySelector::Index(index) => format!("entity {index}"),
+            EntitySelector::Guid(guid) => format!("the entity of guid {guid}"),
         };
         match self.change {
             Change::Move {

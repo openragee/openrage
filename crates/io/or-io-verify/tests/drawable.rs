@@ -1593,7 +1593,7 @@ fn model0(d: &mut GtaDrawable<Gen8>) -> &mut or_io::gta5::GrmModel<Gen8> {
 
 fn tree_of(d: &GtaDrawable<Gen8>) -> or_io::desc::Value {
     let pack = gates::format(EXT).description(Generation::Gen8).unwrap();
-    or_io::decl::Owned::to_element(d, &or_io::decl::Cx::new(pack.plans().clone())).unwrap()
+    or_io::decl::Owned::to_element(d, &or_io::decl::WriteCtx::new(pack.plans().clone())).unwrap()
 }
 
 /// The first record of type `ty` in `tree`, depth first.

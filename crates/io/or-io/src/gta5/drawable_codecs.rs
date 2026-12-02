@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use super::skeleton::{bucket_bone_tags, BONE_TAG_ENTRY_SIZE};
 use crate::decl::{
-    alias_copy, Codec, Cx, Described, Heap, Keyed, Kids, Owned, Plain, Ptr, Rx, Site, SiteMut,
+    alias_copy, Codec, Described, Heap, Keyed, Kids, Owned, Plain, Ptr, ReadCtx, Site, SiteMut,
+    WriteCtx,
 };
 use crate::desc::value::{BlobCodecs, BlobReader, BlobSource, ScalarValue};
 use crate::desc::{FieldRepr, Image, Pack, PackType, Scalar, Value, ValueError};
@@ -99,7 +100,7 @@ where
 {
     type Raw = Ptr<R::Raw>;
     const LEAF: bool = false;
-    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_raw(_: &Self::Raw, kids: Kids<'_>, at: usize, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         match kids.iter().find(|(o, _)| *o as usize == at).map(|(_, v)| v) {
             None | Some(Value::Ptr { target: None, .. }) => Ok(Self::Unbound),
             // A second pointer reaches a dictionary's texture, or a reference another slot owns: ped
@@ -113,11 +114,16 @@ where
             }
         }
     }
-    fn to_raw(&self, kids: &mut Vec<(u32, Value)>, at: usize, cx: &Cx) -> Result<Self::Raw, Error> {
+    fn to_raw(
+        &self,
+        kids: &mut Vec<(u32, Value)>,
+        at: usize,
+        cx: &WriteCtx,
+    ) -> Result<Self::Raw, Error> {
         kids.push((at as u32, self.to_element(cx)?));
         Ok(Plain::zeroed())
     }
-    fn from_value(v: &Value, rx: &Rx<'_>) -> Result<Self, Error> {
+    fn from_value(v: &Value, rx: &ReadCtx<'_>) -> Result<Self, Error> {
         Self::from_raw(
             &Plain::zeroed(),
             std::slice::from_ref(&(0, v.clone())),
@@ -125,7 +131,7 @@ where
             rx,
         )
     }
-    fn to_element(&self, cx: &Cx) -> Result<Value, Error> {
+    fn to_element(&self, cx: &WriteCtx) -> Result<Value, Error> {
         match self {
             Self::Unbound => Ok(Value::null_ptr()),
             Self::Embedded(key) => key.to_element(cx),
@@ -589,7 +595,7 @@ impl Heap for BoneTags {
 }
 
 impl Codec for BoneTags {
-    fn open(site: &Site<'_>, _: &Rx<'_>) -> Result<Self, Error> {
+    fn open(site: &Site<'_>, _: &ReadCtx<'_>) -> Result<Self, Error> {
         let slots = site
             .int(BONE_TAG_SLOTS)
             .and_then(|n| usize::try_from(n).ok())
@@ -620,7 +626,7 @@ impl Codec for BoneTags {
         Ok(Self)
     }
 
-    fn save(&self, site: &mut SiteMut<'_>, _: &Cx) -> Result<(), Error> {
+    fn save(&self, site: &mut SiteMut<'_>, _: &WriteCtx) -> Result<(), Error> {
         let slots = site
             .int(BONE_TAG_SLOTS)
             .ok_or_else(|| site.refuse(format!("no `{BONE_TAG_SLOTS}` to size the table by")))?;
@@ -996,7 +1002,7 @@ pub mod gen8 {
 
     use super::{BLOB, BYTES, DATA, ENTRY_COUNT, SPU_SIZE, TEXTURE_COUNT, TOTAL_SIZE};
     use crate::decl::{
-        pointer_in, Codec, Cx, Hash32, Heap, Owned, Plain, Raw, Rx, Site, SiteMut, Vec4,
+        pointer_in, Codec, Hash32, Heap, Owned, Plain, Raw, ReadCtx, Site, SiteMut, Vec4, WriteCtx,
     };
     use crate::desc::value::ScalarValue;
     use crate::desc::Value;
@@ -1138,7 +1144,7 @@ pub mod gen8 {
     }
 
     impl<T: Owned> Codec for Vec<GrcInstanceDataEntry<T>> {
-        fn open(site: &Site<'_>, rx: &Rx<'_>) -> Result<Self, Error> {
+        fn open(site: &Site<'_>, rx: &ReadCtx<'_>) -> Result<Self, Error> {
             let stated = |name: &str| {
                 site.int(name)
                     .ok_or_else(|| site.refuse(format!("no `{name}`")))
@@ -1238,7 +1244,7 @@ pub mod gen8 {
             Ok(entries)
         }
 
-        fn save(&self, site: &mut SiteMut<'_>, cx: &Cx) -> Result<(), Error> {
+        fn save(&self, site: &mut SiteMut<'_>, cx: &WriteCtx) -> Result<(), Error> {
             let textures = texture_count(self).map_err(|e| site.refuse(e))?;
             site.set_int(ENTRY_COUNT, self.len() as i128)?;
             site.set_int(TEXTURE_COUNT, textures as i128)?;
@@ -1288,7 +1294,7 @@ pub mod gen9 {
     };
     use std::mem::size_of;
 
-    use crate::decl::{pointer_in, Codec, Cx, Heap, Owned, Rx, Site, SiteMut, Vec4};
+    use crate::decl::{pointer_in, Codec, Heap, Owned, ReadCtx, Site, SiteMut, Vec4, WriteCtx};
     use crate::desc::value::ScalarValue;
     use crate::desc::Value;
     use crate::error::Error;
@@ -1469,7 +1475,7 @@ pub mod gen9 {
     }
 
     impl<T: Owned> Codec for Params<T> {
-        fn open(site: &Site<'_>, rx: &Rx<'_>) -> Result<Self, Error> {
+        fn open(site: &Site<'_>, rx: &ReadCtx<'_>) -> Result<Self, Error> {
             let n = counts(site.child(PARAM_INFOS)).map_err(|e| site.refuse(e))?;
             let size = site
                 .int(PARAM_DATA_SIZE)
@@ -1555,7 +1561,7 @@ pub mod gen9 {
             Ok(params)
         }
 
-        fn save(&self, site: &mut SiteMut<'_>, cx: &Cx) -> Result<(), Error> {
+        fn save(&self, site: &mut SiteMut<'_>, cx: &WriteCtx) -> Result<(), Error> {
             if let Err(e) = state_counts(site.child_mut(PARAM_INFOS), self) {
                 return Err(site.refuse(e));
             }

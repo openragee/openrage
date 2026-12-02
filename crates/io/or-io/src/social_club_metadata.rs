@@ -26,7 +26,7 @@ pub struct SocialClubMetadata {
 
 impl SocialClubMetadata {
     /// Reads a whole `metadata.dat`, refusing one without the `META` header.
-    pub fn open(bytes: &[u8]) -> Result<Self> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let header = bytes
             .get(..HEADER_LEN)
             .ok_or_else(|| refuse(format!("{} bytes is shorter than the header", bytes.len())))?;
@@ -45,7 +45,7 @@ impl SocialClubMetadata {
     }
 
     /// Writes the header and the body back.
-    pub fn save(&self) -> Result<Vec<u8>> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         if !is_timestamp(&self.built) {
             return Err(refuse(format!(
                 "the build time {:?} is not `YYYY-MM-DDTHH:MM:SS`",
@@ -85,18 +85,18 @@ mod tests {
     #[test]
     fn the_header_reads_and_the_body_is_kept_as_stated() {
         let bytes = b"\0\0\0\x01META2024-02-01T15:54:51\x02\x04\x04\0".to_vec();
-        let metadata = SocialClubMetadata::open(&bytes).expect("opens");
+        let metadata = SocialClubMetadata::from_bytes(&bytes).expect("opens");
         assert_eq!(metadata.format_word, 1);
         assert_eq!(metadata.built, "2024-02-01T15:54:51");
         assert_eq!(metadata.body, [2, 4, 4, 0]);
-        assert_eq!(metadata.save().expect("saves"), bytes);
+        assert_eq!(metadata.to_bytes().expect("saves"), bytes);
 
         let mut wrong = bytes.clone();
         wrong[4] = b'X';
-        assert!(SocialClubMetadata::open(&wrong).is_err());
+        assert!(SocialClubMetadata::from_bytes(&wrong).is_err());
         wrong = bytes.clone();
         wrong[18] = b'x';
-        assert!(SocialClubMetadata::open(&wrong).is_err());
-        assert!(SocialClubMetadata::open(&bytes[..20]).is_err());
+        assert!(SocialClubMetadata::from_bytes(&wrong).is_err());
+        assert!(SocialClubMetadata::from_bytes(&bytes[..20]).is_err());
     }
 }

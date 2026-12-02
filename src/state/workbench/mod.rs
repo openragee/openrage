@@ -12,7 +12,7 @@ mod builds;
 mod commands;
 mod cook;
 mod doors;
-mod dressed;
+pub mod dressed;
 mod dressed_before;
 mod edits;
 mod findings;
@@ -366,9 +366,9 @@ pub struct Workbench {
     /// The generation of the rows the members were last followed to, so a scan that changed none asks nothing.
     followed: Option<u64>,
     /// The workspace last seen on screen with this project open, which a change from is kept for the next opening.
-    workspace_seen: Option<crate::ui::dock::Workspace>,
+    workspace_seen: Option<crate::state::Workspace>,
     /// The task screen the window was moved off because the project lost its last content of the kind, which it goes back to if the content returns while it is still where it was put.
-    left_screen: Option<crate::ui::dock::Workspace>,
+    left_screen: Option<crate::state::Workspace>,
     /// What the project's Git block says its repository holds, read once for the project.
     commit: Option<or_source::git::Commit>,
     scan: Option<Scan>,

@@ -17,7 +17,7 @@ mod replace;
 mod timeline;
 mod values;
 
-pub(crate) use play::{choice_count, choice_label, draw_timeline, drawn, model_drawn, posed};
+pub(crate) use play::{choice_count, choice_label, draw_timeline, model_drawn};
 
 /// Rows a DOF table, the clip list or the tag list shows before it scrolls.
 const ROWS_IN_VIEW: f32 = 16.0;

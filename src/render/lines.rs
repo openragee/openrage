@@ -282,7 +282,7 @@ pub(crate) mod rows {
 
 fn build_cloth_lines(cloth: &or_io::gta5::CharacterCloth) -> Vec<LineVertex> {
     let mut out = Vec::new();
-    for (_, verlet) in crate::ui::panels::hierarchy::cloth_levels(cloth) {
+    for (_, verlet) in crate::state::cloth_helpers::cloth_levels(cloth) {
         extend_cloth_verlet_lines(&mut out, verlet);
     }
     if let Some(bound) = cloth.bound_composite.as_ref() {
@@ -1020,7 +1020,7 @@ mod tests {
         assert!(
             !lines.is_empty(),
             "BVH bound produced 0 line vertices ({})",
-            crate::ui::panels::hierarchy::bound_type_name(&bound)
+            crate::state::cloth_helpers::bound_type_name(&bound)
         );
     }
 }

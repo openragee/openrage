@@ -39,7 +39,7 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
     let DocPayload::Gta6Drawable(resource) = &req.doc.payload else {
         return Vec::new();
     };
-    let posed = crate::ui::panels::inspector::gta6_posed(req.state);
+    let posed = crate::state::gta6_anim_play::gta6_posed(req.state);
     let own = posed
         .as_ref()
         .and_then(|_| own_skeleton(req.doc, req.selection));

@@ -175,7 +175,7 @@ impl AppState {
                 Some((bone, at)) => {
                     let mut placed = surfaces.to_vec();
                     crate::render::game_scene::carried(&mut placed, at);
-                    crate::render::dressed::hold_to_bone(&mut placed, bone);
+                    super::scene::hold_to_bone(&mut placed, bone);
                     Arc::new(placed)
                 }
                 None => Arc::clone(surfaces),

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::RESCAN_AFTER;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// How long the files of a pack stay quiet before it is read again: a save, a copy or a checkout is many writes.
 const QUIET: Duration = Duration::from_millis(300);

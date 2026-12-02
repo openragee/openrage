@@ -10,9 +10,8 @@ use super::the_viewport_picks_what_it_draws::{
     click_on_the_bone, previewing, previewing_a_triangle, ray, Holder,
 };
 use super::viewport_basics_for_inspecting_assets::the_outline_shows;
-use super::{AppState, DocumentId};
+use super::{AppState, DocumentId, Workspace};
 use crate::render::viewport::pick::{select_model_under, select_under};
-use crate::ui::dock::Workspace;
 use crate::ui::panels::selection_ids::dict_entry_id;
 use crate::ui::panels::viewport::draw_viewport_overlay;
 use crate::ui::panels::viewport_layout::column;
@@ -128,16 +127,15 @@ fn assert_opened_at(state: &mut AppState, document: DocumentId, row: u64, label:
         "{what}: the row"
     );
     assert_eq!(
-        crate::ui::panels::hierarchy::ui_state(state).scroll_to,
+        state.navigation.pending_outline_reveal,
         Some((document, row)),
         "{what}: the Outline is not sent to the row"
     );
     assert_ne!(state.active_workspace, Workspace::Animation, "{what}");
     assert!(
-        state.workspace_docks.is_revealing(
-            state.active_workspace,
-            crate::ui::panels::registry::ids::OUTLINE
-        ),
+        state
+            .workspace_docks
+            .is_revealing(state.active_workspace, crate::state::panel_ids::OUTLINE),
         "{what}: the Outline is not brought forward"
     );
     assert!(

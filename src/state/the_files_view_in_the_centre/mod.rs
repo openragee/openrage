@@ -9,8 +9,8 @@ mod keys;
 
 use super::files_view::inner_of_address;
 use super::{AppState, DocPayload, DocumentId, DocumentKind, Prefs, RpfNodeId};
+use crate::state::panel_ids as ids;
 use crate::ui::panels::hierarchy::{ui_state, FilesViewUi};
-use crate::ui::panels::registry::ids;
 
 const SCREEN: egui::Vec2 = egui::vec2(1600.0, 900.0);
 

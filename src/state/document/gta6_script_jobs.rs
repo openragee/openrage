@@ -10,8 +10,8 @@ use or_io::gta6::script::lift::Progress;
 
 use super::build::{self, Building};
 use super::{names_dir, set_level, Ask, Gta6ScriptDocument};
+use crate::state::panel_state::PanelState;
 use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, RpfEntryBinding};
-use crate::ui::panel_state::PanelState;
 use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 use crate::ui::panels::text_editor::script_view::ScriptAsk;
 

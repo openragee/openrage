@@ -10,9 +10,9 @@ use std::sync::Arc;
 use or_io::authoring::texture_import;
 use or_io::container::rpf::crypto::RpfCryptoProvider;
 
+use super::dressed::scene::Diffuse;
 use super::dressed::{first_texture_near, thumb_with, Thumb};
 use super::scan::{AssetRow, Kept, Seen};
-use crate::render::dressed::Diffuse;
 use crate::state::{DocPayload, DocumentKind};
 
 /// The longest side of the picture, in pixels.

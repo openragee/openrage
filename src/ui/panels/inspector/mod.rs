@@ -27,10 +27,9 @@ mod fxc;
 mod gen9;
 mod gfx;
 mod gta6_anim;
-pub(crate) use gta6_anim::posed as gta6_posed;
 pub(crate) use gta6_anim::{
     choice_count as gta6_choice_count, choice_label as gta6_choice_label,
-    draw_timeline as gta6_timeline, drawn as gta6_drawn, model_drawn as gta6_model_drawn,
+    draw_timeline as gta6_timeline, model_drawn as gta6_model_drawn,
 };
 mod gta6_dialogue;
 mod gta6_drawable;

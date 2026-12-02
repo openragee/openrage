@@ -41,15 +41,15 @@ impl AppState {
     /// another dictionary entry inside it.
     pub fn step_viewport_camera(&mut self, inputs: CameraInputs) -> &OrbitCamera {
         // The Wardrobe dresses a ped that is no document, with a camera of its own.
-        if self.active_workspace == crate::ui::dock::Workspace::Wardrobe {
+        if self.active_workspace == crate::state::Workspace::Wardrobe {
             return self.step_dressed_camera(inputs);
         }
         // So does the Weapons screen, which assembles a weapon that is no document.
-        if self.active_workspace == crate::ui::dock::Workspace::Weapons {
+        if self.active_workspace == crate::state::Workspace::Weapons {
             return self.step_weapon_camera(inputs);
         }
         // The World screen flies: its camera is the viewer's, moved by its own panel.
-        if self.active_workspace == crate::ui::dock::Workspace::World {
+        if self.active_workspace == crate::state::Workspace::World {
             self.cameras.world = match self.world.session() {
                 Some(session) => session.camera().as_orbit(),
                 None => super::gta6_world::worldview::viewer().camera.as_orbit(),
@@ -57,7 +57,7 @@ impl AppState {
             return &self.cameras.world;
         }
         // And the Map screen, which places a set of maps that is no document.
-        if self.active_workspace == crate::ui::dock::Workspace::Map {
+        if self.active_workspace == crate::state::Workspace::Map {
             return self.step_map_camera(inputs);
         }
         let documents = &self.documents;
@@ -142,8 +142,8 @@ mod tests {
     use or_renderer::OrbitCamera;
 
     use crate::render::viewport::CameraInputs;
+    use crate::state::Workspace;
     use crate::state::{AppState, DocPayload, DocumentId};
-    use crate::ui::dock::Workspace;
 
     fn drawable_at(centre: Vec3, radius: f32) -> DocPayload {
         let mut drawable = or_io::gta5::GtaDrawable::default();

@@ -31,11 +31,11 @@ pub(crate) fn skin_of(state: &AppState) -> (u64, &[glam::Mat4]) {
     // it, take that animation's pose.
     let kind = state.active_document().map(|d| d.kind());
     let gta6 = match state.active_workspace {
-        crate::ui::dock::Workspace::Animation => kind == Some(crate::state::DocumentKind::Gta6Anim),
+        crate::state::Workspace::Animation => kind == Some(crate::state::DocumentKind::Gta6Anim),
         _ => kind == Some(crate::state::DocumentKind::Gta6Drawable),
     };
     if gta6 {
-        return crate::ui::panels::inspector::gta6_drawn(state)
+        return crate::state::gta6_anim_play::gta6_drawn(state)
             .map_or((0, &[][..]), |p| (p.revision, p.skin));
     }
     (state.anim.skin_revision(), &state.anim.skin_matrices)

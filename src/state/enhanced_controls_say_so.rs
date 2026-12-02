@@ -9,7 +9,7 @@ use or_io::decl::{Gen8, Gen9};
 use super::textures::{textures_in, TextureListing};
 use super::the_panels_around_the_viewer_take_both_targets::{a_fragment, a_list, Fixture};
 use super::{AppState, DocPayload, Prefs};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::panels::texture_preview::ENHANCED_TEXTURES;
 use crate::ui::panels::timeline::NOT_SIMULATED;
 

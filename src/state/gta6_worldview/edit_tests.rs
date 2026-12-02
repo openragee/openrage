@@ -18,15 +18,15 @@ use super::pick::{camera, cube, made_up_map, pixel_of, ASPECT, LAMP, MAP, OFFSET
 use super::stream::World;
 use super::Viewer;
 use crate::state::document::MetaDocument;
+use crate::state::panel_ids as ids;
 use crate::state::prefs::Game;
 use crate::state::rpf9_scan::{body_path, View};
 use crate::state::workbench::{NoWorldEdit, TypedPose};
 use crate::state::world_session::gta6::Gta6Session;
 use crate::state::world_session::{ray_through, Picking, WorldKey};
+use crate::state::Workspace;
 use crate::state::{AppState, DocPayload};
 use crate::ui::commands::{self, Action};
-use crate::ui::dock::Workspace;
-use crate::ui::panels::registry::ids;
 
 /// Where the one lamp of the map's list of props stands, left of the tree.
 const LIST_AT: [f32; 3] = [-6.0, 20.0, 0.0];
@@ -307,7 +307,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     meta.parsed.as_mut().expect("a tree").instance = read_tree;
     let doc = state.insert_document(path.clone(), DocPayload::Meta(meta), None, None);
     // ⚠ A document put in shows the screen of its kind and is the active one: the World screen is on show again with no document active, as when the map is opened behind it.
-    state.active_workspace = crate::ui::dock::Workspace::World;
+    state.active_workspace = crate::state::Workspace::World;
     state.active_document = None;
 
     let Picking::Picked(picked) = click(&mut state, TREE_AT) else {
@@ -506,7 +506,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     let parsed = meta.parsed.as_mut().expect("a tree");
     (parsed.instance, parsed.revision) = (tree(&moved), revision);
     let again = state.insert_document(path.clone(), DocPayload::Meta(meta), None, None);
-    state.active_workspace = crate::ui::dock::Workspace::World;
+    state.active_workspace = crate::state::Workspace::World;
     state.active_document = None;
     state.world_follows_the_documents();
     until(

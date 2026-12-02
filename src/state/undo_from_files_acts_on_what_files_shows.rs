@@ -12,9 +12,9 @@ use super::the_files_view_in_the_centre::{
     accessible, click, click_with, find, frame, leaf_of, settled, submenu,
 };
 use super::{AppState, DocPayload, DocumentId, DocumentKind, Prefs, RpfNodeId};
+use crate::state::panel_ids as ids;
+use crate::state::Workspace;
 use crate::ui::commands;
-use crate::ui::dock::Workspace;
-use crate::ui::panels::registry::ids;
 use crate::ui::shortcuts;
 
 /// `key` as winit hands it over, run through the registry as the key dispatcher runs a press.

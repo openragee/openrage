@@ -1,38 +1,6 @@
 use super::*;
 
-use or_io::gta5::{CharacterCloth, CharacterClothController, PhVerletCloth};
-
-/// A cloth's controller's name, empty where it has none or it is not UTF-8.
-pub(crate) fn cloth_name(cloth: &CharacterCloth) -> &str {
-    cloth
-        .cloth_controller
-        .as_ref()
-        .and_then(|c| std::str::from_utf8(c.base.name()).ok())
-        .unwrap_or("")
-}
-
-/// The first simulated level a controller holds.
-pub(crate) fn primary_cloth(controller: &CharacterClothController) -> Option<&PhVerletCloth> {
-    controller
-        .base
-        .cloth()
-        .into_iter()
-        .flatten()
-        .next()
-        .map(|c| &**c)
-}
-
-/// Every simulated level a cloth holds.
-pub(crate) fn cloth_levels(cloth: &CharacterCloth) -> Vec<(usize, &PhVerletCloth)> {
-    cloth.cloth_controller.as_ref().map_or_else(Vec::new, |c| {
-        c.base
-            .cloth()
-            .into_iter()
-            .enumerate()
-            .filter_map(|(lod, level)| level.as_deref().map(|l| (lod, l)))
-            .collect()
-    })
-}
+pub(crate) use crate::state::cloth_helpers::{cloth_levels, cloth_name};
 
 pub(super) fn draw_yld(
     ui: &mut egui::Ui,

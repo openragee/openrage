@@ -11,7 +11,8 @@ use super::{
     textures, AppState, DocPayload, Document, DocumentId, Prefs, TextDocument, TextureListing,
 };
 use crate::state::AppearancePrefs;
-use crate::ui::dock::{Tab, Workspace};
+use crate::state::Workspace;
+use crate::ui::dock::Tab;
 
 pub(super) fn window((width, height): (u32, u32)) -> Vec2 {
     egui::vec2(width as f32, height as f32)

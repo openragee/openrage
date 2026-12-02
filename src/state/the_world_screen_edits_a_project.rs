@@ -19,8 +19,8 @@ use super::world_session::tests::{
 };
 use super::world_session::{ray_through, Picking, Selection, WorldSession};
 use super::{AppState, ToastType};
+use crate::state::Workspace;
 use crate::ui::commands::{self, Action};
-use crate::ui::dock::Workspace;
 use or_world::pick::Picked;
 
 const ASPECT: f32 = 4.0 / 3.0;

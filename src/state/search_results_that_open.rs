@@ -18,7 +18,7 @@ use super::navigation::{resolve_path, Arrival, Resolved};
 use super::nested_archives_survive_a_save::archive;
 use super::search_session::{SearchMode, SearchRequest};
 use super::{AppState, DocPayload, DocumentKind, Game, Prefs};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::panels::search::RESULTS;
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;

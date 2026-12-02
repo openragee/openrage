@@ -3,6 +3,9 @@
 use super::*;
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
+    if let Some(pending) = state.navigation.pending_outline_reveal.take() {
+        ui_state(state).scroll_to = Some(pending);
+    }
     let Some(doc_id) = state.active_document.filter(|&id| has_outline(state, id)) else {
         empty_centered(ui, &nothing_to_outline(state));
         return;

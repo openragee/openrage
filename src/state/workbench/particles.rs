@@ -13,7 +13,7 @@ use or_source::game_import::{Created, Report, Verdict, Watch};
 use super::pack_import::{each_file, made, refused, PackJob};
 use super::Workbench;
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::panels::selection_ids::ypt_effect_id;
 
 /// What the scan read of one particles content.

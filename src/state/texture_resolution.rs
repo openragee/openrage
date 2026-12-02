@@ -32,7 +32,7 @@ use super::preview_scene::MeshSource;
 use super::source_textures::texture_embedded_in;
 use super::textures;
 use super::{AppState, DocumentKind};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ResolutionRule {

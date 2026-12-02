@@ -20,11 +20,8 @@ use or_wardrobe::dress::{self, BaseEdit, BaseOutfit, By, Choice, Dressing, Tone,
 use or_wardrobe::{Component, Ped, Prop};
 
 use super::wardrobe_select::in_pack;
-use crate::render::dressed::{
-    level_name, Aux, Counts, Diffuse, DressedScene, Model, ScenePart, LEVELS,
-};
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 mod alone;
 mod assemble;
@@ -35,6 +32,7 @@ pub mod light;
 pub mod motion;
 pub(crate) mod props;
 mod read;
+pub mod scene;
 pub mod view;
 
 use motion::Motion;
@@ -42,6 +40,7 @@ use read::{describe, mount_install, read_one};
 pub(super) use read::{
     diffuse_called_of_bytes, first_texture_near, model_of_bytes, pack_bytes, prop_bones, thumb_with,
 };
+use scene::{level_name, Aux, Counts, Diffuse, DressedScene, Model, ScenePart, LEVELS};
 use view::ViewMode;
 
 /// What the preview says while no game install is chosen: the garment is shown alone, since the ped is drawn from the install.

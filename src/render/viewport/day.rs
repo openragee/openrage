@@ -279,7 +279,7 @@ impl RenderBridge {
 
     /// Cast the sun's shadow in Shaded unless the Wardrobe is on screen and its preview has shadows off.
     pub(super) fn refresh_shadows(&mut self, state: &AppState) {
-        let wardrobe = state.active_workspace == crate::ui::dock::Workspace::Wardrobe;
+        let wardrobe = state.active_workspace == crate::state::Workspace::Wardrobe;
         self.renderer
             .set_shadows(!wardrobe || state.workbench.wardrobe.dressed.shadows);
     }
@@ -287,19 +287,19 @@ impl RenderBridge {
     /// Light the plain modes by the key light the person set in the Wardrobe's preview while that is on screen, and by the one the viewport began with everywhere else; and cast the sun's shadow as that preview says.
     pub(super) fn refresh_key_light(&mut self, state: &AppState) {
         use or_renderer::viewport::{KEY_LIGHT_STRENGTH, KEY_LIGHT_TOWARDS};
-        let (towards, strength) =
-            match state.active_workspace == crate::ui::dock::Workspace::Wardrobe {
-                false => (KEY_LIGHT_TOWARDS, KEY_LIGHT_STRENGTH),
-                true => {
-                    let light = state.workbench.wardrobe.dressed.light;
-                    let sun = light.sun.then(|| {
-                        let time = &state.drivers.time_of_day;
-                        let data = state.clip_regions.timecycle();
-                        sun_towards(&data, time.hour, time.days, state.drivers.weather.state)
-                    });
-                    (sun.flatten().unwrap_or_else(|| light.way()), light.strength)
-                }
-            };
+        let (towards, strength) = match state.active_workspace == crate::state::Workspace::Wardrobe
+        {
+            false => (KEY_LIGHT_TOWARDS, KEY_LIGHT_STRENGTH),
+            true => {
+                let light = state.workbench.wardrobe.dressed.light;
+                let sun = light.sun.then(|| {
+                    let time = &state.drivers.time_of_day;
+                    let data = state.clip_regions.timecycle();
+                    sun_towards(&data, time.hour, time.days, state.drivers.weather.state)
+                });
+                (sun.flatten().unwrap_or_else(|| light.way()), light.strength)
+            }
+        };
         self.renderer.set_key_light(towards, strength);
         self.refresh_shadows(state);
     }

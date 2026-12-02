@@ -64,7 +64,7 @@ impl AppState {
             return Err(tr!("The archive is no longer open").into());
         };
         // ⚠ Held before anything is written into it, so a copy that fails on the way leaves nothing
-        let staged = super::pending_prompts::Staged::new(crate::ui::os_drop::staging_dir(
+        let staged = super::pending_prompts::Staged::new(super::clipboard::staging_dir(
             "openrage-clipboard",
         ));
         let files = super::clipboard::files_of_rows(&rpf.session, &rows, staged.folder())?;

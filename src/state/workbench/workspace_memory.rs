@@ -5,7 +5,7 @@ use std::path::Path;
 use or_project::snapshot::private_dir;
 
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 const FILE: &str = "workspace.json";
 

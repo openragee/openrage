@@ -12,7 +12,7 @@ use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
 use super::opening_a_ydd::{finish_load, node_at, with_keys};
 use super::{AppState, DocPayload, DocumentId, DocumentKind};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 const IMAGES_META: &str = "common.rpf/data/levels/gta5/images.meta";
 const WEATHER_XML: &str = "common.rpf/data/levels/gta5/weather.xml";

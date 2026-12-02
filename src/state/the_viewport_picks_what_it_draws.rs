@@ -19,7 +19,7 @@ use super::viewport_basics_for_inspecting_assets::the_outline_shows;
 use super::{AppState, DocPayload, DocumentId, MeshSource, SkeletonSource};
 use crate::render::bound_meshes::shapes::{box_bound, composite, sphere};
 use crate::render::viewport::pick::{select_under, Ray};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::panels::selection_ids::{
     dict_entry_id, dict_entry_part_id, pack_index, pack_lod_sub_index, pack_selection, SECT_BOUND,
     SECT_SKEL, YPT_MODEL_KIND_BONE, YPT_MODEL_KIND_BOUND, YPT_MODEL_KIND_LOD,

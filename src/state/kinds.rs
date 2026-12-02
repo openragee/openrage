@@ -3,7 +3,7 @@ use egui_phosphor::regular as ph;
 
 use super::format_handlers::{Live, Tier, Tiered};
 use super::DocumentKind;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::theme;
 
 #[derive(Debug, Clone, Copy)]

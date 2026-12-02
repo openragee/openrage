@@ -140,8 +140,8 @@ impl MeshCacheKey {
             packs: crate::state::ttpf_document::packs_epoch(state),
             texture_names: crate::state::ttpf_document::names_known(),
             ground: state.drivers.world_background.ground,
-            gta6_posed_on: crate::ui::panels::inspector::gta6_model_drawn(state).or_else(|| {
-                crate::ui::panels::inspector::gta6_posed(state).map(|p| (p.model, true))
+            gta6_posed_on: crate::state::gta6_anim_play::gta6_model_drawn(state).or_else(|| {
+                crate::state::gta6_anim_play::gta6_posed(state).map(|p| (p.model, true))
             }),
             terrain_tiles: crate::state::gta6_shaders::terrain_tile::reads_ended(),
         }
@@ -393,7 +393,7 @@ impl RenderBridge {
             eff.set_camera_pos(cam_eye);
             eff.set_camera_basis(cam_right, cam_up, cam_forward);
         }
-        use crate::ui::dock::Workspace;
+        use crate::state::Workspace;
         let want = state.active_workspace == Workspace::Particle;
         let asset = match (want, state.active_document()) {
             (true, Some(doc)) => match &doc.payload {
@@ -526,14 +526,13 @@ impl RenderBridge {
         self.lines.clear();
         const GRID_CELLS: i32 = 10;
         const GRID_STEP: f32 = 1.0;
-        if state.prefs.viewport.show_grid
-            && state.active_workspace != crate::ui::dock::Workspace::Map
+        if state.prefs.viewport.show_grid && state.active_workspace != crate::state::Workspace::Map
         {
             self.lines.extend(build_grid(GRID_CELLS, GRID_STEP));
         }
         // The dressed ped is a clothing preview: the garment is the strongest thing in it, so the modelling axes are left out there.
         if state.prefs.viewport.show_axis
-            && state.active_workspace != crate::ui::dock::Workspace::Wardrobe
+            && state.active_workspace != crate::state::Workspace::Wardrobe
         {
             let half_extent = GRID_CELLS as f32 * GRID_STEP;
             self.lines.extend(build_axes(half_extent));
@@ -545,7 +544,7 @@ impl RenderBridge {
         if self.mode == ShadingMode::Wireframe
             && matches!(
                 state.active_workspace,
-                crate::ui::dock::Workspace::Wardrobe | crate::ui::dock::Workspace::Weapons
+                crate::state::Workspace::Wardrobe | crate::state::Workspace::Weapons
             )
         {
             self.lines.extend(self.dressed_wire_lines());
@@ -560,7 +559,7 @@ impl RenderBridge {
 
     fn append_skeleton_lines(&mut self, state: &AppState) {
         self.lines.extend(bones::lines(state));
-        if state.active_workspace == crate::ui::dock::Workspace::Wardrobe {
+        if state.active_workspace == crate::state::Workspace::Wardrobe {
             let ped = state.dressed_ped();
             self.lines
                 .extend(crate::render::skeleton_lines::dressed_bones(
@@ -572,7 +571,7 @@ impl RenderBridge {
 
     fn refresh_doc_lines_cache(&mut self, state: &AppState) {
         // The dressed ped has no document, and the one left active is not what the Wardrobe shows: its lines are the floor its heels stand on.
-        if state.active_workspace == crate::ui::dock::Workspace::Wardrobe {
+        if state.active_workspace == crate::state::Workspace::Wardrobe {
             self.cached_doc_lines = crate::render::heel_floor::of(state);
             self.doc_lines_cache_key = None;
             return;
@@ -580,7 +579,7 @@ impl RenderBridge {
         // The assembled weapon has no document either, and draws no lines of its own; nor does the set of maps shown on the Map screen, whose lines are its overlay.
         if matches!(
             state.active_workspace,
-            crate::ui::dock::Workspace::Weapons | crate::ui::dock::Workspace::Map
+            crate::state::Workspace::Weapons | crate::state::Workspace::Map
         ) {
             self.cached_doc_lines.clear();
             self.doc_lines_cache_key = None;

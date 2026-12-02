@@ -19,7 +19,7 @@ use super::workbench::{AssetState, Question};
 use super::AppState;
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::MeshCacheKey;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
 /// How far an edit in another tool moves every vertex.

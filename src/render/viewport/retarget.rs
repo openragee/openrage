@@ -21,7 +21,7 @@ use crate::state::AppState;
 pub(super) fn anim_scene_signature(state: &AppState) -> u64 {
     use std::hash::{Hash, Hasher};
 
-    if state.active_workspace != crate::ui::dock::Workspace::Animation {
+    if state.active_workspace != crate::state::Workspace::Animation {
         return 0;
     }
     let scene = &state.preview_scene;

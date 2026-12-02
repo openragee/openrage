@@ -14,7 +14,7 @@ use super::read_only::READ_ONLY;
 use super::Question;
 use crate::state::workbench::NEEDS_A_PROJECT;
 use crate::state::AppState;
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// Whether the import turns `path` into a source: a game file with a source form, a source folder, an `asset.json`, or a folder, which is scanned.
 fn is_imported(path: &Path) -> bool {

@@ -142,7 +142,7 @@ impl AppState {
         }
         // ⚠ The Project workspace is offered only while a project is open.
         if self.active_workspace.needs_a_project() {
-            self.active_workspace = crate::ui::dock::Workspace::default();
+            self.active_workspace = crate::state::Workspace::default();
         }
         if had_shadow {
             self.reread_through_project();

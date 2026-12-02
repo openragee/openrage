@@ -94,10 +94,10 @@ impl MeshUpload {
 }
 
 pub fn build_meshes_for_active_document(state: &AppState) -> Vec<MeshUpload> {
-    if state.active_workspace == crate::ui::dock::Workspace::Animation {
+    if state.active_workspace == crate::state::Workspace::Animation {
         // A GTA VI animation draws the drawable picked for it, posed where it binds.
         if state.active_document().map(|d| d.kind()) == Some(crate::state::DocumentKind::Gta6Anim) {
-            let model = crate::ui::panels::inspector::gta6_model_drawn(state);
+            let model = crate::state::gta6_anim_play::gta6_model_drawn(state);
             let Some(doc) = model.and_then(|(m, _)| state.document(m)) else {
                 return Vec::new();
             };
@@ -471,7 +471,7 @@ fn build_cloth_meshes(cloth: &or_io::gta5::CharacterCloth) -> Vec<MeshUpload> {
     let Some(controller) = cloth.cloth_controller.as_ref() else {
         return Vec::new();
     };
-    let Some(verlet) = crate::ui::panels::hierarchy::primary_cloth(controller) else {
+    let Some(verlet) = crate::state::cloth_helpers::primary_cloth(controller) else {
         return Vec::new();
     };
     let positions = &verlet.cloth_data.vertex_positions;

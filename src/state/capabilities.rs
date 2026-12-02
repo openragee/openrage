@@ -730,7 +730,7 @@ fn yld_summary(payload: &DocPayload, sel: u64) -> String {
         Some(i) => {
             let name = dict.entries[i]
                 .as_deref()
-                .map_or("", crate::ui::panels::hierarchy::cloth_name);
+                .map_or("", crate::state::cloth_helpers::cloth_name);
             let label = if name.is_empty() {
                 format!("#{:08X}", dict.codes[i])
             } else {

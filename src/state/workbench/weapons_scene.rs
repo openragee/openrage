@@ -10,8 +10,8 @@ use std::sync::Arc;
 use or_io::container::rpf::crypto::RpfCryptoProvider;
 use or_renderer::OrbitCamera;
 
+use super::dressed::scene::{DressedScene, ScenePart};
 use super::dressed::{diffuse_called_of_bytes, model_of_bytes};
-use crate::render::dressed::{DressedScene, ScenePart};
 use crate::state::AppState;
 
 /// What a scene is made of: the source folders of the models and the textures source, and the key that stands for them.

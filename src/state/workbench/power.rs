@@ -446,7 +446,7 @@ impl AppState {
             id = id,
             pack = imported.pack
         ));
-        self.active_workspace = crate::ui::dock::Workspace::Wardrobe;
+        self.active_workspace = crate::state::Workspace::Wardrobe;
         let held = format!(
             "{} and {}",
             counted(imported.garments, "garment"),

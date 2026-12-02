@@ -26,7 +26,7 @@ pub use words::{counted, spoken, KindWords};
 
 use super::jobs::{JobKind, RunningJob};
 use super::{save_prefs, AppState};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// What the front door is doing: the start page raised over the shell, a dialog or a question open.
 #[derive(Default)]

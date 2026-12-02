@@ -29,7 +29,7 @@ pub struct Clipboard {
     held: Option<Held>,
 }
 
-impl crate::ui::panel_state::PanelState for Clipboard {
+impl crate::state::panel_state::PanelState for Clipboard {
     const KEY: &'static str = "clipboard";
 }
 
@@ -69,7 +69,7 @@ impl AppState {
                 .unwrap_or_default(),
             many => format!("{} rows", many.len()),
         };
-        let scratch = crate::ui::os_drop::staging_dir("openrage-clipboard");
+        let scratch = staging_dir("openrage-clipboard");
         let files = files_of_rows(session, &rows, &scratch)?;
         let offered = clipboard::offer_files(&files);
         self.panels.get_or_default_mut::<Clipboard>().held = Some(Held::Rows(Rows {
@@ -385,4 +385,59 @@ fn write_out(
     }
     std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(path)
+}
+
+/// A fresh directory under the temporary folder's `root` for one drag's or one copy's files.
+///
+/// ⚠ **Not removed when the drag ends**: Explorer may still be copying out of
+/// it after the drop returns, or paste from it hours after a copy. Earlier
+/// directories under `root` older than a day are swept on the next instead.
+/// The temporary folder's `root` is the editor's, sweep included, so a
+/// self-check stages under its own configuration folder instead.
+pub fn staging_dir(root: &str) -> PathBuf {
+    let base = match crate::state::prefs::config_root() {
+        Some(own) if crate::platform::standing_in() => own,
+        _ => std::env::temp_dir(),
+    };
+    let root = base.join(root);
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        let day = std::time::Duration::from_secs(24 * 3600);
+        for entry in entries.flatten() {
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > day);
+            if old {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    root.join(staged_name(stamp))
+}
+
+/// ⚠ The clock ticks in 100 ns on Windows, so two asks can read one `stamp`, and the count tells them apart.
+fn staged_name(stamp: u128) -> String {
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let asked = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}-{stamp}-{asked}", std::process::id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_copies_in_one_tick_of_the_clock_stage_in_folders_of_their_own() {
+        assert_ne!(
+            staged_name(7),
+            staged_name(7),
+            "two asks that read one stamp were given one folder to stage in"
+        );
+    }
 }

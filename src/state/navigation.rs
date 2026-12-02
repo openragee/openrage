@@ -65,6 +65,9 @@ pub struct Navigation {
     /// A row the tree should open its way down to and scroll to on the next
     /// frame it draws.
     pub reveal: Option<Location>,
+    /// A row the Outline should open its way down to and scroll to on the next
+    /// frame it draws.
+    pub pending_outline_reveal: Option<(DocumentId, u64)>,
     /// Places whose document is still loading, or whose path runs through an
     /// archive nobody has expanded yet.
     pending: Option<Walk>,
@@ -138,6 +141,9 @@ impl Navigation {
         }
         if self.reveal.is_some_and(|l| l.doc == doc) {
             self.reveal = None;
+        }
+        if self.pending_outline_reveal.is_some_and(|(d, _)| d == doc) {
+            self.pending_outline_reveal = None;
         }
     }
 
@@ -564,7 +570,7 @@ mod tests {
     /// ⚠ Files is beside every workspace now, so going somewhere in it must not take the screen away.
     #[test]
     fn back_in_files_keeps_the_workspace() {
-        use crate::ui::dock::Workspace;
+        use crate::state::Workspace;
         let (mut state, doc, gta5, file) = state_with_archive();
         state.navigate_to(at(doc, gta5.raw()));
         state.navigate_to(at(doc, file.raw()));

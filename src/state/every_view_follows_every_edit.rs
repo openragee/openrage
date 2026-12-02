@@ -17,7 +17,7 @@ use crate::render::gpu_budget::{GpuTextureKey, GpuTextures};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::thumbnails::ThumbKey;
 use crate::render::viewport::{bound_texture, MeshCacheKey};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::panels::selection_ids::DOC_ROOT_SEL;
 
 /// A staged Legacy drawable or fragment, open and active, whose meshes bind a texture it embeds beside another.

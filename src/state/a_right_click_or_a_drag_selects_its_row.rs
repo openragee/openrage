@@ -11,7 +11,7 @@ use super::undo_from_files_acts_on_what_files_shows::{
     an_archive, ctrl_z, name_of, rename_with_f2,
 };
 use super::{AppState, Prefs};
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 /// One frame of the dock and then of what crosses the window's edge, as the app draws them.
 pub(super) fn frame_with(

@@ -21,8 +21,8 @@ use super::{
 };
 use crate::audio::{AudioSink, NullSink};
 use crate::platform::{clipboard, recycle_bin};
+use crate::state::panel_ids as ids;
 use crate::ui::commands::{self, Action, Target};
-use crate::ui::panels::registry::ids;
 
 /// The state a self-check starts from: its scratch configuration holds no preferences.
 fn a_self_check() -> AppState {

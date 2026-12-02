@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf, MAIN_SEPARATOR_STR};
 use or_wardrobe::facts::stays_inside;
 use or_wardrobe::follow::{follow, Led};
 
+use crate::state::Workspace;
 use crate::state::{AppState, DocumentKind};
-use crate::ui::dock::Workspace;
 
 /// The file or source folder a pack names as `name` (with `/`) in its `folder`, where a reference leads to it, or none for a name that leaves the pack (absolute, `..`, a drive or a share), which nothing here may stat, read or open, and for an id alone, which is no file.
 pub fn in_pack(folder: &Path, name: &str) -> Option<PathBuf> {

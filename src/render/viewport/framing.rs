@@ -177,7 +177,7 @@ fn cloth_world_sphere(cloth: &or_io::gta5::CharacterCloth) -> Option<(Vec3, f32)
     if let Some(verlet) = cloth
         .cloth_controller
         .as_ref()
-        .and_then(|c| crate::ui::panels::hierarchy::primary_cloth(c))
+        .and_then(|c| crate::state::cloth_helpers::primary_cloth(c))
     {
         let mn = Vec3::new(verlet.bb_min.x, verlet.bb_min.y, verlet.bb_min.z);
         let mx = Vec3::new(verlet.bb_max.x, verlet.bb_max.y, verlet.bb_max.z);

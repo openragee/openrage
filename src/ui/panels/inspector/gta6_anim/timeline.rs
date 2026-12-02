@@ -60,10 +60,7 @@ pub(super) struct Playing<'a> {
     pub duration: f32,
 }
 
-/// The seconds a window from `start` to `end` lasts at `rate`; none for a rate that does not advance.
-pub(super) fn window(start: f32, end: f32, rate: f32) -> Option<f32> {
-    (rate > 0.0 && rate.is_finite() && end >= start).then(|| (end - start) / rate)
-}
+use crate::state::gta6_anim_play::window;
 
 /// The keys of the sets `resource` names that none of `external` is.
 pub(super) fn waiting_sets(resource: &AnimResource, external: &[Arc<AnimResource>]) -> Vec<u32> {

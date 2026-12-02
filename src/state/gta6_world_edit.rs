@@ -65,7 +65,7 @@ impl AppState {
 
     /// The map document the World screen last changed, which its Undo and Redo step; `None` on any other screen and once it is closed.
     pub fn world_edited_document(&self) -> Option<DocumentId> {
-        let on_screen = self.active_workspace == crate::ui::dock::Workspace::World;
+        let on_screen = self.active_workspace == crate::state::Workspace::World;
         let path = self.workbench.maps.gta6.world_document.as_deref()?;
         (on_screen && self.world_is_of_documents())
             .then(|| self.meta_document_at(path))

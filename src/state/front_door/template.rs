@@ -2,7 +2,7 @@
 
 use or_project::Target;
 
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::task_screens;
 
 /// A starting set of content and builds, and the screen the project opens on.

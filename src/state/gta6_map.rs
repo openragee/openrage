@@ -20,7 +20,7 @@ use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
 use super::rpf9_scan::{scanned_body, view_of, Row, View};
 use super::workbench::{Pick, PickKind};
 use super::{AppState, DocPayload};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// The bytes a body is read to: more than any map types body was measured to hold.
 const BODY_LIMIT: u64 = 256 << 20;

@@ -13,7 +13,7 @@ use super::the_map_screen_holds_a_session::{
 use super::the_wardrobe_workspace::until;
 use super::workbench::{ConcernKind, Place, Question, Severity};
 use super::{AppState, ToastType};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 /// A text file open in a tab, with an edit nothing saved.
 fn an_edited_tab(state: &mut AppState, path: &Path) -> super::DocumentId {

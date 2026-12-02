@@ -23,7 +23,7 @@ use super::textures::{textures_in, TextureListing};
 use super::{AppState, DocPayload, DocumentId, Game, MeshSource, SkeletonSource};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::{bound_texture, MeshCacheKey};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 
 pub(super) const CLIP: u32 = 0x1234;
 pub(super) const OTHER_CLIP: u32 = 0x1235;

@@ -139,7 +139,7 @@ pub struct Document {
     pub rpf_entry_binding: Option<RpfEntryBinding>,
     pub dirty: bool,
     /// The workspace this document was in front of last, which its tab brings back.
-    pub seen_in: Option<crate::ui::dock::Workspace>,
+    pub seen_in: Option<crate::state::Workspace>,
     /// Why no view may change or save this document, when none may.
     pub read_only: Option<&'static str>,
     pub resource: Option<Arc<ResourceImage>>,

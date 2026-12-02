@@ -6,7 +6,6 @@ use super::{
     AppState, Change, DocPayload, DocumentId, EditDirection, EditHistory, GateOutcome,
     PendingRetailEdit, PendingRetailEditPrompt,
 };
-use crate::ui::commands::focused_document;
 
 impl AppState {
     /// Count `change`, already made to `doc`, as the newest step of its history.
@@ -35,18 +34,41 @@ impl AppState {
         }
     }
 
-    /// The history of the document the focused panel shows, which Undo and Redo move through.
+    /// The history of `doc`.
+    pub fn history_of(&self, doc: DocumentId) -> Option<&EditHistory> {
+        self.document(doc).map(|doc| &doc.history)
+    }
+
+    /// Undo the latest step of `doc`.
+    pub fn undo_in(&mut self, doc: DocumentId) -> Option<String> {
+        self.step(doc, EditDirection::Undo)
+    }
+
+    /// Redo the next undone step of `doc`.
+    pub fn redo_in(&mut self, doc: DocumentId) -> Option<String> {
+        self.step(doc, EditDirection::Redo)
+    }
+
+    /// The document state-level undo acts on in tests: a GTA VI world map last changed, else the active document.
+    #[cfg(test)]
+    fn active_undo_document(&self) -> Option<DocumentId> {
+        self.world_edited_document().or(self.active_document)
+    }
+
+    /// The history of the active document (or a GTA VI world map last changed).
+    #[cfg(test)]
     pub fn focused_history(&self) -> Option<&EditHistory> {
-        self.document(focused_document(self)?)
-            .map(|doc| &doc.history)
+        self.history_of(self.active_undo_document()?)
     }
 
+    #[cfg(test)]
     pub fn undo(&mut self) -> Option<String> {
-        self.step(focused_document(self)?, EditDirection::Undo)
+        self.undo_in(self.active_undo_document()?)
     }
 
+    #[cfg(test)]
     pub fn redo(&mut self) -> Option<String> {
-        self.step(focused_document(self)?, EditDirection::Redo)
+        self.redo_in(self.active_undo_document()?)
     }
 
     /// Undo or redo `doc`'s steps until it stands at step `target`.

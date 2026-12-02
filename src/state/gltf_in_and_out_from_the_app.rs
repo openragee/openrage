@@ -15,7 +15,7 @@ use super::the_files_view_in_the_centre::{leaf_of, listed};
 use super::{AppState, DocumentId, EditMode, Game, Prefs, RpfNodeId};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::MeshCacheKey;
-use crate::ui::panels::registry::ids;
+use crate::state::panel_ids as ids;
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
 const DEADLINE: Duration = Duration::from_secs(180);

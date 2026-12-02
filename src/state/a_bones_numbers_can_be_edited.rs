@@ -19,7 +19,7 @@ use super::nested_archives_survive_a_save::save;
 use super::textures::FRAGMENT_ENTRY_HASH;
 use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
 use super::{AppState, DocPayload, DocumentId, Game, SkeletonSource};
-use crate::ui::dock::Workspace;
+use crate::state::Workspace;
 use crate::ui::panels::selection_ids::{
     dict_entry_part_id, pack_index, SECT_SKEL, YPT_MODEL_KIND_BONE,
 };

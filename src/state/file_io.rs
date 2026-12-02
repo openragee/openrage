@@ -52,10 +52,9 @@ impl AppState {
         if paths.is_empty() && !opening {
             // ⚠ The start page is the Document panel's, which a workspace such
             // as Model does not show, so a launch left in one shows nothing to open.
-            let shown = self.workspace_docks.shows(
-                self.active_workspace,
-                crate::ui::panels::registry::ids::DOCUMENT,
-            );
+            let shown = self
+                .workspace_docks
+                .shows(self.active_workspace, crate::state::panel_ids::DOCUMENT);
             if self.documents.is_empty() && !shown {
                 self.active_workspace = Workspace::Browse;
             }
@@ -964,7 +963,7 @@ impl AppState {
         };
         // A console story save's file `1` states its file `0`, so it is written again with it.
         let sealed = matches!(&source, SaveSource::Payload(payload)
-            if crate::ui::panels::hierarchy::gta6_save::is_sealed(payload));
+            if crate::state::gta6_save::is_sealed(payload));
         self.start_save(path, move |cancel| {
             let serialized = source.into_bytes(rpf_mode, crypto, repair);
             if cancel.is_set() {

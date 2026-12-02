@@ -142,11 +142,11 @@ fn convert_with_files_focused_and_nothing_chosen_says_to_choose_in_files() {
     let ws = state.active_workspace;
     crate::ui::dock_commands::reveal(
         state.workspace_docks.get_mut(ws),
-        crate::ui::panels::registry::ids::FILES,
+        crate::state::panel_ids::FILES,
     );
     assert_eq!(
         state.workspace_docks.focused(ws),
-        Some(crate::ui::panels::registry::ids::FILES),
+        Some(crate::state::panel_ids::FILES),
         "Files is not the focused panel, so the test shows nothing"
     );
     let convert = crate::ui::commands::of(&state, crate::ui::commands::Action::Convert)

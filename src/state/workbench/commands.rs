@@ -19,11 +19,11 @@ use super::watch::{self, PackWatch};
 use super::{leaf, scan, Question, Signature};
 use crate::state::front_door::new_project::GAME_KEY;
 use crate::state::front_door::GameChoice;
+use crate::state::panel_ids as ids;
 use crate::state::retail::{self, PathClass};
 use crate::state::toasts::ToastAction;
+use crate::state::Workspace;
 use crate::state::{AppState, Document, DocumentKind, ProjectDocument};
-use crate::ui::dock::Workspace;
-use crate::ui::panels::registry::ids;
 
 /// Whether a document of this kind is somewhere to look, which Open shows and no project holds as a file.
 pub(in crate::state) fn is_a_place(kind: DocumentKind) -> bool {
@@ -288,7 +288,7 @@ impl AppState {
                         why = crate::state::front_door::spoken(&first)
                     ));
                     // The step it stopped at and its reasons are the Build tab's, which a failure brings to the front where the screen docks it; a screen without it keeps its arrangement.
-                    let build = crate::ui::panels::registry::ids::BUILD;
+                    let build = crate::state::panel_ids::BUILD;
                     if self.workspace_docks.shows(self.active_workspace, build) {
                         self.workspace_docks.reveal(self.active_workspace, build);
                     }

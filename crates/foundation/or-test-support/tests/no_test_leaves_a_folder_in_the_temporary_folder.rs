@@ -18,7 +18,7 @@ const CALLS: [&str; 3] = [
 /// Where one of them is allowed, and why that leaves nothing.
 const ALLOWED: &[(&str, &str)] = &[
     (
-        "src/ui/os_drop.rs",
+        "src/state/clipboard/mod.rs",
         "the editor's own staging folder, which a self-check and a test build keep out of",
     ),
     (

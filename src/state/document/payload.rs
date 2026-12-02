@@ -56,7 +56,7 @@ pub enum DocPayload {
     /// A GTA VI expression set a scan found, read only.
     Gta6Expressions(std::sync::Arc<or_io::gta6::anim::Expressions>),
     /// A GTA VI save, a story save or a record, read from a file.
-    Gta6Save(std::sync::Arc<crate::ui::panels::hierarchy::gta6_save::Gta6SaveDocument>),
+    Gta6Save(std::sync::Arc<crate::state::gta6_save::Gta6SaveDocument>),
     /// A compiled GTA VI script as the source it decompiles to, read only.
     Gta6Script(std::sync::Arc<super::Gta6ScriptDocument>),
     Text(TextDocument),

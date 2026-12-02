@@ -11,9 +11,9 @@ use or_wardrobe::dress::BaseOutfit;
 use or_wardrobe::Ped;
 use std::collections::BTreeMap;
 
+use super::scene::{Aux, Diffuse, Geometry, Model, LEVELS};
 use super::{Kind, Loaded, Mounted, Need, Thumb, IDS, THUMB};
 use crate::render::debug_channel::DebugChannel;
-use crate::render::dressed::{Aux, Diffuse, Geometry, Model, LEVELS};
 use crate::render::meshes::{meshes_of_asset_in, MeshUpload};
 use crate::state::textures::Texture;
 use crate::state::{DocPayload, DocumentKind};

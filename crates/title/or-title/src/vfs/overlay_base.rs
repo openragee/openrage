@@ -97,9 +97,37 @@ pub fn record_file(records_dir: &Path, copy: &Path) -> PathBuf {
     ))
 }
 
-fn open(path: &Path, crypto: &Arc<dyn RpfCryptoProvider>) -> Result<RpfArchive, String> {
-    RpfArchive::open_with(path, Arc::clone(crypto))
-        .map_err(|e| format!("Read `{}`: {e}", path.display()))
+/// Why recording or weighing an overlay copy's base archive failed.
+#[derive(Debug, thiserror::Error)]
+pub enum OverlayBaseError {
+    #[error("{op} `{}`: {source}", path.display())]
+    Io {
+        op: &'static str,
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("Read `{}`: {source}", path.display())]
+    Archive {
+        path: PathBuf,
+        #[source]
+        source: or_io::Error,
+    },
+    #[error("Record {}: {source}", path.display())]
+    Json {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("Stopped before the refresh was weighed")]
+    Stopped,
+}
+
+fn open(path: &Path, crypto: &Arc<dyn RpfCryptoProvider>) -> Result<RpfArchive, OverlayBaseError> {
+    RpfArchive::open_with(path, Arc::clone(crypto)).map_err(|source| OverlayBaseError::Archive {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 /// Every file of `archive`, by path, with its entry index.
@@ -130,9 +158,12 @@ fn modified_ns(meta: &std::fs::Metadata) -> u64 {
 
 impl BaseRecord {
     /// The record of the archive at `base`, read from its entry table and no body.
-    pub fn of(base: &Path, crypto: &Arc<dyn RpfCryptoProvider>) -> Result<Self, String> {
-        let meta =
-            std::fs::metadata(base).map_err(|e| format!("Read `{}`: {e}", base.display()))?;
+    pub fn of(base: &Path, crypto: &Arc<dyn RpfCryptoProvider>) -> Result<Self, OverlayBaseError> {
+        let meta = std::fs::metadata(base).map_err(|source| OverlayBaseError::Io {
+            op: "Read",
+            path: base.to_path_buf(),
+            source,
+        })?;
         let archive = open(base, crypto)?;
         Ok(Self {
             size: meta.len(),
@@ -149,14 +180,23 @@ impl BaseRecord {
         serde_json::from_slice(&std::fs::read(file).ok()?).ok()
     }
 
-    pub fn write(&self, file: &Path) -> Result<(), String> {
-        let json =
-            serde_json::to_vec(self).map_err(|e| format!("Record {}: {e}", file.display()))?;
+    pub fn write(&self, file: &Path) -> Result<(), OverlayBaseError> {
+        let json = serde_json::to_vec(self).map_err(|source| OverlayBaseError::Json {
+            path: file.to_path_buf(),
+            source,
+        })?;
         if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Create `{}`: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|source| OverlayBaseError::Io {
+                op: "Create",
+                path: parent.to_path_buf(),
+                source,
+            })?;
         }
-        std::fs::write(file, json).map_err(|e| format!("Write `{}`: {e}", file.display()))
+        std::fs::write(file, json).map_err(|source| OverlayBaseError::Io {
+            op: "Write",
+            path: file.to_path_buf(),
+            source,
+        })
     }
 
     /// Whether the install's archive at `base` is the one this record was taken of.
@@ -232,7 +272,7 @@ pub fn refresh_plan(
     record: &BaseRecord,
     crypto: &Arc<dyn RpfCryptoProvider>,
     stop: &dyn Fn() -> bool,
-) -> Result<RefreshPlan, String> {
+) -> Result<RefreshPlan, OverlayBaseError> {
     let (mine, theirs) = (open(copy, crypto)?, open(base, crypto)?);
     let (mine_files, their_files) = (files_of(&mine), files_of(&theirs));
     let then: HashMap<&str, &EntryMark> = (record.entries.iter())
@@ -247,7 +287,7 @@ pub fn refresh_plan(
     let mut plan = RefreshPlan::default();
     for (mark, index) in &mine_files {
         if stop() {
-            return Err("Stopped before the refresh was weighed".to_string());
+            return Err(OverlayBaseError::Stopped);
         }
         let path = mark.path.as_str();
         let moved_by_update = then.get(path).copied() != now.get(path).map(|(m, _)| *m);

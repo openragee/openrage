@@ -77,6 +77,7 @@ pub mod variations;
 pub mod verify;
 pub mod wind;
 
+pub use adopt::Clothing;
 pub use alloc::{allocate, places_of, Allocation, Placed, Refused, MAX_PARTS, MAX_POSITION};
 pub use facts::{inspect, Depth, Fact, Facts};
 pub use model::{

@@ -19,7 +19,9 @@ pub(super) fn base_records_dir() -> Option<PathBuf> {
 }
 
 /// Keep `record` of what a copy was made from at `file`; where there is none, no earlier one is left to call the copy stale.
-pub(super) fn keep_record(record: Option<(Result<BaseRecord, String>, PathBuf)>) {
+pub(super) fn keep_record(
+    record: Option<(Result<BaseRecord, or_title::OverlayBaseError>, PathBuf)>,
+) {
     let Some((record, file)) = record else {
         return;
     };
@@ -160,7 +162,8 @@ impl AppState {
                 &record,
                 &crypto,
                 &|| worker_cancel.is_set(),
-            );
+            )
+            .map_err(|e| e.to_string());
             let _ = tx.send(plan);
         });
         self.overlay_copy.weighing = Some(Weighing {

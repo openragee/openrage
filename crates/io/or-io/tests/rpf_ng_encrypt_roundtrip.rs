@@ -96,7 +96,7 @@ fn ng_archive_roundtrips_through_retail_provider() {
         or_io::container::rpf::RPF_NG_MAGIC
     );
 
-    let archive = RpfArchive::from_bytes_with(Some("synthetic.rpf"), bytes, provider)
+    let archive = RpfArchive::from_bytes_with(bytes, Some("synthetic.rpf"), provider)
         .expect("read NG archive");
     assert_eq!(archive.file_count(), 2);
 

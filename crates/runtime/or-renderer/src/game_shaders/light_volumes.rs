@@ -14,7 +14,7 @@ use super::engine::EngineConstants;
 use super::mesh::scene::MATERIAL_CLEAR;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
-use super::screen::{vertex_inputs, ScreenError, ScreenPass, Space};
+use super::screen::{vertex_inputs, ScreenError, ScreenPass, ScreenPassDesc, Space};
 
 /// The pass that reads a light from a stream of its own, after the twenty-four that read one from the constants and the three that only mark the stencil.
 const INSTANCED: usize = 27;
@@ -189,12 +189,14 @@ impl<L: Copy + PartialEq> LightVolumes<L> {
             device,
             queue,
             pack,
-            effect,
-            technique,
-            INSTANCED,
-            &target,
-            &draw,
-            Space::Unit,
+            &ScreenPassDesc {
+                effect,
+                technique,
+                pass: INSTANCED,
+                target,
+                draw,
+                space: Space::Unit,
+            },
             &mut |name, requirement| provide(device, frame, name, requirement),
         )?;
         let streams = pass.streams();

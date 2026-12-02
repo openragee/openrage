@@ -402,7 +402,7 @@ impl RpfBuilder {
             return RpfArchive::from_img1(directory, image.into_inner());
         }
 
-        RpfArchive::from_bytes_with(None, self.to_bytes()?, Arc::clone(&self.keys))
+        RpfArchive::from_bytes_with(self.to_bytes()?, None, Arc::clone(&self.keys))
     }
 
     pub fn write_to<W: Write + Seek>(&self, writer: &mut W) -> Result<()> {

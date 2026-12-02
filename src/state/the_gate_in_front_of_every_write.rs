@@ -169,6 +169,71 @@ fn the_gate_stands_in_front_of_every_write() {
             "write_copy_on_worker",
             "writing a copy of a GTA VI archive with edits to the path a picker chose",
         ),
+        (
+            "convert.rs",
+            "export_awc_wav_to",
+            "writing a decoded AWC WAV stream to a path a picker chose",
+        ),
+        (
+            "convert.rs",
+            "export_awc_ogg_to",
+            "writing GTA VI AWC Ogg Opus streams into a folder a picker chose",
+        ),
+        (
+            "../audio/opus_job.rs",
+            "awc_opus_decode",
+            "decoding an Opus stream to a WAV path a picker chose",
+        ),
+        (
+            "scaleform.rs",
+            "export_gfx_swf",
+            "writing a Scaleform movie as an SWF to a path a picker chose",
+        ),
+        (
+            "search_session.rs",
+            "export_search_results",
+            "writing search results TSV to a path a picker chose",
+        ),
+        (
+            "gta6_textures.rs",
+            "export_texture_to",
+            "writing a texture as PNG or DDS to a path a picker chose",
+        ),
+        (
+            "gta6_textures.rs",
+            "export_bound_texture",
+            "writing a bound GTA VI texture to a path a picker chose",
+        ),
+        (
+            "workbench/problems_actions.rs",
+            "export_problems",
+            "writing the workbench Problems list to a path a picker chose",
+        ),
+        (
+            "workbench/problems_actions.rs",
+            "export_rules",
+            "writing the Wardrobe rules list to a path a picker chose",
+        ),
+        (
+            "workbench/wardrobe_operations.rs",
+            "package_garment",
+            "writing a garment package into a folder a picker chose",
+        ),
+        (
+            "workbench/wardrobe_operations.rs",
+            "export_files",
+            "writing exported garment or variation files into a folder a picker chose",
+        ),
+        (
+            "workbench/dressed/catalogue.rs",
+            "begin_catalogue",
+            "writing dressed garment catalogue or review pictures into a folder a picker chose",
+        ),
+        (
+            "front_door/mod.rs",
+            "save_project_as_template",
+            "writing a project template JSON file to a path a picker chose",
+        ),
         // ⚠ Not `answer_gta6_apply` in `gta6_modding/mod_package_install.rs`: installing a
         // package is the one write into GTA VI's install, which the gate refuses in every
         // mode, and it is asked by a question of its own.

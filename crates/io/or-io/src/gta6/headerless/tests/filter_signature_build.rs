@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use or_test_support::skip_install;
 
 use crate::container::rpf::{
-    read_rpf9_body, Gta6Class, Gta6Mount, GtaViKeys, Rpf9Sections, GTA6_SNAPSHOT_ENV,
+    read_rpf9_body, Gta6Mount, GtaViKeys, Rpf9Sections, GTA6_SNAPSHOT_ENV,
 };
 use crate::gta6::headerless::write_filter_tracks::filter_signatures;
 
@@ -73,7 +73,7 @@ fn visit(file: &mut File, keys: &GtaViKeys, mount: &Gta6Mount, depth: usize, t: 
         if t.rows == DICTIONARIES {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     visit(file, keys, &child, depth + 1, t);

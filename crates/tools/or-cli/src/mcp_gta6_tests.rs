@@ -348,7 +348,7 @@ fn open(path: &Path) -> (Vec<u8>, Gta6Mount) {
 
 fn body(bytes: &[u8], mount: &Gta6Mount, e: usize) -> Vec<u8> {
     mount
-        .read_entry(Cursor::new(bytes), &mount.archive.entries[e])
+        .read_entry(&mut Cursor::new(bytes), &mount.archive.entries[e])
         .expect("the body reads")
 }
 

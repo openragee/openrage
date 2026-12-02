@@ -2,10 +2,9 @@
 //! its typed root, an operation changes that root and writes nothing, and [`Session::flush`] writes the XML of every source that
 //! changed. A drag of many steps writes once.
 //!
-//! ⚠ **A session that refused an operation does not write when it is dropped.** A session dropped with operations unwritten writes
-//! them, but not once [`Session::apply`] refused one since the last flush: what was done before the refusal may be the first
-//! operations of a list that is sound only whole. [`Session::apply_all`] does such a list or none of it, and a caller that wants
-//! what was done before a refusal written flushes.
+//! ⚠ **Dropping a session never writes to disk.** Call [`Session::flush`] explicitly to persist
+//! changes; dropping a session with unwritten changes discards them and logs a debug message.
+//! [`Session::apply_all`] does a list or none of it.
 //!
 //! ⚠ **What a flush writes is what [`super::apply`] writes, operation by operation**, byte for byte, and each source is written through
 //! the same guard. What a save or the guard refuses is refused at the flush and not at the operation, because finding it out is the
@@ -405,8 +404,6 @@ pub struct Session {
     boxes: BTreeMap<String, (Arc<Boxes>, Vec<String>)>,
     nonce: String,
     tokens: u64,
-    /// Whether an operation was refused since the last flush, so that what was done before it may be part of a list that is sound only whole.
-    refused: bool,
 }
 
 impl Session {
@@ -419,7 +416,6 @@ impl Session {
             boxes: BTreeMap::new(),
             nonce: nonce(),
             tokens: 0,
-            refused: false,
         })
     }
 
@@ -584,11 +580,9 @@ impl Session {
         }
     }
 
-    /// Do `operation` to the root of its source and say what takes it back; nothing is written, and a refusal leaves every root as it was and keeps the session from writing when it is dropped.
+    /// Do `operation` to the root of its source and say what takes it back; nothing is written until [`Session::flush`] is called, and a refusal leaves every root as it was.
     pub fn apply(&mut self, operation: &Operation) -> Result<Done, Error> {
-        let done = self.apply_one(operation);
-        self.refused |= done.is_err();
-        done
+        self.apply_one(operation)
     }
 
     fn apply_one(&mut self, operation: &Operation) -> Result<Done, Error> {
@@ -625,7 +619,6 @@ impl Session {
 
     /// Do `operations` in order, all of them or none, and say what each did; nothing is written, and when one is refused the ones done before it are taken back by their inverses, so every root is as it was.
     pub fn apply_all(&mut self, operations: &[Operation]) -> Result<Vec<Done>, Error> {
-        let refused_before = self.refused;
         let mut done: Vec<Done> = Vec::with_capacity(operations.len());
         for (index, operation) in operations.iter().enumerate() {
             let refused = match self.apply(operation) {
@@ -648,15 +641,13 @@ impl Session {
                     });
                 }
             }
-            // The roots are as they were before the list, so the refusal leaves nothing half done for a drop to write.
-            self.refused = refused_before;
             return Err(refused);
         }
         settle_notes(operations, done.iter_mut().map(|step| &mut step.notes));
         Ok(done)
     }
 
-    /// Let the session go with nothing written: what no flush wrote is forgotten, where a session that is dropped with no refusal writes it.
+    /// Explicitly discard any unwritten changes and drop the session without logging.
     pub fn discard(mut self) {
         self.held.clear();
     }
@@ -792,8 +783,6 @@ impl Session {
                 proven: !std::mem::take(&mut held.unproven),
             });
         }
-        // The caller chose to write what the session held, a refusal before it or not.
-        self.refused = false;
         Ok(written)
     }
 }
@@ -847,28 +836,12 @@ impl Pack for Session {
 }
 
 impl Drop for Session {
-    /// Writes what no flush wrote, unless an operation was refused since the last flush. A refusal can only be logged here, so a caller that has to know flushes itself.
-    ///
-    /// ⚠ A session that refused an operation writes nothing here: what it did before the refusal may be the first operations of a
-    /// list that is sound only whole, a chain deletion among them, and a caller that stops at the refusal with `?` drops the
-    /// session. Such a caller that wants them written flushes.
+    /// Logs a debug notice if the session is dropped with unwritten changes; callers must call [`Session::flush`] explicitly to write to disk.
     fn drop(&mut self) {
-        // ⚠ Not while a panic unwinds: what it interrupted may have left a root half changed.
-        if !self.unwritten() || std::thread::panicking() {
-            return;
-        }
-        if self.refused {
-            tracing::error!(
+        if self.unwritten() && !std::thread::panicking() {
+            tracing::debug!(
                 folder = %self.folder.display(),
-                "a session of map edits was dropped after it refused an operation, so what it did before the refusal was not written"
-            );
-            return;
-        }
-        if let Err(refused) = self.flush() {
-            tracing::error!(
-                folder = %self.folder.display(),
-                error = %refused,
-                "a session of map edits was dropped with operations it could not write"
+                "a session of map edits was dropped with unwritten changes; call flush() to write them"
             );
         }
     }

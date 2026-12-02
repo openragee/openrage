@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use or_io::container::rpf::gta6_chunk_table::{cell_offset, decode};
 use or_io::container::rpf::gta6_patch::OPTIMAL_CAP;
 use or_io::container::rpf::{
-    open_at, plan_patch, write_patched_copy, BodyPatch, Gta6Class, Gta6Entry, Gta6Mount, GtaViKeys,
+    open_at, plan_patch, write_patched_copy, BodyPatch, Gta6Entry, Gta6Mount, GtaViKeys,
     PatchRefusal, GTA6_SNAPSHOT_ENV,
 };
 use or_test_support::skip_install;
@@ -122,7 +122,7 @@ fn sample(
         let Some(end) = stored_end(mount, e).filter(|&end| end <= PREFIX_CAP) else {
             continue;
         };
-        if e.kind() == Some(Gta6Class::NestedArchive) {
+        if e.is_nested_archive() {
             if depth < MAX_DEPTH && nested < NESTED_PER_ARCHIVE {
                 nested += 1;
                 if let Ok(inner) = mount.open_nested(&mut *file, e, keys) {

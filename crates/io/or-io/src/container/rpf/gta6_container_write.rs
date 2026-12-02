@@ -32,11 +32,12 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 
 use super::gta6_archive::{
-    Gta6Class, Gta6Entry, GROUP_CHUNK_RECORD, GROUP_CIPHER, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20,
-    GROUP_NAME32, GROUP_NAME64,
+    Gta6Entry, GROUP_CHUNK_RECORD, GROUP_CIPHER, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20, GROUP_NAME32,
+    GROUP_NAME64,
 };
 use super::gta6_chunk_table::{author, Chunk, Table as ChunkTable};
 use super::gta6_form_h;
+use super::gta6_kinds::Gta6Kind;
 use super::gta6_mount::{open_at, walk_table, Gta6Mount};
 use super::gta6_write::Rpf9Builder;
 use super::rpf9_scan::{read_rpf9_body, RPF9_SLOT, STREAM_CAP};
@@ -385,7 +386,7 @@ fn plan_archive<R: Read + Seek>(
     // A nested archive is written first; its parent's row then states its new extent.
     for (head, sub) in nested {
         let entry = &mount.archive.entries[head];
-        let (Some(c), Some(Gta6Class::NestedArchive), Some(start), Some(stored)) = (
+        let (Some(c), Some(Gta6Kind::Archive), Some(start), Some(stored)) = (
             table.col(GROUP_ENTRY_ROW, 24),
             entry.kind(),
             entry.start,
@@ -668,7 +669,7 @@ fn replace<R: Read + Seek>(
     ) else {
         return Err(bad(format!("entry {e} has no entry row")));
     };
-    if Gta6Class::from_byte(class) == Gta6Class::NestedArchive {
+    if Gta6Kind::from_class(class) == Some(Gta6Kind::Archive) {
         return Err(bad(format!(
             "entry {e} is a nested archive: edit the entries inside it"
         )));

@@ -195,8 +195,12 @@ pub fn keep(folder: &Path) -> Result<Kept, crate::model::Error> {
     let path = folder.join(FILE);
     let first = wardrobe.lock.is_none();
     let places = lock.places.len();
-    or_project::content::folder::write_atomic(&path, &lock.to_json())
-        .map_err(|e| crate::model::Error::Io(path.display().to_string(), e))?;
+    or_project::content::folder::write_atomic(&path, &lock.to_json()).map_err(|source| {
+        crate::model::Error::Io {
+            path: path.display().to_string(),
+            source,
+        }
+    })?;
     Ok(Kept::Wrote { first, places })
 }
 
@@ -217,8 +221,9 @@ pub fn keep_for(
         .filter(|m| declared.take.contains(&m.id))
         .map(|module| {
             let kept = crate::plan::module_folder(project_folder, module)
-                .map_err(|e| {
-                    crate::model::Error::Io(module.id.clone(), std::io::Error::other(e.to_string()))
+                .map_err(|e| crate::model::Error::Io {
+                    path: module.id.clone(),
+                    source: std::io::Error::other(e.to_string()),
                 })
                 .and_then(|folder| keep(&folder));
             (module.id.clone(), kept)
@@ -232,7 +237,10 @@ pub fn thaw(folder: &Path) -> Result<bool, crate::model::Error> {
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(crate::model::Error::Io(path.display().to_string(), e)),
+        Err(source) => Err(crate::model::Error::Io {
+            path: path.display().to_string(),
+            source,
+        }),
     }
 }
 

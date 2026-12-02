@@ -134,7 +134,7 @@ fn open(state: &mut AppState, folder: &Path) -> Result<(), String> {
     let write = |name: String, body: &[u8]| -> Result<PathBuf, String> {
         let path = drop.join(&name);
         std::fs::create_dir_all(&drop)
-            .and_then(|()| std::fs::write(&path, or_source::sample::as_a_game_file(&name, body)))
+            .and_then(|()| std::fs::write(&path, or_source::sample::build_game_file(&name, body)))
             .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(path)
     };

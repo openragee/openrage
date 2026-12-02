@@ -144,7 +144,7 @@ pub fn check_original(args: &[String]) -> Result<ExitCode, Failure> {
                 ) {
                     Ok(Some(bytes)) => Installed::Found(bytes),
                     Ok(None) => Installed::Missing,
-                    Err(why) => Installed::Unreadable(why),
+                    Err(why) => Installed::Unreadable(why.to_string()),
                 },
             );
         failed |= matches!(verdict, Verdict::Changed { .. } | Verdict::Missing { .. });

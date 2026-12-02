@@ -285,15 +285,14 @@ fn a_session_dropped_after_a_refusal_writes_nothing_of_what_it_did_before_it_and
     };
     let xml_of_slod = [Path::new(SLOD).join("metadata.xml")];
 
-    // The loop a caller writes with `?`: it stops at the refusal and the session goes out of scope, which writes no source.
+    // Dropping a session never writes to disk, whether an operation was refused or not.
     {
         let mut session = Session::open(&dropped).unwrap();
         by_hand(&mut session);
     }
     assert_eq!(differing(&before, &files(&dropped)), Vec::<PathBuf>::new());
 
-    // A caller that wants what was done before the refusal says so with a flush, and what the session does after it is written
-    // when the session is dropped.
+    // Calling flush explicitly writes what was done; further unwritten edits dropped afterwards are not written.
     {
         let mut session = Session::open(&flushed).unwrap();
         by_hand(&mut session);
@@ -302,21 +301,28 @@ fn a_session_dropped_after_a_refusal_writes_nothing_of_what_it_did_before_it_and
         assert_eq!(differing(&before, &after).len(), 3);
         session.apply(&moved).unwrap();
         drop(session);
-        assert_eq!(differing(&after, &files(&flushed)), xml_of_slod);
+        assert_eq!(differing(&after, &files(&flushed)), Vec::<PathBuf>::new());
     }
 
-    // A session nothing was refused in writes when it is dropped.
+    // A sound session dropped without flush writes nothing; calling flush writes the edit.
     {
         let mut session = Session::open(&sound).unwrap();
         session.apply(&moved).unwrap();
     }
+    assert_eq!(differing(&before, &files(&sound)), Vec::<PathBuf>::new());
+    {
+        let mut session = Session::open(&sound).unwrap();
+        session.apply(&moved).unwrap();
+        session.flush().unwrap();
+    }
     assert_eq!(differing(&before, &files(&sound)), xml_of_slod);
 
-    // A list refused and taken back whole leaves the session as it was before the list: what was done before the list is written.
+    // A list refused and taken back whole leaves the session as it was before the list: flushing writes what was done before the list.
     {
         let mut session = Session::open(&whole).unwrap();
         session.apply(&moved).unwrap();
         session.apply_all(&stale).unwrap_err();
+        session.flush().unwrap();
     }
     assert_eq!(differing(&before, &files(&whole)), xml_of_slod);
 }

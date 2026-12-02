@@ -2,13 +2,12 @@
 //! primitive, written to a new loose resource, with which kind of archive putting it back makes.
 
 use std::fs;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9BodyKind, Rpf9Sections};
 use or_io::gta6::headerless::{Drawable, GeometryAt};
 
+use crate::gta6_import::drawable_of;
 use crate::gta6_import::geometry::{replace_gta6_geometry, GeometryReplace};
 
 pub(super) const USAGE: &str = "usage: openrage-cli model replace <resource> --geometry <N|L/M/G> \
@@ -62,10 +61,7 @@ fn named(word: &str) -> Result<Named, String> {
 }
 
 pub(super) fn options(args: &[String]) -> Result<Options, String> {
-    let fill_missing = args.iter().any(|a| a == "--fill-missing");
-    let args: Vec<String> = (args.iter().filter(|a| *a != "--fill-missing"))
-        .cloned()
-        .collect();
+    let (fill_missing, args) = crate::rpf::split_flag(args, "--fill-missing");
     let (limit, args) = crate::rpf::split_limit(&args)?;
     let (entry, args) = crate::rpf::split_value(&args, "--entry")?;
     let (geometry, args) = crate::rpf::split_value(&args, "--geometry")?;
@@ -131,18 +127,13 @@ pub(super) fn replace(o: &Options) -> Result<Vec<String>, String> {
     }
     let file = fs::File::open(&o.resource).map_err(|e| format!("open({resource}): {e}"))?;
     let size = file.metadata().map_or(0, |m| m.len());
-    let (find, bytes) = read_rpf9_body(&file, 0, o.limit).map_err(|e| e.to_string())?;
-    let sections =
-        Rpf9Sections::of(&find, &bytes).ok_or(format!("{resource} is not a loose resource"))?;
-    let role = match find.kind {
-        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
-        _ => None,
-    };
-    let role = role.ok_or(format!("{resource} is no headerless GTA VI resource"))?;
+    let (find, sections) = crate::rpf::read_rpf9_sections(&file, 0, o.limit)?;
+    let role = crate::rpf::rpf9_role(&find)
+        .ok_or(format!("{resource} is no headerless GTA VI resource"))?;
     let at = match o.named {
         Named::At(at) => at,
         Named::Place(n) => {
-            let d = super::drawable_of(&sections, role, o.entry)?;
+            let d = drawable_of(&sections, role, o.entry)?;
             at_place(&d, n).ok_or(format!("the drawable holds no geometry {n}"))?
         }
     };
@@ -157,12 +148,9 @@ pub(super) fn replace(o: &Options) -> Result<Vec<String>, String> {
         fill_missing: o.fill_missing,
     };
     let (written, mut lines) = replace_gta6_geometry(&sections, role, &scene, &how)?;
-    let saved = write_rpf9_resource(&written).map_err(|e| e.to_string())?;
     // The file is written only once it reads back as the drawable it was made from.
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
-    super::drawable_of(&back, role, o.entry)?;
+    let (saved, back) = crate::rpf::write_and_reread_rpf9(&written)?;
+    drawable_of(&back, role, o.entry)?;
     fs::write(&o.out, &saved).map_err(|e| format!("write({out}): {e}"))?;
     lines.insert(
         0,

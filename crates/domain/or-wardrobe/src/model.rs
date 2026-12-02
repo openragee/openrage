@@ -18,21 +18,15 @@ pub const FILE: &str = "wardrobe.json";
 pub const FORMAT: &str = "openrage-wardrobe";
 pub const SCHEMA: u32 = 4;
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("{0}: {1}")]
-    Io(String, #[source] std::io::Error),
-    #[error("{0} is not a wardrobe: {1}")]
-    Json(String, #[source] serde_json::Error),
-    #[error("{0} is not a wardrobe: its format is `{1}`, not `{FORMAT}`")]
-    Format(String, String),
-    #[error(
-        "{0} was written by a newer OpenRage (schema {1}) than this one reads (schema {SCHEMA})"
-    )]
-    Newer(String, u32),
-    #[error("{0} is not a wardrobe: the garment id {1:?} is not one plain file name")]
-    Id(String, String),
-}
+const SPEC: or_project::content::folder::ModelSpec = or_project::content::folder::ModelSpec {
+    file: FILE,
+    format: FORMAT,
+    schema: SCHEMA,
+    noun: "a wardrobe",
+    item: "garment",
+};
+
+pub use or_project::content::folder::ModelError as Error;
 
 /// A pack of clothing for the freemode peds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -367,48 +361,22 @@ impl Wardrobe {
         self.garments.iter().find(|g| g.id == id)
     }
 
+    /// Read a wardrobe from its JSON bytes, bringing older schemas up to the current one.
     pub fn from_json(bytes: &[u8], shown: &str) -> Result<Self, Error> {
-        let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-        let mut value: serde_json::Value =
-            serde_json::from_slice(bytes).map_err(|e| Error::Json(shown.to_string(), e))?;
-        // A file of another format or a newer schema is said so before its shape is asked for.
-        if let Some(format) = value["format"].as_str().filter(|f| *f != FORMAT) {
-            return Err(Error::Format(shown.to_string(), format.to_string()));
-        }
-        if let Some(schema) = value["schema"].as_u64().filter(|s| *s > u64::from(SCHEMA)) {
-            return Err(Error::Newer(
-                shown.to_string(),
-                u32::try_from(schema).unwrap_or(u32::MAX),
-            ));
-        }
-        migrate(&mut value);
-        let found: Wardrobe =
-            serde_json::from_value(value).map_err(|e| Error::Json(shown.to_string(), e))?;
         // The file is text meant to be edited in Git, and an id is a stable name that other files and the record of a build hold.
-        if let Some(bad) = found
-            .garments
-            .iter()
-            .find(|g| !or_project::paths::is_component(&g.id))
-        {
-            return Err(Error::Id(shown.to_string(), bad.id.clone()));
-        }
-        Ok(found)
+        or_project::content::folder::from_model_json(bytes, shown, SPEC, migrate, |w: &Self, f| {
+            w.garments.iter().for_each(|g| f(&g.id));
+        })
     }
 
     /// The canonical text of the file: keys sorted, two-space indent, LF.
     pub fn to_json(&self) -> String {
-        let value = serde_json::to_value(self).expect("a wardrobe is JSON");
-        let mut text = serde_json::to_string_pretty(&value).expect("a JSON value serialises");
-        text.push('\n');
-        text
+        or_project::content::folder::to_canonical_json(self)
     }
 
     /// The wardrobe of the module folder `folder`.
     pub fn read(folder: &Path) -> Result<Self, Error> {
-        let path = folder.join(FILE);
-        let shown = path.display().to_string();
-        let bytes = std::fs::read(&path).map_err(|e| Error::Io(shown.clone(), e))?;
-        let mut found = Self::from_json(&bytes, &shown)?;
+        let mut found = or_project::content::folder::read_model(folder, FILE, Self::from_json)?;
         // ⚠ A lock that does not read freezes nothing and is said in the log: the next build that goes through writes it again.
         found.lock = crate::freeze::read(folder).unwrap_or_else(|why| {
             tracing::warn!(%why, folder = %folder.display(), "the lock of the pack does not read");
@@ -423,7 +391,10 @@ impl Wardrobe {
         let shown = path.display().to_string();
         let before = std::fs::read(&path).ok();
         let text = self.to_json();
-        or_project::content::folder::write_atomic(&path, &text).map_err(|e| Error::Io(shown, e))?;
+        or_project::content::folder::write_atomic(&path, &text).map_err(|source| Error::Io {
+            path: shown,
+            source,
+        })?;
         // ⚠ A pack that is made has no earlier version to keep, and makes no private folder until the first change after it.
         if before.is_some() {
             crate::backup::keep(folder, before.as_deref(), self, &text);
@@ -558,7 +529,7 @@ mod tests {
         let other = br#"{"format":"x","schema":1,"pack":"p","garments":[]}"#;
         assert!(matches!(
             Wardrobe::from_json(other, "f"),
-            Err(Error::Format(..))
+            Err(Error::Format { .. })
         ));
         let newer = format!(
             r#"{{"format":"{FORMAT}","schema":{},"pack":"p","garments":[]}}"#,
@@ -566,7 +537,7 @@ mod tests {
         );
         assert!(matches!(
             Wardrobe::from_json(newer.as_bytes(), "f"),
-            Err(Error::Newer(..))
+            Err(Error::Newer { .. })
         ));
     }
 

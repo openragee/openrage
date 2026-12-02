@@ -270,10 +270,7 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
     // garments is otherwise saved among their recent projects, and so is anything else written.
     // A GTA VI build keeps the real one: its keys are found from it, and its index of the texture packs is kept there.
     if !matches!(options.source, Source::Gta6 { .. }) {
-        std::env::set_var(
-            or_title::config::CONFIG_DIR_VARIABLE,
-            scratch.0.join("config"),
-        );
+        or_title::config::set_config_dir_override(scratch.0.join("config"));
     }
     let mut bridge = crate::photo_timing::time("02 boot: gpu", crate::self_check::headless_bridge)?;
     let pack = state.game_pack.root().to_path_buf();

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use or_io::container::rpf::{Gta6Class, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
+use or_io::container::rpf::{Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_io::gta6::hash::name_hash32;
 use or_io::gta6::mission_other::{Declared, OtherShapeError};
 use or_io::gta6::mission_tables::{Body, Run};
@@ -137,7 +137,7 @@ fn walk(
     census: &mut Census,
 ) {
     for entry in &mount.archive.entries {
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     walk(file, keys, (&child, archive, depth + 1), census);

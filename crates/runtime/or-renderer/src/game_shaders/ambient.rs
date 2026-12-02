@@ -8,7 +8,7 @@ use super::engine::EngineConstants;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::{linear, point};
-use super::screen::{ScreenError, ScreenPass, Space, Written};
+use super::screen::{ScreenError, ScreenPass, ScreenPassDesc, Space, Written};
 use super::stand_in::Provided;
 use super::targets::render_target;
 use crate::recorder::Noted;
@@ -204,12 +204,14 @@ impl AmbientPass {
                 device,
                 queue,
                 pack,
-                EFFECT,
-                TECHNIQUE,
-                pass,
-                target,
-                draw,
-                Space::Clip,
+                &ScreenPassDesc {
+                    effect: EFFECT,
+                    technique: TECHNIQUE,
+                    pass,
+                    target: *target,
+                    draw: draw.clone(),
+                    space: Space::Clip,
+                },
                 &mut |name, requirement| {
                     provide(device, stage, inputs, &targets, name, requirement)
                 },

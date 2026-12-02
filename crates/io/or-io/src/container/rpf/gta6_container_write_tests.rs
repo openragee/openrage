@@ -292,7 +292,7 @@ fn raw(file: &[u8], mount: &Gta6Mount, e: usize) -> Vec<u8> {
 
 fn chunked(file: &[u8], mount: &Gta6Mount, e: usize) -> Vec<u8> {
     mount
-        .read_entry(Cursor::new(file), &mount.archive.entries[e])
+        .read_entry(&mut Cursor::new(file), &mount.archive.entries[e])
         .expect("the chunked body reads")
 }
 

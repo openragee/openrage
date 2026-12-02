@@ -118,10 +118,7 @@ fn serve() -> Result<(), String> {
     let started = Instant::now();
     let state = AppState::new();
     // ⚠ Only once the state has read the user's keys and install: anything written is otherwise saved among the user's own.
-    std::env::set_var(
-        or_title::config::CONFIG_DIR_VARIABLE,
-        scratch.join("config"),
-    );
+    or_title::config::set_config_dir_override(scratch.join("config"));
     let mut bridge = crate::self_check::headless_bridge()?;
     let pack = state.game_pack.root().to_path_buf();
     if bridge.set_game_pack_path(&pack) {

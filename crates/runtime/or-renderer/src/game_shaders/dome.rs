@@ -12,7 +12,7 @@ use super::engine::EngineConstants;
 use super::mesh::{Image, Material, MeshScene, PipelineCache, Route, Surface};
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
-use super::screen::{ScreenPass, Space};
+use super::screen::{ScreenPass, ScreenPassDesc, Space};
 use super::sky::Sky;
 use super::stand_in::Provided;
 
@@ -312,12 +312,14 @@ impl SkyPass {
             &self.device,
             &self.queue,
             &self.pack,
-            EFFECT,
-            "draw_perlin_noise",
-            0,
-            &target,
-            &DrawState::default(),
-            Space::Unit,
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: "draw_perlin_noise",
+                pass: 0,
+                target,
+                draw: DrawState::default(),
+                space: Space::Unit,
+            },
             &mut |name, requirement| match (&requirement.resource, name) {
                 (Resource::Texture { .. }, "NoiseSampler") => Some(Provided::Texture2d {
                     width: source.width,

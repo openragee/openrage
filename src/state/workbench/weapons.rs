@@ -638,7 +638,7 @@ pub(super) fn add_to_pack(folder: &Path, files: &[PathBuf], watch: &Watch<'_>) -
                 sources.push(dir.clone());
                 made(report, name, dir);
             }
-            Err(why) => refused(report, name, why),
+            Err(why) => refused(report, name, why.to_string()),
         }
     });
     if let Err(why) = or_weapons::import::learn(folder, &sources) {
@@ -654,7 +654,7 @@ pub(super) fn new_in_pack(folder: &Path, name: &str) -> Report {
     let mut report = Report::default();
     match or_weapons::import::new_weapon(folder, name) {
         Ok((_, dir)) => made(&mut report, name, dir),
-        Err(why) => refused(&mut report, name, why),
+        Err(why) => refused(&mut report, name, why.to_string()),
     }
     report
 }

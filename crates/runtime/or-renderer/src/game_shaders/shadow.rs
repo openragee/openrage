@@ -12,7 +12,7 @@ use super::engine::EngineConstants;
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::{comparing, point};
-use super::screen::{ScreenError, ScreenPass, Space};
+use super::screen::{ScreenError, ScreenPass, ScreenPassDesc, Space};
 use super::stand_in::Provided;
 use super::targets::render_target;
 use crate::recorder::Noted;
@@ -254,12 +254,14 @@ impl ShadowPass {
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            BOX4X4,
-            &target,
-            &draw,
-            Space::Clip,
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: BOX4X4,
+                target,
+                draw,
+                space: Space::Clip,
+            },
             &mut |name, requirement| provide(device, inputs, &map, name, requirement),
         )?;
         Ok(Self { render, map })

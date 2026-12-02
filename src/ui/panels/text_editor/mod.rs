@@ -115,7 +115,9 @@ fn note_history(
     doc: crate::state::DocumentId,
     editor: &editor_state::EditorStateHandle,
 ) {
-    let editor = editor.lock().expect("editor state poisoned");
+    let editor = editor
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let history = app_state.panels.get_or_default_mut::<TextHistory>();
     history.doc = Some(doc);
     history.can_undo = !editor.history.undo.is_empty();
@@ -172,7 +174,9 @@ fn draw_script_doc(ui: &mut egui::Ui, app_state: &AppState, doc_id: crate::state
     };
     let editor_id = ui.id().with(("virtual_text_editor_v3", doc_id));
     let state_handle = load_state(ui.ctx(), doc_id);
-    let mut state = state_handle.lock().expect("editor state poisoned");
+    let mut state = state_handle
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     draw_footer(ui, doc, &script.source, "UTF-8", "LF", &state.caret, true);
     let body_rect = ui.available_rect_before_wrap();
     // A rope clone shares its nodes, and a read-only paint never edits it.
@@ -202,7 +206,9 @@ fn draw_text_doc(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: crate::sta
         (app_state.document(doc_id)).is_some_and(crate::state::rpf9_scan::text_takes_no_edit);
     if let Some(doc) = app_state.document(doc_id) {
         if let DocPayload::Text(t) | DocPayload::NameTable(t) = &doc.payload {
-            let state = state_handle.lock().expect("editor state poisoned");
+            let state = state_handle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             draw_footer(
                 ui,
                 doc,
@@ -235,7 +241,9 @@ fn draw_text_doc(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: crate::sta
             empty_state(ui);
             return;
         };
-        let mut state = state_handle.lock().expect("editor state poisoned");
+        let mut state = state_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.find_keys = keys;
         state.asked_history = asked;
         let language = resolve_language(language_from_path, &text_doc.text, &mut state);
@@ -289,7 +297,9 @@ fn draw_meta_doc(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: crate::sta
     });
     if let Some(doc) = app_state.document(doc_id) {
         if let DocPayload::Meta(meta) = &doc.payload {
-            let state = state_handle.lock().expect("editor state poisoned");
+            let state = state_handle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             draw_footer(
                 ui,
                 doc,
@@ -325,7 +335,9 @@ fn draw_meta_doc(ui: &mut egui::Ui, app_state: &mut AppState, doc_id: crate::sta
             empty_state(ui);
             return;
         };
-        let mut state = state_handle.lock().expect("editor state poisoned");
+        let mut state = state_handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.find_keys = keys;
         state.asked_history = asked;
         if visual_edit_landed {

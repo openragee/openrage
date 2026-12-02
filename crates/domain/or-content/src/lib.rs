@@ -21,7 +21,7 @@ use or_project::{
 /// Every kind of content with a folder, in the order they are asked.
 pub fn kinds() -> [&'static dyn Content; 5] {
     [
-        &or_wardrobe::adopt::Clothing,
+        &or_wardrobe::Clothing,
         &or_addonped::AddonPed,
         &or_weapons::WeaponPack,
         &or_particles::ParticlePack,

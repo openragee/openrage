@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use or_io::container::resource::{Authoring, DatResourceFileType, Rsc7};
+use or_io::container::resource::{Authoring, Rsc7};
 use or_io::decl::Origin;
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::*;
@@ -50,10 +50,7 @@ fn textures() -> PgDictionary<GrcTexture> {
 /// A file that is only an RSC7 header at `version` and a page of zeros.
 fn bare(version: u32) -> Vec<u8> {
     Rsc7::author(
-        Authoring::new(
-            DatResourceFileType::Custom(version),
-            flate2::Compression::default(),
-        ),
+        Authoring::for_version(version, flate2::Compression::default()),
         vec![0; 0x2000],
         Vec::new(),
     )

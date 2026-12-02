@@ -13,7 +13,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use flate2::read::ZlibDecoder;
-use or_io::container::rpf::{Gta6Class, Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
+use or_io::container::rpf::{Gta6Mount, GtaViKeys, GTA6_SNAPSHOT_ENV};
 use or_io::gta6::other_bodies::{EdupHead, OtherBody};
 use or_test_support::skip_install;
 
@@ -95,7 +95,7 @@ fn every_top_level_edup_body_of_the_build_reads_its_head() {
         let mut file = File::open(path).expect("open the archive");
         let mount = Gta6Mount::open_root(&mut file, &keys).expect("the archive opens");
         for entry in &mount.archive.entries {
-            if entry.kind() == Some(Gta6Class::NestedArchive) || entry.cipher.is_some() {
+            if entry.is_nested_archive() || entry.cipher.is_some() {
                 continue;
             }
             let Some(start) = mount.absolute_start(entry) else {

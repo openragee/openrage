@@ -256,11 +256,12 @@ pub(super) fn draw_encoding_bar(
                 .add_filter("DDS", &["dds"])
                 .save_file()
         }) {
-            match textures::export_texture(texture, level, &path) {
-                Ok(()) => {
+            match state.export_texture_to(texture, level, &path) {
+                Ok(true) => {
                     let said = wrote(state, doc_id, texture.name(), &path);
                     state.show_toast(said)
                 }
+                Ok(false) => {}
                 Err(message) => state.show_error_toast(message),
             }
         }
@@ -417,11 +418,12 @@ pub(crate) fn export(
             .save_file()
     });
     if let Some(path) = asked {
-        match textures::export_texture(&texture, 0, &path) {
-            Ok(()) => {
+        match state.export_texture_to(&texture, 0, &path) {
+            Ok(true) => {
                 let said = wrote(state, doc_id, name, &path);
                 state.show_toast(said)
             }
+            Ok(false) => {}
             Err(message) => state.show_error_toast(message),
         }
     }

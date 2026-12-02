@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use super::Mark;
 use or_io::constants::FIXED_VIRTUAL_BASE;
-use or_io::container::resource::{Authoring, DatResourceFileType, ResourceEnvelope, Rsc7};
+use or_io::container::resource::{Authoring, ResourceEnvelope, Rsc7};
 use or_io::decl::*;
 use or_io::desc::{self, Pack};
 use or_io::{Error, Generation};
@@ -197,10 +197,7 @@ impl<T: Edition> File for Album<T> {
         }
         let physical = bytes.split_off(virtual_size);
         let target = Generation::from_slug(T::ID).expect("a target");
-        let spec = Authoring::new(
-            DatResourceFileType::Custom(version_of(target)),
-            flate2::Compression::default(),
-        );
+        let spec = Authoring::for_version(version_of(target), flate2::Compression::default());
         Rsc7::author(spec, bytes, physical).map_err(invalid)
     }
 }

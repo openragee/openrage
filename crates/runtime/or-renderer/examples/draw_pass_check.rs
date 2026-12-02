@@ -12,7 +12,7 @@ use or_io::gta5::shaders::spirv_pack::ShaderStage;
 use or_io::gta5::shaders::spirv_pack::{Outcome, Pass, SpirvPack};
 use or_renderer::game_shaders::link::match_interpolation;
 use or_renderer::game_shaders::pack::GamePack;
-use or_renderer::game_shaders::pipeline::build_pass_pipeline;
+use or_renderer::game_shaders::pipeline::{build_pass_pipeline, PipelineDesc};
 use or_renderer::game_shaders::stand_in::{bind_groups, draw_triangle};
 
 /// The vertex program and the pixel program of a pass, by key.
@@ -91,8 +91,8 @@ fn try_pair(
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let pass =
-            build_pass_pipeline(device, &vertex, pixel.as_ref()).map_err(|e| e.to_string())?;
+        let pass = build_pass_pipeline(device, &vertex, pixel.as_ref(), &PipelineDesc::default())
+            .map_err(|e| e.to_string())?;
         let groups = bind_groups(device, queue, &pass);
         let _targets = draw_triangle(device, queue, &pass, &groups);
         Ok::<(), String>(())

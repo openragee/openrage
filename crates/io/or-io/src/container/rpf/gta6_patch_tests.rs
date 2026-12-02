@@ -454,7 +454,7 @@ fn a_ciphered_row_is_re_enciphered_where_its_framing_covers_it() {
     let old = [a.clone(), b.clone(), c.clone()].concat();
     let read = |bytes: &[u8]| {
         mount
-            .read_entry_decrypted(Cursor::new(bytes), &entry, &keys)
+            .read_entry_decrypted(&mut Cursor::new(bytes), &entry, &keys)
             .unwrap()
     };
     assert_eq!(read(&file), old);
@@ -551,7 +551,10 @@ fn only_optimal_fits(new: &[u8]) -> (Gta6Mount, Gta6Entry, Vec<u8>) {
         zlib: true,
     };
     let (mount, entry, file) = laid(&[(stored, chunk)]);
-    assert_eq!(mount.read_entry(Cursor::new(&file), &entry).unwrap(), old);
+    assert_eq!(
+        mount.read_entry(&mut Cursor::new(&file), &entry).unwrap(),
+        old
+    );
     (mount, entry, file)
 }
 
@@ -591,5 +594,8 @@ fn a_one_mebibyte_chunk_past_the_old_cap_is_patched_by_the_optimal_parse() {
     for (at, bytes) in &plan.writes {
         copy[*at as usize..][..bytes.len()].copy_from_slice(bytes);
     }
-    assert_eq!(mount.read_entry(Cursor::new(&copy), &entry).unwrap(), new);
+    assert_eq!(
+        mount.read_entry(&mut Cursor::new(&copy), &entry).unwrap(),
+        new
+    );
 }

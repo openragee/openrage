@@ -312,7 +312,7 @@ impl Laid<'_> {
             let Some(record) = linked(place)? else {
                 continue;
             };
-            let carried = record_of(&record)?.as_entity();
+            let carried = record_of(&record)?.to_entity();
             map.entities
                 .push(carried.map_err(|why| Error::Invalid(format!("an entity: {why}")))?);
         }

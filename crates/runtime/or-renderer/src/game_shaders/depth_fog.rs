@@ -9,7 +9,7 @@ use super::mesh::scene::{MATERIAL_CLEAR, MATERIAL_TYPE_MASK};
 use super::pack::GamePack;
 use super::pipeline::{DrawState, Target};
 use super::samplers::point;
-use super::screen::{ScreenError, ScreenPass, Space};
+use super::screen::{ScreenError, ScreenPass, ScreenPassDesc, Space};
 use super::stand_in::Provided;
 
 pub const EFFECT: &str = "postfx";
@@ -69,12 +69,14 @@ impl DepthFogPass {
             device,
             queue,
             pack,
-            EFFECT,
-            TECHNIQUE,
-            DEPTH_FX,
-            &target,
-            &draw,
-            Space::Clip,
+            &ScreenPassDesc {
+                effect: EFFECT,
+                technique: TECHNIQUE,
+                pass: DEPTH_FX,
+                target,
+                draw,
+                space: Space::Clip,
+            },
             &mut |name, requirement| provide(device, inputs, name, requirement),
         )?;
         Ok(Self { screen })

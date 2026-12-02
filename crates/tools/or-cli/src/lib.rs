@@ -57,6 +57,7 @@ mod gta6_name_sources;
 mod gta6_names;
 mod gta6_names_mine;
 pub use gta6_names_mine::read_mined_parser_names;
+mod content_cli;
 mod gta6_frame_pass;
 mod gta6_navmesh;
 mod gta6_navmesh_edit;

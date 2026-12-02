@@ -157,6 +157,29 @@ impl ResourceType {
         !self.gen9_versions().is_empty()
     }
 
+    pub fn version_for(self, generation: Generation) -> Option<u32> {
+        match generation {
+            Generation::Gen8 => Some(self.canonical_version()),
+            Generation::Gen9 => self.gen9_versions().first().copied(),
+            _ => None,
+        }
+    }
+
+    pub fn effective_version_for(self, generation: Generation) -> u32 {
+        self.version_for(generation)
+            .unwrap_or_else(|| self.canonical_version())
+    }
+
+    /// Version nibbles to stamp into the virtual and physical RSC7 flag words.
+    pub const fn version_nibbles(self) -> (u8, u8) {
+        super::header::version_nibbles(self.canonical_version())
+    }
+
+    /// Version nibbles for `generation`'s version of this resource type.
+    pub fn version_nibbles_for(self, generation: Generation) -> (u8, u8) {
+        super::header::version_nibbles(self.effective_version_for(generation))
+    }
+
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Ypt => "ypt",

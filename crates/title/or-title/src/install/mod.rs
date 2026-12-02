@@ -30,4 +30,4 @@ pub use sky::{
 pub use timecycle::{
     load_timecycle, timecycle_of_documents, TimecycleData, TIME_VFS_PATH, VISUAL_SETTINGS_VFS_PATH,
 };
-pub use virtual_file::read_virtual_file;
+pub use virtual_file::{read_virtual_file, VirtualFileError};

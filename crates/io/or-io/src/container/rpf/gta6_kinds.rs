@@ -54,11 +54,28 @@ pub enum Gta6Kind {
 }
 
 impl Gta6Kind {
+    /// The kind a 24-byte row's class byte names; `None` where no table names it.
+    pub fn from_class(byte: u8) -> Option<Self> {
+        CLASSES
+            .iter()
+            .find(|(b, _)| *b == byte)
+            .map(|(_, kind)| *kind)
+    }
+
+    /// The kind a 20-byte row's resource type code names (stripping [`TYPE_DEFLATED_BIT`]); `None` where no table names it.
+    pub fn from_type_code(code: u32) -> Option<Self> {
+        let bare = kind_code(code);
+        TYPES
+            .iter()
+            .find(|(c, _)| *c == bare)
+            .map(|(_, kind)| *kind)
+    }
+
     /// The kind of a row: its class byte where it is a 24-byte row, else its type code; `None` where no table names it.
     pub fn of(class: Option<u8>, type_code: Option<u32>) -> Option<Self> {
         match (class, type_code) {
-            (Some(class), _) => Some(CLASSES.iter().find(|(byte, _)| *byte == class)?.1),
-            (None, Some(code)) => Some(TYPES.iter().find(|(c, _)| *c == kind_code(code))?.1),
+            (Some(class), _) => Self::from_class(class),
+            (None, Some(code)) => Self::from_type_code(code),
             (None, None) => None,
         }
     }

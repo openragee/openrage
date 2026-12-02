@@ -31,9 +31,26 @@ pub struct Added {
     pub refused: Vec<(String, String)>,
 }
 
-fn model_of(folder: &Path) -> Result<Particles, String> {
+/// Why importing or creating particle sources failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    Model(#[from] crate::model::Error),
+    #[error("an empty list cannot be written: {0}")]
+    Serialize(String),
+    #[error("{0}")]
+    Refused(String),
+}
+
+fn model_of(folder: &Path) -> Result<Particles, Error> {
     if folder.join(FILE).is_file() {
-        Particles::read(folder).map_err(|e| e.to_string())
+        Ok(Particles::read(folder)?)
     } else {
         Ok(Particles::new())
     }
@@ -47,8 +64,11 @@ fn relative(folder: &Path, dir: &Path) -> String {
 }
 
 /// Make a source of each of `incoming` in `folder` and an asset of each source the pack did not already name.
-pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, Error> {
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let mut model = model_of(folder)?;
     let mut added = Added::default();
     for file in incoming {
@@ -81,17 +101,17 @@ pub fn add_files(folder: &Path, incoming: &[Incoming<'_>]) -> Result<Added, Stri
         }
     }
     if !added.made.is_empty() {
-        model.write(folder).map_err(|e| e.to_string())?;
+        model.write(folder)?;
     }
     Ok(added)
 }
 
 /// Make an empty list called `name` a source in `folder` and an asset of the pack; the folder of the source.
-pub fn new_asset(folder: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn new_asset(folder: &Path, name: &str) -> Result<PathBuf, Error> {
     let list = PtxFxList::<Gen8>::default();
     let bytes = list
         .to_bytes()
-        .map_err(|e| format!("an empty list cannot be written: {e}"))?;
+        .map_err(|e| Error::Serialize(e.to_string()))?;
     let file = format!("{name}.ypt");
     let added = add_files(
         folder,
@@ -107,8 +127,8 @@ pub fn new_asset(folder: &Path, name: &str) -> Result<PathBuf, String> {
         added.refused.into_iter().next(),
     ) {
         (Some(dir), _) => Ok(dir),
-        (None, Some((_, why))) => Err(why),
-        (None, None) => Err("nothing was made".to_string()),
+        (None, Some((_, why))) => Err(Error::Refused(why)),
+        (None, None) => Err(Error::Refused("nothing was made".to_string())),
     }
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::game_shaders::bindings::Resource;
-use crate::game_shaders::pipeline::{build_pass_pipeline_with, PassPipeline};
+use crate::game_shaders::pipeline::{build_pass_pipeline, DrawState, PassPipeline, PipelineDesc};
 use crate::game_shaders::stand_in::{bind_groups_with, Provided};
 
 fn wgsl(source: &str) -> naga::Module {
@@ -47,8 +47,19 @@ const SIZE: u32 = 8;
 
 /// The pass of `PIXEL`, built to test depth or not.
 fn pass(device: &wgpu::Device, pixel: &str, depth_test: bool) -> PassPipeline {
-    build_pass_pipeline_with(device, &wgsl(VERTEX), Some(&wgsl(pixel)), depth_test)
-        .expect("the pass builds")
+    build_pass_pipeline(
+        device,
+        &wgsl(VERTEX),
+        Some(&wgsl(pixel)),
+        &PipelineDesc {
+            draw: DrawState {
+                depth_tested: depth_test,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .expect("the pass builds")
 }
 
 fn groups(

@@ -11,4 +11,6 @@ pub enum RenderError {
     SurfaceUnavailable(String),
     #[error("Window handle error: {0}")]
     WindowHandle(String),
+    #[error("{0}")]
+    UnsupportedBackend(&'static str),
 }

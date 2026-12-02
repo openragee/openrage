@@ -387,7 +387,7 @@ mod the_zip {
     fn write_and_name(folder: &Path, name: &str, body: &[u8]) -> PathBuf {
         write(
             &folder.join(name),
-            &or_source::sample::as_a_game_file(name, body),
+            &or_source::sample::build_game_file(name, body),
         );
         folder.join(name)
     }

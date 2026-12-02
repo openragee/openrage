@@ -26,9 +26,10 @@ pub(super) fn write(path: &Path, body: &[u8]) -> PathBuf {
 /// A drawable's header over bytes that are no drawable, at the version Legacy ships.
 fn a_legacy_drawable() -> Vec<u8> {
     use or_io::container::resource::Rsc7;
-    let version = (or_io::gta5::formats::format("ydr")
+    let version = or_io::gta5::formats::format("ydr")
         .expect("declared")
-        .file_type)
+        .file_type
+        .expect("a file type")
         .version_for(or_io::Generation::Gen8)
         .expect("a Legacy version");
     let nibble = |v: u32| (v & 0xF) << 28;

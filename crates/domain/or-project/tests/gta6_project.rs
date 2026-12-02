@@ -345,7 +345,7 @@ fn a_build_applies_two_edits_to_a_copy_and_never_writes_the_install() {
     let entries = &mount.archive.entries;
     assert_eq!(
         mount
-            .read_entry(Cursor::new(&written[..]), &entries[1])
+            .read_entry(&mut Cursor::new(&written[..]), &entries[1])
             .unwrap(),
         new_beta
     );

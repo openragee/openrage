@@ -5,7 +5,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use or_io::container::rpf::gta6_chunk_table::entry_chunks;
-use or_io::container::rpf::{Gta6Class, Gta6Mount, GtaViKeys};
+use or_io::container::rpf::{Gta6Kind, Gta6Mount, GtaViKeys};
 use or_title::gta6_mount::{Document, Registry};
 
 /// What a registration document may inflate to; a longer plain file is passed over.
@@ -48,7 +48,7 @@ fn inspect(path: &Path, keys: &GtaViKeys) -> Result<Inspected, String> {
     for entry in &mount.archive.entries {
         // A registration document is deflated under a chunk table; a body stored as it is (a sound, a
         // movie) is passed over unread.
-        let plain = entry.kind() == Some(Gta6Class::Media)
+        let plain = entry.kind() == Some(Gta6Kind::File)
             && entry.real.is_some_and(|real| real <= BODY_LIMIT)
             && matches!(
                 entry_chunks(&mount.archive, entry.index as usize),

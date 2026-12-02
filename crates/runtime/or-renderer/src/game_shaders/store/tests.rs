@@ -2,7 +2,7 @@ use naga::ScalarKind;
 use or_world::model::{Element, ElementFormat as F, Mesh, Semantic, VertexLayout};
 use wgpu::VertexFormat as V;
 
-use super::super::pipeline::{build_pass_pipeline_fed, entry_of, DrawState, Target};
+use super::super::pipeline::{build_pass_pipeline, entry_of, DrawState, PipelineDesc, Target};
 use super::super::test_pack::{draw_into, element as signed, gpu};
 use super::*;
 
@@ -313,14 +313,18 @@ fn drawn(
     let inputs = inputs_of(&vertex, entry, &signature).expect("its inputs");
     let fed = matched(layout, &inputs);
     let target = Target::default();
-    let built = build_pass_pipeline_fed(
+    let built = build_pass_pipeline(
         device,
         &vertex,
         Some(&pixel),
-        true,
-        &target,
-        &DrawState::default(),
-        &fed,
+        &PipelineDesc {
+            target,
+            draw: DrawState {
+                depth_tested: true,
+                ..Default::default()
+            },
+            fed: Some(&fed),
+        },
     )
     .expect("the pass builds");
     let mut store = Store::default();

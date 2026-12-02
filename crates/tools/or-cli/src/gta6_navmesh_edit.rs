@@ -4,14 +4,11 @@
 //! written beside it as `<offset>.rsc`.
 
 use std::fs::File;
-use std::io::{Cursor, Read, Seek};
+use std::io::{Read, Seek};
 use std::path::Path;
 use std::process::ExitCode;
 
-use or_io::container::rpf::{
-    navigation_cells, read_rpf9_body, write_rpf9_resource, Gta6Mount, GtaViKeys, Rpf9BodyKind,
-    Rpf9Role, Rpf9Sections,
-};
+use or_io::container::rpf::{navigation_cells, Gta6Mount, GtaViKeys, Rpf9Role, Rpf9Sections};
 use or_io::gta6::headerless::{
     cut_edges, delete_polygon, deletion, disable_polygon, disabling, links_into, polygon_cut,
     read_navmesh, relinked, write_links, Border, NavMesh, NavRebuild, NOWHERE,
@@ -124,18 +121,12 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
 
 /// The cell body at `offset` of the file at `path` and its sections.
 fn cell_at(file: &File, offset: u64, limit: u64) -> Result<(Rpf9Sections, NavMesh), String> {
-    let (find, bytes) = read_rpf9_body(file, offset, limit).map_err(|e| e.to_string())?;
-    let role = match find.kind {
-        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
-        _ => None,
-    };
-    if role != Some(Rpf9Role::NavMesh) {
+    let (find, sections) = super::rpf::read_rpf9_sections(file, offset, limit)?;
+    if super::rpf::rpf9_role(&find) != Some(Rpf9Role::NavMesh) {
         return Err(format!(
             "the body at {offset:#X} is no GTA VI navigation cell"
         ));
     }
-    let sections = Rpf9Sections::of(&find, &bytes)
-        .ok_or_else(|| format!("the body at {offset:#X} is not a resource"))?;
     let mesh = read_navmesh(&sections.virtual_section).map_err(|e| e.to_string())?;
     Ok((sections, mesh))
 }
@@ -197,10 +188,7 @@ fn edit_body(
 
 /// `s` as a loose resource, once it reads back as a cell.
 fn loose(s: &Rpf9Sections) -> Result<Vec<u8>, String> {
-    let saved = write_rpf9_resource(s).map_err(|e| e.to_string())?;
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(s)?;
     read_navmesh(&back.virtual_section)
         .map_err(|e| format!("the written cell does not read back: {e}"))?;
     Ok(saved)
@@ -502,7 +490,11 @@ mod tests {
             physical: Vec::new(),
         };
         let path = dir.join(format!("cell{cell}.rsc"));
-        std::fs::write(&path, write_rpf9_resource(&sections).expect("written")).expect("saved");
+        std::fs::write(
+            &path,
+            or_io::container::rpf::write_rpf9_resource(&sections).expect("written"),
+        )
+        .expect("saved");
         path.to_string_lossy().into_owned()
     }
 

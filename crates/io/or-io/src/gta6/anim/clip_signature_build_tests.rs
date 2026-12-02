@@ -13,7 +13,7 @@ use or_test_support::skip_install;
 use super::*;
 use crate::container::rpf::gta6_chunk_table::entry_chunks;
 use crate::container::rpf::{
-    read_rpf9_body, Gta6Class, Gta6Mount, GtaViKeys, Rpf9Form, Rpf9Sections, GTA6_SNAPSHOT_ENV,
+    read_rpf9_body, Gta6Mount, GtaViKeys, Rpf9Form, Rpf9Sections, GTA6_SNAPSHOT_ENV,
 };
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
@@ -181,7 +181,7 @@ fn visit(
         if t.bodies == PER_ARCHIVE || Instant::now() > until {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     visit(file, keys, &child, (depth + 1, until), t);

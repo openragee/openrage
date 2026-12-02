@@ -102,7 +102,7 @@ fn a_mod_of_a_real_builds_row_applies_as_a_patched_copy_or_is_refused_on_playsta
         .expect("the first row")
         .clone();
     let body = mount
-        .read_entry_decrypted(&file, &entry, &keys)
+        .read_entry_decrypted(&mut file, &entry, &keys)
         .expect("the row's body reads");
     assert!(body.len() > 200, "the row holds a body worth changing");
     let mut changed = body.clone();
@@ -125,15 +125,15 @@ fn a_mod_of_a_real_builds_row_applies_as_a_patched_copy_or_is_refused_on_playsta
     let mut opened = File::open(&copy).expect("the copy opens");
     let mount = Gta6Mount::open_root(&mut opened, &keys).expect("the copy's table opens");
     let first = mount
-        .read_entry_decrypted(&opened, &mount.archive.entries[0], &keys)
+        .read_entry_decrypted(&mut opened, &mount.archive.entries[0], &keys)
         .expect("the changed row reads");
     assert_eq!(first, changed, "the mod's body is what reads back");
     if let Some(second) = mount.archive.entries.get(1) {
         let other = mount
-            .read_entry_decrypted(&opened, second, &keys)
+            .read_entry_decrypted(&mut opened, second, &keys)
             .expect("the untouched row reads");
         let source_other = mount
-            .read_entry_decrypted(&file, second, &keys)
+            .read_entry_decrypted(&mut file, second, &keys)
             .expect("the source's row reads");
         assert_eq!(other, source_other, "the row no mod names is untouched");
     }

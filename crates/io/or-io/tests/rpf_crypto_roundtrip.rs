@@ -50,7 +50,7 @@ fn aes_archive_roundtrips_through_retail_provider() {
     );
 
     let archive =
-        RpfArchive::from_bytes_with(Some("synthetic.rpf"), bytes.clone(), Arc::clone(&provider))
+        RpfArchive::from_bytes_with(bytes.clone(), Some("synthetic.rpf"), Arc::clone(&provider))
             .expect("read with retail provider");
     assert_eq!(archive.file_count(), 2);
 
@@ -85,7 +85,7 @@ fn nested_path_uses_filename_for_per_entry_crypto() {
         .expect("save");
 
     let archive =
-        RpfArchive::from_bytes_with(Some("synthetic.rpf"), bytes, provider).expect("TOC parse");
+        RpfArchive::from_bytes_with(bytes, Some("synthetic.rpf"), provider).expect("TOC parse");
 
     let entry_idx = archive
         .find("data/action/branches.meta")

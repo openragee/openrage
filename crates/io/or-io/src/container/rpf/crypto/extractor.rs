@@ -728,13 +728,17 @@ fn scan_one(haystack: &[u8], target: &[u8; 20], len: usize) -> Option<Vec<u8>> {
         let h = hasher.finalize();
         if h[..] == target[..] {
             found.store(true, Ordering::Relaxed);
-            let mut guard = result.lock().unwrap();
+            let mut guard = result
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.is_none() {
                 *guard = Some(window.to_vec());
             }
         }
     });
-    result.into_inner().unwrap()
+    result
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn scan_many(
@@ -767,7 +771,9 @@ fn scan_many(
             if h[..] != target[..] {
                 continue;
             }
-            let mut slot = results[j].lock().unwrap();
+            let mut slot = results[j]
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if slot.is_none() {
                 *slot = Some(window.to_vec());
                 let new_count = found_count.fetch_add(1, Ordering::Relaxed) + 1;
@@ -782,7 +788,10 @@ fn scan_many(
 
     let out: Vec<Option<Vec<u8>>> = results
         .into_iter()
-        .map(|m| m.into_inner().unwrap())
+        .map(|m| {
+            m.into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        })
         .collect();
     let count = found_count.load(Ordering::Relaxed);
     (out, count)

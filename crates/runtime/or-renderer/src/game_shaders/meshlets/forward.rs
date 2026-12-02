@@ -349,7 +349,7 @@ impl Over {
         size: (u32, u32),
         surfaces: &[(usize, &MeshletSurface, Arc<Built>)],
         made: &mut Made,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, super::MeshletError> {
         let source = format!("{}{LIT_FRAME}", super::resolve::RESOLVE);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("meshlet-lit"),
@@ -510,7 +510,7 @@ impl Over {
         surface: &MeshletSurface,
         built: &Arc<Built>,
         made: &mut Made,
-    ) -> Result<(), String> {
+    ) -> Result<(), super::MeshletError> {
         let centre = surface.forward.map_or(Vec3::ZERO, |forward| forward.centre);
         let draw = draw_of(device, queue, at, surface, built, made)?;
         self.draws.push((draw, centre));

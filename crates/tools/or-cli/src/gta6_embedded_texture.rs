@@ -2,11 +2,9 @@
 //! replaced from an image, re-encoded or resized, or a texture embedded (`--add`) or unembedded
 //! (`--remove`), written as a loose resource read back before it is kept.
 
-use std::io::Cursor;
-
 use or_io::authoring::{encode_texture_with_options, FormatChoice, TextureBuildOptions};
 use or_io::codec::texture::{decode_level, GrcTextureFormat, RgbaImage};
-use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9Sections};
+use or_io::container::rpf::Rpf9Sections;
 use or_io::gta6::hash::{name_hash32, name_hash64};
 use or_io::gta6::headerless::{
     embed_texture, key_word, read_drawable_head, reshape_embedded_texture, unembed_texture,
@@ -108,11 +106,8 @@ pub(crate) fn edit(
             (said, Some(pixels))
         }
     };
-    let saved = write_rpf9_resource(&out).map_err(|e| e.to_string())?;
     // The file is written only once it reads back as the edit made it.
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(&out)?;
     let again = embedded(&back, fragment, key)?;
     let read = again.as_ref().and_then(|t| t.texture.texture.as_ref().ok());
     if read.map(|x| &x.pixels) != pixels.as_ref() {

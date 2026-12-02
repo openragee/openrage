@@ -950,7 +950,7 @@ pub(super) fn change(
                 ));
             }
             word(held, "entity")?;
-            let inserted = record.as_entity()?;
+            let inserted = record.to_entity()?;
             no_lod_parent(mlo)?;
             if inserted.parent_index >= 0 {
                 return Err(
@@ -1002,7 +1002,7 @@ pub(super) fn change(
             for held in entities {
                 location_is_a_room(mlo, held.location)?;
                 built.locations.push(held.location);
-                built.entities.push(held.record.as_entity()?);
+                built.entities.push(held.record.to_entity()?);
             }
             mlo.entity_sets.insert(index, built);
             let inverse = Operation::RemoveEntitySet {

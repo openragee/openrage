@@ -48,6 +48,7 @@ pub use vfs::{
     build_mounted_game, build_mounted_game_with, build_vfs_for_install, build_vfs_for_install_with,
     is_under_overlay, mount_shadow, record_file, refresh_plan, stale_copies, ArchiveDevice,
     ArchiveOrigin, BaseRecord, Change, Discard, DlcCutoff, FileDevice, FolderDevice, ListedPack,
-    ListedPackState, MountOptions, MountRoot, MountedGame, MountedPack, OverlayResolution,
-    RefreshPlan, ShadowReport, StaleCopy, Staleness, Vfs, VfsBuildError, VfsPath, OVERLAY_DIR,
+    ListedPackState, MountOptions, MountRoot, MountedGame, MountedPack, OverlayBaseError,
+    OverlayResolution, RefreshPlan, ShadowReport, StaleCopy, Staleness, Vfs, VfsBuildError,
+    VfsPath, OVERLAY_DIR,
 };

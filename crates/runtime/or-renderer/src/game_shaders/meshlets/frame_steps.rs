@@ -10,7 +10,7 @@ use naga::ShaderStage;
 
 use super::frame_light::checked;
 use super::shared::Made;
-use super::{bind, layout_of, Feed, FrameFeed, GROUPS};
+use super::{bind, layout_of, Feed, FrameFeed, MeshletError, GROUPS};
 use crate::game_shaders::kept_dx12;
 use crate::game_shaders::pipeline::entry_of;
 
@@ -37,11 +37,11 @@ pub(super) type StepGroups = Vec<(u32, wgpu::BindGroup)>;
 impl FrameCompute {
     /// The program of `stages` built for `device`; `Err` says why it has none, the device's
     /// own refusal among them.
-    pub fn build(device: &wgpu::Device, stages: &FrameComputeStages) -> Result<Self, String> {
+    pub fn build(device: &wgpu::Device, stages: &FrameComputeStages) -> Result<Self, MeshletError> {
         checked(device, &|| Self::made(device, stages))
     }
 
-    fn made(device: &wgpu::Device, stages: &FrameComputeStages) -> Result<Self, String> {
+    fn made(device: &wgpu::Device, stages: &FrameComputeStages) -> Result<Self, MeshletError> {
         let mut module = (*stages.module).clone();
         if device.adapter_info().backend == wgpu::Backend::Dx12 {
             kept_dx12::typed_literals(&mut module);
@@ -59,7 +59,7 @@ impl FrameCompute {
             bind_group_layouts: &layouts.iter().map(Option::as_ref).collect::<Vec<_>>(),
             immediate_size: 0,
         });
-        let entry = entry_of(&module, ShaderStage::Compute).map_err(|e| e.to_string())?;
+        let entry = entry_of(&module, ShaderStage::Compute)?;
         // ponytail: wgpu compiles the stage on every backend; Direct3D 12 keeps none of it
         // between sessions as it keeps a drawn pass's. Keep it when a compute stage is slow to
         // compile there.
@@ -92,7 +92,7 @@ impl FrameCompute {
         queue: &wgpu::Queue,
         held: &dyn Fn(FrameFeed) -> Option<Feed>,
         made: &mut Made,
-    ) -> Result<StepGroups, String> {
+    ) -> Result<StepGroups, MeshletError> {
         let feeds = handed(&self.feeds, held);
         let mut groups = Vec::new();
         for (group, layout) in (0..).zip(&self.layouts) {
@@ -168,7 +168,7 @@ impl FrameDraw {
         device: &wgpu::Device,
         stages: &FrameDrawStages,
         format: wgpu::TextureFormat,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, MeshletError> {
         checked(device, &|| Self::made(device, stages, format))
     }
 
@@ -176,7 +176,7 @@ impl FrameDraw {
         device: &wgpu::Device,
         stages: &FrameDrawStages,
         format: wgpu::TextureFormat,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, MeshletError> {
         let (mut vertex, mut fragment) = ((*stages.vertex).clone(), (*stages.fragment).clone());
         if device.adapter_info().backend == wgpu::Backend::Dx12 {
             kept_dx12::typed_literals(&mut vertex);
@@ -197,9 +197,8 @@ impl FrameDraw {
         });
         let shader =
             |module: &naga::Module| kept_dx12::shader(device, module, (&vertex, &fragment));
-        let vertex_entry = entry_of(&vertex, ShaderStage::Vertex).map_err(|e| e.to_string())?;
-        let fragment_entry =
-            entry_of(&fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
+        let vertex_entry = entry_of(&vertex, ShaderStage::Vertex)?;
+        let fragment_entry = entry_of(&fragment, ShaderStage::Fragment)?;
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("frame-draw"),
             layout: Some(&layout),
@@ -241,7 +240,7 @@ impl FrameDraw {
         queue: &wgpu::Queue,
         held: &dyn Fn(FrameFeed) -> Option<Feed>,
         made: &mut Made,
-    ) -> Result<StepGroups, String> {
+    ) -> Result<StepGroups, MeshletError> {
         let feeds = handed(&self.feeds, held);
         let mut groups = Vec::new();
         for (group, layout) in (0..).zip(&self.layouts) {
@@ -416,6 +415,9 @@ fn main(@builtin(local_invocation_id) thread: vec3<u32>, @builtin(workgroup_id) 
         };
         let step = FrameCompute::build(&device, &stages(BTreeMap::new())).expect("it builds");
         let bound = step.bind(&device, &queue, &|_| None, &mut Made::default());
-        assert_eq!(bound.err().as_deref(), Some(super::super::NOTHING_KEPT));
+        assert_eq!(
+            bound.err().map(|e| e.to_string()).as_deref(),
+            Some(super::super::NOTHING_KEPT)
+        );
     }
 }

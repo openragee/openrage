@@ -51,8 +51,8 @@ use or_io::container::rpf::gta6_patch::{
 };
 use or_io::container::rpf::rpf9_write::write_rpf9_resource_chunks;
 use or_io::container::rpf::{
-    read_rpf9_body, Gta6Class, Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys, Rpf9BodyKind,
-    Rpf9Form, Rpf9Role, Rpf9Sections, Rpf9Signature, GTA6_SNAPSHOT_ENV,
+    read_rpf9_body, Gta6Entry, Gta6Mount, Gta6NestedRow, GtaViKeys, Rpf9BodyKind, Rpf9Form,
+    Rpf9Role, Rpf9Sections, Rpf9Signature, GTA6_SNAPSHOT_ENV,
 };
 use or_io::gta6::anim::{read_expressions, write_edited_expressions, EXPRESSIONS_SIGNATURE};
 use or_io::gta6::audio_data::{stamped, AudioData};
@@ -967,7 +967,7 @@ fn walk(
         if st.done() {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     walk(file, keys, library, (&child, label, depth + 1), st);

@@ -36,8 +36,8 @@ pub use overlay::{
     MountOptions, OverlayResolution, OVERLAY_DIR,
 };
 pub use overlay_base::{
-    record_file, refresh_plan, stale_copies, BaseRecord, Change, Discard, EntryMark, RefreshPlan,
-    StaleCopy, Staleness,
+    record_file, refresh_plan, stale_copies, BaseRecord, Change, Discard, EntryMark,
+    OverlayBaseError, RefreshPlan, StaleCopy, Staleness,
 };
 pub use path::{is_archive_segment, VfsPath, ARCHIVE_EXTENSION};
 pub use shadow::{mount_shadow, ShadowReport};

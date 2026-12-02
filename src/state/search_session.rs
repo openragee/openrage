@@ -332,3 +332,21 @@ fn run(
     }
     let _ = tx.send(Message::Done(progress));
 }
+
+impl super::AppState {
+    /// Write the current search results as TSV to a picker-chosen `path`, gated by the edit gate.
+    pub fn export_search_results(&mut self, path: &std::path::Path) {
+        match self.gate_permits(Some(path)) {
+            super::GateOutcome::Proceed => {}
+            super::GateOutcome::Refused => return,
+            super::GateOutcome::Confirm(_) => {
+                self.show_error_toast(super::gta6_modding::mod_package::in_game_folder(path));
+                return;
+            }
+        }
+        match std::fs::write(path, self.search.export()) {
+            Ok(()) => self.show_toast(tr!("Wrote {count} results", count = self.search.hits.len())),
+            Err(e) => self.show_error_toast(tr!("Export failed: {e}", e = e)),
+        }
+    }
+}

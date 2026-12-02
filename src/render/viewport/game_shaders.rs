@@ -628,7 +628,7 @@ impl RenderBridge {
                 self.renderer.set_gta6_scene(Some(scene));
                 return Some(Ok(own));
             }
-            (Err(why), None) => Err(why),
+            (Err(why), None) => Err(why.to_string()),
             (_, Some(error)) => {
                 tracing::warn!(%error, "a GTA VI drawable's own programs did not prepare");
                 // A pipeline the device refused is not one to draw the next model with

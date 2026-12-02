@@ -365,7 +365,7 @@ fn a_pass_whose_mesh_stage_nests_loops_is_refused_at_build_on_an_amd_card_under_
     let stages = (Arc::new(wgsl(&nested)), Arc::new(wgsl(pixel)));
     let amd = made_up(AMD, 0x1681, Dx12);
     let refused = stages_drawn(&amd, &stages, &Aids::default(), false).err();
-    let why = refused.expect("the pass is refused");
+    let why = refused.expect("the pass is refused").to_string();
     assert!(why.contains("AMD") && why.contains("Vulkan"), "{why}");
     // The same card under Vulkan builds it.
     let vulkan = made_up(AMD, 0x1681, Vulkan);

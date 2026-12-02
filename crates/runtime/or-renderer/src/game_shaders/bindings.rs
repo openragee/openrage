@@ -39,7 +39,7 @@ pub struct Requirement {
     pub resource: Resource,
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum BindingError {
     #[error("a binding array")]
     BindingArray,

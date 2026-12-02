@@ -161,8 +161,7 @@ same text, so work on one says nothing about the other.
 `just scaffold-format MODULE EXT ROOT VERSION` writes a starting point for
 one Gen8 root at one RSC7 version: the module, with a placeholder
 `entries` field on the root and a `validate` that refuses nothing, its
-`mod.rs` line, its `FORMATS` row (`DatResourceFileType::Custom` where the enum
-has no variant for the extension), its `Asset` variant, a row in each of
+`mod.rs` line, its `FORMATS` row (`None` where `ResourceType` has no variant for the extension), its `Asset` variant, a row in each of
 the two census suites that `every_declared_format_is_censused` holds to
 `FORMATS`, a synthetic suite and a corpus suite that is one
 `declared_gates!` invocation. It refuses to overwrite anything. Replace the
@@ -196,7 +195,7 @@ The steps, each owned in detail by
    parameter ([Gen8 and Gen9](../direction/OR_IO_Specification.md#gen8-and-gen9)).
 4. Give the root an `impl Resource` naming `EXT` and `TARGET`; it gets `open`,
    `from_bytes`, `to_bytes`, `save`, `save_as` and `peek`.
-5. Add a row to `FORMATS`: the extension, its `DatResourceFileType`, a root per
+5. Add a row to `FORMATS`: the extension, its `ResourceType`, a root per
    target and measured version, a `validate` function and any codecs.
 6. Make `validate` refuse what the game assumes and never checks.
    `crates/io/or-io/src/gta5/frame_filter_dict.rs` refuses an unsorted track
@@ -298,8 +297,7 @@ and [what a format costs the app](../reference/Crate_Reference.md#what-a-format-
 owns the detail:
 
 - Every paged GTA V format already has a `ResourceType`
-  (`crates/io/or-io/src/container/resource/versions_registry.rs`) and a
-  `DatResourceFileType` (`crates/io/or-io/src/container/resource/header.rs`).
+  (`crates/io/or-io/src/container/resource/versions_registry.rs`).
 - A `FormatHandler` in `src/state/format_handlers.rs` names the extensions
   `DocumentKind::from_path`, the Open dialog and the archive tree use, and
   `or_io::open` says what a file holds. A `PayloadHandler` in

@@ -7,15 +7,36 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 /// The variable that redirects the configuration directory.
 pub const CONFIG_DIR_VARIABLE: &str = "OPENRAGE_CONFIG_DIR";
 
-/// The directory `OPENRAGE_CONFIG_DIR` names, when it names one.
+fn process_override() -> &'static RwLock<Option<PathBuf>> {
+    static OVERRIDE: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+    OVERRIDE.get_or_init(|| RwLock::new(None))
+}
+
+/// Redirect the configuration directory for this process without mutating OS environment variables.
+pub fn set_config_dir_override(dir: PathBuf) {
+    *process_override()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Some(dir);
+}
+
+/// The directory overriding the user's configuration directory: the in-process override if set,
+/// otherwise what `OPENRAGE_CONFIG_DIR` names.
 ///
 /// ⚠ An empty value is unset, not the current directory: PowerShell deletes a variable set to an
 /// empty string, so the two have to mean the same thing on every platform.
 pub fn config_dir_override() -> Option<PathBuf> {
+    if let Some(dir) = process_override()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+    {
+        return Some(dir);
+    }
     from_variable(std::env::var_os(CONFIG_DIR_VARIABLE))
 }
 

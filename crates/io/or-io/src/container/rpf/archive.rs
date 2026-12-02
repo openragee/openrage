@@ -200,15 +200,15 @@ impl RpfArchive {
 
     /// An archive held in `bytes`, which needs no keys.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        Self::from_bytes_with(None, bytes, Arc::new(NoOpCryptoProvider::new()))
+        Self::from_bytes_with(bytes, None, Arc::new(NoOpCryptoProvider::new()))
     }
 
     /// An archive held in `bytes`, whose encrypted parts `keys` decrypt.
     ///
     /// `name` is the file's name, from which a retail archive's table key is derived.
     pub fn from_bytes_with(
-        name: Option<&str>,
         bytes: Vec<u8>,
+        name: Option<&str>,
         keys: Arc<dyn RpfCryptoProvider>,
     ) -> Result<Self> {
         let size = bytes.len() as u64;

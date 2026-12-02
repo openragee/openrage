@@ -12,8 +12,8 @@ use super::constants::Uniform;
 use super::link::match_interpolation;
 use super::pack::{GamePack, PackError};
 use super::pipeline::{
-    build_pass_pipeline_drawn, entry_of, vertex_layout, vertex_streams, DrawState, PassPipeline,
-    PipelineError, Streams, Target,
+    build_pass_pipeline, entry_of, vertex_layout, vertex_streams, DrawState, PassPipeline,
+    PipelineDesc, PipelineError, Streams, Target,
 };
 use super::quad::pair_of;
 use super::stand_in::{bind_resources_with, Provided};
@@ -167,23 +167,30 @@ pub fn vertex_inputs(
     Some(manifest.programs.get(vertex_key)?.reflection.inputs.clone())
 }
 
+/// Parameters describing a [`ScreenPass`] to build from a shader pack.
+pub struct ScreenPassDesc<'a> {
+    pub effect: &'a str,
+    pub technique: &'a str,
+    pub pass: usize,
+    pub target: Target,
+    pub draw: DrawState,
+    pub space: Space,
+}
+
 impl ScreenPass {
-    /// Pass number `pass` of technique `technique` of `effect`, drawn as `draw` says into `target`.
+    /// Build a pass described by `desc`.
     ///
     /// `provide` is asked for each texture and sampler the pass binds, with the name the game's reflection gives it, and what it does not give is a stand-in.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pack: &GamePack,
-        effect: &str,
-        technique: &str,
-        pass: usize,
-        target: &Target,
-        draw: &DrawState,
-        space: Space,
+        desc: &ScreenPassDesc<'_>,
         provide: &mut dyn FnMut(&str, &Requirement) -> Option<Provided>,
     ) -> Result<Self, ScreenError> {
+        let effect = desc.effect;
+        let technique = desc.technique;
+        let pass = desc.pass;
         let manifest = pack.manifest();
         let found = manifest
             .effects
@@ -209,13 +216,15 @@ impl ScreenPass {
         if let Some(pixel) = &pixel_module {
             match_interpolation(&mut vertex, pixel);
         }
-        let built = build_pass_pipeline_drawn(
+        let built = build_pass_pipeline(
             device,
             &vertex,
             pixel_module.as_ref(),
-            draw.depth_tested,
-            target,
-            draw,
+            &PipelineDesc {
+                target: desc.target,
+                draw: desc.draw.clone(),
+                fed: None,
+            },
         )?;
 
         let programs: Vec<&Program> = [Some(vertex_key), pixel_key]
@@ -236,7 +245,7 @@ impl ScreenPass {
 
         let entry = entry_of(&vertex_module, naga::ShaderStage::Vertex)?;
         let (attributes, stride) = vertex_layout(&vertex_module, entry)?;
-        let streams = vertex_streams(&vertex_module, entry, &draw.instance_locations)?;
+        let streams = vertex_streams(&vertex_module, entry, &desc.draw.instance_locations)?;
         let inputs = manifest
             .programs
             .get(vertex_key)
@@ -244,7 +253,7 @@ impl ScreenPass {
             .unwrap_or_default();
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
-            contents: &quad_vertices(&attributes, stride, inputs, space),
+            contents: &quad_vertices(&attributes, stride, inputs, desc.space),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let mut screen = Self {

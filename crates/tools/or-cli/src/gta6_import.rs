@@ -4,14 +4,11 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
 
 use or_interchange::gltf::read::lod_and_model_in_name;
 use or_interchange::{LodSlot, Mesh, Primitive, Scene};
-use or_io::container::rpf::{
-    read_rpf9_body, write_rpf9_resource, Rpf9BodyKind, Rpf9Role, Rpf9Sections,
-};
+use or_io::container::rpf::{Rpf9Role, Rpf9Sections};
 use or_io::gta6::headerless::rebox_bind_pose;
 use or_io::gta6::headerless::{
     read_dictionary, read_drawable, read_drawable_with_bound, read_skeleton_of, write_geometry_cut,
@@ -27,8 +24,7 @@ const USAGE: &str =
                      [--entry <code>] [--limit <bytes>] [--fill-missing]";
 
 pub(crate) fn cmd_scan_import(args: &[String]) -> Result<(), String> {
-    let (fill, args): (Vec<String>, Vec<String>) =
-        args.iter().cloned().partition(|a| a == "--fill-missing");
+    let (fill_missing, args) = super::rpf::split_flag(args, "--fill-missing");
     let (limit, args) = super::rpf::split_limit(&args)?;
     let (entry, args) = super::rpf::split_value(&args, "--entry")?;
     let entry = entry
@@ -44,26 +40,15 @@ pub(crate) fn cmd_scan_import(args: &[String]) -> Result<(), String> {
     if super::navmesh_edit::same_file(path, out) {
         return Err(format!("the output is the input {path}: name another file"));
     }
-    let file = fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
-    let (find, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
-    let sections = Rpf9Sections::of(&find, &bytes)
-        .ok_or_else(|| format!("the body at {offset:#X} is not a resource"))?;
-    let role = match find.kind {
-        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
-        _ => None,
-    };
-    let role =
-        role.ok_or_else(|| format!("the body at {offset:#X} is no headerless GTA VI resource"))?;
+    let (find, sections) = super::rpf::open_rpf9_sections(path, offset, limit)?;
+    let role = super::rpf::rpf9_role(&find)
+        .ok_or_else(|| format!("the body at {offset:#X} is no headerless GTA VI resource"))?;
     let source = fs::read(mesh).map_err(|e| format!("read({mesh}): {e}"))?;
     let scene = or_interchange::gltf::read::load(Path::new(mesh), &source)
         .map_err(|e| format!("{mesh} is not a mesh this can read: {e}"))?;
-    let fill_missing = !fill.is_empty();
     let (written, lines) = replace_gta6_mesh_with(&sections, role, entry, &scene, fill_missing)?;
-    let saved = write_rpf9_resource(&written).map_err(|e| e.to_string())?;
     // The file is written only once it reads back as the drawable it was made from.
-    let (find, bytes) = read_rpf9_body(Cursor::new(&saved), 0, u64::MAX)
-        .map_err(|e| format!("the written resource does not read back: {e}"))?;
-    let back = Rpf9Sections::of(&find, &bytes).ok_or("the written resource does not read back")?;
+    let (saved, back) = super::rpf::write_and_reread_rpf9(&written)?;
     drawable_of(&back, role, entry)?;
     fs::write(out, &saved).map_err(|e| format!("write({out}): {e}"))?;
     println!(
@@ -81,7 +66,11 @@ pub(crate) fn cmd_scan_import(args: &[String]) -> Result<(), String> {
 }
 
 /// The drawable a body of `role` holds: its own, a fragment's, or the dictionary entry `entry`.
-fn drawable_of(s: &Rpf9Sections, role: Rpf9Role, entry: Option<u32>) -> Result<Drawable, String> {
+pub(crate) fn drawable_of(
+    s: &Rpf9Sections,
+    role: Rpf9Role,
+    entry: Option<u32>,
+) -> Result<Drawable, String> {
     let (v, p) = (&s.virtual_section, Some(s.physical.as_slice()));
     let read = match (role, entry) {
         (Rpf9Role::Drawable, None) => read_drawable(v, p),

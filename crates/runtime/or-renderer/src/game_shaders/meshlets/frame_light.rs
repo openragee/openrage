@@ -67,8 +67,8 @@ pub struct FrameLightPass {
 // A scope is its thread's: nothing a frame draws meanwhile is taken for the build's.
 pub(super) fn checked<T>(
     device: &wgpu::Device,
-    build: &dyn Fn() -> Result<T, String>,
-) -> Result<T, String> {
+    build: &dyn Fn() -> Result<T, super::MeshletError>,
+) -> Result<T, super::MeshletError> {
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let built = build();
@@ -77,7 +77,7 @@ pub(super) fn checked<T>(
         return kept_dx12::without(|| checked(device, build));
     }
     match refused {
-        Some(error) => Err(error.to_string()),
+        Some(error) => Err(super::MeshletError::DeviceValidation(error.to_string())),
         None => built,
     }
 }
@@ -96,7 +96,7 @@ fn baked(
     stages: &TableStages,
     size: (u32, u32),
     format: wgpu::TextureFormat,
-) -> Result<wgpu::TextureView, String> {
+) -> Result<wgpu::TextureView, super::MeshletError> {
     let (mut vertex, mut fragment) = ((*stages.0).clone(), (*stages.1).clone());
     if device.adapter_info().backend == wgpu::Backend::Dx12 {
         kept_dx12::typed_literals(&mut vertex);
@@ -116,8 +116,8 @@ fn baked(
         immediate_size: 0,
     });
     let shader = |module: &naga::Module| kept_dx12::shader(device, module, (&vertex, &fragment));
-    let vertex_entry = entry_of(&vertex, ShaderStage::Vertex).map_err(|e| e.to_string())?;
-    let fragment_entry = entry_of(&fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
+    let vertex_entry = entry_of(&vertex, ShaderStage::Vertex)?;
+    let fragment_entry = entry_of(&fragment, ShaderStage::Fragment)?;
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("frame-light-table"),
         layout: Some(&layout),
@@ -213,7 +213,7 @@ impl FrameLightTables {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         stages: &FrameTableStages,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, super::MeshletError> {
         checked(device, &|| {
             let falloff = (stages.falloff.as_ref())
                 .map(|stages| baked(device, queue, stages, FALLOFF, FALLOFF_FORMAT))
@@ -222,7 +222,9 @@ impl FrameLightTables {
                 .as_ref()
                 .is_some_and(|table| !falls_off(device, queue, table))
             {
-                return Err("the falloff table the game's program baked holds no falloff".into());
+                return Err(super::MeshletError::Other(
+                    "the falloff table the game's program baked holds no falloff".into(),
+                ));
             }
             let fit = (stages.fit.as_ref())
                 .map(|stages| baked(device, queue, stages, FIT, FIT_FORMAT))
@@ -319,7 +321,7 @@ fn layout_of(
     group: u32,
     visibility: wgpu::ShaderStages,
     feeds: &BTreeMap<(u32, u32), Feed>,
-) -> Result<Option<wgpu::BindGroupLayout>, String> {
+) -> Result<Option<wgpu::BindGroupLayout>, super::MeshletError> {
     let required = required_in(device, module, group)?;
     if required.is_empty() {
         return Ok(None);
@@ -368,7 +370,10 @@ fn too_many_textures(device: &wgpu::Device, fragment: &naga::Module) -> Option<S
 impl FrameLightPass {
     /// The pass of `stages` built for `device`; `Err` says why it has none, the device's own
     /// refusal among them.
-    pub fn build(device: &wgpu::Device, stages: &FrameLightStages) -> Result<Self, String> {
+    pub fn build(
+        device: &wgpu::Device,
+        stages: &FrameLightStages,
+    ) -> Result<Self, super::MeshletError> {
         checked(device, &|| Self::made(device, stages))
     }
 
@@ -377,7 +382,7 @@ impl FrameLightPass {
         self.kind
     }
 
-    fn made(device: &wgpu::Device, stages: &FrameLightStages) -> Result<Self, String> {
+    fn made(device: &wgpu::Device, stages: &FrameLightStages) -> Result<Self, super::MeshletError> {
         let backend = device.adapter_info().backend;
         let (mut vertex, mut fragment) = ((*stages.vertex).clone(), (*stages.fragment).clone());
         // The aid's stage stands in for the standard program's.
@@ -385,7 +390,7 @@ impl FrameLightPass {
             fragment = super::stage_of(file)?;
         }
         if let Some(why) = too_many_textures(device, &fragment) {
-            return Err(why);
+            return Err(super::MeshletError::Other(why));
         }
         position_w_as_direct3d(&mut fragment, backend);
         if backend == wgpu::Backend::Dx12 {
@@ -407,9 +412,8 @@ impl FrameLightPass {
         });
         let shader =
             |module: &naga::Module| kept_dx12::shader(device, module, (&vertex, &fragment));
-        let vertex_entry = entry_of(&vertex, ShaderStage::Vertex).map_err(|e| e.to_string())?;
-        let fragment_entry =
-            entry_of(&fragment, ShaderStage::Fragment).map_err(|e| e.to_string())?;
+        let vertex_entry = entry_of(&vertex, ShaderStage::Vertex)?;
+        let fragment_entry = entry_of(&fragment, ShaderStage::Fragment)?;
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("frame-light"),
             layout: Some(&layout),
@@ -510,7 +514,7 @@ impl Lit {
         passes: &[Arc<FrameLightPass>],
         (tables, tone): (&FrameLightTables, &Arc<FrameTone>),
         scene: &MeshletScene,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, super::MeshletError> {
         let view_record = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("frame-light-view"),
             size: VIEW_RECORD as u64,
@@ -660,7 +664,7 @@ impl MeshletScene {
         passes: &[Arc<FrameLightPass>],
         tables: &FrameLightTables,
         tone: &Arc<FrameTone>,
-    ) -> Result<(), String> {
+    ) -> Result<(), super::MeshletError> {
         let lit = match passes.is_empty() {
             true => None,
             false => Some(Lit::bind(device, queue, passes, (tables, tone), self)?),

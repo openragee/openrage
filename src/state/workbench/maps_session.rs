@@ -6,8 +6,7 @@
 //! Map screen read through the session. A build and the cook read the files, which hold what was last saved, and Problems names
 //! each source with an edit a build goes without.
 //!
-//! ⚠ **A session let go writes nothing.** A `Session` that is dropped writes what it holds, which suits a command and not a project
-//! closed with the answer Don't save: [`Sessions`] discards each one it drops.
+//! ⚠ **A session let go writes nothing.** Dropping a [`Session`] never flushes to disk; saving the project calls [`Session::flush`] explicitly.
 
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
@@ -16,7 +15,7 @@ use std::time::Instant;
 
 use or_io::decl::File;
 use or_io::meta::typed::{CMapData, CMapTypes};
-use or_maps::facts::{entity_fact_of, inside_of, Fact, Inside, SourceFact};
+use or_maps::facts::{inside_of_map, inside_of_types, Fact, Inside, SourceFact};
 use or_maps::operation::{Done, Error, Operation, Session};
 use or_maps::Maps;
 
@@ -40,14 +39,6 @@ pub(super) struct Open {
 #[derive(Default)]
 pub(super) struct Sessions(BTreeMap<PathBuf, Open>);
 
-impl Drop for Sessions {
-    fn drop(&mut self) {
-        for (_, open) in std::mem::take(&mut self.0) {
-            open.session.discard();
-        }
-    }
-}
-
 impl Sessions {
     /// The session of the pack in `folder`, opened when it is first asked for, with the map sets of the pack as its file states them now.
     pub(super) fn open(&mut self, folder: &Path) -> Result<&mut Open, String> {
@@ -66,7 +57,7 @@ impl Sessions {
     }
 }
 
-/// What `session` holds of the file `source` cooks to, as a scan says what a file on disk states.
+/// What `session` holds of the file `source` cooks to, translated directly from its in-memory typed root.
 fn held_inside(
     session: &mut Session,
     source: &str,
@@ -77,65 +68,18 @@ fn held_inside(
         Error::Source { why, .. } => why,
         other => other.to_string(),
     };
-    let saved = if extension == CMapTypes::EXTENSION {
-        session.types(source).map_err(said)?.to_bytes()
+    let inside = if extension == CMapTypes::EXTENSION {
+        inside_of_types(session.types(source).map_err(said)?, Some(names))
     } else {
-        session.map(source).map_err(said)?.to_bytes()
+        inside_of_map(session.map(source).map_err(said)?, Some(names))
     };
-    let bytes = saved.map_err(|refused| refused.to_string())?;
-    inside_of(&bytes, extension, Some(names)).map_err(|e| e.to_string())
+    inside.map_err(|e| e.to_string())
 }
 
 impl Open {
     /// Read the facts of each of `sources` from the session from here on: an operation named it.
     pub(super) fn named<'a>(&mut self, sources: impl Iterator<Item = &'a str>) {
         (self.touched).extend(sources.map(|source| (source.to_string(), None)));
-    }
-
-    /// Say the entity `index` of the map file `source` again in the facts kept of that file, with the extents the file states, as the session now holds them; false where they cannot be said in place, and the file is then read whole.
-    ///
-    /// ⚠ Only for an entity that is the same thing somewhere else. Saving a large map file and reading it again is most of what an
-    /// edit costs the frame, and a move changes one pose and four corners of it; another archetype, another link or another count
-    /// changes what the file places and what is wrong with it, which only the whole read says.
-    fn say_the_entity_again(&mut self, source: &str, index: usize) -> bool {
-        let Some(Some(Ok(Inside::Map(kept)))) = self.touched.get_mut(source) else {
-            return false;
-        };
-        let (Some(model), Ok(map)) = (self.named_by.as_ref(), self.session.map(source)) else {
-            return false;
-        };
-        let (Some(entity), Some(fact)) = (map.entities.get(index), kept.entities.get_mut(index))
-        else {
-            return false;
-        };
-        let names = |hash: u32| model.name_of(hash);
-        let Ok(said) = entity_fact_of(entity, Some(&names)) else {
-            return false;
-        };
-        let what = |fact: &or_maps::facts::EntityFact| {
-            let links = (fact.flags, fact.parent_index, fact.num_children);
-            (fact.archetype.hash, fact.guid, links, fact.interior)
-        };
-        // A file that states no extents is not given some here.
-        let (Some(entities), Some(streaming)) =
-            (&mut kept.stored_entities, &mut kept.stored_streaming)
-        else {
-            return false;
-        };
-        if what(&said) != what(fact) {
-            return false;
-        }
-        *fact = said;
-        let corner = |at: or_io::decl::Vec3| [at.x, at.y, at.z];
-        *entities = (
-            corner(map.entities_extents_min),
-            corner(map.entities_extents_max),
-        );
-        *streaming = (
-            corner(map.streaming_extents_min),
-            corner(map.streaming_extents_max),
-        );
-        true
     }
 
     /// Lay what the session holds of each source it touched over what the scan read of the disk in `pack`, with the scenes and the findings that follow from it.
@@ -260,18 +204,8 @@ impl AppState {
         let open = self.workbench.maps.sessions.open(folder)?;
         let done = (open.session.apply_all(operations))
             .map_err(|refused| said(folder, refused, of_a_step))?;
-        // One entity placed or put back is said again in place; anything else, and any list, has its sources read whole.
-        let said_in_place = match operations {
-            [Operation::PlaceEntity { source, entity, .. }]
-            | [Operation::ReplaceEntity { source, entity, .. }] => {
-                open.say_the_entity_again(source, *entity)
-            }
-            _ => false,
-        };
-        if !said_in_place {
-            let named = operations.iter().map(|o| (o.source().to_string(), None));
-            open.touched.extend(named);
-        }
+        let named = operations.iter().map(|o| (o.source().to_string(), None));
+        open.touched.extend(named);
         self.workbench.show_what_the_map_sessions_hold();
         self.take_back_what_does_not_save(folder, operations, &done)?;
         // ⚠ The World screen shows no pack, so nothing above tried the save: the world's own cook of the map is what tells.

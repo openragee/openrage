@@ -239,7 +239,7 @@ pub(crate) fn entry_named<'m>(mount: &'m Gta6Mount, name: &str) -> &'m Gta6Entry
 /// The body of entry `name` of the archive `bytes`.
 pub(crate) fn body_of(bytes: &[u8], name: &str) -> Vec<u8> {
     let mount = mount_of(bytes);
-    (mount.read_entry(Cursor::new(bytes), entry_named(&mount, name))).expect("the body reads")
+    (mount.read_entry(&mut Cursor::new(bytes), entry_named(&mount, name))).expect("the body reads")
 }
 
 /// The sections of the headerless resource `name` of the archive `bytes`, read past its slot.
@@ -519,7 +519,7 @@ fn a_small_clear_row_of_a_real_archive_changed_at_its_size_saves_as_a_patched_co
             .find(|e| e.index == entry)
             .expect("the entry is kept");
         let read = reopened
-            .read_entry(Cursor::new(&copy), held)
+            .read_entry(&mut Cursor::new(&copy), held)
             .expect("the body reads");
         assert_eq!(read, body);
         assert_eq!(std::fs::read(path).expect("the source"), before);

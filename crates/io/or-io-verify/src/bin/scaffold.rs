@@ -81,7 +81,7 @@ const MODULES: &str = "crates/io/or-io/src/gta5/mod.rs";
 const FORMATS: &str = "crates/io/or-io/src/gta5/formats.rs";
 const ASSET: &str = "crates/io/or-io/src/asset.rs";
 /// Read for the file type the extension names, never written.
-const FILE_TYPES: &str = "crates/io/or-io/src/container/resource/header.rs";
+const FILE_TYPES: &str = "crates/io/or-io/src/container/resource/versions_registry.rs";
 /// Each census suite, its macro and its test's name with `{}` for the extension;
 /// `every_declared_format_is_censused` holds each to `FORMATS`, in its order.
 const CENSUSES: [(&str, &str, &str); 2] = [
@@ -274,9 +274,9 @@ impl Plan {
                 + c.as_str()
         };
         let file_type = if file_types.contains(&format!("\n    {named},\n")) {
-            named
+            format!("Some(ResourceType::{named})")
         } else {
-            format!("Custom({})", self.version)
+            "None".to_string()
         };
         let row = self
             .fill(FORMAT_ROW_TEMPLATE)
@@ -321,7 +321,7 @@ const FORMAT_ROW_TEMPLATE: &str = r#"
     Format {
         ext: "__EXT__",
         noun: "__NOUN__",
-        file_type: DatResourceFileType::__FILE_TYPE__,
+        file_type: __FILE_TYPE__,
         codecs: None,
         roots: &[root_for::<crate::decl::Raw<__MODULE__::__ROOT__>>(
             Generation::Gen8,

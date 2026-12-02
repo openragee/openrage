@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use or_io::container::rpf::gta6_chunk_table::entry_chunks;
 use or_io::container::rpf::{
-    read_rpf9_body, Gta6Class, Gta6Mount, GtaViKeys, Rpf9Role, Rpf9Sections, GTA6_SNAPSHOT_ENV,
+    read_rpf9_body, Gta6Mount, GtaViKeys, Rpf9Role, Rpf9Sections, GTA6_SNAPSHOT_ENV,
 };
 use or_io::gta6::headerless::{
     read_drawable, replace_geometry, streamed_geometry, GeometryAt, GeometryEdit,
@@ -157,7 +157,7 @@ fn visit(
         if t.drawables >= DRAWABLES {
             return;
         }
-        if entry.kind() == Some(Gta6Class::NestedArchive) {
+        if entry.is_nested_archive() {
             if depth < MAX_DEPTH {
                 if let Ok(child) = mount.open_nested(&mut *file, entry, keys) {
                     visit(file, keys, (&child, label, depth + 1), t);

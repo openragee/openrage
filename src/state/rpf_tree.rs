@@ -511,7 +511,7 @@ impl AppState {
     ///
     /// Write paths call this rather than matching on [`RetailGuard`] themselves,
     /// so every refusal is toasted one way and offers to change the mode.
-    pub(super) fn gate_permits(&mut self, target: Option<&Path>) -> GateOutcome {
+    pub(crate) fn gate_permits(&mut self, target: Option<&Path>) -> GateOutcome {
         if let Some(path) = target.filter(|p| self.defrag.holds(p)) {
             self.show_error_toast(tr!(
                 "`{path}` is being defragmented; try again once that is done",

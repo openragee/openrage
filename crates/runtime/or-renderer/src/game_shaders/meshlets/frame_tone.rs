@@ -271,7 +271,10 @@ pub struct FrameTone {
 impl FrameTone {
     /// The steps of `stages` built for `device`; `Err` says why one is not, the device's own
     /// refusal among them.
-    pub fn build(device: &wgpu::Device, stages: &FrameToneStages) -> Result<Self, String> {
+    pub fn build(
+        device: &wgpu::Device,
+        stages: &FrameToneStages,
+    ) -> Result<Self, super::MeshletError> {
         checked(device, &|| {
             let [first, down, last] = &stages.range;
             Ok(Self {
@@ -322,7 +325,7 @@ impl Toned {
         steps: &Arc<FrameTone>,
         (lit, toned, depth): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
         size: (u32, u32),
-    ) -> Result<Self, String> {
+    ) -> Result<Self, super::MeshletError> {
         let written = wgpu::BufferUsages::COPY_DST;
         let constants = |label, bytes: &[u8]| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

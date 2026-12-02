@@ -25,7 +25,7 @@ pub use crate::container::paging::{FIXED_PHYSICAL_BASE, FIXED_VIRTUAL_BASE, NULL
 
 // The magic constant and the version-nibble helpers stay `pub(super)`: a
 // caller writing through `Rsc7` names only which format it is writing.
-pub use header::{DatResourceFileHeader, DatResourceFileType, DatResourceInfo};
+pub use header::{version_nibbles, DatResourceFileHeader, DatResourceInfo};
 
 pub use versions::{
     YBD_FILE_VERSION, YBN_FILE_VERSION, YCD_FILE_VERSION, YDD_FILE_VERSION, YDR_FILE_VERSION,

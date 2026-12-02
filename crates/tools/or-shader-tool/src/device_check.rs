@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use naga::{Binding, Interpolation, Sampling, ScalarKind, ShaderStage};
-use or_renderer::game_shaders::pipeline::{create_render_pipeline, shape};
+use or_renderer::game_shaders::pipeline::{create_render_pipeline, shape, PipelineDesc};
 
 use crate::spirv_check::ModuleCompiler;
 
@@ -18,7 +18,7 @@ pub struct DeviceCompiler {
 /// The machine's best adapter with no surface, taking the most it allows, and the name of the adapter; wgpu's `WGPU_BACKEND` and `WGPU_VALIDATION` choose the backend and its validation layer.
 pub fn open_device() -> Result<(wgpu::Device, wgpu::Queue, String), String> {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
-    descriptor.backends = or_renderer::instance::backends_from_env()?;
+    descriptor.backends = or_renderer::instance::backends_from_env().map_err(|e| e.to_string())?;
     let instance = wgpu::Instance::new(or_renderer::instance::with_dxc(descriptor));
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -150,14 +150,20 @@ impl DeviceCompiler {
                         });
             }
             ShaderStage::Vertex => {
-                create_render_pipeline(&self.device, module, None, None, false)
+                create_render_pipeline(&self.device, module, None, None, &PipelineDesc::default())
                     .map_err(|e| e.to_string())?;
             }
             ShaderStage::Fragment => {
                 let source = matching_vertex_shader(module, entry)?;
                 let vertex = naga::front::wgsl::parse_str(&source).map_err(|e| e.to_string())?;
-                create_render_pipeline(&self.device, &vertex, Some(module), None, false)
-                    .map_err(|e| e.to_string())?;
+                create_render_pipeline(
+                    &self.device,
+                    &vertex,
+                    Some(module),
+                    None,
+                    &PipelineDesc::default(),
+                )
+                .map_err(|e| e.to_string())?;
             }
             _ => return Err("a stage this check does not build".into()),
         }
@@ -189,9 +195,15 @@ impl ModuleCompiler for DeviceCompiler {
         fragment: Option<&naga::Module>,
     ) -> Result<(), String> {
         self.scoped(|| {
-            create_render_pipeline(&self.device, vertex, fragment, None, false)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            create_render_pipeline(
+                &self.device,
+                vertex,
+                fragment,
+                None,
+                &PipelineDesc::default(),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
     }
 }

@@ -13,8 +13,8 @@ use super::super::engine::EngineConstants;
 use super::super::link::match_interpolation;
 use super::super::pack::{GamePack, PackError};
 use super::super::pipeline::{
-    build_pass_pipeline_drawn, entry_of, vertex_layout, DrawState, PassPipeline, PipelineError,
-    Target,
+    build_pass_pipeline, entry_of, vertex_layout, DrawState, PassPipeline, PipelineDesc,
+    PipelineError, Target,
 };
 use super::super::quad::pair_of;
 use super::super::samplers::point;
@@ -538,23 +538,32 @@ fn prepare_surface(
             } else {
                 wgpu::DepthBiasState::default()
             },
+            depth_tested: true,
             ..DrawState::default()
         };
         let (draw, target) = drawn_as(&pass.states, taken, &draw, &target);
-        let built =
-            build_pass_pipeline_drawn(device, &vertex, pixel.as_ref(), true, &target, &draw)
-                .map_err(pipeline_error)
-                .and_then(|pass| {
-                    let entry = entry_of(&vertex_module, naga::ShaderStage::Vertex)
-                        .map_err(pipeline_error)?;
-                    let (attributes, stride) =
-                        vertex_layout(&vertex_module, entry).map_err(pipeline_error)?;
-                    Ok(Built {
-                        pass: Arc::new(pass),
-                        attributes,
-                        stride,
-                    })
-                });
+        let built = build_pass_pipeline(
+            device,
+            &vertex,
+            pixel.as_ref(),
+            &PipelineDesc {
+                target,
+                draw,
+                fed: None,
+            },
+        )
+        .map_err(pipeline_error)
+        .and_then(|pass| {
+            let entry =
+                entry_of(&vertex_module, naga::ShaderStage::Vertex).map_err(pipeline_error)?;
+            let (attributes, stride) =
+                vertex_layout(&vertex_module, entry).map_err(pipeline_error)?;
+            Ok(Built {
+                pass: Arc::new(pass),
+                attributes,
+                stride,
+            })
+        });
         pipelines.insert(key.clone(), built);
     }
     let Built {

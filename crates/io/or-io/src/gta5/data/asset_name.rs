@@ -92,7 +92,7 @@ impl AssetName {
     }
 
     /// The name as parsed, marker included.
-    pub fn as_written(&self) -> String {
+    pub fn to_written_string(&self) -> String {
         match self.marker {
             Some(marker) => format!("{}{marker}", self.base),
             None => self.base.clone(),

@@ -61,7 +61,7 @@ fn files(dir: &Path, list: &[(&str, &[u8])]) -> Vec<PathBuf> {
         .map(|(name, body)| {
             let path = dir.join("drop").join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, or_source::sample::as_a_game_file(name, body)).unwrap();
+            std::fs::write(&path, or_source::sample::build_game_file(name, body)).unwrap();
             path
         })
         .collect()

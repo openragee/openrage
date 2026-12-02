@@ -85,7 +85,7 @@ fn project(dir: &Path, output: Output) -> Project {
 }
 
 fn open(bytes: Vec<u8>, name: &str) -> RpfArchive {
-    RpfArchive::from_bytes_with(Some(name), bytes, Arc::new(NoOpCryptoProvider::new()))
+    RpfArchive::from_bytes_with(bytes, Some(name), Arc::new(NoOpCryptoProvider::new()))
         .unwrap_or_else(|e| panic!("{name} opens: {e}"))
 }
 

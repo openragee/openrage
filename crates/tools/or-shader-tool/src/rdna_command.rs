@@ -218,7 +218,7 @@ fn check(mut args: Vec<String>, out: Option<PathBuf>) -> Result<(), String> {
         std::env::set_var(or_renderer::instance::SOFTWARE_ADAPTER, "1");
     }
     // A backend the app does not draw through is refused here, not half-run.
-    or_renderer::instance::backends_from_env()?;
+    or_renderer::instance::backends_from_env().map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
 
     // The two forms a parent starts its children with; neither is for a person to type.

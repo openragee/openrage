@@ -488,7 +488,7 @@ fn an_edited_archive_reads_back_file_for_file() {
         let big = b"a compressible line of text\n".repeat(5000);
         builder.insert("added.txt", big.clone()).expect("insert");
         let bytes = builder.to_bytes().expect("save");
-        let back = RpfArchive::from_bytes_with(None, bytes, provider.clone()).expect("reopen");
+        let back = RpfArchive::from_bytes_with(bytes, None, provider.clone()).expect("reopen");
         assert!(back.read("added.txt").expect("added") == big);
         for node in nested.nodes.iter().filter(|n| !n.is_dir()) {
             let want = nested.read(node.path()).expect("original");

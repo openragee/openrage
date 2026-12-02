@@ -149,6 +149,23 @@ impl NativeDb {
         self.names.get(&hash)
     }
 
+    /// Names each hash of `other` this list does not name as `other` names it; how many it took.
+    pub fn filled_from(&mut self, other: &NativeDb) -> usize {
+        let mut took = 0usize;
+        for (hash, name) in &other.names {
+            if let std::collections::btree_map::Entry::Vacant(free) = self.names.entry(*hash) {
+                free.insert(name.clone());
+                took += 1;
+            }
+        }
+        took
+    }
+
+    /// The hashes the list names, in order.
+    pub fn hashes(&self) -> impl Iterator<Item = u64> + '_ {
+        self.names.keys().copied()
+    }
+
     /// How many of `program`'s distinct natives this list names.
     pub fn coverage(&self, program: &ScrProgram) -> Coverage {
         let distinct: HashSet<u64> = program.native_hashes().into_iter().collect();

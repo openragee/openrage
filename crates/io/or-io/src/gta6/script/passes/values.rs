@@ -12,6 +12,8 @@ pub(super) mod effects;
 pub(super) mod fold;
 #[path = "values_joins.rs"]
 mod joins;
+#[path = "values_locals.rs"]
+pub(crate) mod locals;
 
 use std::collections::BTreeSet;
 

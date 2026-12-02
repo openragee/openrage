@@ -101,12 +101,15 @@ fn uses_of(blocks: &[Block]) -> HashMap<Var, Uses> {
 }
 
 /// A join that only tests the one value its predecessors hand it: each predecessor tests the value itself, and the join and its variable go.
-// Only where the value is all a predecessor holds, so that what is left is a test or a jump:
-// `a && b` yields its value this way, and the tests then join into that condition.
+// Where the value is all a predecessor holds, what is left is a test or a jump: `a && b` yields
+// its value this way, and the tests then join into that condition. Of two predecessors that
+// hand constants the test tells apart, each may run statements first, with `statements`: it then
+// jumps on, and whether one did is returned.
 // ⚠ The variable must be read by that test alone and assigned by those predecessors alone; an
 // address taken of it counts as a read.
-pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head) {
+pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head, statements: bool) -> bool {
     let n = blocks.len();
+    let mut threaded = false;
     let mut facts: Option<HashMap<Var, Uses>> = None;
     let mut preds: Vec<Vec<BlockId>> = Vec::new();
     let mut dead = vec![false; n];
@@ -139,13 +142,18 @@ pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head) {
         let counted = used.reads == 1 && used.writes as usize == joined.len();
         // A join that leads back to what leads to it is left alone.
         let apart = !joined.contains(&j) && !joined.contains(&then) && !joined.contains(&els);
+        // Each predecessor ends by handing the value; one that runs statements before it hands a constant.
         let handed = joined.iter().all(|p| {
-            let only = matches!(
-                blocks[*p].stmts.as_slice(),
-                [Stmt::Assign { target, .. }] if *target == var
-            );
-            !dead[*p] && only && matches!(&blocks[*p].term, Terminator::Jump(to) if *to == j)
+            let ends = match blocks[*p].stmts.split_last() {
+                Some((Stmt::Assign { target, .. }, [])) => *target == var,
+                Some((Stmt::Assign { target, value }, _)) => {
+                    *target == var && matches!(value, Expr::Const(_))
+                }
+                _ => false,
+            };
+            !dead[*p] && ends && matches!(&blocks[*p].term, Terminator::Jump(to) if *to == j)
         });
+        let busy = joined.iter().any(|p| blocks[*p].stmts.len() > 1);
         let threads = counted && apart && handed && !joined.is_empty();
         if !threads {
             continue;
@@ -159,7 +167,7 @@ pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head) {
         let mut decided = Vec::with_capacity(joined.len());
         let mut sure = true;
         for p in joined {
-            let outcome = match blocks[*p].stmts.first() {
+            let outcome = match blocks[*p].stmts.last() {
                 Some(Stmt::Assign {
                     value: Expr::Const(c),
                     ..
@@ -172,10 +180,15 @@ pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head) {
             };
             decided.push(outcome);
         }
-        if !sure {
+        // Statements stay where they ran only where the two arms then go apart: `if (c) { X; s = 1; }
+        // else s = 0;` and `if (s) T;` is `if (c) { X; T }`. Where both went one way the target
+        // would have two ways in, which a join of the arms had not.
+        let parted = matches!(decided.as_slice(), [Some(one), Some(other)] if one != other);
+        if !sure || (busy && !(parted && statements)) {
             blocks[j].term = Terminator::Branch { cond, then, els };
             continue;
         }
+        threaded |= busy;
         let joined = std::mem::take(&mut preds[j]);
         for (p, outcome) in joined.into_iter().zip(decided) {
             let Some(Stmt::Assign { value, .. }) = blocks[p].stmts.pop() else {
@@ -185,7 +198,7 @@ pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head) {
                 Some(holds) => {
                     let to = if holds { then } else { els };
                     blocks[p].term = Terminator::Jump(to);
-                    if p == ENTRY {
+                    if p == ENTRY || !blocks[p].stmts.is_empty() {
                         lead(&mut preds, p, to);
                         continue;
                     }
@@ -217,6 +230,7 @@ pub(super) fn thread_joins(blocks: &mut Vec<Block>, head: &mut Head) {
         head.vars.remove(&var);
     }
     without(blocks, &dead);
+    threaded
 }
 
 fn is_inner(

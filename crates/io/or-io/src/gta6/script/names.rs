@@ -32,11 +32,18 @@ use crate::gta5::script::natives::{NativeDb, NativeName};
 use crate::gta6::hash::literal_hash64 as murmur_low;
 use crate::hash::literal_string_hash;
 
+#[path = "names_likely.rs"]
+mod likely;
+#[path = "names_natives.rs"]
+pub mod natives;
 #[path = "names_search.rs"]
 pub mod search;
+#[path = "names_slots.rs"]
+pub mod slots;
 #[path = "names_words.rs"]
 pub mod words;
 
+pub use natives::{NativeParameter, NativeSignature, NativeType};
 pub use words::Words;
 
 /// The first line of the vocabulary OpenRage keeps of a GTA VI install, as fields.
@@ -76,6 +83,8 @@ pub struct Names {
     pub texts: HashMap<u32, String>,
     /// The text a 64-bit hash constant is the hash of.
     pub texts64: HashMap<u64, String>,
+    /// The text a 32-bit hash constant is the hash of by a list of likely readings, `None` where two such lists disagree: read only where the likely readings are written.
+    pub likely_texts: HashMap<u32, Option<String>>,
     /// Method names by the hash of the name that a program's method record holds.
     pub method_names: HashMap<u32, String>,
     /// Field names by the hash of the name that a program's field record holds.
@@ -95,6 +104,8 @@ pub struct Names {
     pub words: Arc<Words>,
     /// For each list of `lists`, the words it gave as candidates.
     pub candidates: Vec<usize>,
+    /// For each list of `lists`, the rows it gave as likely texts.
+    pub likely_rows: Vec<usize>,
     /// Enum member names by the enum's type and the member's value as 64 bits, a negative one with its sign.
     pub enum_members: HashMap<(TypeKey, u64), String>,
     /// The values of enums whose values are hashes, by the enum's type and the hash, that a table of texts states: the text of such a hash names its member.
@@ -111,6 +122,12 @@ pub struct Names {
     pub(crate) builtin_type_lists: HashMap<u64, usize>,
     /// What the list being read has given in place of earlier lists' names so far.
     pub(crate) replacing: BTreeMap<usize, usize>,
+    /// The natives list's signatures, read from it on the first lookup.
+    pub(crate) native_signatures: natives::Signatures,
+    /// The slots [`slots::derive`] named down their lines.
+    pub slots: slots::Slots,
+    /// What each program's functions were named by its own decompile, for the calls other programs make of them.
+    pub roles: super::passes::names::across::Roles,
 }
 
 /// Why a names list was refused.
@@ -128,6 +145,9 @@ pub enum NamesError {
     NoLabel { label: String },
 }
 
+/// The column of a table of texts that says its rows are likely readings.
+const LIKELY_COLUMN: &str = "likely";
+
 /// The column of a table of texts that names the enum each row's hash is a value of.
 const ENUM_COLUMN: &str = "enum_type_hash64";
 
@@ -140,6 +160,8 @@ enum Table {
     // ⚠ A vocabulary is large, and one name in thousands of a large one has the 32-bit hash of
     // some program or method by accident: under this column a row is the text of a constant only.
     Texts,
+    /// A column named `text` and one named `likely`: texts of 32-bit hashes that a hash may meet by accident, read as likely readings only.
+    LikelyTexts,
     /// A column named `text` and one named `enum_type_hash64`, at `at`: texts, each the name of the member of that enum whose value is the row's hash.
     EnumTexts { at: usize },
     /// `native_hash64`, `cell`:a native's hash, the index of one of its argument cells, and `Hash`.
@@ -184,6 +206,7 @@ impl Table {
             ("enum_type_hash64", "member") => Table::EnumMembers,
             (first, _) if hash_of(first).is_some() => return Ok(None),
             (first, _) if function_key(first).is_some() => return Ok(None),
+            _ if fields.contains(&"text") && fields.contains(&LIKELY_COLUMN) => Table::LikelyTexts,
             _ if fields.contains(&"text") => match fields.iter().position(|f| *f == ENUM_COLUMN) {
                 Some(at) => Table::EnumTexts { at },
                 None => Table::Texts,
@@ -200,6 +223,8 @@ enum Taken {
     Trusted(usize),
     /// A word of a hashless list, with whether it is new.
     Word(bool),
+    /// A row of a table of likely texts, with how many hashes it newly named.
+    Likely(usize),
 }
 
 impl Names {
@@ -234,6 +259,20 @@ impl Names {
     /// The name of the field at byte `offset` that the type `owner` declares.
     pub fn field(&self, owner: TypeKey, offset: u32) -> Option<&str> {
         self.fields.get(&(owner, offset)).map(String::as_str)
+    }
+
+    /// Takes off each slot name a table of slots read back as derived where `options` derive none, and each likely one where they write no likely slot name.
+    pub fn settled(&mut self, options: &super::Options) {
+        let names = options.on(super::Pass::SlotNames);
+        let likely = names && options.on(super::Pass::SlotLikely);
+        let gone: Vec<(TypeKey, u32)> = (self.slots.places.iter())
+            .filter(|(_, grade)| !names || (!likely && grade.likely()))
+            .map(|(place, _)| *place)
+            .collect();
+        for place in gone {
+            self.slots.places.remove(&place);
+            self.methods.remove(&place);
+        }
     }
 
     /// The name of the method in virtual slot `slot` that the type `owner` declares.
@@ -312,6 +351,13 @@ impl Names {
         let unsure = || self.ambiguous.contains(&(Proof::Folded32, u64::from(hash)));
         let word = || self.words.folded32(hash).filter(|_| !unsure());
         listed.or_else(word).filter(|_| large)
+    }
+
+    /// [`Names::text`], or else the one text a list of likely readings gives `hash`; for where the likely readings are written.
+    pub fn likely_text(&self, hash: u32) -> Option<&str> {
+        let unsure = self.ambiguous.contains(&(Proof::Folded32, u64::from(hash)));
+        let likely = || likely::text(&self.likely_texts, hash).filter(|_| !unsure);
+        self.text(hash).or_else(likely)
     }
 
     /// The one text the 64-bit constant `hash` is the hash of; `None` for a value that fits 32 bits.
@@ -449,6 +495,10 @@ impl Names {
                          its own hashes are found to be)"
                     )
                 }
+                _ if self.likely_rows.get(n).is_some_and(|rows| *rows > 0) => format!(
+                    "`{label}` ({} likely text(s), guesses a hash may meet by chance)",
+                    self.likely_rows.get(n).copied().unwrap_or(0)
+                ),
                 Some((proved, trusted)) => format!(
                     "`{label}` ({proved} row(s) proved by their hash, {trusted} on trust{})",
                     self.in_place(n)
@@ -494,7 +544,7 @@ impl Names {
             what,
         };
         let (mut proved, mut trusted, mut named) = (0usize, 0usize, 0usize);
-        let mut words = 0usize;
+        let (mut words, mut likely) = (0usize, 0usize);
         let mut table = Table::Names;
         let mut first_row = true;
         self.replacing.clear();
@@ -530,9 +580,13 @@ impl Names {
                     words += 1;
                     named += usize::from(new);
                 }
+                Taken::Likely(new) => {
+                    likely += 1;
+                    named += new;
+                }
             }
         }
-        if proved + trusted + words == 0 {
+        if proved + trusted + words + likely == 0 {
             return Err(NamesError::Empty {
                 label: label.to_owned(),
             });
@@ -540,6 +594,8 @@ impl Names {
         // At the list's own place in `lists`, whatever was pushed there with no entry before.
         self.candidates.resize(self.lists.len(), 0);
         self.candidates.push(words);
+        self.likely_rows.resize(self.lists.len(), 0);
+        self.likely_rows.push(likely);
         self.replaced.resize(self.lists.len(), BTreeMap::new());
         self.replaced.push(std::mem::take(&mut self.replacing));
         self.lists.push(label.to_owned());
@@ -560,6 +616,7 @@ impl Names {
                 None => return self.names_row(fields, false),
             },
             Table::Texts => return self.names_row(fields, true),
+            Table::LikelyTexts => return likely::row(&mut self.likely_texts, fields),
             Table::EnumTexts { at } => {
                 let rest: Vec<&str> = (fields.iter().enumerate())
                     .filter(|(n, _)| *n != at)
@@ -629,7 +686,14 @@ impl Names {
                     return Err(format!("`{name}` is not a name"));
                 }
                 let key = (TypeKey(owner), slot);
-                put(&mut self.methods, key, name).map_err(|held| again(name, held))?
+                let new = put(&mut self.methods, key, name).map_err(|held| again(name, held))?;
+                // ⚠ A name the table says was derived keeps its grade: a likely one stays a likely reading.
+                // Another table of slots may hold other words there: a list's word, then.
+                let grade = slots::Grade::of_table(field(3)).flatten();
+                if let (true, Some(grade)) = (new, grade) {
+                    self.slots.places.insert(key, grade);
+                }
+                new
             }
             Table::Builtins => {
                 let (Some(ty), Some(method), path) = (index(0), index(1), field(2)) else {
@@ -931,6 +995,17 @@ impl Names {
             }
         }
         best
+    }
+
+    /// The natives of `lists` as one list: [`Names::best_natives`]' list, each hash it leaves unnamed named as the first other list to name it does; `None` where no list names any of `hashes`.
+    // ⚠ A list reads no entry whose name is only its hash: such a hash is another list's to name.
+    pub fn merged_natives(lists: &[NativeDb], hashes: &BTreeSet<u64>) -> Option<NativeDb> {
+        let (best, _) = Names::best_natives(lists, hashes)?;
+        let mut merged = best.clone();
+        for list in lists.iter().filter(|list| !std::ptr::eq(*list, best)) {
+            merged.filled_from(list);
+        }
+        Some(merged)
     }
 }
 

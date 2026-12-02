@@ -4,9 +4,14 @@
 //! ⚠ The second writes statements twice, which nothing else in the pass does: a tail of at most
 //! [`TAIL`] simple statements and the statement that leaves, copied to each `goto` that names it.
 //! Each path still runs one copy and then leaves as the tail did, so what runs is what ran.
+//!
+//! The pass `tails` adds [`landed`]: a `goto` to code that leaves after at most [`LANDED`] simple
+//! statements with no call, followed through the ends of lists, `break`s of other constructs and
+//! jumps, is that code.
 
 use std::collections::HashMap;
 
+use crate::gta6::script::ir::{self, Expr};
 use crate::gta6::script::tree::{Label, Stmt};
 
 use super::leaves;
@@ -216,3 +221,362 @@ pub(super) fn copied(body: &mut Vec<Stmt>, named: &mut HashMap<Label, u32>) -> b
     });
     true
 }
+
+/// The simple statements with no call a `goto` may be written as under the pass `tails`, before the statement that leaves.
+pub(crate) const LANDED: usize = 3;
+
+/// What the header says of the copies the pass `tails` writes.
+pub(crate) const LANDED_SAID: &str = "a jump to code of at most 3 statements with no call \
+                                       that then leaves, or runs on to where the jump would, \
+                                       is written as a copy of that code, ending as it ends, \
+                                       where the jump stood";
+
+/// The steps one copy may follow, through ends of lists and jumps, before it is given up.
+const STEPS: usize = 64;
+
+/// How a list of [`Lists`] is entered, and so where control goes once it runs off its end.
+#[derive(Clone, Copy)]
+enum Up {
+    /// The function's body.
+    Top,
+    /// An arm of the `if` at `at` of list `parent`.
+    Arm { parent: usize, at: usize },
+    /// The body of the loop numbered `looped`.
+    Body { looped: u32 },
+    /// A body of the switch at `at` of list `parent`; `next` is the list of the body after it.
+    Case {
+        parent: usize,
+        at: usize,
+        next: Option<usize>,
+    },
+}
+
+/// Every list of a body, numbered as they are pushed: the same tree numbers alike each time.
+struct Lists<'a> {
+    lists: Vec<(&'a [Stmt], Up, u32, u32)>,
+    /// Where each loop and switch stands, by [`each_list`]'s numbers.
+    constructs: HashMap<u32, (usize, usize)>,
+    labels: HashMap<Label, (usize, usize)>,
+}
+
+impl<'a> Lists<'a> {
+    fn of(body: &'a [Stmt]) -> Lists<'a> {
+        let mut lists: Vec<(&'a [Stmt], Up, u32, u32)> = vec![(body, Up::Top, 0, 0)];
+        let mut constructs = HashMap::new();
+        let mut labels = HashMap::new();
+        let mut next = 1u32;
+        let mut work = vec![0usize];
+        while let Some(id) = work.pop() {
+            let (list, _, brk, cont) = lists[id];
+            for (at, stmt) in list.iter().enumerate() {
+                match stmt {
+                    Stmt::Label(label) => {
+                        labels.insert(*label, (id, at));
+                    }
+                    Stmt::If { then, els, .. } => {
+                        for arm in [then, els] {
+                            lists.push((arm, Up::Arm { parent: id, at }, brk, cont));
+                            work.push(lists.len() - 1);
+                        }
+                    }
+                    Stmt::Switch { cases, .. } => {
+                        let switch = next;
+                        next += 1;
+                        constructs.insert(switch, (id, at));
+                        let first = lists.len();
+                        for (k, case) in cases.iter().enumerate() {
+                            let next = (k + 1 < cases.len()).then_some(first + k + 1);
+                            let up = Up::Case {
+                                parent: id,
+                                at,
+                                next,
+                            };
+                            lists.push((&case.body, up, switch, cont));
+                            work.push(lists.len() - 1);
+                        }
+                    }
+                    Stmt::While { body, .. }
+                    | Stmt::DoWhile { body, .. }
+                    | Stmt::For { body, .. } => {
+                        let looped = next;
+                        next += 1;
+                        constructs.insert(looped, (id, at));
+                        lists.push((body, Up::Body { looped }, looped, looped));
+                        work.push(lists.len() - 1);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Lists {
+            lists,
+            constructs,
+            labels,
+        }
+    }
+
+    /// Where control goes once it runs off `list` from `at`: the first statement it comes to, `None` where it goes round a loop or leaves the function.
+    fn settled(&self, mut list: usize, mut at: usize) -> Option<(usize, usize)> {
+        for _ in 0..STEPS {
+            let (stmts, up, ..) = *self.lists.get(list)?;
+            if at < stmts.len() {
+                return Some((list, at));
+            }
+            (list, at) = match up {
+                Up::Arm { parent, at: of } => (parent, of + 1),
+                Up::Case {
+                    next: Some(next), ..
+                } => (next, 0),
+                Up::Case { parent, at: of, .. } => (parent, of + 1),
+                Up::Body { .. } | Up::Top => return None,
+            };
+        }
+        None
+    }
+
+    /// What a `goto label` standing where a `break` leaves `brk` and a `continue` goes round `cont` is written as: the code at the label, through ends of lists and jumps, up to a statement that leaves alike from there, or up to `next`, where control goes from the `goto` once it runs on.
+    fn copy(
+        &self,
+        label: Label,
+        (brk, cont): (u32, u32),
+        next: Option<(usize, usize)>,
+        void: bool,
+    ) -> Option<Vec<Stmt>> {
+        let (mut list, mut at) = *self.labels.get(&label)?;
+        let mut out: Vec<Stmt> = Vec::new();
+        for _ in 0..STEPS {
+            // The code comes to where the `goto` would run on to: the copy runs on there too.
+            if next == Some((list, at)) {
+                return Some(out);
+            }
+            let (stmts, up, here_brk, here_cont) = *self.lists.get(list)?;
+            let Some(stmt) = stmts.get(at) else {
+                // Run off the end of the list.
+                match up {
+                    Up::Top if void => out.push(Stmt::Return(None)),
+                    Up::Top => return None,
+                    Up::Arm { parent, at: of } => {
+                        (list, at) = (parent, of + 1);
+                        continue;
+                    }
+                    Up::Body { looped } if looped == cont => out.push(Stmt::Continue),
+                    Up::Body { .. } => return None,
+                    Up::Case {
+                        next: Some(next), ..
+                    } => {
+                        (list, at) = (next, 0);
+                        continue;
+                    }
+                    Up::Case { parent, at: of, .. } => {
+                        (list, at) = (parent, of + 1);
+                        continue;
+                    }
+                }
+                return Some(out);
+            };
+            match stmt {
+                Stmt::Label(_) => at += 1,
+                Stmt::Simple(simple) if out.len() < LANDED && !calls(simple) => {
+                    out.push(stmt.clone());
+                    at += 1;
+                }
+                Stmt::Return(value) if value.as_ref().is_none_or(|v| !makes(v)) => {
+                    out.push(stmt.clone());
+                    return Some(out);
+                }
+                Stmt::Unreachable => {
+                    out.push(Stmt::Unreachable);
+                    return Some(out);
+                }
+                Stmt::Break if here_brk == brk => {
+                    out.push(Stmt::Break);
+                    return Some(out);
+                }
+                // A `break` that leaves another construct goes on past it.
+                Stmt::Break => {
+                    (list, at) = self.constructs.get(&here_brk).map(|(l, a)| (*l, a + 1))?
+                }
+                Stmt::Continue if here_cont == cont => {
+                    out.push(Stmt::Continue);
+                    return Some(out);
+                }
+                Stmt::Goto(next) => (list, at) = *self.labels.get(next)?,
+                _ => return None,
+            }
+        }
+        None
+    }
+}
+
+/// Whether evaluating `e` calls or makes an object.
+fn makes(e: &Expr) -> bool {
+    let mut found = false;
+    e.walk(&mut |node| {
+        found |= matches!(
+            node,
+            Expr::Call { .. } | Expr::NewObject(_) | Expr::NewArray { .. }
+        )
+    });
+    found
+}
+
+fn calls(stmt: &ir::Stmt) -> bool {
+    let mut found = false;
+    stmt.each_expr(&mut |e| found |= makes(e));
+    found
+}
+
+/// Calls `f` on every list of `body` by the numbers [`Lists::of`] gives them.
+fn each_numbered(body: &mut Vec<Stmt>, mut f: impl FnMut(usize, &mut Vec<Stmt>)) {
+    let mut count = 1usize;
+    let mut work: Vec<(usize, &mut Vec<Stmt>)> = vec![(0, body)];
+    while let Some((id, list)) = work.pop() {
+        f(id, &mut *list);
+        for stmt in list {
+            let lists: Vec<&mut Vec<Stmt>> = match stmt {
+                Stmt::If { then, els, .. } => vec![then, els],
+                Stmt::Switch { cases, .. } => cases.iter_mut().map(|case| &mut case.body).collect(),
+                Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => {
+                    vec![body]
+                }
+                _ => Vec::new(),
+            };
+            for list in lists {
+                work.push((count, list));
+                count += 1;
+            }
+        }
+    }
+}
+
+/// Labels and `goto`s in `stmt`, counted by label.
+fn jumps(stmt: &Stmt, gotos: &mut Vec<Label>) -> bool {
+    let mut labelled = false;
+    let mut work = vec![stmt];
+    while let Some(stmt) = work.pop() {
+        match stmt {
+            Stmt::Label(_) => labelled = true,
+            Stmt::Goto(label) => gotos.push(*label),
+            Stmt::If { then, els, .. } => work.extend(then.iter().chain(els)),
+            Stmt::Switch { cases, .. } => work.extend(cases.iter().flat_map(|case| &case.body)),
+            Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => {
+                work.extend(body)
+            }
+            // What a construct holds is not looked into: it may hold a label.
+            Stmt::Sugar(_) => labelled = true,
+            _ => {}
+        }
+    }
+    labelled
+}
+
+/// Drops what stands between a statement that leaves and the next label a `goto` names, where it holds no label; whether any went.
+fn unreached(body: &mut Vec<Stmt>, named: &mut HashMap<Label, u32>) -> bool {
+    let mut changed = false;
+    let mut work: Vec<&mut Vec<Stmt>> = vec![body];
+    while let Some(list) = work.pop() {
+        let mut out: Vec<Stmt> = Vec::with_capacity(list.len());
+        let mut dead = false;
+        for stmt in list.drain(..) {
+            if let Stmt::Label(label) = &stmt {
+                dead &= named.get(label).copied().unwrap_or(0) == 0;
+            }
+            let mut gotos = Vec::new();
+            let held = jumps(&stmt, &mut gotos);
+            if dead && !matches!(stmt, Stmt::Label(_)) && !held {
+                for label in gotos {
+                    if let Some(count) = named.get_mut(&label) {
+                        *count = count.saturating_sub(1);
+                    }
+                }
+                changed = true;
+                continue;
+            }
+            // A construct entered by a label inside it may run off into what follows.
+            dead = match held && !matches!(stmt, Stmt::Label(_)) {
+                true => leaves(&stmt),
+                false => dead || leaves(&stmt),
+            };
+            out.push(stmt);
+        }
+        *list = out;
+        for stmt in list.iter_mut() {
+            work.extend(super::nested(stmt));
+        }
+    }
+    changed
+}
+
+/// Writes each `goto` whose label leads, through at most [`LANDED`] simple statements with no call, to a statement that leaves alike from where the `goto` stands, or to where the `goto` would run on to, as a copy of that code; whether one was written.
+// Every path still runs one copy of each statement and leaves as it did: a `break` or a
+// `continue` only where it leaves the same construct from the `goto`, a `break` of another
+// construct followed to what comes after it, and the end of a list to where its construct goes
+// on. ⚠ The statements are written twice, which the header says; code no jump reaches any more
+// is then dropped.
+pub(super) fn landed(body: &mut Vec<Stmt>, named: &mut HashMap<Label, u32>, void: bool) -> bool {
+    let mut copies: HashMap<(usize, usize), Vec<Stmt>> = HashMap::new();
+    {
+        let lists = Lists::of(body);
+        for (id, (list, _, brk, cont)) in lists.lists.iter().enumerate() {
+            for (at, stmt) in list.iter().enumerate() {
+                if let Stmt::Goto(label) = stmt {
+                    let next = lists.settled(id, at + 1);
+                    if let Some(copy) = lists.copy(*label, (*brk, *cont), next, void) {
+                        copies.insert((id, at), copy);
+                    }
+                }
+            }
+        }
+    }
+    if copies.is_empty() {
+        return false;
+    }
+    each_numbered(body, |id, list| {
+        if !(0..list.len()).any(|at| copies.contains_key(&(id, at))) {
+            return;
+        }
+        let mut out: Vec<Stmt> = Vec::with_capacity(list.len());
+        for (at, stmt) in list.drain(..).enumerate() {
+            match (copies.remove(&(id, at)), &stmt) {
+                (Some(copy), Stmt::Goto(label)) => {
+                    if let Some(count) = named.get_mut(label) {
+                        *count = count.saturating_sub(1);
+                    }
+                    out.extend(copy);
+                }
+                _ => out.push(stmt),
+            }
+        }
+        *list = out;
+    });
+    for _ in 0..STEPS {
+        let mut changed = unreached(body, named);
+        changed |= dropped_labels(body, named);
+        if !changed {
+            break;
+        }
+    }
+    true
+}
+
+/// Drops each label no `goto` names; whether one went.
+fn dropped_labels(body: &mut Vec<Stmt>, named: &HashMap<Label, u32>) -> bool {
+    let mut changed = false;
+    let mut work: Vec<&mut Vec<Stmt>> = vec![body];
+    while let Some(list) = work.pop() {
+        let before = list.len();
+        list.retain(|stmt| match stmt {
+            Stmt::Label(label) => named.get(label).copied().unwrap_or(0) > 0,
+            _ => true,
+        });
+        changed |= list.len() != before;
+        for stmt in list.iter_mut() {
+            work.extend(super::nested(stmt));
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+#[path = "structure_tails_tests.rs"]
+mod tests;

@@ -69,7 +69,7 @@ pub(super) struct Settle {
 }
 
 /// Whether `value` is made of cleared cells alone.
-fn blank(value: &Expr, zeros: &BTreeSet<Var>) -> bool {
+pub(super) fn blank(value: &Expr, zeros: &BTreeSet<Var>) -> bool {
     let mut blank = true;
     value.walk(&mut |node| {
         blank &= match node {
@@ -435,7 +435,7 @@ struct Stub {
 }
 
 /// The simple statement `stmt` is: itself, or the one statement a group of one holds, which is what the group lowers to.
-fn simple_of(stmt: &tree::Stmt) -> Option<&Stmt> {
+pub(super) fn simple_of(stmt: &tree::Stmt) -> Option<&Stmt> {
     match stmt {
         tree::Stmt::Simple(simple) => Some(simple),
         tree::Stmt::Sugar(sugar) => match &**sugar {
@@ -450,7 +450,7 @@ fn simple_of(stmt: &tree::Stmt) -> Option<&Stmt> {
 }
 
 /// What the variables assigned by `stmts` hold of the machine where the last of them has run.
-fn held_after<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Held {
+pub(super) fn held_after<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Held {
     let mut held = Held::of(reach);
     for stmt in stmts {
         if let Stmt::Assign { target, value } = stmt {
@@ -474,7 +474,7 @@ fn held_after<'a>(stmts: impl Iterator<Item = &'a Stmt>, reach: Reach) -> Held {
 /// Whether `task` is what a function of the scripts hands back given the builder's address and nothing else: the builder's task, asked of it.
 // ⚠ A builder whose task is of a result has its task made by such a function, and not read out of
 // the builder: the call runs where the `return` stands, once on each way out.
-fn asked_of_builder(task: &Expr, held: &Held) -> bool {
+pub(super) fn asked_of_builder(task: &Expr, held: &Held) -> bool {
     match unwide(task) {
         Expr::Call {
             callee: Callee::Local { .. } | Callee::Import { .. },
@@ -585,7 +585,7 @@ fn stub(f: &tree::Function) -> Option<Stub> {
 }
 
 /// The step function a start function calls: one of two parameters and no result whose body only calls a function of its program with the second, the machine's address.
-fn started(f: &tree::Function) -> Option<u32> {
+pub(super) fn started(f: &tree::Function) -> Option<u32> {
     let head = &f.head;
     if head.params != 2 || head.returns != Returns::Void || head.incomplete.is_some() {
         return None;
@@ -754,6 +754,9 @@ impl Move<'_> {
                                 | Sugar::SwitchOn { .. }
                                 | Sugar::Event { .. }
                                 | Sugar::Cached { .. }
+                                | Sugar::Inlined { .. }
+                                | Sugar::Tail { .. }
+                                | Sugar::InlinedForeach { .. }
                         );
                         if let Sugar::Try { catches, .. } = &mut **sugar {
                             for caught in catches.iter_mut() {
@@ -1043,7 +1046,7 @@ pub(super) fn names_in(body: &[tree::Stmt], program: u32, named: &mut BTreeMap<u
 }
 
 /// Whether a body is no more than what the compiler writes in a state machine's other methods: one store or call, and nothing else but a `return`.
-fn compilers_own(body: &[tree::Stmt]) -> bool {
+pub(super) fn compilers_own(body: &[tree::Stmt]) -> bool {
     let body = match body.split_last() {
         Some((tree::Stmt::Return(None), rest)) => rest,
         _ => body,
@@ -1059,14 +1062,16 @@ fn compilers_own(body: &[tree::Stmt]) -> bool {
 }
 
 /// Whether `class` is a state machine whose step function is read into its kick-off, the rest of it the compiler's, and none of its methods named outside it.
+// ⚠ A class nested in the machine holds code of the method, a lambda's, that nothing else writes:
+// the machine goes only where `nested` lets that class stay written where the machine stood.
 fn hidden_machine(
     class: &Class,
     steps: &BTreeSet<u32>,
     named: &BTreeMap<u32, u32>,
     program: u32,
+    nested: bool,
 ) -> bool {
-    // ⚠ A class nested in the machine holds code of the method, a lambda's, that nothing else writes.
-    if class.kind != ClassKind::StateMachine || !class.nested.is_empty() {
+    if class.kind != ClassKind::StateMachine || (!nested && !class.nested.is_empty()) {
         return false;
     }
     let mut own: BTreeMap<u32, u32> = BTreeMap::new();
@@ -1089,7 +1094,7 @@ fn hidden_machine(
 /// What of `f` the source level writes as code: an await as the statements it shows, and nothing of what it hides.
 // ⚠ An await's suspend and resume are the machine's own code, which names the machine: the source
 // writes `await` in their place.
-fn written(f: &tree::Function) -> tree::Function {
+pub(super) fn written(f: &tree::Function) -> tree::Function {
     let mut f = f.clone();
     let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
     while let Some(list) = work.pop() {
@@ -1120,23 +1125,62 @@ fn written(f: &tree::Function) -> tree::Function {
 // A method that awaits may name the machine through the fields of it alone: those readings are
 // taken off it, and it reads the bytes of the local the machine is in, as its code does.
 pub fn hide_machines(unit: &mut Unit, steps: &BTreeSet<u32>) -> usize {
-    hide_reached(unit, steps, &|_| false, &|_| false)
+    hide_reached(unit, steps, &|_| false, &|_| false, false)
 }
 
 /// [`hide_machines`] in a program of `project`: where another program imports it, only the machines none of whose methods, start functions or type the project says another may reach; how many it took out.
 // ⚠ Each answer of the project is `true` where it is not proved false. A program the project does
-// not hold may be named by any other, and keeps every machine.
-pub fn hide_machines_in(unit: &mut Unit, steps: &BTreeSet<u32>, project: &Project) -> usize {
+// not hold may be named by any other, and keeps every machine. `newer`, the `async-locals` pass:
+// what every program agreed of the methods called across them counts, a type named only by an id
+// no table resolves is named by no text, and a machine with a class nested in it may go.
+pub fn hide_machines_in(
+    unit: &mut Unit,
+    steps: &BTreeSet<u32>,
+    project: &Project,
+    newer: bool,
+) -> usize {
     let program = unit.program;
     if !project.programs.contains_key(&program) {
         return 0;
     }
     if print::unimported(program, project) {
-        return hide_machines(unit, steps);
+        return hide_reached(unit, steps, &|_| false, &|_| false, newer);
     }
-    let reached = |at: u32| project.reached_from_outside(FunctionKey::new(program, at));
-    let named = |key: TypeKey| project.type_named_outside(key);
-    hide_reached(unit, steps, &reached, &named)
+    if !newer {
+        let reached = |at: u32| project.reached_from_outside(FunctionKey::new(program, at));
+        let named = |key: TypeKey| project.type_named_outside(key);
+        return hide_reached(unit, steps, &reached, &named, false);
+    }
+    // A step read into its kick-off, every call of which elsewhere every program agreed is the
+    // kick-off's call: what those calls reached and named is out of sight there.
+    let kicked = |key: FunctionKey| {
+        (project.outside.asyncs.methods.get(&key)).is_some_and(|method| method.kick.is_some())
+    };
+    let reached = |at: u32| {
+        let key = FunctionKey::new(program, at);
+        project.reached_from_outside(key) && !kicked(key)
+    };
+    let agreed: BTreeSet<u32> = (project.outside.asyncs.methods.values())
+        .filter(|method| method.kick.is_some() && method.unseen)
+        .filter(|method| method.step.program() == program)
+        .map(|method| method.step.at())
+        .collect();
+    let mut unseen: BTreeSet<TypeKey> = BTreeSet::new();
+    let mut open: Vec<&Class> = unit.classes.iter().collect();
+    while let Some(class) = open.pop() {
+        let at = |method: &Method| method.function.head.at;
+        if class
+            .methods
+            .iter()
+            .any(|method| agreed.contains(&at(method)))
+        {
+            unseen.insert(class.key);
+        }
+        open.extend(&class.nested);
+    }
+    // ⚠ What is written of code that names a type by an id no table resolves never says the type.
+    let named = |key: TypeKey| project.outside.type_seen(key) && !unseen.contains(&key);
+    hide_reached(unit, steps, &reached, &named, true)
 }
 
 /// [`hide_machines`], keeping each machine a method of which, by offset, `reached` says another program may reach, or whose type `named` says another may name, and each start function `reached` names.
@@ -1145,11 +1189,12 @@ pub(super) fn hide_reached(
     steps: &BTreeSet<u32>,
     reached: &dyn Fn(u32) -> bool,
     named: &dyn Fn(TypeKey) -> bool,
+    nested: bool,
 ) -> usize {
     if steps.is_empty() {
         return 0;
     }
-    let (hide, starts) = unwritten(unit, steps, reached, named);
+    let (hide, starts) = unwritten(unit, steps, reached, named, nested);
     if hide.is_empty() {
         return 0;
     }
@@ -1163,8 +1208,17 @@ pub(super) fn hide_reached(
     let mut work: Vec<&mut Vec<Class>> = vec![&mut unit.classes];
     while let Some(list) = work.pop() {
         let before = list.len();
-        list.retain(|class| !goes(class, &hide));
+        // ⚠ A class nested in the machine holds code of the method, a lambda's: it stays written, where the machine stood.
+        let mut kept: Vec<Class> = Vec::new();
+        list.retain_mut(|class| match goes(class, &hide, nested) {
+            true => {
+                kept.append(&mut class.nested);
+                false
+            }
+            false => true,
+        });
         hidden = hidden.saturating_add(before - list.len());
+        list.extend(kept);
         for class in list {
             class.methods.retain(|method| !gone(method));
             for method in &mut class.methods {
@@ -1178,14 +1232,16 @@ pub(super) fn hide_reached(
 
 /// Whether `method` may be a start function that goes with its machine: one only a call or a reference by its offset reaches, which [`names_in`] counts.
 // ⚠ A method that fills a virtual slot is called through the slot, by no offset.
-fn starter(method: &Method) -> bool {
+pub(super) fn starter(method: &Method) -> bool {
     method.slot.is_none() && method.role == Role::Method
 }
 
 /// Whether `class` is a machine [`hide_machines`] leaves out: one of the types `hide` holds, and a machine as [`hidden_machine`] takes one.
 // ⚠ By its key alone a class that only shares the key would go too.
-fn goes(class: &Class, hide: &BTreeSet<TypeKey>) -> bool {
-    class.kind == ClassKind::StateMachine && class.nested.is_empty() && hide.contains(&class.key)
+fn goes(class: &Class, hide: &BTreeSet<TypeKey>, nested: bool) -> bool {
+    class.kind == ClassKind::StateMachine
+        && (nested || class.nested.is_empty())
+        && hide.contains(&class.key)
 }
 
 /// What one method names of the program's types: the class it is written in, `None` for a function of the program, whether it has a receiver, and the types its text names.
@@ -1209,6 +1265,7 @@ fn unwritten(
     steps: &BTreeSet<u32>,
     reached: &dyn Fn(u32) -> bool,
     outside: &dyn Fn(TypeKey) -> bool,
+    nested: bool,
 ) -> (BTreeSet<TypeKey>, BTreeSet<u32>) {
     let program = unit.program;
     let mut named: BTreeMap<u32, u32> = BTreeMap::new();
@@ -1282,21 +1339,34 @@ fn unwritten(
             naming.start = None;
         }
     }
+    let at = |method: &Method| method.function.head.at;
+    let joined = |class: &Class| {
+        class
+            .methods
+            .iter()
+            .any(|method| steps.contains(&at(method)))
+    };
     let hide: BTreeSet<TypeKey> = classes
         .iter()
-        .filter(|class| hidden_machine(class, steps, &named, program))
-        .filter(|class| unnamed_outside(class, &typed, &namings))
-        .filter(|class| !outside(class.key))
         .filter(|class| {
-            let at = |method: &Method| method.function.head.at;
-            !class.methods.iter().any(|method| reached(at(method)))
+            let why = match () {
+                _ if !hidden_machine(class, steps, &named, program, nested) => "a method of it is named or is more than the compiler's",
+                _ if !unnamed_outside(class, &typed, &namings) => "code written outside it names its type",
+                _ if outside(class.key) => "another program may name its type",
+                _ if class.methods.iter().any(|method| reached(at(method))) => "another program may reach a method of it",
+                _ => return true,
+            };
+            if class.kind == ClassKind::StateMachine && joined(class) {
+                tracing::debug!(program, ty = ?class.key, why, "a machine read into its kick-off is written");
+            }
+            false
         })
         .map(|class| class.key)
         .collect();
     // The step functions of the machines that go, each of the class it is a method of.
     let gone: BTreeSet<u32> = classes
         .iter()
-        .filter(|class| goes(class, &hide))
+        .filter(|class| goes(class, &hide, nested))
         .flat_map(|class| class.methods.iter().map(|method| method.function.head.at))
         .collect();
     let starts = uncalled
@@ -1344,7 +1414,7 @@ fn through_fields(method: &Method, receiver: bool, key: TypeKey) -> bool {
 }
 
 /// Whether a body holds an await.
-fn awaits(body: &[tree::Stmt]) -> bool {
+pub(super) fn awaits(body: &[tree::Stmt]) -> bool {
     let mut found = false;
     tree::each_sugar(body, &mut |sugar| {
         found |= matches!(sugar, Sugar::Await { .. });
@@ -1362,7 +1432,7 @@ fn field_group(stmt: &tree::Stmt, owners: &BTreeSet<TypeKey>) -> bool {
 
 /// Takes off `body`, at every depth, each reading of a field of one of `owners`: what is left is what each reading stood for.
 // A reading changes no value and no effect: the body runs as it did.
-fn unfielded(body: &mut Vec<tree::Stmt>, owners: &BTreeSet<TypeKey>) {
+pub(super) fn unfielded(body: &mut Vec<tree::Stmt>, owners: &BTreeSet<TypeKey>) {
     // An explicit stack: a body nests as deep as its listing does.
     let mut work: Vec<&mut Vec<tree::Stmt>> = vec![body];
     while let Some(list) = work.pop() {

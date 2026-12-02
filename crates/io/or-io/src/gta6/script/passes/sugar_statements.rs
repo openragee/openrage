@@ -26,8 +26,13 @@ mod guards;
 #[path = "sugar_statements_enumerators.rs"]
 mod enumerators;
 
+#[path = "sugar_statements_lists.rs"]
+mod lists;
+
 pub use enumerators::enumerated;
+pub(crate) use enumerators::UNDISPOSED;
 pub use guards::protected;
+pub use lists::listed;
 
 /// The names this file's rewrites are switched by.
 pub const PASSES: &[Pass] = &[Pass::Foreach, Pass::Using, Pass::Lock, Pass::Try, Pass::For];
@@ -54,6 +59,8 @@ pub struct Found {
     pub enumerators: usize,
     /// Loops over an enumerator held in place read as `foreach`.
     pub held: usize,
+    /// Loops over a list whose enumerator the compiler inlined read as `foreach`.
+    pub lists: usize,
     /// Loops with the head of one of those that a safety condition left as they were.
     pub refused: usize,
     /// Those of `arrays` whose element was read in place, and is now an item made for it.
@@ -246,6 +253,24 @@ fn loops(
                 }
                 None => found.refused += 1,
             }
+        } else if let Some(listed) = (cx.options.on(Pass::ListForeach))
+            .then(|| lists::found(list.as_slice(), at, scope))
+            .flatten()
+        {
+            let item = listed.made.as_ref().and_then(|_| scope.item_var(items));
+            match (&listed.made, item) {
+                (Some(_), None) => found.refused += 1,
+                (made, item) => {
+                    if let Some(first) = lists::fold(list, &listed, item) {
+                        if let (Some(read), Some(item)) = (made, item) {
+                            let name = item_name(scope.head, items);
+                            items.push((item, lists::item_info(read, name)));
+                        }
+                        at = first;
+                        found.lists += 1;
+                    }
+                }
+            }
         } else if let Some(shape) = enumerators::shape(list.as_slice(), at, scope.head.program) {
             let made = match enumerators::proved(list.as_slice(), at, &shape, scope) {
                 true => enumerators::fold(list, at),
@@ -336,6 +361,10 @@ struct Scope<'a> {
     pairs: BTreeMap<TypeKey, BTreeSet<(FunctionKey, FunctionKey, enumerators::Read)>>,
     /// The variables the function names that take more than one cell: the only ones that cover another.
     wide: Vec<Var>,
+    /// How often the function names each variable: assigned, read, or its address taken.
+    occurs: BTreeMap<Var, usize>,
+    /// How often the loops over a list whose enumerator the compiler inlined name each variable only their shape names.
+    shaped: BTreeMap<Var, usize>,
 }
 
 impl<'a> Scope<'a> {
@@ -382,6 +411,8 @@ impl<'a> Scope<'a> {
             enumerated,
             pairs,
             wide: Vec::new(),
+            occurs: lists::occurrences(body),
+            shaped: lists::shaped_occurrences(body),
         };
         let wide: Vec<Var> = (scope.uses.keys())
             .copied()

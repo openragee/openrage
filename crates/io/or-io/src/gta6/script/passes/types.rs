@@ -22,7 +22,6 @@ mod kinds;
 #[path = "types_objects.rs"]
 mod objects;
 
-pub(crate) use kinds::listed_wide;
 use kinds::Lat;
 
 /// Expressions nested deeper than this leave their function as the pass found it.
@@ -66,7 +65,11 @@ pub fn run_in(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
         loose: HashSet::new(),
         frame: around.kinds.then(|| Frame::of(f)),
     };
+    let first = around.widened_ints.then(|| Consumed::of(&typing.facts));
     typing.infer(&f.cfg);
+    if let Some(first) = first {
+        typing.likely_ints(&f.cfg, &first);
+    }
     typing.settle(&f.cfg);
     typing.loosen(&f.cfg);
     for block in &mut f.cfg.blocks {
@@ -96,6 +99,14 @@ struct Around<'a> {
     returned: Lat,
     /// The parameter cells every call of the function passes an `int` widened by its sign, where `interproc` is on.
     widened: Option<&'a BTreeSet<u32>>,
+    /// The parameter cells the project types by every call of the function, where `interproc` is on: each widened as its signature's kind.
+    handed: Option<(&'a BTreeSet<u32>, &'a Signature)>,
+    /// Of those, the cells typed only on a natives list's word.
+    stated: Option<&'a BTreeSet<u32>>,
+    /// `native-types` is on: a handle a natives list states of one cell is an `int`.
+    natives: bool,
+    /// `widened-ints` and `interproc` are on: a parameter every call hands an `int` widened by its sign, which nothing in the function reads as another kind, is the `int` it most likely is.
+    widened_ints: bool,
 }
 
 impl<'a> Around<'a> {
@@ -110,16 +121,34 @@ impl<'a> Around<'a> {
             runtime: cx.options.on(Pass::Runtime),
             returned: Lat::None,
             widened: None,
+            handed: None,
+            stated: None,
+            natives: cx.options.on(Pass::NativeTypes),
+            widened_ints: cx.options.on(Pass::WidenedInts) && cx.options.on(Pass::Interproc),
         };
         if around.interproc {
             let own = FunctionKey::new(head.program, head.at);
             around.widened = cx.project.widened.get(&own);
+            let signature = cx.project.signatures.get(&own);
+            around.handed = cx.project.handed.get(&own).zip(signature);
+            around.stated = cx.project.stated.cells.get(&own);
         }
         let own = around.held(FunctionKey::new(head.program, head.at));
         if let Some(own) = own.filter(|own| own.returns == 1 && head.returns == Returns::Cell) {
             around.returned = kinds::stated(&own.result);
         }
         around
+    }
+
+    /// The plain kind the project proves every call widens parameter cell `cell` as, where it types the cell by the calls.
+    // ⚠ An object the calls type a cell with says what it refers to, never how it is widened.
+    fn handed(&self, cell: u32) -> Option<Kind> {
+        let (cells, own) = self.handed?;
+        let param = own.params.get(signatures::param_at(own, cell)?)?;
+        // ⚠ A list's word on a native's result says nothing of the cell's upper half.
+        let stated = self.stated.is_some_and(|stated| stated.contains(&cell));
+        let plain = cells.contains(&cell) && !stated && param.cells == 1;
+        (plain && kinds::narrow(&param.kind)).then(|| param.kind.clone())
     }
 
     /// The project's signature of a function, where `kinds` is on and the signature waits on nothing more.
@@ -146,12 +175,17 @@ impl<'a> Around<'a> {
         let one = |own: &&Signature| own.returns == 1 && returns.is_none_or(|cells| cells == 1);
         match self.signature(callee).filter(one) {
             Some(own) => {
-                let widened =
-                    self.interproc && kinds::narrow(&own.result) && !own.result.is_float();
+                // ⚠ A list's word on a native's result says nothing of the cell's upper half.
+                let key = signatures::key_of(self.program, callee);
+                let proved = key.is_none_or(|key| !self.project.stated.results.contains(&key));
+                let widened = self.interproc
+                    && proved
+                    && kinds::narrow(&own.result)
+                    && !own.result.is_float();
                 let shape = widened.then(|| own.result.clone());
                 (kinds::stated(&own.result), shape)
             }
-            None => yields(self.names, callee, returns),
+            None => yields(self.names, callee, returns, self.natives),
         }
     }
 
@@ -170,7 +204,7 @@ impl<'a> Around<'a> {
     /// How a call takes each of its arguments.
     fn arg_reads(&self, callee: &Callee, args: &[Expr], wide: &HashSet<Var>) -> Vec<Read> {
         let Some(own) = self.signature(callee) else {
-            return arg_reads(self.names, callee, args.len());
+            return arg_reads(self.names, callee, args, wide, self.natives);
         };
         // ⚠ A parameter of one cell must face an argument of one, and a wider one a wider
         // argument, or a kind would land on the cell beside its own.
@@ -705,7 +739,14 @@ fn based(mut addr: &Expr, mut offset: u32) -> Option<(&Expr, u32)> {
 }
 
 /// How a call takes each of its arguments.
-fn arg_reads(names: &Names, callee: &Callee, passed: usize) -> Vec<Read> {
+fn arg_reads(
+    names: &Names,
+    callee: &Callee,
+    args: &[Expr],
+    wide: &HashSet<Var>,
+    natives: bool,
+) -> Vec<Read> {
+    let passed = args.len();
     match callee {
         Callee::Intrinsic { name, .. } => (0..passed)
             .map(|index| match kinds::intrinsic_reads(name, index) {
@@ -717,9 +758,10 @@ fn arg_reads(names: &Names, callee: &Callee, passed: usize) -> Vec<Read> {
             })
             .collect(),
         Callee::Native { hash, .. } => {
+            let cells = |arg: &Expr| arg_cells(arg, wide);
             let listed = names
-                .native(*hash)
-                .and_then(|native| kinds::native_args(native, passed));
+                .native_signature(*hash)
+                .and_then(|sig| kinds::native_args(sig, args, cells, natives));
             match listed {
                 Some(cells) => cells
                     .into_iter()
@@ -735,8 +777,28 @@ fn arg_reads(names: &Names, callee: &Callee, passed: usize) -> Vec<Read> {
     }
 }
 
+/// The cells an argument fills by its form: `None` for one of several its form does not count.
+fn arg_cells(e: &Expr, wide: &HashSet<Var>) -> Option<u32> {
+    if one_cell(e, wide) {
+        return Some(1);
+    }
+    match e {
+        Expr::Cells(items) => items.iter().map(|item| arg_cells(item, wide)).sum(),
+        Expr::Call { returns, .. } => *returns,
+        Expr::GuidEmpty | Expr::Vector3(_) => Some(2),
+        Expr::ZeroSlots(cells) => Some(*cells),
+        Expr::LoadBytes { bytes, .. } | Expr::ExtractBytes { bytes, .. } => Some(bytes.div_ceil(8)),
+        _ => None,
+    }
+}
+
 /// What a call yields in one cell: what it is, and the kind its cell is widened as.
-fn yields(names: &Names, callee: &Callee, returns: Option<u32>) -> (Lat, Option<Kind>) {
+fn yields(
+    names: &Names,
+    callee: &Callee,
+    returns: Option<u32>,
+    natives: bool,
+) -> (Lat, Option<Kind>) {
     if returns != Some(1) {
         return (Lat::None, None);
     }
@@ -744,10 +806,10 @@ fn yields(names: &Names, callee: &Callee, returns: Option<u32>) -> (Lat, Option<
         Callee::Intrinsic { name, .. } => kinds::intrinsic_yields(name),
         Callee::Native { hash, .. } => {
             let listed = names
-                .native(*hash)
-                .and_then(|native| native.returns.as_deref())
-                .filter(|ty| kinds::native_cells(ty) == 1);
-            (listed.map_or(Lat::None, kinds::native_lat), None)
+                .native_signature(*hash)
+                .and_then(|sig| sig.result.as_ref());
+            let lat = listed.map_or(Lat::None, |ty| kinds::native_lat(ty, natives));
+            (lat, None)
         }
         Callee::Builtin { path, .. }
             if path.contains(".op_Equality") || path.contains(".op_Inequality") =>
@@ -758,9 +820,22 @@ fn yields(names: &Names, callee: &Callee, returns: Option<u32>) -> (Lat, Option<
     }
 }
 
+/// The header's word on [`Pass::WidenedInts`].
+pub(crate) const WIDENED_INTS: &str = "int p where every call hands p four bytes widened by \
+    their sign, as an int's are, and nothing in the function reads p as another kind, is the int \
+    those bytes most likely are: a reading of how the cell is filled and no proof, since a float's \
+    four bytes are moved alike; off with --no widened-ints";
+
+/// Whether a cell widened as a value of `from` reads as the same value through `to`.
+pub(crate) fn widens(from: &Kind, to: &Kind) -> bool {
+    kinds::widens(from, to)
+}
+
 /// The kind the one cell a call yields is widened as, where the runtime itself says: an intrinsic's, never a native's.
 pub(crate) fn yielded_shape(names: &Names, callee: &Callee, returns: Option<u32>) -> Kind {
-    yields(names, callee, returns).1.unwrap_or(Kind::Unknown)
+    yields(names, callee, returns, false)
+        .1
+        .unwrap_or(Kind::Unknown)
 }
 
 /// Whether the statement is `x++` or `x--` as a listing's reader writes it, which this pass leaves in that shape.
@@ -943,6 +1018,25 @@ fn flipped(op: BinOp) -> BinOp {
         BinOp::Le => BinOp::Gt,
         BinOp::Gt => BinOp::Le,
         other => other,
+    }
+}
+
+/// What an inference takes out of a function's [`Facts`], kept to infer again from.
+struct Consumed {
+    uses: HashMap<Var, Lat>,
+    dereferenced: HashSet<Var>,
+    wanted: HashMap<Var, Lat>,
+    received: HashMap<Var, Lat>,
+}
+
+impl Consumed {
+    fn of(facts: &Facts) -> Consumed {
+        Consumed {
+            uses: facts.uses.clone(),
+            dereferenced: facts.dereferenced.clone(),
+            wanted: facts.wanted.clone(),
+            received: facts.received.clone(),
+        }
     }
 }
 
@@ -1350,6 +1444,68 @@ impl Typing<'_> {
         }
     }
 
+    /// Gives each parameter every call hands an `int` widened by its sign, that only an assignment naming it writes and that nothing in the function reads as any kind, the `int` it most likely is, then infers again, from what the first inference took, with that added.
+    // ⚠ A reading of how the cell is filled, no proof: a float's four bytes are moved as an
+    // `int`'s are. Where the function reads the cell as a kind, that kind stands.
+    fn likely_ints(&mut self, cfg: &cfg::Cfg, first: &Consumed) {
+        let Some(cells) = self.around.widened else {
+            return;
+        };
+        // ⚠ Nor one a reference is taken of: a call made on it, or a named type it is handed
+        // on as, says what it refers to once the joins are done. One no read takes four bytes
+        // of is a narrower number, which an `int` would only cast.
+        let referred = |var: &Var| {
+            first.wanted.contains_key(var)
+                || first.received.contains_key(var)
+                || first.dereferenced.contains(var)
+        };
+        let read = &self.facts.read;
+        let wide = |var: &Var| read.get(var).is_none_or(|bytes| *bytes >= 4);
+        let silent = |var: &Var| matches!(self.known.get(var), None | Some(Lat::None));
+        let likely: Vec<Var> = (cells.iter().map(|cell| Var::Param(*cell)))
+            .filter(|var| self.typed(*var) && self.sealed(*var) && silent(var))
+            .filter(|var| !referred(var) && wide(var))
+            .collect();
+        if likely.is_empty() {
+            return;
+        }
+        // ⚠ As 32 bits of either sign, which a sign the function's own code reads settles: a
+        // likely reading gives way to what the code says, and where it would take a kind from
+        // anything the code types, a reference the parameter is copied to above all, it goes.
+        let before = self.known.clone();
+        if self.infer_with(cfg, first, &likely, &before) {
+            return;
+        }
+        // One at a time, then those that each change nothing, together.
+        let alone: Vec<Var> = (likely.iter().copied())
+            .filter(|var| self.infer_with(cfg, first, std::slice::from_ref(var), &before))
+            .collect();
+        if alone.is_empty() || !self.infer_with(cfg, first, &alone, &before) {
+            self.known = before;
+        }
+    }
+
+    /// Infers again from what the first inference took, with each of `likely` 32 bits of either sign; `true` where no variable `before` gives a kind has another, else what is known is left as this inference made it.
+    fn infer_with(
+        &mut self,
+        cfg: &cfg::Cfg,
+        first: &Consumed,
+        likely: &[Var],
+        before: &HashMap<Var, Lat>,
+    ) -> bool {
+        let mut uses = first.uses.clone();
+        for var in likely {
+            uses.insert(*var, Lat::Int32);
+        }
+        self.facts.uses = uses;
+        self.facts.dereferenced = first.dereferenced.clone();
+        self.facts.wanted = first.wanted.clone();
+        self.facts.received = first.received.clone();
+        self.infer(cfg);
+        let kept = |(var, lat): (&Var, &Lat)| *lat == Lat::None || self.known.get(var) == Some(lat);
+        before.iter().all(kept)
+    }
+
     /// Gives each variable assigned a shift of two constants the type the shift is written at, unless the variable is already a number that constant is a value of; `false` when the joins that follow run out of rounds.
     // ⚠ Last, and never among the joins: the type a compiler writes a one-bit constant at says
     // nothing of what reads the constant, so it stands only where nothing else does.
@@ -1739,10 +1895,20 @@ impl Typing<'_> {
         let normal: HashSet<Var> = self
             .known
             .iter()
-            // ⚠ What the project proves of a parameter is an `int` widened by its sign, and no other kind.
+            // ⚠ What the project proves of a parameter is an `int` widened by its sign, or the plain
+            // kind every call widens it as, and a kind those widen into.
             .filter(|(var, lat)| {
-                let int = !matches!(var, Var::Param(_)) || lat.kind() == Kind::I32;
-                self.sealed(**var) && kinds::narrow(&lat.kind()) && int
+                let kind = lat.kind();
+                let int = match var {
+                    Var::Param(n) => {
+                        let widened = self.around.widened.is_some_and(|cells| cells.contains(n));
+                        let handed = self.around.handed(*n);
+                        let under = |from: &Kind| *from == kind || kinds::widens(from, &kind);
+                        (widened && kind == Kind::I32) || handed.as_ref().is_some_and(under)
+                    }
+                    _ => true,
+                };
+                self.sealed(**var) && kinds::narrow(&kind) && int
             })
             .map(|(var, _)| *var)
             .collect();
@@ -1833,7 +1999,8 @@ impl Typing<'_> {
             // A caller sets a parameter: only where the project proves every caller widens it, and
             // no address of it or of a parameter below it is handed on.
             Var::Param(n) => {
-                let widened = self.around.widened.is_some_and(|cells| cells.contains(&n));
+                let widened = self.around.widened.is_some_and(|cells| cells.contains(&n))
+                    || self.around.handed(n).is_some();
                 let reached = self.facts.params_escape.is_some_and(|low| n >= low);
                 widened && !reached && !self.facts.addressed.contains(&var)
             }
@@ -2527,8 +2694,8 @@ impl Typing<'_> {
                     Callee::Native { hash, .. } if *cells == 2 => self
                         .around
                         .names
-                        .native(*hash)
-                        .and_then(|native| native.returns.as_deref())
+                        .native_signature(*hash)
+                        .and_then(|sig| sig.result.as_ref())
                         .map_or(Kind::Unknown, kinds::native_wide),
                     Callee::Intrinsic { name, .. }
                         if *cells == 2 && name.starts_with("packed_vector_") =>

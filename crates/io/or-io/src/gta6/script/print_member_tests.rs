@@ -47,6 +47,43 @@ fn kept() -> tree::Stmt {
 }
 
 #[test]
+fn an_accessor_is_a_property_and_a_getter_that_only_yields_is_its_value() {
+    let field = Expr::Load {
+        ty: Scalar::U64,
+        addr: Box::new(param(0)),
+        offset: 0x10,
+    };
+    let yields = vec![tree::Stmt::Return(Some(field))];
+    let get = member(Role::Getter, headed(1, Returns::Cell), yields);
+    assert_eq!(written(&get), "    Cell func_000040 => this.f_10;\n");
+
+    let set = member(Role::Setter, headed(2, Returns::Void), vec![kept()]);
+    let expected = "    Cell func_000040
+    {
+        set
+        {
+            this.f_8 = value;
+        }
+    }
+";
+    assert_eq!(written(&set), expected);
+
+    // ⚠ A getter that reads a local declares it, which an expression alone cannot.
+    let read = vec![tree::Stmt::Return(Some(local(0)))];
+    let reads = member(Role::Getter, headed(1, Returns::Cell), read);
+    let expected = "    Cell func_000040
+    {
+        get
+        {
+            Cell local_0 = 0;
+            return local_0;
+        }
+    }
+";
+    assert_eq!(written(&reads), expected);
+}
+
+#[test]
 fn what_the_receiver_holds_is_written_with_a_dot_and_its_own_cell_through_its_address() {
     let read = |ty: Scalar, offset: u32| Expr::Load {
         ty,
@@ -162,7 +199,6 @@ fn an_async_method_that_hands_its_task_back_early_is_written_leaving_with_a_bare
     // The task is what the hidden last `return` hands back: a `return` of it is the source's `return;`.
     let expected = "    async Cell func_000040(Cell p1)
     {
-        Cell local_0;
         if (p1)
         {
             return;
@@ -182,4 +218,146 @@ fn an_async_method_that_hands_its_task_back_early_is_written_leaving_with_a_bare
         "{}",
         written(&plain)
     );
+}
+
+#[test]
+fn a_member_written_without_this_reads_back_as_the_receivers_own() {
+    use crate::gta6::script::ir::{Callee, ExprSugar};
+    use crate::gta6::script::reparse;
+    let call = |at: u32, args: Vec<Expr>| {
+        let callee = Callee::Local {
+            at,
+            name: format!("func_{at:06X}"),
+        };
+        Expr::sugar(
+            ExprSugar::Method,
+            Expr::Call {
+                callee,
+                args,
+                returns: Some(0),
+            },
+        )
+    };
+    let body = vec![
+        kept(),
+        simple(Stmt::Eval(call(0x60, vec![param(0), param(1)]))),
+        // A free function of the program called with the receiver as its argument, bare too.
+        simple(Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                at: 0x80,
+                name: "func_000080".to_owned(),
+            },
+            args: vec![param(1)],
+            returns: Some(0),
+        })),
+    ];
+    let held = member(Role::Method, headed(2, Returns::Void), body);
+    let text = written(&held);
+    assert!(text.contains("        this.f_8 = p1;\n"), "{text}");
+    assert!(text.contains("        this.func_000060(p1);\n"), "{text}");
+    let bare = crate::gta6::script::print::implied_this(&text, &std::collections::BTreeSet::new());
+    let expected = "    void func_000040(Cell p1)
+    {
+        f_8 = p1;
+        func_000060(p1);
+        func_000080(p1);
+    }
+";
+    assert_eq!(bare, expected);
+    let f = &held.function;
+    let options = Options::default();
+    reparse::agrees_source(f, &text, options, true).expect("the text with this reads back");
+    reparse::agrees_source(f, &bare, options, true).expect("the text without this reads back");
+    // Another field, or a free function's call where the method was called, is another statement.
+    let other = bare.replace("f_8 = p1", "f_10 = p1");
+    assert!(
+        reparse::agrees_source(f, &other, options, true).is_err(),
+        "{other}"
+    );
+    let freed = bare.replace("func_000060(p1)", "func_000060(this, p1)");
+    assert!(
+        reparse::agrees_source(f, &freed, options, true).is_err(),
+        "{freed}"
+    );
+    // With no receiver, a bare `f_8` is no field of anything.
+    assert!(
+        reparse::agrees_source(f, &bare, options, false).is_err(),
+        "{bare}"
+    );
+}
+
+#[test]
+fn a_local_named_as_a_field_is_read_back_as_the_local_and_the_field_keeps_its_this() {
+    use crate::gta6::script::ir::{VarInfo, Width};
+    use crate::gta6::script::reparse;
+    let mut head = headed(2, Returns::Void);
+    let mut info = VarInfo::new(Width::Cell);
+    info.name = Some("f_8".to_owned());
+    head.vars.insert(Var::Local(2), info);
+    let body = vec![
+        simple(crate::gta6::script::print::tests::assign(
+            Var::Local(2),
+            param(1),
+        )),
+        kept(),
+        simple(Stmt::Eval(native("USE", vec![local(2)]))),
+    ];
+    let held = member(Role::Method, head, body);
+    let text = written(&held);
+    let bare = crate::gta6::script::print::implied_this(&text, &std::collections::BTreeSet::new());
+    // The local is named `f_8` bare: the field keeps its `this.`, and the local reads as itself.
+    assert!(bare.contains("        this.f_8 = p1;\n"), "{bare}");
+    assert!(bare.contains("USE(f_8);"), "{bare}");
+    let options = Options::default();
+    reparse::agrees_source(&held.function, &bare, options, true)
+        .expect("the local named as a field reads back as the local");
+    // Read as the receiver's field, `USE(this.f_8)` is another statement.
+    let field = bare.replace("USE(f_8)", "USE(this.f_8)");
+    assert!(
+        reparse::agrees_source(&held.function, &field, options, true).is_err(),
+        "{field}"
+    );
+}
+
+#[test]
+fn a_struct_or_an_interface_fills_a_slot_with_no_virtual() {
+    use crate::gta6::script::project::TypeFacts;
+    let mut filler = member(Role::Method, headed(1, Returns::Void), Vec::new());
+    filler.slot = Some(3);
+    // A struct, an interface (abstract, of no base), a class.
+    for (flags, said) in [
+        (0x04, "    void Method_3() // func_000040"),
+        (0x2_0000, "    void Method_3() // func_000040"),
+        (0, "    virtual void Method_3() // func_000040"),
+    ] {
+        let mut project = Project::default();
+        let facts = TypeFacts {
+            flags,
+            ..TypeFacts::default()
+        };
+        project.types.insert(OWNER, facts);
+        let names = Names::default();
+        let cx = Context::new(&names, &project, Options::default());
+        let mut out = String::new();
+        method(&mut out, &filler, Some((OWNER, "CThing")), 1, &cx);
+        assert_eq!(first(&out), said, "{out}");
+        // Off, `modifiers` writes every slot filler `virtual`, as the earlier form did.
+        let off = Context::new(
+            &names,
+            &project,
+            Options::default().without(Pass::Modifiers),
+        );
+        let mut out = String::new();
+        method(&mut out, &filler, Some((OWNER, "CThing")), 1, &off);
+        assert_eq!(
+            first(&out),
+            "    virtual void Method_3() // func_000040",
+            "{out}"
+        );
+    }
+}
+
+/// The first line of what is written.
+fn first(text: &str) -> &str {
+    text.lines().next().unwrap_or_default()
 }

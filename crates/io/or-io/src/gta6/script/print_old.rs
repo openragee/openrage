@@ -44,6 +44,11 @@ impl Writer<'_> {
                 self.line(indent, &format!("await {awaited};"));
                 self.simples(after, indent);
             }
+            tree::Sugar::Yield { .. }
+                if crate::gta6::script::passes::async_await::breaks(sugar) =>
+            {
+                self.line(indent, "yield break;");
+            }
             tree::Sugar::Yield { value, .. } => {
                 self.simples(value, indent);
                 self.line(indent, "yield return;");

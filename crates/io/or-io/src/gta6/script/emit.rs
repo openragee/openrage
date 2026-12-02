@@ -9,12 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use super::class::{Class, ClassKind, Field, Method, Role, Unit};
-use super::ir::{Callee, Expr, Kind, TypeKey, Var, FUNCTION_OFFSET};
-use super::passes::closures;
+use super::ir::{Callee, Expr, Kind, TypeKey, Var};
 use super::print::{self, Lambdas, ListingWriter, Read};
-use super::project::types;
+use super::project::{types, FieldFacts};
 use super::tree;
 use super::{Context, File, Level, Pass, Stats};
+
+#[path = "emit_access.rs"]
+mod access;
+use access::Access;
 
 /// What is still to write of the classes and of those nested in them.
 enum Work<'a> {
@@ -50,8 +53,163 @@ fn lifted(unit: &Unit) -> String {
 }
 
 /// The header, the functions no type owns, then the classes, with one blank line between two of them.
-// ⚠ The free functions come first: C# takes a function at the top of a file only before the first type.
+// ⚠ In true C# the globals and the functions no type owns are the static members of a class
+// named as other programs name the program, and the runtime's types go by their short names.
 fn source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> String {
+    let (text, wrapped) = written_source(unit, cx, stats);
+    if !print::true_csharp(&cx.options) {
+        return text;
+    }
+    let (header, body) = text.split_at(print::header_len(&text));
+    let (body, mut usings) = match cx.options.on(Pass::FileClass) {
+        true => {
+            let mut declared: BTreeSet<String> = declared_names(unit, cx).into_values().collect();
+            // ⚠ Inside the class `a.Random` of a program, `Random` is that class, as it is in `a`.
+            declared.extend(program_path(unit.program, cx).split('.').map(str::to_owned));
+            print::shortened(body, cx.names, &declared)
+        }
+        false => (body.to_owned(), Vec::new()),
+    };
+    let body = match cx.options.on(Pass::HeadLay) {
+        true => print::heads_relaid(&body),
+        false => body,
+    };
+    let body = match cx.options.on(Pass::Modifiers) {
+        true => unsafe_where_pointed(&body),
+        false => body,
+    };
+    // The classes call the program's own functions by their names alone.
+    if wrapped && !unit.classes.is_empty() {
+        usings.push(format!("static {}", program_path(unit.program, cx)));
+    }
+    if usings.is_empty() {
+        return format!("{header}{body}");
+    }
+    let lines: String = usings
+        .iter()
+        .map(|using| format!("using {using};\n"))
+        .collect();
+    format!("{header}\n{lines}{body}")
+}
+
+/// `text`, a file, with `unsafe` on each declaration at its margin whose text uses a pointer: a pointer's type, `*p`, `&x`, `p->f`, or a name the file declares a member of a pointer's type.
+// ⚠ C# takes a pointer only in an unsafe context, and a type's `unsafe` makes one of all it holds.
+// A call of a method that takes or gives a pointer is one too, so the word goes on the type and not
+// on the members that show a pointer; an `await` of the type's then stands in an unsafe context,
+// which C# refuses, as it refuses a pointer in an `async` method.
+fn unsafe_where_pointed(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let pointers = pointer_names(&lines);
+    let uses = |line: &str| holds_pointer(line) || names_any(line, &pointers);
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut n = 0;
+    while n < lines.len() {
+        let line = lines[n];
+        let head = ["static partial class ", "class ", "struct ", "interface "]
+            .iter()
+            .find(|start| line.starts_with(*start));
+        let Some(start) = head else {
+            out.push_str(line);
+            n += 1;
+            continue;
+        };
+        let end = (n + 1..lines.len())
+            .find(|m| lines[*m].trim_end() == "}")
+            .unwrap_or(lines.len() - 1);
+        if !lines[n..=end].iter().any(|line| uses(line)) {
+            out.push_str(&lines[n..=end].concat());
+            n = end + 1;
+            continue;
+        }
+        // A head laid over lines goes on under itself, each line but its last ending with a comma;
+        // with its word it is laid again at the width.
+        let mut last = n;
+        while lines[last].trim_end().ends_with(',') && last < end {
+            last += 1;
+        }
+        let head: Vec<&str> = lines[n..=last].iter().map(|line| line.trim()).collect();
+        let head = head.join(" ");
+        let head = match *start {
+            "static partial class " => {
+                format!("static unsafe partial class {}", &head[start.len()..])
+            }
+            _ => format!("unsafe {head}"),
+        };
+        out.push_str(&print::laid(&head, 0));
+        out.push('\n');
+        out.push_str(&lines[last + 1..=end].concat());
+        n = end + 1;
+    }
+    out
+}
+
+/// The names `lines` declare a member of a pointer's type: a field or a global, `void* f_8;`, `static void* a, b;`.
+// ⚠ Another type's code reads such a member with no pointer in sight, and still needs an unsafe context.
+fn pointer_names(lines: &[&str]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for line in lines {
+        let code = line.split(" //").next().unwrap_or(line).trim_end();
+        let member = line.starts_with("    ") && !line.starts_with("            ");
+        if !member || code.contains(['(', '=']) || !code.ends_with(';') {
+            continue;
+        }
+        let Some((ty, list)) = code.trim_start().rsplit_once("* ") else {
+            continue;
+        };
+        if !ty.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '>') {
+            continue;
+        }
+        let declared = list.trim_end_matches(';').split(',').map(str::trim);
+        names.extend(declared.filter(|name| !name.is_empty()).map(str::to_owned));
+    }
+    names
+}
+
+/// Whether `line` names one of `names` as a whole word.
+fn names_any(line: &str, names: &BTreeSet<String>) -> bool {
+    let code = line.split(" //").next().unwrap_or(line);
+    code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| !word.is_empty() && names.contains(word))
+}
+
+/// Whether a line of code writes a pointer: a pointer's type, `*p`, `&x` or `p->f`, outside a comment.
+fn holds_pointer(line: &str) -> bool {
+    let code = line.trim_start();
+    if code.starts_with("//") {
+        return false;
+    }
+    let code = code.split(" //").next().unwrap_or(code);
+    let bytes = code.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    (0..bytes.len()).any(|i| {
+        let before = i.checked_sub(1).map(|j| bytes[j]);
+        let after = bytes.get(i + 1).copied();
+        match bytes[i] {
+            b'-' => after == Some(b'>'),
+            // `void*`: a type; `*p` and `&x`: a value gone through or the address of one.
+            b'*' => {
+                let typed = before.is_some_and(|b| word(b) || b == b'>' || b == b']')
+                    && after.is_none_or(|b| b" ,)>[;".contains(&b));
+                let through = !before.is_some_and(|b| word(b) || b == b')' || b == b']')
+                    && after.is_some_and(|b| word(b) || b == b'(');
+                typed || through
+            }
+            b'&' => before != Some(b'&') && after.is_some_and(|b| word(b) || b == b'('),
+            _ => false,
+        }
+    })
+}
+
+/// The name other programs call the functions of `program` by: the user's for it, else its hash.
+fn program_path(program: u32, cx: &Context<'_>) -> String {
+    match cx.names.program(u64::from(program)) {
+        Some(name) => name.to_owned(),
+        None => format!("program_{program:08X}"),
+    }
+}
+
+/// [`source`] before the runtime's types are shortened, and whether the program's own members are written in a class of their own.
+fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool) {
     let imports: Vec<u32> = unit.imports.iter().map(|i| i.program).collect();
     let (natives, addresses) = natives(unit);
     let read = Read {
@@ -61,16 +219,72 @@ fn source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> String {
         counted: "called",
     };
     let mut out = print::header(unit.program, &imports, &read, cx, stats);
-    out.push_str(&globals(unit, cx));
     let lambdas = in_place(unit, cx);
     let hidden = print::Hidden::of(unit, &lambdas, cx);
+    let declared = declared_names(unit, cx);
     let mut free: Vec<&Method> = unit.functions.iter().collect();
     free.sort_by_key(|method| method.function.head.at);
-    for method in free {
+    // ⚠ A program whose name has dots is a class in the class of each part before its last, as
+    // `a.b` is `b` in `a`: the program `a` and others under it declare that class too, so each
+    // is partial, and one nested is public for the code of other programs to reach.
+    let path = program_path(unit.program, cx);
+    let parts: Vec<&str> = path.split('.').collect();
+    // ⚠ The form of old says nothing of who may reach a member, nor does true C# with `access` off.
+    let access = (print::true_csharp(&cx.options) && cx.options.on(Pass::Modifiers))
+        .then(|| Access::of(unit, cx));
+    let shared = access
+        .as_ref()
+        .is_some_and(|access| access.globals(unit.program, cx));
+    let globals = globals(unit, cx, parts.len(), if shared { "internal " } else { "" });
+    let wrapped = print::true_csharp(&cx.options)
+        && cx.options.on(Pass::FileClass)
+        && !(free.is_empty() && globals.is_empty());
+    let depth = match wrapped {
+        true => parts.len(),
+        false => 0,
+    };
+    if wrapped {
         out.push('\n');
-        print::method_hiding(&mut out, method, None, 0, cx, &lambdas, &hidden);
+        for (n, part) in parts.iter().enumerate() {
+            let public = if n == 0 { "" } else { "public " };
+            indent(&mut out, n);
+            out.push_str(&format!("{public}static partial class {part}\n"));
+            indent(&mut out, n);
+            out.push_str("{\n");
+        }
+        out.push_str(globals.strip_prefix('\n').unwrap_or_default());
+    } else {
+        out.push_str(&globals);
+    }
+    for (n, method) in free.into_iter().enumerate() {
+        if !(wrapped && n == 0 && globals.is_empty()) {
+            out.push('\n');
+        }
+        let mut text = String::new();
+        print::method_hiding(&mut text, method, None, depth, cx, &lambdas, &hidden);
+        let at = method.function.head.at;
+        let reached = access
+            .as_ref()
+            .is_some_and(|access| access.function(unit.program, at, cx));
+        let words = if reached {
+            "internal static "
+        } else {
+            "static "
+        };
+        match wrapped {
+            true => out.push_str(&modified(&text, depth, words)),
+            false => out.push_str(&text),
+        }
+    }
+    if wrapped {
+        for n in (0..depth).rev() {
+            indent(&mut out, n);
+            out.push_str("}\n");
+        }
     }
 
+    // Where each method of a class stands in the text, for `this.` to be left out of it after.
+    let mut methods_at: Vec<(usize, usize)> = Vec::new();
     // An explicit stack: classes nest as deep as the closures they were made for.
     let top = ordered(&unit.classes).into_iter().rev();
     let mut work: Vec<Work<'_>> = top.map(|class| Work::Open(class, 0, true)).collect();
@@ -90,12 +304,32 @@ fn source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> String {
         if gap {
             out.push('\n');
         }
-        let name = types::display(cx.project, cx.names, class.key);
-        opened(&mut out, class, &name, depth, cx);
+        let shown = types::display(cx.project, cx.names, class.key);
+        let name = declared
+            .get(&class.key)
+            .cloned()
+            .unwrap_or_else(|| shown.clone());
+        // A nested class other code names is reached from outside the class it is nested in.
+        let word = if depth > 0 && access.is_some() {
+            "internal "
+        } else {
+            ""
+        };
+        opened(&mut out, class, (&name, &shown), depth, cx, word);
         let mut fields: Vec<&Field> = class.fields.iter().collect();
         fields.sort_by_key(|field| (field.is_static, field.offset));
         for field in &fields {
-            field_line(&mut out, class, field, depth + 1, cx);
+            // ⚠ A nested class's members are reached by the text of the class it is nested in,
+            // where a lambda of it is written in place.
+            let reached = access.as_ref().is_some_and(|access| {
+                depth > 0 || field.is_static || access.field(class.key, field.offset, cx)
+            });
+            let word = if reached && class.kind != ClassKind::Interface {
+                "internal "
+            } else {
+                ""
+            };
+            field_line(&mut out, class, field, depth + 1, cx, word);
         }
         let mut methods: Vec<&Method> = class.methods.iter().collect();
         // True C# writes constructors, then properties, then methods, each by offset; the form
@@ -113,25 +347,60 @@ fn source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> String {
             if method.role == Role::Lambda && lambdas.contains_key(&at) {
                 continue;
             }
+            // An indexer's setter is written with its getter.
+            let part = print::indexer_part(class, method, cx);
+            if matches!(part, print::IndexerPart::Setter) {
+                continue;
+            }
             if std::mem::replace(&mut written, true) {
                 out.push('\n');
             }
-            print::method_hiding(
-                &mut out,
-                method,
-                Some((class.key, name.as_str())),
-                depth + 1,
-                cx,
-                &lambdas,
-                &hidden,
-            );
+            let start = out.len();
+            let mut text = String::new();
+            match part {
+                print::IndexerPart::Getter(setter) => {
+                    print::indexer(&mut text, method, setter, &name, depth + 1, cx)
+                }
+                _ => print::method_hiding(
+                    &mut text,
+                    method,
+                    Some((class.key, name.as_str())),
+                    depth + 1,
+                    cx,
+                    &lambdas,
+                    &hidden,
+                ),
+            }
+            let word = access
+                .as_ref()
+                .and_then(|access| member_access(access, class, method, unit, cx, depth > 0));
+            match word {
+                Some(word) => out.push_str(&modified(&text, depth + 1, word)),
+                None => out.push_str(&text),
+            }
+            methods_at.push((start, out.len()));
         }
         work.push(Work::Close(depth));
         for (n, nested) in ordered(&class.nested).into_iter().enumerate().rev() {
             work.push(Work::Open(nested, depth + 1, written || n > 0));
         }
     }
-    out
+    // ⚠ With `fields` off, `this.f_0` is the receiver's own cell and no member.
+    if cx.options.on(Pass::ImpliedThis)
+        && cx.options.on(Pass::Fields)
+        && print::true_csharp(&cx.options)
+    {
+        let statics = print::statics_of(&out);
+        for (start, end) in methods_at.into_iter().rev() {
+            let bare = print::implied_this(&out[start..end], &statics);
+            out.replace_range(start..end, &bare);
+        }
+    }
+    // The legend says what the words the text uses mean, read from the text written.
+    let at = print::header_len(&out);
+    let legend = print::legend(&cx.options, cx.names, &out[..at], &out[at..]);
+    out.insert_str(at, &legend);
+    (out, wrapped)
 }
 
 /// What the comment over the globals and statics a file declares says of them.
@@ -139,9 +408,57 @@ const GLOBALS: &str = "the globals and statics of this program that its code nam
                        the kind the program states of it or every access of it in the project \
                        agrees on, and Cell where neither says one";
 
-/// The globals and statics of the program its own code names, under a blank line and a comment, each declared with the kind the project holds of it; nothing where none is named or `kinds` is off.
-// ⚠ Before the first function: C# takes a statement at the top of a file only there.
-fn globals(unit: &Unit, cx: &Context<'_>) -> String {
+/// Whether code outside `method`'s class reaches it, and how its head says so: `public` for a slot's filler, `internal` for any other member reached, nothing for one no other code reaches or that takes no word (an interface's member, a static constructor, a finalizer).
+fn member_access(
+    access: &Access,
+    class: &Class,
+    method: &Method,
+    unit: &Unit,
+    cx: &Context<'_>,
+    nested: bool,
+) -> Option<&'static str> {
+    if class.kind == ClassKind::Interface
+        || matches!(
+            print::written_role(method),
+            Role::StaticConstructor | Role::Finalizer
+        )
+    {
+        return None;
+    }
+    // ⚠ Every filler of a slot is public: an interface's members are, and an override takes the access of what it overrides.
+    if method.slot.is_some() && !method.is_static {
+        return Some("public ");
+    }
+    let at = method.function.head.at;
+    (nested || access.function(unit.program, at, cx)).then_some("internal ")
+}
+
+/// The head of a function written as a member `depth` levels in with `words` before its first line that is no comment, the head laid again at the width.
+fn modified(text: &str, depth: usize, words: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let first = lines.iter().position(|line| {
+        let code = line.trim_start();
+        !code.is_empty() && !code.starts_with("//")
+    });
+    let Some(first) = first else {
+        return text.to_owned();
+    };
+    // A head laid over lines goes on under itself, each line but its last ending with a comma.
+    let mut last = first;
+    while lines[last].trim_end().ends_with(',') && last + 1 < lines.len() {
+        last += 1;
+    }
+    let head: Vec<&str> = lines[first..=last].iter().map(|line| line.trim()).collect();
+    let mut out: String = lines[..first].concat();
+    indent(&mut out, depth);
+    out.push_str(&print::laid(&format!("{words}{}", head.join(" ")), depth));
+    out.push('\n');
+    out.push_str(&lines[last + 1..].concat());
+    out
+}
+
+/// The globals and statics of the program its own code names, under a blank line and a comment, each declared `depth` levels in as a static field of the kind the project holds of it; nothing where none is named or `kinds` is off.
+fn globals(unit: &Unit, cx: &Context<'_>, depth: usize, word: &str) -> String {
     if !(cx.options.on(Pass::Kinds) && print::true_csharp(&cx.options)) {
         return String::new();
     }
@@ -188,9 +505,13 @@ fn globals(unit: &Unit, cx: &Context<'_>) -> String {
         }
     }
     let mut out = String::from("\n");
-    out.push_str(&print::comment(GLOBALS, 0));
+    out.push_str(&print::comment(GLOBALS, depth));
     for (ty, names) in lines {
-        out.push_str(&print::laid(&format!("{ty} {};", names.join(", ")), 0));
+        indent(&mut out, depth);
+        out.push_str(&print::laid(
+            &format!("{word}static {ty} {};", names.join(", ")),
+            depth,
+        ));
         out.push('\n');
     }
     out
@@ -210,6 +531,17 @@ fn global_type(program: u32, offset: u32, statics: bool, seen: bool, cx: &Contex
     let Some(cell) = cell else {
         return "Cell".to_owned();
     };
+    match held(cell) {
+        Some(kind) => print::kind_text(kind, cx.names, true),
+        None if cell.kind == Kind::Unknown && cell.bytes > 8 && cell.bytes.is_multiple_of(8) => {
+            format!("Cells{}", cell.bytes / 8)
+        }
+        None => "Cell".to_owned(),
+    }
+}
+
+/// The kind a global is declared of where every access of it the project sees agrees: what the accesses' cell holds, where its width fits that kind.
+pub(crate) fn held(cell: &FieldFacts) -> Option<&Kind> {
     let kind = &cell.kind;
     let fits = match cell.bytes {
         1 => matches!(kind, Kind::Bool | Kind::I8 | Kind::U8),
@@ -228,13 +560,7 @@ fn global_type(program: u32, offset: u32, statics: bool, seen: bool, cx: &Contex
         ),
         _ => false,
     };
-    match (fits, kind) {
-        (true, kind) => print::kind_text(kind, cx.names, true),
-        (false, Kind::Unknown) if cell.bytes > 8 && cell.bytes.is_multiple_of(8) => {
-            format!("Cells{}", cell.bytes / 8)
-        }
-        (false, _) => "Cell".to_owned(),
-    }
+    fits.then_some(kind)
 }
 
 /// Every body of a unit: its functions' and those of every class, nested ones too.
@@ -250,58 +576,8 @@ fn bodies(unit: &Unit) -> Vec<&[tree::Stmt]> {
 }
 
 /// The lambdas of a unit whose bodies are written where they are bound and left out of their closure class, by offset.
-// ⚠ Each is a body the unit names once, where a function that is no lambda binds it: read
-// with another program that names it too, that program would name a function written nowhere.
 pub(crate) fn in_place<'u>(unit: &'u Unit, cx: &Context<'_>) -> Lambdas<'u> {
-    let mut bodies = Lambdas::new();
-    if !(cx.options.on(Pass::Lambdas) && cx.options.on(Pass::Delegates)) {
-        return bodies;
-    }
-    let mut all: Vec<&'u Method> = unit.functions.iter().collect();
-    let mut made: Vec<&'u Method> = Vec::new();
-    let mut open: Vec<&'u Class> = unit.classes.iter().collect();
-    while let Some(class) = open.pop() {
-        all.extend(&class.methods);
-        if class.kind == ClassKind::Closure {
-            made.extend(class.methods.iter().filter(|m| m.role == Role::Lambda));
-        }
-        open.extend(&class.nested);
-    }
-    if made.is_empty() {
-        return bodies;
-    }
-    // How often the unit names each of its functions: a call, or a reference bound or kept.
-    let mut named: BTreeMap<u32, u32> = BTreeMap::new();
-    for method in &all {
-        tree::each_expr(&method.function.body, &mut |top| {
-            top.walk(&mut |e| match e {
-                Expr::FunctionRef { program, at } if *program == unit.program => {
-                    *named.entry(*at & FUNCTION_OFFSET).or_default() += 1;
-                }
-                Expr::Call {
-                    callee: Callee::Local { at, .. },
-                    ..
-                } => *named.entry(*at).or_default() += 1,
-                _ => {}
-            });
-        });
-    }
-    let mut candidates = Lambdas::new();
-    for method in made {
-        let body = &method.function;
-        let once = named.get(&body.head.at) == Some(&1);
-        if once && !method.is_async && closures::inline(body).is_some() {
-            candidates.insert(body.head.at, body);
-        }
-    }
-    for binder in all.iter().filter(|method| method.role != Role::Lambda) {
-        for at in print::bound_in_place(&binder.function, &candidates, cx) {
-            if let Some(body) = candidates.get(&at) {
-                bodies.insert(at, *body);
-            }
-        }
-    }
-    bodies
+    print::in_place_of(unit, cx)
 }
 
 /// Classes in the order they are written: by the lowest offset of their code, then by key; one with no code after those that have some.
@@ -326,12 +602,48 @@ fn lowest(class: &Class) -> Option<u32> {
     found
 }
 
-/// The head of a class and the brace that opens it.
-fn opened(out: &mut String, class: &Class, name: &str, depth: usize, cx: &Context<'_>) {
+/// The name each class of a unit is declared under, by key: a C# name, the shorter form where no two classes of the unit come to one.
+fn declared_names(unit: &Unit, cx: &Context<'_>) -> BTreeMap<TypeKey, String> {
+    let mut all: Vec<(TypeKey, String)> = Vec::new();
+    let mut open: Vec<&Class> = unit.classes.iter().collect();
+    while let Some(class) = open.pop() {
+        all.push((class.key, types::display(cx.project, cx.names, class.key)));
+        open.extend(&class.nested);
+    }
+    let short: Vec<String> = all
+        .iter()
+        .map(|(_, shown)| print::declared_name(shown, false))
+        .collect();
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for name in &short {
+        *seen.entry(name.as_str()).or_default() += 1;
+    }
+    let shared = |name: &str| seen.get(name).is_some_and(|n| *n > 1);
+    let names = all
+        .iter()
+        .zip(&short)
+        .map(|((key, shown), name)| match shared(name) {
+            true => (*key, print::declared_name(shown, true)),
+            false => (*key, name.clone()),
+        });
+    names.collect()
+}
+
+/// The head of a class and the brace that opens it, under the name it is declared by and, in a comment over it where that differs, the one its uses are written by.
+fn opened(
+    out: &mut String,
+    class: &Class,
+    names: (&str, &str),
+    depth: usize,
+    cx: &Context<'_>,
+    word: &str,
+) {
+    let (name, used) = names;
     let shown = |key: &TypeKey| types::display(cx.project, cx.names, *key);
     // ⚠ An enum of C# holds constants alone, and a value type names no base: an enum with
     // members is written as the value type it is, and the base of one as a comment.
     let bare = class.fields.is_empty() && class.methods.is_empty() && class.nested.is_empty();
+    let word_before = word;
     let (word, note) = match class.kind {
         ClassKind::Class => ("class", ""),
         ClassKind::Struct => ("struct", ""),
@@ -352,7 +664,7 @@ fn opened(out: &mut String, class: &Class, name: &str, depth: usize, cx: &Contex
     // interfaces are a comment's.
     let as_enum = word == "enum" && cx.options.on(Pass::Kinds);
     let interfaces: Vec<String> = class.interfaces.iter().map(shown).collect();
-    let mut head = format!("{word} {name}");
+    let mut head = format!("{word_before}{word} {name}");
     match as_enum {
         true => {
             if let Some(of) = types::enumeration(cx.project, class.key) {
@@ -377,6 +689,10 @@ fn opened(out: &mut String, class: &Class, name: &str, depth: usize, cx: &Contex
                 let _ = write!(head, " // base {base}");
             }
         }
+    }
+    // The type a class of another name is declared for is said over its head.
+    if name.trim_start_matches('@') != used {
+        out.push_str(&print::comment(&format!("the code of {used}"), depth));
     }
     // A list of bases that passes the width goes on under the head, one level in.
     indent(out, depth);
@@ -423,7 +739,8 @@ fn opened(out: &mut String, class: &Class, name: &str, depth: usize, cx: &Contex
 
 /// The members of the enum `key` a list names, each as the line that declares it, by the constant whose value it is: one name a member and one member a value.
 fn enum_members(key: TypeKey, cx: &Context<'_>) -> Vec<(i64, String)> {
-    let members = types::declared_members(cx.project, cx.names, key);
+    let texts = cx.options.on(Pass::Enums) && cx.options.on(Pass::HashValues);
+    let members = types::declared_members_with(cx.project, cx.names, texts, key);
     let line = |(value, low, member): (i64, u64, &str)| {
         let written = match low <= 0x1_0000 {
             true => low.to_string(),
@@ -435,7 +752,14 @@ fn enum_members(key: TypeKey, cx: &Context<'_>) -> Vec<(i64, String)> {
 }
 
 /// One field: `[static] <type> <name>;`, with the offset that a user's name leaves unsaid.
-fn field_line(out: &mut String, class: &Class, field: &Field, depth: usize, cx: &Context<'_>) {
+fn field_line(
+    out: &mut String,
+    class: &Class,
+    field: &Field,
+    depth: usize,
+    cx: &Context<'_>,
+    word: &str,
+) {
     let ty = match &field.kind {
         // A field of no proved kind is as wide as its bytes say.
         Kind::Unknown if field.bytes == 8 => "Cell".to_owned(),
@@ -446,9 +770,15 @@ fn field_line(out: &mut String, class: &Class, field: &Field, depth: usize, cx: 
         kind => print::kind_text(kind, cx.names, true),
     };
     let fixed = if field.is_static { "static " } else { "" };
+    let fixed = format!("{word}{fixed}");
     indent(out, depth);
     let _ = match cx.names.field(class.key, field.offset) {
-        Some(name) => writeln!(out, "{fixed}{ty} {name}; // f_{:X}", field.offset),
+        Some(name) => writeln!(
+            out,
+            "{fixed}{ty} {}; // f_{:X}",
+            print::ident(name),
+            field.offset
+        ),
         None => writeln!(out, "{fixed}{ty} f_{:X};", field.offset),
     };
 }

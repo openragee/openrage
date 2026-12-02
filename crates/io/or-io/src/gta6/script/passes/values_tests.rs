@@ -105,6 +105,20 @@ fn a_local_a_pointer_reaches_is_read_before_the_next_call() {
 }
 
 #[test]
+fn an_assignment_nothing_reads_goes_and_its_call_stays() {
+    becomes(
+        V,
+        "v_000010_0 = Native.DEMO.GET(p0); return;",
+        "Native.DEMO.GET(p0); return;",
+    );
+    becomes(
+        V,
+        "v_000010_0 = ((as_i32(p0) + as_i32(1))); return;",
+        "return;",
+    );
+}
+
+#[test]
 fn a_local_an_address_may_reach_keeps_its_assignment() {
     becomes(
         "",

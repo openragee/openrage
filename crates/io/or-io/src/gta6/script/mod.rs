@@ -33,7 +33,7 @@ pub mod reparse;
 pub mod tree;
 
 pub use names::Names;
-pub use options::{Level, Options, Pass};
+pub use options::{Level, Options, Pass, Profile};
 pub use project::Project;
 
 use ir::{Callee, Expr, ExprSugar};
@@ -109,7 +109,7 @@ pub struct Output {
 }
 
 /// What [`Stats::constructs`] counts, in its order: the statement constructs, the groups, then the readings of an expression.
-pub const CONSTRUCTS: [&str; 32] = [
+pub const CONSTRUCTS: [&str; 33] = [
     "hidden",
     "await",
     "yield",
@@ -142,10 +142,11 @@ pub const CONSTRUCTS: [&str; 32] = [
     "event",
     "kept-delegate",
     "is",
+    "inlined",
 ];
 
 /// What decompiling found; each `_in` is counted on what the reader made, each `_out` on what the printer was given.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stats {
     pub functions: usize,
     /// Functions the listing holds no body for.
@@ -165,6 +166,25 @@ pub struct Stats {
     // ⚠ A rewrite that leaves no construct (a store forwarded, a copy merged, a kind found) is
     // not here: its measure is the other counts with its pass switched off.
     pub constructs: [usize; CONSTRUCTS.len()],
+}
+
+// By hand: the library derives no `Default` for an array of more than 32.
+impl Default for Stats {
+    fn default() -> Self {
+        Stats {
+            functions: 0,
+            incomplete: 0,
+            statements_in: 0,
+            statements_out: 0,
+            gotos_in: 0,
+            gotos_out: 0,
+            temporaries_in: 0,
+            temporaries_out: 0,
+            native_calls: 0,
+            natives_named: 0,
+            constructs: [0; CONSTRUCTS.len()],
+        }
+    }
 }
 
 impl Stats {
@@ -260,7 +280,7 @@ pub fn assemble(
     }
 }
 
-/// Leaves out of what `unit` writes the state machines whose step functions `steps` names, where the project holds the program and proves no other program reaches the machine's methods, its start function or its type, and renames a lambda's variable that would hide its binder's object.
+/// Leaves out of what `unit` writes the state machines whose step functions `steps` names, where the project holds the program and proves no other program reaches the machine's methods, its start function or its type, writes its methods as the `async` methods they were compiled from, and renames a lambda's variable that would hide its binder's object or one of its binder's names.
 // ⚠ Another program names a function of this one only through an import: where one may, the step
 // function it may call stays written.
 pub(crate) fn machines_hidden(
@@ -268,8 +288,11 @@ pub(crate) fn machines_hidden(
     steps: &std::collections::BTreeSet<u32>,
     cx: &Context<'_>,
 ) {
-    passes::async_await::hide_machines_in(unit, steps, cx.project);
+    passes::async_await::write_unit(unit, steps, cx);
     passes::closures::renamed_in_place(unit, cx);
+    if cx.options.on(Pass::Locals) {
+        passes::values::locals::apart_in_place(unit);
+    }
 }
 
 /// Takes one function the reader made through the four first passes, to the form the printer takes.
@@ -387,6 +410,15 @@ pub fn blocks_in(f: cfg::Function, cx: &Context<'_>, stats: &mut Stats) -> tree:
     if options.on(Pass::Names) {
         passes::names::run_in(&mut done, cx, stats);
     }
+    if options.on(Pass::Locals) {
+        passes::values::locals::named(&mut done, cx.names);
+    }
+    if options.on(Pass::Inlined) {
+        passes::structure::outlined(&mut done.body);
+    }
+    if options.on(Pass::DefaultLast) {
+        passes::default_last::run(&mut done.body);
+    }
     counted(&done, cx, stats);
     done
 }
@@ -437,6 +469,8 @@ fn construct(sugar: &tree::Sugar) -> usize {
         Sugar::SwitchOn { .. } => 7,
         Sugar::Event { .. } => 29,
         Sugar::Cached { .. } => 30,
+        Sugar::Inlined { .. } | Sugar::Tail { .. } => 32,
+        Sugar::InlinedForeach { .. } => 3,
         Sugar::Group { kind, .. } => match kind {
             Group::Construct => 8,
             Group::Collection => 9,

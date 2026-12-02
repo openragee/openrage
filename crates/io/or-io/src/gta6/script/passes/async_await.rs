@@ -20,33 +20,52 @@
 //!
 //! ⚠ Between `untangle` and `run` the blocks hold those calls and no dispatch: they run as the
 //! function did only once `run` has put the pieces back.
-//! ⚠ `iterators` and `wait` switch nothing: an iterator's step is not proved by one function, and
-//! a script's wait is an await like any other.
+//! An enumerator's `MoveNext` is read the same way, its dispatch and yields taken out (`yields`),
+//! where `iterators` is on.
+//! ⚠ `wait` switches nothing: a script's wait is an await like any other.
 
+#[path = "async_await_assigned.rs"]
+mod assigned;
+#[path = "async_await_calls.rs"]
+mod calls;
 #[path = "async_await_ends.rs"]
 mod ends;
 #[path = "async_await_frame.rs"]
 mod frame;
+#[path = "async_await_guard.rs"]
+mod guard;
+#[path = "async_await_hoist.rs"]
+mod hoist;
+#[path = "async_await_iterated.rs"]
+mod iterated;
 #[path = "async_await_kick.rs"]
 mod kick;
 #[path = "async_await_place.rs"]
 mod place;
+#[path = "async_await_yield.rs"]
+mod yields;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::gta6::script::cfg::{self, Block, BlockId, Cfg, Terminator, ENTRY};
 use crate::gta6::script::ir::{
-    BinOp, Callee, Const, Expr, Head, Kind, Returns, Scalar, Stmt, StoreKind, UnOp, Var, Width,
+    BinOp, Callee, Const, Expr, FunctionKey, Head, Kind, Returns, Scalar, Stmt, StoreKind, UnOp,
+    Var, Width,
 };
 use crate::gta6::script::tree::{self, Label, Sugar};
 use crate::gta6::script::{Context, Pass, Stats};
 
+pub use self::calls::{
+    across, agreed, iterators_unseen, twins, twins_of, unlifted_names, write_unit, Across, Calls,
+    Candidate, Kicked, Seen, Unlifted, Written,
+};
 pub use self::ends::{handed_back, result, AsyncResult};
 pub use self::kick::{hide_machines, hide_machines_in, joined, joined_steps, joins, Join};
 pub use self::place::{reading, Reading, Taken};
+pub use self::yields::breaks;
 
 /// The names this file's rewrites are switched by.
-pub const PASSES: &[Pass] = &[Pass::Await, Pass::Iterators, Pass::Wait];
+pub const PASSES: &[Pass] = &[Pass::Await, Pass::Iterators, Pass::Wait, Pass::AsyncLocals];
 
 /// Where a state machine holds its builder, the task inside the builder, and its first field.
 const BUILDER: u32 = 0x8;
@@ -61,6 +80,8 @@ pub(super) const PIECE: &str = "state_machine_piece";
 const BOX: &str = "box_at";
 /// The sweeps given to finding the copies of the machine's address; a chain of copies longer than this leaves the function as it is.
 const SWEEPS: usize = 8;
+/// The labels `take_out` hides where a guard's other arm starts count down from here, far above any block's number and under those of resume points.
+const GUARDED: u32 = u32::MAX / 2;
 
 /// What `untangle` took out of a step function's blocks, for `run` to put back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -69,6 +90,8 @@ pub struct Machine {
     pub pieces: Vec<tree::Stmt>,
     /// Where a kick-off holds the machine, for `run` to write the body by.
     kick: Option<kick::Settle>,
+    /// Whether the machine is an enumerator's, whose every other way out is a `yield break`.
+    yields: bool,
 }
 
 /// How a function reaches its state machine.
@@ -120,6 +143,8 @@ enum Decline {
     Entry,
     #[error("a variable of the frame set before an await is read after it")]
     Frame,
+    #[error("a test of a state again may lead the one body to a resume point")]
+    Again,
 }
 
 /// What an address is taken from.
@@ -174,6 +199,15 @@ impl Site {
             .flatten()
             .collect()
     }
+
+    /// The blocks of its suspend path: where control is handed back.
+    fn leaving(&self) -> Vec<BlockId> {
+        let (make, back) = self.first.unzip();
+        [Some(self.suspend), make, back]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
 }
 
 /// What a suspend path stores, and the blocks of a first suspension it makes in line.
@@ -200,6 +234,20 @@ struct Dispatch {
     resumes: BTreeMap<i32, BlockId>,
     /// Where a first call starts.
     start: BlockId,
+    /// The tests of a state again further in, each where the entry's test of it leads: what a resumed call goes through on its way to the resume point, and a first call on its way on.
+    again: Vec<Again>,
+}
+
+/// A block that holds a test of a state the entry tested and nothing else, which code a first call runs leads to as well.
+// The compiler writes one where an await stands in a block a jump from the entry may not enter, as
+// a `foreach` over an enumerator it disposes: the entry's test leads to it, and so does the code
+// before the block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Again {
+    at: BlockId,
+    /// Where the test leads where the state is the one tested, and where it is not.
+    resume: BlockId,
+    on: BlockId,
 }
 
 /// The end of a machine: the block that stores the finished state, the statement that does, and how the task is completed after it.
@@ -232,10 +280,19 @@ struct Plan {
     hide: Vec<bool>,
     /// What every way out of the function returns.
     leave: Option<Expr>,
+    /// The tests of a state again further in.
+    again: Vec<Again>,
+    /// The tests of the state the one body takes one way only.
+    guards: Vec<guard::Guard>,
 }
 
 /// Takes a proved state machine's dispatch and resume paths out of the blocks; `None`, with the blocks untouched, where none is proved.
 pub fn untangle(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) -> Option<Machine> {
+    if cx.options.on(Pass::Iterators) {
+        if let Some(machine) = yields::untangle(f, cx) {
+            return Some(machine);
+        }
+    }
     if !cx.options.on(Pass::Await) {
         return None;
     }
@@ -251,22 +308,30 @@ pub fn untangle(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) -> 
     };
     let reach = kick.as_ref().map_or(step, |kick| kick.reach);
     let leave = Terminator::Return(kick.as_ref().and_then(|kick| kick.leave.clone()));
-    // A kick-off's ways out all go to one `return`: each is made to return where it stands first.
-    let mut whole = None;
-    if kick.is_some() {
-        whole = Some(f.cfg.clone());
+    // A kick-off's ways out all go to one `return`, and a step's suspend paths may share the one its
+    // end goes to, or reach it through a cleanup's guard the state they stored skips: each is made
+    // to return where it stands first.
+    // ⚠ What a step reads past the shapes the `await` pass has always read is switched by `async-locals`.
+    let newer = cx.options.on(Pass::AsyncLocals);
+    let whole = f.cfg.clone();
+    if kick.is_some() || newer {
         kick::returned(&mut f.cfg.blocks, &leave);
     }
-    let plan = match proved(&f.cfg, reach, kick.as_ref(), &leave) {
+    if newer {
+        guard::past(&mut f.cfg.blocks, reach, &leave);
+    }
+    let likely = cx.options.on(Pass::FilledLocals);
+    let fills = |call: &Expr, index: usize| {
+        likely || super::sugar_expressions::fills(call, index, &f.head, cx.project)
+    };
+    let known = frame::Known::of(&fills, cx, FunctionKey::new(f.head.program, f.head.at));
+    let plan = match proved(&f.cfg, reach, kick.as_ref(), &leave, newer, &known) {
         Ok(plan) => plan,
         Err(why) => {
-            if let Some(whole) = whole {
-                f.cfg = whole;
-            }
+            f.cfg = whole;
             return declined(f, why);
         }
     };
-    let whole = whole.unwrap_or_else(|| f.cfg.clone());
     let unread = Reach {
         state: None,
         ..reach
@@ -292,7 +357,11 @@ pub fn untangle(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) -> 
 // ⚠ `structure` may write a short tail that leaves at each jump to it, and with it the call that
 // stands for a piece: every such call takes the piece, and only the first its resume point.
 pub fn run(f: &mut tree::Function, machine: Machine, cx: &Context<'_>, _stats: &mut Stats) {
-    let Machine { pieces, kick } = machine;
+    let Machine {
+        pieces,
+        kick,
+        yields,
+    } = machine;
     let mut placed = vec![false; pieces.len()];
     // The labels of copies count down from under those `take_out` gives resume points with no offset.
     let mut spare = u32::MAX.wrapping_sub(pieces.len() as u32);
@@ -320,6 +389,9 @@ pub fn run(f: &mut tree::Function, machine: Machine, cx: &Context<'_>, _stats: &
     }
     if placed.contains(&false) {
         tracing::warn!(function = %f.head.name, "a piece of a state machine found no place");
+    }
+    if yields {
+        yields::breaks_out(&mut f.body, &mut spare);
     }
     if let Some(kick) = &kick {
         kick::settle(&mut f.body, kick);
@@ -484,12 +556,19 @@ fn put_first(taking: &mut Stmt, value: Expr) {
 fn again(piece: &tree::Stmt, spare: Label) -> tree::Stmt {
     let mut copy = piece.clone();
     if let tree::Stmt::Sugar(sugar) = &mut copy {
-        if let Sugar::Await {
-            resumed, resume, ..
-        } = &mut **sugar
-        {
-            *resumed = spare;
-            resume.clear();
+        match &mut **sugar {
+            Sugar::Await {
+                resumed, resume, ..
+            }
+            | Sugar::Yield {
+                resumed, resume, ..
+            } => {
+                *resumed = spare;
+                resume.clear();
+            }
+            // A label a guard jumps to stays with the first: the copy runs as it does.
+            Sugar::Hidden(stmts) => stmts.retain(|stmt| !matches!(stmt, tree::Stmt::Label(_))),
+            _ => {}
         }
     }
     copy
@@ -766,11 +845,36 @@ fn predecessors(blocks: &[Block]) -> Vec<Vec<BlockId>> {
 }
 
 /// Reads the tests of the state from the entry on: a chain of tests against one constant each, or a switch.
-fn dispatch(blocks: &[Block], preds: &[Vec<BlockId>], reach: Reach) -> Result<Dispatch, Decline> {
+fn dispatch(
+    blocks: &[Block],
+    preds: &[Vec<BlockId>],
+    reach: Reach,
+    newer: bool,
+) -> Result<Dispatch, Decline> {
     let mut found = Dispatch {
         links: Vec::new(),
         resumes: BTreeMap::new(),
         start: ENTRY,
+        again: Vec::new(),
+    };
+    // Where a test of the state leads for state `named`: to a test of it again, that test's way on for it.
+    let through = |found: &mut Dispatch, named: i32, to: BlockId| -> BlockId {
+        let block = &blocks[to];
+        let Terminator::Branch { cond, then, els } = &block.term else {
+            return to;
+        };
+        let again = newer && to != ENTRY && block.stmts.is_empty() && then != els;
+        match (again, state_test(cond, reach)) {
+            (true, Some((tested, holds))) if tested == named => {
+                let (resume, on) = match holds {
+                    true => (*then, *els),
+                    false => (*els, *then),
+                };
+                found.again.push(Again { at: to, resume, on });
+                resume
+            }
+            _ => to,
+        }
     };
     let mut at = ENTRY;
     // A link is a block only the test before it leads to, so no round takes a block twice.
@@ -782,6 +886,7 @@ fn dispatch(blocks: &[Block], preds: &[Vec<BlockId>], reach: Reach) -> Result<Di
                     true => (*then, *els),
                     false => (*els, *then),
                 };
+                let hit = through(&mut found, named, hit);
                 if found.resumes.insert(named, hit).is_some() {
                     return Err(Decline::States);
                 }
@@ -794,7 +899,11 @@ fn dispatch(blocks: &[Block], preds: &[Vec<BlockId>], reach: Reach) -> Result<Di
             } if reads_state(value, reach) => {
                 for (named, to) in cases {
                     let named = i32::try_from(*named).map_err(|_| Decline::States)?;
-                    if to != default && found.resumes.insert(named, *to).is_some() {
+                    if to == default {
+                        continue;
+                    }
+                    let to = through(&mut found, named, *to);
+                    if found.resumes.insert(named, to).is_some() {
                         return Err(Decline::States);
                     }
                 }
@@ -1187,6 +1296,8 @@ fn proved(
     reach: Reach,
     kick: Option<&kick::Kick>,
     leave: &Terminator,
+    newer: bool,
+    known: &frame::Known<'_>,
 ) -> Result<Plan, Decline> {
     let blocks = cfg.blocks.as_slice();
     let preds = predecessors(blocks);
@@ -1209,7 +1320,8 @@ fn proved(
         links,
         resumes,
         start,
-    } = dispatch(blocks, &preds, reach)?;
+        again,
+    } = dispatch(blocks, &preds, reach, newer)?;
     let counted = !resumes.is_empty() && resumes.keys().zip(0i32..).all(|(named, k)| *named == k);
     let mut apart = BTreeSet::new();
     let own = resumes
@@ -1230,10 +1342,6 @@ fn proved(
         site.fetch = ends::fetched(blocks, &preds, &site);
         sites.push(site);
     }
-    if !frame::holds(cfg, &sites, reach, cut) {
-        return Err(Decline::Frame);
-    }
-
     let mut gone = vec![false; blocks.len()];
     let taken = sites.iter().flat_map(Site::taken);
     for b in links.iter().copied().chain(taken) {
@@ -1244,6 +1352,14 @@ fn proved(
     // What stays must be none of what goes.
     if gone[start] || sites.iter().any(|site| gone[site.test] || gone[site.on]) {
         return Err(Decline::Shared);
+    }
+    // ⚠ A test of a state again stays where it stands: code a first call runs leads to it.
+    let mut tested = BTreeSet::new();
+    for again in &again {
+        let stands = !gone[again.at] && !gone[again.on] && again.at != start;
+        if !stands || !tested.insert(again.at) {
+            return Err(Decline::Shared);
+        }
     }
     let reached = cfg.reachable();
     let mut ends = Vec::new();
@@ -1272,15 +1388,26 @@ fn proved(
             }
         }
     }
-    // The one `return` a kick-off's ways out went to, where each now returns for itself.
-    if kick.is_some() {
-        for x in 1..blocks.len() {
-            let block = &blocks[x];
-            let spent = preds[x].is_empty() && block.stmts.is_empty() && block.term == *leave;
-            if spent && !gone[x] {
-                gone[x] = true;
-            }
+    // The one `return` the ways out went to, where each now returns for itself.
+    for x in (1..blocks.len()).filter(|_| kick.is_some() || newer) {
+        let block = &blocks[x];
+        let spent = preds[x].is_empty() && block.stmts.is_empty() && block.term == *leave;
+        if spent && !gone[x] {
+            gone[x] = true;
         }
+    }
+    // What no way reaches goes: a suspend path made to return where it stands may leave the
+    // cleanup it ran through with none.
+    for (x, reached) in reached.iter().enumerate() {
+        gone[x] |= newer && !reached;
+    }
+    let (guards, every) = match newer {
+        true => guard::guards(blocks, &gone, start, &sites, &again, reach).ok_or(Decline::Again)?,
+        false => (Vec::new(), false),
+    };
+    let spared = reach.state.filter(|_| every);
+    if !frame::holds(cfg, &sites, reach, cut, spared, newer, known) {
+        return Err(Decline::Frame);
     }
     let leave = match leave {
         Terminator::Return(value) => value.clone(),
@@ -1294,6 +1421,8 @@ fn proved(
         gone,
         hide,
         leave,
+        again,
+        guards,
     })
 }
 
@@ -1382,13 +1511,18 @@ fn take_out(blocks: &mut Vec<Block>, plan: &Plan, read: Option<usize>) -> Option
         let hidden = Sugar::Hidden(vec![tree::Stmt::Simple(stmt)]);
         pieces.push(tree::Stmt::Sugar(Box::new(hidden)));
     }
+    let ahead: BTreeMap<BlockId, BlockId> = plan.again.iter().map(|a| (a.at, a.resume)).collect();
     let mut tests = Vec::new();
     let mut at = ENTRY;
     for next in plan.links.iter().copied().chain([plan.start]) {
-        // A test falls out to the next one, and the last to where a first call starts.
+        // A test falls out to the next one, and the last to where a first call starts; one that
+        // leads to a test of its state again goes on where that one does for it.
         let go = |to: BlockId| match to == next {
             true => Some(Vec::new()),
-            false => labels.get(&to).map(|label| vec![tree::Stmt::Goto(*label)]),
+            false => {
+                let to = ahead.get(&to).copied().unwrap_or(to);
+                labels.get(&to).map(|label| vec![tree::Stmt::Goto(*label)])
+            }
         };
         let leave = Terminator::Jump(plan.start);
         tests.push(match std::mem::replace(&mut blocks[at].term, leave) {
@@ -1421,6 +1555,21 @@ fn take_out(blocks: &mut Vec<Block>, plan: &Plan, read: Option<usize>) -> Option
         at = next;
     }
     put(blocks, ENTRY, &mut pieces, Sugar::Hidden(tests));
+    // A test of a state again goes out of sight where it stands, and the block goes on where a first call does.
+    for again in &plan.again {
+        let resumed = *labels.get(&again.resume)?;
+        let (cond, then, els) = test_out(&mut blocks[again.at], Terminator::Jump(again.on))?;
+        let go = |to: BlockId| match to == again.resume {
+            true => vec![tree::Stmt::Goto(resumed)],
+            false => Vec::new(),
+        };
+        let test = tree::Stmt::If {
+            cond,
+            then: go(then),
+            els: go(els),
+        };
+        put(blocks, again.at, &mut pieces, Sugar::Hidden(vec![test]));
+    }
 
     // ⚠ The ends go first: each was found by where its statements stand in a block, and an await
     // that takes its result takes the first statement of the block it goes on in.
@@ -1513,6 +1662,36 @@ fn take_out(blocks: &mut Vec<Block>, plan: &Plan, read: Option<usize>) -> Option
         put(blocks, site.test, &mut pieces, piece);
     }
 
+    // A test of the state the one body takes one way goes out of sight with a jump to a label
+    // hidden where its other arm starts. ⚠ Last: the ends and the awaits read statements by where
+    // they stand in a block.
+    // An arm that only returns is that `return`: nothing else may reach it in sight.
+    let mut marks: BTreeMap<BlockId, Label> = BTreeMap::new();
+    let back = Terminator::Return(plan.leave.clone());
+    for guard in &plan.guards {
+        let skip = &blocks[guard.skip];
+        let jump = match skip.stmts.is_empty() && skip.term == back {
+            true => vec![leave()],
+            false => {
+                let next = u32::try_from(marks.len()).ok()?;
+                let label = Label::Block(GUARDED.checked_sub(next)?);
+                vec![tree::Stmt::Goto(*marks.entry(guard.skip).or_insert(label))]
+            }
+        };
+        let (cond, then, _) = test_out(&mut blocks[guard.at], Terminator::Jump(guard.keep))?;
+        let (then, els) = match then == guard.skip {
+            true => (jump, Vec::new()),
+            false => (Vec::new(), jump),
+        };
+        let test = tree::Stmt::If { cond, then, els };
+        put(blocks, guard.at, &mut pieces, Sugar::Hidden(vec![test]));
+    }
+    for (skip, label) in marks {
+        blocks[skip].stmts.insert(0, stand_in(pieces.len()));
+        let hidden = Sugar::Hidden(vec![tree::Stmt::Label(label)]);
+        pieces.push(tree::Stmt::Sugar(Box::new(hidden)));
+    }
+
     // What is left, renumbered: nothing left jumps to a block that goes.
     let mut renumbered = vec![usize::MAX; blocks.len()];
     let mut kept = 0;
@@ -1529,7 +1708,11 @@ fn take_out(blocks: &mut Vec<Block>, plan: &Plan, read: Option<usize>) -> Option
             blocks.push(block);
         }
     }
-    Some(Machine { pieces, kick: None })
+    Some(Machine {
+        pieces,
+        kick: None,
+        yields: false,
+    })
 }
 
 /// How an expression left in a step function mentions the machine's address and the state.

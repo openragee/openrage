@@ -17,6 +17,7 @@
 //! as one event before that one. From then on a write of an element of the array is a call again.
 //! ⚠ An element is held at its index and the byte in it, never at the address the runtime would
 //! give it: a read of the array's own memory at an offset sees none of its elements.
+//! An array it did not make keeps its length too: `array_length` of one reference gives one value.
 //!
 //! A source construct is run as the statements `desugar` gives for it, and a reading of an
 //! expression as the expression read. ⚠ So of what the passes make, the check does not see:
@@ -36,11 +37,6 @@
 //! - a block no input enters, and what follows the place a run was cut at;
 //! - the text the printer writes, which `reparse.rs` holds against the tree.
 
-use std::cell::Cell;
-use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::hash::{Hash, Hasher};
-
 use super::cfg::{self, BlockId, Terminator};
 use super::ir::{
     BinOp, Callee, Expr, FunctionKey, Kind, Returns, Scalar, Stmt, TypeKey, UnOp, Var, Width,
@@ -52,6 +48,11 @@ use super::project::signatures::native_key;
 use super::project::{Param, Signature};
 use super::tree;
 use super::{Context, Level, Names, Options, Pass, Project, Stats};
+use inputs::{Input, Origin, Side, Turn, Turned};
+use std::cell::Cell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 #[path = "exec_corpus_tests.rs"]
 mod corpus;
@@ -59,8 +60,6 @@ mod corpus;
 mod inputs;
 #[path = "exec_proofs_tests.rs"]
 mod proofs;
-
-use inputs::{Input, Origin, Side, Turn, Turned};
 
 const LOCALS: u64 = 0xA1 << 56;
 const PARAMS: u64 = 0xA2 << 56;
@@ -720,14 +719,25 @@ impl<'f> Machine<'f> {
     fn returned_object(&mut self, cell: u64) {
         let own = FunctionKey::new(self.f.head.program, self.f.head.at);
         let project = self.project;
-        let Some(Kind::Object(name)) = project.signatures.get(&own).map(|held| &held.result) else {
-            return;
-        };
-        if let (Some(made), Some(want)) = (self.object_type(cell), TypeKey::of_name(name)) {
-            if !self.fits(made, want) {
-                let why =
-                    format!("an object of {made} is returned, where the project says a {want} is");
-                self.disproved("typed result", why);
+        if let Some(Kind::Object(name)) = project.signatures.get(&own).map(|held| &held.result) {
+            if let (Some(made), Some(want)) = (self.object_type(cell), TypeKey::of_name(name)) {
+                if !self.fits(made, want) {
+                    let why = format!(
+                        "an object of {made} is returned, where the project says a {want} is"
+                    );
+                    self.disproved("typed result", why);
+                }
+            }
+        }
+        // A call through a slot of the function's line yields what the line is said to.
+        if let Some(Kind::Object(name)) = project.slot_results.get(&own) {
+            if let (Some(made), Some(want)) = (self.object_type(cell), TypeKey::of_name(name)) {
+                if !self.fits(made, want) {
+                    let why = format!(
+                        "an object of {made} is returned, where the project says every function of the slot's line returns a {want}"
+                    );
+                    self.disproved("slot result", why);
+                }
             }
         }
     }
@@ -782,8 +792,8 @@ impl<'f> Machine<'f> {
                 }
                 let cell = self.draw(mix2(self.seed, addr));
                 match self.widened_param(addr) {
-                    true => cast(Scalar::I32, cell),
-                    false => cell,
+                    Some(kind) => widened(&kind, cell),
+                    None => cell,
                 }
             }
             // A new object is zeroes until a callee has had it.
@@ -909,11 +919,11 @@ impl<'f> Machine<'f> {
     }
 
     /// Whether `addr` is the cell of a parameter the project proves every caller hands an `int` widened by its sign.
-    fn widened_param(&self, addr: u64) -> bool {
+    fn widened_param(&self, addr: u64) -> Option<Kind> {
         let own = FunctionKey::new(self.f.head.program, self.f.head.at);
-        let cell = u32::try_from((addr - PARAMS) / 8).ok();
-        let widened = self.project.widened.get(&own);
-        addr & 7 == 0 && cell.is_some_and(|cell| widened.is_some_and(|cells| cells.contains(&cell)))
+        let cell = u32::try_from((addr - PARAMS) / 8).ok()?;
+        let mut proved = self.project.widened_cells(&own);
+        (addr & 7 == 0).then(|| proved.remove(&cell))?
     }
 
     /// A cell as an event states it: an object, an element of an array or a temporary's address, by the order it was first shown in; an object of the function's it first shows has what it holds shown as an event of its own.
@@ -1265,6 +1275,10 @@ impl<'f> Machine<'f> {
                     };
                     return Val::One(if kept { given } else { 0 });
                 }
+                // An array's length is fixed when it is made, so it is what the reference alone gives.
+                Does::Reads if name == "array_length" => {
+                    return shaped(self.yielded(of_args, returns))
+                }
                 Does::Reads => return shaped(self.yielded(mix2(of_args, self.calls), returns)),
                 Does::Allocates => return Val::One(self.alloc(id)),
                 Does::Calls => {}
@@ -1285,13 +1299,12 @@ impl<'f> Machine<'f> {
             Callee::Import { program, at, .. } => Some(FunctionKey::new(*program, *at)),
             _ => None,
         };
-        if let Some((key, widened)) =
-            key.and_then(|key| Some((key, self.project.widened.get(&key)?)))
-        {
-            let off = |cell: &&u32| {
-                (cells.get(**cell as usize)).is_some_and(|v| cast(Scalar::I32, *v) != *v)
+        if let Some(key) = key {
+            let proved = self.project.widened_cells(&key);
+            let off = |(cell, kind): &(&u32, &Kind)| {
+                (cells.get(**cell as usize)).is_some_and(|v| widened(kind, *v) != *v)
             };
-            if let (None, Some(cell)) = (self.run.unwidened, widened.iter().find(off)) {
+            if let (None, Some((cell, _))) = (self.run.unwidened, proved.iter().find(off)) {
                 let handed = cells.get(*cell as usize).copied().unwrap_or_default();
                 self.run.unwidened = Some((key, *cell, handed));
             }
@@ -1333,12 +1346,17 @@ impl<'f> Machine<'f> {
         // that: a pass may read `f() != 0` as `f()`, or `as_u32(f())` as `f()`, on that proof,
         // which a made-up cell of any bits would deny. `check_blocks` holds the proof to the code.
         // So does a virtual call where every function its slot may reach proves the same.
+        // ⚠ Not what only a natives list states: its word proves nothing a run may make up.
         let slot = match callee {
             Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
-                .and_then(|ty| self.project.slot_result(ty, *slot))
+                .and_then(|ty| self.project.slot(ty, *slot))
+                .filter(|held| !self.project.stated.slots.contains(held))
+                .and_then(|held| self.project.slot_results.get(&held))
                 .cloned(),
             _ => None,
         };
+        let stated =
+            stated.filter(|_| script.is_none_or(|key| !self.project.stated.results.contains(&key)));
         // ⚠ The result of a native proved only ever tested for zero is another nonzero cell where
         // a run holds that proof to the code: a function that reads more of it does otherwise.
         let truth = self.proving == Proving::Truths
@@ -2449,7 +2467,8 @@ fn proofs_held(
     }
     // A call through a slot yields what every function of the slot's line is said to return.
     let own = FunctionKey::new(read.head.program, read.head.at);
-    if let Some(kind) = project.slot_results.get(&own) {
+    let slot = project.slot_results.get(&own);
+    if let Some(kind) = slot.filter(|_| !project.stated.slots.contains(&own)) {
         for (input, run) in was {
             let one = run.events.iter().find_map(|event| match event {
                 Event::Return(cells) if cells.len() == 1 => cells.first().copied(),
@@ -2506,12 +2525,12 @@ fn stated_low(f: &cfg::Function, project: &Project) -> Vec<u32> {
     let Some(signature) = project.signatures.get(&own) else {
         return Vec::new();
     };
-    let widened = project.widened.get(&own);
+    let widened = project.widened_cells(&own);
     let mut cells = Vec::new();
     let mut at = 0u32;
     for param in &signature.params {
         let narrow = matches!(param.kind, Kind::I32 | Kind::U32 | Kind::F32);
-        let caller = widened.is_some_and(|widened| widened.contains(&at));
+        let caller = widened.contains_key(&at);
         if param.cells == 1 && narrow && !caller {
             cells.push(at);
         }
@@ -2628,19 +2647,21 @@ pub(crate) fn check_blocks(
     if checked.skipped {
         return Ok(checked);
     }
-    // ⚠ A parameter the project proves an `int` is made up as one, so each call of such a
-    // function is held to what its arguments are: a proof that is wrong is found here.
+    // ⚠ A parameter the project proves an `int`, or of a plain kind the calls type, is made up
+    // as one, so each call of such a function is held to what its arguments are: a proof that is
+    // wrong is found here.
     let handed = |(input, run): &(Input, Run)| Some((input.clone(), run.unwidened?));
     if let Some((input, (key, cell, value))) = was.iter().find_map(handed) {
         return Err(format!(
-            "signature, {input}: a parameter the project proves an int is handed another cell: cell {cell} of func_{:06X} of program {:08X} is handed {value:#X}",
+            "signature, {input}: a parameter the project proves every call widens as its kind is handed another cell: cell {cell} of func_{:06X} of program {:08X} is handed {value:#X}",
             key.at(), key.program()
         ));
     }
     // ⚠ A callee's result is made up as its signature says it widens, so the signature of this
     // function is held to what its own code returned: a proof that is wrong is found here.
     let own = FunctionKey::new(read.head.program, read.head.at);
-    if let Some(stated) = cx.project.signatures.get(&own) {
+    let signature = cx.project.signatures.get(&own);
+    if let Some(stated) = signature.filter(|_| !cx.project.stated.results.contains(&own)) {
         for (input, run) in &was {
             let one = run.events.iter().find_map(|event| match event {
                 Event::Return(cells) if cells.len() == 1 => cells.first().copied(),
@@ -2993,4 +3014,31 @@ fn an_array_the_function_made_is_its_own_until_it_goes_and_is_then_seen_with_its
         "Operations.array_set_u32(v_000010_0, 0, p0);",
         "Operations.array_set_u32(v_000010_0, 1, p1);"
     ));
+}
+
+#[test]
+fn an_array_a_callee_gave_keeps_its_length_past_a_call_and_a_loop_may_test_it_again() {
+    let got = "v_000010_0 = Native.DEMO.GET(p0);";
+    let length = "v_000018_1 = Operations.array_length(v_000010_0);";
+    assert!(!differ(
+        &format!("{got} {length} Native.DEMO.USE(p1); return v_000018_1;"),
+        &format!("{got} Native.DEMO.USE(p1); {length} return v_000018_1;"),
+    ));
+    // Another array is another length.
+    assert!(differ(
+        &format!("{got} {length} v_000010_0 = Native.DEMO.GET(p1); return v_000018_1;"),
+        &format!("{got} v_000010_0 = Native.DEMO.GET(p1); {length} return v_000018_1;"),
+    ));
+}
+
+#[test]
+fn a_search_that_leaves_at_its_top_past_the_length_and_calls_before_its_break_does_what_it_did() {
+    let body = concat!(
+        "v_000010_0 = Native.DEMO.GET(p0); v_000018_1 = 0; while (Truth(true)) { ",
+        "if ((as_i32(v_000018_1) >= as_i32(Operations.array_length(v_000010_0)))) { return 0; } ",
+        "if ((as_u32(Native.DEMO.GET(Operations.array_get_u32(v_000010_0, v_000018_1))) != 0)) { break; } ",
+        "v_000018_1 = (as_i32(v_000018_1) + 1); } Native.DEMO.USE(v_000010_0); return 1;"
+    );
+    // The `gotos` pass writes the loop of the opposite test, and the length is tested again after it.
+    holds(body);
 }

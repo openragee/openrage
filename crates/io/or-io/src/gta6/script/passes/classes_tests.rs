@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
-
 use super::*;
 use crate::gta6::script::cfg::{Block, Cfg, Terminator};
 use crate::gta6::script::ir::{StoreKind, VarInfo, Width};
 use crate::gta6::script::project::Signature;
 use crate::gta6::script::{Names, Options};
+use std::collections::BTreeMap;
 
 const PROGRAM: u32 = 7;
 /// A builtin type: the base of a class that derives from no script type.
@@ -182,6 +181,175 @@ fn unit_of(project: &Project, functions: Vec<tree::Function>, options: Options) 
     let names = Names::default();
     let cx = Context::new(&names, project, options);
     unit(PROGRAM, Vec::new(), functions, &cx)
+}
+
+#[test]
+fn a_function_bound_only_to_closure_objects_of_one_type_is_that_closures_lambda() {
+    // A function that makes an object of `closure`, fills it and binds the function at 0x400 to
+    // it by a method of builtin type `of`.
+    let binds_by = |closure: &VmType, of: u32, then: Vec<ir::Stmt>| {
+        let captured = ir::Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: value(Var::Local(0)),
+            offset: 8,
+            value: p(0),
+        };
+        let target = Expr::cast(Scalar::U64, value(Var::Local(0)));
+        let mut stmts = vec![make(Var::Local(0), closure), captured];
+        stmts.extend(bind(temp(2), of, target, 0x400));
+        stmts.extend(then);
+        blocks(0x100, Returns::Void, stmts)
+    };
+    let binds = |closure: &VmType, then: Vec<ir::Stmt>| binds_by(closure, DELEGATE, then);
+    let closure = vm_type(T1, GENERATED);
+    let lambda = provisional(T1, Role::Lambda);
+
+    // A lambda may return a value, which a constructor may not.
+    let body = blocks(0x400, Returns::Cell, Vec::new());
+    assert_eq!(
+        said_of(&[binds(&closure, Vec::new()), body.clone()], 0x400),
+        Some(lambda.clone())
+    );
+
+    // ⚠ No name says what binds: a method of another builtin type than the object made binds nothing.
+    let other = binds_by(&closure, DELEGATE + 1, Vec::new());
+    assert_eq!(said_of(&[other], 0x400), None);
+    // A type the compiler did not make is no closure.
+    let plain = vm_type(T1, 0);
+    assert_eq!(said_of(&[binds(&plain, Vec::new())], 0x400), None);
+    // The variable bound may hold something other than the object made where it is bound.
+    let reassigned = ir::Stmt::Assign {
+        target: Var::Local(0),
+        value: p(1),
+    };
+    let mut before = binds(&closure, Vec::new());
+    if let Some(block) = before.cfg.blocks.first_mut() {
+        block.stmts.insert(2, reassigned.clone());
+    }
+    assert_eq!(said_of(&[before], 0x400), None);
+    // Assigned again after it is bound, in its block it held the object made where it was.
+    let after = binds(&closure, vec![reassigned]);
+    assert_eq!(
+        said_of(&[after.clone(), body.clone()], 0x400),
+        Some(lambda.clone())
+    );
+    // ⚠ Not where a call handed an address, or a variable that may hold one, or a store through
+    // one, may write it between the making and the binding, once an address of it, or of a
+    // variable below it, is taken anywhere.
+    let lower = |var: u32| {
+        ir::Stmt::Eval(call(
+            0x500,
+            vec![Expr::AddrOf {
+                var: Var::Local(var),
+                cell: 0,
+            }],
+        ))
+    };
+    let mut reached = after.clone();
+    if let Some(block) = reached.cfg.blocks.first_mut() {
+        block.stmts.push(lower(0));
+    }
+    assert_eq!(
+        said_of(&[reached, body.clone()], 0x400),
+        Some(lambda.clone())
+    );
+    let ran = ir::Stmt::Eval(call(0x510, vec![value(Var::Local(3))]));
+    let through = ir::Stmt::Store {
+        kind: StoreKind::U64,
+        addr: value(Var::Local(3)),
+        offset: 0,
+        value: p(1),
+    };
+    for between in [ran, through, lower(0)] {
+        let mut written = after.clone();
+        if let Some(block) = written.cfg.blocks.first_mut() {
+            block.stmts.insert(0, lower(0));
+            block.stmts.insert(2, between.clone());
+        }
+        assert_eq!(said_of(&[written, body.clone()], 0x400), None);
+    }
+    // A call handed only values, where no address of the function's was handed or stored
+    // before, may write through none.
+    let valued = |handed_before: bool| {
+        let mut valued = after.clone();
+        if let Some(block) = valued.cfg.blocks.first_mut() {
+            block
+                .stmts
+                .insert(1, ir::Stmt::Eval(call(0x510, vec![p(1)])));
+            match handed_before {
+                true => block.stmts.insert(0, lower(0)),
+                false => block.stmts.push(lower(0)),
+            }
+        }
+        valued
+    };
+    assert_eq!(
+        said_of(&[valued(false), body.clone()], 0x400),
+        Some(lambda.clone())
+    );
+    // ⚠ One handed before may have been kept, and any call may write through it.
+    assert_eq!(said_of(&[valued(true), body.clone()], 0x400), None);
+    // An address of a variable below it taken before the making, with nothing run between the
+    // making and the binding that may write through it.
+    let mut before_made = after.clone();
+    if let Some(block) = before_made.cfg.blocks.first_mut() {
+        block.stmts.insert(0, lower(0));
+    }
+    assert_eq!(
+        said_of(&[before_made, body.clone()], 0x400),
+        Some(lambda.clone())
+    );
+    // A box only reads what stands at the address it is given.
+    let boxed = ir::Stmt::Eval(Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "box_at".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![Expr::AddrOf {
+            var: Var::Local(0),
+            cell: 0,
+        }],
+        returns: Some(1),
+    });
+    let mut read = after;
+    if let Some(block) = read.cfg.blocks.first_mut() {
+        block.stmts.push(boxed);
+    }
+    assert_eq!(said_of(&[read, body.clone()], 0x400), Some(lambda.clone()));
+    // A copy of the variable holds the object it holds.
+    let copied = {
+        let captured = ir::Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: value(Var::Local(0)),
+            offset: 8,
+            value: p(0),
+        };
+        let copy = ir::Stmt::Assign {
+            target: Var::Local(1),
+            value: value(Var::Local(0)),
+        };
+        let other = ir::Stmt::Assign {
+            target: Var::Local(1),
+            value: p(1),
+        };
+        let mut stmts = vec![other, make(Var::Local(0), &closure), captured, copy];
+        stmts.extend(bind(temp(2), DELEGATE, value(Var::Local(1)), 0x400));
+        blocks(0x100, Returns::Void, stmts)
+    };
+    assert_eq!(
+        said_of(&[copied, body.clone()], 0x400),
+        Some(lambda.clone())
+    );
+    // The function is also called like any other, and handed the first parameter of a function no type claims.
+    for first in [p(1), p(0)] {
+        let called = ir::Stmt::Eval(call(0x400, vec![first]));
+        assert_eq!(said_of(&[binds(&closure, vec![called])], 0x400), None);
+    }
+    // It is bound to closure objects of two types.
+    let second = vm_type(T2, GENERATED);
+    let both = [binds(&closure, Vec::new()), binds(&second, Vec::new())];
+    assert_eq!(said_of(&both, 0x400), None);
 }
 
 #[test]
@@ -514,4 +682,343 @@ fn a_reference_whatever_its_flags_and_a_first_parameter_of_several_cells_prove_n
     };
     wide.head.vars.insert(Var::Param(0), info);
     assert_eq!(said(&[handed, wide]), None);
+}
+
+#[test]
+fn a_call_of_an_accessor_on_its_receiver_reads_as_the_use_of_its_property() {
+    let builtin = |path: &str, args: Vec<Expr>, returns: u32| Expr::Call {
+        callee: Callee::Builtin {
+            path: path.to_owned(),
+            ty: 3,
+            method: 1,
+        },
+        args,
+        returns: Some(returns),
+    };
+    let get = builtin("Example.Thing.get_Zorp", vec![p(1)], 1);
+    let set = builtin("Example.Thing.set_Zorp", vec![p(1), p(0)], 0);
+    let as_property = |e: Expr| Expr::sugar(ExprSugar::Property, e);
+    let taken = |value: Expr| {
+        Stmt::Simple(ir::Stmt::Assign {
+            target: Var::Local(0),
+            value,
+        })
+    };
+    let empty = Project::empty();
+
+    // A getter whose value is taken or dropped, and a setter that is a statement of its own.
+    let body = vec![taken(get.clone()), eval(get.clone()), eval(set.clone())];
+    let done = ran(&body, empty, Options::default());
+    let read = vec![
+        taken(as_property(get.clone())),
+        eval(as_property(get.clone())),
+        eval(as_property(set.clone())),
+    ];
+    assert_eq!(done, read);
+    // The readings come off again, and none is made with the name off.
+    assert_eq!(tree::desugar(done), body);
+    let off = Options::default().without(Pass::Properties);
+    assert_eq!(ran(&body, empty, off), body);
+    // A setter whose value is taken, accessors of other shapes, and a value's getter handed an
+    // address inside a variable.
+    let place = Expr::AddrOf {
+        var: Var::Local(1),
+        cell: 1,
+    };
+    for left in [
+        taken(builtin("Example.Thing.get_Zorp", vec![place], 1)),
+        Stmt::Return(Some(set)),
+        eval(builtin("Example.Thing.set_Zorp", vec![p(1), p(0), p(0)], 0)),
+        taken(builtin("Example.Thing.get_Zorp", vec![p(1), p(0)], 1)),
+        taken(builtin("Example.Thing.get_Zorp", vec![p(1)], 0)),
+    ] {
+        assert_eq!(
+            ran(std::slice::from_ref(&left), empty, Options::default()),
+            [left]
+        );
+    }
+
+    // A script's function, by the user's name and on a receiver it is proved a method of, is the
+    // use of its property as much; one not proved a method is called by its name.
+    let mut project = Project::default();
+    project.types.insert(T1, facts(Some(OBJECT), &[]));
+    project.members.insert(key(0x300), method(T1, None));
+    let yields = Signature {
+        returns: 1,
+        ..Signature::default()
+    };
+    project.signatures.insert(key(0x300), yields);
+    let mut names = Names::default();
+    names.functions.insert(key(0x300), "get_Zorp".to_owned());
+    let cx = Context::new(&names, &project, Options::default());
+    let mut got = call(0x300, vec![p(0)]);
+    if let Expr::Call { returns, .. } = &mut got {
+        *returns = Some(1);
+    }
+    let mut f = function(0x100, 2, vec![Stmt::Return(Some(got.clone()))]);
+    run(&mut f, &cx, &mut Stats::default());
+    let as_property = Expr::sugar(ExprSugar::Property, got.clone());
+    assert_eq!(f.body, [Stmt::Return(Some(as_property))]);
+    let unnamed = ran(
+        &[Stmt::Return(Some(got.clone()))],
+        &project,
+        Options::default(),
+    );
+    let as_method = Expr::sugar(ExprSugar::Method, got.clone());
+    assert_eq!(unnamed, [Stmt::Return(Some(as_method))]);
+    project.members.clear();
+    let cx = Context::new(&names, &project, Options::default());
+    let mut f = function(0x100, 2, vec![Stmt::Return(Some(got.clone()))]);
+    run(&mut f, &cx, &mut Stats::default());
+    assert_eq!(f.body, [Stmt::Return(Some(got))]);
+}
+
+#[test]
+fn a_slot_a_list_names_as_one_of_both_accessors_of_a_property_is_declared_a_method_and_its_calls_read_as_the_property(
+) {
+    // ⚠ Declared as a property, a getter and its setter would be two members of one name, and the
+    // setter's body could hold a local written as its `value`.
+    let mut project = Project::default();
+    // T2 is a class, and T3 one made from it; the functions at 0x110 and 0x120 fill T2's slots 3 and 4.
+    project.types.insert(T2, facts(Some(OBJECT), &[]));
+    project.types.insert(T3, facts(Some(T2), &[]));
+    project.members.insert(key(0x110), method(T2, Some(3)));
+    project.members.insert(key(0x120), method(T2, Some(4)));
+    let through = |slot: u32, args: Vec<Expr>, returns: u32| Expr::Call {
+        callee: Callee::Virtual {
+            class: T3.to_string(),
+            method: format!("Method_{slot}"),
+            ty: T3.to_string(),
+            slot,
+        },
+        args,
+        returns: Some(returns),
+    };
+    let get = through(3, vec![p(1)], 1);
+    let set = through(4, vec![p(1), p(0)], 0);
+    let taken = |value: Expr| {
+        Stmt::Simple(ir::Stmt::Assign {
+            target: Var::Local(0),
+            value,
+        })
+    };
+    let body = vec![taken(get.clone()), eval(set.clone())];
+    let read = |names: &Names, options: Options| {
+        let cx = Context::new(names, &project, options);
+        let mut f = function(0x100, 2, body.clone());
+        run(&mut f, &cx, &mut Stats::default());
+        f.body
+    };
+    let getter = tree::Function {
+        head: head(0x110, 1, Returns::Cell),
+        body: Vec::new(),
+    };
+    let functions = vec![getter, function(0x120, 2, Vec::new())];
+    let roles = |names: &Names, options: Options| {
+        let cx = Context::new(names, &project, options);
+        let done = unit(PROGRAM, Vec::new(), functions.clone(), &cx);
+        methods(&done.classes[0])
+    };
+    let as_method = |e: Expr| Expr::sugar(ExprSugar::Method, e);
+
+    let mut names = Names::default();
+    names.methods.insert((T2, 3), "get_Zorp".to_owned());
+    names.methods.insert((T2, 4), "set_Zorp".to_owned());
+    let as_property = |e: Expr| Expr::sugar(ExprSugar::Property, e);
+    let used = vec![
+        taken(as_property(get.clone())),
+        eval(as_property(set.clone())),
+    ];
+    let calls = vec![taken(as_method(get.clone())), eval(as_method(set.clone()))];
+    let plain = [(0x110, Role::Method, false), (0x120, Role::Method, false)];
+    assert_eq!(read(&names, Options::default()), used);
+    let off = Options::default().without(Pass::Properties);
+    assert_eq!(read(&names, off), calls);
+    for options in [Options::default(), off] {
+        assert_eq!(roles(&names, options), plain);
+    }
+}
+
+#[test]
+fn a_function_bound_in_another_block_to_what_every_way_there_left_a_closure_object_is_its_lambda() {
+    let closure = vm_type(T1, GENERATED);
+    let block = |stmts: Vec<ir::Stmt>, term: Terminator| Block {
+        at: None,
+        stmts,
+        term,
+    };
+    let other = ir::Stmt::Assign {
+        target: Var::Local(0),
+        value: p(1),
+    };
+    let bound = || bind(temp(2), DELEGATE, value(Var::Local(0)), 0x400).to_vec();
+    // The object made in the first block, bound in the block one branch goes to; the other
+    // branch, which binds nothing, assigns the variable something else.
+    let binder = |joined: bool| {
+        let branch = Terminator::Branch {
+            cond: p(1),
+            then: 1,
+            els: 2,
+        };
+        let mut blocks = vec![block(vec![make(Var::Local(0), &closure)], branch)];
+        match joined {
+            false => {
+                blocks.push(block(bound(), Terminator::Return(None)));
+                blocks.push(block(vec![other.clone()], Terminator::Return(None)));
+            }
+            // ⚠ Both branches go on to the binding, one with the variable assigned again.
+            true => {
+                blocks.push(block(vec![other.clone()], Terminator::Jump(3)));
+                blocks.push(block(Vec::new(), Terminator::Jump(3)));
+                blocks.push(block(bound(), Terminator::Return(None)));
+            }
+        }
+        cfg::Function {
+            head: head(0x100, 2, Returns::Void),
+            cfg: Cfg { blocks },
+        }
+    };
+    let body = blocks(0x400, Returns::Cell, Vec::new());
+    let lambda = provisional(T1, Role::Lambda);
+    assert_eq!(said_of(&[binder(false), body.clone()], 0x400), Some(lambda));
+    assert_eq!(said_of(&[binder(true), body], 0x400), None);
+}
+
+#[test]
+fn a_call_in_a_branchs_test_handed_the_bound_variables_address_disputes_the_lambda() {
+    let closure = vm_type(T1, GENERATED);
+    let handed = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    // The object made, then a branch on a call handed its variable's address, then the binding.
+    let binder = |cond: Expr| {
+        let made = Block {
+            at: None,
+            stmts: vec![make(Var::Local(0), &closure)],
+            term: Terminator::Branch {
+                cond,
+                then: 1,
+                els: 2,
+            },
+        };
+        let bound = Block {
+            at: None,
+            stmts: bind(temp(2), DELEGATE, value(Var::Local(0)), 0x400).to_vec(),
+            term: Terminator::Return(None),
+        };
+        let other = Block {
+            at: None,
+            stmts: Vec::new(),
+            term: Terminator::Return(None),
+        };
+        cfg::Function {
+            head: head(0x100, 2, Returns::Void),
+            cfg: Cfg {
+                blocks: vec![made, bound, other],
+            },
+        }
+    };
+    let body = blocks(0x400, Returns::Cell, Vec::new());
+    let lambda = provisional(T1, Role::Lambda);
+    assert_eq!(said_of(&[binder(p(1)), body.clone()], 0x400), Some(lambda));
+    // ⚠ The call may write another object into local_0 through its address.
+    assert_eq!(
+        said_of(&[binder(call(0x500, vec![handed])), body], 0x400),
+        None
+    );
+}
+
+#[test]
+fn a_variable_a_lower_variables_address_reaches_is_not_trusted_by_its_every_assignment_past_a_call()
+{
+    let closure = vm_type(T1, GENERATED);
+    let handed = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let bound = || bind(temp(2), DELEGATE, value(Var::Local(1)), 0x400);
+    let called = ir::Stmt::Eval(call(0x500, vec![handed]));
+    let body = blocks(0x400, Returns::Cell, Vec::new());
+    let lambda = provisional(T1, Role::Lambda);
+    // local_1, assigned only the object, made after the call: it holds the object.
+    let mut after = vec![called.clone(), make(Var::Local(1), &closure)];
+    after.extend(bound());
+    let after = blocks(0x100, Returns::Void, after);
+    assert_eq!(said_of(&[after, body.clone()], 0x400), Some(lambda.clone()));
+    // ⚠ Made before a call handed &local_0, which by the reach rule may write local_1.
+    let mut before = vec![make(Var::Local(1), &closure), called.clone()];
+    before.extend(bound());
+    let before = blocks(0x100, Returns::Void, before);
+    assert_eq!(said_of(&[before, body.clone()], 0x400), None);
+    // A variable assigned what takes no address holds none: a call handed it writes nothing of
+    // the function's, but one handed a variable assigned an address may.
+    let kept = |value: Expr| {
+        let assigned = ir::Stmt::Assign {
+            target: Var::Local(2),
+            value,
+        };
+        let handed = ir::Stmt::Eval(call(0x700, vec![Expr::Var(Var::Local(2))]));
+        let mut stmts = vec![make(Var::Local(1), &closure), assigned, handed];
+        stmts.extend(bound());
+        stmts.push(called.clone());
+        blocks(0x100, Returns::Void, stmts)
+    };
+    let fresh = kept(call(0x600, vec![p(1)]));
+    assert_eq!(said_of(&[fresh, body.clone()], 0x400), Some(lambda));
+    let address = kept(Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    });
+    assert_eq!(said_of(&[address, body], 0x400), None);
+}
+
+/// The index of the builtin type the delegates of these tests are objects of.
+const DELEGATE: u32 = 2;
+
+/// A delegate made into `held`, then bound to `target` and the function at `at` by a method of builtin type `of`.
+// The call is spelled as a compiled program spells it: by the two numbers, with no name.
+fn bind(held: Var, of: u32, target: Expr, at: u32) -> [ir::Stmt; 2] {
+    let ctor = Callee::Builtin {
+        path: format!("type_{:08X}.Method_0", BUILTIN | of),
+        ty: of,
+        method: 0,
+    };
+    let bound = Expr::FunctionRef {
+        program: PROGRAM,
+        at,
+    };
+    let bind = Expr::Call {
+        callee: ctor,
+        args: vec![value(held), target, bound],
+        returns: None,
+    };
+    [make(held, &builtin_type(DELEGATE)), ir::Stmt::Eval(bind)]
+}
+
+/// A builtin type as a program with no names list spells it where an object of it is made.
+fn builtin_type(index: u32) -> VmType {
+    let id = BUILTIN | index;
+    VmType {
+        name: TypeKey(u64::from(id)).to_string(),
+        byte_size: 48,
+        id,
+        flags: 0,
+    }
+}
+
+/// What a project settles on for the function at `at` from the code of `functions` alone.
+fn said_of(functions: &[cfg::Function], at: u32) -> Option<Member> {
+    let mut project = Project::default();
+    for f in functions {
+        of_function(&mut project, f);
+    }
+    settle(&mut project);
+    project.members.get(&key(at)).cloned()
+}
+
+/// Each method of a class: its offset, its role and whether it overrides.
+fn methods(class: &Class) -> Vec<(u32, Role, bool)> {
+    let method = |m: &Method| (m.function.head.at, m.role, m.overrides);
+    class.methods.iter().map(method).collect()
 }

@@ -1,12 +1,13 @@
 //! What `script --help` prints, for every game the command reads.
 
-use or_io::gta6::script::Level;
+use or_io::gta6::script::{Level, Profile};
 
 use super::lists::{LABELS, NAMES_FOLDER};
 
 /// The usage of `script`, for every game it reads.
 pub fn usage() -> String {
     let levels = Level::ALL.map(Level::name).join(", ");
+    let profiles = Profile::ALL.map(Profile::name).join(", ");
     format!(
         "\
 Inspect, disassemble or decompile a compiled script: a GTA V .ysc, or a GTA VI program.
@@ -17,17 +18,21 @@ Usage: openrage-cli script <src> [--natives|--strings|--statics|--functions] [--
                                         [--project <file>|auto] [-o <file>]
        openrage-cli script decompile <src> [--function <f>]... [--class <c>]...
                                            [--with-classes]
-                                           [--level <name>] [--no <pass>]...
+                                           [--level <name>] [--profile <name>]
+                                           [--no <pass>]...
                                            [--project <file>|auto | --alone]
                                            [--labels <file>]... [-o <file>]
        openrage-cli script check <file-or-folder>...
        openrage-cli script list <archive.rpf> [inner/path] [--json]
        openrage-cli script export <build-folder|archive.rpf|folder> [-o <folder>]
-                                  [--level <name>] [--no <pass>]... [--threads <n>]
+                                  [--level <name>] [--profile <name>] [--no <pass>]...
+                                  [--threads <n>]
                                   [--labels <file>]... [--summary]
                                   [--changed-since <folder>]
        openrage-cli script passes
        openrage-cli script names-search <program|folder>... [--words <file>]... [-o <file>]
+       openrage-cli script names-rank <export-folder> [--programs <folder>] [-o <file>]
+       openrage-cli script names-texts <export-folder> [--by-place] [-o <file>]
        openrage-cli script natives --unnamed <program|folder>... [--project <file>]
        openrage-cli script download-natives
        openrage-cli script lifted <listing.ysc.cs> [--level <name>] [--no <pass>]... [-o <file>]
@@ -89,6 +94,10 @@ Usage: openrage-cli script <src> [--natives|--strings|--statics|--functions] [--
   names-search  A names list of what a word search proves of the programs' types, fields
               and programs, each row by two hashes of its name; `script names-search` with
               no path prints all it takes.
+  names-rank  Every id an export folder still writes as a number, by kind and by how many
+              places use it; --programs counts each unnamed slot by the type declaring it.
+  names-texts Every constant of eight hex digits an export folder writes that may be a
+              name's hash, by uses and by the places it stands in; --by-place ranks the places.
   natives --unnamed  Each native no list names, with its calls and how they use its
               arguments, so that a list can be written where it names the most calls.
   lifted      Readable source from a lifted listing of a GTA VI script, the text another
@@ -117,6 +126,10 @@ Usage: openrage-cli script <src> [--natives|--strings|--statics|--functions] [--
                    none.
   --level <name>   How far the source is taken from the bytecode: {levels}.
                    Default: source. (GTA VI)
+  --profile <name> Which readings the source level writes: {profiles}. `source`, the
+                   default, also writes the likely readings, of a value's bits or of its use,
+                   that `script passes` marks `likely`, each said in the file's header;
+                   `exact` writes only what the code or a list states. (GTA VI)
   --no <pass>      Leave one pass off, by the name `script passes` gives it; the code stays
                    in the lower form. Repeat for several. (GTA VI)
   --project <file> The project.json an export wrote: what the other programs state of the

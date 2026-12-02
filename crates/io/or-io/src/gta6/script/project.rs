@@ -223,9 +223,48 @@ pub struct Project {
     /// The parameter cells of each function its signature types by what every call hands them, `signatures::by_calls`; empty in a file written before it, where no cell is so typed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub handed: BTreeMap<FunctionKey, BTreeSet<u32>>,
+    /// The functions whose one returned cell its signature types by what every `return` of it hands back, `signatures::by_calls`; empty in a file written before it, where no result is so typed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub returned: BTreeSet<FunctionKey>,
     /// What the calls hand each parameter, until `signatures::by_calls` has typed the cells by it; never in a file.
     #[serde(skip)]
     pub arguments: signatures::Arguments,
+    /// What `signatures::by_calls` types only on a natives list's word, kept apart from what the code proves; empty in a project built with no list.
+    #[serde(default, skip_serializing_if = "Stated::is_empty")]
+    pub stated: Stated,
+    /// The functions whose slot result `signatures::by_calls` types a plain kind by their kept line's result; empty in a file written before it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub slots_typed: BTreeSet<FunctionKey>,
+    /// The parameter cells `signatures::by_calls` adds to `widened`: every way into each, a call through a slot among them, hands a value widened as an `int` of its sign is; empty in a file written before it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub widened_by_calls: BTreeMap<FunctionKey, BTreeSet<u32>>,
+    /// The kind a natives list states each native's result is, by `signatures::native_key`, with the cells the list says its arguments fill, for `signatures::by_calls` to read; never in a file.
+    #[serde(skip)]
+    pub natives_stated: BTreeMap<u64, (Kind, u32)>,
+}
+
+/// The parameter cells and results typed by what some way into them a natives list states, by function: a grade of their own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stated {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cells: BTreeMap<FunctionKey, BTreeSet<u32>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub results: BTreeSet<FunctionKey>,
+    /// The functions whose slot result is so typed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub slots: BTreeSet<FunctionKey>,
+}
+
+impl Stated {
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty() && self.results.is_empty() && self.slots.is_empty()
+    }
+
+    /// Whether anything of the functions of `program` is so typed.
+    pub fn touches(&self, program: u32) -> bool {
+        let of = |key: &FunctionKey| key.program() == program;
+        self.cells.keys().any(of) || self.results.iter().any(of) || self.slots.iter().any(of)
+    }
 }
 
 static EMPTY: LazyLock<Project> = LazyLock::new(Project::default);
@@ -340,6 +379,39 @@ impl Project {
     /// Whether anything outside the one program that defines `ty` may name it, in code, in a table or in a kind the project states; true where nothing proves otherwise.
     pub fn type_named_outside(&self, ty: TypeKey) -> bool {
         self.outside.type_named(ty)
+    }
+
+    /// The parameter cells of `key` every call is proved to widen, each with the kind it is widened as: an `int` by `widened`, else the plain kind the calls type the cell by; never a kind a natives list states.
+    pub fn widened_cells(&self, key: &FunctionKey) -> BTreeMap<u32, Kind> {
+        let widened = self.widened.get(key).into_iter().flatten();
+        let mut cells: BTreeMap<u32, Kind> = widened.map(|cell| (*cell, Kind::I32)).collect();
+        let handed = self.handed.get(key).into_iter().flatten();
+        let stated = self.stated.cells.get(key);
+        let signature = self.signatures.get(key);
+        for cell in handed.filter(|cell| stated.is_none_or(|stated| !stated.contains(cell))) {
+            let param =
+                signature.and_then(|held| held.params.get(signatures::param_at(held, *cell)?));
+            let plain = param
+                .filter(|param| param.cells == 1)
+                .map(|param| &param.kind);
+            let plain = plain.filter(|kind| {
+                matches!(
+                    kind,
+                    Kind::Bool
+                        | Kind::I8
+                        | Kind::U8
+                        | Kind::I16
+                        | Kind::U16
+                        | Kind::I32
+                        | Kind::U32
+                        | Kind::F32
+                )
+            });
+            if let Some(kind) = plain {
+                cells.insert(*cell, kind.clone());
+            }
+        }
+        cells
     }
 
     /// The global of `program` at byte `offset`, or its static there, as every access of it in the project agrees it is.

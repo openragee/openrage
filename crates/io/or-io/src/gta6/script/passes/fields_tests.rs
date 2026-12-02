@@ -1,5 +1,5 @@
 use super::*;
-use crate::gta6::script::ir::{Head, Kind, Returns, Scalar, StoreKind, VarInfo, VmType};
+use crate::gta6::script::ir::{Const, Head, Kind, Returns, Scalar, StoreKind, VarInfo, VmType};
 use crate::gta6::script::project::{FieldFacts, TypeFacts};
 use crate::gta6::script::{Names, Options};
 
@@ -204,4 +204,149 @@ fn a_parameter_only_the_projects_signature_types_is_no_base() {
         read(function(reads()), &project, Options::default()).body,
         reads()
     );
+}
+
+#[test]
+fn bytes_past_the_type_a_reference_field_holds_are_reached_with_an_arrow_and_read_back() {
+    use crate::gta6::script::{print, reparse, Level};
+    // `p0` holds a `MADE`; the reference `BASE` holds at 8 is to a `HELD` of no bytes, so the
+    // access at 0x18 is of no field the type declares: a member C# would read of `HELD` is none.
+    let mut project = project();
+    project.types.insert(HELD, TypeFacts::default());
+    let typed_as = |project: &Project, refers: Kind| {
+        let mut project = project.clone();
+        project.fields.insert(BASE, vec![typed(8, 8, refers)]);
+        let body = vec![set(
+            Var::Local(1),
+            load(Scalar::I32, load(Scalar::U64, param(0), 8), 0x18),
+        )];
+        let mut f = function(body);
+        let mut info = VarInfo::new(ir::Width::Cell);
+        info.kind = Kind::Object(MADE.to_string());
+        f.head.vars.insert(Var::Param(0), info);
+        let done = read(f, &project, Options::default());
+        let names = Names::default();
+        let on = Options::at(Level::Source);
+        let cx = Context::new(&names, &project, on);
+        let mut text = String::new();
+        print::function_in(&mut text, &done, &cx);
+        reparse::agrees_source_named(&done, &text, on, &project, &names)
+            .unwrap_or_else(|why| panic!("{why} in {text}"));
+        text
+    };
+    for refers in [Kind::Object(HELD.to_string()), Kind::Pointer] {
+        let text = typed_as(&project, refers);
+        assert!(text.contains("p0.f_8->f_18"), "{text}");
+    }
+}
+
+#[test]
+fn bytes_through_a_typed_reference_field_and_bytes_beside_it_in_place_read_apart() {
+    use crate::gta6::script::{print, Level};
+    let mut project = project();
+    project.types.insert(HELD, TypeFacts::default());
+    project
+        .fields
+        .insert(BASE, vec![typed(8, 8, Kind::Object(HELD.to_string()))]);
+    // Bytes 0x18 of what the field at 8 refers to, and byte 0x20 of `p0`'s own object.
+    let through = load(Scalar::I32, load(Scalar::U64, param(0), 8), 0x18);
+    let beside = load(
+        Scalar::I32,
+        Expr::ByteOffset {
+            addr: Box::new(param(0)),
+            offset: Box::new(Expr::Const(Const::i32(8))),
+        },
+        0x18,
+    );
+    let mut f = function(vec![
+        set(Var::Local(1), through),
+        set(Var::Local(2), beside),
+    ]);
+    let mut info = VarInfo::new(ir::Width::Cell);
+    info.kind = Kind::Object(MADE.to_string());
+    f.head.vars.insert(Var::Param(0), info);
+    let done = read(f, &project, Options::default());
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::at(Level::Source));
+    let mut text = String::new();
+    print::function_in(&mut text, &done, &cx);
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("local_"))
+        .collect();
+    let read_of = |n: u32| {
+        let name = format!("local_{n} =");
+        let line = lines.iter().find(|line| line.contains(&name));
+        line.and_then(|line| line.split_once('='))
+            .map(|(_, read)| read.trim().to_owned())
+    };
+    assert_ne!(read_of(1), read_of(2), "{text}");
+}
+
+#[test]
+fn a_field_reached_through_an_address_moved_by_a_constant_is_the_field_and_reads_back() {
+    use crate::gta6::script::{print, reparse, Level};
+    // `p0` holds a `MADE`, whose reference at 8 is to a `HELD` with eight bytes at 0x18, and the
+    // compiled code moves the address to them before it reads and writes there.
+    let mut project = project();
+    project.types.insert(
+        HELD,
+        TypeFacts {
+            byte_size: 24,
+            ..TypeFacts::default()
+        },
+    );
+    let refers = typed(8, 8, Kind::Object(HELD.to_string()));
+    project.fields.insert(BASE, vec![refers]);
+    project.fields.insert(HELD, vec![typed(0x18, 8, Kind::U64)]);
+    let moved = || Expr::ByteOffset {
+        addr: Box::new(load(Scalar::U64, param(0), 8)),
+        offset: Box::new(Expr::Const(Const::i32(0x18))),
+    };
+    let body = || {
+        let value = Expr::Binary {
+            op: ir::BinOp::Or,
+            at: Kind::I64,
+            l: Box::new(load(Scalar::U64, moved(), 0)),
+            r: Box::new(Expr::Const(Const::i32(1))),
+        };
+        let stored = ir::Stmt::Store {
+            kind: StoreKind::U64,
+            addr: moved(),
+            offset: 0,
+            value,
+        };
+        vec![tree::Stmt::Simple(stored)]
+    };
+    let text = |options: Options| {
+        let mut f = function(body());
+        let mut info = VarInfo::new(ir::Width::Cell);
+        info.kind = Kind::Object(MADE.to_string());
+        f.head.vars.insert(Var::Param(0), info);
+        let done = read(f, &project, options);
+        let names = Names::default();
+        let cx = Context::new(&names, &project, options);
+        let mut text = String::new();
+        print::function_in(&mut text, &done, &cx);
+        reparse::agrees_source_named(&done, &text, options, &project, &names)
+            .unwrap_or_else(|why| panic!("{why} in {text}"));
+        text
+    };
+    let on = Options::at(Level::Source);
+    let written = text(on);
+    assert!(written.contains("p0.f_8.f_18"), "{written}");
+    assert!(!written.contains("->"), "{written}");
+    // With the pass off the access keeps the form it has.
+    let off = text(on.without(Pass::Fields));
+    assert!(off.contains("p0->f_8->f_18"), "{off}");
+}
+
+const HELD: TypeKey = TypeKey(0x0A0A_0000_0000_0004);
+
+fn typed(offset: u32, bytes: u32, kind: Kind) -> FieldFacts {
+    FieldFacts {
+        offset,
+        bytes,
+        kind,
+    }
 }

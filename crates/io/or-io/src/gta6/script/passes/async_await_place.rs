@@ -70,7 +70,7 @@ pub fn reading(sugar: &Sugar) -> Option<Reading<'_>> {
 }
 
 /// The awaiter an await's test asks whether it is ready: the first argument of the call the test makes, under any reading or test of it.
-fn awaiter(ready: &Expr) -> Option<&Expr> {
+pub(super) fn awaiter(ready: &Expr) -> Option<&Expr> {
     let mut e = ready;
     loop {
         match e {

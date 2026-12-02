@@ -13,7 +13,10 @@
 //! `if` both arms of which run off runs on into, written at the end of each arm. No other simple
 //! statement is copied and none is dropped. ⚠ One evaluates a test a second time: a loop's test,
 //! written after the loop over what its jumps passed over, where it has no effect and nothing run
-//! since it was evaluated in the loop may change what it reads.
+//! since it was evaluated in the loop may change what it reads. Where it may, the code its test
+//! leaves into moves into the loop, under that test at its top, and the loop has no test of its own.
+//! ⚠ So may the test of a `return` at the top of a loop with no test: the loop is then of the
+//! opposite test, and the return under that test after it.
 //!
 //! Two rules run once over the finished statements, apart from the rounds: [`fallen`] writes the
 //! body a `switch` body runs into at its end where that body is a few assignments with no call
@@ -28,7 +31,7 @@ use crate::gta6::script::ir::{self, Callee, Const, Expr, Head, Kind, Var, Width}
 use crate::gta6::script::passes::async_await::PIECE;
 use crate::gta6::script::tree::{self, Label, Stmt};
 
-use super::super::values::effects::Facts;
+use super::super::values::effects::{repeatable, Facts};
 use super::cond;
 use super::graph::SCAN;
 use super::leaves;
@@ -97,8 +100,31 @@ fn first_label(list: &[Stmt], from: usize) -> Option<usize> {
         .or((far == list.len()).then_some(far))
 }
 
-fn forever(cond: &Expr) -> bool {
+pub(super) fn forever(cond: &Expr) -> bool {
     matches!(cond, Expr::Const(c) if c.kind == Kind::Bool && c.bits != 0)
+}
+
+/// Whether `cond` tests a call handed the address of a variable alone: an enumerator advanced.
+fn advances(cond: &Expr) -> bool {
+    let mut found = false;
+    cond.walk(&mut |e| {
+        if let Expr::Call { args, .. } = e {
+            found |= matches!(args.as_slice(), [Expr::AddrOf { .. }]);
+        }
+    });
+    found
+}
+
+/// Whether `body` ends by stepping a variable `cond` reads: a loop a `for` may be read from.
+fn counted(cond: &Expr, body: &[Stmt]) -> bool {
+    let Some(Stmt::Simple(ir::Stmt::Assign { target, value })) = body.last() else {
+        return false;
+    };
+    let mut steps = false;
+    value.walk(&mut |e| steps |= matches!(e, Expr::Var(var) if var == target));
+    let mut tested = false;
+    cond.walk(&mut |e| tested |= matches!(e, Expr::Var(var) if var == target));
+    steps && tested
 }
 
 /// Whether a statement that leaves may be written a second time: it holds no effect to run twice.
@@ -322,11 +348,16 @@ fn freed(arm: &[Stmt], labels: &[Label]) -> Option<u32> {
 }
 
 /// Whether `e` is a call or makes an object or an array: what may write memory or a frame cell an address reaches.
+// An intrinsic that only works on or reads what it is given (`array_element_address`) writes nothing.
 fn makes(e: &Expr) -> bool {
-    matches!(
-        e,
-        Expr::Call { .. } | Expr::NewObject(_) | Expr::NewArray { .. }
-    )
+    match e {
+        Expr::Call {
+            callee: Callee::Intrinsic { .. },
+            ..
+        } => !repeatable(e),
+        Expr::Call { .. } | Expr::NewObject(_) | Expr::NewArray { .. } => true,
+        _ => false,
+    }
 }
 
 /// What a test reads where it may be evaluated a second time: the frame variables it names, and whether it reads memory.
@@ -339,6 +370,18 @@ impl Reads {
     /// What `test` reads, where it calls nothing, makes nothing and takes no address; `None` otherwise or past [`RETEST`] nodes.
     // A load has no effect, and reads what it read before while nothing wrote in between.
     fn of(test: &Expr) -> Option<Reads> {
+        Reads::reading(test, false)
+    }
+
+    /// [`Reads::of`], where the length of an array a variable holds is also read, as that variable.
+    // ⚠ An array's length is fixed when it is made: only an assignment of the variable that holds
+    // it changes what `array_length` of it gives. Not for [`Exits::searched`], which keeps a loop
+    // over an array's length for the `foreach` it may be.
+    fn counting(test: &Expr) -> Option<Reads> {
+        Reads::reading(test, true)
+    }
+
+    fn reading(test: &Expr, lengths: bool) -> Option<Reads> {
         let mut reads = Reads {
             vars: Vec::new(),
             memory: false,
@@ -348,6 +391,13 @@ impl Reads {
         test.walk(&mut |e| {
             nodes += 1;
             match e {
+                Expr::Call {
+                    callee: Callee::Intrinsic { name, .. },
+                    args,
+                    ..
+                } if lengths
+                    && name.as_str() == "array_length"
+                    && matches!(args.as_slice(), [Expr::Var(var)] if !matches!(var, Var::Global { .. })) => {}
                 Expr::Var(Var::Global { .. }) | Expr::Load { .. } | Expr::LoadBytes { .. } => {
                     reads.memory = true;
                 }
@@ -614,6 +664,8 @@ struct Exits<'a> {
     named: &'a mut HashMap<Label, u32>,
     /// The variables whose assignment may move; `None` moves none.
     private: Option<&'a Private>,
+    /// Whether [`Exits::sought`] runs: only once no copy of a tail is left to take a jump.
+    seek: bool,
     changed: bool,
 }
 
@@ -649,7 +701,10 @@ impl Exits<'_> {
             }
             self.pushed(list, i, ways, depth);
             self.tail(list, i, ways, depth);
-            self.searched(list, i, ways, depth);
+            if !self.searched(list, i, ways, depth) && self.seek {
+                self.sought(list, i, ways, depth);
+            }
+            self.returned(list, i);
             self.tested(&mut list[i]);
             i += 1;
         }
@@ -1126,6 +1181,108 @@ impl Exits<'_> {
         true
     }
 
+    /// A loop with no test that returns at its top where a test holds, and that `break`s leave further on, is the loop of the opposite test, with the return under that test after it; `true` when it was written so.
+    // `while (true) { if (c) return r; ..; if (e) break; .. } rest` is
+    // `while (!c) { ..; if (e) break; .. } if (c) return r; rest`.
+    // ⚠ `c` is evaluated once more after the loop: only a test with no effect, which nothing run
+    // from its evaluation in the loop to a `break` may change, reads there what it read in the
+    // loop; so where the loop ran out it holds again, and where a `break` left it, it does not.
+    fn returned(&mut self, list: &mut Vec<Stmt>, i: usize) -> bool {
+        let Some(Stmt::While { cond, body }) = list.get(i) else {
+            return false;
+        };
+        let Some((
+            Stmt::If {
+                cond: test,
+                then,
+                els,
+            },
+            rest,
+        )) = body.split_first()
+        else {
+            return false;
+        };
+        let leaves = els.is_empty() && matches!(then.as_slice(), [Stmt::Return(_)]);
+        if !forever(cond) || !leaves || labelled(body) {
+            return false;
+        }
+        let held = free(rest, &[]);
+        let breaks = |stmt: &Stmt| matches!(stmt, Stmt::Break);
+        let private = self.private;
+        let kept =
+            Reads::counting(test).is_some_and(|reads| kept_to(rest, &reads, private, &breaks));
+        if held.breaks == 0 || held.opaque || !kept {
+            return false;
+        }
+        let Some(Stmt::While { cond, body }) = list.get_mut(i) else {
+            return false;
+        };
+        let Stmt::If {
+            cond: test, then, ..
+        } = body.remove(0)
+        else {
+            return false;
+        };
+        *cond = cond::negate(test.clone());
+        let returned = Stmt::If {
+            cond: test,
+            then,
+            els: Vec::new(),
+        };
+        // The return goes in front of what follows the loop, which a `break` still reaches.
+        list.insert(i + 1, returned);
+        self.changed = true;
+        true
+    }
+
+    /// A loop its jumps leave past `rest` and its own test leaves into `rest`, where the test may not be evaluated again, is the loop tested at its top with `rest` and a `break` where it runs out; `true` when it was written so.
+    // `while (c) { ..; if (e) goto L; .. } rest; L:` is
+    // `while (true) { if (!c) { rest; break; } ..; if (e) break; .. } L:`: `c` is evaluated where
+    // it was, once a round, and `rest` runs where it ran, so nothing is copied or run twice.
+    // ⚠ Not a loop a `foreach` or a `for` may be read from: one whose test advances a variable
+    // through its address, or whose body ends by stepping a variable its test reads.
+    fn sought(&mut self, list: &mut Vec<Stmt>, i: usize, ways: &Ways, depth: usize) -> bool {
+        let Some(Stmt::While { cond, body }) = list.get(i) else {
+            return false;
+        };
+        // A test that may be evaluated again is `searched`'s to write.
+        let again = Reads::of(cond).is_some();
+        if again || forever(cond) || advances(cond) || counted(cond, body) {
+            return false;
+        }
+        let Some(end) = first_label(list, i + 1) else {
+            return false;
+        };
+        if end == i + 1 {
+            return false;
+        }
+        let labels = labels_at(list, end, &ways.after);
+        let rest = &list[i + 1..end];
+        let deep = depth + 2 + deepest(rest) > MAX_NEST;
+        let held = free(body, &labels);
+        let left = free(rest, &[]);
+        let plain = left.breaks == 0 && left.continues == 0 && !left.opaque && !labelled(rest);
+        if labels.is_empty() || deep || held.breaks != 0 || held.jumps == 0 || held.opaque || !plain
+        {
+            return false;
+        }
+        let mut rest: Vec<Stmt> = list.drain(i + 1..end).collect();
+        rest.push(Stmt::Break);
+        let Some(Stmt::While { cond, body }) = list.get_mut(i) else {
+            return false;
+        };
+        self.breaks_for(body, &labels);
+        let test = std::mem::replace(cond, Expr::Const(Const::bool(true)));
+        let ran_out = Stmt::If {
+            cond: cond::negate(test),
+            then: rest,
+            els: Vec::new(),
+        };
+        body.insert(0, ran_out);
+        self.changed = true;
+        true
+    }
+
     /// `if (c) { T } else { E; L: R }` that ends a loop's `body` is `if (c) { T; continue; } else { E } L: R` where `T` jumps to `L`: that jump then runs off the `if`.
     // Off the end of a loop's body is where `continue` goes in `while`, `do` and `for` alike, so
     // `T` run off its end still goes there, and `R` runs off the body as it ran off the else. A
@@ -1163,7 +1320,8 @@ fn closed_cases(body: &mut Vec<Stmt>) {
                         case.body.last(),
                         Some(Stmt::While { .. } | Stmt::DoWhile { .. } | Stmt::For { .. })
                     );
-                    if !looped && runs_off(&case.body) {
+                    let ended = case.body.last().is_some_and(super::never_runs_off);
+                    if !looped && !ended && runs_off(&case.body) {
                         case.body.push(Stmt::Break);
                     }
                 }
@@ -1198,7 +1356,8 @@ fn runs_into_next(body: &[Stmt]) -> bool {
         body.last(),
         Some(Stmt::While { .. } | Stmt::DoWhile { .. } | Stmt::For { .. })
     );
-    held && !looped && runs_off(body)
+    let ended = body.last().is_some_and(super::never_runs_off);
+    held && !looped && !ended && runs_off(body)
 }
 
 /// `case 1: s1; goto case 2; case 2: x = 0; return;` is `case 1: s1; x = 0; return; case 2: ..`: each body that runs into one [`fallen_tail`] reads ends in a copy of it; whether one was written.
@@ -1290,14 +1449,42 @@ pub(super) fn rewritten(
     body: &mut Vec<Stmt>,
     named: &mut HashMap<Label, u32>,
     private: Option<&Private>,
+    seek: bool,
 ) -> bool {
     let mut exits = Exits {
         named,
         private,
+        seek,
         changed: false,
     };
     exits.list(body, &Ways::default(), 0);
     closed_cases(body);
+    exits.changed
+}
+
+/// [`Exits::returned`] over every loop of `body`, whether or not a `goto` is left in it; whether one was written.
+pub(super) fn returned_everywhere(
+    body: &mut Vec<Stmt>,
+    named: &mut HashMap<Label, u32>,
+    private: Option<&Private>,
+) -> bool {
+    let mut exits = Exits {
+        named,
+        private,
+        seek: false,
+        changed: false,
+    };
+    let mut work: Vec<&mut Vec<Stmt>> = vec![body];
+    while let Some(list) = work.pop() {
+        let mut i = 0;
+        while i < list.len() {
+            exits.returned(list, i);
+            i += 1;
+        }
+        for stmt in list.iter_mut() {
+            work.extend(super::nested(stmt));
+        }
+    }
     exits.changed
 }
 

@@ -111,19 +111,74 @@ fn step(body: &str) -> cfg::Function {
 
 /// `untangle` over the function that holds `body`: the blocks before, the blocks after, and what was taken out.
 fn untangled(body: &str) -> (cfg::Function, cfg::Function, Option<Machine>) {
-    let read = step(body);
+    untangled_with(
+        body,
+        8,
+        Options::baseline()
+            .with(Pass::Await)
+            .with(Pass::AsyncLocals),
+    )
+}
+
+/// [`untangled`] in a frame of `locals` cells, with the passes `options` asks.
+fn untangled_with(
+    body: &str,
+    locals: usize,
+    options: Options,
+) -> (cfg::Function, cfg::Function, Option<Machine>) {
+    let text = FRAME
+        .replace("new VmValue[8]", &format!("new VmValue[{locals}]"))
+        .replace("BODY", body);
+    let listing = Listing::open(&text).expect("the listing opens");
+    let read = listing.functions().next().expect("a function");
+    let read = cfg::lower(read.expect("the function reads")).expect("the function lowers");
     let mut f = read.clone();
     let names = Names::default();
-    let options = Options::baseline().with(Pass::Await);
     let cx = Context::new(&names, Project::empty(), options);
     let machine = untangle(&mut f, &cx, &mut Stats::default());
     (read, f, machine)
 }
 
+/// [`untangled`] with a project in which `func_000100` is a method of a machine whose type declares a field of eight bytes at each of `fields`.
+fn untangled_in(body: &str, fields: &[u32], more: &[Pass]) -> Option<Machine> {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::ir::TypeKey;
+    use crate::gta6::script::project::{FieldFacts, Member};
+    let mut project = Project::default();
+    let owner = TypeKey(7);
+    let member = Member {
+        owner,
+        role: Role::Method,
+        is_static: false,
+        slot: Some(0),
+    };
+    project.members.insert(FunctionKey::new(1, 0x100), member);
+    let declared = (fields.iter())
+        .map(|offset| FieldFacts {
+            offset: *offset,
+            bytes: 8,
+            kind: Kind::Unknown,
+        })
+        .collect();
+    project.fields.insert(owner, declared);
+    let mut f = step(body);
+    let names = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Await)
+        .with(Pass::AsyncLocals);
+    let options = more
+        .iter()
+        .fold(options, |options, pass| options.with(*pass));
+    let cx = Context::new(&names, &project, options);
+    untangle(&mut f, &cx, &mut Stats::default())
+}
+
 /// The body once `run` has put the pieces back, with nothing between but the blocks written in their order, and the blocks that body lowers to.
 fn put_back(f: cfg::Function, machine: Machine) -> (tree::Function, cfg::Function) {
     let names = Names::default();
-    let options = Options::baseline().with(Pass::Await);
+    let options = Options::baseline()
+        .with(Pass::Await)
+        .with(Pass::AsyncLocals);
     let cx = Context::new(&names, Project::empty(), options);
     let mut flat = cfg::flat(f);
     run(&mut flat, machine, &cx, &mut Stats::default());
@@ -253,6 +308,35 @@ fn a_frame_variable_set_before_an_await_and_read_after_it_leaves_the_machine() {
     assert!(machine.is_some());
     let reset = "local_1 = 5; local_2 = Native.DEMO.GET(local_1);";
     left(&in_line().replace(taken, reset).replace(used, again));
+    // ⚠ The entry reads the field again at a resumed call: what the body writes there before the
+    // await is what a resumed call reads, where the one body holds what was read first.
+    let written = "store_u64(p0, 0x18, 9); local_2 = Native.DEMO.GET(local_1);";
+    left(&in_line().replace(taken, written).replace(used, again));
+    let handed = "Native.DEMO.USE(byte_offset(p0, 0x18)); local_2 = Native.DEMO.GET(local_1);";
+    left(&in_line().replace(taken, handed).replace(used, again));
+    // A field's address handed to a call reaches that field alone, where the machine's type declares it.
+    let farther = in_line().replace(
+        "local_1 = load_u64(p0, 0x18);",
+        "local_1 = load_u64(p0, 0x28);",
+    );
+    let field = "Native.DEMO.USE(byte_offset(p0, 0x18)); local_2 = Native.DEMO.GET(local_1);";
+    let by_field = farther.replace(taken, field).replace(used, again);
+    assert!(untangled_in(&by_field, &[0x18, 0x20, 0x28], &[]).is_some());
+    assert!(untangled_in(&by_field, &[], &[]).is_none());
+    // A read through an address worked out from another writes nothing.
+    let nested = "Native.DEMO.USE(load_u64(byte_offset(byte_offset(p0, 0x20), 0x8), 0x0)); local_2 = Native.DEMO.GET(local_1);";
+    assert!(untangled_in(
+        &farther.replace(taken, nested).replace(used, again),
+        &[],
+        &[]
+    )
+    .is_some());
+    // Under `field-refs`, a field no type declares ends where the next the function reaches starts: the awaiter's at 0x20.
+    assert!(untangled_in(&by_field, &[], &[Pass::FieldRefs]).is_some());
+    // An address into the builder reaches the builder alone.
+    let builder = "Native.DEMO.USE(byte_offset(p0, 0x8)); local_2 = Native.DEMO.GET(local_1);";
+    let (.., machine) = untangled(&in_line().replace(taken, builder).replace(used, again));
+    assert!(machine.is_some());
     // Set again after the await before it is read, it crosses no await.
     let set = "local_3 = Native.DEMO.GET(8); Native.DEMO.USE(local_2); Native.DEMO.USE(local_3);";
     let (.., machine) = untangled(&in_line().replace(taken, before).replace(used, set));
@@ -655,12 +739,30 @@ fn a_state_machine_whose_step_function_is_read_into_its_kick_off_is_not_written(
     let mut written = held.clone();
     assert_eq!(hide_machines(&mut written, &steps), 0);
     assert_eq!(written, held);
-    // ⚠ Where a class is nested in the machine: a lambda's body would be written nowhere.
+    // ⚠ A class nested in the machine holds a lambda's body: it stays written, where the machine stood.
     let mut holding = machine(ClassKind::StateMachine, handing.clone());
-    holding
-        .nested
-        .push(machine(ClassKind::Closure, handing.clone()));
+    let mut lambda = handing.clone();
+    lambda.head.at = 0x640;
+    let closure = Class {
+        key: TypeKey(0x0FED_CBA9_8765_4321),
+        kind: ClassKind::Closure,
+        base: None,
+        interfaces: Vec::new(),
+        fields: Vec::new(),
+        methods: vec![method(lambda, Role::Lambda)],
+        nested: Vec::new(),
+    };
+    holding.nested.push(closure.clone());
     let held = unit(vec![holding], kick());
+    let mut written = held.clone();
+    let nowhere = |_: u32| false;
+    let unnamed = |_: TypeKey| false;
+    assert_eq!(
+        kick::hide_reached(&mut written, &steps, &nowhere, &unnamed, true),
+        1
+    );
+    assert_eq!(written.classes, vec![closure]);
+    // Without `async-locals` such a machine stays, the class in it.
     let mut written = held.clone();
     assert_eq!(hide_machines(&mut written, &steps), 0);
     assert_eq!(written, held);
@@ -690,5 +792,386 @@ fn a_state_machine_whose_step_function_is_read_into_its_kick_off_is_not_written(
     assert_eq!(written, held);
 }
 
+/// A step whose entry's test of the state leads to a test of it again, after code a first call runs: an await in a block the entry may not jump into.
+const AGAIN: &str = "
+        local_0 = load_i32(p0, 0x0);
+        local_1 = load_u64(p0, 0x18);
+        if (((as_u32(local_0) == 0))) { goto label_000108; } else { goto label_000104; }
+        label_000104: ;
+        Native.DEMO.USE(local_1);
+        goto label_000108;
+        label_000108: ;
+        if (((as_u32(local_0) == 0))) { goto label_000180; } else { goto label_000110; }
+        label_000110: ;
+        local_2 = Native.DEMO.GET(local_1);
+        if (((as_u32(Builtins.Demo.Task.Done(local_2)) != 0))) { goto label_0001A0; } else { goto label_000120; }
+        label_000120: ;";
+
+#[test]
+fn a_test_of_the_state_again_after_what_a_first_call_runs_leads_a_resumed_call_to_its_await() {
+    let body = [AGAIN, IN_LINE, REST].concat();
+    let (read, f, machine) = untangled(&body);
+    let machine = machine.expect("the machine is proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    assert_eq!(written_gotos(&flat.body), 0, "{:#?}", flat.body);
+    // What a first call runs before the second test stays in sight.
+    assert!(stated(&flat.body).contains("USE"), "{:#?}", flat.body);
+    // Written back, the step does what it did: a resumed call goes to its await, a first one runs on.
+    let held = crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    );
+    assert!(held.is_ok(), "{held:?}");
+    // ⚠ A second test of another state is no way to the first one's await.
+    let other = body.replacen(
+        "if (((as_u32(local_0) == 0))) { goto label_000180; }",
+        "if (((as_i32(local_0) == as_i32(1)))) { goto label_000180; }",
+        1,
+    );
+    left(&other);
+}
+
+#[test]
+fn a_suspend_path_that_goes_to_the_return_the_end_goes_to_is_one_too() {
+    // The suspend path and the end both jump to one block that only returns.
+    let suspend = IN_LINE.replace(
+        "Builtins.Demo.Task.Wait(local_4, local_2, 0, 0, 0);\n        return;",
+        "Builtins.Demo.Task.Wait(local_4, local_2, 0, 0, 0);\n        goto label_0001F0;",
+    );
+    let end = REST.replace(
+        "Builtins.Demo.Task.Finish(load_u64(byte_offset(p0, 0x8), 0x8));\n        return;",
+        "Builtins.Demo.Task.Finish(load_u64(byte_offset(p0, 0x8), 0x8));\n        goto label_0001F0;\n        label_0001F0: ;\n        return;",
+    );
+    assert_ne!(suspend, IN_LINE);
+    assert_ne!(end, REST);
+    let body = [HEAD, &suspend, &end].concat();
+    let (read, f, machine) = untangled(&body);
+    let machine = machine.expect("the machine is proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    let held = crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    );
+    assert!(held.is_ok_and(|held| !held.skipped));
+}
+
+/// What follows the await with the guard of a cleanup a `finally` runs only where the machine is not suspending.
+fn guarded_rest() -> String {
+    let rest = REST.replace(
+        "Native.DEMO.USE(local_2);\n        store_i32(p0, 0x0, (-2));",
+        "Native.DEMO.USE(local_2);
+        if (((as_i32(local_0) < as_i32(0)))) { goto label_0001B0; } else { goto label_0001B8; }
+        label_0001B0: ;
+        Native.DEMO.USE(local_1);
+        goto label_0001B8;
+        label_0001B8: ;
+        store_i32(p0, 0x0, (-2));",
+    );
+    assert_ne!(rest, REST);
+    rest
+}
+
+#[test]
+fn a_test_of_the_state_the_one_body_takes_one_way_goes_out_of_sight_and_runs_as_it_did() {
+    let body = [HEAD, IN_LINE, &guarded_rest()].concat();
+    let (read, f, machine) = untangled(&body);
+    let machine = machine.expect("the machine is proved");
+    let hidden_label = machine.pieces.iter().any(|piece| {
+        matches!(piece, tree::Stmt::Sugar(sugar)
+            if matches!(&**sugar, Sugar::Hidden(stmts) if matches!(stmts.as_slice(), [tree::Stmt::Label(_)])))
+    });
+    assert!(hidden_label, "{:#?}", machine.pieces);
+    // What stays in sight reads no state: the cleanup runs.
+    for block in &f.cfg.blocks {
+        if let Some(cond) = block.term.expr() {
+            let mut state = false;
+            cond.walk(&mut |e| state |= matches!(e, Expr::Var(Var::Local(0))));
+            assert!(!state, "{:#?}", block);
+        }
+    }
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    let held = crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    );
+    assert!(held.is_ok_and(|held| !held.skipped));
+}
+
+#[test]
+fn a_test_of_the_state_that_goes_both_ways_in_the_one_body_leaves_the_machine() {
+    // The state the suspend path stores is kept by the resume point: after the await the state may be 0.
+    let rest = guarded_rest().replace("        local_0 = (-1);\n", "");
+    let body = [HEAD, IN_LINE, &rest].concat();
+    let (_, _, machine) = untangled(&body);
+    assert!(machine.is_none());
+}
+
+#[test]
+fn a_suspend_path_that_leaves_through_a_cleanup_its_state_skips_returns_where_it_stands() {
+    // The suspend path stores state 0 and goes through the guard of a cleanup that runs only where the state is below 0.
+    let suspend = IN_LINE.replace(
+        "Builtins.Demo.Task.Wait(local_4, local_2, 0, 0, 0);\n        return;",
+        "Builtins.Demo.Task.Wait(local_4, local_2, 0, 0, 0);\n        goto label_0001F0;",
+    );
+    let end = REST.to_owned()
+        + "
+        label_0001F0: ;
+        if (((as_i32(local_0) < as_i32(0)))) { goto label_000200; } else { goto label_000210; }
+        label_000200: ;
+        Native.DEMO.USE(local_1);
+        goto label_000210;
+        label_000210: ;
+        return;";
+    assert_ne!(suspend, IN_LINE);
+    let body = [HEAD, &suspend, &end].concat();
+    let (read, f, machine) = untangled(&body);
+    let machine = machine.expect("the machine is proved");
+    let (flat, back) = put_back(f, machine);
+    assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+    let held = crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    );
+    assert!(held.is_ok_and(|held| !held.skipped));
+}
+
+#[test]
+fn a_suspend_path_through_a_cleanup_its_state_runs_is_no_suspend_path() {
+    let suspend = IN_LINE.replace(
+        "Builtins.Demo.Task.Wait(local_4, local_2, 0, 0, 0);\n        return;",
+        "Builtins.Demo.Task.Wait(local_4, local_2, 0, 0, 0);\n        goto label_0001F0;",
+    );
+    let end = REST.to_owned()
+        + "
+        label_0001F0: ;
+        if (((as_i32(local_0) >= as_i32(0)))) { goto label_000200; } else { goto label_000210; }
+        label_000200: ;
+        Native.DEMO.USE(local_1);
+        goto label_000210;
+        label_000210: ;
+        return;";
+    let body = [HEAD, &suspend, &end].concat();
+    let (_, _, machine) = untangled(&body);
+    assert!(machine.is_none());
+}
+
+/// A step whose await in a loop awaits the task of a call made in line, on a machine in `local_4`.
+fn started_in_a_loop(after_await: &str) -> String {
+    let head = "
+        local_0 = load_i32(p0, 0x0);
+        local_1 = load_u64(p0, 0x18);
+        if (((as_u32(local_0) == 0))) { goto label_000180; } else { goto label_000110; }
+        label_000110: ;
+        zero_bytes(byte_offset(Vm.Address(locals, 4), 0x8), 16);
+        store_ref(Vm.Address(locals, 4), 0x18, local_1);
+        store_i32(Vm.Address(locals, 4), 0x0, (-1));
+        func_000400(Vm.Address(locals, 4));
+        local_2 = load_u64(byte_offset(Vm.Address(locals, 4), 0x8), 0x8);
+        if (((as_u32(Builtins.Demo.Task.Done(local_2)) != 0))) { goto label_0001A0; } else { goto label_000120; }
+        label_000120: ;";
+    let rest = REST.replace(
+        "Native.DEMO.USE(local_2);",
+        &format!(
+            "Native.DEMO.USE(local_2);{after_await}
+        if (((as_u32(Native.DEMO.GET(local_1)) != 0))) {{ goto label_000110; }} else {{ goto label_0001B0; }}
+        label_0001B0: ;"
+        ),
+    );
+    assert_ne!(rest, REST);
+    [head, THROUGH, &rest].concat()
+}
+
+#[test]
+fn the_machine_of_a_call_made_in_line_in_a_loop_around_an_await_is_set_up_again_each_time() {
+    // The builder cleared by a clear of its bytes, or by a store of nothing into them.
+    let cleared = "zero_bytes(byte_offset(Vm.Address(locals, 4), 0x8), 16);";
+    let stored = "store_bytes(Vm.Address(locals, 4), 0x8, 16, new VmValues(0, 0));";
+    // The task read by a getter handed the builder, as a call of another program's runtime reads it.
+    let loaded = "local_2 = load_u64(byte_offset(Vm.Address(locals, 4), 0x8), 0x8);";
+    let got = "local_2 = func_000500(byte_offset(Vm.Address(locals, 4), 0x8));";
+    for body in [
+        started_in_a_loop(""),
+        started_in_a_loop("").replace(cleared, stored),
+        started_in_a_loop("").replace(loaded, got),
+    ] {
+        let (read, f, machine) = untangled(&body);
+        let (flat, back) = put_back(f, machine.expect("the machine is proved"));
+        assert_eq!(awaits(&flat.body), 1, "{:#?}", flat.body);
+        assert!(same(&read.cfg, &back.cfg), "{:#?}", back.cfg);
+    }
+}
+
+#[test]
+fn a_machine_of_a_call_made_in_line_read_after_the_await_leaves_the_machine() {
+    let read = " Native.DEMO.USE(load_u64(Vm.Address(locals, 4), 0x18));";
+    let (_, _, machine) = untangled(&started_in_a_loop(read));
+    assert!(machine.is_none());
+}
+
 #[path = "async_await_hide_tests.rs"]
 mod hide;
+
+#[path = "async_await_hoist_tests.rs"]
+mod hoisting;
+
+#[path = "async_await_calls_tests.rs"]
+mod calling;
+
+#[test]
+fn a_field_of_a_call_made_in_line_stored_outside_its_set_up_leaves_the_machine() {
+    // f_20 of the machine in local_4 is written once on a first call's way into the loop, never by
+    // the set-up: a resumed call's fresh frame holds 0 there where the one body holds 7.
+    let body = started_in_a_loop("").replacen(
+        "if (((as_u32(local_0) == 0))) { goto label_000180; } else { goto label_000110; }",
+        "if (((as_u32(local_0) == 0))) { goto label_000180; } else { goto label_000108; }
+        label_000108: ;
+        store_i32(Vm.Address(locals, 4), 0x20, 7);
+        goto label_000110;",
+        1,
+    );
+    assert_ne!(body, started_in_a_loop(""));
+    let options = Options::baseline()
+        .with(Pass::Await)
+        .with(Pass::AsyncLocals);
+    let (_, _, machine) = untangled_with(&body, 16, options);
+    assert!(machine.is_none());
+    let (_, _, machine) = untangled_with(&started_in_a_loop(""), 16, options);
+    assert!(machine.is_some());
+}
+
+#[test]
+fn a_test_of_the_state_again_a_loop_back_reaches_with_the_state_kept_leaves_the_machine() {
+    // The resume point leaves local_0 at 0, and the code after the await jumps back to the second
+    // test: a resumed call there goes to the resume point again, where the one body goes on.
+    let rest = REST.replace("        local_0 = (-1);\n", "").replace(
+        "Native.DEMO.USE(local_2);",
+        "Native.DEMO.USE(local_2);
+        if (((as_u32(Native.DEMO.GET(local_1)) != 0))) { goto label_000108; } else { goto label_0001B0; }
+        label_0001B0: ;",
+    );
+    assert_ne!(rest, REST);
+    let (_, _, machine) = untangled(&[AGAIN, IN_LINE, &rest].concat());
+    assert!(machine.is_none());
+    // Where the resume point sets the state running, the loop back is a first call's way on.
+    let running = REST.replace(
+        "Native.DEMO.USE(local_2);",
+        "Native.DEMO.USE(local_2);
+        if (((as_u32(Native.DEMO.GET(local_1)) != 0))) { goto label_000108; } else { goto label_0001B0; }
+        label_0001B0: ;",
+    );
+    let body = [AGAIN, IN_LINE, &running].concat();
+    let (read, f, machine) = untangled(&body);
+    let (_, back) = put_back(f, machine.expect("the machine is proved"));
+    let held = crate::gta6::script::exec::agree(
+        &back,
+        &read,
+        crate::gta6::script::exec::Limits::CORPUS,
+        Project::empty(),
+    );
+    assert!(held.is_ok_and(|held| !held.skipped));
+}
+
+#[test]
+fn a_test_of_a_narrowed_state_is_worked_out_as_the_code_works_it() {
+    // Where the state is running, (-1) cut to a byte is 255: the test holds or fails as the code works it.
+    for (cond, holds) in [
+        ("as_i32(as_u8(local_0)) == as_i32(255)", true),
+        ("as_i32(as_i8(local_0)) < as_i32(0)", true),
+        ("as_i32(as_u16(local_0)) == as_i32(65535)", true),
+        ("as_i32(as_u8(local_0)) != as_i32(255)", false),
+        ("as_i32(local_0) >= as_i32(0)", false),
+        ("as_i32(local_0) < as_i32(0)", true),
+    ] {
+        let rest = REST.replace(
+            "Native.DEMO.USE(local_2);\n        store_i32(p0, 0x0, (-2));",
+            &format!(
+                "Native.DEMO.USE(local_2);
+        if ((({cond}))) {{ goto label_0001B0; }} else {{ goto label_0001B8; }}
+        label_0001B0: ;
+        Native.DEMO.USE(local_2);
+        goto label_0001B8;
+        label_0001B8: ;
+        Native.DEMO.USE(local_1);
+        store_i32(p0, 0x0, (-2));"
+            ),
+        );
+        assert_ne!(rest, REST);
+        let mut f = step(&[HEAD, IN_LINE, &rest].concat());
+        let reach = Reach {
+            state: state_read(&f.cfg.blocks[ENTRY].stmts, Reach::STEP).map(|(_, var)| var),
+            ..Reach::STEP
+        };
+        let leave = Terminator::Return(None);
+        kick::returned(&mut f.cfg.blocks, &leave);
+        guard::past(&mut f.cfg.blocks, reach, &leave);
+        let none = frame::Known {
+            fills: &|_, _| false,
+            fields: BTreeMap::new(),
+            likely: false,
+        };
+        let plan = proved(&f.cfg, reach, None, &leave, true, &none).expect("the machine is proved");
+        let [guard] = plan.guards.as_slice() else {
+            panic!("{cond}: {:?}", plan.guards);
+        };
+        let Terminator::Branch { then, .. } = &f.cfg.blocks[guard.at].term else {
+            panic!("{cond}: no test");
+        };
+        assert_eq!(guard.keep == *then, holds, "{cond}");
+    }
+}
+
+#[test]
+fn without_async_locals_the_shapes_it_reads_are_left() {
+    let options = Options::baseline().with(Pass::Await);
+    let guarded = [HEAD, IN_LINE, &guarded_rest()].concat();
+    let again = [AGAIN, IN_LINE, REST].concat();
+    for body in [guarded, again] {
+        assert!(untangled(&body).2.is_some());
+        assert!(untangled_with(&body, 8, options).2.is_none());
+    }
+    assert!(untangled_with(&started_in_a_loop(""), 8, options)
+        .2
+        .is_none());
+}
+
+/// The step function of `FRAME` with its machine proved, and the kick-off that holds `body`, each as its blocks written in their order.
+fn two(body: &str) -> Vec<tree::Function> {
+    let (_, f, machine) = untangled(&in_line());
+    let (step, _) = put_back(f, machine.expect("the machine is proved"));
+    vec![step, cfg::flat(kick_off(body))]
+}
+
+/// The resume point, a result taken from the awaiter, and an end that completes the task through a function of the scripts.
+const HANDED: &str = "
+        label_000180: ;
+        local_2 = load_u64(p0, 0x20);
+        zero_bytes(byte_offset(p0, 0x20), 8);
+        local_0 = (-1);
+        store_i32(p0, 0x0, (-1));
+        goto label_0001A0;
+        label_0001A0: ;
+        local_3 = Native.DEMO.GET(local_2);
+        store_i32(p0, 0x0, (-2));
+        store_ref(p0, 0x20, 0);
+        func_000400(byte_offset(p0, 0x8), local_3);
+        return;";
+
+/// A kick-off that calls its step function, the function of `FRAME`.
+const CALLS: &str = "
+        zero_bytes(byte_offset(Vm.Address(locals, 0), 0x8), 16);
+        store_ref(Vm.Address(locals, 0), 0x18, p1);
+        store_i32(Vm.Address(locals, 0), 0x0, (-1));
+        local_7 = Vm.Address(locals, 0);
+        func_000100(local_7);
+        return load_u64(byte_offset(Vm.Address(locals, 0), 0x8), 0x8);";

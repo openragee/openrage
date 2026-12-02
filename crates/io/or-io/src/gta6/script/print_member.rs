@@ -13,6 +13,9 @@ use crate::gta6::script::Pass;
 
 use super::{placement, Writer};
 
+/// The flag of a type that is abstract: with no base, an interface.
+const ABSTRACT: u32 = 0x2_0000;
+
 /// Whether every `return` of a value in `body` hands back `back`: a method of a task then returns nothing else.
 fn only_hands_back(body: &[tree::Stmt], back: &Expr) -> bool {
     // An explicit stack: a body nests as deep as its listing does.
@@ -102,6 +105,9 @@ impl Writer<'_> {
                 self.task = Some("Task".to_owned());
             }
         }
+        if self.sharp && self.task.is_none() && self.options.on(Pass::Iterators) {
+            self.task = self.iterated(body);
+        }
         // The form of old knows no class, and a function no type owns is written at the top of its file.
         let (Some((owner, class)), true) = (class, self.sharp) else {
             return self.function_as(waits, &listed, body);
@@ -112,9 +118,21 @@ impl Writer<'_> {
             self.this = Some(Var::Param(0));
         }
         let fixed = if method.is_static { "static " } else { "" };
+        // ⚠ A struct's member is never `virtual`, and an interface's is implicitly so: neither
+        // takes the word, and an interface's overrides nothing.
+        let facts = self.project.types.get(&owner);
+        let value = facts.is_some_and(|facts| facts.is_value());
+        let interface = facts.is_some_and(|facts| {
+            !facts.is_value() && facts.base.is_none() && facts.flags & ABSTRACT != 0
+        });
+        // Off, `modifiers` writes every slot filler as the earlier form did.
+        let (value, interface) = match self.options.on(Pass::Modifiers) {
+            true => (value, interface),
+            false => (false, false),
+        };
         let slot = match (method.slot, method.overrides, method.is_static) {
-            (Some(_), true, false) => "override ",
-            (Some(_), false, false) => "virtual ",
+            (Some(_), true, false) if !interface => "override ",
+            (Some(_), false, false) if !value && !interface => "virtual ",
             _ => "",
         };
         // The user's name for the function; else the name its slot goes by wherever it is called.
@@ -123,7 +141,7 @@ impl Writer<'_> {
         let slotted = method.slot.filter(|_| unnamed);
         let name = match slotted {
             Some(slot) => match self.method_name(owner, slot) {
-                Some(name) => name.to_owned(),
+                Some(name) => super::csharp::ident(name),
                 None => format!("Method_{slot}"),
             },
             None => listed,
@@ -191,7 +209,7 @@ impl Writer<'_> {
             _ => None,
         };
         if let Some(yielded) = only {
-            let yielded = self.value(yielded);
+            let yielded = self.handed_back(yielded);
             return self.headed(format!("{fixed}{ty} {name} => {yielded};"), name);
         }
         self.headed(format!("{fixed}{ty} {name}"), name);

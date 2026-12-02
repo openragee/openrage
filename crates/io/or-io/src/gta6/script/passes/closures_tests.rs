@@ -568,6 +568,88 @@ fn a_body_that_is_long_or_writes_its_closure_object_is_not_written_in_place() {
     assert_eq!(inline(&unread), None, "a body the listing does not hold");
 }
 
+#[test]
+fn a_body_may_be_written_in_place_where_it_is_bound_once_outside_every_loop() {
+    let bound = |body: Vec<Stmt>| {
+        let (body, _) = rewritten(body, &[Pass::Lambdas, Pass::Delegates]);
+        inlinable(&tree::Function { head: head(), body })
+    };
+    let c = Var::Local(0);
+    assert_eq!(
+        bound(closure(c, GENERATED | CLASS)),
+        BTreeSet::from([0x300])
+    );
+    // A lambda that captures nothing is bound to a holder, which no loop makes anew.
+    assert_eq!(bound(kept_form(CACHE, 0x400)), BTreeSet::from([0x400]));
+
+    let twice = {
+        let mut body = closure(c, GENERATED | CLASS);
+        body.extend(pair(Var::Local(2), var(c), function(0x300)));
+        body
+    };
+    // Made each round of a loop, in a variable declared in its body: each round its own.
+    let looped = vec![Stmt::While {
+        cond: var(P1),
+        body: closure(c, GENERATED | CLASS),
+    }];
+    assert_eq!(bound(looped.clone()), BTreeSet::from([0x300]));
+    // ⚠ Its variable read after the loop is one variable over every round.
+    let mut read_after = looped;
+    read_after.push(Stmt::Simple(ir::Stmt::Eval(var(c))));
+    let label = tree::Label::At(0x90);
+    // `label: c = new C(); .. goto label;` makes the object again each time it jumps back.
+    let jumped_back = {
+        let mut body = vec![Stmt::Label(label)];
+        body.extend(closure(c, GENERATED | CLASS));
+        body.push(Stmt::If {
+            cond: var(P1),
+            then: vec![Stmt::Goto(label)],
+            els: Vec::new(),
+        });
+        body
+    };
+    let nowhere = {
+        let mut body = closure(c, GENERATED | CLASS);
+        body.push(Stmt::Goto(tree::Label::At(0x94)));
+        body
+    };
+    let in_construct = {
+        let mut body = closure(c, GENERATED | CLASS);
+        body.push(Stmt::Sugar(Box::new(Sugar::Hidden(vec![
+            Stmt::Label(label),
+            Stmt::Goto(label),
+        ]))));
+        body
+    };
+    let cases: Vec<(&str, Vec<Stmt>)> = vec![
+        ("bound at two places", twice),
+        (
+            "a closure object made each round of a loop, read after it",
+            read_after,
+        ),
+        ("a jump back, which closes a loop", jumped_back),
+        ("a jump to a label no statement shows", nowhere),
+        ("a jump inside a construct", in_construct),
+    ];
+    for (what, body) in cases {
+        assert_eq!(bound(body), BTreeSet::new(), "{what}");
+    }
+
+    // A jump forward over the binding, or out of an arm to after it, closes no loop.
+    let forward = {
+        let mut body = vec![Stmt::If {
+            cond: var(P1),
+            then: vec![Stmt::Goto(label)],
+            els: Vec::new(),
+        }];
+        body.extend(closure(c, GENERATED | CLASS));
+        body.push(Stmt::Label(label));
+        body.push(eval(call(0x100, vec![var(P1)])));
+        body
+    };
+    assert_eq!(bound(forward), BTreeSet::from([0x300]));
+}
+
 /// `function` at `at` of two parameters with `body`.
 fn function_at(at: u32, body: Vec<Stmt>) -> tree::Function {
     tree::Function {
@@ -658,4 +740,74 @@ fn a_lambdas_variable_is_not_renamed_to_a_name_its_binder_already_has() {
     binder.head.vars.insert(Var::Local(3), taken);
     binder.body.push(eval(call(0x91, vec![var(Var::Local(3))])));
     assert_eq!(renamed_and_sited(&unit, Options::default()), (None, false));
+}
+
+#[test]
+fn a_lambdas_own_variable_named_as_the_object_a_lambda_binds_it_to_is_renamed_as_well() {
+    let mut unit = renaming_unit(1, None);
+    let binder = unit.functions.remove(0);
+    unit.classes.push(Class {
+        key: TypeKey(0xC2),
+        kind: ClassKind::Closure,
+        base: None,
+        interfaces: Vec::new(),
+        fields: Vec::new(),
+        methods: vec![Method {
+            role: Role::Lambda,
+            is_static: false,
+            ..binder
+        }],
+        nested: Vec::new(),
+    });
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), Options::default());
+    renamed_in_place(&mut unit, &cx);
+    let lambda = &unit.classes[0].methods[0].function;
+    let name = lambda
+        .head
+        .vars
+        .get(&Var::Local(0))
+        .and_then(|info| info.name.clone());
+    assert_eq!(name.as_deref(), Some("local_0_000300"));
+}
+
+#[test]
+fn only_a_label_the_inlined_calls_hid_is_a_label_passed() {
+    let label = tree::Label::Block(7);
+    let hid = Stmt::Sugar(Box::new(Sugar::Hidden(vec![Stmt::Label(label)])));
+    // A hidden label of no inlined call, such as an `await`'s, is no jump this can place.
+    assert!(!forward_only(&[Stmt::Goto(label), hid.clone()]));
+    let call = Stmt::Sugar(Box::new(Sugar::Inlined {
+        test: None,
+        helper: vec![Stmt::Goto(label)],
+        rest: Vec::new(),
+        end: label,
+        number: 1,
+        stop: None,
+        returns: Vec::new(),
+    }));
+    assert!(forward_only(&[call, hid]));
+}
+
+/// `if (cache != 0) { JOIN = cache; } else { d = holder.function; cache = d; JOIN = d; }`
+fn kept_form(cache: u32, bound: u32) -> Vec<Stmt> {
+    let taken = vec![assign(JOIN, var(global(cache)))];
+    let made = making(cache, bound, delegate_of(bound), Some(JOIN));
+    lazily(global(cache), taken, made)
+}
+
+/// The variable the delegate that binds the function at `bound` is made in.
+fn delegate_of(bound: u32) -> Var {
+    Var::Value {
+        at: bound,
+        index: 0,
+    }
+}
+
+/// `d = new Delegate(); Ctor(d, holder, function); cache = d;`, then the copy to where the arms meet.
+fn making(cache: u32, bound: u32, d: Var, join: Option<Var>) -> Vec<Stmt> {
+    let mut arm = pair(d, holder(), function(bound));
+    arm.push(assign(global(cache), var(d)));
+    arm.extend(join.map(|join| assign(join, var(d))));
+    arm
 }

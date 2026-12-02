@@ -99,7 +99,7 @@ pub fn supplied_over(shipped: Option<&Path>, dir: Option<&Path>) -> Supplied {
         }
     }
     let hashes: BTreeSet<u64> = out.names.native_hashes.values().copied().collect();
-    out.names.natives = Names::best_natives(&lists, &hashes).map(|(list, _)| list.clone());
+    out.names.natives = Names::merged_natives(&lists, &hashes);
     out.natives = lists.iter().map(|list| list.label().to_owned()).collect();
     out
 }

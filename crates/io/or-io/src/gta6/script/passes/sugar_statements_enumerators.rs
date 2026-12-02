@@ -5,6 +5,14 @@
 //! ⚠ Nothing names the members: what proves the pair is the project's word that the advance is a
 //! virtual method of a value type, that it and the make touch only the enumerator's bytes and keep
 //! no address, and that every such loop of the function over that type takes the same pair.
+//! ⚠ The code calls no `Dispose` of the enumerator, which C# would of a disposable one:
+//! [`UNDISPOSED`] says so in the header.
+
+/// What a header says of a `foreach` over a struct enumerator, where `foreach` is on.
+pub(crate) const UNDISPOSED: &str = "foreach over an enumerator held in place, a value \
+                                     made from the collection and advanced by its own method, \
+                                     is the loop the code runs, which disposes of the \
+                                     enumerator in no way";
 
 use std::collections::BTreeMap;
 
@@ -272,9 +280,10 @@ pub(super) fn proved(list: &[Stmt], at: usize, shape: &Shape, scope: &Scope<'_>)
     let Some(ty) = owner(project, shape.advance, &[Role::Method]) else {
         return false;
     };
-    // ⚠ A `foreach` disposes of an enumerator that is disposable, which this code never does; an
-    // interface of the type, of the runtime's or one deriving from one, may make it so.
-    if (project.types.get(&ty)).is_none_or(|facts| !facts.interfaces.is_empty()) {
+    // ⚠ A `foreach` of C# disposes of an enumerator that is disposable, which this code never
+    // does, whatever interfaces the type has: the header says so. Every use of the enumerator is
+    // counted below, so a loop the code disposes of after is no such loop.
+    if !project.types.contains_key(&ty) {
         return false;
     }
     let agreed = scope.pairs.get(&ty).is_some_and(|pairs| pairs.len() == 1);

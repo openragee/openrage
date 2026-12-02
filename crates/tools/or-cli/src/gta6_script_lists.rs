@@ -305,9 +305,9 @@ pub fn supplied(
     // A natives list names by hash: with no hash of any handler it names nothing.
     let (idle, idle_why) = match hashes.is_empty() {
         true => (held(), NO_HANDLERS),
-        false => match Names::best_natives(&lists, &hashes) {
-            Some((list, _)) => {
-                names.natives = Some(list.clone());
+        false => match Names::merged_natives(&lists, &hashes) {
+            Some(list) => {
+                names.natives = Some(list);
                 (Vec::new(), "")
             }
             None => (held(), NO_HASH_HELD),

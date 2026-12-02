@@ -73,6 +73,44 @@ fn a_list_that_is_not_one_is_refused_with_its_line() {
     );
 }
 
+#[test]
+fn the_natives_list_naming_most_of_a_listings_hashes_is_taken() {
+    let one = NativeDb::from_names("one", [(0xA1, named("A"))]);
+    let two = NativeDb::from_names("two", [(0xA1, named("A")), (0xB2, named("B"))]);
+    let other = NativeDb::from_names("other", [(0xC3, named("C")), (0xD4, named("D"))]);
+    let hashes: BTreeSet<u64> = [0xA1, 0xB2, 0xE5].into();
+
+    let lists = [one.clone(), two.clone(), other.clone()];
+    let best = Names::best_natives(&lists, &hashes).map(|(db, n)| (db.label(), n));
+    assert_eq!(best, Some(("two", 2)));
+
+    let tied = [one.clone(), one.clone()];
+    let first = Names::best_natives(&tied, &hashes).map(|(db, n)| (std::ptr::eq(db, &tied[0]), n));
+    assert_eq!(first, Some((true, 1)), "a tie goes to the list given first");
+
+    // A list that names none of the listing's natives is not an answer.
+    assert!(Names::best_natives(std::slice::from_ref(&other), &hashes).is_none());
+    assert!(Names::best_natives(&[], &hashes).is_none());
+}
+
+#[test]
+fn a_native_the_list_naming_most_leaves_unnamed_is_named_as_another_list_names_it() {
+    let typed = NativeDb::from_names(
+        "typed",
+        [(0xA1, named("A")), (0xB2, named("B")), (0xC3, named("C"))],
+    );
+    let older = NativeDb::from_names("older", [(0xA1, named("OLD_A")), (0xE5, named("E"))]);
+    let hashes: BTreeSet<u64> = [0xA1, 0xB2, 0xC3, 0xE5].into();
+    let merged = Names::merged_natives(&[older, typed], &hashes).expect("a list");
+    assert_eq!(merged.label(), "typed");
+    let name = |hash: u64| merged.name(hash).map(|n| n.name.clone());
+    // The list naming most keeps its names; the hash it leaves is the other's.
+    assert_eq!(name(0xA1).as_deref(), Some("A"));
+    assert_eq!(name(0xB2).as_deref(), Some("B"));
+    assert_eq!(name(0xE5).as_deref(), Some("E"));
+    assert!(Names::merged_natives(&[], &hashes).is_none());
+}
+
 fn folded32(name: &str) -> u32 {
     literal_string_hash(name.to_ascii_lowercase().as_bytes())
 }
@@ -385,4 +423,11 @@ fn every_row_of_the_tables_a_package_ships_is_read_by_its_column_names() {
     assert_eq!(names.text64(name_hash64(text64.as_bytes())), Some(text64));
     assert!(names.hash_slots.contains(&(0xD1, 2)));
     assert_eq!(names.native_at(0x0102_0304), Some(0xAA));
+}
+
+fn named(name: &str) -> NativeName {
+    NativeName {
+        name: name.to_owned(),
+        ..NativeName::default()
+    }
 }

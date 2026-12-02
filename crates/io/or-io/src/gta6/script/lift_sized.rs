@@ -636,7 +636,7 @@ pub(super) enum Elements {
 /// Walks the instructions from the first with a mark for each cell, holding a choice of cells to the compiler's two rules for an array's elements.
 // No instruction takes, copies or moves a part of one element's value, and every element read
 // from or stored to one array is as many cells. An array is told by what it is read from: a
-// variable, or a field loaded through one.
+// variable, or a field loaded through one. An operation of two packed vectors takes each whole.
 // `strict` is the walk of a choice not made whole yet: it stops at the first call with no count
 // (`Open`) and says where the cells cannot balance (`Short`); without it both are `Hold`.
 // ⚠ The walk takes the instructions in one order whatever is chosen, so all it found before an
@@ -743,6 +743,18 @@ pub(super) fn elements(insns: &[Insn], sizes: &Sizes, strict: bool, spent: &mut 
             let Some(floor) = under(pops) else {
                 return short;
             };
+            // A packed vector's operation takes two vectors whole: the second starts a value.
+            if let Op::Call {
+                callee: Callee::Intrinsic { name, .. },
+                args: 4,
+                ..
+            } = op
+            {
+                let second = stack.get(len.saturating_sub(2));
+                if name.starts_with("packed_vector_") && second.is_some_and(|m| m.part != 0) {
+                    return Elements::Broken;
+                }
+            }
             if let (true, Some(mark)) = (floor < lowest.0, stack.get(floor)) {
                 lowest = (floor, *mark);
             }

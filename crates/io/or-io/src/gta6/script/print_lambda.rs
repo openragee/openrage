@@ -2,11 +2,16 @@
 //! of one function that writes them there; the closure classes written nowhere once every lambda
 //! of theirs is; and the method group a delegate of no lambda reads as.
 
+#[path = "print_lambda_jumps.rs"]
+mod jumps;
 #[path = "print_lambda_through.rs"]
 mod through;
+#[path = "print_lambda_widths.rs"]
+mod widths;
+use widths::Shape;
 
 use super::*;
-use crate::gta6::script::class::{Class, ClassKind, Unit};
+use crate::gta6::script::class::{Class, ClassKind, Field, Unit};
 use crate::gta6::script::ir::VarInfo;
 
 /// The lambdas of a program whose bodies are written where they are bound, each by its offset.
@@ -16,6 +21,10 @@ pub(crate) type Lambdas<'a> = BTreeMap<u32, &'a tree::Function>;
 const ROUNDS: usize = 8;
 /// The most arrays one kind is read through for the type it names.
 const NESTING: usize = 64;
+/// The most statements of a lambda's block that is written at each of the places it is bound.
+// ⚠ Each place is a copy of the helper the compiler wrote out where it was called: its lambda
+// written there reads as the rest of the copy does, and past this the class keeps one body.
+const COPIED: usize = 16;
 
 /// Writes one function as [`method`] does, the body of each lambda of `lambdas` it binds written where it binds it.
 pub(crate) fn method_in(
@@ -28,12 +37,10 @@ pub(crate) fn method_in(
 ) {
     let mut writer = Writer::in_context(out, cx, &method.function.head);
     writer.depth = depth;
-    // ⚠ A lambda's own body binds none in place: written in place itself, it is written by a
-    // writer that holds no lambda, and what it binds must be written in one place either way.
-    if method.role != Role::Lambda {
-        writer.sited = bound_in_place(&method.function, lambdas, cx);
-        writer.lambdas = Some(lambdas);
-    }
+    // ⚠ A lambda's own body binds in place what it binds wherever it is written: as a member
+    // here, or where it is bound, by the writer of its binder.
+    writer.sited = bound_in_place(&method.function, lambdas, cx);
+    writer.lambdas = Some(lambdas);
     writer.as_member(method, class);
 }
 
@@ -47,11 +54,7 @@ pub(crate) fn method_hiding(
     lambdas: &Lambdas<'_>,
     hidden: &Hidden,
 ) {
-    let held = match method.role {
-        Role::Lambda => None,
-        _ => hidden.binders.get(&method.function.head.at),
-    };
-    let Some((written, sited)) = held else {
+    let Some((written, sited)) = hidden.binders.get(&method.function.head.at) else {
         return method_in(out, method, class, depth, cx, lambdas);
     };
     // The lambdas of a hidden class read what their object held as the variables it was given.
@@ -62,6 +65,13 @@ pub(crate) fn method_hiding(
     // A lambda its binder's object kept out of place is written in place once the object is gone.
     for (at, body) in &hidden.bodies {
         bodies.entry(*at).or_insert(body);
+    }
+    // One bound at several places reads at each what that binder gave its object.
+    let at = method.function.head.at;
+    for ((binder, lambda), body) in &hidden.copies {
+        if *binder == at {
+            bodies.insert(*lambda, body);
+        }
     }
     let mut writer = Writer::in_context(out, cx, &written.function.head);
     writer.depth = depth;
@@ -79,12 +89,20 @@ pub(crate) struct Hidden {
     binders: BTreeMap<u32, (Method, BTreeSet<u32>)>,
     /// Each lambda of one of them, by offset, as it is written where it is bound.
     bodies: BTreeMap<u32, tree::Function>,
+    /// Each lambda of one of them bound by several binders that read it apart, by the binder's offset and its own, as that binder writes it.
+    copies: BTreeMap<(u32, u32), tree::Function>,
 }
 
 impl Hidden {
     /// Whether the class `key` is written nowhere.
     pub(crate) fn hides(&self, key: TypeKey) -> bool {
         self.classes.contains(&key)
+    }
+
+    /// Whether the function at `at` is written otherwise than its tree: it makes an object of a class written nowhere.
+    #[cfg(test)]
+    pub(crate) fn rewrites(&self, at: u32) -> bool {
+        self.binders.contains_key(&at)
     }
 
     /// The closure classes of `unit` every lambda of which is written in place, by `lambdas` or where only its object's name kept it out, and that nothing written otherwise names, with their binders and bodies as they are then written.
@@ -118,7 +136,7 @@ impl Hidden {
         if !classes.iter().any(|class| class.kind == ClassKind::Closure) {
             return Hidden::default();
         }
-        let extra = renamed(unit.program, &methods, &classes, lambdas);
+        let (extra, several) = renamed(unit.program, &methods, &classes, lambdas);
         let mut every: Lambdas<'_> = lambdas.iter().map(|(at, body)| (*at, *body)).collect();
         every.extend(extra.iter().map(|(at, body)| (*at, *body)));
         let mut keep: BTreeSet<TypeKey> = (classes.iter())
@@ -138,7 +156,7 @@ impl Hidden {
             .collect();
         let plans: BTreeMap<TypeKey, Plan> = (classes.iter())
             .filter(|class| keep.contains(&class.key))
-            .map(|class| (class.key, Plan::of(class, cx.names)))
+            .map(|class| (class.key, Plan::of(class, cx.names, cx.project)))
             .collect();
         let sites = Sites {
             lambdas,
@@ -148,6 +166,19 @@ impl Hidden {
         let binders: Vec<Binder<'_>> = (methods.iter())
             .filter_map(|(method, member)| Binder::of(method, *member, &keep, &sites, cx))
             .collect();
+        // ⚠ A lambda named at several places is written in place only where every place that
+        // names it is a binder that binds it in place, each naming it once.
+        let apart: BTreeSet<u32> = several.keys().copied().collect();
+        // One `lambdas` holds is bound in place wherever it is named already.
+        let short: BTreeSet<u32> = (several.iter())
+            .filter(|(at, _)| !lambdas.contains_key(*at))
+            .filter(|(at, times)| {
+                let bound = binders.iter().filter(|b| b.extra.contains(*at)).count();
+                usize::try_from(**times).ok() != Some(bound)
+            })
+            .map(|(at, _)| *at)
+            .collect();
+        keep.retain(|key| owned.get(key).is_none_or(|ats| ats.is_disjoint(&short)));
         let found = Found {
             methods: &methods,
             classes: &classes,
@@ -155,6 +186,7 @@ impl Hidden {
             owned: &owned,
             plans: &plans,
             program: unit.program,
+            apart: &apart,
         };
         // Each round leaves out the classes some part of whose writing failed.
         for _ in 0..ROUNDS {
@@ -187,20 +219,20 @@ fn unseen(class: &Class, program: u32, project: &Project) -> bool {
 
 /// Whether `class` is a closure class whose every member, of none or more, is a lambda `lambdas` writes in place.
 // A class of no member is one whose object holds variables alone: hidden only where the object
-// is read away whole, and bound to no delegate.
+// is read away whole, and bound to no delegate. ⚠ A class nested in it is written in it: the
+// class is hidden only with every class nested in it, which `Found::settle` asks.
 fn candidate(class: &Class, lambdas: &Lambdas<'_>, project: &Project) -> bool {
     let lambda = |m: &Method| {
         m.role == Role::Lambda && !m.is_async && lambdas.contains_key(&m.function.head.at)
     };
     let slots = (project.types.get(&class.key)).is_none_or(|facts| facts.slots.is_empty());
     class.kind == ClassKind::Closure
-        && class.nested.is_empty()
         && class.methods.iter().all(lambda)
         && class.fields.iter().all(|field| !field.is_static)
         && slots
 }
 
-/// The lambdas of the unit's closure classes that `lambdas` leaves out and that are named once, not `async` and of a form a lambda is written in: those the name of their binder's object may have kept out of place.
+/// The lambdas of the unit's closure classes that `lambdas` leaves out and that are not `async` and of a form a lambda is written in, named once, or at several places with a body that short: those the name of their binder's object may have kept out of place; and every such lambda named at several places, with how often.
 // ⚠ Such a body reads its object by the binder's variable, and a variable of its own goes by that
 // name: it is written in place only where its class is hidden and the object read away.
 fn renamed<'u>(
@@ -208,7 +240,7 @@ fn renamed<'u>(
     methods: &[(&'u Method, bool)],
     classes: &[&'u Class],
     lambdas: &Lambdas<'_>,
-) -> Lambdas<'u> {
+) -> (Lambdas<'u>, BTreeMap<u32, u32>) {
     // How often the unit names each of its functions: a call, or a reference bound or kept.
     let mut named: BTreeMap<u32, u32> = BTreeMap::new();
     for (method, _) in methods {
@@ -228,6 +260,7 @@ fn renamed<'u>(
         });
     }
     let mut found = Lambdas::new();
+    let mut several = BTreeMap::new();
     for class in classes.iter().copied() {
         if class.kind != ClassKind::Closure {
             continue;
@@ -235,17 +268,29 @@ fn renamed<'u>(
         for method in &class.methods {
             let body = &method.function;
             let at = body.head.at;
+            let times = named.get(&at).copied().unwrap_or(0);
             let fits = method.role == Role::Lambda
                 && !method.is_async
-                && !lambdas.contains_key(&at)
-                && named.get(&at) == Some(&1)
+                && (times == 1 || (times > 1 && short(body)))
                 && closures::inline(body).is_some();
-            if fits {
+            if fits && times > 1 {
+                several.insert(at, times);
+            }
+            if fits && !lambdas.contains_key(&at) {
                 found.insert(at, body);
             }
         }
     }
-    found
+    (found, several)
+}
+
+/// Whether a body is written at each place it is bound: one value, or `COPIED` written statements at most.
+fn short(body: &tree::Function) -> bool {
+    match closures::inline(body) {
+        Some(closures::Inline::Value(_)) => true,
+        Some(closures::Inline::Block(stmts)) => written_statements(stmts) <= COPIED,
+        None => false,
+    }
 }
 
 /// The lambdas a binder may write in place: those of the unit, those [`renamed`] found, and both.
@@ -255,15 +300,18 @@ struct Sites<'s, 'l> {
     extra: &'s Lambdas<'l>,
 }
 
-/// What the fields of a closure class are where one is read away: each field of one cell by offset with the kind it holds and the name it is written under, the fields its lambdas store, and the names its lambdas' own variables go by.
+/// What the fields of a closure class are where one is read away: each field of one cell by offset with the kind it holds and the name it is written under, each of another shape the same way, the fields its lambdas store, and the names its lambdas' own variables go by.
 struct Plan {
     cells: BTreeMap<u32, (Kind, String)>,
+    shaped: BTreeMap<u32, (Shape, Kind, String)>,
     stored: BTreeSet<u32>,
+    /// The fields of `cells` whose address its lambdas hand to a function bounded to the cell.
+    handed: BTreeSet<u32>,
     reserved: BTreeSet<String>,
 }
 
 impl Plan {
-    fn of(class: &Class, names: &Names) -> Plan {
+    fn of(class: &Class, names: &Names, project: &Project) -> Plan {
         const RECEIVER: Var = Var::Param(0);
         let several = |kind: &Kind| {
             matches!(
@@ -271,14 +319,19 @@ impl Plan {
                 Kind::Aggregate(_) | Kind::Value { .. } | Kind::Vector | Kind::Handle
             )
         };
+        let name = |field: &Field| match names.field(class.key, field.offset) {
+            Some(name) => name.to_owned(),
+            None => format!("f_{:X}", field.offset),
+        };
         let cells = (class.fields.iter())
             .filter(|field| !field.is_static && field.bytes == 8 && !several(&field.kind))
-            .map(|field| {
-                let name = match names.field(class.key, field.offset) {
-                    Some(name) => name.to_owned(),
-                    None => format!("f_{:X}", field.offset),
-                };
-                (field.offset, (field.kind.clone(), name))
+            .map(|field| (field.offset, (field.kind.clone(), name(field))))
+            .collect();
+        let shaped = (class.fields.iter())
+            .filter(|field| !field.is_static && field.bytes != 8)
+            .filter_map(|field| {
+                let shape = Shape::of(field.bytes, &field.kind)?;
+                Some((field.offset, (shape, field.kind.clone(), name(field))))
             })
             .collect();
         let mut stored = BTreeSet::new();
@@ -292,11 +345,19 @@ impl Plan {
                 reserved.insert(label(&f.head, var));
             }
         }
-        Plan {
+        let mut plan = Plan {
             cells,
+            shaped,
             stored,
+            handed: BTreeSet::new(),
             reserved,
+        };
+        for method in &class.methods {
+            let f = &method.function;
+            let handed = through::handed(&f.body, RECEIVER, &plan, &f.head, project);
+            plan.handed.extend(handed);
         }
+        plan
     }
 }
 
@@ -316,12 +377,18 @@ fn own_vars(f: &tree::Function) -> BTreeSet<Var> {
 }
 
 /// What a lambda reads of its object, field by field: the offset, the name of the binder's variable the field was given, what the binder knows of it, and whether the field is a variable of its own, which a lambda may write.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct Given {
     offset: u32,
     name: String,
     info: VarInfo,
     hoisted: bool,
+    /// The lambda whose own object the field was given, where it was: what the binder of that lambda reads its fields as is what the field's fields read as.
+    chain: Option<u32>,
+    /// The field's shape, where it is no one whole cell.
+    shape: Option<Shape>,
+    /// The lambda whose variable the field was given, and the variable, where a lambda is the binder.
+    from: Option<(u32, Var)>,
 }
 
 /// How a function's code uses its variables.
@@ -364,6 +431,8 @@ struct Binder<'u> {
     objects: BTreeMap<Var, TypeKey>,
     /// Every variable that holds a closure object, of any class.
     closures: BTreeSet<Var>,
+    /// The variables declared anew each round of a loop, closure objects among them.
+    rounds: BTreeSet<Var>,
     /// The lambdas the function binds in place.
     sited: BTreeSet<u32>,
     /// The lambdas of [`renamed`] it would bind in place but for the name of its object.
@@ -384,10 +453,9 @@ impl<'u> Binder<'u> {
         cx: &Context<'_>,
     ) -> Option<Binder<'u>> {
         let f = &method.function;
-        let accessor = matches!(
-            method.role,
-            Role::Lambda | Role::Getter | Role::Setter | Role::Step
-        );
+        // ⚠ A lambda binds what it binds wherever it is written: its own receiver is the one
+        // thing of it a field may not read as its variable, which `Given::chain` reads instead.
+        let accessor = matches!(method.role, Role::Getter | Role::Setter | Role::Step);
         if accessor || method.is_async || f.head.incomplete.is_some() {
             return None;
         }
@@ -440,6 +508,7 @@ impl<'u> Binder<'u> {
             member,
             objects,
             closures,
+            rounds: closures::per_round(f),
             sited: bound_in_place(f, sites.lambdas, cx),
             extra,
             facts: Facts::of(&f.body),
@@ -519,6 +588,8 @@ struct Captured {
     held: BTreeMap<u32, Var>,
     /// The fields of `held` that are variables of their own.
     hoisted: BTreeSet<u32>,
+    /// The fields of `hoisted` that are no one whole cell, with their shapes.
+    shapes: BTreeMap<u32, Shape>,
     /// What the binder is to know of each of those variables.
     declared: Vec<(Var, VarInfo)>,
     /// The lambdas bound to the object.
@@ -533,6 +604,7 @@ struct Object<'p> {
     key: TypeKey,
     allowed: BTreeSet<u32>,
     plan: &'p Plan,
+    project: &'p Project,
 }
 
 /// The local slots and the names a binder's fields are read as: the next slot no variable takes, and every name already written.
@@ -558,6 +630,8 @@ struct Found<'f, 'u> {
     owned: &'f BTreeMap<TypeKey, BTreeSet<u32>>,
     plans: &'f BTreeMap<TypeKey, Plan>,
     program: u32,
+    /// The lambdas named at several places that each binder may read apart.
+    apart: &'f BTreeSet<u32>,
 }
 
 impl Found<'_, '_> {
@@ -566,6 +640,9 @@ impl Found<'_, '_> {
         let mut hidden = Hidden::default();
         let mut failed: BTreeSet<TypeKey> = BTreeSet::new();
         let mut given: BTreeMap<u32, Vec<Given>> = BTreeMap::new();
+        // What each binder gives a lambda of `apart` it binds, by the lambda, and whether that
+        // reading is of no lambda's object or variable.
+        let mut apart: BTreeMap<u32, Vec<(u32, Vec<Given>, bool)>> = BTreeMap::new();
         // The classes an object of which some binder read away.
         let mut dissolved: BTreeSet<TypeKey> = BTreeSet::new();
         for binder in self.binders {
@@ -597,6 +674,7 @@ impl Found<'_, '_> {
                     key,
                     allowed,
                     plan,
+                    project: cx.project,
                 };
                 let Some(captured) = dissolve(&mut written.function, &target, binder, &mut fresh)
                 else {
@@ -605,25 +683,58 @@ impl Found<'_, '_> {
                 };
                 dissolved.insert(key);
                 let head = &written.function.head;
+                // A lambda's own object is read away by the binder of the lambda, or not at all.
+                let lambda = binder.method.role == Role::Lambda;
                 let read: Vec<Given> = (captured.held.iter())
-                    .map(|(offset, var)| match captured.hoisted.contains(offset) {
-                        true => Given {
-                            offset: *offset,
-                            name: label(head, *var),
-                            info: (head.vars.get(var).cloned())
-                                .unwrap_or_else(|| VarInfo::new(Width::Cell)),
-                            hoisted: true,
-                        },
-                        false => Given {
-                            offset: *offset,
-                            name: binder.spoken(*var),
-                            info: binder.info(*var),
-                            hoisted: false,
-                        },
+                    .map(|(offset, var)| {
+                        let receiver = lambda && *var == Var::Param(0);
+                        let from = lambda.then_some((binder.method.function.head.at, *var));
+                        match (captured.hoisted.contains(offset), receiver) {
+                            (true, _) => Given {
+                                offset: *offset,
+                                name: label(head, *var),
+                                info: (head.vars.get(var).cloned())
+                                    .unwrap_or_else(|| VarInfo::new(Width::Cell)),
+                                hoisted: true,
+                                chain: None,
+                                shape: captured.shapes.get(offset).copied(),
+                                from,
+                            },
+                            (false, true) => Given {
+                                offset: *offset,
+                                name: String::new(),
+                                info: VarInfo::new(Width::Cell),
+                                hoisted: false,
+                                chain: Some(binder.method.function.head.at),
+                                shape: None,
+                                from: None,
+                            },
+                            (false, false) => Given {
+                                offset: *offset,
+                                name: binder.spoken(*var),
+                                info: binder.info(*var),
+                                hoisted: false,
+                                chain: None,
+                                shape: None,
+                                from,
+                            },
+                        }
                     })
                     .collect();
+                // A lambda bound at two places reads one body: the two must read it alike, but one
+                // bound at each by its own binder, of no lambda's object or variable, which each
+                // reads apart.
+                let plain = !lambda && read.iter().all(|g| g.chain.is_none() && g.from.is_none());
                 for at in captured.bound {
-                    if given.insert(at, read.clone()).is_some() {
+                    if self.apart.contains(&at) {
+                        let by = binder.method.function.head.at;
+                        apart.entry(at).or_default().push((by, read.clone(), plain));
+                        continue;
+                    }
+                    if given
+                        .insert(at, read.clone())
+                        .is_some_and(|was| was != read)
+                    {
                         failed.insert(key);
                     }
                 }
@@ -637,6 +748,24 @@ impl Found<'_, '_> {
             let at = binder.method.function.head.at;
             hidden.binders.insert(at, (written, sited));
         }
+        // Read alike by every binder, a lambda of `apart` is one body; read otherwise, a copy for
+        // each binder where every reading is plain.
+        let class_of = |at: u32| (self.owned.iter()).find(|(_, all)| all.contains(&at));
+        let mut copies: BTreeMap<u32, Vec<(u32, Vec<Given>)>> = BTreeMap::new();
+        for (at, reads) in apart {
+            let Some((_, first, _)) = reads.first() else {
+                continue;
+            };
+            if reads.iter().all(|(_, read, _)| read == first) {
+                given.insert(at, first.clone());
+            } else if reads.iter().all(|(_, _, plain)| *plain) {
+                let reads = reads.into_iter().map(|(by, read, _)| (by, read));
+                copies.insert(at, reads.collect());
+            } else if let Some((key, _)) = class_of(at) {
+                failed.insert(*key);
+            }
+        }
+        let mut pending: Vec<(TypeKey, &Method)> = Vec::new();
         for class in self.classes {
             if !keep.contains(&class.key) || failed.contains(&class.key) {
                 continue;
@@ -646,23 +775,125 @@ impl Found<'_, '_> {
             if class.methods.is_empty() && !dissolved.contains(&class.key) {
                 failed.insert(class.key);
             }
-            for method in &class.methods {
-                let at = method.function.head.at;
-                let read = given.get(&at);
-                match read.and_then(|read| read_in_place(&method.function, read)) {
-                    Some(body) => {
-                        hidden.bodies.insert(at, body);
+            pending.extend(class.methods.iter().map(|method| (class.key, method)));
+        }
+        // ⚠ A variable of a lambda goes by the name that lambda is written with, which its own
+        // reading may change, and a field given its object reads as that lambda's binder reads
+        // it: a lambda is read after each lambda it was given a variable or the object of.
+        let waiting: BTreeSet<u32> = (pending.iter())
+            .map(|(_, method)| method.function.head.at)
+            .collect();
+        let after = |at: u32| -> BTreeSet<u32> {
+            let read = given.get(&at).map(Vec::as_slice).unwrap_or_default();
+            let from = read
+                .iter()
+                .filter_map(|one| one.from.map(|(lambda, _)| lambda));
+            let chain = read.iter().filter_map(|one| one.chain);
+            from.chain(chain)
+                .filter(|lambda| *lambda != at && waiting.contains(lambda))
+                .collect()
+        };
+        let mut read_first: BTreeSet<u32> = BTreeSet::new();
+        while !pending.is_empty() {
+            let ready = (pending.iter())
+                .position(|(_, method)| after(method.function.head.at).is_subset(&read_first));
+            // A ring of lambdas each given another's: none of their classes goes.
+            let Some(ready) = ready else {
+                failed.extend(pending.iter().map(|(key, _)| *key));
+                break;
+            };
+            let (key, method) = pending.remove(ready);
+            let at = method.function.head.at;
+            read_first.insert(at);
+            if let Some(reads) = copies.get(&at) {
+                // ⚠ A lambda that binds an object read away is read from its binder's reading,
+                // which one body a binder does not have.
+                if hidden.binders.contains_key(&at) {
+                    failed.insert(key);
+                    continue;
+                }
+                let chains = Chains {
+                    given: &given,
+                    binders: &hidden.binders,
+                    bodies: &hidden.bodies,
+                    project: cx.project,
+                };
+                for (by, read) in reads {
+                    match read_in_place(&method.function, read, &chains) {
+                        Some(body) => {
+                            hidden.copies.insert((*by, at), body);
+                        }
+                        None => {
+                            failed.insert(key);
+                        }
                     }
-                    None => {
-                        failed.insert(class.key);
-                    }
+                }
+                continue;
+            }
+            let relabeled = given.get(&at).map(|read| relabeled(read, &hidden.bodies));
+            let read = relabeled.as_ref();
+            // A lambda that binds an object read away is read from its binder's reading.
+            let base = (hidden.binders.get(&at)).map_or(&method.function, |(w, _)| &w.function);
+            let chains = Chains {
+                given: &given,
+                binders: &hidden.binders,
+                bodies: &hidden.bodies,
+                project: cx.project,
+            };
+            match read.and_then(|read| read_in_place(base, read, &chains)) {
+                Some(body) => {
+                    hidden.bodies.insert(at, body);
+                }
+                None => {
+                    failed.insert(key);
                 }
             }
         }
+        self.enclosed(keep, &given, &mut failed);
         let named = self.named(keep, &hidden, cx);
         failed.extend(keep.intersection(&named).copied());
         hidden.classes = keep.difference(&failed).copied().collect();
         (hidden, failed)
+    }
+
+    /// Fails each class of `keep` a class nested in which is not hidden, and each whose lambda reads a field through the object of a lambda whose class is not.
+    // ⚠ A nested class is written in the class around it, and a field given a lambda's own object
+    // reads as what that lambda's binder reads: each holds only with the other.
+    fn enclosed(
+        &self,
+        keep: &BTreeSet<TypeKey>,
+        given: &BTreeMap<u32, Vec<Given>>,
+        failed: &mut BTreeSet<TypeKey>,
+    ) {
+        let class_of: BTreeMap<u32, TypeKey> = (self.owned.iter())
+            .flat_map(|(key, ats)| ats.iter().map(move |at| (*at, *key)))
+            .collect();
+        let out =
+            |key: &TypeKey, failed: &BTreeSet<TypeKey>| !keep.contains(key) || failed.contains(key);
+        // Each round fails at least one class or ends.
+        for _ in 0..=self.classes.len() {
+            let mut more = false;
+            for class in self.classes {
+                if out(&class.key, failed) {
+                    continue;
+                }
+                let nested = class.nested.iter().any(|n| out(&n.key, failed));
+                let chained = class.methods.iter().any(|m| {
+                    let read = given.get(&m.function.head.at).map(Vec::as_slice);
+                    read.unwrap_or_default().iter().any(|g| {
+                        g.chain
+                            .is_some_and(|at| class_of.get(&at).is_none_or(|k| out(k, failed)))
+                    })
+                });
+                if nested || chained {
+                    failed.insert(class.key);
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
     }
 
     /// Every type what is written of the unit names, with the classes of `keep` and their objects read away as `hidden` writes them.
@@ -678,12 +909,15 @@ impl Found<'_, '_> {
             let lambda = method.role == Role::Lambda;
             let f = match (lambda, hidden.bodies.get(&at), hidden.binders.get(&at)) {
                 (true, Some(body), _) => body,
-                (false, _, Some((written, _))) => &written.function,
+                (_, _, Some((written, _))) => &written.function,
                 _ => &method.function,
             };
             // The receiver is declared nowhere: a member's is `this`, a lambda's the object.
             let receiver = lambda || (*member && !method.is_static);
             types_of(f, receiver, &mut found);
+        }
+        for body in hidden.copies.values() {
+            types_of(body, true, &mut found);
         }
         for class in self
             .classes
@@ -851,6 +1085,8 @@ fn dissolve(
     fresh: &mut Fresh,
 ) -> Option<Captured> {
     let now = through::mentions(&f.body);
+    // ⚠ With a state machine's points the function is entered at labels from elsewhere too.
+    let every = jumps::jumps_in(&f.body).map(|(_, gotos)| gotos)?;
     let found = {
         let mut found = None;
         // An explicit stack: a body nests as deep as its listing does.
@@ -861,7 +1097,7 @@ fn dissolve(
                 .position(|stmt| allocation(stmt, object.var, object.key).is_some());
             match at {
                 Some(i) => {
-                    found = dissolve_in(list, i, object, binder, fresh, &now);
+                    found = dissolve_in(list, i, object, binder, fresh, &now, &every);
                     break;
                 }
                 None => {
@@ -886,7 +1122,10 @@ fn dissolve(
 
 /// [`dissolve`] where `list[i]` makes the object.
 // Every statement after the making is reached only through it, as the list holds no label from
-// the making on, and nothing outside the list may name the object. A field given a variable
+// the making on, or none jumped to from elsewhere and no jump from there to elsewhere, and
+// nothing outside the list may name the object. ⚠ A jump there may skip what stands before it:
+// with labels, a field is given a variable only ahead of every jump, and its own starts as zero.
+// A field given a variable
 // once, by a statement before anything else names the object, by a variable that holds that
 // value for as long as the function runs, and written by no lambda, reads as that variable. Any
 // other field of one cell is a variable of its own, made where the object is or at its first
@@ -899,21 +1138,41 @@ fn dissolve_in(
     binder: &Binder<'_>,
     fresh: &mut Fresh,
     now: &BTreeMap<Var, usize>,
+    every: &BTreeMap<tree::Label, usize>,
 ) -> Option<Captured> {
     let (var, plan) = (object.var, object.plan);
-    let init: Vec<(u32, Expr)> = allocation(list.get(i)?, var, object.key)?
+    let shapes: BTreeMap<u32, Shape> = (plan.shaped.iter())
+        .map(|(offset, (shape, ..))| (*offset, *shape))
+        .collect();
+    let shape_at = |offset: u32| shapes.get(&offset).copied();
+    // Each store the making holds: of a whole cell, or of a field of another shape whole.
+    // A statement of the making that names nothing of the object builds what a field is given.
+    let stored = |s: &Stmt| match field_store(s, var) {
+        Some((offset, value)) => Some(Part::Field(offset, value.clone(), None)),
+        None => match widths::shaped_store(s, var, &shape_at) {
+            Some((offset, value)) => Some(Part::Field(offset, value.clone(), shape_at(offset))),
+            None => (!names_var(s, var)).then(|| Part::Other(s.clone())),
+        },
+    };
+    let parts: Vec<Part> = allocation(list.get(i)?, var, object.key)?
         .iter()
-        .map(|s| field_store(s, var).map(|(offset, value)| (offset, value.clone())))
+        .map(stored)
         .collect::<Option<_>>()?;
-    if tree::counts(list.get(i..)?).labels != 0 {
-        return None;
-    }
+    let labelled = jumps::entered_once(list.get(i.checked_add(1)?..)?, every)?;
+    let init: Vec<(u32, &Expr, Option<Shape>)> = (parts.iter())
+        .filter_map(|part| match part {
+            Part::Field(offset, value, shape) => Some((*offset, value, *shape)),
+            Part::Other(_) => None,
+        })
+        .collect();
     let after = i.checked_add(1)?;
     // How often each field is stored, the making's own stores among them, and which are read.
     let mut stores: BTreeMap<u32, u32> = BTreeMap::new();
     let mut loaded: BTreeSet<u32> = BTreeSet::new();
-    for (offset, value) in &init {
-        *stores.entry(*offset).or_default() += 1;
+    for (offset, value, shape) in &init {
+        if shape.is_none() {
+            *stores.entry(*offset).or_default() += 1;
+        }
         value.walk(&mut |e| loaded.extend(field_load(e, var)));
     }
     let rest = list.get(after..).unwrap_or_default();
@@ -925,16 +1184,20 @@ fn dissolve_in(
     tree::each_expr(rest, &mut |top| {
         top.walk(&mut |e| loaded.extend(field_load(e, var)));
     });
+    // A whole cell of a field of several is read as one cell of its variable.
+    loaded.retain(|offset| !widths::in_cells(&shapes, *offset));
     // The statements right after the making that give a field a variable or do not name the object.
+    // ⚠ With labels there, a jump from the run may skip what of it stands after the jump.
     let mut run = after;
     while let Some(stmt) = list.get(run) {
-        if captured_at(stmt, var).is_none() && mentioned(std::slice::from_ref(stmt), var) {
+        let named = captured_at(stmt, var).is_none() && mentioned(std::slice::from_ref(stmt), var);
+        if named || (labelled && jumps::jumps(stmt)) {
             break;
         }
         run += 1;
     }
     let mut givers: Vec<(u32, Var, usize)> = Vec::new();
-    for (offset, value) in &init {
+    for (offset, value, _) in init.iter().filter(|(.., shape)| shape.is_none()) {
         if let Expr::Var(given) = underneath(value) {
             if *given != var {
                 givers.push((*offset, *given, i));
@@ -946,6 +1209,9 @@ fn dissolve_in(
             givers.push((offset, given, j));
         }
     }
+    // The fields whose address a call bounded to their cell is handed: variables of their own.
+    let head = &binder.method.function.head;
+    let handed = through::handed(list.get(after..)?, var, plan, head, object.project);
     // ⚠ A variable given to a field may be read as that field: it must stay as it is.
     let mut pointing = through::pointers(list, after, var, plan, binder, now);
     pointing.retain(|pointer, _| givers.iter().all(|(_, given, _)| given != pointer));
@@ -954,11 +1220,16 @@ fn dissolve_in(
     let mut gone: Vec<usize> = Vec::new();
     for (offset, given, at) in givers {
         // A field written through its address is a variable of its own.
-        if pointing.values().any(|field| *field == offset) {
+        let addressed = handed.contains(&offset) || plan.handed.contains(&offset);
+        if addressed || pointing.values().any(|field| *field == offset) {
             continue;
         }
+        // A lambda's own variable of the name the field is read by is renamed by `read_in_place`.
+        // ⚠ An object made anew each round of a loop is read by a lambda of that round: a variable
+        // it reads must be one each round has as it was, which only a parameter is.
         let once = stores.get(&offset) == Some(&1);
-        let free = !plan.stored.contains(&offset) && !plan.reserved.contains(&binder.spoken(given));
+        let round = binder.rounds.contains(&var) && !matches!(given, Var::Param(_));
+        let free = !plan.stored.contains(&offset) && !round;
         if once && free && binder.steady(given, list.get(..at).unwrap_or_default()) {
             held.insert(offset, given);
             if at != i {
@@ -968,7 +1239,10 @@ fn dissolve_in(
     }
     let mut hoisted: BTreeMap<u32, Var> = BTreeMap::new();
     let mut declared: Vec<(Var, VarInfo)> = Vec::new();
-    for offset in stores.keys().chain(&loaded).chain(pointing.values()) {
+    for offset in (stores.keys().chain(&loaded))
+        .chain(pointing.values())
+        .chain(&handed)
+    {
         if held.contains_key(offset) || hoisted.contains_key(offset) {
             continue;
         }
@@ -993,6 +1267,32 @@ fn dissolve_in(
         };
         declared.push((local, info));
     }
+    // ⚠ A field of another shape is always a variable of its own: a variable given to it holds
+    // more than its bytes. One no store or load reaches whole stays named, and the object with it.
+    let mut shaped: BTreeMap<u32, (Var, Shape)> = BTreeMap::new();
+    for offset in widths::touched(list.get(i..)?, var, &shapes) {
+        let (shape, kind, listed) = plan.shaped.get(&offset)?;
+        let local = fresh.local()?;
+        for _ in 1..shape.slots() {
+            fresh.local()?;
+        }
+        let name = match plan.reserved.contains(listed) || fresh.taken.contains(listed) {
+            true => None,
+            false => Some(listed.clone()),
+        };
+        let spoken = name.clone().unwrap_or_else(|| local.to_string());
+        if plan.reserved.contains(&spoken) || !fresh.taken.insert(spoken) {
+            return None;
+        }
+        shaped.insert(offset, (local, *shape));
+        declared.push((
+            local,
+            VarInfo {
+                name,
+                ..shape.info(kind)
+            },
+        ));
+    }
     held.extend(hoisted.iter().map(|(offset, local)| (*offset, *local)));
     let deref: BTreeMap<Var, Var> = (pointing.iter())
         .filter_map(|(pointer, field)| hoisted.get(field).map(|local| (*pointer, *local)))
@@ -1007,6 +1307,7 @@ fn dissolve_in(
         let mut work: Vec<&mut tree::Stmt> = vec![top];
         while let Some(stmt) = work.pop() {
             assign_fields(stmt, var, &hoisted);
+            widths::assign(stmt, var, &shaped);
             through::assign_through(stmt, &deref);
             if let Some(at) = unbound(stmt, var, &object.allowed, program) {
                 bound.insert(at);
@@ -1015,8 +1316,10 @@ fn dissolve_in(
                 }
             }
             tree::own_exprs_mut(stmt, &mut |e| {
+                through::hand_variables(e, var, &hoisted, head, object.project);
                 through::read_through(e, &deref);
                 read_fields(e, var, &held, &values);
+                widths::read(e, var, &shaped);
             });
             for nested in tree::nested_mut(stmt) {
                 work.extend(nested);
@@ -1030,30 +1333,52 @@ fn dissolve_in(
     // Every statement gone stood in the run, before any lambda was bound.
     let first_bind = first_bind.map(|j| j.saturating_sub(gone.len()));
     let mut made: Vec<tree::Stmt> = Vec::new();
-    for (offset, mut value) in init {
-        if let Some(local) = hoisted.get(&offset) {
+    // What the making builds before a field is given it, in the order it builds it.
+    let mut building: Vec<Stmt> = Vec::new();
+    for part in parts {
+        let (offset, mut value, shape) = match part {
+            Part::Other(s) => {
+                building.push(s);
+                continue;
+            }
+            Part::Field(offset, value, shape) => (offset, value, shape),
+        };
+        made.extend(regrouped(std::mem::take(&mut building)));
+        let local = match shape {
+            Some(_) => shaped.get(&offset).map(|(local, _)| local),
+            None => hoisted.get(&offset),
+        };
+        if let Some(local) = local {
             read_fields(&mut value, var, &held, &values);
+            widths::read(&mut value, var, &shaped);
             made.push(tree::Stmt::Simple(Stmt::Assign {
                 target: *local,
-                value,
+                value: match shape {
+                    Some(shape) => shape.stored(value),
+                    None => value,
+                },
             }));
         }
     }
+    made.extend(regrouped(building));
     for (local, info) in &declared {
         let set = made.iter().any(|stmt| {
             matches!(stmt, tree::Stmt::Simple(Stmt::Assign { target, .. }) if target == local)
         });
         // A field starts as zero: so does its variable where something may read it first.
-        if !set && !assigned_first(list, after, *local, first_bind) {
+        if !set && (labelled || !assigned_first(list, after, *local, first_bind)) {
             // Zero of a reference's kind is the null reference.
             let kind = match reference(&info.kind) {
                 true => Kind::Pointer,
                 false => info.kind.clone(),
             };
-            let zero = Const { bits: 0, kind };
+            let zero = match shaped.values().find(|(held, _)| held == local) {
+                Some((_, shape)) => shape.zero(&kind),
+                None => Expr::Const(Const { bits: 0, kind }),
+            };
             made.push(tree::Stmt::Simple(Stmt::Assign {
                 target: *local,
-                value: Expr::Const(zero),
+                value: zero,
             }));
         }
     }
@@ -1062,13 +1387,50 @@ fn dissolve_in(
     list.truncate(i);
     list.extend(made);
     list.extend(tail);
+    held.extend(shaped.iter().map(|(offset, (local, _))| (*offset, *local)));
     Some(Captured {
         held,
-        hoisted: hoisted.keys().copied().collect(),
+        hoisted: hoisted.keys().chain(shaped.keys()).copied().collect(),
+        shapes: shaped
+            .iter()
+            .map(|(offset, (_, shape))| (*offset, *shape))
+            .collect(),
         declared,
         bound,
         pointers: pointing.keys().copied().collect(),
     })
+}
+
+/// A statement of a closure object's making: a store to one of its fields, or one that builds what a field is given.
+enum Part {
+    Field(u32, Expr, Option<Shape>),
+    Other(Stmt),
+}
+
+/// Whether a statement assigns, reads or takes the address of `var`.
+fn names_var(s: &Stmt, var: Var) -> bool {
+    let mut found = s.targets().contains(&var);
+    s.each_expr(&mut |top| found |= reads(top, var));
+    found
+}
+
+/// What a making built before a field is given it, as the group it is read as where it makes an object or an array first: the printer writes it where the field's variable is given it.
+fn regrouped(stmts: Vec<Stmt>) -> Vec<tree::Stmt> {
+    let kind = match stmts.first() {
+        Some(Stmt::Assign { value, .. }) => match underneath(value) {
+            Expr::NewObject(_) => Some(tree::Group::Construct),
+            Expr::NewArray { .. } => Some(tree::Group::Collection),
+            _ => None,
+        },
+        _ => None,
+    };
+    match kind {
+        Some(kind) => vec![tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+            kind,
+            parts: stmts,
+        }))],
+        None => stmts.into_iter().map(tree::Stmt::Simple).collect(),
+    }
 }
 
 /// Whether the first statement of `list` from `from` on that names `var` assigns it a value that does not read it, and stands before `bind` where that is given.
@@ -1128,8 +1490,10 @@ fn assign_fields(stmt: &mut tree::Stmt, object: Var, hoisted: &BTreeMap<u32, Var
     if hoisted.is_empty() {
         return;
     }
-    let target_of =
-        |s: &Stmt| field_store(s, object).and_then(|(offset, _)| hoisted.get(&offset).copied());
+    let target_of = |s: &Stmt| {
+        let (offset, _) = field_store(s, object)?;
+        hoisted.get(&offset).map(|var| (*var, None))
+    };
     through::assign_where(stmt, &target_of);
 }
 
@@ -1222,24 +1586,100 @@ fn read_fields(top: &mut Expr, object: Var, held: &BTreeMap<u32, Var>, values: &
     });
 }
 
-/// `body` as it is written where it is bound once its object is read away: each field `given` names read as a variable of that name, a parameter past the body's own; `None` where the body reads its object otherwise, or one of its own variables goes by such a name.
-fn read_in_place(body: &tree::Function, given: &[Given]) -> Option<tree::Function> {
+/// `read` with each variable of a lambda named as `bodies` writes that lambda, where it does.
+fn relabeled(read: &[Given], bodies: &BTreeMap<u32, tree::Function>) -> Vec<Given> {
+    let mut read = read.to_vec();
+    for one in &mut read {
+        let written =
+            (one.from).and_then(|(at, var)| bodies.get(&at).map(|body| label(&body.head, var)));
+        if let Some(name) = written {
+            one.name = name;
+        }
+    }
+    read
+}
+
+/// What a field given an enclosing lambda's own object is read through: what each lambda's binder reads its fields as, and each lambda that binds an object read away as it is then written.
+struct Chains<'c> {
+    given: &'c BTreeMap<u32, Vec<Given>>,
+    binders: &'c BTreeMap<u32, (Method, BTreeSet<u32>)>,
+    /// Each lambda as it is written where it is bound once its object is read away.
+    bodies: &'c BTreeMap<u32, tree::Function>,
+    /// What says which calls a field's address may be handed to.
+    project: &'c Project,
+}
+
+/// `body` as it is written where it is bound once its object is read away: each field `given` names read as a variable of that name, a parameter past the body's own, and each field of a field given an enclosing lambda's object as what that lambda's binder reads it as; `None` where the body reads its object otherwise.
+// ⚠ A variable of the body's own that goes by the name of one it now reads would hide it: it is
+// written under its name followed by the body's offset. One of the enclosing lambda's own would
+// hide what is read through that lambda's object, and refuses the body.
+fn read_in_place(
+    body: &tree::Function,
+    given: &[Given],
+    chains: &Chains<'_>,
+) -> Option<tree::Function> {
     const RECEIVER: Var = Var::Param(0);
     let mut f = body.clone();
+    // The fields read through a field that holds an enclosing lambda's object, by the two
+    // offsets, and the names that lambda's own variables go by.
+    let mut through: Vec<((u32, u32), Given)> = Vec::new();
+    let mut hiding: BTreeSet<String> = BTreeSet::new();
+    for one in given {
+        let Some(lambda) = one.chain else {
+            continue;
+        };
+        for outer in chains.given.get(&lambda)? {
+            // ⚠ One level: a field of that object given another lambda's object is not read.
+            if outer.chain.is_some() {
+                return None;
+            }
+            through.push(((one.offset, outer.offset), outer.clone()));
+        }
+        // The enclosing lambda as it is written: its own variables but those it is given.
+        let written = match chains.bodies.get(&lambda) {
+            Some(body) => body,
+            None => &(chains.binders.get(&lambda))?.0.function,
+        };
+        let head = &written.head;
+        let own = own_vars(written).into_iter();
+        let own = own.filter(|var| !matches!(var, Var::Param(n) if *n >= head.params));
+        hiding.extend(own.map(|var| label(head, var)));
+    }
     let mut held: BTreeMap<u32, Var> = BTreeMap::new();
     // ⚠ Only a field that is a variable of its own may be written: one read as the variable it
     // was given keeps the value it was given.
     let mut hoisted: BTreeMap<u32, Var> = BTreeMap::new();
-    let mut names: BTreeSet<&str> = BTreeSet::new();
-    for (n, one) in given.iter().enumerate() {
-        let var = Var::Param(f.head.params.checked_add(u32::try_from(n).ok()?)?);
+    let mut read_through: BTreeMap<(u32, u32), (Var, Option<Shape>)> = BTreeMap::new();
+    let mut shaped: BTreeMap<u32, (Var, Shape)> = BTreeMap::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    let mut next = f.head.params;
+    let direct = given.iter().filter(|one| one.chain.is_none());
+    let chained = through.iter().map(|(at, one)| (Some(*at), one));
+    for (at, one) in direct.map(|one| (None, one)).chain(chained) {
+        let var = Var::Param(next);
+        next = next.checked_add(1)?;
         let taken = f.head.vars.contains_key(&var) || mentioned(&f.body, var);
-        if taken || !names.insert(one.name.as_str()) {
+        if taken || !names.insert(one.name.clone()) {
             return None;
         }
-        held.insert(one.offset, var);
-        if one.hoisted {
-            hoisted.insert(one.offset, var);
+        match at {
+            Some(at) => {
+                if hiding.contains(&one.name) {
+                    return None;
+                }
+                read_through.insert(at, (var, one.shape));
+            }
+            None => match one.shape {
+                Some(shape) => {
+                    shaped.insert(one.offset, (var, shape));
+                }
+                None => {
+                    held.insert(one.offset, var);
+                    if one.hoisted {
+                        hoisted.insert(one.offset, var);
+                    }
+                }
+            },
         }
         let info = VarInfo {
             name: Some(one.name.clone()),
@@ -1247,14 +1687,24 @@ fn read_in_place(body: &tree::Function, given: &[Given]) -> Option<tree::Functio
         };
         f.head.vars.insert(var, info);
     }
-    let values: BTreeSet<Var> = held.values().copied().collect();
+    let mut values: BTreeSet<Var> = held.values().copied().collect();
+    values.extend(read_through.values().map(|(var, _)| *var));
+    values.extend(shaped.values().map(|(var, _)| *var));
+    let head = f.head.clone();
     {
         // An explicit stack: a body nests as deep as its listing does.
         let mut work: Vec<&mut Vec<tree::Stmt>> = vec![&mut f.body];
         while let Some(list) = work.pop() {
             for stmt in list {
                 assign_fields(stmt, RECEIVER, &hoisted);
-                tree::own_exprs_mut(stmt, &mut |top| read_fields(top, RECEIVER, &held, &values));
+                widths::assign(stmt, RECEIVER, &shaped);
+                tree::own_exprs_mut(stmt, &mut |top| {
+                    through::hand_variables(top, RECEIVER, &hoisted, &head, chains.project);
+                    read_chained(top, RECEIVER, &read_through);
+                    read_fields(top, RECEIVER, &held, &values);
+                    widths::read(top, RECEIVER, &shaped);
+                    widths::unwrapped(top, &values);
+                });
                 work.extend(tree::nested_mut(stmt));
             }
         }
@@ -1262,23 +1712,76 @@ fn read_in_place(body: &tree::Function, given: &[Given]) -> Option<tree::Functio
     if mentioned(&f.body, RECEIVER) {
         return None;
     }
-    // ⚠ A variable of the body's own that goes by the name of one it now reads would hide it.
-    let mut own: BTreeSet<Var> = (1..f.head.params).map(Var::Param).collect();
-    tree::each_simple(&f.body, &mut |s| own.extend(s.targets().iter().copied()));
-    tree::each_expr(&f.body, &mut |top| {
-        top.walk(&mut |e| {
-            if let Expr::Var(var) | Expr::AddrOf { var, .. } = e {
-                own.insert(*var);
-            }
-        });
-    });
-    let clash = (own.iter())
-        .filter(|var| !values.contains(*var) && !matches!(**var, Var::Global { .. }))
-        .any(|var| names.contains(label(&f.head, *var).as_str()));
-    if clash || closures::inline(&f).is_none() {
-        return None;
+    let own: BTreeSet<Var> = own_vars(&f)
+        .into_iter()
+        .filter(|var| !values.contains(var))
+        .collect();
+    let spoken: BTreeSet<String> = own.iter().map(|var| label(&f.head, *var)).collect();
+    for var in own {
+        let name = label(&f.head, var);
+        if !names.contains(&name) {
+            continue;
+        }
+        let renamed = format!("{name}_{:06X}", f.head.at);
+        if names.contains(&renamed) || spoken.contains(&renamed) || hiding.contains(&renamed) {
+            return None;
+        }
+        let info = f
+            .head
+            .vars
+            .entry(var)
+            .or_insert_with(|| VarInfo::new(Width::Cell));
+        info.name = Some(renamed);
     }
+    closures::inline(&f)?;
     Some(f)
+}
+
+/// Reads each load of a field of what a field of `object` holds that `through` gives a variable, by the two offsets, as that variable, within the field's shape where it has one.
+fn read_chained(top: &mut Expr, object: Var, through: &BTreeMap<(u32, u32), (Var, Option<Shape>)>) {
+    if through.is_empty() {
+        return;
+    }
+    // The field of `object` a load reads through, under its readings.
+    let via = |addr: &Expr| match underneath(addr) {
+        Expr::Load {
+            ty: Scalar::U64 | Scalar::I64,
+            addr: inner,
+            offset: field,
+        } if *underneath(inner) == Expr::Var(object) => Some(*field),
+        _ => None,
+    };
+    top.walk_mut(&mut |e| {
+        let read = match &*e {
+            Expr::Load { ty, addr, offset } => via(addr).and_then(|field| {
+                let shaped: BTreeMap<u32, (Var, Shape)> = (through
+                    .range((field, 0)..=(field, u32::MAX)))
+                .filter_map(|((_, at), (var, shape))| shape.map(|shape| (*at, (*var, shape))))
+                .collect();
+                match through.get(&(field, *offset)) {
+                    Some((var, None)) if matches!(ty, Scalar::U64 | Scalar::I64) => {
+                        Some(Expr::Var(*var))
+                    }
+                    Some((_, None)) => None,
+                    _ => widths::part(&shaped, *ty, *offset),
+                }
+            }),
+            Expr::LoadBytes {
+                addr,
+                offset,
+                bytes,
+            } => via(addr).and_then(|field| match through.get(&(field, *offset)) {
+                Some((var, Some(Shape::Cells(cells)))) if *bytes == cells * 8 => {
+                    Some(Expr::Var(*var))
+                }
+                _ => None,
+            }),
+            _ => None,
+        };
+        if let Some(read) = read {
+            *e = read;
+        }
+    });
 }
 
 /// `e` under its source readings and its casts to a whole cell, which change no bit of what it holds.
@@ -1389,6 +1892,123 @@ pub(crate) fn bound_in_place(
     bound_in_place_by(binder, bodies, cx, true)
 }
 
+/// The lambdas of a unit whose bodies are written where they are bound and left out of their closure class, by offset: each bound, at every place the unit names it, by a binder that writes it in place there.
+// ⚠ A body written in place is written nowhere else, so every mention of it must be such a
+// binding; a helper the compiler copied into two places binds its lambda at each. Another program
+// names a function of a program it imports: in a program the project holds and another imports, a
+// body the project says another program may reach stays a member.
+pub(crate) fn in_place_of<'u>(unit: &'u Unit, cx: &Context<'_>) -> Lambdas<'u> {
+    let mut bodies = Lambdas::new();
+    if !(cx.options.on(Pass::Lambdas) && cx.options.on(Pass::Delegates)) {
+        return bodies;
+    }
+    let mut all: Vec<&'u Method> = unit.functions.iter().collect();
+    let mut made: Vec<&'u Method> = Vec::new();
+    let mut open: Vec<&'u Class> = unit.classes.iter().collect();
+    while let Some(class) = open.pop() {
+        all.extend(&class.methods);
+        if class.kind == ClassKind::Closure {
+            made.extend(class.methods.iter().filter(|m| m.role == Role::Lambda));
+        }
+        open.extend(&class.nested);
+    }
+    if made.is_empty() {
+        return bodies;
+    }
+    // How often the unit names each of its functions: a call, or a reference bound or kept.
+    let mut named: BTreeMap<u32, u32> = BTreeMap::new();
+    for method in &all {
+        tree::each_expr(&method.function.body, &mut |top| {
+            top.walk(&mut |e| match e {
+                Expr::FunctionRef { program, at } if *program == unit.program => {
+                    *named
+                        .entry(*at & crate::gta6::script::ir::FUNCTION_OFFSET)
+                        .or_default() += 1;
+                }
+                Expr::Call {
+                    callee: Callee::Local { at, .. },
+                    ..
+                } => *named.entry(*at).or_default() += 1,
+                _ => {}
+            });
+        });
+    }
+    let imported =
+        cx.project.programs.contains_key(&unit.program) && !unimported(unit.program, cx.project);
+    let mut candidates = Lambdas::new();
+    for method in made {
+        let body = &method.function;
+        let at = body.head.at;
+        let outside = imported
+            && cx
+                .project
+                .reached_from_outside(FunctionKey::new(unit.program, at));
+        if !method.is_async && !outside && closures::inline(body).is_some() {
+            candidates.insert(at, body);
+        }
+    }
+    // Each body with the binders that write it in place; each binds it once, by `inlinable`.
+    let mut sites: BTreeMap<u32, u32> = BTreeMap::new();
+    for binder in &all {
+        for at in bound_in_place(&binder.function, &candidates, cx) {
+            *sites.entry(at).or_default() += 1;
+        }
+    }
+    // ⚠ A block written at each place would be the copy the compiler made of its helper: only a
+    // body of one value, or of `COPIED` statements at most, is written at more than one.
+    for (at, times) in sites {
+        let Some(body) = candidates.get(&at).copied() else {
+            continue;
+        };
+        if named.get(&at) == Some(&times) && (times == 1 || short(body)) {
+            bodies.insert(at, body);
+        }
+    }
+    bodies
+}
+
+/// The statements a block is written with: each of its own, a branch, a loop and a `return` among them, and each nested in one.
+fn written_statements(body: &[tree::Stmt]) -> usize {
+    let mut count = 0usize;
+    // An explicit stack: a body nests as deep as its listing does.
+    let mut work: Vec<&[tree::Stmt]> = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            count = count.saturating_add(1);
+            match stmt {
+                tree::Stmt::If { then, els, .. } => work.extend([then.as_slice(), els.as_slice()]),
+                tree::Stmt::While { body, .. }
+                | tree::Stmt::DoWhile { body, .. }
+                | tree::Stmt::For { body, .. } => work.push(body.as_slice()),
+                tree::Stmt::Switch { cases, .. } => {
+                    work.extend(cases.iter().map(|case| case.body.as_slice()));
+                }
+                tree::Stmt::Sugar(sugar) => {
+                    let parts = sugar.parts();
+                    count = count.saturating_add(parts.simples.len().saturating_sub(1));
+                    work.extend(parts.bodies);
+                }
+                _ => {}
+            }
+        }
+    }
+    count
+}
+
+/// [`bound_in_place`] where only the options are at hand: no list and no project decides it.
+pub(crate) fn bound_in_place_with(
+    binder: &tree::Function,
+    bodies: &Lambdas<'_>,
+    options: Options,
+) -> BTreeSet<u32> {
+    let names = Names::default();
+    bound_in_place(
+        binder,
+        bodies,
+        &Context::new(&names, Project::empty(), options),
+    )
+}
+
 /// [`bound_in_place`], asking where `named` that the body reads its object by the name of the binder's variable, and no own variable of it goes by that name.
 // ⚠ Unasked only for a body whose class is hidden: there it names no object at all.
 fn bound_in_place_by(
@@ -1454,6 +2074,9 @@ fn bound_in_place_by(
 fn written_bodies(sugar: &tree::Sugar) -> Vec<&[tree::Stmt]> {
     match sugar {
         tree::Sugar::Foreach { body, after, .. } => vec![body.as_slice(), after.as_slice()],
+        tree::Sugar::InlinedForeach { body, .. } => vec![body.as_slice()],
+        tree::Sugar::Inlined { helper, rest, .. } => vec![helper.as_slice(), rest.as_slice()],
+        tree::Sugar::Tail { tail, .. } => vec![tail.as_slice()],
         tree::Sugar::Guarded { body, .. } => vec![body.as_slice()],
         tree::Sugar::Try { body, finally, .. } => vec![body.as_slice(), finally.as_slice()],
         tree::Sugar::SwitchOn { arms, default } => {
@@ -1477,6 +2100,36 @@ fn effects(e: &Expr) -> bool {
     found
 }
 
+/// Whether the function of `program` at `at` is a member its program writes as `func_X` in a class, which the code of `here` names by that name alone: `here` imports `program`, the project proves it a member that takes a receiver, no list names it, and no other function of `here` or of a program it imports stands at that offset.
+// ⚠ `x.func_X` names a member of what `x` holds: a function its program writes free is none. The
+// name is all a method group says of the function, and one this program could mean otherwise
+// reads as that other function.
+pub(crate) fn bare_elsewhere(
+    project: &Project,
+    names: &Names,
+    options: &Options,
+    here: u32,
+    program: u32,
+    at: u32,
+) -> bool {
+    let at = at & crate::gta6::script::ir::FUNCTION_OFFSET;
+    let Some(info) = project.programs.get(&here) else {
+        return false;
+    };
+    let key = FunctionKey::new(program, at);
+    let member = (project.members.get(&key)).is_some_and(|member| {
+        member.owner != TypeKey(0) && !member.is_static && member.role != Role::Constructor
+    });
+    let imports = info.imports.iter().map(|import| import.program);
+    let imported = imports.clone().any(|of| of == program);
+    let mut others = std::iter::once(here)
+        .chain(imports)
+        .filter(|of| *of != program);
+    let alone = others.all(|of| !project.signatures.contains_key(&FunctionKey::new(of, at)));
+    let classes = options.on(Pass::Classes);
+    classes && member && imported && alone && names.function(key).is_none()
+}
+
 impl Writer<'_> {
     /// The method group a delegate made of `function` and bound to `bound` reads as: `x.Name` for a slot of what it is bound to; a function of another program alone where it is bound to nothing.
     // `None` for a function of this program, which the delegate's own form writes, and for
@@ -1496,10 +2149,19 @@ impl Writer<'_> {
                 let name = named.map_or_else(|| format!("Method_{slot}"), str::to_owned);
                 Some(format!("{}.{name}", self.expr(bits(bound), POSTFIX)))
             }
-            // ⚠ Another program's function bound to an object is no member of it: `x.func_X`
-            // would read as this program's function of that offset, so the delegate stays a `new`.
+            // ⚠ Another program's function bound to an object reads as `x.func_X` only where its
+            // program writes it a member and no other function this program sees goes by that
+            // name: else the delegate stays a `new`.
             Expr::FunctionRef { program, at } if *program != self.head.program => {
-                is_zero(bound).then(|| self.function_ref(*program, *at))
+                if is_zero(bound) {
+                    return Some(self.function_ref(*program, *at));
+                }
+                let here = self.head.program;
+                if !bare_elsewhere(self.project, self.names, &self.options, here, *program, *at) {
+                    return None;
+                }
+                let name = format!("func_{:06X}", at & crate::gta6::script::ir::FUNCTION_OFFSET);
+                Some(format!("{}.{name}", self.expr(bits(bound), POSTFIX)))
             }
             _ => None,
         }

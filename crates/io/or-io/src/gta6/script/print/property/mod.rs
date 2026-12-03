@@ -39,7 +39,14 @@ impl Writer<'_> {
                 _ => return None,
             },
             Some(receiver) => {
-                let typed = matches!(self.kind_of(receiver), Kind::Object(_) | Kind::Value { .. });
+                let typed = match self.kind_of(receiver) {
+                    Kind::Object(ref name) => !matches!(
+                        name.as_str(),
+                        "System.Object" | "System.Delegate" | "System.MulticastDelegate"
+                    ),
+                    Kind::Value { .. } => true,
+                    _ => false,
+                };
                 let text = self.expr(receiver, POSTFIX);
                 if property == "Item" && !typed {
                     let passed = self.arguments(callee, args, 1);
@@ -159,7 +166,7 @@ pub(crate) fn indexer(
         let mut writer = Writer::in_context(out, cx, &setter.function.head);
         writer.depth = depth;
         writer.this = Some(Var::Param(0));
-        writer.setter = Some(Var::Param(2));
+        writer.setter = Some(Var::Param(getter.function.head.params));
         // A handle a native takes is declared as one, as `params` reads it off the getter.
         writer.handles = writer.native_handles(&setter.function.body);
         let slot = format!("func_{:06X}", setter.function.head.at);
@@ -190,7 +197,7 @@ pub(crate) fn declared_accessors<'m>(
             match (indexer_part(class, method, cx), written_role(method)) {
                 (IndexerPart::Getter(setter), _) => {
                     found.push((f, None));
-                    found.extend(setter.map(|s| (&s.function, Some(Var::Param(2)))));
+                    found.extend(setter.map(|s| (&s.function, Some(Var::Param(f.head.params)))));
                 }
                 (IndexerPart::Setter, _) => {}
                 (IndexerPart::Not, Role::Getter) => found.push((f, None)),

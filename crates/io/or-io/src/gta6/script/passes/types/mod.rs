@@ -4,7 +4,7 @@
 //! goes, a constant takes the kind of what reads it and an access through an address is typed.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use super::values::effects::Facts as Frame;
@@ -14,7 +14,7 @@ use crate::gta6::script::ir::{
     UnOp, Var, VarInfo, Width,
 };
 use crate::gta6::script::names::Names;
-use crate::gta6::script::project::{signatures, Signature};
+use crate::gta6::script::project::{signatures, Param, Signature};
 use crate::gta6::script::{Context, Pass, Project, Stats};
 
 mod kinds;
@@ -215,31 +215,108 @@ impl<'a> Around<'a> {
         super::sugar_runtime::result(path, args.len()).map(Lat::Is)
     }
 
+    /// Whether a call is `System.Delegate.Combine`/`Remove`/`RemoveAll` yielding one cell.
+    fn delegate_yield(&self, callee: &Callee, returns: Option<u32>) -> bool {
+        if !(self.kinds && returns == Some(1)) {
+            return false;
+        }
+        let Callee::Builtin { path, ty, method } = callee else {
+            return false;
+        };
+        let resolved = self.names.builtin(*ty, *method).unwrap_or(path.as_str());
+        kinds::delegate_combine_or_remove(resolved)
+    }
+
     /// How a call takes each of its arguments.
-    fn arg_reads(&self, callee: &Callee, args: &[Expr], wide: &HashSet<Var>) -> Vec<Read> {
-        let Some(own) = self.signature(callee) else {
+    fn arg_reads(
+        &self,
+        callee: &Callee,
+        args: &[Expr],
+        wide: &HashSet<Var>,
+        wide_cells: &HashMap<Var, u32>,
+    ) -> Vec<Read> {
+        let params: Option<&[Param]> = self
+            .signature(callee)
+            .map(|own| own.params.as_slice())
+            .or_else(|| {
+                let Callee::Virtual { ty, slot, .. } = callee else {
+                    return None;
+                };
+                self.kinds
+                    .then(|| {
+                        TypeKey::of_name(ty).and_then(|ty| self.project.slot_parameters(ty, *slot))
+                    })
+                    .flatten()
+            });
+        let Some(params) = params else {
             return arg_reads(self.names, callee, args, wide, self.natives);
         };
         // ⚠ A parameter of one cell must face an argument of one, and a wider one a wider
         // argument, or a kind would land on the cell beside its own.
         let faces = |cells: u32, arg: &Expr| (cells == 1) == one_cell(arg, wide);
-        let fits = own.params.len() == args.len()
-            && own
-                .params
+        let fits = params.len() == args.len()
+            && params
                 .iter()
                 .zip(args)
                 .all(|(param, arg)| faces(param.cells, arg));
-        if !fits {
-            return vec![Read::Cell; args.len()];
+        if fits {
+            return params
+                .iter()
+                .map(|param| match kinds::stated(&param.kind) {
+                    lat if param.cells == 1 && lat != Lat::None => Read::Hint(lat),
+                    _ => Read::Cell,
+                })
+                .collect();
         }
-        let read = own
-            .params
+        // Align arguments against parameter cells by offset so an earlier multi-cell/unmerged
+        // mismatch does not discard hints for later single-cell parameters.
+        let Some(total_params) = params
             .iter()
-            .map(|param| match kinds::stated(&param.kind) {
-                lat if param.cells == 1 && lat != Lat::None => Read::Hint(lat),
+            .try_fold(0u32, |sum, param| sum.checked_add(param.cells))
+        else {
+            return vec![Read::Cell; args.len()];
+        };
+        let counted: Vec<Option<u32>> = args
+            .iter()
+            .map(|arg| arg_cells_with(arg, wide, wide_cells))
+            .collect();
+        let unsaid = counted.iter().filter(|n| n.is_none()).count();
+        let Some(known) = counted
+            .iter()
+            .flatten()
+            .try_fold(0u32, |sum, n| sum.checked_add(*n))
+        else {
+            return vec![Read::Cell; args.len()];
+        };
+        let fill = match unsaid {
+            0 if known == total_params => 0,
+            1 => match total_params.checked_sub(known) {
+                Some(left) if left >= 2 => left,
+                _ => return vec![Read::Cell; args.len()],
+            },
+            _ => return vec![Read::Cell; args.len()],
+        };
+        let mut starts: BTreeMap<u32, &Param> = BTreeMap::new();
+        let mut at = 0u32;
+        for param in params {
+            starts.insert(at, param);
+            at = at.saturating_add(param.cells);
+        }
+        let mut reads = Vec::with_capacity(args.len());
+        let mut cell = 0u32;
+        for width in counted {
+            let width = width.unwrap_or(fill);
+            let read = match starts.get(&cell) {
+                Some(param) if width == 1 && param.cells == 1 => match kinds::stated(&param.kind) {
+                    lat if lat != Lat::None => Read::Hint(lat),
+                    _ => Read::Cell,
+                },
                 _ => Read::Cell,
-            });
-        read.collect()
+            };
+            reads.push(read);
+            cell = cell.saturating_add(width);
+        }
+        reads
     }
 
     /// What the project says the global cell at byte `offset` of a program holds.
@@ -424,6 +501,12 @@ struct Facts {
     hard_raw: HashSet<Var>,
     /// Variables with `IEnumerator` calls (`MoveNext`, `get_Current`, or `System.Collections.IEnumerator` slots).
     enumerators: HashSet<Var>,
+    /// Variables used as `invoke_delegate` targets or `System.Delegate.Combine`/`Remove` arguments.
+    delegates: HashSet<Var>,
+    /// Whether `Var::Param(0)` is an untouched reference-class receiver (`this`).
+    managed_this: bool,
+    /// The value type an untouched `Var::Param(0)` points at (e.g., an `async` state machine's `MoveNext`).
+    value_receiver: Option<TypeKey>,
     /// Variables indexed as an array (`array_get_*`, `array_set_*`, `array_element_address`).
     array_indexed: HashSet<Var>,
     /// Primitive element scalar inferred for each variable used as the array of `array_get_<scalar>` / `array_set_<scalar>`.
@@ -436,11 +519,13 @@ impl Facts {
     /// Reads a function; `None` where an expression is nested too deep to follow.
     fn of(f: &cfg::Function, around: &Around<'_>) -> Option<Facts> {
         let wide = wide_of(f, around.kinds);
+        let wide_cells = wide_cells_of(f);
         let mut facts = Facts::default();
         let mut scan = Scan {
             around,
             head: &f.head,
             wide: &wide,
+            wide_cells: &wide_cells,
             facts: &mut facts,
         };
         if around.kinds {
@@ -450,6 +535,9 @@ impl Facts {
         if around.kinds {
             if let Some(this) = objects::receiver(f, around.project) {
                 scan.note(Var::Param(0), &Lat::Is(this));
+                scan.facts.managed_this = true;
+            } else {
+                scan.facts.value_receiver = objects::value_receiver(f, around.project);
             }
         }
         (!facts.deep).then_some(facts)
@@ -919,6 +1007,25 @@ fn arg_cells(e: &Expr, wide: &HashSet<Var>) -> Option<u32> {
     }
 }
 
+/// The cells an argument fills, also consulting `wide_cells` for multi-cell variables.
+fn arg_cells_with(e: &Expr, wide: &HashSet<Var>, wide_cells: &HashMap<Var, u32>) -> Option<u32> {
+    if one_cell(e, wide) {
+        return Some(1);
+    }
+    match e {
+        Expr::Sugar { e: inner, .. } => arg_cells_with(inner, wide, wide_cells),
+        Expr::Var(var) => wide_cells.get(var).copied(),
+        Expr::Cells(items) => items.iter().try_fold(0u32, |sum, item| {
+            sum.checked_add(arg_cells_with(item, wide, wide_cells)?)
+        }),
+        Expr::Call { returns, .. } => *returns,
+        Expr::GuidEmpty | Expr::Vector3(_) => Some(2),
+        Expr::ZeroSlots(cells) => Some(*cells),
+        Expr::LoadBytes { bytes, .. } | Expr::ExtractBytes { bytes, .. } => Some(bytes.div_ceil(8)),
+        _ => None,
+    }
+}
+
 /// What a call yields in one cell: what it is, and the kind its cell is widened as.
 fn yields(
     names: &Names,
@@ -1172,6 +1279,7 @@ struct Scan<'a> {
     around: &'a Around<'a>,
     head: &'a Head,
     wide: &'a HashSet<Var>,
+    wide_cells: &'a HashMap<Var, u32>,
     facts: &'a mut Facts,
 }
 
@@ -1383,8 +1491,11 @@ impl Scan<'_> {
                 if self.around.kinds {
                     self.note_intrinsic(callee, args);
                     self.note_enumerator(callee, args);
+                    self.note_delegate(callee, args);
                 }
-                let reads = self.around.arg_reads(callee, args, self.wide);
+                let reads = self
+                    .around
+                    .arg_reads(callee, args, self.wide, self.wide_cells);
                 if self.around.kinds && matches!(callee, Callee::Native { .. }) {
                     for (arg, read) in args.iter().zip(&reads) {
                         if matches!(read, Read::Hint(Lat::Is(Kind::Pointer))) {
@@ -1539,8 +1650,12 @@ impl Scan<'_> {
                 || name == "is_instance"
                 || name.starts_with("is_instance<")
                 || name == "invoke_delegate"
+                || name.starts_with("invoke_delegate<")
             {
                 self.note_managed_expr(first, true, 0);
+                if name == "invoke_delegate" || name.starts_with("invoke_delegate<") {
+                    self.note_delegate_expr(first, 0);
+                }
             }
         }
         if name.starts_with("bytes_equal_") {
@@ -1593,6 +1708,42 @@ impl Scan<'_> {
             self.facts.enumerators.insert(*var);
             self.facts.managed.insert(*var);
             self.facts.dereferenced.insert(*var);
+        }
+    }
+
+    /// Notes when a call passes arguments to `System.Delegate.Combine`/`Remove`/`RemoveAll`.
+    fn note_delegate(&mut self, callee: &Callee, args: &[Expr]) {
+        let Callee::Builtin { path, ty, method } = callee else {
+            return;
+        };
+        let resolved = self
+            .around
+            .names
+            .builtin(*ty, *method)
+            .unwrap_or(path.as_str());
+        if kinds::delegate_combine_or_remove(resolved) && args.len() == 2 {
+            for arg in args {
+                self.note_managed_expr(arg, true, 0);
+                self.note_delegate_expr(arg, 0);
+            }
+        }
+    }
+
+    /// Marks any one-cell variable flowing into `e` (through 64-bit casts, sugar and `Select`) as a delegate reference.
+    fn note_delegate_expr(&mut self, e: &Expr, depth: u32) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        match peeled(e, 8) {
+            Expr::Sugar { e: inner, .. } => self.note_delegate_expr(inner, depth + 1),
+            Expr::Select { then, els, .. } => {
+                self.note_delegate_expr(then, depth + 1);
+                self.note_delegate_expr(els, depth + 1);
+            }
+            Expr::Var(var) if !self.untyped(*var) => {
+                self.facts.delegates.insert(*var);
+            }
+            _ => {}
         }
     }
 
@@ -2089,7 +2240,11 @@ impl Typing<'_> {
             return None;
         }
         let kind = match addr {
-            Expr::Var(var) => self.lat(*var).kind(),
+            Expr::Var(var) => match self.lat(*var).kind() {
+                Kind::Object(name) => return TypeKey::of_name(&name),
+                _ if *var == Var::Param(0) => return self.facts.value_receiver,
+                _ => return None,
+            },
             Expr::Cast {
                 to: Scalar::I64 | Scalar::U64,
                 e,
@@ -2395,7 +2550,8 @@ impl Typing<'_> {
                     Lat::None
                         if self.around.kinds
                             && (kinds::managed_yield(callee, *returns)
-                                || kinds::raw_ptr_yield(callee)) =>
+                                || kinds::raw_ptr_yield(callee)
+                                || self.around.delegate_yield(callee, *returns)) =>
                     {
                         Lat::Is(Kind::Pointer)
                     }
@@ -2803,7 +2959,9 @@ impl Typing<'_> {
                 None
             }
             Expr::Call { callee, args, .. } => {
-                let reads = self.around.arg_reads(callee, args, &self.wide);
+                let reads = self
+                    .around
+                    .arg_reads(callee, args, &self.wide, &self.wide_cells);
                 for (arg, read) in args.iter_mut().zip(&reads) {
                     self.expr(arg, read, d);
                 }
@@ -3118,9 +3276,14 @@ impl Typing<'_> {
                 }
             }
         }
-        let (managed, raw, alloc_managed) = match self.around.kinds {
+        let (managed, raw, alloc_managed, delegates) = match self.around.kinds {
             true => self.resolve_managed(&f.cfg),
-            false => (HashSet::new(), HashSet::new(), HashSet::new()),
+            false => (
+                HashSet::new(),
+                HashSet::new(),
+                HashSet::new(),
+                HashSet::new(),
+            ),
         };
         for (var, lat) in &self.known {
             let mut kind = lat.kind();
@@ -3129,12 +3292,15 @@ impl Typing<'_> {
                 && managed.contains(var)
                 && !raw.contains(var)
             {
-                kind = match *lat == Lat::Is(Kind::Pointer)
+                kind = if *lat == Lat::Is(Kind::Pointer)
                     && self.facts.enumerators.contains(var)
                     && !alloc_managed.contains(var)
                 {
-                    true => kinds::enumerator_kind(),
-                    false => kinds::object_kind(),
+                    kinds::enumerator_kind()
+                } else if *lat == Lat::Is(Kind::Pointer) && delegates.contains(var) {
+                    kinds::delegate_kind()
+                } else {
+                    kinds::object_kind()
                 };
             }
             found.insert(*var, kind);
@@ -3163,15 +3329,31 @@ impl Typing<'_> {
         }
     }
 
-    /// Separates managed heap references (promoted to `System.Object` or `IEnumerator` when no
-    /// concrete class is known) from raw pointers (which must stay `Kind::Pointer`).
-    fn resolve_managed(&self, cfg: &cfg::Cfg) -> (HashSet<Var>, HashSet<Var>, HashSet<Var>) {
+    /// Separates managed heap references (promoted to `System.Object`, `System.Delegate`, or
+    /// `IEnumerator` when no concrete class is known) from raw pointers (which must stay `Kind::Pointer`).
+    fn resolve_managed(
+        &self,
+        cfg: &cfg::Cfg,
+    ) -> (HashSet<Var>, HashSet<Var>, HashSet<Var>, HashSet<Var>) {
         let mut managed = self.facts.managed.clone();
-        // Variables directly holding a newly allocated managed object/array/string. Soft field
-        // stores/loads on these (such as object initializers) do not make them `void*`.
+        let mut delegates = self.facts.delegates.clone();
+        // Variables directly holding a newly allocated managed object/array/string, managed `this`,
+        // a concrete managed reference value, or a delegate. Soft `void*` field/global/return
+        // boundaries and raw copy/compare propagation do not poison these into `void*`.
         let mut alloc_managed: HashSet<Var> = HashSet::new();
-        // Definite raw pointer sources and `void*` boundaries (fields, globals, returns).
-        let mut hard_raw: HashSet<Var> = self.facts.hard_raw.clone();
+        if self.facts.managed_this && self.typed(Var::Param(0)) {
+            managed.insert(Var::Param(0));
+            alloc_managed.insert(Var::Param(0));
+        }
+        for &var in &delegates {
+            managed.insert(var);
+            alloc_managed.insert(var);
+        }
+        // True raw pointer sources (`AddrOf`, `ByteOffset`, `raw_ptr_yield`, `cast_mode_*`,
+        // `bytes_equal_*`, native pointer params).
+        let mut true_raw: HashSet<Var> = self.facts.hard_raw.clone();
+        // Soft `Kind::Pointer` boundaries (fields, globals, call returns, function return).
+        let mut boundary_raw: HashSet<Var> = HashSet::new();
 
         for (&var, lat) in &self.known {
             if matches!(lat, Lat::Refs) || matches!(lat, Lat::Is(k) if kinds::named(k)) {
@@ -3193,31 +3375,57 @@ impl Typing<'_> {
                         stack.push(then);
                         stack.push(els);
                     }
-                    Expr::Var(from) if self.typed(*from) => copies.push((target, *from)),
-                    Expr::Var(global @ Var::Global { .. }) => {
-                        if self.lat(*global) == Lat::Is(Kind::Pointer) {
-                            hard_raw.insert(target);
+                    Expr::Var(from) if self.typed(*from) => {
+                        copies.push((target, *from));
+                        if matches!(self.lat(*from), Lat::Is(ref k) if kinds::named(k)) {
+                            managed.insert(target);
+                            alloc_managed.insert(target);
                         }
                     }
+                    Expr::Var(global @ Var::Global { .. }) => match self.lat(*global) {
+                        Lat::Is(Kind::Pointer) => {
+                            boundary_raw.insert(target);
+                        }
+                        Lat::Is(ref k) if kinds::named(k) => {
+                            managed.insert(target);
+                            alloc_managed.insert(target);
+                        }
+                        _ => {}
+                    },
                     Expr::AddrOf { .. } | Expr::ByteOffset { .. } => {
-                        hard_raw.insert(target);
+                        true_raw.insert(target);
                     }
                     Expr::NewObject(_) | Expr::NewArray { .. } | Expr::StringConstant { .. } => {
                         managed.insert(target);
                         alloc_managed.insert(target);
                     }
                     Expr::Load { ty, addr, offset } => {
-                        if self.field(addr, *offset, ty.bytes(), 0) == Lat::Is(Kind::Pointer) {
-                            hard_raw.insert(target);
+                        match self.field(addr, *offset, ty.bytes(), 0) {
+                            Lat::Is(Kind::Pointer) => {
+                                boundary_raw.insert(target);
+                            }
+                            Lat::Is(ref k) if kinds::named(k) => {
+                                managed.insert(target);
+                                alloc_managed.insert(target);
+                            }
+                            _ => {}
                         }
                     }
-                    Expr::Call {
+                    call @ Expr::Call {
                         callee, returns, ..
                     } => {
-                        if kinds::raw_ptr_yield(callee)
-                            || self.around.yields(callee, *returns).0 == Lat::Is(Kind::Pointer)
+                        if kinds::raw_ptr_yield(callee) {
+                            true_raw.insert(target);
+                        } else if self.around.delegate_yield(callee, *returns) {
+                            managed.insert(target);
+                            alloc_managed.insert(target);
+                            delegates.insert(target);
+                        } else if matches!(self.evidence(call, 0), Lat::Is(ref k) if kinds::named(k))
                         {
-                            hard_raw.insert(target);
+                            managed.insert(target);
+                            alloc_managed.insert(target);
+                        } else if self.around.yields(callee, *returns).0 == Lat::Is(Kind::Pointer) {
+                            boundary_raw.insert(target);
                         } else if kinds::managed_yield(callee, *returns) {
                             managed.insert(target);
                         }
@@ -3231,7 +3439,7 @@ impl Typing<'_> {
                 seed_expr(target, value);
             }
         });
-        let mut note_raw_expr = |e: &Expr| {
+        let mut note_boundary_raw = |e: &Expr| {
             let mut stack = vec![e];
             let mut steps = 0u32;
             while let Some(node) = stack.pop() {
@@ -3246,7 +3454,7 @@ impl Typing<'_> {
                         stack.push(els);
                     }
                     Expr::Var(var) if self.typed(*var) => {
-                        hard_raw.insert(*var);
+                        boundary_raw.insert(*var);
                     }
                     _ => {}
                 }
@@ -3279,13 +3487,13 @@ impl Typing<'_> {
                         offset,
                         value,
                     } if self.field(addr, *offset, kind.bytes(), 0) == Lat::Is(Kind::Pointer) => {
-                        note_raw_expr(value);
+                        note_boundary_raw(value);
                     }
                     Stmt::Assign {
                         target: target @ Var::Global { .. },
                         value,
                     } if self.lat(*target) == Lat::Is(Kind::Pointer) => {
-                        note_raw_expr(value);
+                        note_boundary_raw(value);
                     }
                     _ => {}
                 }
@@ -3293,18 +3501,21 @@ impl Typing<'_> {
             }
             if let Terminator::Return(Some(e)) = &block.term {
                 if self.around.returned == Lat::Is(Kind::Pointer) {
-                    note_raw_expr(e);
+                    note_boundary_raw(e);
                 }
             }
             if let Some(e) = block.term.expr() {
                 note_eq(e);
             }
         }
-        // Propagate `alloc_managed` forward through copies that never hit a hard raw boundary.
+        // Propagate `alloc_managed` forward through copies that never hit a raw source or boundary.
         for _ in 0..MAX_ROUNDS {
             let before = alloc_managed.len();
             for &(target, from) in &copies {
-                if alloc_managed.contains(&from) && !hard_raw.contains(&target) {
+                if alloc_managed.contains(&from)
+                    && !true_raw.contains(&target)
+                    && !boundary_raw.contains(&target)
+                {
                     alloc_managed.insert(target);
                 }
             }
@@ -3313,10 +3524,17 @@ impl Typing<'_> {
             }
         }
         // A field load on a concrete class or an element read on a typed array is not a raw pointer
-        // dereference; neither is a field access on a newly allocated managed object unless mixed
-        // with a hard raw pointer.
+        // dereference; neither is a field access or soft `void*` boundary on a newly allocated
+        // managed object, managed `this`, or concrete object copy unless mixed with a true raw
+        // pointer source.
         let untyped_ptr = |var: &&Var| !matches!(self.lat(**var), Lat::Is(k) if kinds::named(&k));
-        let mut raw: HashSet<Var> = hard_raw.iter().filter(untyped_ptr).copied().collect();
+        let mut raw: HashSet<Var> = true_raw.iter().filter(untyped_ptr).copied().collect();
+        raw.extend(
+            boundary_raw
+                .iter()
+                .filter(|var| untyped_ptr(var) && !alloc_managed.contains(*var))
+                .copied(),
+        );
         raw.extend(
             self.facts
                 .raw_base
@@ -3332,12 +3550,13 @@ impl Typing<'_> {
                 .copied(),
         );
         for _ in 0..MAX_ROUNDS {
-            let before = (managed.len(), raw.len());
+            let before = (managed.len(), raw.len(), delegates.len());
             for &(target, from) in &copies {
-                if raw.contains(&from) {
+                if raw.contains(&from) && !alloc_managed.contains(&target) && untyped_ptr(&&target)
+                {
                     raw.insert(target);
                 }
-                if raw.contains(&target) {
+                if raw.contains(&target) && !alloc_managed.contains(&from) && untyped_ptr(&&from) {
                     raw.insert(from);
                 }
                 if managed.contains(&from) {
@@ -3348,19 +3567,26 @@ impl Typing<'_> {
                 {
                     managed.insert(from);
                 }
+                if delegates.contains(&from) && self.lat(target) == Lat::Is(Kind::Pointer) {
+                    delegates.insert(target);
+                }
+                if delegates.contains(&target) && self.lat(from) == Lat::Is(Kind::Pointer) {
+                    delegates.insert(from);
+                }
             }
             for &(a, b) in &compared {
-                if raw.contains(&a) {
+                if raw.contains(&a) && !alloc_managed.contains(&b) && untyped_ptr(&&b) {
                     raw.insert(b);
-                } else if raw.contains(&b) {
+                }
+                if raw.contains(&b) && !alloc_managed.contains(&a) && untyped_ptr(&&a) {
                     raw.insert(a);
                 }
             }
-            if (managed.len(), raw.len()) == before {
+            if (managed.len(), raw.len(), delegates.len()) == before {
                 break;
             }
         }
-        (managed, raw, alloc_managed)
+        (managed, raw, alloc_managed, delegates)
     }
 
     /// What a value of several cells is, by the expression that makes it.
@@ -3393,6 +3619,14 @@ impl Typing<'_> {
                     {
                         Kind::Vector
                     }
+                    Callee::Local { .. } | Callee::Import { .. } if self.around.kinds => self
+                        .around
+                        .signature(callee)
+                        .filter(|sig| sig.returns == *cells)
+                        .map_or(Kind::Unknown, |sig| kinds::wide_named(&sig.result, *cells)),
+                    Callee::Virtual { ty, slot, .. } if self.around.kinds => TypeKey::of_name(ty)
+                        .and_then(|ty| self.around.project.slot_result(ty, *slot))
+                        .map_or(Kind::Unknown, |kind| kinds::wide_named(kind, *cells)),
                     _ => Kind::Unknown,
                 };
                 match named {

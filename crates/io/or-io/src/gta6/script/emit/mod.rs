@@ -277,10 +277,13 @@ fn emit_type_block(
                     // every such member `unsafe` avoids `CS0214` while keeping `async` methods `CS4004`-free.
                     if !has_async_or_await(member_slice) && !has_yield(member_slice) {
                         let head = with_unsafe(&join_laid(&block[i..j]));
-                        indent(out, member_depth);
-                        out.push_str(&print::laid(&head, member_depth));
-                        out.push('\n');
-                        out.push_str(&block[j..=close].concat());
+                        let mut rendered = String::new();
+                        indent(&mut rendered, member_depth);
+                        rendered.push_str(&print::laid(&head, member_depth));
+                        rendered.push('\n');
+                        rendered.push_str(block[j]);
+                        out.push_str(&print::heads_relaid(&rendered));
+                        out.push_str(&block[j + 1..=close].concat());
                     } else {
                         out.push_str(&member_slice.concat());
                     }
@@ -642,8 +645,10 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
         }
     }
 
-    // Where each method of a class stands in the text, for `this.` to be left out of it after.
-    let mut methods_at: Vec<(usize, usize)> = Vec::new();
+    // Where each method of a class stands in the text, for override checks and `this.` omission.
+    let mut methods_at: Vec<EmittedMethod> = Vec::new();
+    // Emitted non-hidden classes in this unit, for verifying `override` signatures against bases.
+    let mut emitted_classes: BTreeMap<TypeKey, EmittedClassInfo> = BTreeMap::new();
     // An explicit stack: classes nest as deep as the closures they were made for.
     let top = ordered(&unit.classes).into_iter().rev();
     let mut work: Vec<Work<'_>> = top.map(|class| Work::Open(class, 0, true)).collect();
@@ -675,6 +680,12 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
             ""
         };
         opened(&mut out, class, (&name, &shown), depth, cx, word);
+        let mut class_info = EmittedClassInfo {
+            kind: class.kind,
+            base: class.base,
+            virtual_sigs: BTreeSet::new(),
+            hiding_sigs: BTreeSet::new(),
+        };
         let mut fields: Vec<&Field> = class.fields.iter().collect();
         fields.sort_by_key(|field| (field.is_static, field.offset));
         for field in &fields {
@@ -705,6 +716,7 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
         // with their interface instead of triggering `CS0111`.
         let mut seen_sigs: BTreeSet<MemberSig> = BTreeSet::new();
         let mut seen_explicit: BTreeSet<(TypeKey, MemberSig)> = BTreeSet::new();
+        let class_body_start = out.len();
         for method in methods {
             // A lambda's body written where it is bound is no member to write again.
             let at = method.function.head.at;
@@ -823,22 +835,73 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                 Some(word) => out.push_str(&modified(&text, depth + 1, word)),
                 None => out.push_str(&text),
             }
-            methods_at.push((start, out.len()));
+            let end = out.len();
+            let mut override_sig = None;
+            if sharp {
+                if let Some(parsed) = parse_override_info(&out[start..end]) {
+                    if !parsed.is_static && !parsed.already_qualified {
+                        match parsed.dispatch {
+                            MemberDispatch::Virtual => {
+                                class_info.virtual_sigs.insert(parsed.sig);
+                            }
+                            MemberDispatch::Override => {
+                                override_sig = Some(parsed.sig);
+                            }
+                            MemberDispatch::Plain => {
+                                class_info.hiding_sigs.insert(parsed.sig.member_key());
+                            }
+                        }
+                    }
+                }
+            }
+            methods_at.push(EmittedMethod {
+                start,
+                end,
+                owner: class.key,
+                depth: depth + 1,
+                override_sig,
+            });
         }
+        if sharp {
+            emit_synthetic_operators(
+                &mut out,
+                class,
+                &name,
+                depth + 1,
+                cx,
+                class_body_start,
+                &mut written,
+            );
+        }
+        emitted_classes.insert(class.key, class_info);
         work.push(Work::Close(depth));
         for (n, nested) in ordered(&class.nested).into_iter().enumerate().rev() {
             work.push(Work::Open(nested, depth + 1, written || n > 0));
         }
     }
+    // Verify `override` signatures against same-file / BCL / struct ancestors and apply `implied-this`.
     // ⚠ With `fields` off, `this.f_0` is the receiver's own cell and no member.
-    if cx.options.on(Pass::ImpliedThis)
+    let omit_this = cx.options.on(Pass::ImpliedThis)
         && cx.options.on(Pass::Fields)
-        && print::true_csharp(&cx.options)
-    {
-        let statics = print::statics_of(&out);
-        for (start, end) in methods_at.into_iter().rev() {
-            let bare = print::implied_this(&out[start..end], &statics);
-            out.replace_range(start..end, &bare);
+        && print::true_csharp(&cx.options);
+    let statics = omit_this.then(|| print::statics_of(&out));
+    for m in methods_at.into_iter().rev() {
+        let orig = &out[m.start..m.end];
+        let mut updated: Option<String> = None;
+        if let Some(sig) = &m.override_sig {
+            if !valid_override(m.owner, sig, &emitted_classes, cx) {
+                updated = Some(strip_override_from_member(orig, m.depth));
+            }
+        }
+        if let Some(statics) = &statics {
+            let src = updated.as_deref().unwrap_or(orig);
+            let bare = print::implied_this(src, statics);
+            if bare != src {
+                updated = Some(bare);
+            }
+        }
+        if let Some(replacement) = updated {
+            out.replace_range(m.start..m.end, &replacement);
         }
     }
     // The legend says what the words the text uses mean, read from the text written.
@@ -846,6 +909,408 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
     let legend = print::legend(&cx.options, cx.names, &out[..at], &out[at..]);
     out.insert_str(at, &legend);
     (out, wrapped)
+}
+
+/// One emitted class member recorded for post-emission override verification and `implied-this`.
+struct EmittedMethod {
+    start: usize,
+    end: usize,
+    owner: TypeKey,
+    depth: usize,
+    override_sig: Option<OverrideSig>,
+}
+
+/// Summary of one emitted non-hidden class in the current unit, for `override` verification.
+struct EmittedClassInfo {
+    kind: ClassKind,
+    base: Option<TypeKey>,
+    /// Exact `virtual` instance signatures emitted by this class.
+    virtual_sigs: BTreeSet<OverrideSig>,
+    /// Non-virtual, non-override instance member keys that hide inherited virtuals of the same signature.
+    hiding_sigs: BTreeSet<MemberKey>,
+}
+
+/// Virtual dispatch modifier on an emitted class member.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberDispatch {
+    Virtual,
+    Override,
+    Plain,
+}
+
+/// Full C# signature of an emitted member including its return type, for `override` matching (`CS0115`/`CS0508`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum OverrideSig {
+    Method {
+        ret: String,
+        name: String,
+        params: Vec<String>,
+    },
+    Property {
+        ret: String,
+        name: String,
+    },
+    Indexer {
+        ret: String,
+        params: Vec<String>,
+    },
+}
+
+/// Name + parameter identity of an emitted member (without return type), for detecting non-virtual hiding (`CS0506`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum MemberKey {
+    Method { name: String, params: Vec<String> },
+    Property { name: String },
+    Indexer { params: Vec<String> },
+}
+
+impl OverrideSig {
+    fn member_key(&self) -> MemberKey {
+        match self {
+            OverrideSig::Method { name, params, .. } => MemberKey::Method {
+                name: name.clone(),
+                params: params.clone(),
+            },
+            OverrideSig::Property { name, .. } => MemberKey::Property { name: name.clone() },
+            OverrideSig::Indexer { params, .. } => MemberKey::Indexer {
+                params: params.clone(),
+            },
+        }
+    }
+}
+
+struct ParsedOverrideInfo {
+    is_static: bool,
+    already_qualified: bool,
+    dispatch: MemberDispatch,
+    sig: OverrideSig,
+}
+
+/// Emits C# conversion operators on 4-byte non-enum value structs (`CS0029`/`CS0030`) and
+/// delegate combine/remove operators on `ClassKind::Delegate` classes (`CS0019`).
+fn emit_synthetic_operators(
+    out: &mut String,
+    class: &Class,
+    name: &str,
+    depth: usize,
+    cx: &Context<'_>,
+    body_start: usize,
+    written: &mut bool,
+) {
+    let mut ops: Vec<String> = Vec::new();
+    match class.kind {
+        ClassKind::Struct => {
+            let four_bytes = cx
+                .project
+                .types
+                .get(&class.key)
+                .is_some_and(|facts| facts.byte_size == 4);
+            if four_bytes && !matches!(name, "Cell" | "int" | "uint") {
+                let existing = &out[body_start..];
+                let candidates = [
+                    ("implicit", name, "int"),
+                    ("implicit", name, "uint"),
+                    ("implicit", name, "Cell"),
+                    ("implicit", "Cell", name),
+                    ("explicit", "int", name),
+                    ("explicit", "uint", name),
+                ];
+                for (kind, to, from) in candidates {
+                    let needle = format!("operator {to}({from} ");
+                    let needle_bare = format!("operator {to}({from})");
+                    if !existing.contains(&needle) && !existing.contains(&needle_bare) {
+                        ops.push(format!(
+                            "public static {kind} operator {to}({from} v) => default;"
+                        ));
+                    }
+                }
+            }
+        }
+        ClassKind::Delegate => {
+            let existing = &out[body_start..];
+            for op in ['+', '-'] {
+                let needle = format!("operator {op}(");
+                if !existing.contains(&needle) {
+                    ops.push(format!(
+                        "public static {name} operator {op}({name} a, object b) => default;"
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+    if ops.is_empty() {
+        return;
+    }
+    if std::mem::replace(written, true) {
+        out.push('\n');
+    }
+    for line in ops {
+        indent(out, depth);
+        out.push_str(&print::laid(&line, depth));
+        out.push('\n');
+    }
+}
+
+/// Normalizes a C# type string (including optional `ref`/`out`/`in`/`params` prefix) so BCL aliases compare equal to keywords.
+fn normalize_type(ty: &str) -> String {
+    let compact = ty.split_whitespace().collect::<Vec<_>>().join(" ");
+    for prefix in ["ref ", "out ", "in ", "params "] {
+        if let Some(rest) = compact.strip_prefix(prefix) {
+            return format!("{prefix}{}", normalize_type(rest));
+        }
+    }
+    match compact.as_str() {
+        "System.Object" => "object".to_owned(),
+        "System.String" => "string".to_owned(),
+        "System.Boolean" => "bool".to_owned(),
+        "System.Int32" => "int".to_owned(),
+        "System.UInt32" => "uint".to_owned(),
+        "System.Int64" => "long".to_owned(),
+        "System.UInt64" => "ulong".to_owned(),
+        "System.Single" => "float".to_owned(),
+        "System.Double" => "double".to_owned(),
+        "System.Byte" => "byte".to_owned(),
+        "System.SByte" => "sbyte".to_owned(),
+        "System.Int16" => "short".to_owned(),
+        "System.UInt16" => "ushort".to_owned(),
+        "System.Void" => "void".to_owned(),
+        _ => compact,
+    }
+}
+
+/// Parses an emitted member's virtual/override modifier and full signature (with return type).
+fn parse_override_info(text: &str) -> Option<ParsedOverrideInfo> {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|line| {
+        let code = line.trim_start();
+        !code.is_empty() && !code.starts_with("//")
+    })?;
+    let mut last = first;
+    while lines[last].trim_end().ends_with([',', '(']) && last + 1 < lines.len() {
+        last += 1;
+    }
+    let head = join_laid(&lines[first..=last]);
+    let mut head = head.split(" //").next().unwrap_or(&head).trim();
+    let mut is_static = false;
+    let mut dispatch = MemberDispatch::Plain;
+    loop {
+        let stripped = [
+            "public ",
+            "internal ",
+            "private ",
+            "protected ",
+            "static ",
+            "virtual ",
+            "override ",
+            "async ",
+            "unsafe ",
+            "new ",
+            "sealed ",
+        ]
+        .iter()
+        .find_map(|kw| head.strip_prefix(kw).map(|rest| (*kw, rest)));
+        match stripped {
+            Some((kw, rest)) => {
+                if kw == "static " {
+                    is_static = true;
+                } else if kw == "virtual " {
+                    dispatch = MemberDispatch::Virtual;
+                } else if kw == "override " {
+                    dispatch = MemberDispatch::Override;
+                }
+                head = rest.trim_start();
+            }
+            None => break,
+        }
+    }
+    if head.is_empty() {
+        return None;
+    }
+    let decl = head.split(" => ").next().unwrap_or(head).trim_end();
+    if let Some(inner) = decl.strip_suffix(']') {
+        let open = matching_open(inner, b'[', b']')?;
+        let before = inner[..open].trim_end();
+        let raw_name = trailing_member_name(before)?;
+        if raw_name != "this" && !raw_name.ends_with(".this") {
+            return None;
+        }
+        let ret = normalize_type(before[..before.len() - raw_name.len()].trim());
+        if ret.is_empty() {
+            return None;
+        }
+        let already_qualified = raw_name.contains('.');
+        let params_text = inner[open + 1..].trim();
+        let params = split_top_level(params_text, b',')
+            .into_iter()
+            .filter_map(|p| param_type_key(p.trim()).map(|t| normalize_type(&t)))
+            .collect();
+        return Some(ParsedOverrideInfo {
+            is_static,
+            already_qualified,
+            dispatch,
+            sig: OverrideSig::Indexer { ret, params },
+        });
+    }
+    if let Some(inner) = decl.strip_suffix(')') {
+        let open = matching_open(inner, b'(', b')')?;
+        let before = inner[..open].trim_end();
+        let raw_name = trailing_member_name(before)?;
+        let ret = normalize_type(before[..before.len() - raw_name.len()].trim());
+        if ret.is_empty() {
+            return None;
+        }
+        let already_qualified = raw_name.contains('.');
+        let base_name = raw_name.rsplit('.').next().unwrap_or(raw_name).to_owned();
+        let params_text = inner[open + 1..].trim();
+        let params = split_top_level(params_text, b',')
+            .into_iter()
+            .filter_map(|p| param_type_key(p.trim()).map(|t| normalize_type(&t)))
+            .collect();
+        return Some(ParsedOverrideInfo {
+            is_static,
+            already_qualified,
+            dispatch,
+            sig: OverrideSig::Method {
+                ret,
+                name: base_name,
+                params,
+            },
+        });
+    }
+    let raw_name = trailing_member_name(decl)?;
+    let ret = normalize_type(decl[..decl.len() - raw_name.len()].trim());
+    if ret.is_empty() {
+        return None;
+    }
+    let already_qualified = raw_name.contains('.');
+    let base_name = raw_name.rsplit('.').next().unwrap_or(raw_name).to_owned();
+    Some(ParsedOverrideInfo {
+        is_static,
+        already_qualified,
+        dispatch,
+        sig: OverrideSig::Property {
+            ret,
+            name: base_name,
+        },
+    })
+}
+
+/// Whether `display` names a terminal BCL root base with no user virtual members beyond `System.Object`.
+fn is_bcl_root_base(display: &str) -> bool {
+    matches!(
+        display,
+        "object"
+            | "System.Object"
+            | "System.ValueType"
+            | "System.MulticastDelegate"
+            | "System.Delegate"
+            | "System.Enum"
+            | "ScriptDelegate"
+    )
+}
+
+/// Whether `sig` matches one of `System.Object`'s overridable virtual methods.
+fn is_object_virtual(sig: &OverrideSig) -> bool {
+    match sig {
+        OverrideSig::Method { ret, name, params } => match name.as_str() {
+            "ToString" => params.is_empty() && ret == "string",
+            "GetHashCode" => params.is_empty() && ret == "int",
+            "Equals" => params.len() == 1 && params[0] == "object" && ret == "bool",
+            "Finalize" => params.is_empty() && ret == "void",
+            _ => false,
+        },
+        OverrideSig::Property { .. } | OverrideSig::Indexer { .. } => false,
+    }
+}
+
+/// Whether `override` on `sig` in `owner` is valid (or plausibly valid on an external cross-file base).
+///
+/// Returns `false` only when we have proof that the base chain terminates at a struct, interface,
+/// `object`/BCL root, or same-file classes with no matching `virtual` member.
+fn valid_override(
+    owner: TypeKey,
+    sig: &OverrideSig,
+    classes: &BTreeMap<TypeKey, EmittedClassInfo>,
+    cx: &Context<'_>,
+) -> bool {
+    let Some(me) = classes.get(&owner) else {
+        return true;
+    };
+    if matches!(me.kind, ClassKind::Struct | ClassKind::Enum) {
+        return is_object_virtual(sig);
+    }
+    if me.kind == ClassKind::Interface {
+        return false;
+    }
+    let key = sig.member_key();
+    let mut visited = BTreeSet::from([owner]);
+    let mut cur = me.base;
+    for _ in 0..64 {
+        let Some(base_key) = cur else {
+            return is_object_virtual(sig);
+        };
+        if !visited.insert(base_key) {
+            return false;
+        }
+        if let Some(base_info) = classes.get(&base_key) {
+            if matches!(
+                base_info.kind,
+                ClassKind::Struct | ClassKind::Enum | ClassKind::Interface
+            ) {
+                return false;
+            }
+            if base_info.virtual_sigs.contains(sig) {
+                return true;
+            }
+            if base_info.hiding_sigs.contains(&key) {
+                return false;
+            }
+            cur = base_info.base;
+            continue;
+        }
+        let display = types::display(cx.project, cx.names, base_key);
+        if is_bcl_root_base(&display) {
+            return is_object_virtual(sig);
+        }
+        if let Some(facts) = cx.project.types.get(&base_key) {
+            if facts.is_value() {
+                return false;
+            }
+            if facts.base.is_none() && facts.flags & 0x2_0000 != 0 {
+                return false;
+            }
+        }
+        // External / cross-file class whose members are not in this file: keep `override`.
+        return true;
+    }
+    false
+}
+
+/// Strips `override ` from an emitted member's head and re-lays the head at `depth`.
+fn strip_override_from_member(text: &str, depth: usize) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let Some(first) = lines.iter().position(|line| {
+        let code = line.trim_start();
+        !code.is_empty() && !code.starts_with("//")
+    }) else {
+        return text.to_owned();
+    };
+    let mut last = first;
+    while lines[last].trim_end().ends_with([',', '(']) && last + 1 < lines.len() {
+        last += 1;
+    }
+    let head_joined = join_laid(&lines[first..=last]);
+    let stripped = strip_override(&head_joined);
+    if stripped == head_joined {
+        return text.to_owned();
+    }
+    let mut out: String = lines[..first].concat();
+    indent(&mut out, depth);
+    out.push_str(&print::laid(&stripped, depth));
+    out.push('\n');
+    out.push_str(&lines[last + 1..].concat());
+    out
 }
 
 /// The C# signature identity of an emitted class member, for detecting duplicate declarations (`CS0111`/`CS0102`).

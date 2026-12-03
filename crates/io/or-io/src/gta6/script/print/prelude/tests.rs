@@ -658,3 +658,65 @@ fn system_rage_compare_exchange_and_split_packed_vector_overloads_are_declared()
         "CompareExchange must not mix void* and object overloads:\n{text}"
     );
 }
+
+#[test]
+fn handle_cells2_entity_handle_conversions_and_script_delegate_are_declared() {
+    let text = prelude(&Names::default(), &Used::default());
+
+    // Handle <-> Cells2 implicit conversions and symmetric equality operators (on RHS type).
+    let handle_body = struct_body(&text, "Handle");
+    assert!(
+        handle_body.contains("public static implicit operator Handle(Cells2 v) => default;"),
+        "{handle_body}"
+    );
+    assert!(
+        handle_body.contains("public static implicit operator Cells2(Handle v) => default;"),
+        "{handle_body}"
+    );
+    assert!(
+        handle_body.contains("public static bool operator ==(Cells2 a, Handle b) => default;"),
+        "{handle_body}"
+    );
+    assert!(
+        struct_body(&text, "Cells2")
+            .contains("public static bool operator ==(Handle a, Cells2 b) => default;"),
+        "{text}"
+    );
+
+    // Entity -> specific WIDE_HANDLES implicit conversions (and never Entity -> Entity).
+    for handle in ["Ped", "Vehicle", "Object", "Pickup", "PersChar", "PropSet"] {
+        let body = struct_body(&text, handle);
+        let expected_from =
+            format!("public static implicit operator {handle}(Entity v) => default;");
+        let expected_to = format!("public static implicit operator Entity({handle} v) => default;");
+        assert!(
+            body.contains(&expected_from),
+            "missing `{expected_from}` in {handle}:\n{body}"
+        );
+        assert!(
+            body.contains(&expected_to),
+            "missing `{expected_to}` in {handle}:\n{body}"
+        );
+    }
+    let entity_body = struct_body(&text, "Entity");
+    assert!(
+        !entity_body.contains("implicit operator Entity(Entity v)"),
+        "Entity must not convert to itself:\n{entity_body}"
+    );
+
+    // When a source declares `Entity`, handle structs omit Entity conversions.
+    let mut own_entity = Used::default();
+    own_entity.read("struct Entity { }\n");
+    let own_entity_text = prelude(&Names::default(), &own_entity);
+    assert!(
+        !struct_body(&own_entity_text, "Ped").contains("implicit operator Ped(Entity v)"),
+        "{own_entity_text}"
+    );
+
+    // ScriptDelegate is unconditionally declared as an invocable delegate returning Cell.
+    assert!(
+        text.lines()
+            .any(|l| l == "public delegate Cell ScriptDelegate(params object[] args);"),
+        "missing ScriptDelegate declaration in:\n{text}"
+    );
+}

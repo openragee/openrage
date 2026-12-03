@@ -81,8 +81,8 @@ enum Val {
     Of(TypeKey),
     /// Arrays of the script type's values of so many cells, or of its objects where none.
     Array(TypeKey, u32),
-    /// The address of a value held in place: in a frame, an element or an object's field, whose address a lending made.
-    Place,
+    /// The address of a value held in place: in a frame, an element or an object's field, whose address a lending made; holds its script value type when known.
+    Place(Option<TypeKey>),
     /// Anything.
     Any,
 }
@@ -97,7 +97,7 @@ impl Val {
                 ty: of.to_string(),
                 cells,
             },
-            Val::None | Val::Place | Val::Any => return None,
+            Val::None | Val::Place(_) | Val::Any => return None,
         };
         Some(Kind::Array(Box::new(element)))
     }
@@ -110,7 +110,7 @@ fn join(project: &Project, a: Val, b: Val) -> Val {
         (Val::Any, _) | (_, Val::Any) => Val::Any,
         (Val::Of(a), Val::Of(b)) if a == b => Val::Of(a),
         (Val::Array(a, n), Val::Array(b, m)) if a == b && n == m => Val::Array(a, n),
-        (Val::Array(..) | Val::Place, _) | (_, Val::Array(..) | Val::Place) => Val::Any,
+        (Val::Array(..) | Val::Place(_), _) | (_, Val::Array(..) | Val::Place(_)) => Val::Any,
         (Val::Of(a), Val::Of(b)) => {
             // ⚠ Each side's bases are walked: an interface lies on no class's chain of bases,
             // yet the class is one.
@@ -161,6 +161,8 @@ struct Pass {
     put: BTreeMap<(TypeKey, u32), BTreeSet<Val>>,
     /// What the stores through a base of no known type put at each offset, where what they put is known; `u32::MAX` for those at an offset no constant gives.
     blind_put: BTreeMap<u32, BTreeSet<Val>>,
+    /// The script class types stored into a value type's reference fields (for `holder` when reached through).
+    value_held: BTreeMap<(TypeKey, u32), BTreeSet<TypeKey>>,
 }
 
 /// One reading of the flows against a settled project and what the fields hold so far.
@@ -178,13 +180,18 @@ impl Reader<'_> {
         // may go through any instance of it.
         let object = |kind: &Kind| {
             let value = match kind {
-                Kind::Object(name) => TypeKey::of_name(name)
-                    .and_then(|key| project.types.get(&key))
-                    .is_some_and(TypeFacts::is_value),
-                _ => false,
+                Kind::Object(name) => TypeKey::of_name(name).and_then(|key| {
+                    project
+                        .types
+                        .get(&key)
+                        .is_some_and(TypeFacts::is_value)
+                        .then_some(key)
+                }),
+                _ => None,
             };
-            if value {
-                return Val::Place;
+            if let Some(key) = value {
+                let script = (key.builtin().is_none() && !waits(key)).then_some(key);
+                return Val::Place(script);
             }
             let key = object_of(project, kind);
             let open = key
@@ -223,7 +230,7 @@ impl Reader<'_> {
             }
             Origin::Field(of, offset) => match self.origin(function, of) {
                 Val::None => Val::None,
-                Val::Any | Val::Array(..) | Val::Place => Val::Any,
+                Val::Any | Val::Array(..) | Val::Place(_) => Val::Any,
                 Val::Of(ty) if project.types.get(&ty).is_some_and(|f| f.parameters > 0) => Val::Any,
                 Val::Of(ty) => {
                     let row = FieldFacts {
@@ -264,9 +271,25 @@ impl Reader<'_> {
             let at = flow.offset;
             match (base, &flow.does) {
                 (Val::None, _) => {}
-                // An array's elements are written as elements, through what no field is, and a
-                // value held in place in an object is reached only through an address lent.
-                (Val::Array(..) | Val::Place, _) => {}
+                // An array's elements are written as elements, through what no field is.
+                (Val::Array(..), _) => {}
+                // A value held in place is no class field (so never feeds `blind`), but a reference
+                // store into a known script value type records the stored class types for `holder`.
+                (Val::Place(Some(ty)), Does::Store(Some(values))) if at != u32::MAX => {
+                    let row = FieldFacts {
+                        offset: at,
+                        bytes: 8,
+                        kind: Kind::Unknown,
+                    };
+                    if let Some(owner) = declarer(&self.project.types, ty, &row) {
+                        for value in values {
+                            if let Val::Of(rhs) = self.origin(&flow.function, value) {
+                                pass.value_held.entry((owner, at)).or_default().insert(rhs);
+                            }
+                        }
+                    }
+                }
+                (Val::Place(_), _) => {}
                 // ⚠ It may write the field at its offset of any type: null there changes nothing,
                 // an object of a type is one more every such field may hold.
                 (Val::Any, Does::Store(values)) => match self.put(&flow.function, values) {
@@ -384,7 +407,13 @@ fn open(
     true
 }
 
-/// The least typing of the reference fields of `candidates`, the fields no call types, that every flow agrees with.
+/// Resolved field kinds keyed by owning type and byte offset.
+pub type FieldKinds = BTreeMap<(TypeKey, u32), Kind>;
+
+/// Class types observed stored into value-type reference fields, keyed by owning type and byte offset.
+pub type ValueHeld = BTreeMap<(TypeKey, u32), BTreeSet<TypeKey>>;
+
+/// The least typing of the reference fields of `candidates`, the fields no call types, that every flow agrees with, and the class types stored into value-type reference fields.
 // ⚠ Each field starts holding no object and takes in what each pass finds stored, so a pass
 // only ever widens what a field holds or shuts it: the passes end, and what they end on agrees
 // with every flow, read with the types it gives.
@@ -394,7 +423,7 @@ pub fn solve(
     unread: &BTreeSet<u32>,
     called: &BTreeMap<(TypeKey, u32), TypeKey>,
     candidates: &BTreeSet<(TypeKey, u32)>,
-) -> BTreeMap<(TypeKey, u32), Kind> {
+) -> (FieldKinds, ValueHeld) {
     let mut held: BTreeMap<(TypeKey, u32), Val> =
         candidates.iter().map(|place| (*place, Val::None)).collect();
     for _ in 0..PASSES {
@@ -421,11 +450,12 @@ pub fn solve(
             next.insert(*place, value);
         }
         if next == held {
-            return (held.into_iter())
+            let solved = (held.into_iter())
                 .filter_map(|(place, value)| Some((place, value.kind()?)))
                 .collect();
+            return (solved, pass.value_held);
         }
         held = next;
     }
-    BTreeMap::new()
+    (BTreeMap::new(), BTreeMap::new())
 }

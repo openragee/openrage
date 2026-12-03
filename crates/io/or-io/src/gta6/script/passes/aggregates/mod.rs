@@ -318,12 +318,68 @@ fn param_blocks_native(f: &cfg::Function, project: &Project, first: u32, cells: 
     false
 }
 
-/// Whether `cells` parameter cells from `first` on may be coalesced from indirect or local evidence.
-fn param_ok(f: &cfg::Function, project: &Project, first: u32, cells: u32) -> bool {
+/// Ancestor functions filling the same virtual slot as `f`, if `f` is an instance virtual slot override.
+fn slot_ancestors(f: &cfg::Function, project: &Project) -> Vec<FunctionKey> {
+    let key = FunctionKey::new(f.head.program, f.head.at);
+    let Some(member) = project.members.get(&key).filter(|m| !m.is_static) else {
+        return Vec::new();
+    };
+    let Some(slot) = member.slot else {
+        return Vec::new();
+    };
+    let mut ancestors = Vec::new();
+    let mut seen = BTreeSet::from([member.owner]);
+    let mut cur = project.types.get(&member.owner).and_then(|t| t.base);
+    for _ in 0..MAX_BASES {
+        let Some(base) = cur else {
+            break;
+        };
+        if !seen.insert(base) {
+            break;
+        }
+        if let Some(base_fn) = project.slot(base, slot).filter(|base_fn| *base_fn != key) {
+            if !ancestors.contains(&base_fn) {
+                ancestors.push(base_fn);
+            }
+        }
+        cur = project.types.get(&base).and_then(|t| t.base);
+    }
+    ancestors
+}
+
+/// Whether `f` is a virtual slot declaration that is overridden by a derived type in `project`.
+fn slot_has_override(f: &cfg::Function, project: &Project) -> bool {
+    let key = FunctionKey::new(f.head.program, f.head.at);
+    let Some(member) = project.members.get(&key).filter(|m| !m.is_static) else {
+        return false;
+    };
+    let Some(slot) = member.slot else {
+        return false;
+    };
+    project.types.iter().any(|(&ty, facts)| {
+        ty != member.owner
+            && facts.slots.get(&slot).is_some_and(|other| *other != key)
+            && project.is_a(ty, member.owner)
+    })
+}
+
+/// Whether `f` participates in a virtual base/override family whose parameter cell grouping must
+/// stay unified with its slot family (never coalesced from ad-hoc per-body evidence alone).
+fn slot_param_fixed(f: &cfg::Function, project: &Project) -> bool {
+    !slot_ancestors(f, project).is_empty() || slot_has_override(f, project)
+}
+
+/// Whether `cells` parameter cells from `first` on may be coalesced by a slot or ancestor signature.
+fn slot_param_ok(f: &cfg::Function, project: &Project, first: u32, cells: u32) -> bool {
     cells >= 2
         && !is_receiver(f, project, true, first)
         && u64::from(first) + u64::from(cells) <= u64::from(f.head.params)
         && !later_param_typed(f, project, first, cells)
+}
+
+/// Whether `cells` parameter cells from `first` on may be coalesced from indirect or local evidence.
+fn param_ok(f: &cfg::Function, project: &Project, first: u32, cells: u32) -> bool {
+    slot_param_ok(f, project, first, cells) && !slot_param_fixed(f, project)
 }
 
 /// Whether `cells` cells of frame space `params` from `first` on may be coalesced from indirect or local evidence.
@@ -350,44 +406,71 @@ fn want_params(
     }
     let mut first = 0u32;
     for param in params {
-        if param.cells >= 2 && (from_own_sig || param_ok(f, project, first, param.cells)) {
+        if param.cells >= 2 && (from_own_sig || slot_param_ok(f, project, first, param.cells)) {
             wanted.want(true, first, param.cells, &param.kind);
         }
         first = first.saturating_add(param.cells);
     }
 }
 
+/// Collects `(first_cell, cells)` for every multi-cell parameter in `params` when their cells add up to `expected`.
+fn multi_cell_spans(params: &[Param], expected: u32, out: &mut BTreeSet<(u32, u32)>) -> bool {
+    let total = params
+        .iter()
+        .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
+    if total != Some(expected) {
+        return false;
+    }
+    let mut first = 0u32;
+    for param in params {
+        if param.cells >= 2 {
+            out.insert((first, param.cells));
+        }
+        first = first.saturating_add(param.cells);
+    }
+    true
+}
+
 /// Notes the function's own parameters of several cells, as the project's signature, its virtual slot's parameters, or an ancestor's signature has them.
 // ⚠ A signature whose cells are not the function's own says nothing of this function.
 fn own_parameters(f: &cfg::Function, project: &Project, wanted: &mut Wanted) {
     let key = FunctionKey::new(f.head.program, f.head.at);
-    if let Some(signature) = project.signatures.get(&key).filter(|sig| settled(sig)) {
-        want_params(f, project, &signature.params, true, wanted);
-    }
+    let ancestors = slot_ancestors(f, project);
+    let mut ancestor_has_sig = false;
+    let mut family_spans: BTreeSet<(u32, u32)> = BTreeSet::new();
     if let Some(params) = project.slot_params.get(&key) {
+        multi_cell_spans(params, f.head.params, &mut family_spans);
         want_params(f, project, params, false, wanted);
     }
     // A virtual override inherits multi-cell parameters from its slot's ancestor signatures so overrides match their base.
-    if let Some(member) = project.members.get(&key) {
-        if let Some(slot) = member.slot {
-            let mut seen = BTreeSet::from([member.owner]);
-            let mut cur = project.types.get(&member.owner).and_then(|t| t.base);
-            for _ in 0..MAX_BASES {
-                let Some(base) = cur else {
-                    break;
-                };
-                if !seen.insert(base) {
-                    break;
-                }
-                if let Some(base_fn) = project.slot(base, slot).filter(|base_fn| *base_fn != key) {
-                    if let Some(sig) = project.signatures.get(&base_fn).filter(|sig| settled(sig)) {
-                        want_params(f, project, &sig.params, false, wanted);
+    for &base_fn in &ancestors {
+        if let Some(sig) = project.signatures.get(&base_fn).filter(|sig| settled(sig)) {
+            ancestor_has_sig |= multi_cell_spans(&sig.params, f.head.params, &mut family_spans);
+            want_params(f, project, &sig.params, false, wanted);
+        }
+        if let Some(params) = project.slot_params.get(&base_fn) {
+            multi_cell_spans(params, f.head.params, &mut family_spans);
+            want_params(f, project, params, false, wanted);
+        }
+    }
+    if let Some(signature) = project.signatures.get(&key).filter(|sig| settled(sig)) {
+        if !ancestor_has_sig {
+            want_params(f, project, &signature.params, true, wanted);
+        } else {
+            // An override whose ancestor already has a settled signature keeps its own multi-cell
+            // params only where the ancestor/slot family also merges those exact cells (`CS0115`).
+            let total = signature
+                .params
+                .iter()
+                .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
+            if total == Some(f.head.params) {
+                let mut first = 0u32;
+                for param in &signature.params {
+                    if param.cells >= 2 && family_spans.contains(&(first, param.cells)) {
+                        wanted.want(true, first, param.cells, &param.kind);
                     }
-                    if let Some(params) = project.slot_params.get(&base_fn) {
-                        want_params(f, project, params, false, wanted);
-                    }
+                    first = first.saturating_add(param.cells);
                 }
-                cur = project.types.get(&base).and_then(|t| t.base);
             }
         }
     }

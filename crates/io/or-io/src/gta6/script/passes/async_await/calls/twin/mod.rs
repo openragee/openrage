@@ -383,11 +383,16 @@ fn skeleton(e: &Expr) -> (Expr, Vec<Var>) {
 
 /// Whether two functions print alike but for their heads, the variables they declare first, and the names of their variables and labels.
 fn alike(a: &tree::Function, b: &tree::Function, cx: &Context<'_>) -> bool {
-    // Declared with no value, the leading declarations are what `canonical` leaves out.
+    // Declared with no value, the leading declarations are what `canonical` leaves out;
+    // clear inferred var kinds so type-only casts or `addr(ref ...)` do not hide a twin.
     let cx = &Context::new(cx.names, cx.project, cx.options.without(Pass::ZeroInit));
     let shown = |f: &tree::Function| {
+        let mut f = f.clone();
+        for info in f.head.vars.values_mut() {
+            info.kind = crate::gta6::script::ir::Kind::Unknown;
+        }
         let mut text = String::new();
-        print::function_in(&mut text, f, cx);
+        print::function_in(&mut text, &f, cx);
         canonical(&text)
     };
     let (a, b) = (shown(a), shown(b));

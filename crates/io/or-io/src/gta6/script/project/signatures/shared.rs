@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    holds, number, param_at, resolved, settled, Back, Found, Open, Slot, Usage, ANY, MAX_PARAMS,
-    ROUNDS,
+    holds, param_at, resolved, settled, wide_cells_of, Back, Found, Open, Slot, Usage, ANY,
+    MAX_PARAMS, ROUNDS,
 };
 use crate::gta6::script::ir::{FunctionKey, Kind, TypeKey};
 use crate::gta6::script::project::{Param, Project, Signature};
@@ -151,23 +151,24 @@ impl Shared {
     }
 }
 
-/// Notes for each function a virtual slot holds the kind of the one cell every function of its line hands back, where all of them prove the same.
+/// Notes for each function a virtual slot holds the kind every function of its line hands back, where all of them prove the same cell count and kind.
 // ⚠ A call through the slot reaches one function of the line, whichever type the object is:
 // one function that proves nothing, or another kind, and the call yields no kind.
 pub(super) fn slot_results(project: &mut Project, shared: &Shared) {
-    let mut agreed: BTreeMap<FunctionKey, Option<Kind>> = BTreeMap::new();
+    let mut agreed: BTreeMap<FunctionKey, Option<(u32, Kind)>> = BTreeMap::new();
     for (member, root) in &shared.roots {
         let held = project.signatures.get(member);
-        let proved = held.filter(|held| settled(held) && held.returns == 1);
-        let kind = proved.map(|held| held.result.clone());
-        let kind = kind.filter(|kind| *kind != Kind::Unknown);
-        let line = agreed.entry(*root).or_insert_with(|| kind.clone());
-        if *line != kind {
+        let proved = held.filter(|held| settled(held) && held.returns >= 1);
+        let found = proved
+            .filter(|held| held.result != Kind::Unknown)
+            .map(|held| (held.returns, held.result.clone()));
+        let line = agreed.entry(*root).or_insert_with(|| found.clone());
+        if *line != found {
             *line = None;
         }
     }
     for (member, root) in &shared.roots {
-        if let Some(Some(kind)) = agreed.get(root) {
+        if let Some(Some((_, kind))) = agreed.get(root) {
             project.slot_results.insert(*member, kind.clone());
         }
     }
@@ -725,15 +726,21 @@ pub(super) fn agreed(
 ) -> bool {
     let mut changed = false;
     for members in shared.families.values() {
+        let mut expected_returns: Option<u32> = None;
         let mut kind: Option<Kind> = None;
         let mut constant: Vec<(FunctionKey, &Found)> = Vec::new();
         let mut whole = true;
         for member in members {
             let held = project.signatures.get(member);
-            let Some(held) = held.filter(|held| settled(held) && held.returns == 1) else {
+            let Some(held) = held.filter(|held| settled(held) && held.returns >= 1) else {
                 whole = false;
                 break;
             };
+            if expected_returns.is_some_and(|cells| cells != held.returns) {
+                whole = false;
+                break;
+            }
+            expected_returns = Some(held.returns);
             if held.result != Kind::Unknown {
                 if kind.as_ref().is_some_and(|kind| *kind != held.result) {
                     whole = false;
@@ -750,10 +757,14 @@ pub(super) fn agreed(
             };
             constant.push((*member, found));
         }
-        let Some(kind) = kind.filter(|_| whole) else {
+        let (Some(returns), Some(kind)) = (expected_returns, kind.filter(|_| whole)) else {
             continue;
         };
-        if !constant.iter().all(|(_, found)| holds(&kind, found)) {
+        let shape_ok = match returns {
+            1 => wide_cells_of(&kind).is_none(),
+            cells => wide_cells_of(&kind) == Some(cells),
+        };
+        if !shape_ok || !constant.iter().all(|(_, found)| holds(&kind, found)) {
             continue;
         }
         for (member, _) in constant {
@@ -929,7 +940,7 @@ pub(super) fn passed(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
     }
 }
 
-/// Gives each parameter cell that some functions of a line type alike, and the rest leave untyped, that kind in all of them, where it is no integer.
+/// Gives each parameter cell that some functions of a line type alike, and the rest leave untyped, that kind in all of them.
 // An override declares what the method it overrides declares; two kinds for one cell stay as each function has them.
 pub(super) fn overridden(project: &mut Project, shared: &Shared) {
     for members in shared.families.values() {
@@ -945,9 +956,8 @@ pub(super) fn overridden(project: &mut Project, shared: &Shared) {
                     wanted = true;
                     continue;
                 }
-                // Another kind, cells that are no parameter of one cell there, or an integer,
-                // whose sign each function's own reads say.
-                let theirs = stated(project, member, cell).filter(|kind| !number(kind));
+                // Another kind or cells that are no parameter of one cell there.
+                let theirs = stated(project, member, cell);
                 let differs = kind
                     .as_ref()
                     .is_some_and(|mine| theirs.as_ref() != Some(mine));

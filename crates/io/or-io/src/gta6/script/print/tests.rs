@@ -3125,8 +3125,11 @@ fn pointer_global_compares_with_null_and_coalesce_boxes_cell_or_pointer_and_read
         "{text}"
     );
     assert!(text.contains("p0 ?? null;"), "{text}");
-    assert!(text.contains("p2 ?? (object)p1;"), "{text}");
-    assert!(text.contains("p2 ?? (object)(Cell)Global_0;"), "{text}");
+    assert!(text.contains("(Cell)(p2 ?? (object)p1);"), "{text}");
+    assert!(
+        text.contains("(Cell)(p2 ?? (object)(Cell)Global_0);"),
+        "{text}"
+    );
     reparse::agrees_source_with(&f, &text, cx.options, false, &project)
         .expect("pointer global null comparison and boxed coalesce read back");
 }
@@ -3903,4 +3906,723 @@ fn array_element_address_field_deref_casts_via_cell_ptr_and_reads_back() {
     );
     reparse::agrees_source_with(&f, &text, cx.options, false, &project)
         .expect("array_element_address pointer casts read back");
+}
+
+#[test]
+fn object_rhs_casts_to_concrete_non_object_targets_and_reads_back() {
+    use crate::gta6::script::project::{FieldFacts, TypeFacts};
+    use crate::gta6::script::reparse;
+    const OWNER: TypeKey = TypeKey(0x22 << 40);
+    let mut project = Project::default();
+    project.types.insert(
+        OWNER,
+        TypeFacts {
+            flags: 0,
+            home: 0x1122_3344,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        OWNER,
+        vec![
+            FieldFacts {
+                offset: 0x08,
+                bytes: 8,
+                kind: Kind::String,
+            },
+            FieldFacts {
+                offset: 0x10,
+                bytes: 8,
+                kind: Kind::Pointer,
+            },
+            FieldFacts {
+                offset: 0x18,
+                bytes: 8,
+                kind: Kind::Object("System.Object".to_owned()),
+            },
+            FieldFacts {
+                offset: 0x20,
+                bytes: 8,
+                kind: Kind::Unknown,
+            },
+        ],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object("System.Object".to_owned())),
+        (Var::Param(1), Kind::Object(OWNER.to_string())),
+        (Var::Local(0), Kind::String),
+        (Var::Local(1), Kind::Unknown),
+        (Var::Local(2), Kind::Pointer),
+        (Var::Local(3), Kind::Object("System.Object".to_owned())),
+    ]);
+    h.params = 2;
+    h.locals = 4;
+    let global = Expr::Var(Var::Global {
+        program: 0x1122_3344,
+        offset: 0,
+        statics: false,
+    });
+    let coalesce = Expr::sugar(
+        ExprSugar::Coalesce,
+        Expr::Select {
+            cond: Box::new(Expr::Binary {
+                op: BinOp::Ne,
+                at: Kind::Unknown,
+                l: Box::new(param(0)),
+                r: Box::new(int(0)),
+            }),
+            then: Box::new(param(0)),
+            els: Box::new(global),
+        },
+    );
+    let field_group = |offset: u32, rhs: Expr| {
+        tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+            kind: tree::Group::Field { owner: OWNER },
+            parts: vec![Stmt::Store {
+                kind: StoreKind::Ref,
+                addr: param(1),
+                offset,
+                value: rhs,
+            }],
+        }))
+    };
+    let body = vec![
+        simple(assign(Var::Local(0), coalesce.clone())),
+        simple(assign(Var::Local(1), coalesce.clone())),
+        simple(assign(Var::Local(2), coalesce.clone())),
+        simple(assign(Var::Local(3), coalesce.clone())),
+        field_group(0x08, coalesce.clone()),
+        field_group(0x10, coalesce.clone()),
+        field_group(0x18, coalesce.clone()),
+        field_group(0x20, coalesce),
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![local(0), local(1), local(2), local(3)],
+        ))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("string local_0 = (string)(p0 ?? (object)Global_0);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Cell local_1 = (Cell)(p0 ?? (object)Global_0);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("void* local_2 = (void*)(Cell)(p0 ?? (object)Global_0);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("object local_3 = p0 ?? (object)Global_0;"),
+        "{text}"
+    );
+    assert!(
+        text.contains("p1.f_8 = (string)(p0 ?? (object)Global_0);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("p1.f_10 = (void*)(Cell)(p0 ?? (object)Global_0);"),
+        "{text}"
+    );
+    assert!(text.contains("p1.f_18 = p0 ?? (object)Global_0;"), "{text}");
+    assert!(
+        text.contains("p1.f_20 = (Cell)(p0 ?? (object)Global_0);"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("object-to-target casts read back");
+}
+
+#[test]
+fn non_native_ref_out_unwraps_and_managed_ref_uses_addr_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Local(0), Kind::I32),
+        (Var::Local(1), Kind::Object("MyClass".to_owned())),
+        (Var::Local(2), Kind::I32),
+    ]);
+    h.locals = 3;
+    let script_call = Stmt::Eval(Expr::Call {
+        callee: Callee::Local {
+            at: 0x300,
+            name: "func_000300".to_owned(),
+        },
+        args: vec![
+            Expr::sugar(ExprSugar::Out, address(Var::Local(0), 0)),
+            Expr::sugar(ExprSugar::Ref, address(Var::Local(1), 0)),
+        ],
+        returns: Some(0),
+    });
+    let native_call = Stmt::Eval(Expr::Call {
+        callee: Callee::Native {
+            namespace: Some("MISC".to_owned()),
+            name: "GET_VAL".to_owned(),
+            hash: 0x1234,
+            rva: 0,
+        },
+        args: vec![Expr::sugar(ExprSugar::Out, address(Var::Local(2), 0))],
+        returns: Some(0),
+    });
+    let body = vec![
+        tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+            kind: tree::Group::Out,
+            parts: vec![assign(Var::Local(0), int(0)), script_call],
+        })),
+        tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+            kind: tree::Group::Out,
+            parts: vec![assign(Var::Local(2), int(0)), native_call],
+        })),
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![local(0), local(1), local(2)],
+        ))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("func_000300(&local_0, addr(ref local_1));"),
+        "{text}"
+    );
+    assert!(text.contains("MISC.GET_VAL(out local_2);"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("non-native ref/out unwrap and native out read back");
+}
+
+#[test]
+fn captured_outer_local_uses_addr_ref_in_outer_method_and_reads_back() {
+    use crate::gta6::script::class::Method;
+    use crate::gta6::script::ir::VmType;
+    use crate::gta6::script::reparse;
+    let mut lambda_head = head();
+    lambda_head.at = 0x200;
+    lambda_head.params = 1;
+    lambda_head.vars.insert(
+        Var::Param(1),
+        VarInfo {
+            name: Some("local_0".to_owned()),
+            kind: Kind::I32,
+            ..VarInfo::new(Width::Cell)
+        },
+    );
+    let lambda_fn = function_of(
+        lambda_head,
+        vec![tree::Stmt::Return(Some(Expr::Var(Var::Param(1))))],
+    );
+    let mut h = kinds(&[
+        (Var::Local(0), Kind::I32),
+        (Var::Local(1), Kind::I32),
+        (Var::Local(2), Kind::Object("System.Delegate".to_owned())),
+    ]);
+    h.locals = 3;
+    let bind = tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+        kind: tree::Group::Delegate,
+        parts: vec![
+            assign(
+                Var::Local(2),
+                Expr::NewObject(VmType {
+                    name: "System.Delegate".to_owned(),
+                    byte_size: 32,
+                    id: 9,
+                    flags: 0,
+                }),
+            ),
+            Stmt::Eval(Expr::Call {
+                callee: Callee::Builtin {
+                    path: "System.Delegate.Ctor".to_owned(),
+                    ty: 9,
+                    method: 0,
+                },
+                args: vec![
+                    local(2),
+                    int(0),
+                    Expr::sugar(
+                        ExprSugar::Lambda,
+                        Expr::FunctionRef {
+                            program: 0x1122_3344,
+                            at: 0x200,
+                        },
+                    ),
+                ],
+                returns: Some(0),
+            }),
+        ],
+    }));
+    let binder = function_of(
+        h,
+        vec![
+            simple(assign(Var::Local(0), int(1))),
+            simple(assign(Var::Local(1), int(2))),
+            bind,
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![
+                    address(Var::Local(0), 0),
+                    address(Var::Local(1), 0),
+                    local(2),
+                ],
+            ))),
+        ],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let mut lambdas = Lambdas::new();
+    lambdas.insert(0x200, &lambda_fn);
+    let sited = bound_in_place(&binder, &lambdas, &cx);
+    assert_eq!(sited.iter().copied().collect::<Vec<u32>>(), [0x200]);
+    let mut text = String::new();
+    method_in(
+        &mut text,
+        &Method::free(binder.clone()),
+        None,
+        0,
+        &cx,
+        &lambdas,
+    );
+    assert!(
+        text.contains("USE(addr(ref local_0), &local_1, local_2);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("ScriptDelegate local_2 = () => local_0;"),
+        "{text}"
+    );
+    reparse::agrees_source_binding(
+        &binder, &text, cx.options, &project, &lambdas, &sited, &names,
+    )
+    .expect("captured outer local addr(ref ...) reads back");
+}
+
+#[test]
+fn script_call_bool_params_align_after_wide_mismatch_and_read_back() {
+    use crate::gta6::script::project::{Param, Signature};
+    use crate::gta6::script::reparse;
+    let mut project = Project::default();
+    project.signatures.insert(
+        FunctionKey::new(0x1122_3344, 0x410),
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Vector,
+                    cells: 2,
+                },
+                Param {
+                    kind: Kind::Bool,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Bool,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Bool,
+                    cells: 1,
+                },
+            ],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Unknown),
+        (Var::Param(1), Kind::Unknown),
+        (Var::Param(2), Kind::I32),
+    ]);
+    h.params = 3;
+    let cmp = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::I32,
+        l: Box::new(param(2)),
+        r: Box::new(int(0)),
+    };
+    let call = Expr::Call {
+        callee: Callee::Local {
+            at: 0x410,
+            name: "func_000410".to_owned(),
+        },
+        args: vec![param(0), param(1), int(1), param(2), cmp],
+        returns: Some(0),
+    };
+    let f = function_of(h, vec![simple(Stmt::Eval(call))]);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("func_000410(p0, p1, true, (bool)(Cell)p2, p2 == 0);"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("bool param literals and casts read back");
+}
+
+#[test]
+fn delegate_spelling_invoke_and_event_casts_read_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object("System.Delegate".to_owned())),
+        (Var::Param(1), Kind::Unknown),
+        (Var::Param(2), Kind::Pointer),
+        (Var::Param(3), Kind::Object("System.Object".to_owned())),
+        (
+            Var::Local(0),
+            Kind::Object("System.MulticastDelegate".to_owned()),
+        ),
+    ]);
+    h.params = 4;
+    h.locals = 1;
+    let combine = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Combine".to_owned(),
+            ty: 1,
+            method: 1,
+        },
+        args: vec![param(0), param(3)],
+        returns: Some(1),
+    };
+    let invoke_typed = intrinsic("invoke_delegate", vec![param(0), param(1)]);
+    let invoke_cell = intrinsic("invoke_delegate", vec![param(1), param(2)]);
+    let invoke_ptr = intrinsic("invoke_delegate", vec![param(2), param(2)]);
+    let invoke_obj = intrinsic("invoke_delegate", vec![param(3), param(1)]);
+    let f = function_of(
+        h,
+        vec![
+            simple(assign(Var::Local(0), combine)),
+            simple(Stmt::Eval(invoke_typed)),
+            simple(Stmt::Eval(invoke_cell)),
+            simple(Stmt::Eval(invoke_ptr)),
+            simple(Stmt::Eval(invoke_obj)),
+            simple(Stmt::Eval(native("USE", vec![local(0)]))),
+        ],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("ScriptDelegate p0"), "{text}");
+    assert!(
+        text.contains("ScriptDelegate local_0 = System.Delegate.Combine(p0, p3);"),
+        "{text}"
+    );
+    assert!(text.contains("p0(p1);"), "{text}");
+    assert!(
+        text.contains("((ScriptDelegate)(object)p1)((Cell)p2);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("((ScriptDelegate)(object)(Cell)p2)((Cell)p2);"),
+        "{text}"
+    );
+    assert!(text.contains("((ScriptDelegate)p3)(p1);"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("ScriptDelegate spelling and invoke casts read back");
+}
+
+#[test]
+fn foreach_cells_aggregate_over_concrete_collection_uses_var_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object("MyCollection".to_owned())),
+        (Var::Param(1), Kind::Object("System.Object".to_owned())),
+        (Var::Local(0), Kind::Aggregate(2)),
+        (Var::Local(1), Kind::Aggregate(2)),
+        (Var::Local(2), Kind::Aggregate(2)),
+    ]);
+    h.params = 2;
+    h.locals = 3;
+    h.vars.get_mut(&Var::Local(0)).unwrap().width = Width::Cells;
+    h.vars.get_mut(&Var::Local(1)).unwrap().width = Width::Cells;
+    h.vars.get_mut(&Var::Local(2)).unwrap().width = Width::Cells;
+    let mk_foreach = |source: Expr, target: Var, body: Vec<tree::Stmt>| {
+        let enumerator = Var::Local(10);
+        tree::Stmt::Sugar(Box::new(tree::Sugar::Foreach {
+            setup: vec![assign(
+                enumerator,
+                Expr::Call {
+                    callee: Callee::Virtual {
+                        class: "MyCollection".to_owned(),
+                        method: "GetEnumerator".to_owned(),
+                        ty: "MyCollection".to_owned(),
+                        slot: 1,
+                    },
+                    args: vec![source],
+                    returns: Some(1),
+                },
+            )],
+            cond: Expr::Call {
+                callee: Callee::Virtual {
+                    class: "IEnumerator".to_owned(),
+                    method: "MoveNext".to_owned(),
+                    ty: "IEnumerator".to_owned(),
+                    slot: 2,
+                },
+                args: vec![Expr::Var(enumerator)],
+                returns: Some(1),
+            },
+            item: Box::new(assign(
+                target,
+                Expr::Call {
+                    callee: Callee::Virtual {
+                        class: "IEnumerator".to_owned(),
+                        method: "get_Current".to_owned(),
+                        ty: "IEnumerator".to_owned(),
+                        slot: 3,
+                    },
+                    args: vec![Expr::Var(enumerator)],
+                    returns: Some(2),
+                },
+            )),
+            body,
+            step: None,
+            after: Vec::new(),
+        }))
+    };
+    let f = function_of(
+        h,
+        vec![
+            mk_foreach(
+                param(0),
+                Var::Local(0),
+                vec![simple(Stmt::Eval(native("USE", vec![local(0)])))],
+            ),
+            mk_foreach(
+                param(0),
+                Var::Local(1),
+                vec![simple(Stmt::Eval(native(
+                    "USE",
+                    vec![Expr::Cell {
+                        base: Box::new(local(1)),
+                        index: 0,
+                    }],
+                )))],
+            ),
+            mk_foreach(
+                param(1),
+                Var::Local(2),
+                vec![simple(Stmt::Eval(native("USE", vec![local(2)])))],
+            ),
+        ],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("foreach (var local_0 in p0)"), "{text}");
+    assert!(text.contains("foreach (Cells2 local_1 in p0)"), "{text}");
+    assert!(text.contains("foreach (Cells2 local_2 in p1)"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("foreach var and Cells2 read back");
+}
+
+#[test]
+fn byte_offset_on_non_pointer_box_and_property_emits_byte_offset_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[(Var::Param(0), Kind::Object("MyEnum".to_owned()))]);
+    h.params = 1;
+    let boxed = intrinsic("box<Vector3>", vec![param(0)]);
+    let prop = Expr::sugar(
+        ExprSugar::Property,
+        Expr::Call {
+            callee: Callee::Virtual {
+                class: "MyEnum".to_owned(),
+                method: "get_Current".to_owned(),
+                ty: "MyEnum".to_owned(),
+                slot: 1,
+            },
+            args: vec![param(0)],
+            returns: Some(1),
+        },
+    );
+    let off_box = Expr::ByteOffset {
+        addr: Box::new(boxed),
+        offset: Box::new(int(8)),
+    };
+    let off_prop = Expr::ByteOffset {
+        addr: Box::new(prop),
+        offset: Box::new(int(8)),
+    };
+    let f = function_of(
+        h,
+        vec![simple(Stmt::Eval(native("USE", vec![off_box, off_prop])))],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("USE(byte_offset(box<Vector3>(p0), 8), byte_offset(p0.Current, 8));"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("byte_offset on non-pointer calls reads back");
+}
+
+#[test]
+fn large_unsigned_complement_and_unchecked_ulong_cast_read_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::U64),
+        (Var::Param(1), Kind::U32),
+        (Var::Local(0), Kind::U64),
+        (Var::Local(1), Kind::U32),
+        (Var::Local(2), Kind::U64),
+    ]);
+    h.params = 2;
+    h.locals = 3;
+    let mask64 = Expr::Unary {
+        op: UnOp::BitNot,
+        e: Box::new(Expr::Const(Const {
+            bits: 0x200_0000_0000,
+            kind: Kind::I64,
+        })),
+    };
+    let mask32 = Expr::Unary {
+        op: UnOp::BitNot,
+        e: Box::new(Expr::Const(Const {
+            bits: 0x8000_0000,
+            kind: Kind::U32,
+        })),
+    };
+    let neg_const = Expr::Const(Const {
+        bits: (-5i64) as u64,
+        kind: Kind::I64,
+    });
+    let f = function_of(
+        h,
+        vec![
+            simple(assign(
+                Var::Local(0),
+                Expr::Binary {
+                    op: BinOp::And,
+                    at: Kind::U64,
+                    l: Box::new(param(0)),
+                    r: Box::new(mask64.clone()),
+                },
+            )),
+            simple(assign(
+                Var::Local(1),
+                Expr::Binary {
+                    op: BinOp::And,
+                    at: Kind::U32,
+                    l: Box::new(param(1)),
+                    r: Box::new(mask32),
+                },
+            )),
+            simple(assign(
+                Var::Local(2),
+                Expr::Binary {
+                    op: BinOp::And,
+                    at: Kind::U64,
+                    l: Box::new(param(0)),
+                    r: Box::new(neg_const),
+                },
+            )),
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![local(0), local(1), local(2)],
+            ))),
+        ],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("p0 & ~0x20000000000UL;"), "{text}");
+    assert!(text.contains("p1 & ~0x80000000U;"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("large unsigned complement reads back");
+
+    // With UnsignedComplement off, cast_64 wraps `(ulong)~0x20000000000` in `unchecked(...)`.
+    let cx_no_comp = Context::new(
+        &names,
+        &project,
+        Options::default().without(Pass::UnsignedComplement),
+    );
+    let text_no_comp = written_in(&f, &cx_no_comp);
+    assert!(
+        text_no_comp.contains("unchecked((ulong)~0x20000000000)")
+            || text_no_comp.contains("unchecked((ulong)~2199023255552)"),
+        "{text_no_comp}"
+    );
+    reparse::agrees_source_with(&f, &text_no_comp, cx_no_comp.options, false, &project)
+        .expect("unchecked((ulong)~...) reads back");
+}
+
+#[test]
+fn value_type_builtin_method_unwraps_addrof_receiver_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[(Var::Param(0), Kind::I32), (Var::Local(0), Kind::I32)]);
+    h.params = 1;
+    h.locals = 1;
+    let call = Expr::sugar(
+        ExprSugar::Method,
+        Expr::Call {
+            callee: Callee::Builtin {
+                path: "System.Int32.GetHashCode".to_owned(),
+                ty: 1,
+                method: 2,
+            },
+            args: vec![address(Var::Param(0), 0)],
+            returns: Some(1),
+        },
+    );
+    let f = function_of(
+        h,
+        vec![
+            simple(assign(Var::Local(0), call)),
+            simple(Stmt::Eval(native("USE", vec![local(0)]))),
+        ],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("int local_0 = p0.GetHashCode();"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("value-type builtin method unwrap reads back");
+}
+
+#[test]
+fn indexer_on_object_receiver_stays_method_call_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object("System.Object".to_owned())),
+        (Var::Param(1), Kind::I32),
+        (Var::Local(0), Kind::Unknown),
+    ]);
+    h.params = 2;
+    h.locals = 1;
+    let call = Expr::sugar(
+        ExprSugar::Property,
+        Expr::Call {
+            callee: Callee::Virtual {
+                class: "System.Object".to_owned(),
+                method: "get_Item".to_owned(),
+                ty: "System.Object".to_owned(),
+                slot: 3,
+            },
+            args: vec![param(0), param(1)],
+            returns: Some(1),
+        },
+    );
+    let f = function_of(
+        h,
+        vec![
+            simple(assign(Var::Local(0), call)),
+            simple(Stmt::Eval(native("USE", vec![local(0)]))),
+        ],
+    );
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("Cell local_0 = p0.get_Item(p1);"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("get_Item on object receiver reads back");
 }

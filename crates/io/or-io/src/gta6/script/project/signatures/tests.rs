@@ -496,3 +496,311 @@ fn what_a_function_whose_signature_is_not_kept_calls_is_read_as_anything() {
     assert_eq!(result(&lost, 0x10), Kind::Unknown);
     assert!(!lost.native_truths.contains(&5));
 }
+
+#[test]
+fn multi_cell_returns_infer_result_kind_and_propagate_through_calls_and_slots() {
+    use crate::gta6::script::cfg::{Block, Cfg, Function, Terminator};
+    use crate::gta6::script::ir::{Callee, Const, Expr, Head, Returns, Stmt, Var, VarInfo, Width};
+    use crate::gta6::script::project::{FieldFacts, Project, TypeFacts};
+
+    let kvp_ty = invented(0xE1);
+    let base_enum = invented(0xE2);
+    let derived_enum = invented(0xE3);
+    let kvp_kind = Kind::Value {
+        ty: kvp_ty.to_string(),
+        cells: 2,
+    };
+
+    let make_fn = |at: u32, params: u32, blocks: Vec<Block>| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Cells,
+            params,
+            locals: 4,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg { blocks },
+    };
+
+    // 0x10: returns Vector3 (2 cells).
+    let f_vec = make_fn(
+        0x10,
+        0,
+        vec![Block {
+            at: None,
+            stmts: Vec::new(),
+            term: Terminator::Return(Some(Expr::Vector3(Box::new([
+                Expr::Const(Const::f32(1.0)),
+                Expr::Const(Const::f32(2.0)),
+                Expr::Const(Const::f32(3.0)),
+            ])))),
+        }],
+    );
+
+    // 0x20: returns GuidEmpty on one path and ZeroSlots(2) on another -> Kind::Handle.
+    let f_handle = make_fn(
+        0x20,
+        1,
+        vec![
+            Block {
+                at: None,
+                stmts: Vec::new(),
+                term: Terminator::Branch {
+                    cond: Expr::Var(Var::Param(0)),
+                    then: 1,
+                    els: 2,
+                },
+            },
+            Block {
+                at: None,
+                stmts: Vec::new(),
+                term: Terminator::Return(Some(Expr::GuidEmpty)),
+            },
+            Block {
+                at: None,
+                stmts: Vec::new(),
+                term: Terminator::Return(Some(Expr::ZeroSlots(2))),
+            },
+        ],
+    );
+
+    // 0x30: forwards 0x20's multi-cell return through an aggregate local -> inherits Kind::Handle.
+    let mut f_forward = make_fn(
+        0x30,
+        1,
+        vec![Block {
+            at: None,
+            stmts: vec![Stmt::Assign {
+                target: Var::Local(0),
+                value: Expr::Call {
+                    callee: Callee::Local {
+                        at: 0x20,
+                        name: "func_000020".to_owned(),
+                    },
+                    args: vec![Expr::Var(Var::Param(0))],
+                    returns: Some(2),
+                },
+            }],
+            term: Terminator::Return(Some(Expr::Var(Var::Local(0)))),
+        }],
+    );
+    let mut agg_var = VarInfo::new(Width::Cells);
+    agg_var.kind = Kind::Aggregate(2);
+    f_forward.head.vars.insert(Var::Local(0), agg_var);
+
+    // 0x38: directly forwards 0x20 with unspecified call return count (wide + live).
+    let f_direct_forward = make_fn(
+        0x38,
+        1,
+        vec![Block {
+            at: None,
+            stmts: Vec::new(),
+            term: Terminator::Return(Some(Expr::Call {
+                callee: Callee::Local {
+                    at: 0x20,
+                    name: "func_000020".to_owned(),
+                },
+                args: vec![Expr::Var(Var::Param(0))],
+                returns: None,
+            })),
+        }],
+    );
+
+    // 0x40: returns LoadBytes(&local_0, 0, 16) where local_0 is Kind::Value { kvp, cells: 2 }.
+    let mut f_struct = make_fn(
+        0x40,
+        0,
+        vec![Block {
+            at: None,
+            stmts: Vec::new(),
+            term: Terminator::Return(Some(Expr::LoadBytes {
+                addr: Box::new(Expr::AddrOf {
+                    var: Var::Local(0),
+                    cell: 0,
+                }),
+                offset: 0,
+                bytes: 16,
+            })),
+        }],
+    );
+    let mut kvp_var = VarInfo::new(Width::Cells);
+    kvp_var.kind = kvp_kind.clone();
+    f_struct.head.vars.insert(Var::Local(0), kvp_var);
+
+    // 0x50 (base stub) and 0x60 (derived `get_Current`) share virtual slot 4:
+    // base returns ZeroSlots(2), derived loads the 16-byte KVP field at offset 0x10 of `this`.
+    let f_base_cur = make_fn(
+        0x50,
+        1,
+        vec![Block {
+            at: None,
+            stmts: Vec::new(),
+            term: Terminator::Return(Some(Expr::ZeroSlots(2))),
+        }],
+    );
+    let f_derived_cur = make_fn(
+        0x60,
+        1,
+        vec![Block {
+            at: None,
+            stmts: Vec::new(),
+            term: Terminator::Return(Some(Expr::LoadBytes {
+                addr: Box::new(Expr::Var(Var::Param(0))),
+                offset: 0x10,
+                bytes: 16,
+            })),
+        }],
+    );
+
+    // 0x70: conflicting Vector3 vs GuidEmpty -> stays Kind::Unknown.
+    let f_conflict = make_fn(
+        0x70,
+        1,
+        vec![
+            Block {
+                at: None,
+                stmts: Vec::new(),
+                term: Terminator::Branch {
+                    cond: Expr::Var(Var::Param(0)),
+                    then: 1,
+                    els: 2,
+                },
+            },
+            Block {
+                at: None,
+                stmts: Vec::new(),
+                term: Terminator::Return(Some(Expr::Vector3(Box::new([
+                    Expr::Const(Const::f32(0.0)),
+                    Expr::Const(Const::f32(0.0)),
+                    Expr::Const(Const::f32(0.0)),
+                ])))),
+            },
+            Block {
+                at: None,
+                stmts: Vec::new(),
+                term: Terminator::Return(Some(Expr::GuidEmpty)),
+            },
+        ],
+    );
+
+    let mut project = Project::default();
+    project.types.insert(
+        base_enum,
+        TypeFacts {
+            base: None,
+            slots: BTreeMap::from([(4, key(0x50))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        derived_enum,
+        TypeFacts {
+            base: Some(base_enum),
+            byte_size: 32,
+            flags: 0x04,
+            slots: BTreeMap::from([(4, key(0x60))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        derived_enum,
+        vec![FieldFacts {
+            offset: 0x10,
+            bytes: 16,
+            kind: kvp_kind.clone(),
+        }],
+    );
+
+    for f in [
+        &f_vec,
+        &f_handle,
+        &f_forward,
+        &f_direct_forward,
+        &f_struct,
+        &f_base_cur,
+        &f_derived_cur,
+        &f_conflict,
+    ] {
+        of_function(&mut project, f);
+    }
+    settle(&mut project);
+
+    assert_eq!(result(&project, 0x10), Kind::Vector);
+    assert_eq!(result(&project, 0x20), Kind::Handle);
+    assert_eq!(result(&project, 0x30), Kind::Handle);
+    assert_eq!(result(&project, 0x38), Kind::Handle);
+    assert_eq!(result(&project, 0x40), kvp_kind);
+    assert_eq!(result(&project, 0x50), kvp_kind);
+    assert_eq!(result(&project, 0x60), kvp_kind);
+    assert_eq!(result(&project, 0x70), Kind::Unknown);
+    assert_eq!(project.slot_result(base_enum, 4), Some(&kvp_kind));
+    assert_eq!(project.slot_result(derived_enum, 4), Some(&kvp_kind));
+}
+
+#[test]
+fn overridden_unifies_agreed_numeric_slot_parameters_and_leaves_conflicts_unknown() {
+    let functions = [
+        // Slot family 1: empty base stub + override reading p1 as `int`.
+        function("void", 0x10, 2, "return;"),
+        function(
+            "void",
+            0x20,
+            2,
+            "if (((as_i32(p1) < as_i32(5)))) { Native.DEMO.USE(1); } return;",
+        ),
+        // Slot family 2: empty base stub + override reading p1 as `uint`.
+        function("void", 0x30, 2, "return;"),
+        function(
+            "void",
+            0x40,
+            2,
+            "if (((as_u32(p1) < as_u32(5)))) { Native.DEMO.USE(1); } return;",
+        ),
+        // Slot family 3: empty base stub + two overrides disagreeing (`int` vs `uint`).
+        function("void", 0x50, 2, "return;"),
+        function(
+            "void",
+            0x60,
+            2,
+            "if (((as_i32(p1) < as_i32(5)))) { Native.DEMO.USE(1); } return;",
+        ),
+        function(
+            "void",
+            0x70,
+            2,
+            "if (((as_u32(p1) < as_u32(5)))) { Native.DEMO.USE(1); } return;",
+        ),
+    ];
+    let mut project = parts_of(&[listing(1, &functions)]);
+    project.types.insert(invented(0xF1), fills(None, 0x10));
+    project
+        .types
+        .insert(invented(0xF2), fills(Some(invented(0xF1)), 0x20));
+    project.types.insert(invented(0xF3), fills(None, 0x30));
+    project
+        .types
+        .insert(invented(0xF4), fills(Some(invented(0xF3)), 0x40));
+    project.types.insert(invented(0xF5), fills(None, 0x50));
+    project
+        .types
+        .insert(invented(0xF6), fills(Some(invented(0xF5)), 0x60));
+    project
+        .types
+        .insert(invented(0xF7), fills(Some(invented(0xF5)), 0x70));
+    settle(&mut project);
+
+    // Agreed `int` propagates to the empty base stub.
+    assert_eq!(param(&project, 0x10, 1), Kind::I32);
+    assert_eq!(param(&project, 0x20, 1), Kind::I32);
+    // Agreed `uint` propagates to the empty base stub.
+    assert_eq!(param(&project, 0x30, 1), Kind::U32);
+    assert_eq!(param(&project, 0x40, 1), Kind::U32);
+    // Disagreement (`int` vs `uint`) leaves the base stub `Unknown` and each override intact.
+    assert_eq!(param(&project, 0x50, 1), Kind::Unknown);
+    assert_eq!(param(&project, 0x60, 1), Kind::I32);
+    assert_eq!(param(&project, 0x70, 1), Kind::U32);
+}

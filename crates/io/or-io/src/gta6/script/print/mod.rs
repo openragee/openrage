@@ -937,6 +937,8 @@ struct Writer<'a> {
     lambdas: Option<&'a Lambdas<'a>>,
     /// Those of them the function being written binds.
     sited: BTreeSet<u32>,
+    /// Names of outer variables captured by any lambda sited inside this function.
+    captured: BTreeSet<String>,
     /// What the receiver is written as in the body of a lambda written where it is bound: the variable that holds the object there.
     bound: Option<String>,
     /// The task an `async` method's hidden last `return` hands back: a `return` of it elsewhere is written bare.
@@ -977,6 +979,7 @@ impl<'a> Writer<'a> {
             outs: Vec::new(),
             lambdas: None,
             sited: BTreeSet::new(),
+            captured: BTreeSet::new(),
             bound: None,
             back: None,
             task: None,
@@ -1200,8 +1203,169 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Collects the printed names of outer variables captured by any lambda sited inside `body`.
+    fn collect_captured(&mut self, body: &[tree::Stmt]) {
+        if !(self.sharp && !self.sited.is_empty()) {
+            return;
+        }
+        let Some(lambdas) = self.lambdas else {
+            return;
+        };
+        let mut visited: BTreeSet<u32> = self.sited.clone();
+        let mut work: Vec<u32> = self.sited.iter().copied().collect();
+        while let Some(at) = work.pop() {
+            let Some(lambda) = lambdas.get(&at).copied() else {
+                continue;
+            };
+            for (var, info) in &lambda.head.vars {
+                if matches!(var, Var::Param(n) if *n >= lambda.head.params) {
+                    if let Some(name) = &info.name {
+                        self.captured.insert(name.clone());
+                    }
+                }
+            }
+            let program = lambda.head.program;
+            tree::each_expr(&lambda.body, &mut |top| {
+                top.walk(&mut |node| {
+                    if let Expr::FunctionRef { program: p, at } = node {
+                        if *p == program {
+                            let off = at & 0x00FF_FFFF;
+                            if lambdas.contains_key(&off) && visited.insert(off) {
+                                work.push(off);
+                            }
+                        }
+                    }
+                });
+            });
+        }
+        let program = self.head.program;
+        tree::each_sugar(body, &mut |sugar| {
+            if let tree::Sugar::Group {
+                kind: tree::Group::Delegate,
+                parts,
+            } = sugar
+            {
+                if let Some((held, at)) = bound_lambda(parts, program) {
+                    if self.sited.contains(&at) {
+                        if let Expr::Var(var) = underneath(held) {
+                            self.captured.insert(self.var(*var));
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// Whether `var` is captured by a lambda (either we are printing inside a lambda, or a sited lambda in this method captures `var`).
+    fn is_captured(&self, var: Var) -> bool {
+        self.bound.is_some()
+            || (!self.captured.is_empty() && self.captured.contains(&self.var(var)))
+    }
+
+    /// Casts a `System.Object`-typed RHS to `target_ty` when assigning or storing into a non-`object` 1-cell target in true C#.
+    pub(super) fn cast_from_object(&self, value: &Expr, target_ty: &str, rhs: String) -> String {
+        if !self.sharp
+            || target_ty == "object"
+            || rhs == "null"
+            || rhs == "default"
+            || !matches!(
+                self.kind_of(bits(value)),
+                Kind::Object(ref name) if name == "System.Object"
+            )
+        {
+            return rhs;
+        }
+        let wrap = |prefix: &str, expr: &str| {
+            if expr.contains(' ') {
+                format!("{prefix}({expr})")
+            } else {
+                format!("{prefix}{expr}")
+            }
+        };
+        if target_ty == "void*" {
+            if rhs.starts_with("(void*)") {
+                return rhs;
+            }
+            return wrap("(void*)(Cell)", &rhs);
+        }
+        let prefix = format!("({target_ty})");
+        if rhs.starts_with(&prefix) {
+            return rhs;
+        }
+        wrap(&prefix, &rhs)
+    }
+
+    /// The declared item type of a `foreach` loop: `var` in true C# when the item is a `CellsN` aggregate over a concrete typed collection and never cell-indexed inside `body`.
+    pub(super) fn foreach_item_type(
+        &self,
+        target: Var,
+        source: &Expr,
+        body: &[tree::Stmt],
+    ) -> String {
+        let aggregate = !self.handles.contains_key(&target)
+            && matches!(
+                self.head.vars.get(&target).map(|info| &info.kind),
+                Some(Kind::Aggregate(_))
+            );
+        let concrete_source = match self.kind_of(bits(source)) {
+            Kind::Object(name) => name != "System.Object",
+            Kind::Value { .. } | Kind::Array(_) | Kind::String => true,
+            _ => false,
+        };
+        if self.sharp && aggregate && concrete_source && !var_cell_indexed(body, target) {
+            "var".to_owned()
+        } else {
+            self.declared_type(target)
+        }
+    }
+
+    /// Whether `addr`, used as the base of an `Expr::ByteOffset` that would print `&expr->f_X`, is a non-pointer call or property (such as `box<T>`, `box_at<T>`, or `.Current`).
+    fn non_pointer_byte_offset_base(&self, mut addr: &Expr) -> bool {
+        while let Expr::ByteOffset {
+            addr: inner,
+            offset,
+        } = addr
+        {
+            if matches!(&**offset, Expr::Const(c) if c.bits <= u64::from(u32::MAX)) {
+                addr = inner;
+            } else {
+                break;
+            }
+        }
+        match bits(addr) {
+            Expr::Call {
+                callee: Callee::Intrinsic { name, .. },
+                ..
+            } => name.starts_with("box<") || name.starts_with("box_at<"),
+            Expr::Sugar {
+                kind: ExprSugar::Property,
+                ..
+            } => true,
+            Expr::Call { callee, .. } => {
+                let ptr_intrinsic = matches!(
+                    callee,
+                    Callee::Intrinsic { name, .. }
+                        if matches!(
+                            name.as_str(),
+                            "stack_alloc_zeroed"
+                                | "stack_address"
+                                | "byte_offset"
+                                | "array_element_address"
+                        )
+                );
+                !ptr_intrinsic && self.kind_of(bits(addr)) != Kind::Pointer
+            }
+            Expr::Sugar {
+                kind: ExprSugar::Method,
+                ..
+            } => self.kind_of(bits(addr)) != Kind::Pointer,
+            _ => false,
+        }
+    }
+
     /// Writes a body `indent` levels in, under the variables it declares at its top.
     fn block(&mut self, body: &[tree::Stmt], indent: usize) {
+        self.collect_captured(body);
         self.tails(body);
         let placement = placement_with(
             body,
@@ -1835,7 +1999,10 @@ impl<'a> Writer<'a> {
         match (kind, e) {
             (ExprSugar::Method, Expr::Call { callee, args, .. }) => {
                 if let Some((receiver, _)) = args.split_first() {
-                    let receiver = self.expr(receiver, POSTFIX);
+                    let receiver = match bits(receiver) {
+                        Expr::AddrOf { var, cell: 0 } if is_value_builtin(callee) => self.var(*var),
+                        _ => self.expr(receiver, POSTFIX),
+                    };
                     let passed = self.arguments(callee, args, 1);
                     let text = format!("{receiver}.{}({passed})", self.called(callee));
                     return (text, POSTFIX);
@@ -1900,11 +2067,11 @@ impl<'a> Writer<'a> {
                     if let Ok(off) = u32::try_from(c.bits) {
                         let base = self.field_base(addr);
                         let name = self.field_name(Some(owner), off);
-                        let stack_local = self.bound.is_none()
-                            && matches!(
-                                bits(addr),
-                                Expr::AddrOf { var, cell: 0 } if !matches!(var, Var::Global { .. })
-                            );
+                        let stack_local = matches!(
+                            bits(addr),
+                            Expr::AddrOf { var, cell: 0 }
+                                if !matches!(var, Var::Global { .. }) && !self.is_captured(*var)
+                        );
                         if self.sharp && !base.contains("->") && !stack_local {
                             return (format!("addr(ref {base}{name})"), POSTFIX);
                         }
@@ -2442,8 +2609,21 @@ impl<'a> Writer<'a> {
                 } else {
                     StoreTarget::Plain
                 };
-                let value = self.store_rhs_target(*kind, value, target);
-                format!("{place} = {value}")
+                let rhs = self.store_rhs_target(*kind, value, target);
+                let rhs = if self.sharp && matches!(kind, StoreKind::Ref | StoreKind::U64) {
+                    let target_ty = self
+                        .options
+                        .on(Pass::Fields)
+                        .then(|| self.field_owner_of(addr, *offset))
+                        .flatten()
+                        .and_then(|owner| self.project.field(owner, *offset))
+                        .filter(|field| field.bytes == 8)
+                        .map(|field| self.kind_text(&field.kind));
+                    self.cast_from_object(value, target_ty.as_deref().unwrap_or("Cell"), rhs)
+                } else {
+                    rhs
+                };
+                format!("{place} = {rhs}")
             }
             // Whole cells of a value as wide as the store are the field assigned.
             Stmt::StoreBytes {
@@ -2574,10 +2754,32 @@ impl<'a> Writer<'a> {
                     }
                     None => self.value(value),
                 };
-                match signed_i32 {
+                let text = match signed_i32 {
                     true => spell::unchecked_int(text),
                     false => text,
+                };
+                if self.sharp {
+                    let target_ty = match target {
+                        Var::Global { .. } => match &kind {
+                            Some(k)
+                                if !matches!(
+                                    k,
+                                    Kind::Aggregate(_) | Kind::Vector | Kind::Handle
+                                ) && !matches!(k, Kind::Value { cells, .. } if *cells != 1) =>
+                            {
+                                Some(self.kind_text(k))
+                            }
+                            None => Some("Cell".to_owned()),
+                            _ => None,
+                        },
+                        _ => (flat_cells(&Expr::Var(target), self.head) == Some(1))
+                            .then(|| self.declared_type(target)),
+                    };
+                    if let Some(target_ty) = target_ty {
+                        return self.cast_from_object(value, &target_ty, text);
+                    }
                 }
+                text
             }
         }
     }
@@ -2648,27 +2850,61 @@ impl<'a> Writer<'a> {
                     continue;
                 }
             }
+            // Script callees never declare `ref`/`out` parameters, so keep `ref`/`out` for natives alone.
+            let arg = match arg {
+                Expr::Sugar {
+                    kind: ExprSugar::Ref | ExprSugar::Out,
+                    e,
+                } if !matches!(callee, Callee::Native { .. })
+                    && matches!(&**e, Expr::AddrOf { cell: 0, .. }) =>
+                {
+                    &**e
+                }
+                _ => arg,
+            };
+            let taker = takers.get(n).and_then(Option::as_ref);
             // What the parameter is said first: a float it takes is no `int` without its cast.
-            let given = takers.get(n).and_then(|kind| self.given(kind, arg));
+            let given = taker.and_then(|kind| self.given(kind, arg));
             // A multi-cell zero passed to a parameter whose signature states those cells is `default`.
             let given = given.or_else(|| {
                 let zero = matches!(bits(arg), Expr::ZeroSlots(cells) if *cells >= 2);
-                (zero && self.options.on(Pass::Kinds) && takers.get(n).is_some())
+                (zero && self.options.on(Pass::Kinds) && taker.is_some())
                     .then(|| "default".to_owned())
             });
             let given = given.or_else(|| self.native_argument(callee, args, n));
             // An integer the parameter is says the reading a cast to it would.
-            let given = given.or_else(|| self.assigned_implied(takers.get(n), arg));
-            let signed_i32 =
-                takers.get(n) == Some(&Kind::I32) || self.native_param_is_i32(callee, args, n);
-            let unsigned_u32 = matches!(takers.get(n), Some(Kind::U32 | Kind::Hash))
+            let given = given.or_else(|| self.assigned_implied(taker, arg));
+            let signed_i32 = taker == Some(&Kind::I32) || self.native_param_is_i32(callee, args, n);
+            let unsigned_u32 = matches!(taker, Some(Kind::U32 | Kind::Hash))
                 || self.native_param_is_u32(callee, args, n);
+            let needs_bool_cast = taker == Some(&Kind::Bool)
+                && given.is_none()
+                && !matches!(bits(arg), Expr::Binary { op, .. } if op.is_comparison())
+                && !self.prints_bool(bits(arg))
+                && matches!(
+                    self.kind_of(bits(arg)),
+                    Kind::I8
+                        | Kind::U8
+                        | Kind::I16
+                        | Kind::U16
+                        | Kind::I32
+                        | Kind::U32
+                        | Kind::I64
+                        | Kind::U64
+                        | Kind::Hash
+                );
             let narrow = match (&given, slots.get(n)) {
-                (None, Some(Some(exact))) => self.narrow_for(arg, *exact, signed_i32),
+                (None, Some(Some(exact))) if !needs_bool_cast => {
+                    self.narrow_for(arg, *exact, signed_i32)
+                }
                 _ => None,
             };
             let item = match given.or(narrow) {
                 Some(item) => item,
+                None if needs_bool_cast => {
+                    let (operand, binds) = self.spelled(bits(arg));
+                    format!("(bool)(Cell){}", cast_wrap("Cell", operand, binds))
+                }
                 None if signed_i32 && self.prints_u32(arg) => self.cast(Scalar::I32, bits(arg)).0,
                 None if unsigned_u32 && self.prints_i32(arg) => self.cast(Scalar::U32, bits(arg)).0,
                 None => self.value(arg),
@@ -2883,6 +3119,15 @@ impl<'a> Writer<'a> {
     /// The C#-like name of a kind, for a declaration.
     fn kind_text(&self, kind: &Kind) -> String {
         match kind {
+            Kind::Object(name)
+                if self.sharp
+                    && matches!(
+                        name.as_str(),
+                        "System.Delegate" | "System.MulticastDelegate"
+                    ) =>
+            {
+                "ScriptDelegate".to_owned()
+            }
             Kind::Object(name) | Kind::Value { ty: name, .. } => self.type_name(name),
             Kind::Array(of) => format!("{}[]", self.kind_text(of)),
             _ => kind_text(kind, self.names, self.sharp),
@@ -3376,6 +3621,17 @@ impl<'a> Writer<'a> {
                 Expr::Const(c) if c.bits == 0 => return self.spelled(addr),
                 Expr::Const(c) if c.bits <= u64::from(u32::MAX) => {
                     let (place, _) = self.place(addr, c.bits as u32, false);
+                    if self.sharp && place.contains("->") && self.non_pointer_byte_offset_base(addr)
+                    {
+                        return (
+                            format!(
+                                "byte_offset({}, {})",
+                                self.expr(addr, 0),
+                                self.expr(offset, 0)
+                            ),
+                            POSTFIX,
+                        );
+                    }
                     if self.sharp
                         && self.options.on(Pass::Fields)
                         && self.unfixed_field(addr, &place)
@@ -3390,11 +3646,12 @@ impl<'a> Writer<'a> {
                     self.expr(offset, 0)
                 ),
             },
-            Expr::AddrOf {
-                var: var @ Var::Global { .. },
-                cell: 0,
-            } if self.sharp => return (format!("addr(ref {})", self.var(*var)), POSTFIX),
-            Expr::AddrOf { var, cell: 0 } if self.sharp && self.bound.is_some() => {
+            Expr::AddrOf { var, cell: 0 }
+                if self.sharp
+                    && (matches!(var, Var::Global { .. })
+                        || self.is_captured(*var)
+                        || reference(&self.kind_of(&Expr::Var(*var)))) =>
+            {
                 return (format!("addr(ref {})", self.var(*var)), POSTFIX);
             }
             Expr::AddrOf { var, cell: 0 } => return (format!("&{}", self.var(*var)), UNARY),
@@ -3690,11 +3947,7 @@ impl<'a> Writer<'a> {
                     op: UnOp::BitNot,
                     e: inner,
                 } => match &**inner {
-                    Expr::Const(c)
-                        if c.kind.is_integer() && (c.bits as i64) >= 0 && c.bits < 1 << 31 =>
-                    {
-                        Some(format!("~{}{suffix}", c.bits))
-                    }
+                    Expr::Const(c) if c.kind.is_integer() => unsigned_complement_literal(c, suffix),
                     _ => None,
                 },
                 _ => None,
@@ -3891,11 +4144,13 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Casts a 64-bit operand to `kw` (`"ulong"` or `"long"`), wrapping high-bit `ulong` constants cast to `long` in `unchecked(...)` so C# accepts them.
+    /// Casts a 64-bit operand to `kw` (`"ulong"` or `"long"`), wrapping out-of-range constants in `unchecked(...)` so C# accepts them.
     pub(super) fn cast_64(&mut self, kw: &str, e: &Expr) -> String {
         let text = self.expr(e, UNARY);
         if kw == "long" && matches!(e, Expr::Const(c) if c.bits > i64::MAX as u64) {
             format!("unchecked((long){text})")
+        } else if kw == "ulong" && is_negative_const(e) {
+            format!("unchecked((ulong){text})")
         } else {
             format!("({kw}){text}")
         }
@@ -4226,7 +4481,7 @@ impl<'a> Writer<'a> {
                 var: Var::Global { .. },
                 cell: 0,
             } => true,
-            Expr::AddrOf { .. } => self.bound.is_some(),
+            Expr::AddrOf { var, .. } => self.is_captured(*var),
             Expr::Call {
                 callee: Callee::Intrinsic { name, .. },
                 args,
@@ -4833,8 +5088,43 @@ impl<'a> Writer<'a> {
         }
         match args {
             [target, passed @ ..] if name == "invoke_delegate" => {
-                let target = self.expr(target, POSTFIX);
-                Some((format!("{target}({})", self.list(passed)), POSTFIX))
+                if self.sharp {
+                    let target_kind = self.kind_of(bits(target));
+                    let target_text = if is_delegate_kind(&target_kind) {
+                        self.expr(target, POSTFIX)
+                    } else {
+                        let (operand, binds) = self.spelled(bits(target));
+                        if target_kind == Kind::Pointer {
+                            format!(
+                                "((ScriptDelegate)(object)(Cell){})",
+                                cast_wrap("Cell", operand, binds)
+                            )
+                        } else if reference(&target_kind) {
+                            format!(
+                                "((ScriptDelegate){})",
+                                cast_wrap("ScriptDelegate", operand, binds)
+                            )
+                        } else {
+                            format!(
+                                "((ScriptDelegate)(object){})",
+                                cast_wrap("object", operand, binds)
+                            )
+                        }
+                    };
+                    let mut items = Vec::with_capacity(passed.len());
+                    for arg in passed {
+                        if self.kind_of(bits(arg)) == Kind::Pointer {
+                            let (operand, binds) = self.spelled(bits(arg));
+                            items.push(format!("(Cell){}", cast_wrap("Cell", operand, binds)));
+                        } else {
+                            items.push(self.value(arg));
+                        }
+                    }
+                    Some((format!("{target_text}({})", items.join(", ")), POSTFIX))
+                } else {
+                    let target = self.expr(target, POSTFIX);
+                    Some((format!("{target}({})", self.list(passed)), POSTFIX))
+                }
             }
             [array] if name == "array_length" => {
                 Some((format!("{}.Length", self.expr(array, POSTFIX)), POSTFIX))
@@ -5295,6 +5585,15 @@ pub(super) fn kind_text(kind: &Kind, names: &Names, sharp: bool) -> String {
         Kind::Hash if sharp => "uint",
         Kind::Hash => "Hash",
         Kind::Pointer => "void*",
+        Kind::Object(name)
+            if sharp
+                && matches!(
+                    name.as_str(),
+                    "System.Delegate" | "System.MulticastDelegate"
+                ) =>
+        {
+            return "ScriptDelegate".to_owned();
+        }
         Kind::Object(name) => return type_name(name, names, sharp),
         Kind::String => "string",
         Kind::Vector => "Vector3",
@@ -5521,6 +5820,97 @@ pub(super) fn field_store_addr(addr: &Expr) -> bool {
 /// Whether a value of `kind` is a reference: to an object, a string or an array.
 fn reference(kind: &Kind) -> bool {
     matches!(kind, Kind::Object(_) | Kind::String | Kind::Array(_))
+}
+
+/// Whether `kind` is a delegate type spelled `ScriptDelegate` in true C#.
+fn is_delegate_kind(kind: &Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Object(name) if matches!(name.as_str(), "System.Delegate" | "System.MulticastDelegate")
+    )
+}
+
+/// Whether `callee` is a .NET value-type builtin method whose first argument may be `&var` in IR and prints as `var.Method(...)`.
+pub(super) fn is_value_builtin(callee: &Callee) -> bool {
+    let Callee::Builtin { path, .. } = callee else {
+        return false;
+    };
+    let Some((owner, _)) = path.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        owner,
+        "System.Int32"
+            | "System.UInt32"
+            | "System.Int64"
+            | "System.UInt64"
+            | "System.Single"
+            | "System.Double"
+            | "System.Int16"
+            | "System.UInt16"
+            | "System.Byte"
+            | "System.SByte"
+            | "System.Boolean"
+            | "System.Char"
+            | "System.Guid"
+    )
+}
+
+/// Formats `~c` with unsigned suffix `U` or `UL`, using hex for large values and respecting 32-bit bounds for `U`.
+fn unsigned_complement_literal(c: &Const, suffix: &str) -> Option<String> {
+    if suffix == "U" {
+        if (c.bits as i64) < 0 || c.bits > u64::from(u32::MAX) {
+            return None;
+        }
+    } else if c.kind == Kind::I32 && (c.bits as i32) < 0 {
+        return None;
+    }
+    if c.bits <= 0x1_0000 {
+        Some(format!("~{}{suffix}", c.bits))
+    } else {
+        Some(format!("~0x{:X}{suffix}", c.bits))
+    }
+}
+
+/// Whether `e` folds to a negative constant (including `~const` or `-const`), which C# refuses to cast to `ulong` without `unchecked(...)`.
+fn is_negative_const(e: &Expr) -> bool {
+    match bits(e) {
+        Expr::Const(c) => {
+            (c.kind == Kind::I32 && (c.bits as i32) < 0)
+                || (matches!(c.kind, Kind::I64 | Kind::Unknown) && (c.bits as i64) < 0)
+        }
+        Expr::Unary {
+            op: UnOp::BitNot,
+            e: inner,
+        } => {
+            spell::folded(bits(inner)).is_some_and(|c| c.kind.is_integer() && !(c.bits as i64) < 0)
+        }
+        Expr::Unary {
+            op: UnOp::Neg,
+            e: inner,
+        } => spell::folded(bits(inner)).is_some_and(|c| c.kind.is_integer() && (c.bits as i64) > 0),
+        _ => false,
+    }
+}
+
+/// Whether `body` indexes `target` as a multi-cell aggregate (`target[i]` or `&target[i]` with `i > 0`).
+fn var_cell_indexed(body: &[tree::Stmt], target: Var) -> bool {
+    let mut found = false;
+    tree::each_expr(body, &mut |top| {
+        if found {
+            return;
+        }
+        top.walk(&mut |node| match node {
+            Expr::Cell { base, .. } if matches!(bits(base), Expr::Var(v) if *v == target) => {
+                found = true;
+            }
+            Expr::AddrOf { var, cell } if *var == target && *cell > 0 => {
+                found = true;
+            }
+            _ => {}
+        });
+    });
+    found
 }
 
 /// Whether a `ZeroBytes` of `bytes` bytes at `var` clears every byte of `var`: whole cell count, or in true C# with `kinds` on, the exact byte size of a `Vector3`, value type, or one-cell scalar.

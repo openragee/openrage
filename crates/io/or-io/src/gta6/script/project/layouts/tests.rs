@@ -1621,3 +1621,270 @@ fn concrete_array_fields_settle_from_new_array_and_array_intrinsics_despite_blin
     assert_eq!(kind(0x18), Some(Kind::Array(Box::new(Kind::F32))));
     assert_eq!(kind(0x20), Some(Kind::Pointer));
 }
+
+#[test]
+fn stack_value_local_enumerator_stores_record_held_type_and_resolve_f0() {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::ir::VarInfo;
+    use crate::gta6::script::project::Member;
+
+    const DICT: TypeKey = TypeKey(0x0A0A_0000_0000_0050);
+    const ENUM: TypeKey = TypeKey(0x0A0A_0000_0000_0051);
+
+    let mut project = classes();
+    project.types.insert(
+        DICT,
+        TypeFacts {
+            byte_size: 48,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        ENUM,
+        TypeFacts {
+            byte_size: 32,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.members.insert(
+        FunctionKey::new(PROGRAM, 0x40),
+        Member {
+            owner: DICT,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+    project.members.insert(
+        FunctionKey::new(PROGRAM, 0x50),
+        Member {
+            owner: ENUM,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+
+    // `Dictionary.GetEnumerator`: allocates stack `Enumerator` local `local_0`, zeroes it,
+    // initializes `e.f_0 = this`, and returns the 32-byte struct value.
+    let addr_e = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let mut get_enum = function(
+        0x40,
+        vec![
+            Stmt::ZeroBytes {
+                addr: addr_e.clone(),
+                bytes: 32,
+            },
+            store(StoreKind::Ref, addr_e.clone(), 0, param(0)),
+            store(StoreKind::I32, addr_e.clone(), 8, int(1)),
+        ],
+    );
+    get_enum.head.returns = Returns::Cells;
+    let mut e_info = VarInfo::new(Width::Cells);
+    e_info.kind = Kind::Value {
+        ty: ENUM.to_string(),
+        cells: 4,
+    };
+    get_enum.head.vars.insert(Var::Local(0), e_info);
+    get_enum.cfg.blocks[0].term = Terminator::Return(Some(Expr::LoadBytes {
+        addr: Box::new(addr_e),
+        offset: 0,
+        bytes: 32,
+    }));
+
+    // `Enumerator.MoveNext`: dereferences `(*this.f_0).f_18`.
+    let move_next = function(
+        0x50,
+        vec![set(
+            Var::Local(0),
+            load(Scalar::I32, load(Scalar::U64, param(0), 0), 0x18),
+        )],
+    );
+
+    let project = read_thrice(project, &[get_enum, move_next]);
+    assert_eq!(
+        project.field(ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+    assert_eq!(project.field(ENUM, 8).map(|f| f.bytes), Some(4));
+}
+
+#[test]
+fn value_type_constructor_flow_resolves_f0_after_param_is_typed_and_avoids_false_positives() {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::project::{Member, Signature};
+
+    const DICT: TypeKey = TypeKey(0x0A0A_0000_0000_0060);
+    const OTHER: TypeKey = TypeKey(0x0A0A_0000_0000_0061);
+    const ENUM: TypeKey = TypeKey(0x0A0A_0000_0000_0062);
+    const UNREACHED: TypeKey = TypeKey(0x0A0A_0000_0000_0063);
+    const CONFLICT: TypeKey = TypeKey(0x0A0A_0000_0000_0064);
+
+    let mut project = classes();
+    for ty in [DICT, OTHER] {
+        project.types.insert(
+            ty,
+            TypeFacts {
+                byte_size: 48,
+                base: Some(TypeKey(0x8000_0000)),
+                ..TypeFacts::default()
+            },
+        );
+    }
+    for ty in [ENUM, UNREACHED, CONFLICT] {
+        project.types.insert(
+            ty,
+            TypeFacts {
+                byte_size: 32,
+                flags: 0x04,
+                ..TypeFacts::default()
+            },
+        );
+    }
+    let member = |owner: TypeKey| Member {
+        owner,
+        role: Role::Method,
+        is_static: false,
+        slot: None,
+    };
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x40), member(ENUM));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x50), member(ENUM));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x60), member(UNREACHED));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x70), member(CONFLICT));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x80), member(CONFLICT));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x90), member(CONFLICT));
+
+    // `ENUM.Ctor(this, dict)`: stores `param(1)` before `param(1)`'s signature is typed.
+    let enum_ctor = function(0x40, vec![store(StoreKind::Ref, param(0), 0, param(1))]);
+    // `ENUM.MoveNext(this)`: reads `(*this.f_0).f_18`.
+    let enum_move = function(
+        0x50,
+        vec![set(
+            Var::Local(0),
+            load(Scalar::I32, load(Scalar::U64, param(0), 0), 0x18),
+        )],
+    );
+    // `UNREACHED.Ctor(this, dict)`: stores `param(1)`, but `f_0` is never dereferenced.
+    let unreached_ctor = function(0x60, vec![store(StoreKind::Ref, param(0), 0, param(1))]);
+    // `CONFLICT`: stores two unrelated classes into `f_0`, dereferenced at `0x18`.
+    let conflict_a = function(0x70, vec![store(StoreKind::Ref, param(0), 0, param(1))]);
+    let conflict_b = function(0x80, vec![store(StoreKind::Ref, param(0), 0, param(1))]);
+    let conflict_move = function(
+        0x90,
+        vec![set(
+            Var::Local(0),
+            load(Scalar::I32, load(Scalar::U64, param(0), 0), 0x18),
+        )],
+    );
+
+    let mut project = read_thrice(
+        project,
+        &[
+            enum_ctor,
+            enum_move,
+            unreached_ctor,
+            conflict_a,
+            conflict_b,
+            conflict_move,
+        ],
+    );
+    assert_eq!(
+        project.field(ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+
+    let ctor_sig = |ty: TypeKey| Signature {
+        params: vec![
+            Param {
+                kind: Kind::Pointer,
+                cells: 1,
+            },
+            Param {
+                kind: Kind::Object(ty.to_string()),
+                cells: 1,
+            },
+        ],
+        ..Signature::default()
+    };
+    project
+        .signatures
+        .insert(FunctionKey::new(PROGRAM, 0x40), ctor_sig(DICT));
+    project
+        .signatures
+        .insert(FunctionKey::new(PROGRAM, 0x60), ctor_sig(DICT));
+    project
+        .signatures
+        .insert(FunctionKey::new(PROGRAM, 0x70), ctor_sig(DICT));
+    project
+        .signatures
+        .insert(FunctionKey::new(PROGRAM, 0x80), ctor_sig(OTHER));
+
+    settle_again(&mut project);
+
+    assert_eq!(
+        project.field(ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+    // Value-struct field never dereferenced stays `Kind::Pointer`.
+    assert_eq!(
+        project.field(UNREACHED, 0).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+    // Conflicting unrelated classes stored into `f_0` stay `Kind::Pointer`.
+    assert_eq!(
+        project.field(CONFLICT, 0).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+}
+
+#[test]
+fn invoke_delegate_does_not_mark_field_raw_dereferenced() {
+    let invoke = |arg: Expr| Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "invoke_delegate".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![arg],
+        returns: Some(0),
+    };
+    let body = vec![
+        set(Var::Local(0), made()),
+        // f_8: directly invoked via `invoke_delegate` -> `System.Delegate`, not `raw_derefed`.
+        store(StoreKind::Ref, local(0), 8, param(1)),
+        Stmt::Eval(invoke(load(Scalar::U64, local(0), 8))),
+        // f_10 and f_18: merged through a multi-assigned local `local_1`, then invoked via
+        // `invoke_delegate` -> neither is `raw_derefed`, so both promote to `System.Object`.
+        store(StoreKind::Ref, local(0), 0x10, param(1)),
+        store(StoreKind::Ref, local(0), 0x18, param(1)),
+        set(Var::Local(1), load(Scalar::U64, local(0), 0x10)),
+        set(Var::Local(1), load(Scalar::U64, local(0), 0x18)),
+        Stmt::Eval(invoke(local(1))),
+    ];
+    let mut project = read_twice(classes(), &[function(0x40, body)]);
+    assert!(!project.rows.raw_derefed.contains(&(MADE, 8)));
+    assert!(!project.rows.raw_derefed.contains(&(MADE, 0x10)));
+    assert!(!project.rows.raw_derefed.contains(&(MADE, 0x18)));
+    apply_stated_fields(&mut project);
+    let kind = |offset: u32| project.field(MADE, offset).map(|f| f.kind.clone());
+    assert_eq!(kind(8), Some(Kind::Object("System.Delegate".to_owned())));
+    assert_eq!(kind(0x10), Some(Kind::Object("System.Object".to_owned())));
+    assert_eq!(kind(0x18), Some(Kind::Object("System.Object".to_owned())));
+}

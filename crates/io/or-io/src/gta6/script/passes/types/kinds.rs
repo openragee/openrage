@@ -10,6 +10,9 @@ pub(super) const OBJECT: &str = "System.Object";
 /// The .NET non-generic enumerator interface.
 pub(super) const IENUMERATOR: &str = "System.Collections.IEnumerator";
 
+/// The .NET delegate base type.
+pub(super) const DELEGATE: &str = "System.Delegate";
+
 /// A managed heap reference of no concrete class (`object` in C#).
 pub(super) fn object_kind() -> Kind {
     Kind::Object(OBJECT.to_owned())
@@ -18,6 +21,24 @@ pub(super) fn object_kind() -> Kind {
 /// An enumerator reference (`IEnumerator` in C#).
 pub(super) fn enumerator_kind() -> Kind {
     Kind::Object(IENUMERATOR.to_owned())
+}
+
+/// A delegate reference (`System.Delegate` in C#).
+pub(super) fn delegate_kind() -> Kind {
+    Kind::Object(DELEGATE.to_owned())
+}
+
+/// Whether a resolved builtin path is `System.Delegate` or `System.MulticastDelegate` `Combine`, `Remove`, or `RemoveAll`.
+pub(super) fn delegate_combine_or_remove(path: &str) -> bool {
+    let mut parts = path.rsplit('.');
+    let Some(method) = parts.next() else {
+        return false;
+    };
+    let Some(ty) = parts.next() else {
+        return false;
+    };
+    matches!(ty, "Delegate" | "MulticastDelegate")
+        && matches!(method, "Combine" | "Remove" | "RemoveAll")
 }
 
 /// What the evidence so far says a one-cell value is.
@@ -484,6 +505,15 @@ pub(super) fn native_lat(ty: &NativeType, handles: bool) -> Lat {
 pub(super) fn native_wide(ty: &NativeType) -> Kind {
     match (&ty.kind, ty.cells) {
         (Kind::Vector | Kind::Handle, 2) => ty.kind.clone(),
+        _ => Kind::Unknown,
+    }
+}
+
+/// What a multi-cell kind stated by a signature or virtual slot is when its cell count matches `cells`.
+pub(super) fn wide_named(kind: &Kind, cells: u32) -> Kind {
+    match kind {
+        Kind::Handle | Kind::Vector if cells == 2 => kind.clone(),
+        Kind::Value { cells: n, .. } if *n == cells => kind.clone(),
         _ => Kind::Unknown,
     }
 }

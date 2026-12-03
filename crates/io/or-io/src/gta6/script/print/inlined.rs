@@ -151,7 +151,7 @@ impl<'a> Writer<'a> {
         };
         let head = format!(
             "foreach ({} {} in {})",
-            self.declared_type(*target),
+            self.foreach_item_type(*target, source, body),
             self.var(*target),
             self.value(source)
         );

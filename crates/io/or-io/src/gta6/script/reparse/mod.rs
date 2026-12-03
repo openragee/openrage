@@ -2617,7 +2617,7 @@ fn takes(taken: &Stmt, asked: Option<&Expr>) -> bool {
 }
 
 /// The call that fills the variables the statements before it only made zero, where `parts` are those and it: `F(out T x)`.
-fn filled(parts: &[Stmt]) -> Option<&Stmt> {
+fn filled(parts: &[Stmt], native_only: bool) -> Option<&Stmt> {
     let (call, zeroed) = parts.split_last()?;
     if zeroed.is_empty() {
         return None;
@@ -2627,7 +2627,7 @@ fn filled(parts: &[Stmt]) -> Option<&Stmt> {
             return None;
         };
         let empty = is_zero(value) || matches!(under_wide(value), Expr::ZeroSlots(_));
-        if !empty || !fills(call, *target) {
+        if !empty || !fills(call, *target, native_only) {
             return None;
         }
     }
@@ -2635,14 +2635,28 @@ fn filled(parts: &[Stmt]) -> Option<&Stmt> {
 }
 
 /// Whether `call` hands the address of `var` to a parameter its callee only fills.
-fn fills(call: &Stmt, var: Var) -> bool {
+fn fills(call: &Stmt, var: Var, native_only: bool) -> bool {
+    let handed = Expr::AddrOf { var, cell: 0 };
     let mut found = false;
     call.each_expr(&mut |top| {
         top.walk(&mut |node| {
-            found |= matches!(
-                node,
-                Expr::Sugar { kind: ExprSugar::Out, e: held } if **held == Expr::AddrOf { var, cell: 0 }
-            );
+            if native_only {
+                if let Expr::Call {
+                    callee: Callee::Native { .. },
+                    args,
+                    ..
+                } = node
+                {
+                    found |= args.iter().any(|arg| {
+                        matches!(arg, Expr::Sugar { kind: ExprSugar::Out, e } if **e == handed)
+                    });
+                }
+            } else {
+                found |= matches!(
+                    node,
+                    Expr::Sugar { kind: ExprSugar::Out, e: held } if **held == handed
+                );
+            }
         });
     });
     found
@@ -3602,7 +3616,14 @@ impl Held<'_> {
             Expr::ByteOffset { addr, offset } => match &**offset {
                 Expr::Const(c) if c.bits == 0 => self.sk(addr, d)?,
                 Expr::Const(c) if c.bits <= u64::from(u32::MAX) => {
-                    Sk::Op("&", vec![self.place(addr, c.bits as u32, false, d)?])
+                    let addr_of = Sk::Op("&", vec![self.place(addr, c.bits as u32, false, d)?]);
+                    if self.sharp() {
+                        let called =
+                            call("byte_offset", vec![self.sk(addr, d)?, self.sk(offset, d)?]);
+                        Sk::Op(EITHER, vec![addr_of, called])
+                    } else {
+                        addr_of
+                    }
                 }
                 _ => call("byte_offset", vec![self.sk(addr, d)?, self.sk(offset, d)?]),
             },
@@ -3835,10 +3856,18 @@ impl Held<'_> {
             }
             // The rest the source level writes as the form of old does, a method by the name the
             // printer writes it under.
-            (ExprSugar::Method, Expr::Call { callee, args, .. }) if !args.is_empty() => called(
-                member(self.sk(&args[0], d)?, &self.called_name(callee)),
-                self.list(&args[1..], d)?,
-            ),
+            (ExprSugar::Method, Expr::Call { callee, args, .. }) if !args.is_empty() => {
+                let receiver = match under_wide(&args[0]) {
+                    Expr::AddrOf { var, cell: 0 } if super::print::is_value_builtin(callee) => {
+                        Sk::Name(self.var(*var))
+                    }
+                    _ => self.sk(&args[0], d)?,
+                };
+                called(
+                    member(receiver, &self.called_name(callee)),
+                    self.list(&args[1..], d)?,
+                )
+            }
             // A static property of the runtime's own types, by the type that declares it.
             (
                 ExprSugar::Property,
@@ -4789,7 +4818,7 @@ impl Held<'_> {
         }
         if let tree::Group::Out = kind {
             let call = match self.on(Pass::RefOut) {
-                true => filled(parts),
+                true => filled(parts, self.sharp()),
                 false => None,
             };
             return self.simples(call.map_or(parts, std::slice::from_ref), out, d);

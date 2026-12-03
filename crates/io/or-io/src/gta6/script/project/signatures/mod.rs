@@ -156,6 +156,28 @@ pub fn of_function_read(project: &mut Project, f: &cfg::Function, first: FirstRe
             }
         }
         open.backs = truth_backs(f, &reader, &body);
+    } else if head.returns == Returns::Cells {
+        let found = returned_cells(f, project, &body, returns);
+        let waits = !found.from.is_empty() || found.kind.is_none();
+        match (found.dead, waits) {
+            (true, _) => {}
+            (false, true) => {
+                open.live = true;
+                if !open.wide {
+                    open.returned = found.from.iter().copied().collect();
+                } else if !found.from.is_empty() {
+                    let mut all: BTreeSet<FunctionKey> = open.returned.iter().copied().collect();
+                    all.extend(found.from.iter().copied());
+                    open.returned = all.into_iter().collect();
+                }
+                result = found.kind.clone().unwrap_or(Kind::Unknown);
+            }
+            (false, false) => {
+                if let Some(kind) = found.kind {
+                    result = kind;
+                }
+            }
+        }
     }
 
     let groups = body.groups();
@@ -1124,6 +1146,223 @@ fn returned(f: &cfg::Function, reader: &Reader<'_>) -> Found {
     found
 }
 
+/// The cell count of a concrete multi-cell kind (`Vector`, `Handle`, or `Value` of 2+ cells).
+pub(super) fn wide_cells_of(kind: &Kind) -> Option<u32> {
+    match kind {
+        Kind::Vector | Kind::Handle => Some(2),
+        Kind::Value { ty, cells } if *cells >= 2 && !ty.is_empty() => Some(*cells),
+        _ => None,
+    }
+}
+
+/// The concrete multi-cell kind `head` states for `var` matching `want` cells (or any 2+ cells when `want == 0`).
+fn var_wide_kind(head: &Head, var: Var, want: u32) -> Option<Kind> {
+    if let Some(info) = head.vars.get(&var) {
+        if let Some(cells) = wide_cells_of(&info.kind) {
+            if want == 0 || cells == want {
+                return Some(info.kind.clone());
+            }
+        }
+    }
+    if let Some(Some((ty, cells))) = head.value_types.get(&var) {
+        if ty.builtin().is_none() && *cells >= 2 && (want == 0 || *cells == want) {
+            return Some(Kind::Value {
+                ty: ty.to_string(),
+                cells: *cells,
+            });
+        }
+    }
+    None
+}
+
+/// The owner type of a non-static receiver for `own`, from `members` or a unique vtable slot owner in `project.types`.
+fn receiver_owner(project: &Project, own: FunctionKey) -> Option<TypeKey> {
+    if let Some(member) = project.members.get(&own).filter(|m| !m.is_static) {
+        return Some(member.owner);
+    }
+    let mut found: Option<TypeKey> = None;
+    for (ty, facts) in &project.types {
+        if facts.slots.values().any(|f| *f == own) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(*ty);
+        }
+    }
+    found
+}
+
+/// Unwraps constant `ByteOffset`s around `addr` into `offset`.
+fn fold_byte_offset(mut addr: &Expr, offset: u32) -> (&Expr, Option<u32>) {
+    let mut at = Some(offset);
+    for _ in 0..8 {
+        let Expr::ByteOffset {
+            addr: inner,
+            offset: by,
+        } = handed(addr)
+        else {
+            break;
+        };
+        let by = match handed(by) {
+            Expr::Const(c) => u32::try_from(c.bits).ok(),
+            _ => None,
+        };
+        at = at.zip(by).and_then(|(a, b)| a.checked_add(b));
+        addr = inner;
+    }
+    (addr, at)
+}
+
+/// What a multi-cell expression evaluates to (`Vector`, `Handle`, or `Value` of matching cells).
+#[allow(clippy::too_many_arguments)]
+fn wide_expr(
+    e: &Expr,
+    head: &Head,
+    project: &Project,
+    owner: Option<TypeKey>,
+    groups: &BTreeMap<u32, (u32, bool)>,
+    vars: &HashMap<Var, Found>,
+    returns: u32,
+    depth: u32,
+) -> Found {
+    if depth > MAX_DEPTH {
+        return Found::dead();
+    }
+    let d = depth + 1;
+    match e {
+        Expr::Sugar { e: inner, .. } => {
+            wide_expr(inner, head, project, owner, groups, vars, returns, d)
+        }
+        Expr::Vector3(_) if returns == 0 || returns == 2 => Found::of(Kind::Vector),
+        Expr::GuidEmpty if returns == 0 || returns == 2 => Found::of(Kind::Handle),
+        Expr::ZeroSlots(cells) if *cells >= 2 && (returns == 0 || *cells == returns) => {
+            Found::default()
+        }
+        Expr::Select { then, els, .. } => {
+            let mut found = wide_expr(then, head, project, owner, groups, vars, returns, d);
+            found.join(&wide_expr(
+                els, head, project, owner, groups, vars, returns, d,
+            ));
+            found
+        }
+        Expr::Var(var) => {
+            if let Some(kind) = var_wide_kind(head, *var, returns) {
+                return Found::of(kind);
+            }
+            vars.get(var).cloned().unwrap_or_else(Found::dead)
+        }
+        Expr::Cells(items) => match run(items) {
+            Some((first, 2))
+                if (returns == 0 || returns == 2) && groups.get(&first) == Some(&(2, true)) =>
+            {
+                Found::of(Kind::Handle)
+            }
+            _ => Found::dead(),
+        },
+        Expr::LoadBytes {
+            addr,
+            offset,
+            bytes,
+        } => {
+            let cells = bytes.div_ceil(8);
+            if cells < 2 || (returns != 0 && cells != returns) {
+                return Found::dead();
+            }
+            let (base_addr, total_offset) = fold_byte_offset(addr, *offset);
+            match handed(base_addr) {
+                Expr::AddrOf { var, cell: 0 } if total_offset == Some(0) => {
+                    var_wide_kind(head, *var, cells).map_or_else(Found::dead, Found::of)
+                }
+                Expr::Var(Var::Param(0)) => {
+                    let Some((owner, at)) = owner.zip(total_offset) else {
+                        return Found::dead();
+                    };
+                    let field = project
+                        .field(owner, at)
+                        .filter(|f| f.bytes == *bytes && wide_cells_of(&f.kind) == Some(cells));
+                    field.map_or_else(Found::dead, |f| Found::of(f.kind.clone()))
+                }
+                _ => Found::dead(),
+            }
+        }
+        Expr::Call {
+            callee,
+            returns: call_returns,
+            ..
+        } => {
+            let ok_cells = call_returns.is_none_or(|c| c >= 2 && (returns == 0 || c == returns));
+            match (key_of(head.program, callee), callee) {
+                (Some(key), _) if ok_cells => Found {
+                    from: BTreeSet::from([key]),
+                    ..Found::default()
+                },
+                (None, Callee::Intrinsic { name, .. })
+                    if name.starts_with("packed_vector_")
+                        && *call_returns == Some(2)
+                        && (returns == 0 || returns == 2) =>
+                {
+                    Found::of(Kind::Vector)
+                }
+                _ => Found::dead(),
+            }
+        }
+        _ => Found::dead(),
+    }
+}
+
+/// What the cells a function of several returned cells hands back are, by its own code.
+fn returned_cells(f: &cfg::Function, project: &Project, body: &Body, returns: u32) -> Found {
+    let head = &f.head;
+    let own = FunctionKey::new(head.program, head.at);
+    let groups = body.groups();
+    let owner = receiver_owner(project, own);
+    let sealed = |var: Var| match var {
+        Var::Local(n) => body.lowest_local.is_none_or(|low| n < low),
+        Var::Value { .. } | Var::Stack { .. } => !body.addressed.contains(&var),
+        Var::Param(_) | Var::Global { .. } => false,
+    };
+    let mut sets: Vec<(Var, &Expr)> = Vec::new();
+    for stmt in f.cfg.blocks.iter().flat_map(|block| &block.stmts) {
+        match stmt {
+            Stmt::Assign { target, value } => sets.push((*target, value)),
+            Stmt::AssignMany { targets, values } => {
+                sets.extend(targets.iter().copied().zip(values));
+            }
+            _ => {}
+        }
+    }
+    sets.retain(|(target, _)| sealed(*target));
+    let mut vars: HashMap<Var, Found> = HashMap::new();
+    for (target, _) in &sets {
+        vars.entry(*target).or_default();
+    }
+    let mut moving = true;
+    for _ in 0..ROUNDS {
+        moving = false;
+        for (target, value) in &sets {
+            let given = wide_expr(value, head, project, owner, &groups, &vars, returns, 0);
+            if let Some(held) = vars.get_mut(target) {
+                moving |= held.join(&given);
+            }
+        }
+        if !moving {
+            break;
+        }
+    }
+    if moving {
+        vars.clear();
+    }
+    let mut found = Found::default();
+    for block in &f.cfg.blocks {
+        if let Terminator::Return(Some(e)) = &block.term {
+            found.join(&wide_expr(
+                e, head, project, owner, &groups, &vars, returns, 0,
+            ));
+        }
+    }
+    found
+}
+
 /// The results a function of one returned cell hands on, where every `return` is zero, one, a truth, or such a result, and some `return` hands one on.
 // ⚠ What a variable returned holds counts only where nothing but its assignments writes it, as
 // the reader has it; a slot's result only as the call yields it, one cell.
@@ -1516,7 +1755,7 @@ fn run(items: &[Expr]) -> Option<(u32, u32)> {
 /// What a function that waits on nothing returns, by its signature; one the project does not hold returns what nothing knows.
 fn stated(project: &Project, function: &FunctionKey) -> Found {
     match project.signatures.get(function) {
-        Some(held) if held.returns == 1 && held.result != Kind::Unknown => {
+        Some(held) if held.returns >= 1 && held.result != Kind::Unknown => {
             Found::of(held.result.clone())
         }
         _ => Found::dead(),
@@ -1604,10 +1843,17 @@ fn results(
         }
         if waits.live {
             let found = kinds.get(key).filter(|found| !found.dead && !unsettled);
-            let kind = found.and_then(|found| {
-                let kind = resolved(project, found).or_else(|| shared.read_as(key, found));
-                let kind = kind.or_else(|| shared.line_read_as(key, found));
-                kind.filter(|kind| holds(kind, found))
+            let returns = project.signatures.get(key).map(|held| held.returns);
+            let kind = found.and_then(|found| match returns {
+                Some(1) => {
+                    let kind = resolved(project, found).or_else(|| shared.read_as(key, found));
+                    let kind = kind.or_else(|| shared.line_read_as(key, found));
+                    kind.filter(|kind| wide_cells_of(kind).is_none() && holds(kind, found))
+                }
+                Some(cells) if cells >= 2 => {
+                    resolved(project, found).filter(|kind| wide_cells_of(kind) == Some(cells))
+                }
+                _ => None,
             });
             if let Some(held) = project.signatures.get_mut(key) {
                 held.result = kind.unwrap_or(Kind::Unknown);

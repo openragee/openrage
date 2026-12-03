@@ -1264,3 +1264,278 @@ fn enumerator_variables_with_movenext_or_current_become_ienumerator() {
     assert_eq!(kind_of(&f, Var::Local(1)), ienumerator);
     assert_eq!(kind_of(&f, Var::Local(2)), object(THING));
 }
+
+#[test]
+fn alloc_managed_and_this_copies_resist_boundary_and_raw_copy_compare_poisoning() {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::project::{Member, TypeFacts};
+
+    let mut project = Project::default();
+    project.types.insert(TypeKey(0xAA), TypeFacts::default());
+    project.types.insert(TypeKey(0xBB), TypeFacts::default());
+    project.fields.insert(
+        TypeKey(0xAA),
+        vec![FieldFacts {
+            offset: 0x8,
+            bytes: 8,
+            kind: Kind::Pointer,
+        }],
+    );
+    let own = FunctionKey::new(0x1122_3344, 0);
+    project.members.insert(
+        own,
+        Member {
+            owner: TypeKey(0xAA),
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+    let mut f = function(vec![
+        // Allocated managed local mixed across two unrelated classes, stored into `void* f_8`,
+        // copied to/from a raw pointer, and compared with a raw pointer -> stays System.Object.
+        set(0, made(THING)),
+        set(0, made(OTHER)),
+        store(StoreKind::Ref, param(0), 0x8, local(0)),
+        set(
+            1,
+            Expr::AddrOf {
+                var: Var::Local(5),
+                cell: 0,
+            },
+        ),
+        set(
+            2,
+            Expr::Binary {
+                op: BinOp::Eq,
+                at: Kind::U64,
+                l: Box::new(local(0)),
+                r: Box::new(local(1)),
+            },
+        ),
+        set(1, local(0)),
+        // Copy of managed `this` (`Param(0)`) mixed with an unrelated class + field load -> stays System.Object.
+        set(3, param(0)),
+        set(3, made(OTHER)),
+        set(4, load(Scalar::I32, local(3), 0x8)),
+    ]);
+    let names = Names::default();
+    run_in(&mut f, &kinded(&names, &project), &mut Stats::default());
+
+    assert_eq!(kind_of(&f, Var::Param(0)), object(THING));
+    assert_eq!(kind_of(&f, Var::Local(0)), object("System.Object"));
+    assert_eq!(kind_of(&f, Var::Local(1)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Local(3)), object("System.Object"));
+}
+
+#[test]
+fn value_type_state_machine_movenext_reads_captured_this_field_layout() {
+    use crate::gta6::script::class::Role;
+    use crate::gta6::script::project::{Member, TypeFacts};
+
+    let sm = TypeKey(0x5555);
+    let outer = TypeKey(0xAA);
+    let mut project = Project::default();
+    project.types.insert(outer, TypeFacts::default());
+    project.types.insert(
+        sm,
+        TypeFacts {
+            flags: 0x04, // value struct (async state machine)
+            byte_size: 40,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        sm,
+        vec![FieldFacts {
+            offset: 0x20,
+            bytes: 8,
+            kind: object(THING),
+        }],
+    );
+    project.fields.insert(
+        outer,
+        vec![FieldFacts {
+            offset: 0x8,
+            bytes: 4,
+            kind: Kind::F32,
+        }],
+    );
+    let own = FunctionKey::new(0x1122_3344, 0);
+    project.members.insert(
+        own,
+        Member {
+            owner: sm,
+            role: Role::Step,
+            is_static: false,
+            slot: None,
+        },
+    );
+    let mut f = function(vec![
+        set(10, load(Scalar::U64, param(0), 0x20)),
+        set(11, load(Scalar::U64, local(10), 0x8)),
+    ]);
+    let names = Names::default();
+    run_in(&mut f, &kinded(&names, &project), &mut Stats::default());
+
+    // `p0` stays a raw pointer to the value struct; `local_10` gets the captured outer class!
+    assert_eq!(kind_of(&f, Var::Param(0)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Local(10)), object(THING));
+}
+
+#[test]
+fn invoke_delegate_and_delegate_combine_remove_type_as_system_delegate() {
+    let delegate = object("System.Delegate");
+    let combine = |a: Expr, b: Expr| Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Combine".to_owned(),
+            ty: 2,
+            method: 1,
+        },
+        args: vec![a, b],
+        returns: Some(1),
+    };
+    let remove = |a: Expr, b: Expr| Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Remove".to_owned(),
+            ty: 2,
+            method: 2,
+        },
+        args: vec![a, b],
+        returns: Some(1),
+    };
+    let mut f = function(vec![
+        // Target of `invoke_delegate` -> System.Delegate.
+        Stmt::Eval(intrinsic("invoke_delegate", vec![param(0), int(1)], 0)),
+        // Args and result of `System.Delegate.Combine` / `Remove` -> System.Delegate.
+        set(0, combine(param(1), param(2))),
+        set(1, remove(local(0), param(3))),
+        // Concrete delegate class stays concrete when invoked or passed to Combine.
+        set(2, made(THING)),
+        Stmt::Eval(intrinsic("invoke_delegate", vec![local(2)], 0)),
+        set(2, combine(local(2), param(1))),
+    ]);
+    let names = Names::default();
+    run_in(
+        &mut f,
+        &kinded(&names, Project::empty()),
+        &mut Stats::default(),
+    );
+
+    assert_eq!(kind_of(&f, Var::Param(0)), delegate);
+    assert_eq!(kind_of(&f, Var::Param(1)), delegate);
+    assert_eq!(kind_of(&f, Var::Param(2)), delegate);
+    assert_eq!(kind_of(&f, Var::Param(3)), delegate);
+    assert_eq!(kind_of(&f, Var::Local(0)), delegate);
+    assert_eq!(kind_of(&f, Var::Local(1)), delegate);
+    assert_eq!(kind_of(&f, Var::Local(2)), object(THING));
+}
+
+#[test]
+fn wide_kind_and_arg_reads_use_signatures_slot_results_and_cell_offset_alignment() {
+    use crate::gta6::script::project::TypeFacts;
+
+    let mut project = Project::default();
+    let owner = TypeKey(0xAA);
+    let local_fn = FunctionKey::new(0x1122_3344, 0x200);
+    let slot_fn = FunctionKey::new(0x1122_3344, 0x300);
+    let mut owner_facts = TypeFacts::default();
+    owner_facts.slots.insert(5, slot_fn);
+    project.types.insert(owner, owner_facts);
+    project.signatures.insert(
+        local_fn,
+        Signature {
+            params: vec![
+                // Unmerged 1-cell params for a 2-cell value, followed by a typed bool param!
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Bool,
+                    cells: 1,
+                },
+            ],
+            returns: 2,
+            result: Kind::Handle,
+        },
+    );
+    project.slot_results.insert(slot_fn, Kind::Vector);
+    project.slot_params.insert(
+        slot_fn,
+        vec![
+            Param {
+                kind: Kind::Unknown,
+                cells: 1,
+            },
+            Param {
+                kind: Kind::Unknown,
+                cells: 1,
+            },
+            Param {
+                kind: Kind::Unknown,
+                cells: 1,
+            },
+            Param {
+                kind: Kind::F32,
+                cells: 1,
+            },
+        ],
+    );
+
+    let mut f = function(vec![
+        set(
+            0,
+            Expr::Call {
+                callee: Callee::Local {
+                    at: 0x200,
+                    name: "func_000200".to_owned(),
+                },
+                args: vec![Expr::GuidEmpty, param(0)],
+                returns: Some(2),
+            },
+        ),
+        set(
+            2,
+            Expr::Call {
+                callee: Callee::Virtual {
+                    class: THING.to_owned(),
+                    method: "Method_5".to_owned(),
+                    ty: THING.to_owned(),
+                    slot: 5,
+                },
+                args: vec![param(1), local(0), param(2)],
+                returns: Some(2),
+            },
+        ),
+    ]);
+    f.head.vars.insert(
+        Var::Local(0),
+        VarInfo {
+            width: Width::Cells,
+            kind: Kind::Aggregate(2),
+            ..VarInfo::new(Width::Cells)
+        },
+    );
+    f.head.vars.insert(
+        Var::Local(2),
+        VarInfo {
+            width: Width::Cells,
+            kind: Kind::Aggregate(2),
+            ..VarInfo::new(Width::Cells)
+        },
+    );
+    let names = Names::default();
+    run_in(&mut f, &kinded(&names, &project), &mut Stats::default());
+
+    assert_eq!(kind_of(&f, Var::Local(0)), Kind::Handle);
+    assert_eq!(kind_of(&f, Var::Local(2)), Kind::Vector);
+    // Despite `Expr::GuidEmpty` (2 cells) facing two unmerged 1-cell params, `param(0)` at cell 2
+    // still gets `Kind::Bool`, and `param(2)` at cell 3 of the virtual call still gets `Kind::F32`.
+    assert_eq!(kind_of(&f, Var::Param(0)), Kind::Bool);
+    assert_eq!(kind_of(&f, Var::Param(2)), Kind::F32);
+}

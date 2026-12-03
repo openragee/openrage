@@ -125,7 +125,14 @@ fn the_table_reads_a_member_by_the_overloads_that_take_its_arguments() {
         Some(Reading::Virtual)
     );
     // A value type's own method, an object's accessor.
-    assert_eq!(reading("System.DateTime.AddTicks", 2), None);
+    assert_eq!(
+        reading("System.DateTime.AddTicks", 2),
+        Some(Reading::ValueMethod)
+    );
+    assert_eq!(
+        reading("System.Int32.GetHashCode", 1),
+        Some(Reading::ValueMethod)
+    );
     assert_eq!(reading(&format!("{queue}.get_Count"), 1), None);
     // A type or a member the table does not hold, and a path of no type.
     assert_eq!(reading("type_8000003E.Method_4", 1), None);
@@ -353,4 +360,59 @@ fn unsubclassed_builtin_virtual_methods_rewrite_on_globals_and_round_trip() {
     run(&mut f_sub, &cx_sub, &mut Stats::default());
     assert!(!on_receiver(&f_sub.body, "System.Random.Next"));
     assert!(!on_receiver(&f_sub.body, "System.Random.NextDouble"));
+}
+
+#[test]
+fn value_type_builtin_instance_methods_rewrite_on_cell0_addrof_receiver() {
+    let p1_addr = Expr::AddrOf {
+        var: Var::Param(1),
+        cell: 0,
+    };
+    let cell1_addr = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 1,
+    };
+    let body = vec![
+        assign(
+            Var::Local(0),
+            builtin("System.Int32.GetHashCode", vec![p1_addr.clone()], 1),
+        ),
+        assign(
+            Var::Local(1),
+            builtin("System.Guid.ToString", vec![address(0)], 1),
+        ),
+        assign(
+            Var::Local(1),
+            builtin("System.Double.CompareTo", vec![address(0), local(1)], 1),
+        ),
+        // Non-zero cell offset and non-address receiver stay static calls.
+        assign(
+            Var::Local(1),
+            builtin("System.Int32.GetHashCode", vec![cell1_addr], 1),
+        ),
+        assign(
+            Var::Local(1),
+            builtin("System.UInt64.GetHashCode", vec![p(1)], 1),
+        ),
+    ];
+    let done = ran(&body, Options::default());
+    assert!(on_receiver(&done[..3], "System.Int32.GetHashCode"));
+    assert!(on_receiver(&done[..3], "System.Guid.ToString"));
+    assert!(on_receiver(&done[..3], "System.Double.CompareTo"));
+    assert!(!on_receiver(&done[3..], "System.Int32.GetHashCode"));
+    assert!(!on_receiver(&done[3..], "System.UInt64.GetHashCode"));
+    // Receiver stays `Expr::AddrOf { var: Param(1), cell: 0 }` inside the wrapped call.
+    assert!(matches!(
+        &done[0],
+        Stmt::Simple(ir::Stmt::Assign {
+            value: Expr::Sugar {
+                kind: ExprSugar::Method,
+                e,
+            },
+            ..
+        }) if matches!(
+            &**e,
+            Expr::Call { args, .. } if args.first() == Some(&p1_addr)
+        )
+    ));
 }

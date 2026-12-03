@@ -1,7 +1,8 @@
 use super::*;
 use crate::gta6::script::class::Role;
 use crate::gta6::script::ir::{
-    BinOp, Const, ExprSugar, Head, Returns, Scalar, Stmt, StoreKind, Var, VarInfo, VmType, Width,
+    BinOp, Const, ExprSugar, FunctionKey, Head, Returns, Scalar, Stmt, StoreKind, Var, VarInfo,
+    VmType, Width,
 };
 use crate::gta6::script::listing::Import;
 use crate::gta6::script::project::TypeFacts;
@@ -1785,4 +1786,487 @@ class type_PureSync
     // Pure non-async class keeps class-level `unsafe`.
     assert!(made.contains("\nunsafe class type_PureSync\n"), "{made}");
     assert!(made.contains("\n    void Run()\n"), "{made}");
+}
+
+#[test]
+fn four_byte_non_enum_structs_emit_conversion_operators_and_reparse() {
+    use crate::gta6::script::reparse::{agrees_file, agrees_members, unfiled};
+
+    let hash_key = TypeKey(0xAA10);
+    let wide_key = TypeKey(0xAA20);
+    let enum_key = TypeKey(0xAA30);
+
+    let mut hash_struct = class(hash_key.0, ClassKind::Struct);
+    hash_struct.fields = vec![field(0, 4, Kind::U32, false)];
+    let getter = function(
+        0x40,
+        1,
+        Returns::Cell,
+        vec![tree::Stmt::Return(Some(Expr::sugar(
+            ExprSugar::Field { owner: hash_key },
+            load(Scalar::U32, 0),
+        )))],
+    );
+    hash_struct.methods = vec![member(Role::Getter, false, getter.clone())];
+
+    let mut wide_struct = class(wide_key.0, ClassKind::Struct);
+    wide_struct.fields = vec![field(0, 12, Kind::Unknown, false)];
+
+    let mut enum_with_field = class(enum_key.0, ClassKind::Enum);
+    enum_with_field.fields = vec![field(0, 4, Kind::I32, false)];
+
+    let free_fn = function(0x10, 1, Returns::Void, vec![tree::Stmt::Return(None)]);
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![hash_struct, wide_struct, enum_with_field],
+        functions: vec![Method::free(free_fn.clone())],
+        front: None,
+    };
+
+    let mut project = Project::default();
+    project.types.insert(
+        hash_key,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        wide_key,
+        TypeFacts {
+            byte_size: 12,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        enum_key,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x08,
+            constants: vec![0, 1],
+            ..TypeFacts::default()
+        },
+    );
+
+    let mut names = Names::default();
+    names.types.insert(hash_key.0, "HashString".to_owned());
+    names.types.insert(wide_key.0, "WideStruct".to_owned());
+    names.types.insert(enum_key.0, "FourByteEnum".to_owned());
+    names
+        .functions
+        .insert(FunctionKey::new(PROGRAM, 0x40), "get_Value".to_owned());
+
+    let options = Options::default();
+    let text = file(&unit, &names, &project, options).text;
+    for expected in [
+        "    public static implicit operator HashString(int v) => default;",
+        "    public static implicit operator HashString(uint v) => default;",
+        "    public static implicit operator HashString(Cell v) => default;",
+        "    public static implicit operator Cell(HashString v) => default;",
+        "    public static explicit operator int(HashString v) => default;",
+        "    public static explicit operator uint(HashString v) => default;",
+    ] {
+        assert!(
+            text.lines().any(|l| l == expected),
+            "missing `{expected}` in:\n{text}"
+        );
+    }
+    assert!(!text.contains("operator WideStruct("), "{text}");
+    assert!(!text.contains("operator FourByteEnum("), "{text}");
+
+    // Baseline (non-sharp) mode omits synthetic operators.
+    let old = file(&unit, &names, &project, Options::baseline()).text;
+    assert!(!old.contains("operator HashString("), "{old}");
+
+    // Reparse round-trip cleanly ignores synthetic operators on structs.
+    let parsed = unfiled(&text).expect("unfiled must parse file with 4-byte struct operators");
+    assert_eq!(parsed.program, "program_1234ABCD");
+    let file_read =
+        agrees_file(&text, &names, &[&free_fn], options, &project).expect("agrees_file must read");
+    assert!(file_read.iter().all(Result::is_ok), "{file_read:?}\n{text}");
+    let members_read = agrees_members(&text, &[(&getter, None)], &names, options, &project);
+    assert!(
+        members_read.iter().all(Result::is_ok),
+        "{members_read:?}\n{text}"
+    );
+}
+
+#[test]
+fn delegate_classes_emit_combine_and_remove_operators_and_reparse() {
+    use crate::gta6::script::reparse::{agrees_file, unfiled};
+
+    let del_key = TypeKey(0xBB10);
+    let mut del = class(del_key.0, ClassKind::Delegate);
+    del.methods = vec![member(
+        Role::Method,
+        false,
+        function(0x40, 2, Returns::Void, vec![tree::Stmt::Return(None)]),
+    )];
+    let free_fn = function(0x10, 1, Returns::Void, vec![tree::Stmt::Return(None)]);
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![del],
+        functions: vec![Method::free(free_fn.clone())],
+        front: None,
+    };
+
+    let mut names = Names::default();
+    names.types.insert(del_key.0, "OnMissionEvent".to_owned());
+    let project = Project::default();
+    let options = Options::default();
+    let text = file(&unit, &names, &project, options).text;
+
+    for expected in [
+        "    public static OnMissionEvent operator +(OnMissionEvent a, object b) => default;",
+        "    public static OnMissionEvent operator -(OnMissionEvent a, object b) => default;",
+    ] {
+        assert!(
+            text.lines().any(|l| l == expected),
+            "missing `{expected}` in:\n{text}"
+        );
+    }
+
+    let old = file(&unit, &names, &project, Options::baseline()).text;
+    assert!(!old.contains("operator +("), "{old}");
+
+    let parsed = unfiled(&text).expect("unfiled must parse file with delegate operators");
+    assert_eq!(parsed.program, "program_1234ABCD");
+    let file_read =
+        agrees_file(&text, &names, &[&free_fn], options, &project).expect("agrees_file must read");
+    assert!(file_read.iter().all(Result::is_ok), "{file_read:?}\n{text}");
+}
+
+#[test]
+fn cs0115_override_verification_strips_invalid_and_preserves_valid_and_external() {
+    let sys_obj = TypeKey(0x8000_0001);
+    let struct_base = TypeKey(0xCC01);
+    let grand_base = TypeKey(0xCC10);
+    let mid_cls = TypeKey(0xCC20);
+    let leaf_cls = TypeKey(0xCC30);
+    let obj_sub = TypeKey(0xCC40);
+    let struct_sub = TypeKey(0xCC50);
+    let ext_base = TypeKey(0xDD01);
+    let ext_mid = TypeKey(0xCC60);
+    let ext_leaf = TypeKey(0xCC70);
+
+    let typed_fn = |at: u32, ret_kind: Option<Kind>, p1_kind: Option<Kind>| {
+        let returns = match &ret_kind {
+            Some(_) => Returns::Cell,
+            None => Returns::Void,
+        };
+        let params = if p1_kind.is_some() { 2 } else { 1 };
+        let body = match &ret_kind {
+            Some(_) => vec![tree::Stmt::Return(Some(p(0)))],
+            None => vec![tree::Stmt::Return(None)],
+        };
+        let mut f = function(at, params, returns, body);
+        if let Some(kind) = p1_kind {
+            let mut info = VarInfo::new(Width::Cell);
+            info.kind = kind;
+            f.head.vars.insert(Var::Param(1), info);
+        }
+        f
+    };
+
+    let slotted = |slot: u32, overrides: bool, f: tree::Function| Method {
+        slot: Some(slot),
+        overrides,
+        ..member(Role::Method, false, f)
+    };
+
+    let mut project = Project::default();
+    project.types.insert(
+        struct_base,
+        TypeFacts {
+            byte_size: 8,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    let mut set_ret = |at: u32, kind: Kind| {
+        project.signatures.insert(
+            FunctionKey::new(PROGRAM, at),
+            crate::gta6::script::project::Signature {
+                params: Vec::new(),
+                returns: 1,
+                result: kind,
+            },
+        );
+    };
+
+    // GrandBase (higher offset than Leaf on purpose to test emission-order independence):
+    //   virtual Cell Method_5(int p1)
+    //   virtual Cell Method_6()
+    //   void Plain() (non-virtual!)
+    let gb_m5 = slotted(
+        5,
+        false,
+        typed_fn(0x500, Some(Kind::Unknown), Some(Kind::I32)),
+    );
+    let gb_m6 = slotted(6, false, typed_fn(0x510, Some(Kind::Unknown), None));
+    let gb_plain = member(Role::Method, false, typed_fn(0x520, None, None));
+    let mut grand = class(grand_base.0, ClassKind::Class);
+    grand.methods = vec![gb_m5, gb_m6, gb_plain];
+
+    // Mid : GrandBase
+    //   override Cell Method_5(int p1) -> VALID (matches GrandBase virtual)
+    //   override Cell Method_5(Cell p1) -> INVALID (param type mismatch: Cell != int)
+    //   override int Method_6() -> INVALID (return type mismatch: int != Cell)
+    //   override Cell Method_99() -> INVALID (not on GrandBase or object)
+    let mid_m5_ok = slotted(
+        5,
+        true,
+        typed_fn(0x200, Some(Kind::Unknown), Some(Kind::I32)),
+    );
+    let mid_m5_bad = slotted(
+        15,
+        true,
+        typed_fn(0x210, Some(Kind::Unknown), Some(Kind::Unknown)),
+    );
+    let mid_m6_bad = slotted(6, true, typed_fn(0x220, Some(Kind::I32), None));
+    set_ret(0x220, Kind::I32);
+    let mid_m99_bad = slotted(99, true, typed_fn(0x230, Some(Kind::Unknown), None));
+    let mut mid = class(mid_cls.0, ClassKind::Class);
+    mid.base = Some(grand_base);
+    mid.methods = vec![mid_m5_ok, mid_m5_bad, mid_m6_bad, mid_m99_bad];
+
+    // Leaf : Mid (lowest offset -> emitted BEFORE Mid and GrandBase!)
+    //   override Cell Method_5(int p1) -> VALID (chains through Mid to GrandBase virtual)
+    //   override Cell Method_99() -> INVALID (Mid's override was invalid too)
+    //   override void Plain() -> INVALID (GrandBase.Plain is non-virtual)
+    let leaf_m5_ok = slotted(
+        5,
+        true,
+        typed_fn(0x100, Some(Kind::Unknown), Some(Kind::I32)),
+    );
+    let leaf_m99_bad = slotted(99, true, typed_fn(0x110, Some(Kind::Unknown), None));
+    let leaf_plain_bad = slotted(20, true, typed_fn(0x120, None, None));
+    let mut leaf = class(leaf_cls.0, ClassKind::Class);
+    leaf.base = Some(mid_cls);
+    leaf.methods = vec![leaf_m5_ok, leaf_m99_bad, leaf_plain_bad];
+
+    // ObjSub : System.Object
+    //   override string ToString() -> VALID
+    //   override bool Equals(object p1) -> VALID
+    //   override int GetHashCode() -> VALID
+    //   override Cell Method_13(Cell p1) -> INVALID
+    //   override bool Equals(Cell p1) -> INVALID (param type mismatch)
+    let obj_tostring = slotted(1, true, typed_fn(0x300, Some(Kind::String), None));
+    set_ret(0x300, Kind::String);
+    let obj_equals_ok = slotted(
+        2,
+        true,
+        typed_fn(
+            0x310,
+            Some(Kind::Bool),
+            Some(Kind::Object("System.Object".to_owned())),
+        ),
+    );
+    set_ret(0x310, Kind::Bool);
+    let obj_hash = slotted(3, true, typed_fn(0x320, Some(Kind::I32), None));
+    set_ret(0x320, Kind::I32);
+    let obj_m13_bad = slotted(
+        13,
+        true,
+        typed_fn(0x330, Some(Kind::Unknown), Some(Kind::Unknown)),
+    );
+    let obj_equals_bad = slotted(
+        14,
+        true,
+        typed_fn(0x340, Some(Kind::Bool), Some(Kind::Unknown)),
+    );
+    set_ret(0x340, Kind::Bool);
+    let mut obj_sub_cls = class(obj_sub.0, ClassKind::Class);
+    obj_sub_cls.base = Some(sys_obj);
+    obj_sub_cls.methods = vec![
+        obj_tostring,
+        obj_equals_ok,
+        obj_hash,
+        obj_m13_bad,
+        obj_equals_bad,
+    ];
+
+    // StructSub : StructBase (resolved value type -> strip override)
+    let struct_sub_m3 = slotted(3, true, typed_fn(0x380, Some(Kind::Unknown), None));
+    let mut struct_sub_cls = class(struct_sub.0, ClassKind::Class);
+    struct_sub_cls.base = Some(struct_base);
+    struct_sub_cls.methods = vec![struct_sub_m3];
+
+    // ExtMid : ExternalBase & ExtLeaf : ExtMid (external base -> preserve override on both!)
+    let ext_mid_m13 = slotted(
+        13,
+        true,
+        typed_fn(0x400, Some(Kind::Unknown), Some(Kind::Unknown)),
+    );
+    let mut ext_mid_cls = class(ext_mid.0, ClassKind::Class);
+    ext_mid_cls.base = Some(ext_base);
+    ext_mid_cls.methods = vec![ext_mid_m13];
+
+    let ext_leaf_m13 = slotted(
+        13,
+        true,
+        typed_fn(0x410, Some(Kind::Unknown), Some(Kind::Unknown)),
+    );
+    let mut ext_leaf_cls = class(ext_leaf.0, ClassKind::Class);
+    ext_leaf_cls.base = Some(ext_mid);
+    ext_leaf_cls.methods = vec![ext_leaf_m13];
+
+    let mut names = Names::default();
+    names.types.insert(sys_obj.0, "System.Object".to_owned());
+    names.types.insert(struct_base.0, "StructBase".to_owned());
+    names.types.insert(grand_base.0, "GrandBase".to_owned());
+    names.types.insert(mid_cls.0, "Mid".to_owned());
+    names.types.insert(leaf_cls.0, "Leaf".to_owned());
+    names.types.insert(obj_sub.0, "ObjSub".to_owned());
+    names.types.insert(struct_sub.0, "StructSub".to_owned());
+    names.types.insert(ext_base.0, "ExternalBase".to_owned());
+    names.types.insert(ext_mid.0, "ExtMid".to_owned());
+    names.types.insert(ext_leaf.0, "ExtLeaf".to_owned());
+    names
+        .functions
+        .insert(FunctionKey::new(PROGRAM, 0x520), "Plain".to_owned());
+    names.methods.insert((mid_cls, 15), "Method_5".to_owned());
+    names.methods.insert((leaf_cls, 20), "Plain".to_owned());
+    names.methods.insert((obj_sub, 1), "ToString".to_owned());
+    names.methods.insert((obj_sub, 2), "Equals".to_owned());
+    names.methods.insert((obj_sub, 3), "GetHashCode".to_owned());
+    names.methods.insert((obj_sub, 14), "Equals".to_owned());
+
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![
+            leaf,
+            mid,
+            grand,
+            obj_sub_cls,
+            struct_sub_cls,
+            ext_mid_cls,
+            ext_leaf_cls,
+        ],
+        functions: Vec::new(),
+        front: None,
+    };
+
+    let text = file(&unit, &names, &project, Options::default()).text;
+    for expected in [
+        // Valid same-file chain overrides preserved (even though Leaf preceded GrandBase).
+        "    public override Cell Method_5(int p1) // func_000100",
+        "    public override Cell Method_5(int p1) // func_000200",
+        // Mismatched / missing / non-virtual same-file overrides stripped.
+        "    public Cell Method_5(Cell p1) // func_000210",
+        "    public int Method_6() // func_000220",
+        "    public Cell Method_99() // func_000230",
+        "    public Cell Method_99() // func_000110",
+        "    public void Plain() // func_000120",
+        // System.Object overrides: valid ones kept, non-object / wrong-sig stripped.
+        "    public override string ToString() // func_000300",
+        "    public override bool Equals(object p1) // func_000310",
+        "    public override int GetHashCode() // func_000320",
+        "    public Cell Method_13(Cell p1) // func_000330",
+        "    public bool Equals(Cell p1) // func_000340",
+        // Struct base: override stripped.
+        "    public Cell Method_3() // func_000380",
+        // External cross-file base chain: overrides preserved.
+        "    public override Cell Method_13(Cell p1) // func_000400",
+        "    public override Cell Method_13(Cell p1) // func_000410",
+    ] {
+        assert!(
+            text.lines().any(|l| l == expected),
+            "missing `{expected}` in:\n{text}"
+        );
+    }
+}
+
+#[test]
+fn with_unsafe_relays_long_member_heads_within_width_and_heads_relaid_fixed_point() {
+    // 1. A member head with ` // func_005E7F` that fits <= 120 before `unsafe ` and exceeds 120
+    //    after `unsafe `, while the head alone fits <= 120: moves `// func_005E7F` above the head.
+    let params: Vec<String> = (1..=7).map(|n| format!("Cell p{n}")).collect();
+    let multi_head = format!(
+        "    public virtual void Method_3000000({}) // func_005E7F",
+        params.join(", ")
+    );
+    assert!(
+        multi_head.len() <= 120 && multi_head.len() + 7 > 120,
+        "len={}",
+        multi_head.len()
+    );
+    // 2. A 1-parameter head with ` // func_005E80` (no comma) pushed past 120 by `unsafe `.
+    let one_param_head = format!(
+        "    public virtual void Method_31({} p1) // func_005E80",
+        "VeryLongTypeName".repeat(4)
+    );
+    assert!(
+        one_param_head.len() <= 120 && one_param_head.len() + 7 > 120,
+        "len={}",
+        one_param_head.len()
+    );
+    // 3. A head already > 120 even without comment after `unsafe ` wraps across lines <= 120.
+    let wide_params: Vec<String> = (1..=9).map(|n| format!("Cell p{n}")).collect();
+    let wide_head = format!(
+        "    public virtual void Method_32000({})",
+        wide_params.join(", ")
+    );
+    assert!(
+        wide_head.len() <= 120 && wide_head.len() + 7 > 120,
+        "len={}",
+        wide_head.len()
+    );
+
+    let text = format!(
+        "\
+class type_AsyncUnsafeHead
+{{
+    internal void* f_8;
+
+{multi_head}
+    {{
+        DEMO.USE(f_8);
+    }}
+
+{one_param_head}
+    {{
+        DEMO.USE(f_8);
+    }}
+
+{wide_head}
+    {{
+        DEMO.USE(f_8);
+    }}
+
+    public async Task Wait()
+    {{
+        await DEMO.LATER();
+    }}
+}}
+"
+    );
+
+    let made = unsafe_where_pointed(&text);
+    assert!(
+        made.lines().all(|l| l.chars().count() <= 120),
+        "line exceeded 120 cols:\n{made}"
+    );
+    assert_eq!(
+        print::heads_relaid(&made),
+        made,
+        "unsafe_where_pointed must leave heads at heads_relaid fixed point:\n{made}"
+    );
+    assert!(
+        made.contains("\n    // func_005E7F\n    public unsafe virtual void Method_3000000("),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    // func_005E80\n    public unsafe virtual void Method_31("),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    public unsafe virtual void Method_32000(Cell p1, "),
+        "{made}"
+    );
 }

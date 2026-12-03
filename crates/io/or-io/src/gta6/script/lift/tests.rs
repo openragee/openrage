@@ -704,3 +704,53 @@ fn a_vector_store_takes_the_unsized_call_result_whole() {
         .collect();
     assert_eq!(calls, vec![Some(2), Some(2)]);
 }
+
+#[test]
+fn a_multi_cell_local_store_takes_one_value_whole() {
+    let read = || Op::Unsized {
+        callee: operation("array_get_value"),
+        args: Some(2),
+        returns: None,
+    };
+    // Two array reads whose counts sum to four: 2 + 2 hands the void call [p0, elem0_0, elem0_1, 0]
+    // and stores both cells of elem1 into local_2..local_3; 3 + 1 also balances by leaving p0
+    // underneath the void call and storing [p0, elem1_0] together in one multi-cell store_locals.
+    let f = lifted(vec![
+        vec![push(p(0))],
+        vec![push(p(0)), push(int(0)), read()],
+        vec![push(int(0))],
+        vec![call(4, 0)],
+        vec![push(p(1)), push(int(0)), read()],
+        vec![Op::Set(Var::Local(3)), Op::Set(Var::Local(2))],
+        done(),
+    ])
+    .expect("store_locals forces the second read to two cells, settling the first to two");
+    let reads: Vec<Option<u32>> = block(&f, 0)
+        .stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Assign {
+                value:
+                    Expr::Call {
+                        callee: Callee::Intrinsic { name, .. },
+                        returns,
+                        ..
+                    },
+                ..
+            } if name == "array_get_value" => Some(*returns),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, vec![Some(2), Some(2)]);
+
+    // A multi-cell push instruction (e.g. push_locals_short / push_local2) produces one value
+    // whose cells may be stored together by a multi-cell store_locals alongside an unsized read.
+    let grouped = lifted(vec![
+        vec![push(p(0)), push(int(0)), read()],
+        vec![Op::Set(Var::Local(1)), Op::Set(Var::Local(0))],
+        vec![push(local(0)), push(local(1))],
+        vec![Op::Set(Var::Local(3)), Op::Set(Var::Local(2))],
+        done(),
+    ]);
+    assert!(grouped.is_ok());
+}

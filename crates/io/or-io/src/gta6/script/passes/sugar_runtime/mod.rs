@@ -142,6 +142,7 @@ fn read(
     };
     let kind = match table::reading(path, args.len()) {
         Some(Reading::Method) if args.first().is_some_and(object) => ExprSugar::Method,
+        Some(Reading::ValueMethod) if args.first().is_some_and(value_var_addr) => ExprSugar::Method,
         // ⚠ `x.M()` of a method an override may replace runs the override: the call reads so only
         // on an object of exactly the type that declares it, on a freshly boxed value (`box<T>` /
         // `box_at<T>`), or when the project proves no script class derives from the builtin type.
@@ -161,6 +162,11 @@ fn read(
         _ => return,
     };
     *e = Expr::sugar(kind, std::mem::replace(e, Expr::GuidEmpty));
+}
+
+/// Whether `e` is the address of a whole variable (`&var`, cell 0), the receiver of a value-type builtin method.
+fn value_var_addr(e: &Expr) -> bool {
+    matches!(e, Expr::AddrOf { cell: 0, .. })
 }
 
 /// Whether `e` is a freshly boxed value (`box<T>(..)` or `box_at<T>(..)`) calling a `ValueType` or `Object` member.

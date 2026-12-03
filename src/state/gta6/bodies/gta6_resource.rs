@@ -4,8 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::Ordering;
+use std::sync::MutexGuard;
+
+use super::{BodiesSession, EffectsCache};
+use crate::state::gta6::install::InstallSession;
 
 use or_io::container::rpf::{Rpf9Resource, Rpf9Role, Rpf9Signature};
 use or_io::gta5::shaders::sgd5::{
@@ -21,30 +24,12 @@ use or_io::gta6::headerless::{
     HeaderlessError, NavNode, ParameterValue, Primitive, Resource, Shader, UnknownShape,
 };
 
-/// The role's name, or that it is not known.
-pub(crate) fn role_name(role: Option<Rpf9Role>) -> &'static str {
-    match role {
-        Some(Rpf9Role::Bound) => tr!("bound"),
-        Some(Rpf9Role::Drawable) => tr!("drawable"),
-        Some(Rpf9Role::Dictionary) => tr!("dictionary"),
-        Some(Rpf9Role::DrawableWithBound) => tr!("fragment"),
-        Some(Rpf9Role::NavMesh) => tr!("navigation mesh"),
-        Some(Rpf9Role::NavOctree) => tr!("navigation octree"),
-        Some(Rpf9Role::AccelerationStructure) => tr!("acceleration structure"),
-        Some(Rpf9Role::Cloth) => tr!("cloth"),
-        Some(Rpf9Role::MorphTarget) => tr!("morph target"),
-        Some(Rpf9Role::VertexBuffers) => tr!("vertex buffers"),
-        Some(Rpf9Role::KeyedBlob) => tr!("keyed blob"),
-        Some(Rpf9Role::KeyedBlobDescriptor) => tr!("keyed-blob descriptor"),
-        Some(Rpf9Role::AssetIndex) => tr!("asset index"),
-        Some(Rpf9Role::NeighbourTable) => tr!("neighbour table"),
-        Some(Rpf9Role::ParticleEffects) => tr!("particle effects"),
-        None => tr!("not known"),
-    }
-}
+pub(crate) use super::role_name;
 
 /// What the reader reads from `bytes`, a read of `resource`: its virtual, then its physical section.
 pub(in crate::state) fn facts(
+    bodies: &BodiesSession,
+    install: &InstallSession,
     resource: &Rpf9Resource,
     signature: Rpf9Signature,
     bytes: &[u8],
@@ -76,7 +61,7 @@ pub(in crate::state) fn facts(
     })?;
     match resource {
         Resource::Bound(b) => bound_lines(&b, false, &mut lines),
-        Resource::Drawable(d) => drawable_lines(&d, true, &mut lines),
+        Resource::Drawable(d) => drawable_lines(&d, Some(bodies), &mut lines),
         Resource::Dictionary(dict) => {
             let drawables = (dict.entries.iter())
                 .filter(|(_, e)| matches!(e, Ok(Entry::Drawable(_))))
@@ -88,12 +73,12 @@ pub(in crate::state) fn facts(
             ));
             for (code, entry) in &dict.entries {
                 match entry {
-                    Ok(Entry::Drawable(d)) => drawable_lines(d, true, &mut lines),
-                    entry => lines.extend(entry_line(*code, entry)),
+                    Ok(Entry::Drawable(d)) => drawable_lines(d, Some(bodies), &mut lines),
+                    entry => lines.extend(entry_line(install, *code, entry)),
                 }
             }
         }
-        Resource::DrawableWithBound(r) => fragment_lines(&r, true, &mut lines),
+        Resource::DrawableWithBound(r) => fragment_lines(&r, Some(bodies), &mut lines),
         Resource::Instances(set) => {
             let structures = set.instances.iter().filter_map(|i| i.structure.as_ref());
             lines.push(tr!(
@@ -138,7 +123,7 @@ pub(in crate::state) fn facts(
             key = format!("{:016X}", b.key),
         )),
         Resource::KeyedBlobDescriptor(d) => crate::state::gta6_small::descriptor_lines(&d, &mut lines),
-        Resource::AssetIndex(a) => crate::state::gta6_small::index_lines(&a, &mut lines),
+        Resource::AssetIndex(a) => crate::state::gta6_small::index_lines(install, &a, &mut lines),
         Resource::NeighbourTable(n) => crate::state::gta6_small::neighbour_lines(&n, &mut lines),
         Resource::ParticleEffects(list) => lines.extend(crate::state::gta6_particles::lines(&list)),
     }
@@ -146,13 +131,17 @@ pub(in crate::state) fn facts(
 }
 
 /// What a dictionary's entry other than a drawable is; `None` for a drawable.
-fn entry_line(code: u32, entry: &Result<Entry, HeaderlessError>) -> Option<String> {
+fn entry_line(
+    install: &InstallSession,
+    code: u32,
+    entry: &Result<Entry, HeaderlessError>,
+) -> Option<String> {
     let code = format!("{code:#010X}");
     Some(match entry {
         Ok(Entry::Drawable(_)) => return None,
         Ok(Entry::Texture(t)) => texture_line(t),
         Ok(Entry::FrameFilter { name, tracks }) => filter_lines(name, tracks),
-        Ok(Entry::AnimationRecord { name, bones }) => record_lines(name, bones),
+        Ok(Entry::AnimationRecord { name, bones }) => record_lines(install, name, bones),
         Ok(Entry::Word64(word)) => tr!(
             "Entry {code} holds the 64-bit word {word}, whose role is not known.",
             code = code,
@@ -184,7 +173,11 @@ fn filter_lines(name: &str, tracks: &[or_io::gta6::headerless::FilterTrack]) -> 
 }
 
 /// An animation record's name, then a line per bone: its name hash, its kind, its flags and its floats.
-fn record_lines(name: &str, bones: &[or_io::gta6::headerless::BoneRecord]) -> String {
+fn record_lines(
+    install: &InstallSession,
+    name: &str,
+    bones: &[or_io::gta6::headerless::BoneRecord],
+) -> String {
     let mut lines = vec![tr_n!(
         "An animation record named {name}, with settings for {count} skeleton bone.",
         "An animation record named {name}, with settings for {count} skeleton bones.",
@@ -195,7 +188,7 @@ fn record_lines(name: &str, bones: &[or_io::gta6::headerless::BoneRecord]) -> St
         let values: Vec<String> = b.values.iter().map(f32::to_string).collect();
         tr!(
             "Bone {bone}: kind {kind}, flags {flags}, values {values}.",
-            bone = crate::state::gta6_names::said32(b.bone),
+            bone = crate::state::gta6_names::said32(install, b.bone),
             kind = b.kind,
             flags = format!("{:#010X}", b.flags),
             values = values.join(", "),
@@ -204,9 +197,9 @@ fn record_lines(name: &str, bones: &[or_io::gta6::headerless::BoneRecord]) -> St
     lines.join("\n")
 }
 
-fn fragment_lines(r: &DrawableWithBound, shaders: bool, lines: &mut Vec<String>) {
+fn fragment_lines(r: &DrawableWithBound, bodies: Option<&BodiesSession>, lines: &mut Vec<String>) {
     lines.push(tr!("Its name is {name}.", name = r.name));
-    drawable_lines(&r.drawable, shaders, lines);
+    drawable_lines(&r.drawable, bodies, lines);
     match &r.bound {
         Some(bound) => bound_lines(bound, false, lines),
         None => lines.push(tr!("It has no bound: its record at 0x10 is null.").to_string()),
@@ -250,25 +243,26 @@ pub(crate) fn dictionary_drawables(
 /// What the inspector says of a scanned body the model view draws, and of the drawable `selection`
 /// shows, whose shaders it lists as [`material_rows`].
 pub(crate) fn body_lines(
+    install: &InstallSession,
     resource: &Resource,
     selection: Option<crate::state::SelectionKey>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     match resource {
         Resource::Bound(b) => bound_lines(b, true, &mut lines),
-        Resource::DrawableWithBound(r) => fragment_lines(r, false, &mut lines),
+        Resource::DrawableWithBound(r) => fragment_lines(r, None, &mut lines),
         Resource::Dictionary(dict) => {
             for (code, entry) in &dict.entries {
-                lines.extend(entry_line(*code, entry));
+                lines.extend(entry_line(install, *code, entry));
             }
             match drawable_of(resource, selection) {
-                Some(d) => drawable_lines(d, false, &mut lines),
+                Some(d) => drawable_lines(d, None, &mut lines),
                 None => lines.push(
                     tr!("No drawable is chosen: click one of the list to draw it.").to_string(),
                 ),
             }
         }
-        Resource::Drawable(d) => drawable_lines(d, false, &mut lines),
+        Resource::Drawable(d) => drawable_lines(d, None, &mut lines),
         Resource::Cloth(c) => crate::state::gta6_fragment::cloth_lines(c, &mut lines),
         _ => {}
     }
@@ -300,6 +294,7 @@ fn texture_line(t: &DictionaryTexture) -> String {
 /// A scanned navigation mesh as the model the `.ynv` view draws, the cell kept for the inspector
 /// under `path`; `None` where it does not read or fit.
 pub(in crate::state) fn as_ynv(
+    physics: &crate::state::gta6::physics::PhysicsSession,
     path: &std::path::Path,
     resource: &Rpf9Resource,
     signature: Rpf9Signature,
@@ -310,7 +305,7 @@ pub(in crate::state) fn as_ynv(
     }
     let m = read_navmesh(resource.sections(bytes).0).ok()?;
     let mesh = cell_view(&m)?;
-    crate::state::gta6_navmesh::remember(path, m);
+    crate::state::gta6_navmesh::remember(physics, path, m);
     Some(mesh)
 }
 
@@ -504,11 +499,6 @@ fn bound_lines(b: &Bound, drawn: bool, lines: &mut Vec<String>) {
     lines.extend(refused);
 }
 
-struct EffectsCache {
-    loaded_from: Option<Option<std::path::PathBuf>>,
-    defs: Option<ShaderDefinitions>,
-}
-
 impl EffectsCache {
     /// Ensures `defs` reflects `path`, reloading whenever the config root path changes.
     /// Returns `true` when a load/reload happened.
@@ -525,27 +515,6 @@ impl EffectsCache {
     }
 }
 
-/// GTA VI's effects from each `SGD5` container the app has read, which name a drawable's shaders.
-// ponytail: one database for the whole app, which no view empties.
-static EFFECTS: Mutex<EffectsCache> = Mutex::new(EffectsCache {
-    loaded_from: None,
-    defs: None,
-});
-/// How many times [`EFFECTS`] has learned a container's effects.
-static EFFECTS_LEARNED: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Default)]
-struct KeptState {
-    started_for: Option<Option<std::path::PathBuf>>,
-    loaded_for: Option<Option<std::path::PathBuf>>,
-}
-
-/// Tracks which `config_root()` path has started and finished loading kept effects, without holding [`EFFECTS`].
-static KEPT_STATE: Mutex<KeptState> = Mutex::new(KeptState {
-    started_for: None,
-    loaded_for: None,
-});
-
 /// Where the effects the app has read are kept across runs.
 // ⚠ Named anew when a kept effect gains a field an older file lacks: `gta6_effects.json` predates
 // each constant's drawable place, which an absent value cannot tell from a buffer the engine fills.
@@ -553,16 +522,20 @@ fn kept_effects_path() -> Option<std::path::PathBuf> {
     crate::state::prefs::config_root().map(|root| root.join("gta6_effects_placed.json"))
 }
 
-fn effects() -> MutexGuard<'static, EffectsCache> {
+fn effects(bodies: &BodiesSession) -> MutexGuard<'_, EffectsCache> {
     let path = kept_effects_path();
-    let mut cache = EFFECTS
+    let mut cache = bodies
+        .effects
+        .effects
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(|p| p.into_inner());
     if cache.ensure_loaded(path.clone()) {
-        let mut kept = KEPT_STATE
+        bodies
+            .effects
+            .kept_state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        kept.loaded_for = Some(path);
+            .unwrap_or_else(|p| p.into_inner())
+            .loaded_for = Some(path);
     }
     cache
 }
@@ -570,18 +543,21 @@ fn effects() -> MutexGuard<'static, EffectsCache> {
 /// Whether the effects an earlier run kept have been read; the first call for a config folder starts reading them on a worker.
 ///
 /// ⚠ The kept file is tens of megabytes of JSON: read on the UI thread it held a frame half a second.
-pub(in crate::state) fn kept_effects_ready() -> bool {
+pub(in crate::state) fn kept_effects_ready(bodies: &BodiesSession) -> bool {
     let path = kept_effects_path();
-    let mut kept = KEPT_STATE
+    let mut kept = bodies
+        .effects
+        .kept_state
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(|p| p.into_inner());
     if kept.loaded_for.as_ref() == Some(&path) {
         return true;
     }
     if kept.started_for.as_ref() != Some(&path) {
         kept.started_for = Some(path);
         drop(kept);
-        std::thread::spawn(|| drop(effects()));
+        let bodies = bodies.clone();
+        std::thread::spawn(move || drop(effects(&bodies)));
     }
     false
 }
@@ -604,30 +580,31 @@ fn keep_effects(path: &std::path::Path, text: serde_json::Result<String>) -> Res
 }
 
 /// Whether the app knows any GTA VI effect, read this run or kept from an earlier one.
-pub(in crate::state) fn effects_known() -> bool {
-    effects()
+pub(in crate::state) fn effects_known(bodies: &BodiesSession) -> bool {
+    effects(bodies)
         .defs
         .as_ref()
         .is_some_and(|e| !e.shaders.is_empty())
 }
 
 /// The effect a shader's name hash names among those the app has read, else `hash_` and the hash.
-pub(crate) fn effect_name(hash: u32) -> String {
-    known_effect(hash).unwrap_or_else(|| format!("hash_{hash:08X}"))
+pub(crate) fn effect_name(bodies: &BodiesSession, hash: u32) -> String {
+    known_effect(bodies, hash).unwrap_or_else(|| format!("hash_{hash:08X}"))
 }
 
 /// The effect a shader's name hash names among those the app has read.
-pub(crate) fn known_effect(hash: u32) -> Option<String> {
-    (effects().defs.as_ref()).and_then(|e| e.name_material(hash, &[]).shader)
+pub(crate) fn known_effect(bodies: &BodiesSession, hash: u32) -> Option<String> {
+    (effects(bodies).defs.as_ref()).and_then(|e| e.name_material(hash, &[]).shader)
 }
 
 /// The effect whose name hashes to `hash`, among those the app has read.
-pub(crate) fn effect_def(hash: u32) -> Option<ShaderDef> {
-    (effects().defs.as_ref()).and_then(|e| e.shader(hash).cloned())
+pub(crate) fn effect_def(bodies: &BodiesSession, hash: u32) -> Option<ShaderDef> {
+    (effects(bodies).defs.as_ref()).and_then(|e| e.shader(hash).cloned())
 }
 
 /// Keep the effects of `bytes`, an `SGD5` container, for the drawables' shaders; how many it holds.
 pub(in crate::state) fn learn_effects(
+    bodies: &BodiesSession,
     bytes: &[u8],
     platform: or_io::Platform,
 ) -> Result<usize, String> {
@@ -635,13 +612,13 @@ pub(in crate::state) fn learn_effects(
     let learned = shader_definitions("gta6", "gta6", std::slice::from_ref(&file));
     let count = learned.shaders.len();
     let fresh: HashSet<u32> = learned.shaders.iter().map(|s| s.name_hash).collect();
-    let mut effects = effects();
+    let mut effects = effects(bodies);
     let known = effects
         .defs
         .get_or_insert_with(|| ShaderDefinitions::new("gta6", "gta6"));
     known.shaders.retain(|s| !fresh.contains(&s.name_hash));
     known.shaders.extend(learned.shaders);
-    EFFECTS_LEARNED.fetch_add(1, Ordering::Relaxed);
+    bodies.effects.learned.fetch_add(1, Ordering::Relaxed);
     let text = (!known.shaders.is_empty()).then(|| known.to_json());
     drop(effects);
     if let (Some(path), Some(text)) = (kept_effects_path(), text) {
@@ -655,9 +632,15 @@ pub(in crate::state) fn learn_effects(
 /// A stamp of what a drawable's lines read beside it: the effects, GTA V's parameter names and the texture names learned, the packs indexed, and the documents open.
 pub(crate) fn drawable_lines_stamp(state: &crate::state::AppState) -> u64 {
     let mut hasher = DefaultHasher::new();
-    EFFECTS_LEARNED.load(Ordering::Relaxed).hash(&mut hasher);
+    state
+        .gta6
+        .bodies
+        .effects
+        .learned
+        .load(Ordering::Relaxed)
+        .hash(&mut hasher);
     shader_defs::is_installed().hash(&mut hasher);
-    crate::state::ttpf_document::names_known().hash(&mut hasher);
+    crate::state::ttpf_document::names_known(&state.gta6.ttpf).hash(&mut hasher);
     state.texture_packs_indexed().hash(&mut hasher);
     for doc in &state.documents {
         (doc.id, doc.payload_epoch()).hash(&mut hasher);
@@ -666,8 +649,8 @@ pub(crate) fn drawable_lines_stamp(state: &crate::state::AppState) -> u64 {
 }
 
 /// The name a texture key is looked up and drawn by: the one the app has learned, else `hash_` and the key.
-pub(crate) fn texture_name(key: u64) -> String {
-    crate::state::ttpf_document::known_name(key)
+pub(crate) fn texture_name(gta6: &crate::state::gta6::session::Gta6Session, key: u64) -> String {
+    crate::state::ttpf_document::known_name(&gta6.ttpf, &gta6.install, key)
         .map_or_else(|| format!("hash_{key:016X}"), |n| n.to_ascii_lowercase())
 }
 
@@ -697,7 +680,7 @@ pub(crate) fn material_rows(
     d: &Drawable,
 ) -> Vec<Material> {
     let names = gta5_names();
-    let effects = effects();
+    let effects = effects(&state.gta6.bodies);
     let mut out = Vec::new();
     for (i, s) in d.shaders.iter().enumerate() {
         let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
@@ -771,7 +754,7 @@ fn texture_detail(
     let Some(key) = key else {
         return (tr!("texture slot {slot} · unbound", slot = slot), false);
     };
-    let known = texture_name(key);
+    let known = texture_name(&state.gta6, key);
     let found = crate::state::texture_resolution::probe(state, None, None, &known).found;
     let name = match known.starts_with("hash_") {
         true => known.clone(),
@@ -854,8 +837,11 @@ fn constant_values(words: &[u32], effect: Option<&ShaderDef>, hash: u32) -> (Str
 }
 
 /// Each parameter of each of `shaders`: its name, and whether its effect declares it as floats.
-pub(crate) fn parameter_rows(shaders: &[Shader]) -> Vec<Vec<(String, bool)>> {
-    let (names, effects) = (gta5_names(), effects());
+pub(crate) fn parameter_rows(
+    bodies: &BodiesSession,
+    shaders: &[Shader],
+) -> Vec<Vec<(String, bool)>> {
+    let (names, effects) = (gta5_names(), effects(bodies));
     let row = |s: &Shader, hash| {
         let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
         let def = effect.and_then(|e| drawable_parameter(e, hash));
@@ -907,8 +893,8 @@ fn constant_lines(
     }
 }
 
-/// A drawable's counts, its shaders' lines where `shaders`, and what is not read.
-fn drawable_lines(d: &Drawable, shaders: bool, lines: &mut Vec<String>) {
+/// A drawable's counts, its shaders' lines where `bodies` is `Some`, and what is not read.
+fn drawable_lines(d: &Drawable, bodies: Option<&BodiesSession>, lines: &mut Vec<String>) {
     let (mut geometries, mut triangles, mut positions) = (0, 0, 0);
     let mut refused = Vec::new();
     for (l, models) in d.levels.iter().enumerate() {
@@ -952,40 +938,40 @@ fn drawable_lines(d: &Drawable, shaders: bool, lines: &mut Vec<String>) {
         triangles = triangles,
         positions = positions,
     ));
-    let effects = effects();
-    let gta5 = gta5_names();
-    let listed = if shaders { d.shaders.as_slice() } else { &[] };
-    for (i, s) in listed.iter().enumerate() {
-        let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
-        match effect {
-            None => lines.push(tr!(
-                "Shader {index} is named only by its hash, hash_{hash}, and binds {keys} texture keys.",
-                index = i,
-                hash = format!("{:08X}", s.name_hash),
-                keys = s.texture_keys.iter().flatten().count(),
-            )),
-            Some(effect) => {
-                let named = (s.parameters.iter())
-                    .filter(|p| drawable_parameter(effect, p.hash).is_some())
-                    .count();
-                let names: Vec<String> = (s.parameters.iter())
-                    .map(|p| parameter_name(&gta5, p.hash))
-                    .collect();
-                lines.push(tr!(
-                    "Shader {index} is the effect {effect}, hash_{hash}, and binds {keys} texture keys. The effect declares {named} of its {count} parameters: {names}.",
+    if let Some(bodies) = bodies {
+        let effects = effects(bodies);
+        let gta5 = gta5_names();
+        for (i, s) in d.shaders.iter().enumerate() {
+            let effect = (effects.defs.as_ref()).and_then(|e| e.shader(s.name_hash));
+            match effect {
+                None => lines.push(tr!(
+                    "Shader {index} is named only by its hash, hash_{hash}, and binds {keys} texture keys.",
                     index = i,
-                    effect = effect.name,
                     hash = format!("{:08X}", s.name_hash),
                     keys = s.texture_keys.iter().flatten().count(),
-                    named = named,
-                    count = s.parameters.len(),
-                    names = names.join(", "),
-                ));
+                )),
+                Some(effect) => {
+                    let named = (s.parameters.iter())
+                        .filter(|p| drawable_parameter(effect, p.hash).is_some())
+                        .count();
+                    let names: Vec<String> = (s.parameters.iter())
+                        .map(|p| parameter_name(&gta5, p.hash))
+                        .collect();
+                    lines.push(tr!(
+                        "Shader {index} is the effect {effect}, hash_{hash}, and binds {keys} texture keys. The effect declares {named} of its {count} parameters: {names}.",
+                        index = i,
+                        effect = effect.name,
+                        hash = format!("{:08X}", s.name_hash),
+                        keys = s.texture_keys.iter().flatten().count(),
+                        named = named,
+                        count = s.parameters.len(),
+                        names = names.join(", "),
+                    ));
+                }
             }
+            constant_lines(i, s, effect, &gta5, lines);
         }
-        constant_lines(i, s, effect, &gta5, lines);
     }
-    drop(effects);
     lines.extend(
         d.embedded
             .as_deref()

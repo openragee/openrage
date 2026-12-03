@@ -180,7 +180,7 @@ pub(super) fn tools(ui: &mut egui::Ui, state: &mut AppState, shown: &mut Shown) 
     });
     if let Some((area, row, map)) = picked {
         ui.horizontal_wrapped(|ui| {
-            ui.monospace(gta6_world::archetype_name(row));
+            ui.monospace(gta6_world::archetype_name(&state.gta6.install, row));
             ui.weak(tr!(
                 "{level}, in the map at {offset}",
                 level = LOD_LEVELS[usize::from(row.lod_level)],

@@ -70,16 +70,20 @@ pub(super) fn draw(
                 ui.add_space(crate::ui::theme::SPACING_TIGHT);
                 ui.horizontal(|ui| {
                     ui.strong(tr!("Shader {index}", index = i));
-                    let text = typed(ui, ("gta6_effect", doc_id, i), effect_name(s.name_hash));
+                    let text = typed(
+                        ui,
+                        ("gta6_effect", doc_id, i),
+                        effect_name(&state.gta6.bodies, s.name_hash),
+                    );
                     if let Some(hash) = text.and_then(|t| hash_of(&t)) {
                         if hash != s.name_hash {
-                            let (edit, why) = effect_change(s, hash);
+                            let (edit, why) = effect_change(&state.gta6.bodies, s, hash);
                             edits.push((i, edit));
                             failed.extend(why);
                         }
                     }
                 });
-                if let Some(effect) = effect_def(s.name_hash) {
+                if let Some(effect) = effect_def(&state.gta6.bodies, s.name_hash) {
                     let picked = declared_pick(ui, (doc_id, i), s, &effect);
                     match picked {
                         Some(Ok(edit)) => edits.push((i, edit)),
@@ -157,8 +161,12 @@ pub(super) fn draw(
 /// The change of `s`'s effect to `hash`: an effect the app has read gives the shader the
 /// parameters it declares; any other, or one whose parameters are not placed, changes the effect
 /// alone, with why its parameters were not taken.
-fn effect_change(s: &Shader, hash: u32) -> (LayoutEdit, Option<String>) {
-    let Some(effect) = effect_def(hash) else {
+fn effect_change(
+    bodies: &crate::state::gta6::bodies::BodiesSession,
+    s: &Shader,
+    hash: u32,
+) -> (LayoutEdit, Option<String>) {
+    let Some(effect) = effect_def(bodies, hash) else {
         return (LayoutEdit::Effect(hash), None);
     };
     match declared_shader(s, &effect) {

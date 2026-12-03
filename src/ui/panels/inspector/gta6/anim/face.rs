@@ -58,7 +58,7 @@ fn draw(
             let sets: Vec<(DocumentId, String, PathBuf)> = (state.documents.iter())
                 .filter_map(|d| {
                     let path = d.path.clone()?;
-                    is_expression_set(&path).then(|| (d.id, d.file_name(), path))
+                    is_expression_set(&state.gta6.anim, &path).then(|| (d.id, d.file_name(), path))
                 })
                 .collect();
             if sets.is_empty() {
@@ -69,7 +69,7 @@ fn draw(
             for (doc, name, path) in sets {
                 let now = face.set.as_ref().is_some_and(|(d, _, _)| *d == doc);
                 if ui.selectable_label(now, &name).clicked() {
-                    face.set = expression_set(&path).map(|set| (doc, name, set));
+                    face.set = expression_set(&state.gta6.anim, &path).map(|set| (doc, name, set));
                     face.read.clear();
                 }
             }

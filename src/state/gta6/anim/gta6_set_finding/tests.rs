@@ -70,7 +70,7 @@ fn a_set_another_body_stores_is_found_among_the_animation_bodies_of_the_scan() {
         None,
         None,
     );
-    assert!(found_set(&archive, wanted[0]).is_none());
+    assert!(found_set(&state.gta6.anim, &archive, wanted[0]).is_none());
 
     state.find_gta6_sets(doc).expect("a scan to look in");
     assert_eq!(
@@ -79,13 +79,13 @@ fn a_set_another_body_stores_is_found_among_the_animation_bodies_of_the_scan() {
         "the search is a job"
     );
     finished(&mut state);
-    let set = found_set(&archive, wanted[0]).expect("the set the scan holds");
+    let set = found_set(&state.gta6.anim, &archive, wanted[0]).expect("the set the scan holds");
     assert_eq!(set.name, "sf_test-2");
     assert!(
-        found_set(&archive, key("sf_test-1")).is_none(),
+        found_set(&state.gta6.anim, &archive, key("sf_test-1")).is_none(),
         "a set nothing names is not kept"
     );
-    assert!(found_set(&archive, wanted[1]).is_none());
+    assert!(found_set(&state.gta6.anim, &archive, wanted[1]).is_none());
     let said = state
         .jobs
         .ended()
@@ -98,7 +98,7 @@ fn a_set_another_body_stores_is_found_among_the_animation_bodies_of_the_scan() {
     std::fs::create_dir(dir.path().join("b")).expect("a sub folder");
     let other = written(&dir.path().join("b"), &bytes);
     scanned(&mut state, other.clone());
-    assert!(found_set(&other, wanted[0]).is_none());
+    assert!(found_set(&state.gta6.anim, &other, wanted[0]).is_none());
     let there = state.insert_document(
         body_path(&other, 0x10, View::Animation),
         DocPayload::Gta6Anim(Arc::new(naming(&wanted[..1]))),
@@ -112,7 +112,7 @@ fn a_set_another_body_stores_is_found_among_the_animation_bodies_of_the_scan() {
         "the other archive is searched"
     );
     finished(&mut state);
-    assert!(found_set(&other, wanted[0]).is_some());
+    assert!(found_set(&state.gta6.anim, &other, wanted[0]).is_some());
 
     // A dictionary that is no scanned body has no scan to look in.
     let elsewhere = state.insert_document(

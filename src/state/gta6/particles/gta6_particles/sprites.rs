@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::gta6::headerless::ParticleEffects;
 
+use super::super::ParticlesSession;
+
 /// The slot of a single-channel sprite, which the ramp of `RAMP_SLOT` colours.
 pub(crate) const SHAPE_SLOT: usize = 6;
 /// The slot of the colour ramp a `SHAPE_SLOT` sprite is coloured through.
@@ -24,11 +26,17 @@ pub(crate) struct Sprite {
 /// Each rule's sprite, by the rule's name.
 pub(crate) type Sprites = BTreeMap<String, Sprite>;
 
-// ponytail: one entry per scanned list opened, never emptied, as its lines are.
-static KEPT: Mutex<BTreeMap<PathBuf, Arc<Sprites>>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::particles) struct SpritesCache(
+    Arc<Mutex<BTreeMap<PathBuf, Arc<Sprites>>>>,
+);
 
-fn kept() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<Sprites>>> {
-    KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+fn kept(particles: &ParticlesSession) -> MutexGuard<'_, BTreeMap<PathBuf, Arc<Sprites>>> {
+    particles
+        .sprites
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The sprites of `list`'s rules that draw no model and set a sprite slot.
@@ -50,11 +58,11 @@ pub(crate) fn of_list(list: &ParticleEffects) -> Sprites {
 }
 
 /// Keep the sprites of `list`, opened from `path`.
-pub(super) fn keep(path: &Path, list: &ParticleEffects) {
-    kept().insert(path.to_path_buf(), Arc::new(of_list(list)));
+pub(super) fn keep(particles: &ParticlesSession, path: &Path, list: &ParticleEffects) {
+    kept(particles).insert(path.to_path_buf(), Arc::new(of_list(list)));
 }
 
 /// The sprites of the GTA VI list the document at `path` opened from; `None` for any other.
-pub(crate) fn of(path: &Path) -> Option<Arc<Sprites>> {
-    kept().get(path).cloned()
+pub(crate) fn of(particles: &ParticlesSession, path: &Path) -> Option<Arc<Sprites>> {
+    kept(particles).get(path).cloned()
 }

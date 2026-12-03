@@ -39,7 +39,7 @@ pub(super) fn draw(
     let shown = match ui.data(|d| d.get_temp::<Cached>(id)) {
         Some((s, shown)) if s == stamp => shown,
         _ => {
-            let skeleton = shown_skeleton(doc, selection);
+            let skeleton = shown_skeleton(&state.gta6.anim, doc, selection);
             let shown = skeleton.and_then(|s| {
                 let b = s.bones.get(bone)?;
                 let [x, y, z, w] = b.rotation;

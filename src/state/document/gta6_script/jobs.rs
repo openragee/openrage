@@ -104,8 +104,9 @@ impl AppState {
         };
         let script = Arc::clone(script);
         let asked = ask.clone();
+        let session = self.gta6.script.clone();
         let started = self.start_gta6_job(doc, ask, focus, None, move |progress| {
-            script.again(&asked, progress)
+            script.again(&session, &asked, progress)
         });
         if let Err(e) = started {
             self.show_error_toast(tr!("The script was not decompiled: {e}", e = e));
@@ -131,10 +132,13 @@ impl AppState {
         let asked = ask.clone();
         let building = Arc::new(Building::default());
         let stage = Arc::clone(&building);
+        let session = self.gta6.script.clone();
         let work = move |progress: &Progress| {
-            let built = super::guarded(|| build::build(&archive, &folder, &stage, progress));
+            let built = super::guarded(|| {
+                build::build(&session.build, &archive, &folder, &stage, progress)
+            });
             match built {
-                Ok(Ok(_)) => script.again(&asked, progress),
+                Ok(Ok(_)) => script.again(&session, &asked, progress),
                 Ok(Err(e)) | Err(e) => Err(tr!("the project was not built: {e}", e = e)),
             }
         };
@@ -298,7 +302,7 @@ impl AppState {
         };
         // The level chosen is the level the next script opens at, once a source at it exists.
         if script.level != was {
-            set_level(script.level);
+            set_level(&self.gta6.script, script.level);
         }
         let is_focus = |row: &super::OutlineRow| !row.class && focus.is_some() && row.at == focus;
         let row = script.outline.iter().position(is_focus);

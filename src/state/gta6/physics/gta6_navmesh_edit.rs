@@ -60,7 +60,7 @@ fn listed(items: &[usize]) -> String {
 impl AppState {
     fn gta6_cell(&self, doc: DocumentId) -> Option<(std::path::PathBuf, Arc<NavMesh>)> {
         let path = self.document(doc)?.path.clone()?;
-        let cell = crate::state::gta6_navmesh::scanned_cell(&path)?;
+        let cell = crate::state::gta6_navmesh::scanned_cell(&self.gta6.physics, &path)?;
         Some((path, cell))
     }
 
@@ -83,7 +83,7 @@ impl AppState {
         polygon: usize,
     ) -> Result<String, String> {
         let cut = polygon_cut(cell, polygon).map_err(|e| e.to_string())?;
-        let near = crate::state::gta6_navmesh::linked_cells(path, cell);
+        let near = crate::state::gta6_navmesh::linked_cells(&self.gta6.physics, path, cell);
         let (cuts, in_place) = match self.disable_rechained(doc, path, cell, polygon, &near) {
             Some(made) => (made?, false),
             None => (self.cut_in_view(doc, &cut, polygon)?, true),
@@ -279,7 +279,7 @@ mod tests {
 
         let document = state.document(doc).expect("open");
         let Some(Ok(EditedSave::Body { edit, .. })) =
-            crate::state::gta6_physics_edit::edited_cell(document)
+            crate::state::gta6_physics_edit::edited_cell(document, &state.gta6)
         else {
             panic!("the cell saves as its body read again and edited");
         };

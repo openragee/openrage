@@ -67,11 +67,12 @@ pub(crate) fn model_texture(
 /// `cache`, once each time the documents and names they resolve against change.
 pub(crate) fn prime(cache: &mut ParticleTextureCache, state: &AppState, doc: DocumentId) {
     let path = state.document(doc).and_then(|d| d.path.as_deref());
-    let Some((path, kept)) = path.and_then(|p| Some((p, sprites::of(p)?))) else {
+    let Some((path, kept)) = path.and_then(|p| Some((p, sprites::of(&state.gta6.particles, p)?)))
+    else {
         return;
     };
     let lines = drawable_lines_stamp(state);
-    let stamp = (lines, found_count());
+    let stamp = (lines, found_count(&state.gta6.particles));
     if cache.gta6.stamp == Some(stamp) {
         return;
     }
@@ -84,10 +85,10 @@ pub(crate) fn prime(cache: &mut ParticleTextureCache, state: &AppState, doc: Doc
     cache.images.retain(|_, image| image.is_some());
     let mut by_rule = HashMap::new();
     for (rule, sprite) in kept.iter() {
-        let mut texture = format!("{}#{}", texture_name(sprite.key), sprite.slot);
+        let mut texture = format!("{}#{}", texture_name(&state.gta6, sprite.key), sprite.slot);
         let mut image = cached(&mut cache.images, &texture, || decoded(state, sprite));
         if let (Some(shape), Some(ramp)) = (image.clone(), sprite.ramp) {
-            let coloured = format!("{texture}#{}", texture_name(ramp));
+            let coloured = format!("{texture}#{}", texture_name(&state.gta6, ramp));
             let tinted = cached(&mut cache.images, &coloured, || ramped(state, &shape, ramp));
             // Grey until a pack holding the ramp is open.
             if tinted.is_some() {
@@ -134,7 +135,7 @@ fn model_textures(
     (doc, path): (DocumentId, &Path),
     earlier: HashMap<u32, Vec<Option<String>>>,
 ) -> HashMap<u32, Vec<Option<String>>> {
-    let Some(named) = crate::state::gta6_particle_models::kept(path) else {
+    let Some(named) = crate::state::gta6_particle_models::kept(&state.gta6.particles, path) else {
         return HashMap::new();
     };
     let srgb = |key: u64| srgb_key(state, doc, key);
@@ -144,14 +145,15 @@ fn model_textures(
         if out.contains_key(&hash) {
             continue;
         }
-        let Some(drawable) = found_drawable(hash) else {
+        let Some(drawable) = found_drawable(&state.gta6.particles, hash) else {
             continue;
         };
         // The surfaces the particle preview draws, in its order: those with vertices and corners.
-        let names: Vec<Option<String>> = (meshes_at(&drawable, 0, None, None, &srgb).into_iter())
-            .filter(|u| !u.vertices.is_empty() && !u.indices.is_empty())
-            .map(|u| u.texture_name)
-            .collect();
+        let names: Vec<Option<String>> = (meshes_at(&state.gta6, &drawable, 0, None, None, &srgb)
+            .into_iter())
+        .filter(|u| !u.vertices.is_empty() && !u.indices.is_empty())
+        .map(|u| u.texture_name)
+        .collect();
         for name in names.iter().flatten() {
             cached(images, name, || {
                 first_level(&resolved(state, name)?.texture)
@@ -169,7 +171,7 @@ fn resolved<'a>(state: &'a AppState, name: &str) -> Option<texture_resolution::R
 
 /// The first level of the texture `sprite`'s key resolves to, as its slot is drawn.
 fn decoded(state: &AppState, sprite: &Sprite) -> Option<Image> {
-    let found = resolved(state, &texture_name(sprite.key))?;
+    let found = resolved(state, &texture_name(&state.gta6, sprite.key))?;
     let mut image = first_level(&found.texture)?;
     shown_as(&mut image.rgba, sprite.slot);
     Some(image)
@@ -178,7 +180,7 @@ fn decoded(state: &AppState, sprite: &Sprite) -> Option<Image> {
 /// The grey `shape` coloured through the ramp the key `ramp` resolves to; `None` where that
 /// texture is not a ramp.
 fn ramped(state: &AppState, shape: &Image, ramp: u64) -> Option<Image> {
-    let found = resolved(state, &texture_name(ramp))?;
+    let found = resolved(state, &texture_name(&state.gta6, ramp))?;
     let (format, height) = (found.texture.format(), found.texture.height());
     if !is_ramp(format, height) {
         tracing::debug!(

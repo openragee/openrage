@@ -48,7 +48,7 @@ pub(crate) fn shaded_surfaces(
     let mut decoding = Vec::new();
     let materials: Vec<(String, Result<Material, String>)> = (drawable.shaders.iter())
         .map(|shader| {
-            let effect = effect_name(shader.name_hash);
+            let effect = effect_name(&state.gta6.bodies, shader.name_hash);
             let made = draws(&effect).map(|()| {
                 material(
                     state,
@@ -307,7 +307,8 @@ pub(super) fn stored_level(
     key: u64,
 ) -> Option<StoredLevel> {
     use or_io::codec::texture::TextureSource;
-    let resolved = texture_resolution::resolve(state, None, selection, &texture_name(key))?;
+    let resolved =
+        texture_resolution::resolve(state, None, selection, &texture_name(&state.gta6, key))?;
     let texture = &resolved.texture;
     let (format, size) = (texture.pixel_format(), texture.stored_size());
     let level = format.mip_level_range(size.0, size.1, 0);

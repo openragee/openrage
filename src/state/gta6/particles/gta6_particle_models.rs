@@ -15,6 +15,7 @@ use or_io::gta6::headerless::{read_dictionary, Drawable, Entry, ParticleEffects}
 use or_job::{Cancel, Progress};
 use or_simulation::domain_mesh::DomainMesh;
 
+use super::ParticlesSession;
 use crate::state::gta6_set_finding::FindEnded;
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf9_scan::scanned_body;
@@ -33,12 +34,15 @@ pub(crate) struct Named {
     pub domains: BTreeMap<String, [Option<u32>; 3]>,
 }
 
-// ponytail: one entry per scanned list opened and per drawable or surface found, never emptied, as the list's lines are.
-static KEPT: Mutex<BTreeMap<PathBuf, Arc<Named>>> = Mutex::new(BTreeMap::new());
-static FOUND: Mutex<BTreeMap<u32, Arc<Drawable>>> = Mutex::new(BTreeMap::new());
-static SURFACES: Mutex<BTreeMap<u32, Arc<DomainMesh>>> = Mutex::new(BTreeMap::new());
+/// Per-session particle model caches: named models per list, found drawables, and built mesh surfaces.
+#[derive(Clone, Default)]
+pub(super) struct ParticleModelsCache {
+    kept: Arc<Mutex<BTreeMap<PathBuf, Arc<Named>>>>,
+    found: Arc<Mutex<BTreeMap<u32, Arc<Drawable>>>>,
+    surfaces: Arc<Mutex<BTreeMap<u32, Arc<DomainMesh>>>>,
+}
 
-fn lock<T>(held: &'static Mutex<T>) -> MutexGuard<'static, T> {
+fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -64,28 +68,28 @@ pub(crate) fn named(list: &ParticleEffects) -> Named {
 }
 
 /// Keep what `list`, opened from `path`, names.
-pub(in crate::state) fn keep(path: &Path, list: &ParticleEffects) {
-    lock(&KEPT).insert(path.to_path_buf(), Arc::new(named(list)));
+pub(in crate::state) fn keep(particles: &ParticlesSession, path: &Path, list: &ParticleEffects) {
+    lock(&particles.models.kept).insert(path.to_path_buf(), Arc::new(named(list)));
 }
 
 /// What the list opened from `path` names, if a GTA VI list opened from it.
-pub(crate) fn kept(path: &Path) -> Option<Arc<Named>> {
-    lock(&KEPT).get(path).cloned()
+pub(crate) fn kept(particles: &ParticlesSession, path: &Path) -> Option<Arc<Named>> {
+    lock(&particles.models.kept).get(path).cloned()
 }
 
 /// How many drawables the searches have found, which grows as one finds more.
-pub(crate) fn found_count() -> usize {
-    lock(&FOUND).len()
+pub(crate) fn found_count(particles: &ParticlesSession) -> usize {
+    lock(&particles.models.found).len()
 }
 
 /// Whether the list opened from `path` names a drawable or a mesh domain's model.
-pub(crate) fn names_drawables(path: &Path) -> bool {
-    kept(path).is_some_and(|named| !named.wanted.is_empty())
+pub(crate) fn names_drawables(particles: &ParticlesSession, path: &Path) -> bool {
+    kept(particles, path).is_some_and(|named| !named.wanted.is_empty())
 }
 
 /// The drawable of name hash `hash` a search found, if one did.
-pub(crate) fn found_drawable(hash: u32) -> Option<Arc<Drawable>> {
-    lock(&FOUND).get(&hash).cloned()
+pub(crate) fn found_drawable(particles: &ParticlesSession, hash: u32) -> Option<Arc<Drawable>> {
+    lock(&particles.models.found).get(&hash).cloned()
 }
 
 /// The triangles of the first level of `drawable` that holds models, in the drawable's frame; a
@@ -106,19 +110,20 @@ fn triangles(drawable: &Drawable) -> Vec<[Vec3; 3]> {
 }
 
 /// The surface of the model of name hash `hash`, once a search found it and it covers an area.
-fn surface(hash: u32) -> Option<Arc<DomainMesh>> {
-    if let Some(surface) = lock(&SURFACES).get(&hash) {
+fn surface(particles: &ParticlesSession, hash: u32) -> Option<Arc<DomainMesh>> {
+    if let Some(surface) = lock(&particles.models.surfaces).get(&hash) {
         return Some(Arc::clone(surface));
     }
-    let drawable = found_drawable(hash)?;
+    let drawable = found_drawable(particles, hash)?;
     let surface = Arc::new(DomainMesh::new(triangles(&drawable))?);
-    lock(&SURFACES).insert(hash, Arc::clone(&surface));
+    lock(&particles.models.surfaces).insert(hash, Arc::clone(&surface));
     Some(surface)
 }
 
 /// The surface of the model `hash` names for a domain of shape `shape`, where that is a mesh.
-fn mesh_of(shape: i32, hash: Option<u32>) -> Option<Arc<DomainMesh>> {
-    hash.filter(|_| shape == MESH).and_then(surface)
+fn mesh_of(particles: &ParticlesSession, shape: i32, hash: Option<u32>) -> Option<Arc<DomainMesh>> {
+    hash.filter(|_| shape == MESH)
+        .and_then(|h| surface(particles, h))
 }
 
 /// The drawables of `wanted`'s name hashes the dictionary at `offset` of `file` holds, if it is one.
@@ -155,7 +160,11 @@ pub(in crate::state) struct ModelFinding {
 
 impl ModelFinding {
     /// Read the dictionary bodies `bodies` until every drawable of `wanted` is found, on a worker.
-    fn start(bodies: Vec<PathBuf>, mut wanted: BTreeSet<u32>) -> Self {
+    fn start(
+        found: Arc<Mutex<BTreeMap<u32, Arc<Drawable>>>>,
+        bodies: Vec<PathBuf>,
+        mut wanted: BTreeSet<u32>,
+    ) -> Self {
         let finding = Self {
             cancel: Cancel::new(),
             progress: Progress::new(),
@@ -192,7 +201,7 @@ impl ModelFinding {
                     };
                     for (code, drawable) in drawables_at(file, offset, &wanted) {
                         wanted.remove(&code);
-                        lock(&FOUND).insert(code, Arc::new(drawable));
+                        lock(&found).insert(code, Arc::new(drawable));
                     }
                 }
                 match stopped {
@@ -246,10 +255,10 @@ impl AppState {
     /// among the dictionaries the open archives' whole scans found.
     pub(crate) fn find_gta6_particle_models(&mut self, doc: DocumentId) -> Result<(), String> {
         let path = self.document(doc).and_then(|d| d.path.as_deref());
-        let Some(named) = path.and_then(kept) else {
+        let Some(named) = path.and_then(|p| kept(&self.gta6.particles, p)) else {
             return Ok(());
         };
-        let missing = |hash: &u32| found_drawable(*hash).is_none();
+        let missing = |hash: &u32| found_drawable(&self.gta6.particles, *hash).is_none();
         let wanted: BTreeSet<u32> = named.wanted.iter().copied().filter(missing).collect();
         if wanted.is_empty() {
             return Ok(());
@@ -260,7 +269,11 @@ impl AppState {
                 tr!("Open the whole scan of an archive to look for the drawables in.").to_string(),
             );
         }
-        self.gta6_finders.particle_model_finding = Some(ModelFinding::start(bodies, wanted));
+        self.gta6_finders.particle_model_finding = Some(ModelFinding::start(
+            Arc::clone(&self.gta6.particles.models.found),
+            bodies,
+            wanted,
+        ));
         Ok(())
     }
 
@@ -302,8 +315,9 @@ impl AppState {
     /// Each emitter takes its rule's third spawner too, and every effect spawned later its own.
     pub(in crate::state) fn give_gta6_domain_meshes(&mut self, doc: DocumentId) {
         let path = self.document(doc).and_then(|d| d.path.as_deref());
-        let spawners = path.and_then(crate::state::gta6_particles::spawners::of);
-        let named = path.and_then(kept);
+        let particles = &self.gta6.particles;
+        let spawners = path.and_then(|p| crate::state::gta6_particles::spawners::of(particles, p));
+        let named = path.and_then(|p| kept(particles, p));
         let manager = &mut self.sim.manager;
         manager.zcull_spawners = spawners.map(|s| (*s).clone()).unwrap_or_default();
         let effects = (manager.effect.iter_mut()).chain(manager.spawned_effects.iter_mut());
@@ -317,13 +331,15 @@ impl AppState {
         for emitter in effects.flat_map(|e| e.emitters.iter_mut()) {
             let models = named.domains.get(&emitter.rules.rule.name);
             let [creation, target, attractor] = models.copied().unwrap_or_default();
-            emitter.creation_domain.mesh = mesh_of(emitter.rules.creation_domain.shape, creation);
-            emitter.velocity_domain.mesh = mesh_of(emitter.rules.velocity_domain.shape, target);
+            emitter.creation_domain.mesh =
+                mesh_of(particles, emitter.rules.creation_domain.shape, creation);
+            emitter.velocity_domain.mesh =
+                mesh_of(particles, emitter.rules.velocity_domain.shape, target);
             if let Some(rule) = &emitter.rules.attractor_domain {
                 let inst = emitter
                     .attractor_domain
                     .get_or_insert_with(Default::default);
-                inst.mesh = mesh_of(rule.shape, attractor);
+                inst.mesh = mesh_of(particles, rule.shape, attractor);
             }
         }
     }
@@ -331,8 +347,8 @@ impl AppState {
 
 /// Hold `drawable` as a search would have found it under `hash`.
 #[cfg(test)]
-pub(crate) fn found_for_tests(hash: u32, drawable: Drawable) {
-    lock(&FOUND).insert(hash, Arc::new(drawable));
+pub(crate) fn found_for_tests(particles: &ParticlesSession, hash: u32, drawable: Drawable) {
+    lock(&particles.models.found).insert(hash, Arc::new(drawable));
 }
 
 /// A drawable of one triangle in its first level, in a box from the origin to `box_max`.

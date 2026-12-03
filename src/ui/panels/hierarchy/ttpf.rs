@@ -39,7 +39,7 @@ pub(super) fn draw_ttpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Documen
     .on_hover_text(tr!(
         "Show only the textures used by a model whose name holds this text. A harvest of the game's names finds, for each texture, the first model whose material binds it"
     ));
-    let shown = rows_used_by(ui, doc_id, &ttpf, &model);
+    let shown = rows_used_by(ui, &state.gta6.install, doc_id, &ttpf, &model);
     ui.data_mut(|d| d.insert_temp(id, model));
     let load = ui.button(tr!("Load names…")).on_hover_text(tr!(
         "Name the textures of the open packs from a text file: each line a texture's name, or a drawable's name the naming rules expand"
@@ -61,7 +61,7 @@ pub(super) fn draw_ttpf(ui: &mut egui::Ui, state: &mut AppState, doc_id: Documen
     let offered = ui
         .data_mut(|d| *d.get_temp_mut_or_insert_with(id, || calibration::offered(&ttpf.pack)))
         && !ttpf.pack.is_calibrated()
-        && !calibration::running();
+        && !calibration::running(&state.gta6.ttpf);
     if offered {
         ui.label(tr!(
             "Some textures of this game are stored through the console's coder and do not read yet. A calibration fits what they need from the game's own packs, once: about a quarter of an hour, which can be stopped and taken up again. They then read as estimates, marked calibrated"
@@ -163,6 +163,7 @@ type UsedByStamp = (String, usize, usize);
 // Kept until the text, the uses served or the pack changes: a pack lists a hundred thousand keys.
 fn rows_used_by(
     ui: &egui::Ui,
+    install: &crate::state::gta6::install::InstallSession,
     doc_id: DocumentId,
     ttpf: &crate::state::ttpf_document::TtpfDocument,
     typed: &str,
@@ -172,7 +173,7 @@ fn rows_used_by(
     if needle.is_empty() {
         return None;
     }
-    let uses = crate::state::gta6_names::texture_uses();
+    let uses = crate::state::gta6_names::texture_uses(install);
     let entries = &ttpf.pack.entries;
     let stamp: UsedByStamp = (needle, Arc::as_ptr(&uses) as usize, entries.len());
     let id = egui::Id::new(("ttpf_used_by_rows", doc_id));

@@ -36,7 +36,7 @@ pub(super) fn draw_ynv(ui: &mut egui::Ui, state: &mut AppState, doc_id: Document
         .map(|p| p.iter().collect())
         .unwrap_or_default();
     let cell = (state.document(doc_id).and_then(|d| d.path.as_deref()))
-        .and_then(crate::state::gta6_navmesh::scanned_cell);
+        .and_then(|p| crate::state::gta6_navmesh::scanned_cell(&state.gta6.physics, p));
     // A pick in the viewport opens the section its row is in
     if revealing(state, doc_id)
         .and_then(SelectionKey::nav_polygon)

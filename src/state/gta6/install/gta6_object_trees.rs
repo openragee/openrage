@@ -4,8 +4,13 @@ use std::collections::BTreeSet;
 
 use or_io::gta6::headerless::read_object_trees;
 
+use super::InstallSession;
+
 /// One line for the table, then one for each tree: its root's key and type, and what it points at.
-pub(in crate::state) fn lines(bytes: &[u8]) -> Result<Vec<String>, String> {
+pub(in crate::state) fn lines(
+    install: &InstallSession,
+    bytes: &[u8],
+) -> Result<Vec<String>, String> {
     let trees = read_object_trees(bytes).map_err(|e| {
         tr!(
             "GTA VI's object-tree reader does not read this body: {e}",
@@ -29,7 +34,7 @@ pub(in crate::state) fn lines(bytes: &[u8]) -> Result<Vec<String>, String> {
             "{key}: a root of type {tag}, alone in its tree; it points at [{children}]",
             "{key}: a root of type {tag} and {count} objects in its tree; it points at [{children}]",
             tree.len(),
-            key = crate::state::gta6_names::said32(root.key),
+            key = crate::state::gta6_names::said32(install, root.key),
             tag = format!("{:#010X}", root.type_tag),
             children = children.join(", "),
         ));
@@ -43,7 +48,8 @@ mod tests {
 
     #[test]
     fn a_body_the_reader_refuses_says_why_and_a_table_lists_one_line_a_tree() {
-        let why = lines(&[0; 0x40]).unwrap_err();
+        let install = InstallSession::default();
+        let why = lines(&install, &[0; 0x40]).unwrap_err();
         assert!(why.contains("object-tree"), "{why}");
         // A root keyed 0x0BADF00D of type 0xA1 over a child of type 0xB2, then a root of type 0xC3
         // keyed by the hash of a name the public names hold.
@@ -60,7 +66,7 @@ mod tests {
         let named = or_io::hash::literal_string_hash(b"CMapData");
         body[0x80..0x84].copy_from_slice(&named.to_le_bytes());
         body[0x88] = 0xC3;
-        let read = lines(&body).expect("the trees");
+        let read = lines(&install, &body).expect("the trees");
         assert_eq!(read.len(), 3);
         assert!(read[1].starts_with("hash_0BADF00D"), "{}", read[1]);
         assert!(read[1].contains("0x000000B2 (32 B)"), "{}", read[1]);

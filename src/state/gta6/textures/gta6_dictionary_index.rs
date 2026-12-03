@@ -119,6 +119,7 @@ pub(in crate::state) fn whole_scans(
 /// The keys of the textures that read in each body of `bodies`, each body read and dropped in
 /// turn; a body that does not read holds none. `None` once `cancel` is set.
 pub(in crate::state) fn index(
+    ttpf: &crate::state::ttpf_document::TtpfSession,
     bodies: Vec<PathBuf>,
     cancel: &or_job::Cancel,
     progress: &or_job::Progress,
@@ -154,7 +155,7 @@ pub(in crate::state) fn index(
         let Ok(dict) = read_dictionary(virtual_section, Some(physical)) else {
             continue;
         };
-        crate::state::ttpf_document::learn_names(&dict);
+        crate::state::ttpf_document::learn_names(ttpf, &dict);
         let at = built.bodies.len() as u32;
         for (_, entry) in &dict.entries {
             if let Ok(Entry::Texture(t)) = entry {
@@ -237,9 +238,10 @@ impl AppState {
             return;
         }
         let built = Arc::clone(&held.built);
+        let ttpf = self.gta6.ttpf.clone();
         let doing = tr!("Indexing the GTA VI texture dictionaries the open archives' scans found");
         let run = TextureNaming::run(doing.to_string(), move |cancel, progress| {
-            let Some(found) = index(bodies, cancel, progress) else {
+            let Some(found) = index(&ttpf, bodies, cancel, progress) else {
                 return NamingEnded::Stopped;
             };
             let read = found.bodies.len();
@@ -253,10 +255,11 @@ impl AppState {
     fn read_texture_dictionary(&mut self, path: PathBuf) {
         let opening: Opening = Arc::default();
         self.gta6_finders.texture_packs.dictionaries.opening = Some(Arc::clone(&opening));
+        let gta6 = self.gta6.clone();
         std::thread::spawn(move || {
             let read = match scanned_body(&path) {
                 Some((archive, offset)) => {
-                    crate::state::rpf9_scan::read_body(&path, archive, offset)
+                    crate::state::rpf9_scan::read_body(&gta6, &path, archive, offset)
                 }
                 None => Err(path.display().to_string()),
             };

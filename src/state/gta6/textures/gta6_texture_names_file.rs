@@ -45,6 +45,7 @@ impl AppState {
             }
         }
         let path = path.to_path_buf();
+        let ttpf = self.gta6.ttpf.clone();
         let doing = tr!("Naming GTA VI textures from {file}", file = path.display());
         let run = TextureNaming::run(doing, move |cancel, progress| {
             let mut bytes = Vec::new();
@@ -64,7 +65,7 @@ impl AppState {
                     return NamingEnded::Stopped;
                 }
                 progress.reached(done as u64, lines.len() as u64);
-                named += crate::state::ttpf_document::learn_rule_names(line, &keys);
+                named += crate::state::ttpf_document::learn_rule_names(&ttpf, line, &keys);
             }
             NamingEnded::Loaded(named)
         });

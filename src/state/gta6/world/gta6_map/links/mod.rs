@@ -428,7 +428,8 @@ fn model_in_place(file: &File, t: &Target) -> Option<Vec<Geometry>> {
         _ => return None,
     };
     let normals = Mat3::from_mat4(t.place).inverse().transpose();
-    let meshes = crate::render::gta6_drawable::meshes_at(drawable, 0, None, None, &|_| None);
+    let gta6 = crate::state::gta6::session::Gta6Session::default();
+    let meshes = crate::render::gta6_drawable::meshes_at(&gta6, drawable, 0, None, None, &|_| None);
     let placed = (meshes.into_iter())
         .map(|mesh| Geometry {
             vertices: (mesh.vertices.into_iter())

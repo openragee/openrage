@@ -413,7 +413,7 @@ impl AppState {
             self.world.drop_session();
             if let Some(key) = wanted {
                 let session: Box<dyn WorldSession> = match key.game.is_gta_vi() {
-                    true => Box::new(gta6::Gta6Session::new(key)),
+                    true => Box::new(gta6::Gta6Session::new(key, self.gta6.install.clone())),
                     false => Box::new(driven::DrivenSession::of_install(key, &self.prefs)),
                 };
                 self.world.hold(session);

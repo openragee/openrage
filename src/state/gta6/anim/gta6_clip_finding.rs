@@ -11,6 +11,7 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
 use or_io::gta6::anim::AnimResource;
 use or_job::{Cancel, Progress};
 
+use super::AnimSession;
 use crate::state::gta6_set_finding::FindEnded;
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf9_scan::{body_path, view_of, Row, View};
@@ -28,16 +29,19 @@ pub(crate) struct ClipAt {
     pub dictionary: String,
 }
 
-/// The clips found so far, by clip key, for as long as the app runs.
-// ponytail: one map for the whole app, holding only the keys a search looked for.
-fn found() -> MutexGuard<'static, BTreeMap<u64, ClipAt>> {
-    static FOUND: Mutex<BTreeMap<u64, ClipAt>> = Mutex::new(BTreeMap::new());
-    FOUND.lock().unwrap_or_else(|p| p.into_inner())
+/// The clips found so far, by clip key, for this session.
+#[derive(Clone, Default)]
+pub(super) struct ClipsCache(Arc<Mutex<BTreeMap<u64, ClipAt>>>);
+
+impl ClipsCache {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, ClipAt>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
 /// The clip of key `key` a search found, if one did.
-pub(crate) fn found_clip(key: u64) -> Option<ClipAt> {
-    found().get(&key).cloned()
+pub(crate) fn found_clip(anim: &AnimSession, key: u64) -> Option<ClipAt> {
+    anim.clips.lock().get(&key).cloned()
 }
 
 /// A search; a new one replaces the one running, and dropping it stops it.
@@ -49,7 +53,11 @@ pub(in crate::state) struct ClipFinding {
 
 impl ClipFinding {
     /// Read each archive's bodies of `bodies` until every clip of `wanted` is found, on a worker.
-    fn start(bodies: Vec<(PathBuf, Vec<u64>)>, mut wanted: HashSet<u64>) -> Self {
+    fn start(
+        clips: ClipsCache,
+        bodies: Vec<(PathBuf, Vec<u64>)>,
+        mut wanted: HashSet<u64>,
+    ) -> Self {
         let finding = Self {
             cancel: Cancel::new(),
             progress: Progress::new(),
@@ -87,7 +95,7 @@ impl ClipFinding {
                         done += 1;
                         for (key, clip) in clips_at(&file, archive, *offset, &wanted) {
                             wanted.remove(&key);
-                            found().insert(key, clip);
+                            clips.lock().insert(key, clip);
                         }
                     }
                 }
@@ -186,7 +194,7 @@ impl AppState {
             .flatten()
             .collect();
         let wanted: HashSet<u64> = {
-            let found = found();
+            let found = self.gta6.anim.clips.lock();
             (resource.motions.iter())
                 .flat_map(|m| m.clips.iter().copied())
                 .filter(|key| !open.contains(key) && !found.contains_key(key))
@@ -220,7 +228,11 @@ impl AppState {
         if bodies.is_empty() {
             return Err(tr!("Open the scan of an archive to look for clips in.").to_string());
         }
-        self.gta6_finders.clip_finding = Some(ClipFinding::start(bodies, wanted));
+        self.gta6_finders.clip_finding = Some(ClipFinding::start(
+            self.gta6.anim.clips.clone(),
+            bodies,
+            wanted,
+        ));
         Ok(())
     }
 

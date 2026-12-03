@@ -357,7 +357,7 @@ pub(super) fn section_shaders(
             for (i, effect_hash) in effects.iter().enumerate() {
                 let sel = SelectionKey::Shader(i as u32);
                 let selected = state.selection.is_selected(doc_id, sel);
-                let resolved = crate::ui::panels::effect_name(*effect_hash);
+                let resolved = crate::ui::panels::effect_name(&state.gta6.bodies, *effect_hash);
                 let display_name = if resolved.is_empty() {
                     format!("Shader {}", i)
                 } else {
@@ -840,7 +840,7 @@ pub(super) fn ypt_model_section_shaders(
             for (i, effect_hash) in shaders.iter().enumerate() {
                 let sel = SelectionKey::dict_part(model_hash, DictPart::Shader(i as u32));
                 let selected = state.selection.is_selected(doc_id, sel);
-                let resolved = crate::ui::panels::effect_name(*effect_hash);
+                let resolved = crate::ui::panels::effect_name(&state.gta6.bodies, *effect_hash);
                 let display_name = if resolved.is_empty() {
                     format!("Shader {}", i)
                 } else {

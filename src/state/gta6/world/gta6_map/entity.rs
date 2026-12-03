@@ -601,12 +601,12 @@ impl AppState {
             Edit::Add { from, .. } => {
                 let shown = (self.scanned_map().and_then(|s| s.data()))
                     .and_then(|m| m.entities.get(*from.first()?))
-                    .map(|e| archetype_shown(e.archetype_name))
+                    .map(|e| archetype_shown(&self.gta6.install, e.archetype_name))
                     .unwrap_or_default();
                 tr!("Added an entity of {name}", name = shown)
             }
             Edit::New { name, .. } => {
-                let shown = archetype_shown(*name);
+                let shown = archetype_shown(&self.gta6.install, *name);
                 tr!("Added an entity of {name}", name = shown)
             }
             Edit::Remove(index) => tr!("Removed entity {index}", index = index),
@@ -653,7 +653,11 @@ impl AppState {
         path: &Path,
         before: &Rpf9Sections,
     ) -> Result<DocumentId, String> {
-        let meta = MetaDocument::from_gta_vi_headerless(&before.virtual_section, &before.physical)?;
+        let meta = MetaDocument::from_gta_vi_headerless_with(
+            &before.virtual_section,
+            &before.physical,
+            self.gta6.install.clone(),
+        )?;
         super::keep(path, &before.virtual_section, &before.physical);
         let (active, workspace) = (self.active_document, self.active_workspace);
         let doc = self.insert_document(path.to_path_buf(), DocPayload::Meta(meta), None, None);
@@ -698,8 +702,9 @@ impl AppState {
 }
 
 /// An archetype as the entity list names it: the harvested GTA VI name for its hash, else its hash.
-fn archetype_shown(hash: u32) -> String {
-    crate::state::gta6_names::name32(hash).unwrap_or_else(|| or_maps::Name::of(hash).shown())
+fn archetype_shown(install: &crate::state::gta6::install::InstallSession, hash: u32) -> String {
+    crate::state::gta6_names::name32(install, hash)
+        .unwrap_or_else(|| or_maps::Name::of(hash).shown())
 }
 
 /// How far east a duplicate stands from its source: one grid step where the grid snaps, else a metre.

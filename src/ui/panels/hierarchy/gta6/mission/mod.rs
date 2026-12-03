@@ -55,6 +55,7 @@ pub(crate) fn has_tables(payload: &DocPayload) -> bool {
 
 /// A body's tables while they are drawn.
 struct Tables<'a> {
+    install: &'a crate::state::gta6::install::InstallSession,
     bytes: &'a [u8],
     body: &'a Body,
     tables: &'a [StateTable],
@@ -85,7 +86,7 @@ impl Tables<'_> {
             let name = {
                 // GTA VI's name snapshot names a key before the text does.
                 let _names = or_io::meta::binary::hash_index::title_names();
-                crate::state::hash_name_or_text(record.key)
+                crate::state::hash_name_or_text(self.install, record.key)
             };
             let detail = match record.run {
                 Some((block, offset)) => tr_n!(
@@ -117,13 +118,16 @@ impl Tables<'_> {
                             let [x, y, z] = element.position;
                             let [a, b, c] = element.rotation;
                             leaf_row(ui, |ui| {
-                                ui.label(crate::state::gta6_names::said32(element.archetype));
+                                ui.label(crate::state::gta6_names::said32(
+                                    self.install,
+                                    element.archetype,
+                                ));
                                 ui.add(detail_label(tr!(
                                     "at {at}: position {position}, rotation {rotation}, link {link}",
                                     at = format!("{at:#X}"),
                                     position = format!("{x:.3} {y:.3} {z:.3}"),
                                     rotation = format!("{a:.3} {b:.3} {c:.3}"),
-                                    link = crate::state::gta6_names::said32(element.link)
+                                    link = crate::state::gta6_names::said32(self.install, element.link)
                                 )));
                             });
                         }
@@ -135,7 +139,7 @@ impl Tables<'_> {
                             usize::from(record.count),
                             size = element
                         )));
-                        other::rows(ui, id, self.bytes, self.body, record);
+                        other::rows(ui, id, self.install, self.bytes, self.body, record);
                     }
                     _ => {}
                 },
@@ -175,6 +179,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) 
         }
     };
     let drawn = Tables {
+        install: &state.gta6.install,
         bytes,
         body: &body,
         tables: &tables,

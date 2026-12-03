@@ -70,10 +70,7 @@ enum ExtractSource {
     Disk(PathBuf),
     Bytes(Arc<Vec<u8>>),
     /// A body a scan of the GTA VI archive at `archive` found at `offset`.
-    Scanned {
-        archive: PathBuf,
-        offset: u64,
-    },
+    Scanned(PathBuf, u64, super::gta6::install::InstallSession),
     /// A GTA VI resource's sections, written as a loose resource.
     Sections(Arc<or_io::container::rpf::Rpf9Sections>),
     /// The body at `offset` of `archive` read again and edited, written as a loose resource.
@@ -95,8 +92,13 @@ pub struct ExtractItem {
 
 impl ExtractItem {
     /// The body a scan of the GTA VI archive at `archive` found at `offset`, written as `rel_path`.
-    pub(super) fn scanned(rel_path: String, archive: PathBuf, offset: u64) -> Self {
-        let source = ExtractSource::Scanned { archive, offset };
+    pub(super) fn scanned(
+        rel_path: String,
+        archive: PathBuf,
+        offset: u64,
+        install: super::gta6::install::InstallSession,
+    ) -> Self {
+        let source = ExtractSource::Scanned(archive, offset, install);
         Self { rel_path, source }
     }
 
@@ -157,8 +159,8 @@ impl ExtractItem {
         match &self.source {
             ExtractSource::Bytes(bytes) => Ok((**bytes).clone()),
             ExtractSource::Disk(path) => std::fs::read(path).map_err(|e| e.to_string()),
-            ExtractSource::Scanned { archive, offset } => {
-                super::rpf9_scan::extracted_body(archive, *offset)
+            ExtractSource::Scanned(archive, offset, install) => {
+                super::rpf9_scan::extracted_body(install, archive, *offset)
             }
             ExtractSource::Sections(sections) => {
                 or_io::container::rpf::write_rpf9_resource(sections).map_err(|e| e.to_string())
@@ -536,11 +538,11 @@ pub fn run_extraction(
             }
         }
         // A scanned body its list gave an end is copied as a range, never held whole.
-        if let (ExtractSource::Scanned { archive, offset }, false) =
+        if let (ExtractSource::Scanned(archive, offset, install), false) =
             (&item.source, on_clash == OnClash::Save)
         {
             let copy = super::gta6_first_entry::copied;
-            if let Some(step) = copy(archive, *offset, &target, &item.rel_path, &cancel) {
+            if let Some(step) = copy(install, archive, *offset, &target, &item.rel_path, &cancel) {
                 return step;
             }
         }
@@ -932,7 +934,7 @@ impl AppState {
             .filter_map(|item| match &item.source {
                 ExtractSource::Archive { device, .. } => archive_file(device.archive()),
                 ExtractSource::Disk(path) => Some(path.as_path()),
-                ExtractSource::Scanned { archive, .. } => Some(archive.as_path()),
+                ExtractSource::Scanned(archive, ..) => Some(archive.as_path()),
                 ExtractSource::Edited { archive, .. } => Some(archive.as_path()),
                 ExtractSource::Bytes(_) | ExtractSource::Sections(_) => None,
                 ExtractSource::Written(_) => None,
@@ -1054,9 +1056,10 @@ impl AppState {
         self.bg.extract_jobs.active = None;
         if let Some((doc, at)) = saves.filter(|_| !report.cancelled && report.counts.failed == 0) {
             // An edit made while it wrote is not in the file, so it stays unsaved.
+            let physics = self.gta6.physics.clone();
             if let Some(doc) = self.document_mut(doc).filter(|d| d.history.at() == at) {
                 doc.mark_saved();
-                super::gta6_physics_edit::bound_reshape::saved_over(doc);
+                super::gta6_physics_edit::bound_reshape::saved_over(&physics, doc);
             }
         }
         // ⚠ Where an extraction's, an Export as…'s, a conversion's and a glTF export's writes all end, so Uses reads the install again once one landed under it.

@@ -449,7 +449,7 @@ fn draw_labels(
     }
     let dim = |text: String| egui::RichText::new(text).color(theme::TEXT_SECONDARY);
     let idle = state.gta6_script_job(doc_id).is_none();
-    let mut on = labels_on();
+    let mut on = labels_on(&state.gta6.script);
     let choice = egui::Checkbox::new(
         &mut on,
         tr!("Label natives from the labels files (guesses)"),
@@ -475,7 +475,7 @@ fn draw_labels(
     };
     ui.label(dim(line));
     if toggled {
-        set_labels(on);
+        set_labels(&state.gta6.script, on);
         state.redo_gta6_script(doc_id, doc.ask(), None);
     }
 }

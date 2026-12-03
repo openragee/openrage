@@ -10,3 +10,12 @@ pub(crate) mod gta6_face;
 pub(crate) mod gta6_filter_edit;
 pub(crate) mod gta6_filter_entries;
 pub(crate) mod gta6_set_finding;
+
+/// Per-instance animation caches owned by [`crate::state::gta6::session::Gta6Session`].
+#[derive(Clone, Default)]
+pub(crate) struct AnimSession {
+    clips: gta6_clip_finding::ClipsCache,
+    entry_skeletons: gta6_entry_skeletons::EntrySkeletonsCache,
+    sets: gta6_set_finding::SetsCache,
+    face: gta6_face::FaceCache,
+}

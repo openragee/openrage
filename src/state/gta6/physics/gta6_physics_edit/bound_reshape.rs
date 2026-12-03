@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::container::rpf::Rpf9Sections;
 use or_io::gta6::headerless::{
@@ -15,6 +15,7 @@ use or_io::gta6::headerless::{
     BoundReshape, ChildBound, Primitive, Resource, UnknownShape,
 };
 
+use super::super::PhysicsSession;
 use super::{bound_mut, geometry_mut, shape_mut};
 use crate::state::document::Document;
 use crate::state::edit_history::{Change, Swap};
@@ -53,18 +54,24 @@ pub(super) struct Made {
 
 type Key = (PathBuf, DocumentId);
 
-// ponytail: one entry per document a bound was reshaped in, never emptied; an id is not reused.
-static MADE: Mutex<BTreeMap<Key, Vec<Made>>> = Mutex::new(BTreeMap::new());
-
-// The changes a save over the document's own file wrote into it, which the body read again holds.
-static SAVED: Mutex<BTreeMap<Key, Vec<Made>>> = Mutex::new(BTreeMap::new());
-
-fn made() -> MutexGuard<'static, BTreeMap<Key, Vec<Made>>> {
-    MADE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::physics) struct BoundReshapeCache {
+    made: Arc<Mutex<BTreeMap<Key, Vec<Made>>>>,
+    saved: Arc<Mutex<BTreeMap<Key, Vec<Made>>>>,
 }
 
-fn saved_made() -> MutexGuard<'static, BTreeMap<Key, Vec<Made>>> {
-    SAVED
+fn made(physics: &PhysicsSession) -> MutexGuard<'_, BTreeMap<Key, Vec<Made>>> {
+    physics
+        .bound_reshape
+        .made
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn saved_made(physics: &PhysicsSession) -> MutexGuard<'_, BTreeMap<Key, Vec<Made>>> {
+    physics
+        .bound_reshape
+        .saved
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -77,19 +84,19 @@ fn unsaved<'a>(made: &'a [Made], held: &[Made]) -> Result<&'a [Made], String> {
 }
 
 /// `made` less the changes the body at `key` already holds.
-fn pending(key: &Key, made: &[Made]) -> Result<Vec<Made>, String> {
-    let held = saved_made().get(key).cloned().unwrap_or_default();
+fn pending(physics: &PhysicsSession, key: &Key, made: &[Made]) -> Result<Vec<Made>, String> {
+    let held = saved_made(physics).get(key).cloned().unwrap_or_default();
     unsaved(made, &held).map(<[Made]>::to_vec)
 }
 
 /// Document `document`'s file now holds every change its collision made.
-pub(crate) fn saved_over(document: &Document) {
+pub(crate) fn saved_over(physics: &PhysicsSession, document: &Document) {
     let Some(path) = document.path.clone() else {
         return;
     };
     let key = (path, document.id);
-    if let Some(made) = made().get(&key).cloned() {
-        saved_made().insert(key, made);
+    if let Some(made) = made(physics).get(&key).cloned() {
+        saved_made(physics).insert(key, made);
     }
 }
 
@@ -123,13 +130,17 @@ fn bound_of(resource: &Resource) -> Option<&Bound> {
 
 /// The changes a save makes, which an undo puts back.
 struct MadePart {
+    physics: PhysicsSession,
     key: Key,
     made: Vec<Made>,
 }
 
 impl Swap for MadePart {
     fn swap(&mut self, _: &mut DocPayload) -> bool {
-        std::mem::swap(made().entry(self.key.clone()).or_default(), &mut self.made);
+        std::mem::swap(
+            made(&self.physics).entry(self.key.clone()).or_default(),
+            &mut self.made,
+        );
         true
     }
 }
@@ -374,6 +385,7 @@ impl AppState {
             || tr!("The bound is not edited while a task reads the body; try again once it ends.");
         let path = (self.document(doc).and_then(|d| d.path.clone()))
             .ok_or_else(|| tr!("This document has no file, so its collision is not reshaped."))?;
+        let physics = self.gta6.physics.clone();
         let document = (self.document_mut(doc)).ok_or_else(|| tr!("its document is closed"))?;
         let payload = &mut document.payload;
         let holder = match &*payload {
@@ -386,10 +398,10 @@ impl AppState {
         let (op, label, mut change) = changed(b, holder, edit)?;
         let last = counts(b);
         let key = (path.clone(), doc);
-        let earlier = made().get(&key).cloned().unwrap_or_default();
+        let earlier = made(&physics).get(&key).cloned().unwrap_or_default();
         let mut planned = earlier.clone();
         planned.push(Made { op, began });
-        let outcome = pending(&key, &planned).and_then(|p| tried(&path, holder, p, last));
+        let outcome = pending(&physics, &key, &planned).and_then(|p| tried(&path, holder, p, last));
         if let Err(why) = outcome {
             if let Change::Part { parts, .. } = &mut change {
                 for part in parts.iter_mut().rev() {
@@ -398,9 +410,13 @@ impl AppState {
             }
             return Err(why);
         }
-        made().insert(key.clone(), planned);
+        made(&physics).insert(key.clone(), planned);
         if let Change::Part { parts, .. } = &mut change {
-            parts.push(Box::new(MadePart { key, made: earlier }));
+            parts.push(Box::new(MadePart {
+                physics,
+                key,
+                made: earlier,
+            }));
         }
         self.record(doc, label, change);
         // ⚠ Never folded into the next edit: indices change under a reshape.
@@ -462,13 +478,13 @@ fn write_made(
 }
 
 /// The changes a save of `document` makes again before its values are written in place.
-pub(super) fn saved(document: &Document) -> Result<Vec<Made>, String> {
+pub(super) fn saved(physics: &PhysicsSession, document: &Document) -> Result<Vec<Made>, String> {
     let Some(path) = document.path.clone() else {
         return Ok(Vec::new());
     };
     let key = (path, document.id);
-    let made = made().get(&key).cloned().unwrap_or_default();
-    pending(&key, &made)
+    let made = made(physics).get(&key).cloned().unwrap_or_default();
+    pending(physics, &key, &made)
 }
 
 /// `made` made again on the bound `resource` holds in `s`, then each child it gives another type

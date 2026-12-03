@@ -230,16 +230,17 @@ impl Found {
 }
 
 /// What is kept of the project files read.
+#[derive(Default)]
 struct Kept {
     project: Option<(Stamp, Arc<Project>)>,
     refused: Vec<(Stamp, String)>,
 }
 
 /// The project read last, kept for the next script: a whole install's is hundreds of megabytes of text, read in seconds.
-static KEPT: Mutex<Kept> = Mutex::new(Kept {
-    project: None,
-    refused: Vec::new(),
-});
+#[derive(Clone, Default)]
+pub(super) struct ListsState {
+    kept: Arc<Mutex<Kept>>,
+}
 
 /// The project of a file as its bytes read.
 fn read_project(file: &Path) -> Result<Project, String> {
@@ -250,9 +251,9 @@ fn read_project(file: &Path) -> Result<Project, String> {
 /// The project of the first of `folders` that holds a `project.json` that reads; the one read last is not read again.
 // ⚠ A worker's call, never the UI thread's: the lock is held while a file is read, so that two
 // scripts opened together read it once.
-pub fn project(folders: &[Option<&Path>]) -> Found {
+pub(super) fn project(state: &ListsState, folders: &[Option<&Path>]) -> Found {
     let mut found = Found::default();
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = state.kept.lock().unwrap_or_else(PoisonError::into_inner);
     for folder in folders.iter().flatten() {
         let file = folder.join(PROJECT_FILE);
         let Ok(meta) = std::fs::metadata(&file) else {

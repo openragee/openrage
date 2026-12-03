@@ -140,7 +140,9 @@ pub(crate) fn draw_gta6_anim(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
     for (m, motion) in resource.motions.iter().enumerate() {
         let shown = egui::CollapsingHeader::new(&motion.name)
             .id_salt(("gta6_anim_motion", doc_id, m))
-            .show(ui, |ui| draw_motion(ui, (doc_id, m), motion, &clip_named));
+            .show(ui, |ui| {
+                draw_motion(ui, &state.gta6.anim, (doc_id, m), motion, &clip_named)
+            });
         let (opened, toggled) = shown.body_returned.unwrap_or_default();
         open = open.or(opened);
         looped = looped.or(toggled.map(|l| (m, l)));
@@ -426,6 +428,7 @@ fn describe(record: &Record) -> String {
 /// loop the Looped box was set to.
 fn draw_motion(
     ui: &mut egui::Ui,
+    anim: &crate::state::gta6::anim::AnimSession,
     id: (DocumentId, usize),
     motion: &Motion,
     clip_named: &dyn Fn(u64) -> Option<String>,
@@ -452,7 +455,7 @@ fn draw_motion(
         let key = format!("{:#010X}:{:#010X}", clip >> 32, clip & 0xFFFF_FFFF);
         if let Some(named) = clip_named(clip) {
             ui.monospace(format!("{key} {named}"));
-        } else if let Some(at) = found_clip(clip) {
+        } else if let Some(at) = found_clip(anim, clip) {
             ui.horizontal(|ui| {
                 ui.monospace(format!("{key} {} ({})", at.clip, at.dictionary));
                 if ui.small_button(tr!("Open")).clicked() {

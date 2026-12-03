@@ -118,7 +118,7 @@ fn gta6_rest(state: &AppState) -> Option<(DocumentId, Named, Arc<Skeleton>)> {
     let named = entry.map_or(Named::Drawable, Named::Entry);
     let data = entry.map_or(usize::MAX, |code| code as usize);
     let skeleton = kept((doc.id, doc.payload_epoch(), data), || {
-        let read = shown(doc, selection)?;
+        let read = shown(&state.gta6.anim, doc, selection)?;
         (!read.bones.is_empty()).then(|| or_anim::gta6::skeleton(&read))
     })?;
     Some((doc.id, named, skeleton))

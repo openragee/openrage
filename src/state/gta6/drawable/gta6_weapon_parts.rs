@@ -51,13 +51,18 @@ pub(crate) fn of(path: &Path) -> Option<Arc<Vec<Part>>> {
 
 /// Read and keep the parts of `read`, the body at `path` of `archive`, where its skeleton offers a
 /// point and the archive's names are kept; a body opened again keeps what this read finds.
-pub(in crate::state) fn keep(path: &Path, archive: &Path, read: &Resource) {
+pub(in crate::state) fn keep(
+    install: &crate::state::gta6::install::InstallSession,
+    path: &Path,
+    archive: &Path,
+    read: &Resource,
+) {
     let parts = crate::state::rpf9_scan::scanned_skeleton(path)
         .ok()
         .zip(crate::state::gta6_resource::drawable_of(read, None))
         .filter(|(skeleton, _)| !points(skeleton, Mat4::IDENTITY).is_empty())
         .map(|(skeleton, drawable)| {
-            let labels = crate::state::gta6_names::labels(archive);
+            let labels = crate::state::gta6_names::labels(install, archive);
             let Ok(file) = File::open(archive) else {
                 return Vec::new();
             };

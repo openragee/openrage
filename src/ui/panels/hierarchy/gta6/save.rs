@@ -257,7 +257,7 @@ fn draw_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
             "Keeps the rows whose key, or the known name it hashes, holds this text"
         ));
     });
-    let vocabulary = crate::state::gta6_names::vocabulary();
+    let vocabulary = crate::state::gta6_names::vocabulary(&state.gta6.install);
     let mut tree = Tree {
         doc: &doc,
         vocabulary: &vocabulary,

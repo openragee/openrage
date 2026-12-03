@@ -12,3 +12,11 @@ pub(crate) mod references;
 pub(crate) mod text_search;
 pub(crate) mod texture_replace;
 pub(crate) mod typed_forms;
+
+/// Per-instance modding caches owned by [`crate::state::gta6::session::Gta6Session`].
+#[derive(Clone, Default)]
+pub(crate) struct ModdingSession {
+    batch_export: batch_export::SeenRpf9Cache,
+    model_replace: model_replace::ModelReplaceCache,
+    text_search: text_search::TextSearchCache,
+}

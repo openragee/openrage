@@ -189,8 +189,9 @@ impl AppState {
                 DocPayload::Gta6Anim(r) if wanted(r) => Some(Arc::clone(r)),
                 _ => None,
             });
-        let searched = (resource.external_sets.iter())
-            .filter_map(|k| crate::state::gta6_set_finding::found_set(archive, *k));
+        let searched = (resource.external_sets.iter()).filter_map(|k| {
+            crate::state::gta6_set_finding::found_set(&self.gta6.anim, archive, *k)
+        });
         open.chain(searched).find_map(|set| {
             (set.sets.iter().flat_map(|s| &s.animations))
                 .find(|a| a.key == key)?

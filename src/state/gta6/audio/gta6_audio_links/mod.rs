@@ -13,6 +13,7 @@ use or_io::gta6::audio_data::{AudioData, AudioDataKind};
 use or_io::gta6::audio_links::{config_names, BankLink, WaveIndex};
 use or_job::{Cancel, Progress};
 
+use super::AudioSession;
 use crate::state::jobs::{JobKind, RunningJob};
 use crate::state::rpf9_scan::{row_at_offset, scanned_body, Row, Rpf9ScanDocument};
 use crate::state::{AppState, DocPayload, DocumentId};
@@ -24,11 +25,19 @@ const POOL_TRIES: usize = 4;
 /// The bytes a candidate name pool is read to.
 const POOL_LIMIT: u64 = 16 << 20;
 
-/// Audio configuration names a name pool gave, by key, for every audio view while the app runs.
-// ponytail: one map for the whole app, which no close empties; a name is checked against its key.
-pub(crate) fn pool_names() -> MutexGuard<'static, BTreeMap<u32, String>> {
-    static NAMES: Mutex<BTreeMap<u32, String>> = Mutex::new(BTreeMap::new());
-    NAMES.lock().unwrap_or_else(|p| p.into_inner())
+/// Audio configuration names a name pool gave, by key, for this session.
+#[derive(Clone, Default)]
+pub(super) struct PoolNamesCache(Arc<Mutex<BTreeMap<u32, String>>>);
+
+impl PoolNamesCache {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<u32, String>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+/// Audio configuration names a name pool gave, by key, for every audio view of this session.
+pub(crate) fn pool_names(audio: &AudioSession) -> MutexGuard<'_, BTreeMap<u32, String>> {
+    audio.pool_names.lock()
 }
 
 /// What a body's links are looked for among.
@@ -84,7 +93,7 @@ impl std::fmt::Debug for AudioLinking {
 }
 
 impl AudioLinking {
-    fn start(archive: PathBuf, wanted: Wanted) -> Self {
+    fn start(names: PoolNamesCache, archive: PathBuf, wanted: Wanted) -> Self {
         let linking = Self {
             archive,
             cancel: Cancel::new(),
@@ -108,7 +117,7 @@ impl AudioLinking {
                                 waves(&file, &containers, &fields, &cancel, &progress)
                             }
                             Wanted::Pool { candidates, data } => {
-                                pool(&file, &data, &candidates, &cancel, &progress)
+                                pool(&names, &file, &data, &candidates, &cancel, &progress)
                             }
                         },
                     }
@@ -214,6 +223,7 @@ pub(in crate::state) fn stream_words(
 }
 
 fn pool(
+    pool_cache: &PoolNamesCache,
     file: &File,
     data: &AudioData,
     candidates: &[u64],
@@ -230,7 +240,7 @@ fn pool(
         };
         if let Ok(names) = config_names(data, &bytes) {
             let count = names.len();
-            pool_names().extend(names);
+            pool_cache.lock().extend(names);
             return Linked::Names {
                 pool: *offset,
                 count,
@@ -307,7 +317,11 @@ impl AppState {
             },
             _ => return Ok(()),
         };
-        let linking = Arc::new(AudioLinking::start(archive, wanted));
+        let linking = Arc::new(AudioLinking::start(
+            self.gta6.audio.pool_names.clone(),
+            archive,
+            wanted,
+        ));
         if let Some(DocPayload::Gta6AudioData(audio)) =
             self.document_mut(doc).map(|d| &mut d.payload)
         {

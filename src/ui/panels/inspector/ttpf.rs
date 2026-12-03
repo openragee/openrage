@@ -75,7 +75,9 @@ pub(super) fn draw_ttpf(
         row(ui, tr!("Shape"), &shape(&entry));
         row(ui, tr!("Key"), &format!("{:016X}", entry.key));
         // The model a names harvest found to bind the key, which says what a texture with no name is.
-        if let Some(used) = crate::state::gta6_names::texture_use_label(entry.key) {
+        if let Some(used) =
+            crate::state::gta6_names::texture_use_label(&state.gta6.install, entry.key)
+        {
             row(ui, tr!("Use"), &used);
         }
         let mips = match entry.mip_count {

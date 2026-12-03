@@ -723,6 +723,7 @@ pub(crate) fn meshlets(
             let name = drawable.name.as_str();
             let sources = Sources {
                 shading: &gta6_shaders::shading,
+                effect_name: &|hash| effect_name(&state.gta6.bodies, hash),
                 map: &|key| session.decoded(key, || stored(key)),
                 layered: &|| gta6_layer_index::worn_as(state, name, true),
                 lost: &session.lost,
@@ -782,6 +783,8 @@ pub(crate) struct Sources<'s> {
     /// The pass that draws a geometry of this vertex data with the effect of this hash
     /// ([`gta6_shaders::shading`]).
     pub shading: &'s dyn Fn(u32, &[u8]) -> gta6_shaders::Shading,
+    /// The effect name for a shader hash, else `hash_` and the hash.
+    pub effect_name: &'s dyn Fn(u32) -> String,
     /// The map of a key, decoded; `Err` while a worker decodes it.
     pub map: &'s dyn Fn(u64) -> Result<Option<Arc<Image>>, ()>,
     /// The layered material the drawable wears, asked for by the first pass that reads a record.
@@ -875,7 +878,7 @@ pub(crate) fn meshlets_of(
         .enumerate();
     for (mesh, (model, geometry)) in geometries {
         let shader = drawable.shaders.get(usize::from(geometry.shader))?;
-        let effect = effect_name(shader.name_hash);
+        let effect = (from.effect_name)(shader.name_hash);
         // A windscreen's wiper mask is what the glass's program reads, and no surface of its own.
         if effect.eq_ignore_ascii_case(WIPER_MASK) {
             continue;

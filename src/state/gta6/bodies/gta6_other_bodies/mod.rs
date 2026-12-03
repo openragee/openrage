@@ -64,6 +64,8 @@ pub(in crate::state) fn ext(body: OtherBody) -> &'static str {
 
 /// The body's payload: GTA V's height map and Scaleform views, the lines of its facts, or an `EDUP` head's lines as the refusal its bytes show under.
 pub(in crate::state) fn payload(
+    bodies: &super::BodiesSession,
+    install: &crate::state::gta6::install::InstallSession,
     path: &Path,
     body: OtherBody,
     bytes: &[u8],
@@ -100,11 +102,11 @@ pub(in crate::state) fn payload(
         OtherBody::SpanGrid => span_lines(&SpanGrid::open(bytes).map_err(refused)?),
         OtherBody::MoveNetwork => {
             let outline = MoveOutline::open(bytes).map_err(refused)?;
-            let lines = move_lines(&outline);
-            nodes::keep(path, outline);
+            let lines = move_lines(install, &outline);
+            nodes::keep(bodies, path, outline);
             lines
         }
-        OtherBody::ObjectTrees => crate::state::gta6_object_trees::lines(bytes)?,
+        OtherBody::ObjectTrees => crate::state::gta6_object_trees::lines(install, bytes)?,
     };
     Ok(crate::state::document_io::text_payload(
         path,
@@ -137,7 +139,10 @@ fn span_lines(grid: &SpanGrid) -> Vec<String> {
 }
 
 /// The network's head, how far its walk read, then its nodes as an outline from the root.
-fn move_lines(outline: &MoveOutline) -> Vec<String> {
+fn move_lines(
+    install: &crate::state::gta6::install::InstallSession,
+    outline: &MoveOutline,
+) -> Vec<String> {
     let head = &outline.head;
     let walk = if outline.stops.is_empty() {
         tr!(
@@ -155,7 +160,7 @@ fn move_lines(outline: &MoveOutline) -> Vec<String> {
     let mut lines = vec![
         tr!(
             "A GTA VI MoVE network at version 0x13 whose name hash is {hash}: lists of {a}, {b} and {d} entries, then a root node of type {kind}, index {index} and id {id}.",
-            hash = crate::state::gta6_names::said32(head.name_hash),
+            hash = crate::state::gta6_names::said32(install, head.name_hash),
             a = head.list_a.len(),
             b = head.list_b.len(),
             d = head.list_d.len(),
@@ -166,11 +171,11 @@ fn move_lines(outline: &MoveOutline) -> Vec<String> {
         walk,
         String::new(),
     ];
-    lines.splice(1..1, list_lines(head, named));
-    if let Some(name) = text_name(head.name_hash) {
+    lines.splice(1..1, list_lines(head, |h| named(install, h)));
+    if let Some(name) = text_name(install, head.name_hash) {
         lines.insert(1, tr!("Network name: {name}", name = name));
     }
-    outline_lines(outline, &mut lines);
+    outline_lines(install, outline, &mut lines);
     lines
 }
 
@@ -195,13 +200,17 @@ fn list_lines(head: &MoveNetworkHead, hash: impl Fn(u32) -> String) -> Vec<Strin
 }
 
 /// Machine to states, state to output and node to inputs, depth first; a node met again is named.
-fn outline_lines(outline: &MoveOutline, lines: &mut Vec<String>) {
+fn outline_lines(
+    install: &crate::state::gta6::install::InstallSession,
+    outline: &MoveOutline,
+    lines: &mut Vec<String>,
+) {
     let mut shown = BTreeSet::new();
     let mut stack = vec![(outline.root, 0usize)];
     while let Some((at, depth)) = stack.pop() {
         let indent = "  ".repeat(depth);
         let inner = "  ".repeat(depth + 1);
-        let node = node_label(outline, at);
+        let node = node_label(install, outline, at);
         let Some(read) = outline.node(at) else {
             let line = match outline.stop(at) {
                 Some(stop) => tr!(
@@ -236,11 +245,11 @@ fn outline_lines(outline: &MoveOutline, lines: &mut Vec<String>) {
                     inputs = m.inputs.len(),
                 );
                 lines.push(format!("{indent}{line}"));
-                transition_lines(outline, &m.transitions, &inner, lines);
+                transition_lines(install, outline, &m.transitions, &inner, lines);
                 for entry in &m.entries {
-                    lines.push(format!("{inner}{}", entry_line(outline, entry)));
+                    lines.push(format!("{inner}{}", entry_line(install, outline, entry)));
                     for c in &entry.conditions {
-                        lines.push(format!("{inner}  {}", condition_line(c)));
+                        lines.push(format!("{inner}  {}", condition_line(install, c)));
                     }
                 }
                 next.extend(&m.inputs);
@@ -256,9 +265,9 @@ fn outline_lines(outline: &MoveOutline, lines: &mut Vec<String>) {
                     bindings = s.bindings.len(),
                 );
                 lines.push(format!("{indent}{line}"));
-                transition_lines(outline, &s.transitions, &inner, lines);
+                transition_lines(install, outline, &s.transitions, &inner, lines);
                 for binding in &s.bindings {
-                    lines.push(format!("{inner}{}", binding_line(binding)));
+                    lines.push(format!("{inner}{}", binding_line(install, binding)));
                 }
                 next.push(s.output);
             }
@@ -278,6 +287,7 @@ fn outline_lines(outline: &MoveOutline, lines: &mut Vec<String>) {
 }
 
 fn transition_lines(
+    install: &crate::state::gta6::install::InstallSession,
     outline: &MoveOutline,
     transitions: &[MoveTransition],
     indent: &str,
@@ -286,13 +296,13 @@ fn transition_lines(
     for t in transitions {
         let line = tr!(
             "transition to {target}, {size} bytes",
-            target = node_label(outline, t.target),
+            target = node_label(install, outline, t.target),
             size = t.size,
         );
         lines.push(format!("{indent}{line}"));
         lines.push(format!("{indent}  {}", transition_words(t)));
         for c in &t.conditions {
-            lines.push(format!("{indent}  {}", condition_line(c)));
+            lines.push(format!("{indent}  {}", condition_line(install, c)));
         }
     }
 }
@@ -307,10 +317,14 @@ fn transition_words(t: &MoveTransition) -> String {
 }
 
 /// A machine entry's state, size and flag.
-fn entry_line(outline: &MoveOutline, entry: &MachineEntry) -> String {
+fn entry_line(
+    install: &crate::state::gta6::install::InstallSession,
+    outline: &MoveOutline,
+    entry: &MachineEntry,
+) -> String {
     tr!(
         "entry to {state}, {size} bytes, flag {flag}",
-        state = node_label(outline, entry.state),
+        state = node_label(install, outline, entry.state),
         size = entry.size,
         flag = entry.flag,
     )
@@ -318,8 +332,11 @@ fn entry_line(outline: &MoveOutline, entry: &MachineEntry) -> String {
 
 /// A condition as GTA V's network view writes one, its hashes as `named` names them and a flag
 /// half of 1 named.
-fn condition_line(c: &MoveCondition) -> String {
-    condition_line_with(c, named)
+fn condition_line(
+    install: &crate::state::gta6::install::InstallSession,
+    c: &MoveCondition,
+) -> String {
+    condition_line_with(c, |h| named(install, h))
 }
 
 fn condition_line_with(c: &MoveCondition, hash: impl Fn(u32) -> String) -> String {
@@ -364,7 +381,10 @@ fn condition_line_with(c: &MoveCondition, hash: impl Fn(u32) -> String) -> Strin
 }
 
 /// The records a state binds to one child, inputs from groups A and B, and its operations.
-fn binding_line(binding: &Binding) -> String {
+fn binding_line(
+    install: &crate::state::gta6::install::InstallSession,
+    binding: &Binding,
+) -> String {
     let inputs: Vec<[u32; 4]> = (binding.inputs_a.iter())
         .chain(&binding.inputs_b)
         .copied()
@@ -372,16 +392,19 @@ fn binding_line(binding: &Binding) -> String {
     tr!(
         "child {child} binds inputs {inputs}, outputs {outputs} and events {events}, with operations {operations}",
         child = binding.child,
-        inputs = hashes(&inputs),
-        outputs = hashes(&binding.outputs),
-        events = hashes(&binding.events),
+        inputs = hashes(install, &inputs),
+        outputs = hashes(install, &binding.outputs),
+        events = hashes(install, &binding.events),
         operations = operations_line(&binding.operations),
     )
 }
 
 /// Each record's first word as `named` names a hash and its further words as stored, or a dash.
-fn hashes<const N: usize>(records: &[[u32; N]]) -> String {
-    hashes_with(records, named)
+fn hashes<const N: usize>(
+    install: &crate::state::gta6::install::InstallSession,
+    records: &[[u32; N]],
+) -> String {
+    hashes_with(records, |h| named(install, h))
 }
 
 fn hashes_with<const N: usize>(records: &[[u32; N]], hash: impl Fn(u32) -> String) -> String {
@@ -443,8 +466,12 @@ fn operator_line(o: &Operator) -> String {
 }
 
 /// A node's kind and id, for a node read or reached; its offset for any other.
-fn node_label(outline: &MoveOutline, at: usize) -> String {
-    node_label_with(outline, at, named)
+fn node_label(
+    install: &crate::state::gta6::install::InstallSession,
+    outline: &MoveOutline,
+    at: usize,
+) -> String {
+    node_label_with(outline, at, |h| named(install, h))
 }
 
 fn node_label_with(outline: &MoveOutline, at: usize, hash: impl Fn(u32) -> String) -> String {
@@ -461,13 +488,13 @@ fn node_label_with(outline: &MoveOutline, at: usize, hash: impl Fn(u32) -> Strin
 
 /// A 32-bit hash by the one name the harvested text holds for it, which may be a collision and
 /// is marked so, else as `hash_`.
-fn named(hash: u32) -> String {
-    text_name(hash).unwrap_or_else(|| format!("hash_{hash:08X}"))
+fn named(install: &crate::state::gta6::install::InstallSession, hash: u32) -> String {
+    text_name(install, hash).unwrap_or_else(|| format!("hash_{hash:08X}"))
 }
 
 /// The name the harvested text holds for `hash`, marked as from the text.
-fn text_name(hash: u32) -> Option<String> {
-    crate::state::gta6_names::name32(hash).map(|name| from_the_text(&name))
+fn text_name(install: &crate::state::gta6::install::InstallSession, hash: u32) -> Option<String> {
+    crate::state::gta6_names::name32(install, hash).map(|name| from_the_text(&name))
 }
 
 fn from_the_text(name: &str) -> String {
@@ -494,12 +521,14 @@ mod tests {
     #[test]
     fn an_edup_body_shows_its_head_over_its_refused_payload_and_the_others_open_in_a_view() {
         assert_eq!(view(OtherBody::Edup), Ok(View::Identified(OtherBody::Edup)));
+        let bodies = crate::state::gta6::bodies::BodiesSession::default();
+        let install = crate::state::gta6::install::InstallSession::default();
         let path = Path::new("0x10.txt");
         let mut zero = b"EDUP".to_vec();
         zero.extend_from_slice(&0u32.to_le_bytes());
         zero.extend_from_slice(&16u32.to_le_bytes());
         zero.extend_from_slice(&[0x5A; 16]);
-        let Err(banner) = payload(path, OtherBody::Edup, &zero) else {
+        let Err(banner) = payload(&bodies, &install, path, OtherBody::Edup, &zero) else {
             panic!("the payload is refused");
         };
         let lines: Vec<&str> = banner.lines().collect();
@@ -510,14 +539,14 @@ mod tests {
         let mut counted = b"EDUP".to_vec();
         counted.extend_from_slice(&4u32.to_le_bytes());
         counted.extend_from_slice(&[0; 228]);
-        let Err(banner) = payload(path, OtherBody::Edup, &counted) else {
+        let Err(banner) = payload(&bodies, &install, path, OtherBody::Edup, &counted) else {
             panic!("the payload is refused");
         };
         assert_eq!(banner.lines().count(), 2, "{banner}");
         assert!(banner.contains("is 4, and 228 payload bytes"), "{banner}");
         // A head its reader refuses shows the reader's reason, not the head's lines.
         zero.pop();
-        let Err(why) = payload(path, OtherBody::Edup, &zero) else {
+        let Err(why) = payload(&bodies, &install, path, OtherBody::Edup, &zero) else {
             panic!("the head is refused");
         };
         assert!(why.contains("states 16 bytes where 15 follow it"), "{why}");

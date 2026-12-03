@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use or_job::{Cancel, Progress};
 
+use super::InstallSession;
 use crate::state::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf9_scan::{
     body_path, opens_as_bytes, Ended, Row, RowKind, Rpf9ScanDocument, View,
@@ -65,11 +66,17 @@ impl Drop for InstallScan {
     }
 }
 
-// ponytail: one scan for the whole app, of the folder it was last started for.
-static INSTALL: Mutex<Option<InstallScan>> = Mutex::new(None);
+#[derive(Clone, Default)]
+pub(crate) struct InstallScanState {
+    install: Arc<Mutex<Option<InstallScan>>>,
+}
 
-fn install() -> MutexGuard<'static, Option<InstallScan>> {
-    INSTALL.lock().unwrap_or_else(|p| p.into_inner())
+fn install(session: &InstallSession) -> MutexGuard<'_, Option<InstallScan>> {
+    session
+        .install_scan
+        .install
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 pub(crate) fn lock(found: &Mutex<InstallFound>) -> MutexGuard<'_, InstallFound> {
@@ -77,7 +84,7 @@ pub(crate) fn lock(found: &Mutex<InstallFound>) -> MutexGuard<'_, InstallFound> 
 }
 
 /// Scan every archive under `root` on a worker, in place of the scan of any folder before.
-pub(crate) fn start(root: &Path) {
+pub(crate) fn start(session: &InstallSession, root: &Path) {
     let scan = InstallScan {
         root: root.to_path_buf(),
         cancel: Cancel::new(),
@@ -85,42 +92,48 @@ pub(crate) fn start(root: &Path) {
         found: Arc::default(),
         said: false,
     };
-    let (root, cancel, progress, found) = (
+    let (root, cancel, progress, found, worker_session) = (
         scan.root.clone(),
         scan.cancel.clone(),
         scan.progress.clone(),
         Arc::clone(&scan.found),
+        session.clone(),
     );
     std::thread::spawn(move || {
         let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            scan_every_archive(&root, &found, &cancel, &progress)
+            scan_every_archive(&worker_session, &root, &found, &cancel, &progress)
         }))
         .unwrap_or_else(|_| Ended::Failed("The install scan stopped unexpectedly".into()));
         lock(&found).ended = Some(ended);
     });
-    *install() = Some(scan);
+    *install(session) = Some(scan);
 }
 
 /// What the scan of the archives under `root` has found, while it is the scan held.
-pub(crate) fn found_under(root: &Path) -> Option<Arc<Mutex<InstallFound>>> {
-    let held = install();
+pub(crate) fn found_under(
+    session: &InstallSession,
+    root: &Path,
+) -> Option<Arc<Mutex<InstallFound>>> {
+    let held = install(session);
     let scan = held.as_ref().filter(|scan| scan.root == root)?;
     Some(Arc::clone(&scan.found))
 }
 
-pub(crate) fn stop() {
-    if let Some(scan) = install().as_ref() {
+pub(crate) fn stop(session: &InstallSession) {
+    if let Some(scan) = install(session).as_ref() {
         scan.cancel.set();
     }
 }
 
-pub(crate) fn stopping() -> bool {
-    install().as_ref().is_some_and(|scan| scan.cancel.is_set())
+pub(crate) fn stopping(session: &InstallSession) -> bool {
+    install(session)
+        .as_ref()
+        .is_some_and(|scan| scan.cancel.is_set())
 }
 
 /// The scan while it runs, as the job list draws it.
-pub(in crate::state) fn job() -> Option<RunningJob> {
-    let held = install();
+pub(in crate::state) fn job(session: &InstallSession) -> Option<RunningJob> {
+    let held = install(session);
     let scan = held.as_ref()?;
     let found = lock(&scan.found);
     if found.ended.is_some() {
@@ -149,7 +162,7 @@ impl AppState {
     pub(in crate::state) fn poll_install_scan(&mut self) {
         self.read_kept_harvest();
         let (told, harvest) = {
-            let mut held = install();
+            let mut held = install(&self.gta6.install);
             let Some(scan) = held.as_mut().filter(|scan| !scan.said) else {
                 return;
             };
@@ -198,6 +211,7 @@ impl AppState {
 /// Scan each archive under `root` as its own tab scans it, reading the scan kept of one already
 /// scanned and keeping a scan that reads one whole, and tally it into `found`.
 fn scan_every_archive(
+    session: &InstallSession,
     root: &Path,
     found: &Mutex<InstallFound>,
     cancel: &Cancel,
@@ -253,7 +267,7 @@ fn scan_every_archive(
             progress.reached(done + reached.min(size), total);
             std::thread::sleep(LOOK);
         }
-        let tally = tally_of(path, &scan, &mut held);
+        let tally = tally_of(session, path, &scan, &mut held);
         lock(found).archives.push(tally);
         done += size;
         progress.reached(done, total);
@@ -266,7 +280,12 @@ fn scan_every_archive(
 
 /// How many rows of each kind `scan`, the ended scan of the archive at `path`, lists, and its
 /// bodies, while fewer than [`MOST_HITS`] are `held` in all.
-fn tally_of(path: &Path, scan: &Rpf9ScanDocument, held: &mut usize) -> ArchiveTally {
+fn tally_of(
+    session: &InstallSession,
+    path: &Path,
+    scan: &Rpf9ScanDocument,
+    held: &mut usize,
+) -> ArchiveTally {
     let found = scan.found();
     let (mut counts, mut hits) = (BTreeMap::new(), Vec::new());
     for row in &found.rows {
@@ -281,7 +300,7 @@ fn tally_of(path: &Path, scan: &Rpf9ScanDocument, held: &mut usize) -> ArchiveTa
         let view = match found.view(find) {
             Ok(view) => Some(view),
             Err(_) => (opens_as_bytes(find)
-                && crate::state::gta6_first_entry::note(path, &found, find))
+                && crate::state::gta6_first_entry::note(session, path, &found, find))
             .then_some(View::Bytes),
         };
         hits.push(Hit {
@@ -406,8 +425,9 @@ mod tests {
         .expect("written");
         std::fs::write(dir.path().join("notes.txt"), vec![0u8; 0x400]).expect("written");
 
+        let session = InstallSession::default();
         let (found, cancel, progress) = (Mutex::default(), Cancel::new(), Progress::new());
-        let ended = scan_every_archive(dir.path(), &found, &cancel, &progress);
+        let ended = scan_every_archive(&session, dir.path(), &found, &cancel, &progress);
         assert_eq!(ended, Ended::Whole);
         let found = lock(&found);
         assert_eq!(found.listed, Some(3));
@@ -440,7 +460,7 @@ mod tests {
         stopped.set();
         let (none, progress) = (Mutex::default(), Progress::new());
         assert_eq!(
-            scan_every_archive(dir.path(), &none, &stopped, &progress),
+            scan_every_archive(&session, dir.path(), &none, &stopped, &progress),
             Ended::Stopped
         );
         assert!(

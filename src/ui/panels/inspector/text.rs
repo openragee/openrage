@@ -31,7 +31,7 @@ pub(super) fn draw_text(ui: &mut egui::Ui, state: &AppState, doc_id: crate::stat
     let DocPayload::Text(text) = &doc.payload else {
         return;
     };
-    if super::gta6::move_network::draw_scanned(ui, doc.path.as_deref()) {
+    if super::gta6::move_network::draw_scanned(ui, &state.gta6, doc.path.as_deref()) {
         return;
     }
     if (doc.path.as_deref()).is_some_and(crate::state::rpf9_scan::opened_as_facts) {

@@ -235,7 +235,7 @@ fn row_of(state: &AppState, doc: DocumentId, id: RpfNodeId) -> Option<Row> {
     // A drawable/fragment body's stated model name stands in for a hash-only name.
     let learned = kind
         .filter(|_| node.name.starts_with("hash_"))
-        .and_then(|_| learned_name_for(&rpf.session, &node));
+        .and_then(|_| learned_name_for(&state.gta6.install, &rpf.session, &node));
     let row_name = learned.unwrap_or_else(|| node.name.clone());
     let letter = platform_letter_for(state, &rpf.session, &node);
     let icon_node = icon_name(&row_name, kind).map_or_else(

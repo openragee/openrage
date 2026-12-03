@@ -306,8 +306,11 @@ impl AppState {
 
 /// The GTA VI drawable row's `edited_sections`: every other edit of the document, then each glTF
 /// import it holds made again over the body, oldest first.
-pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
-    let save = crate::state::gta6_embedded_edit::edited_save(document)?;
+pub(in crate::state) fn edited_save(
+    document: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
+    let save = crate::state::gta6_embedded_edit::edited_save(document, gta6)?;
     let held = (document.path.as_deref()).and_then(|p| imports().get(p).cloned());
     let Some(held) = held.filter(|h| !h.is_empty()) else {
         return Some(save);

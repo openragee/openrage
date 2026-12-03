@@ -8,10 +8,12 @@ pub(crate) fn draw_scanned(ui: &mut egui::Ui, state: &mut AppState, doc_id: Docu
     let Some(path) = state.document(doc_id).and_then(|d| d.path.as_deref()) else {
         return;
     };
-    let Some(lines) = crate::state::gta6_particles::scanned_lines(path) else {
+    let Some(lines) = crate::state::gta6_particles::scanned_lines(&state.gta6.particles, path)
+    else {
         return;
     };
-    let names_drawables = crate::state::gta6_particle_models::names_drawables(path);
+    let names_drawables =
+        crate::state::gta6_particle_models::names_drawables(&state.gta6.particles, path);
     ui.separator();
     egui::CollapsingHeader::new(tr!("What the GTA VI list holds beyond this GTA V form"))
         .id_salt(("gta6_particles", doc_id))

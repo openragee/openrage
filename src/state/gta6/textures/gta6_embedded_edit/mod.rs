@@ -16,8 +16,10 @@ use or_io::gta6::headerless::{
 };
 use or_io::gta6::Texture;
 
+use super::TexturesSession;
 use crate::state::document::Document;
 use crate::state::edit_history::{Change, Swap};
+use crate::state::gta6::session::Gta6Session;
 use crate::state::gta6_edit::EditSections;
 use crate::state::gta6_resource::{drawable_of, texture_name};
 use crate::state::gta6_resource_save::EditedSave;
@@ -35,27 +37,35 @@ pub(in crate::state) enum Held {
 
 /// What each scanned body's embedded textures were edited to, by its document's path and the
 /// texture's key.
-// ponytail: one map for the whole app, as the heads are; an undo swaps one texture's entry.
-static EDITED: Mutex<BTreeMap<PathBuf, BTreeMap<u64, Held>>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(super) struct EmbeddedEditCache(Arc<Mutex<BTreeMap<PathBuf, BTreeMap<u64, Held>>>>);
 
-fn edits() -> MutexGuard<'static, BTreeMap<PathBuf, BTreeMap<u64, Held>>> {
-    EDITED.lock().unwrap_or_else(|p| p.into_inner())
+fn edits(textures: &TexturesSession) -> MutexGuard<'_, BTreeMap<PathBuf, BTreeMap<u64, Held>>> {
+    textures
+        .embedded_edit
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 /// Forget the edits of the body at `path`, which opens anew with none.
-pub(in crate::state) fn forget(path: &Path) {
-    edits().remove(path);
+pub(in crate::state) fn forget(textures: &TexturesSession, path: &Path) {
+    edits(textures).remove(path);
 }
 
 /// What the document holds for the embedded texture `key` of the body at `path`, if it edited it.
-pub(in crate::state) fn edited(path: &Path, key: u64) -> Option<Held> {
-    edits().get(path)?.get(&key).cloned()
+pub(in crate::state) fn edited(textures: &TexturesSession, path: &Path, key: u64) -> Option<Held> {
+    edits(textures).get(path)?.get(&key).cloned()
 }
 
 /// The pixels the embedded texture `key` of the body at `path` was replaced with, if it was.
 #[cfg(test)]
-pub(in crate::state) fn replaced(path: &Path, key: u64) -> Option<Vec<u8>> {
-    match edited(path, key)? {
+pub(in crate::state) fn replaced(
+    textures: &TexturesSession,
+    path: &Path,
+    key: u64,
+) -> Option<Vec<u8>> {
+    match edited(textures, path, key)? {
         Held::Texture(texture) => Some(texture.pixels),
         Held::Removed => None,
     }
@@ -76,15 +86,15 @@ fn bound_key(state: &AppState, doc: DocumentId, name: &str) -> Option<(PathBuf, 
     let path = document.path.clone()?;
     let drawable = drawable_of(resource, None)?;
     let keys = || (drawable.shaders.iter()).flat_map(|s| s.texture_keys.iter().flatten());
-    let key = *keys().find(|key| texture_name(**key).eq_ignore_ascii_case(name))?;
+    let key = *keys().find(|key| texture_name(&state.gta6, **key).eq_ignore_ascii_case(name))?;
     let slots = keys().filter(|k| **k == key).count();
     Some((path, fragment, key, slots))
 }
 
 /// The texture the document shows embedded under `key` in the body at `path`, if it reads, and
 /// whether it is a 2D texture of one slice; `None` where none is embedded.
-fn shown(path: &Path, key: u64) -> Option<(Option<Texture>, bool)> {
-    match edited(path, key) {
+fn shown(textures: &TexturesSession, path: &Path, key: u64) -> Option<(Option<Texture>, bool)> {
+    match edited(textures, path, key) {
         Some(Held::Texture(texture)) => return Some((Some(texture), true)),
         Some(Held::Removed) => return None,
         None => {}
@@ -99,11 +109,11 @@ fn shown(path: &Path, key: u64) -> Option<(Option<Texture>, bool)> {
 }
 
 /// The keys the document shows embedded in the body at `path`.
-fn shown_keys(path: &Path) -> BTreeSet<u64> {
+fn shown_keys(textures: &TexturesSession, path: &Path) -> BTreeSet<u64> {
     let head = crate::state::gta6_head::head_of(path);
     let read = (head.iter()).flat_map(|h| (**h).as_ref().ok().map(|h| &h.textures));
     let mut keys: BTreeSet<u64> = read.flatten().flatten().map(|t| t.key).collect();
-    for (key, held) in edits().get(path).into_iter().flatten() {
+    for (key, held) in edits(textures).get(path).into_iter().flatten() {
         match held {
             Held::Texture(_) => keys.insert(*key),
             Held::Removed => keys.remove(key),
@@ -116,12 +126,12 @@ fn shown_keys(path: &Path) -> BTreeSet<u64> {
 /// of `doc` binds and shows embedded; `None` where it embeds none of that name.
 fn embedded_key(state: &AppState, doc: DocumentId, name: &str) -> Option<(PathBuf, bool, u64)> {
     let (path, fragment, key, _) = bound_key(state, doc, name)?;
-    is_shown(&path, key).then_some((path, fragment, key))
+    is_shown(&state.gta6.textures, &path, key).then_some((path, fragment, key))
 }
 
 /// Whether [`shown`] finds a texture, without copying its pixels: the preview asks every frame.
-fn is_shown(path: &Path, key: u64) -> bool {
-    match edits().get(path).and_then(|held| held.get(&key)) {
+fn is_shown(textures: &TexturesSession, path: &Path, key: u64) -> bool {
+    match edits(textures).get(path).and_then(|held| held.get(&key)) {
         Some(Held::Texture(_)) => return true,
         Some(Held::Removed) => return false,
         None => {}
@@ -239,6 +249,7 @@ fn of_grc(key: u64, texture: &GrcTexture) -> Result<Texture, String> {
 
 /// A step's entry for one embedded texture: the one the map does not hold now, `None` for none.
 struct Step {
+    textures: TexturesSession,
     path: PathBuf,
     key: u64,
     other: Option<Held>,
@@ -246,7 +257,7 @@ struct Step {
 
 impl Swap for Step {
     fn swap(&mut self, _: &mut DocPayload) -> bool {
-        let mut held = edits();
+        let mut held = edits(&self.textures);
         let textures = held.entry(self.path.clone()).or_default();
         let now = match self.other.take() {
             Some(entry) => textures.insert(self.key, entry),
@@ -281,7 +292,7 @@ impl AppState {
         image: &Path,
         (format, options): (FormatChoice, &TextureBuildOptions),
     ) -> Result<TextureEdit, String> {
-        let (read, one_slice) = shown(&path, key)
+        let (read, one_slice) = shown(&self.gta6.textures, &path, key)
             .ok_or_else(|| tr!("{name} is not in this dictionary", name = name))?;
         if !one_slice {
             return Err(tr!(
@@ -318,14 +329,16 @@ impl AppState {
     ) -> Option<Result<TextureEdit, String>> {
         let (path, _, key, _) = bound_key(self, doc, &texture.name)?;
         let name = texture.name.clone();
-        let others = shown_keys(&path).into_iter().any(|k| k != key);
+        let others = shown_keys(&self.gta6.textures, &path)
+            .into_iter()
+            .any(|k| k != key);
         if others {
             return Some(Err(tr!(
                 "This drawable already embeds another texture, and a dictionary of two was never measured, so {name} is not embedded.",
                 name = name
             )));
         }
-        let replaced = shown(&path, key).is_some();
+        let replaced = shown(&self.gta6.textures, &path, key).is_some();
         let held = match of_grc(key, texture) {
             Ok(held) => held,
             Err(why) => return Some(Err(why)),
@@ -343,7 +356,7 @@ impl AppState {
         name: &str,
     ) -> Option<Result<TextureEdit, String>> {
         let (path, _, key, slots) = bound_key(self, doc, name)?;
-        if shown(&path, key).is_none() {
+        if shown(&self.gta6.textures, &path, key).is_none() {
             return Some(Err(tr!(
                 "{name} is not carried by this drawable",
                 name = name
@@ -366,10 +379,14 @@ impl AppState {
         held: Held,
         label: String,
     ) {
-        let was = edits().entry(path.clone()).or_default().insert(key, held);
+        let was = edits(&self.gta6.textures)
+            .entry(path.clone())
+            .or_default()
+            .insert(key, held);
         let change = Change::Part {
             key: Some(format!("gta6 embedded texture {key:016X}")),
             parts: vec![Box::new(Step {
+                textures: self.gta6.textures.clone(),
                 path,
                 key,
                 other: was,
@@ -405,6 +422,7 @@ fn same_shape(
 /// `held` written over the drawable `sections` hold: each texture unembedded first, then each held
 /// in place where the body embeds it in that shape, else re-planned or embedded anew.
 fn write_held(
+    gta6: &Gta6Session,
     sections: &mut Rpf9Sections,
     fragment: bool,
     held: &[(u64, Held)],
@@ -437,12 +455,12 @@ fn write_held(
             }
             None => {
                 let model = planned(*key, texture)?;
-                let word = (crate::state::gta6_edit::named_word(*key))
+                let word = (crate::state::gta6_edit::named_word(gta6, *key))
                     .or_else(|| key_word(&sections.virtual_section, *key))
                     .ok_or_else(|| {
                         tr!(
                             "No name or bound entry states the 32-bit name hash of {name}, so it is not embedded.",
-                            name = texture_name(*key)
+                            name = texture_name(gta6, *key)
                         )
                     })?;
                 embed_texture(sections, fragment, *key, word, &model).map_err(|e| e.to_string())?;
@@ -454,15 +472,18 @@ fn write_held(
 
 /// The GTA VI drawable row's `edited_sections` before its glTF imports: its materials, physics and
 /// bones, then each embedded texture replaced, re-planned, embedded or unembedded.
-pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
-    let save = crate::state::gta6_bone_edit::edited_save(document)?;
+pub(in crate::state) fn edited_save(
+    document: &Document,
+    gta6: &Gta6Session,
+) -> Option<Result<EditedSave, String>> {
+    let save = crate::state::gta6_bone_edit::edited_save(document, gta6)?;
     let DocPayload::Gta6Drawable(resource) = &document.payload else {
         return Some(save);
     };
     let fragment = matches!(**resource, Resource::DrawableWithBound(_));
     let held: Vec<(u64, Held)> = (document.path.as_deref())
         .and_then(|p| {
-            let textures = edits();
+            let textures = edits(&gta6.textures);
             let held = textures.get(p)?;
             Some(held.iter().map(|(k, v)| (*k, v.clone())).collect())
         })
@@ -470,6 +491,7 @@ pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<Edited
     if held.is_empty() {
         return Some(save);
     }
+    let gta6 = gta6.clone();
     Some(save.map(|save| match save {
         EditedSave::Body {
             archive,
@@ -478,7 +500,7 @@ pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<Edited
         } => {
             let edit: Arc<EditSections> = Arc::new(move |role, sections| {
                 edit(role, sections)?;
-                write_held(sections, fragment, &held)
+                write_held(&gta6, sections, fragment, &held)
             });
             EditedSave::Body {
                 archive,

@@ -25,6 +25,7 @@ pub struct EditorCtx {
     pub text_names: bool,
     /// The names the document's own string sections give its hash values.
     pub strings: Arc<crate::state::DocumentStrings>,
+    pub(crate) install: crate::state::gta6::install::InstallSession,
 }
 
 impl EditorCtx {
@@ -73,6 +74,7 @@ impl EditorCtx {
             edits: Rc::default(),
             text_names: false,
             strings: Default::default(),
+            install: Default::default(),
         }
     }
 }

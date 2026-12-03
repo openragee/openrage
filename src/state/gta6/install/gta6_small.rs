@@ -3,9 +3,11 @@
 
 use or_io::gta6::headerless::{AssetIndex, KeyedBlobDescriptor, NeighbourTable};
 
+use super::InstallSession;
+
 /// A 64-bit key by the name the harvested vocabulary holds for it, else `hash_` and its digits.
-fn key_name(key: u64) -> String {
-    crate::state::gta6_names::said64(key)
+fn key_name(install: &InstallSession, key: u64) -> String {
+    crate::state::gta6_names::said64(install, key)
 }
 
 /// A descriptor's key, stream length, pair and words.
@@ -25,7 +27,11 @@ pub(in crate::state) fn descriptor_lines(d: &KeyedBlobDescriptor, lines: &mut Ve
 }
 
 /// An asset index's assets with their value records, then each key of tables 1 to 4 with its assets.
-pub(in crate::state) fn index_lines(index: &AssetIndex, lines: &mut Vec<String>) {
+pub(in crate::state) fn index_lines(
+    install: &InstallSession,
+    index: &AssetIndex,
+    lines: &mut Vec<String>,
+) {
     lines.push(tr!(
         "An asset index of {assets} assets, each keyed by the 64-bit hash of its name. What an asset's value record holds is not known, so it is kept as it is.",
         assets = index.assets.len(),
@@ -33,17 +39,17 @@ pub(in crate::state) fn index_lines(index: &AssetIndex, lines: &mut Vec<String>)
     for (key, at) in &index.assets {
         lines.push(tr!(
             "Asset {key}: its value record at {at}.",
-            key = key_name(*key),
+            key = key_name(install, *key),
             at = format!("{at:#X}"),
         ));
     }
     for (t, group) in index.groups.iter().enumerate() {
         for (key, listed) in group {
-            let listed: Vec<String> = listed.iter().map(|a| key_name(*a)).collect();
+            let listed: Vec<String> = listed.iter().map(|a| key_name(install, *a)).collect();
             lines.push(tr!(
                 "Table {table}, key {key}: the assets {assets}.",
                 table = t + 1,
-                key = key_name(*key),
+                key = key_name(install, *key),
                 assets = listed.join(", "),
             ));
         }

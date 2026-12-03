@@ -22,13 +22,13 @@ const ROW: f32 = 20.0;
 /// A name for people: the one the names harvested from GTA VI's archives hold for its hash, else
 /// as every map shows it.
 pub(super) fn shown(state: &AppState, name: &Name) -> String {
-    let harvested = crate::state::gta6_names::name32(name.hash);
+    let harvested = crate::state::gta6_names::name32(&state.gta6.install, name.hash);
     harvested.unwrap_or_else(|| super::shown(state, name))
 }
 
 /// A map's name hash, with the name the names harvested hold for it.
-fn map_hash(hash: u32) -> String {
-    match crate::state::gta6_names::name32(hash) {
+fn map_hash(install: &crate::state::gta6::install::InstallSession, hash: u32) -> String {
+    match crate::state::gta6_names::name32(install, hash) {
         Some(name) => format!("{hash:#010X} ({name})"),
         None => format!("{hash:#010X}"),
     }
@@ -69,8 +69,8 @@ pub fn draw_list(ui: &mut egui::Ui, state: &mut AppState) {
     let dictionaries = links::unresolved_dictionaries(scanned);
     let shown_links = std::sync::Arc::clone(&scanned.links);
     ui.label(egui::RichText::new(file(scanned)).strong());
-    row(ui, "name", map_hash(m.name));
-    row(ui, "parent", map_hash(m.parent));
+    row(ui, "name", map_hash(&state.gta6.install, m.name));
+    row(ui, "parent", map_hash(&state.gta6.install, m.parent));
     row(
         ui,
         "flags",
@@ -327,8 +327,8 @@ pub(super) fn draw_on_plan(
 }
 
 /// What a level-of-detail parent names, for people.
-fn parent_text(p: &Parent) -> String {
-    let map = map_hash(p.map);
+fn parent_text(install: &crate::state::gta6::install::InstallSession, p: &Parent) -> String {
+    let map = map_hash(install, p.map);
     let Some((path, target)) = &p.found else {
         return tr!(
             "map {map}, index {index}: open that map body to follow it",
@@ -365,13 +365,18 @@ fn parent_text(p: &Parent) -> String {
 }
 
 /// The parent of element `index` (the entities, then the prop lists), where the map's links read.
-fn parent_row(ui: &mut egui::Ui, scanned: &ScannedMap, index: usize) {
+fn parent_row(
+    ui: &mut egui::Ui,
+    install: &crate::state::gta6::install::InstallSession,
+    scanned: &ScannedMap,
+    index: usize,
+) {
     let Some(parent) = scanned.links.parents.get(index) else {
         return;
     };
     let text = match parent {
         None => tr!("None").to_string(),
-        Some(p) => parent_text(p),
+        Some(p) => parent_text(install, p),
     };
     row(ui, tr!("Level-of-detail parent"), text);
 }
@@ -457,7 +462,7 @@ pub fn draw_selection(ui: &mut egui::Ui, state: &mut AppState) {
                 row(ui, "childLodDist", format!("{:.1}", e.child_lod_dist));
                 row(ui, "numChildren", e.num_children.to_string());
                 row(ui, "parentIndex", e.parent_index.to_string());
-                parent_row(ui, scanned, index);
+                parent_row(ui, &state.gta6.install, scanned, index);
                 note(ui, tr!("parentIndex indexes the chosen parent map's entities, then its prop lists, then its grass lists"));
                 row(ui, "hash_E74C3C23", e.hash_e74c3c23.to_string());
                 row(ui, "flags", format!("{:#010X}", e.flags));
@@ -498,7 +503,7 @@ pub fn draw_selection(ui: &mut egui::Ui, state: &mut AppState) {
                 row(ui, "InstanceList", tr_n!("{count} instance", "{count} instances", list.instances));
                 row(ui, "BatchAABB", format!("{} .. {}", point(list.batch_aabb.min), point(list.batch_aabb.max)));
                 if k < m.prop_lists.len() {
-                    parent_row(ui, scanned, index);
+                    parent_row(ui, &state.gta6.install, scanned, index);
                 }
                 note(ui, tr!("The plan draws its instances as points"));
             }

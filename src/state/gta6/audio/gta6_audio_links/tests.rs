@@ -161,6 +161,12 @@ fn what_gta_vi_audio_game_data_links_to_is_found_in_its_scan_as_a_job_and_opens(
             "the name pool after the body"
         );
     });
-    assert_eq!(pool_names().get(&one).map(String::as_str), Some("Cfg_One"));
-    assert_eq!(pool_names().get(&two).map(String::as_str), Some("cfg_two"));
+    assert_eq!(
+        pool_names(&state.gta6.audio).get(&one).map(String::as_str),
+        Some("Cfg_One")
+    );
+    assert_eq!(
+        pool_names(&state.gta6.audio).get(&two).map(String::as_str),
+        Some("cfg_two")
+    );
 }

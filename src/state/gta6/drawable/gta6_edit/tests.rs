@@ -96,9 +96,9 @@ fn opened(state: &mut AppState, path: PathBuf, not: DocumentId) -> DocumentId {
 }
 
 /// The texture key of `name`, which the app then knows by that name.
-fn known(name: &str) -> u64 {
+fn known(ttpf: &crate::state::ttpf_document::TtpfSession, name: &str) -> u64 {
     let key = or_io::gta6::hash::name_hash64(name.as_bytes());
-    crate::state::ttpf_document::learn_named([(key, name.to_string())]);
+    crate::state::ttpf_document::learn_named(ttpf, [(key, name.to_string())]);
     key
 }
 
@@ -143,7 +143,7 @@ fn a_material_edit_undoes_and_saves_as_a_loose_resource_that_reads_back_to_it() 
         words: words.clone(),
     };
     // A slot's key record states its key's name hash, so a bound slot takes a key the app names.
-    let other = known("edit_test_rebound");
+    let other = known(&state.gta6.ttpf, "edit_test_rebound");
     let bind = MaterialEdit::TextureKey {
         slot: 0,
         key: other,

@@ -155,7 +155,7 @@ fn a_text_search_is_a_job_the_list_shows_and_stops() {
     let _serial = crate::ui::theme::serial();
     let mut state = AppState::new();
     let (cancel, progress) = (Cancel::new(), Progress::new());
-    *lock(&RUNNING) = Some(Running {
+    *lock(&state.gta6.modding.text_search.running) = Some(Running {
         doing: "searching".into(),
         cancel: cancel.clone(),
         progress,
@@ -164,7 +164,7 @@ fn a_text_search_is_a_job_the_list_shows_and_stops() {
     assert!(listed.iter().any(|job| job.kind == JobKind::TextSearch));
     state.cancel_job(JobKind::TextSearch);
     assert!(cancel.is_set(), "the list's stop reaches the worker");
-    *lock(&RUNNING) = None;
+    *lock(&state.gta6.modding.text_search.running) = None;
     assert!(!state
         .running_jobs()
         .iter()
@@ -174,5 +174,5 @@ fn a_text_search_is_a_job_the_list_shows_and_stops() {
     assert!(state
         .search_gta6_texts(crate::state::DocumentId(0), "   ")
         .is_err());
-    assert!(!running());
+    assert!(!running(&state.gta6.modding));
 }

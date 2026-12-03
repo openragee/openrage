@@ -45,24 +45,25 @@ fn expression_section() -> Vec<u8> {
 #[test]
 fn an_expression_set_is_learned_as_its_set_and_a_body_the_reader_refuses_as_lines() {
     let _serial = crate::ui::theme::serial();
+    let anim = AnimSession::default();
     let mut section = expression_section();
     let len = section.len() as u64;
     let signature = Rpf9Signature::of(&section, len).expect("a head");
     assert_eq!(signature.to_string(), EXPRESSIONS_SIGNATURE);
     let path = Path::new("learned/0x10.rsc");
-    let Some(Learned::Expressions(set)) = learn(path, signature, &section) else {
+    let Some(Learned::Expressions(set)) = learn(&anim, path, signature, &section) else {
         panic!("the set is not learned as one");
     };
     let set = *set;
     assert_eq!(Some(set.clone()), read_expressions(&section).ok());
-    assert_eq!(expression_set(path), Some(set));
+    assert_eq!(expression_set(&anim, path), Some(set));
 
     // The key stated a second time differs, so the reader refuses the body and it opens as lines.
     section[0x14] ^= 1;
     let refused = Path::new("refused/0x10.rsc");
-    let Some(Learned::Facts(text)) = learn(refused, signature, &section) else {
+    let Some(Learned::Facts(text)) = learn(&anim, refused, signature, &section) else {
         panic!("a refused set is not its lines");
     };
     assert!(text.contains("does not read this body"), "{text}");
-    assert!(!is_expression_set(refused));
+    assert!(!is_expression_set(&anim, refused));
 }

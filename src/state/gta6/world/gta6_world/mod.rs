@@ -193,8 +193,11 @@ impl Area {
 
 /// The name of the archetype `row` places where the names kept of the bodies harvested hold it,
 /// else its hash.
-pub fn archetype_name(row: &PlacementRow) -> String {
-    let names = crate::state::gta6_names::vocabulary();
+pub(crate) fn archetype_name(
+    install: &crate::state::gta6::install::InstallSession,
+    row: &PlacementRow,
+) -> String {
+    let names = crate::state::gta6_names::vocabulary(install);
     (names.confirmed(row.archetype_name, row.archetype_word))
         .map_or_else(|| format!("{:#010X}", row.archetype_name), str::to_string)
 }

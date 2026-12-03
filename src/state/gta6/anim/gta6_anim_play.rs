@@ -244,7 +244,9 @@ pub(crate) fn external_sets(
         .collect();
     let searched = (resource.external_sets.iter())
         .filter(|key| !sets.iter().any(|s| s.key == **key))
-        .filter_map(|key| crate::state::gta6_set_finding::found_set(archive?, *key))
+        .filter_map(|key| {
+            crate::state::gta6_set_finding::found_set(&state.gta6.anim, archive?, *key)
+        })
         .collect::<Vec<_>>();
     sets.extend(searched);
     sets

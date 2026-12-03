@@ -41,16 +41,22 @@ pub type TextureForSelectionFn = fn(&DocPayload, SelectionKey) -> TextureResolut
 pub type TextureAtFn =
     for<'p> fn(&'p DocPayload, TextureSource, &str) -> Option<super::textures::Texture<'p>>;
 
-pub type TextureNamedFn =
-    for<'p> fn(&'p DocPayload, Option<SelectionKey>, &str) -> Option<super::textures::Texture<'p>>;
+pub type TextureNamedFn = for<'p> fn(
+    &super::gta6::session::Gta6Session,
+    &'p DocPayload,
+    Option<SelectionKey>,
+    &str,
+) -> Option<super::textures::Texture<'p>>;
 
 pub type MeshSourcesFn =
     fn(DocumentId, &DocPayload, &str) -> Vec<super::preview_scene::MeshCandidate>;
 
 pub type SkeletonSourcesFn = fn(DocumentId, &DocPayload) -> Vec<super::SkeletonSource>;
 
-pub type EditedSectionsFn =
-    fn(&super::Document) -> Option<Result<super::gta6_resource_save::EditedSave, String>>;
+pub type EditedSectionsFn = fn(
+    &super::Document,
+    &super::gta6::session::Gta6Session,
+) -> Option<Result<super::gta6_resource_save::EditedSave, String>>;
 
 pub type SkeletonDataFn =
     for<'p> fn(&'p DocPayload, super::SkeletonSource) -> Option<&'p or_io::gta5::CrSkeletonData>;
@@ -498,7 +504,7 @@ static BUILTIN: &[FormatCapabilities] = &[
         outline: Some(outline::gta6_anim),
         has_outline_children: Some(children::gta6_anim),
         inspector: Some(inspector::gta6_anim),
-        edited_sections: Some(|d| held(super::gta6_anim_edit::edited_sections(&d.payload))),
+        edited_sections: Some(|d, _| held(super::gta6_anim_edit::edited_sections(&d.payload))),
         ..FormatCapabilities::none(DocumentKind::Gta6Anim)
     },
     // A drawable or a bound's triangles are drawn and the reader's facts shown; its materials edit in place, and a save writes them as a loose resource.
@@ -521,7 +527,7 @@ static BUILTIN: &[FormatCapabilities] = &[
     // Its texts edit in the centre, and a save writes them as a loose resource.
     FormatCapabilities {
         inspector: Some(inspector::gta6_text),
-        edited_sections: Some(|d| held(super::gta6_text::edited_sections(&d.payload))),
+        edited_sections: Some(|d, _| held(super::gta6_text::edited_sections(&d.payload))),
         ..FormatCapabilities::none(DocumentKind::Gta6Text)
     },
     crate::ui::panels::inspector::gta6_text::AUDIO_DATA_CAPABILITIES,
@@ -587,7 +593,7 @@ static BUILTIN: &[FormatCapabilities] = &[
         mesh_sources: None,
         skeleton_sources: None,
         skeleton_data: None,
-        edited_sections: Some(|d| super::gta6_meta_save::edited_sections(&d.payload)),
+        edited_sections: Some(|d, _| super::gta6_meta_save::edited_sections(&d.payload)),
     },
     FormatCapabilities {
         inspector: Some(inspector::hex),

@@ -102,9 +102,10 @@ fn the_cells_across_a_gta_vi_cell_s_borders_are_found_in_its_scan_as_a_job_and_o
         .document(opened)
         .and_then(|d| d.path.clone())
         .expect("a path");
+    let physics = state.gta6.physics.clone();
     let joins = || {
-        let m = crate::state::gta6_navmesh::scanned_cell(&path).expect("the cell");
-        let near = crate::state::gta6_navmesh::neighbours(&path, &m);
+        let m = crate::state::gta6_navmesh::scanned_cell(&physics, &path).expect("the cell");
+        let near = crate::state::gta6_navmesh::neighbours(&physics, &path, &m);
         crate::state::gta6_navmesh::join_lines(&m, &near).join("\n")
     };
     let east_unjoined = format!("Cell {}, across the east border, has no body", here + 1);

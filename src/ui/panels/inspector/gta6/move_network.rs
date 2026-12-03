@@ -12,20 +12,30 @@ const DEPTH: usize = 64;
 
 /// The nodes of the GTA VI network the document at `path` opened from; `false`, drawing
 /// nothing, for any other document.
-pub(crate) fn draw_scanned(ui: &mut egui::Ui, path: Option<&std::path::Path>) -> bool {
-    let Some(outline) = path.and_then(nodes::outline) else {
+pub(crate) fn draw_scanned(
+    ui: &mut egui::Ui,
+    gta6: &crate::state::gta6::session::Gta6Session,
+    path: Option<&std::path::Path>,
+) -> bool {
+    let Some(outline) = path.and_then(|p| nodes::outline(&gta6.bodies, p)) else {
         return false;
     };
     ui.heading(tr!("GTA VI MoVE network"));
     ui.separator();
     ui.label(tr!("Each node opens to its fields and to the nodes it leads to, from the root. A kind's name is GTA V's at the same place in GTA V's list, which is not confirmed."));
     ui.add_space(crate::ui::theme::SPACING_TIGHT);
-    draw_node(ui, &outline, outline.root, 0);
+    draw_node(ui, &gta6.install, &outline, outline.root, 0);
     true
 }
 
-fn draw_node(ui: &mut egui::Ui, outline: &MoveOutline, at: usize, depth: usize) {
-    let label = nodes::label(outline, at);
+fn draw_node(
+    ui: &mut egui::Ui,
+    install: &crate::state::gta6::install::InstallSession,
+    outline: &MoveOutline,
+    at: usize,
+    depth: usize,
+) {
+    let label = nodes::label(install, outline, at);
     if depth >= DEPTH {
         ui.label(label);
         return;
@@ -34,12 +44,12 @@ fn draw_node(ui: &mut egui::Ui, outline: &MoveOutline, at: usize, depth: usize) 
         .id_salt(("gta6_move_node", at))
         .show(ui, |ui| {
             grid(ui, &format!("gta6_move_fields_{at:X}_{depth}"), |ui| {
-                for (name, value) in nodes::rows(outline, at) {
+                for (name, value) in nodes::rows(install, outline, at) {
                     row(ui, &name, &value);
                 }
             });
             for child in nodes::children(outline, at) {
-                draw_node(ui, outline, child, depth + 1);
+                draw_node(ui, install, outline, child, depth + 1);
             }
         });
 }

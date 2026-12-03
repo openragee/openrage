@@ -14,7 +14,10 @@ use crate::state::rpf_archive_open::tree_open::{self, TableRead};
 
 /// The audio container row's `edited_sections`: a GTA VI body's edit laid on the worker in the
 /// extents of the container as read, else the whole container; `None` while nothing is edited.
-pub(super) fn edited(doc: &Document) -> Option<Result<EditedSave, String>> {
+pub(super) fn edited(
+    doc: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
     let DocPayload::Awc(awc) = &doc.payload else {
         return None;
     };
@@ -27,10 +30,11 @@ pub(super) fn edited(doc: &Document) -> Option<Result<EditedSave, String>> {
         return Some(awc.to_bytes().map(EditedSave::Bytes));
     };
     let (path, archive, awc) = (path.to_path_buf(), archive.to_path_buf(), awc.clone());
+    let install = gta6.install.clone();
     let write: Arc<Write> = Arc::new(move || {
         let mut awc = awc.clone();
         let whole = awc.to_bytes()?;
-        let fitted = (as_read(&path, &archive, offset))
+        let fitted = (as_read(&install, &path, &archive, offset))
             .and_then(|source| laid(&source, awc.file(AwcKey::default())?));
         Ok(fitted.unwrap_or_else(|why| {
             tracing::warn!(
@@ -47,9 +51,14 @@ pub(super) fn edited(doc: &Document) -> Option<Result<EditedSave, String>> {
 
 /// The container the body at `offset` of `archive` opened as under `path`, read again by the door
 /// it opened through: its tree row's table, else a scan's read.
-fn as_read(path: &Path, archive: &Path, offset: u64) -> Result<Vec<u8>, String> {
+fn as_read(
+    install: &crate::state::gta6::install::InstallSession,
+    path: &Path,
+    archive: &Path,
+    offset: u64,
+) -> Result<Vec<u8>, String> {
     match tree_open::read(path, archive, offset) {
-        None => crate::state::rpf9_scan::extracted_body(archive, offset),
+        None => crate::state::rpf9_scan::extracted_body(install, archive, offset),
         Some(read) => match read? {
             TableRead::Body(_, bytes) => Ok(bytes),
             TableRead::Plain(DocPayload::Hex(hex)) => Ok(hex.bytes),
@@ -498,7 +507,8 @@ mod tests {
                         continue;
                     }
                     let (archive, offset) = scanned_body(&path).expect("a body of the archive");
-                    let source = as_read(&path, archive, offset).expect("the container as read");
+                    let source = as_read(&state.gta6.install, &path, archive, offset)
+                        .expect("the container as read");
                     let in_extent = laid(&source, state.awc_file(doc).expect("its container"));
                     match &in_extent {
                         Ok(_) => fits += 1,

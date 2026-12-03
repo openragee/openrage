@@ -25,18 +25,22 @@ pub(crate) mod remove;
 mod copies;
 
 use crate::state::document::Document;
+use crate::state::gta6::session::Gta6Session;
 use crate::state::gta6_edit::EditSections;
 use crate::state::gta6_resource_save::EditedSave;
 use crate::state::DocPayload;
 
 /// The Ypt row's `edited_sections` where `document` is a scanned GTA VI list holding an edit: its
 /// body read again on the worker and its values written over it; `None` for any other document.
-pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
+pub(in crate::state) fn edited_save(
+    document: &Document,
+    gta6: &Gta6Session,
+) -> Option<Result<EditedSave, String>> {
     if !document.history.can_undo() {
         return None;
     }
     let path = document.path.as_deref()?;
-    crate::state::gta6_particles::scanned_lines(path)?;
+    crate::state::gta6_particles::scanned_lines(&gta6.particles, path)?;
     let DocPayload::Resource(or_io::Asset::Particles(ypt)) = &document.payload else {
         return None;
     };

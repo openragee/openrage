@@ -136,7 +136,7 @@ impl AppState {
             .iter()
             .map(|g| {
                 // A stream that speaks a dialogue line found carries the line as comments.
-                let comments = super::gta6_dialogue::comments(g.id);
+                let comments = super::gta6_dialogue::comments(&self.gta6.audio, g.id);
                 Ok((
                     format!("{:08X}.opus", g.id),
                     ogg::ogg_opus_tagged(g, &comments).map_err(|e| e.to_string())?,

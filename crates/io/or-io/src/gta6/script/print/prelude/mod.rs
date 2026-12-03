@@ -56,11 +56,14 @@ pub struct Used {
     named_calls: BTreeMap<(String, String), BTreeSet<Vec<ArgShape>>>,
     /// The types the sources declare, which the prelude leaves to them: a list may name one `Vector3`.
     declared: BTreeSet<String>,
+    /// Which coordinate fields (`X`, `Y`, `Z`) a source-declared `struct Vector3` already declares.
+    vector3_fields: BTreeSet<char>,
 }
 
 impl Used {
     /// Takes in what `text`, one source, names.
     pub fn read(&mut self, text: &str) {
+        record_vector3_fields(&mut self.vector3_fields, text);
         for line in text.lines() {
             let words: Vec<&str> = line.split_whitespace().take(8).collect();
             let at = words
@@ -158,10 +161,114 @@ impl Used {
                 .extend(shapes.iter().cloned());
         }
         self.declared.extend(other.declared.iter().cloned());
+        self.vector3_fields.extend(&other.vector3_fields);
         for (n, args) in &other.barriers {
             let most = self.barriers.entry(*n).or_default();
             *most = (*most).max(*args);
         }
+    }
+}
+
+/// Scans top-level `struct Vector3` declarations in `text` and records which of `X`, `Y`, `Z`
+/// are already declared as fields or properties, so the prelude does not redeclare them (`CS0229`).
+fn record_vector3_fields(fields: &mut BTreeSet<char>, text: &str) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.starts_with([' ', '\t']) {
+            i += 1;
+            continue;
+        }
+        let code = line.split("//").next().unwrap_or(line);
+        let words: Vec<&str> = code.split_whitespace().take(8).collect();
+        let is_vector3_struct = words
+            .iter()
+            .position(|w| *w == "struct")
+            .and_then(|at| words.get(at + 1))
+            .is_some_and(|name| {
+                name.split(['<', ':', '{'])
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start_matches('@')
+                    == "Vector3"
+            });
+        if !is_vector3_struct {
+            i += 1;
+            continue;
+        }
+        let mut depth = 0usize;
+        let mut entered = false;
+        let mut j = i;
+        while j < lines.len() {
+            let member_line = lines[j].split("//").next().unwrap_or(lines[j]);
+            let opens = member_line.bytes().filter(|&b| b == b'{').count();
+            let closes = member_line.bytes().filter(|&b| b == b'}').count();
+            if entered && depth == 1 {
+                extract_vector3_member_names(fields, member_line);
+            } else if !entered {
+                if let Some((_, rest)) = member_line.split_once('{') {
+                    let body = rest.rsplit_once('}').map_or(rest, |(b, _)| b);
+                    for stmt in body.split(';') {
+                        extract_vector3_member_names(fields, stmt);
+                    }
+                }
+            }
+            if opens > 0 {
+                entered = true;
+            }
+            depth = depth.saturating_add(opens).saturating_sub(closes);
+            j += 1;
+            if entered && depth == 0 {
+                break;
+            }
+        }
+        i = j;
+    }
+}
+
+/// Extracts any declared `X`, `Y`, or `Z` field or property names from a direct member line of `struct Vector3`.
+fn extract_vector3_member_names(fields: &mut BTreeSet<char>, line: &str) {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with(['{', '}', '[', '#']) || trimmed.contains('(') {
+        return;
+    }
+    let head = trimmed
+        .split([';', '{', '='])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if head.is_empty() {
+        return;
+    }
+    let mut parts = head.split(',');
+    let Some(first) = parts.next() else {
+        return;
+    };
+    let mut first_tokens = first.split_whitespace();
+    let _first_ty = first_tokens.next();
+    if let Some(name) = first_tokens.last() {
+        record_xyz_ident(fields, name);
+    }
+    for extra in parts {
+        if let Some(name) = extra.split_whitespace().last() {
+            record_xyz_ident(fields, name);
+        }
+    }
+}
+
+fn record_xyz_ident(fields: &mut BTreeSet<char>, token: &str) {
+    match token.trim_start_matches('@') {
+        "X" => {
+            fields.insert('X');
+        }
+        "Y" => {
+            fields.insert('Y');
+        }
+        "Z" => {
+            fields.insert('Z');
+        }
+        _ => {}
     }
 }
 
@@ -293,8 +400,8 @@ const NUMBERS: [&str; 12] = [
 /// The numeric types that meet a cell in mixed binary operators without C# overload ambiguity.
 const MIXED_NUMBERS: [&str; 6] = ["int", "uint", "long", "ulong", "float", "double"];
 
-/// The integral and boolean types that meet a cell in mixed bitwise operators.
-const MIXED_BITWISE: [&str; 5] = ["int", "uint", "long", "ulong", "bool"];
+/// The integral types that meet a cell in mixed bitwise operators (excluding `bool`, which would trigger `CS0217` on `&&`/`||`).
+const MIXED_BITWISE: [&str; 4] = ["int", "uint", "long", "ulong"];
 
 /// The members of a word that holds a number of no proved kind: made of and turned into any number, with every operator.
 fn numeric(ty: &str) -> String {
@@ -398,6 +505,8 @@ fn whole(ty: &str) -> String {
     format!(
         "    public static bool operator ==({ty} a, {ty} b) => default;\n    \
          public static bool operator !=({ty} a, {ty} b) => default;\n    \
+         public static bool operator ==(Cell a, {ty} b) => default;\n    \
+         public static bool operator !=(Cell a, {ty} b) => default;\n    \
          public static implicit operator {ty}(Cell v) => default;\n    \
          public Cell this[Cell i] {{ get => default; set {{ }} }}\n    \
          public override bool Equals(object o) => default;\n    \
@@ -462,21 +571,49 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
     public static float ceilf(Cell v) => default;
     public static float powf(Cell a, Cell b) => default;
     public static Vector3 packed_vector_add(Vector3 a, Vector3 b) => default;
+    public static Vector3 packed_vector_add(object a, object b, object c) => default;
+    public static Vector3 packed_vector_add(object a, object b, object c, object d) => default;
     public static Vector3 packed_vector_subtract(Vector3 a, Vector3 b) => default;
+    public static Vector3 packed_vector_subtract(object a, object b, object c) => default;
+    public static Vector3 packed_vector_subtract(object a, object b, object c, object d) => default;
     public static Vector3 packed_vector_multiply(Vector3 a, Vector3 b) => default;
+    public static Vector3 packed_vector_multiply(object a, object b, object c) => default;
+    public static Vector3 packed_vector_multiply(object a, object b, object c, object d) => default;
     public static Vector3 packed_vector_divide(Vector3 a, Vector3 b) => default;
+    public static Vector3 packed_vector_divide(object a, object b, object c) => default;
+    public static Vector3 packed_vector_divide(object a, object b, object c, object d) => default;
     public static Vector3 packed_vector_min(Vector3 a, Vector3 b) => default;
+    public static Vector3 packed_vector_min(object a, object b, object c) => default;
+    public static Vector3 packed_vector_min(object a, object b, object c, object d) => default;
     public static Vector3 packed_vector_max(Vector3 a, Vector3 b) => default;
+    public static Vector3 packed_vector_max(object a, object b, object c) => default;
+    public static Vector3 packed_vector_max(object a, object b, object c, object d) => default;
     public static Vector3 packed_vector_clamp(Vector3 v, Vector3 low, Vector3 high) => default;
+    public static Vector3 packed_vector_clamp(object a, object b, object c, object d) => default;
+    public static Vector3 packed_vector_clamp(object a, object b, object c, object d, object e) => default;
+    public static Vector3 packed_vector_clamp(object a, object b, object c, object d, object e, object f) => default;
     public static Vector3 packed_vector_lerp(Vector3 a, Vector3 b, Vector3 t) => default;
+    public static Vector3 packed_vector_lerp(object a, object b, object c, object d) => default;
+    public static Vector3 packed_vector_lerp(object a, object b, object c, object d, object e) => default;
+    public static Vector3 packed_vector_lerp(object a, object b, object c, object d, object e, object f) => default;
     public static Vector3 packed_vector_fma(Vector3 a, Vector3 b, Vector3 c) => default;
+    public static Vector3 packed_vector_fma(object a, object b, object c, object d) => default;
+    public static Vector3 packed_vector_fma(object a, object b, object c, object d, object e) => default;
+    public static Vector3 packed_vector_fma(object a, object b, object c, object d, object e, object f) => default;
     public static Vector3 packed_vector_scale(Cell by, Vector3 v) => default;
+    public static Vector3 packed_vector_scale(object by, object v0, object v1) => default;
     public static Vector3 packed_vector_splat(Cell v) => default;
     public static Vector3 packed_vector_normalize3(Vector3 v) => default;
+    public static Vector3 packed_vector_normalize3(object v0, object v1) => default;
     public static Vector3 packed_vector_normalize4(Vector3 v) => default;
+    public static Vector3 packed_vector_normalize4(object v0, object v1) => default;
     public static Vector3 packed_vector_from_xyz(Cell x, Cell y, Cell z) => default;
     public static float packed_vector_dot3(Vector3 a, Vector3 b) => default;
+    public static float packed_vector_dot3(object a, object b, object c) => default;
+    public static float packed_vector_dot3(object a, object b, object c, object d) => default;
     public static float packed_vector_dot4(Vector3 a, Vector3 b) => default;
+    public static float packed_vector_dot4(object a, object b, object c) => default;
+    public static float packed_vector_dot4(object a, object b, object c, object d) => default;
     public static void zero_bytes(Cell at, int count) { }
     public static void zero_bytes(object at, int count) { }
     public static void store_bytes(Cell at, int offset, int count, Cell value) { }
@@ -504,6 +641,8 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
     public static Cell box<T>(params object[] cells) => default;
     public static Cell box_at<T>(Cell at) => default;
     public static Cell box_at<T>(object at) => default;
+    public static T try_cast<T>(Cell v) => default;
+    public static T try_cast<T>(object v) => default;
     public static Cell Hash(string text) => default;
     public static Cell BuiltinGlobal(int index) => default;
     public static Cell BuiltinFunction(int ty, int method) => default;
@@ -550,6 +689,10 @@ fn cells_struct(out: &mut String, n: u32, own: &impl Fn(&str) -> bool) {
             let _ = writeln!(
                 out,
                 "    public static bool operator {op}(Vector3 a, Cells2 b) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}((Cell, Cell) a, Cells2 b) => default;"
             );
         }
     }
@@ -620,6 +763,8 @@ pub fn prelude(names: &Names, used: &Used) -> String {
         out,
         "public unsafe struct Cell\n{{\n{}    \
          public AnyEnumerator GetEnumerator() => default;\n    \
+         public bool MoveNext() => default;\n    \
+         public object Current => default;\n    \
          public static implicit operator Cell(void* v) => default;\n    \
          public static implicit operator void*(Cell v) => default;\n    \
          public static bool operator ==(Cell a, void* b) => default;\n    \
@@ -687,6 +832,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
                 out,
                 "    public static bool operator {op}(Cells2 a, Handle b) => default;"
             );
+            let _ = writeln!(
+                out,
+                "    public static bool operator {op}((Cell, Cell) a, Handle b) => default;"
+            );
         }
         out.push_str("}\n\n");
     }
@@ -706,7 +855,7 @@ pub fn prelude(names: &Names, used: &Used) -> String {
         );
         // ⚠ Only `(Other, handle)` lives on `handle` (never `(handle, Other)`): `handle == default`
         // then binds unambiguously to `(handle, handle)` while `(handle, Other)` lives on `Other`.
-        for other in ["Cells2", "Handle"] {
+        for other in ["Cells2", "Handle", "(Cell, Cell)"] {
             for op in ["==", "!="] {
                 let _ = writeln!(
                     out,
@@ -747,9 +896,23 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     }
     // ⚠ A list may name a script's own type `Vector3` too, which its source declares with
     // fields of no proved kind and no constructor: the vector a native takes is this one.
+    // Omit any `X`/`Y`/`Z` field that a source-declared `struct Vector3` already provides so
+    // member accesses never hit `CS0229` ambiguity.
+    let missing_xyz: Vec<&str> = [('X', "X"), ('Y', "Y"), ('Z', "Z")]
+        .into_iter()
+        .filter_map(|(ch, name)| (!used.vector3_fields.contains(&ch)).then_some(name))
+        .collect();
+    out.push_str("public struct Vector3\n{\n");
+    if !missing_xyz.is_empty() {
+        let _ = writeln!(out, "    public float {};", missing_xyz.join(", "));
+    }
+    if used.vector3_fields.is_empty() {
+        out.push_str("    public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }\n");
+    } else {
+        out.push_str("    public Vector3(float x, float y, float z) { this = default; }\n");
+    }
     out.push_str(
-        "public struct Vector3\n{\n    public float X, Y, Z;\n    \
-         public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }\n    \
+        "    public Cell this[Cell i] { get => default; set { } }\n    \
          public static implicit operator Vector3(Cell v) => default;\n    \
          public static implicit operator Vector3(Cells2 v) => default;\n    \
          public static implicit operator Cells2(Vector3 v) => default;\n    \
@@ -757,6 +920,8 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public static implicit operator Vector3((float, float, float) v) => default;\n    \
          public static bool operator ==(Vector3 a, Vector3 b) => default;\n    \
          public static bool operator !=(Vector3 a, Vector3 b) => default;\n    \
+         public static bool operator ==(Cell a, Vector3 b) => default;\n    \
+         public static bool operator !=(Cell a, Vector3 b) => default;\n    \
          public static bool operator ==(Cells2 a, Vector3 b) => default;\n    \
          public static bool operator !=(Cells2 a, Vector3 b) => default;\n    \
          public static Vector3 operator +(Vector3 a, Vector3 b) => default;\n    \
@@ -808,6 +973,22 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     }
     out.push_str("}\n\n");
     natives(&mut out, names, used);
+    out.push_str(
+        "namespace System\n{\n    public static unsafe class Rage\n    {\n        \
+         public static Cell CompareExchange(Cell location, Cell value, Cell comparand) => default;\n        \
+         public static Cell CompareExchange(Cell location, Cell value, object comparand) => default;\n        \
+         public static Cell CompareExchange(Cell location, object value, Cell comparand) => default;\n        \
+         public static Cell CompareExchange(Cell location, object value, object comparand) => default;\n        \
+         public static Cell CompareExchange(object location, Cell value, Cell comparand) => default;\n        \
+         public static Cell CompareExchange(object location, Cell value, object comparand) => default;\n        \
+         public static Cell CompareExchange(object location, object value, Cell comparand) => default;\n        \
+         public static Cell CompareExchange(object location, object value, object comparand) => default;\n        \
+         public static Cell CompareExchange<T>(ref T location, Cell value, Cell comparand) => default;\n        \
+         public static Cell CompareExchange<T>(ref T location, Cell value, object comparand) => default;\n        \
+         public static Cell CompareExchange<T>(ref T location, object value, Cell comparand) => default;\n        \
+         public static Cell CompareExchange<T>(ref T location, object value, object comparand) => default;\n        \
+         public static Cell CompareExchange(params object[] args) => default;\n    }\n}\n",
+    );
     out
 }
 

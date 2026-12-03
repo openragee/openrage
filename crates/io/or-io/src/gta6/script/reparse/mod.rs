@@ -532,6 +532,12 @@ fn called(callee: Sk, mut args: Vec<Sk>) -> Sk {
         return args.remove(0);
     }
     if let (Sk::Name(name), 1) = (&callee, args.len()) {
+        if let Some(ty) = name
+            .strip_prefix("try_cast<")
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            return Sk::Op("as", vec![args.remove(0), Sk::Name(ty.to_owned())]);
+        }
         let reading = name
             .strip_prefix("as_")
             .is_some_and(|ty| Scalar::from_name(ty).is_some());

@@ -63,7 +63,10 @@ pub fn run(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
 /// [`run`] whatever the options say, with the count of what it did.
 pub(crate) fn apply(f: &mut cfg::Function, project: &Project) -> Applied {
     let mut done = Applied::default();
-    if project.signatures.is_empty() && project.slot_results.is_empty() {
+    if project.signatures.is_empty()
+        && project.slot_results.is_empty()
+        && project.slot_params.is_empty()
+    {
         return done;
     }
     done.sized = sized(f, project);
@@ -99,15 +102,24 @@ pub(crate) fn apply(f: &mut cfg::Function, project: &Project) -> Applied {
         done.kinds += usize::from(declare(f, *var, kind));
     }
     // A parameter this code only passes on is typed by no reading of its own: its kind is the callees'.
+    let key = FunctionKey::new(program, f.head.at);
     let own = project
         .signatures
-        .get(&FunctionKey::new(program, f.head.at));
-    let own = own
+        .get(&key)
         .filter(|held| settled(held) && held.params.iter().any(|param| one_kind(param).is_some()));
-    if let Some(own) = own {
+    let slot = project.slot_params.get(&key).filter(|params| {
+        let total = params
+            .iter()
+            .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
+        total == Some(f.head.params) && params.iter().any(|param| one_kind(param).is_some())
+    });
+    if own.is_some() || slot.is_some() {
         for cell in passed_on(f) {
-            let param = param_at(own, cell).and_then(|n| own.params.get(n));
-            if let Some(kind) = param.and_then(one_kind) {
+            let kind = own
+                .and_then(|own| param_at(own, cell).and_then(|n| own.params.get(n)))
+                .and_then(one_kind)
+                .or_else(|| slot.and_then(|params| starting(params, cell).and_then(one_kind)));
+            if let Some(kind) = kind {
                 done.kinds += usize::from(declare(f, Var::Param(cell), kind));
             }
         }

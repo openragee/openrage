@@ -938,12 +938,21 @@ struct type_B
     ] {
         assert_eq!(holds_pointer(line), pointed, "{line}");
     }
-    // A type that only reads a member of a pointer's type another declares needs the word too,
-    // and takes it whole, its `async` methods too.
+    // A type that only reads a member of a pointer's type another declares needs the word too:
+    // on the type whole where it holds no `async` method, and on the reading member alone where
+    // the type holds `async`/`await` so `await` does not stand in an unsafe context (`CS4004`).
     let text = "\
 class type_P
 {
     internal void* f_8;
+}
+
+class type_R
+{
+    void Read(type_P p1)
+    {
+        DEMO.USE(p1.f_8);
+    }
 }
 
 class type_Q
@@ -968,8 +977,15 @@ class type_Q
 ";
     let made = unsafe_where_pointed(text);
     assert!(made.starts_with("unsafe class type_P\n"), "{made}");
-    assert!(made.contains("\nunsafe class type_Q\n"), "{made}");
-    assert!(made.contains("\n    void Read(type_P p1)\n"), "{made}");
+    assert!(made.contains("\nunsafe class type_R\n"), "{made}");
+    assert!(made.contains("\nclass type_Q\n"), "{made}");
+    assert!(!made.contains("\nunsafe class type_Q\n"), "{made}");
+    assert!(
+        made.contains("\n    unsafe void Read(type_P p1)\n"),
+        "{made}"
+    );
+    assert!(made.contains("\n    async Task Wait()\n"), "{made}");
+    assert!(made.contains("\n    unsafe int Plain()\n"), "{made}");
     // A head the word passes the width with is laid again at it.
     let bases: Vec<String> = (0..4).map(|n| format!("type_00000000000000B{n}")).collect();
     let head = format!("class type_A0123456789ABCDE : {}", bases.join(", "));
@@ -1434,4 +1450,339 @@ class type_Clean
     assert!(made.contains("\nunsafe class type_FirstLine\n"), "{made}");
     assert!(made.contains("\nunsafe class type_SecondLine\n"), "{made}");
     assert!(made.contains("\nclass type_Clean\n"), "{made}");
+}
+
+#[test]
+fn cs0122_store_bytes_load_bytes_construct_and_inherited_fields_are_internal() {
+    let outer_key = TypeKey(0x4845_535A_02F8_5996);
+    let inner_key = TypeKey(0x4845_535A_02F8_5997);
+    let base_key = TypeKey(0x4845_535A_02F8_5998);
+    let derived_key = TypeKey(0x4845_535A_02F8_5999);
+    let vm_ty = |key: TypeKey| VmType {
+        name: key.to_string(),
+        byte_size: 0x60,
+        id: 5,
+        flags: 0,
+    };
+
+    // Free function constructs `outer_key` with `StoreBytes` (16-byte handle field `f_2C`),
+    // constructs a nested `inner_key` with `StoreBytes` (`f_10`) inside the same `Group::Construct`,
+    // reads `outer_key.f_3C` via `ExprSugar::Field` + `LoadBytes`, takes `&outer_key.f_4C` via
+    // `ExprSugar::Field` + `ByteOffset`, and writes `outer_key.f_50` via an unwrapped `StoreBytes`
+    // on a typed local.
+    let construct_parts = vec![
+        Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::NewObject(vm_ty(outer_key)),
+        },
+        Stmt::StoreBytes {
+            addr: Expr::Var(Var::Local(0)),
+            offset: 0x2C,
+            bytes: 16,
+            value: Expr::ZeroSlots(2),
+        },
+        Stmt::Assign {
+            target: Var::Local(1),
+            value: Expr::NewObject(vm_ty(inner_key)),
+        },
+        Stmt::StoreBytes {
+            addr: Expr::Var(Var::Local(1)),
+            offset: 0x10,
+            bytes: 16,
+            value: Expr::ZeroSlots(2),
+        },
+        Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: Expr::Var(Var::Local(0)),
+            offset: 0x8,
+            value: Expr::Var(Var::Local(1)),
+        },
+    ];
+    let load_bytes = Expr::sugar(
+        ExprSugar::Field { owner: outer_key },
+        Expr::LoadBytes {
+            addr: Box::new(Expr::Var(Var::Local(0))),
+            offset: 0x3C,
+            bytes: 16,
+        },
+    );
+    let byte_off = Expr::sugar(
+        ExprSugar::Field { owner: outer_key },
+        Expr::ByteOffset {
+            addr: Box::new(Expr::Var(Var::Local(0))),
+            offset: Box::new(Expr::Const(Const::i32(0x4C))),
+        },
+    );
+    let mut free_fn = function(
+        0x10,
+        0,
+        Returns::Void,
+        vec![
+            tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+                kind: tree::Group::Construct,
+                parts: construct_parts,
+            })),
+            tree::Stmt::Simple(Stmt::Assign {
+                target: Var::Local(2),
+                value: load_bytes,
+            }),
+            tree::Stmt::Simple(Stmt::Assign {
+                target: Var::Local(3),
+                value: byte_off,
+            }),
+            tree::Stmt::Simple(Stmt::StoreBytes {
+                addr: Expr::Var(Var::Local(0)),
+                offset: 0x50,
+                bytes: 16,
+                value: Expr::ZeroSlots(2),
+            }),
+        ],
+    );
+    let mut obj_var = VarInfo::new(Width::Cell);
+    obj_var.kind = Kind::Object(outer_key.to_string());
+    free_fn.head.vars.insert(Var::Local(0), obj_var);
+
+    // Derived class reads inherited `f_8` declared on `base_key`, while `base_key.f_10` stays private.
+    let derived_read = Expr::sugar(
+        ExprSugar::Field { owner: derived_key },
+        Expr::Load {
+            ty: Scalar::I32,
+            addr: Box::new(p(0)),
+            offset: 0x8,
+        },
+    );
+    let derived_fn = function(
+        0x40,
+        1,
+        Returns::Cell,
+        vec![tree::Stmt::Return(Some(derived_read))],
+    );
+
+    let mut outer = class(outer_key.0, ClassKind::Class);
+    outer.fields = vec![
+        field(0x8, 8, Kind::Object(inner_key.to_string()), false),
+        field(0x2C, 16, Kind::Handle, false),
+        field(0x3C, 16, Kind::Handle, false),
+        field(0x4C, 4, Kind::I32, false),
+        field(0x50, 16, Kind::Handle, false),
+        field(0x60, 4, Kind::I32, false),
+    ];
+    let mut inner = class(inner_key.0, ClassKind::Class);
+    inner.fields = vec![
+        field(0x10, 16, Kind::Handle, false),
+        field(0x20, 4, Kind::I32, false),
+    ];
+    let mut base = class(base_key.0, ClassKind::Class);
+    base.fields = vec![
+        field(0x8, 4, Kind::I32, false),
+        field(0x10, 4, Kind::I32, false),
+    ];
+    let mut derived = class(derived_key.0, ClassKind::Class);
+    derived.base = Some(base_key);
+    derived.methods = vec![member(Role::Method, false, derived_fn)];
+
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![outer, inner, base, derived],
+        functions: vec![Method::free(free_fn)],
+        front: None,
+    };
+    let mut closed = Project::default();
+    closed.outside.closed = vec![PROGRAM];
+    closed.outside.unnamed = vec![
+        (outer_key, PROGRAM),
+        (inner_key, PROGRAM),
+        (base_key, PROGRAM),
+        (derived_key, PROGRAM),
+    ];
+    closed.outside.unnamed.sort_unstable();
+    closed.types.insert(
+        derived_key,
+        TypeFacts {
+            base: Some(base_key),
+            ..TypeFacts::default()
+        },
+    );
+
+    let text = file(&unit, &Names::default(), &closed, Options::default()).text;
+    for expected in [
+        "    internal type_4845535A02F85997 f_8;",
+        "    internal Handle f_2C;",
+        "    internal Handle f_3C;",
+        "    internal int f_4C;",
+        "    internal Handle f_50;",
+        "    internal Handle f_10;",
+        "    internal int f_8;",
+    ] {
+        assert!(
+            text.lines().any(|l| l == expected),
+            "missing `{expected}` in:\n{text}"
+        );
+    }
+    // Unreached fields stay private.
+    assert!(text.contains("\n    int f_60;\n"), "{text}");
+    assert!(text.contains("\n    int f_20;\n"), "{text}");
+    assert!(text.contains("\n    int f_10;\n"), "{text}");
+}
+
+#[test]
+fn cs4004_async_classes_and_program_classes_emit_per_member_unsafe_and_reparse() {
+    use crate::gta6::script::reparse::unfiled;
+
+    // 1. Program static partial class with both `void*` globals/functions and an `async` function:
+    //    `static partial class` must NOT be `unsafe`, pointer globals & non-async functions get
+    //    per-member `unsafe`, and `reparse::unfiled` still reads the file cleanly.
+    let prog = "\
+// OpenRage: GTA VI script, program 0x1234ABCD
+
+static partial class program_1234ABCD
+{
+    // the globals and statics of this program that its code names
+    internal static void* Global_0, Global_8;
+    internal static int Global_10;
+
+    internal static void func_000000(void* p0)
+    {
+        DEMO.USE(p0);
+    }
+
+    internal static async Task func_000020()
+    {
+        await DEMO.LATER();
+    }
+
+    internal static void func_000040()
+    {
+        DEMO.USE(Global_10);
+    }
+}
+";
+    let made = unsafe_where_pointed(prog);
+    assert!(
+        made.contains("\nstatic partial class program_1234ABCD\n"),
+        "{made}"
+    );
+    assert!(!made.contains("static unsafe partial class"), "{made}");
+    assert!(
+        made.contains("\n    internal unsafe static void* Global_0, Global_8;\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    internal static int Global_10;\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    internal unsafe static void func_000000(void* p0)\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    internal static async Task func_000020()\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    internal unsafe static void func_000040()\n"),
+        "{made}"
+    );
+    let parsed = unfiled(&made).expect("per-member unsafe file must reparse cleanly");
+    assert_eq!(parsed.program, "program_1234ABCD");
+    assert!(
+        parsed
+            .members
+            .contains("internal unsafe static void func_000000(void* p0)"),
+        "{}",
+        parsed.members
+    );
+
+    // 2. Class with `async` method, pointer field, pointer virtual method, pointer property,
+    //    and non-async nested class with pointer field:
+    //    outer class stays safe; pointer members get per-member `unsafe`; non-async nested class
+    //    gets `internal unsafe class`.
+    // 3. Non-async outer class whose nested class has `async`:
+    //    outer class stays safe so nested `await` does not inherit an unsafe context.
+    let classes = "\
+class type_AsyncHost
+{
+    internal void* f_8;
+    int f_10;
+
+    internal Cell Prop => *f_8; // func_000060
+
+    public virtual void Method_3(int p1) // func_000080
+    {
+        DEMO.USE(&p1);
+    }
+
+    public override async Task Method_10(int p1) // func_0000A0
+    {
+        await DEMO.LATER();
+    }
+
+    internal class type_NestedSync
+    {
+        internal void* f_8;
+    }
+}
+
+class type_OuterWithAsyncNested
+{
+    internal void* f_8;
+
+    internal class type_NestedAsync
+    {
+        async Task Wait()
+        {
+            await DEMO.LATER();
+        }
+    }
+}
+
+class type_PureSync
+{
+    internal void* f_8;
+
+    void Run()
+    {
+        DEMO.USE(f_8);
+    }
+}
+";
+    let made = unsafe_where_pointed(classes);
+    assert!(made.starts_with("class type_AsyncHost\n"), "{made}");
+    assert!(
+        made.contains("\n    internal unsafe void* f_8;\n"),
+        "{made}"
+    );
+    assert!(made.contains("\n    int f_10;\n"), "{made}");
+    assert!(
+        made.contains("\n    internal unsafe Cell Prop => *f_8; // func_000060\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    public unsafe virtual void Method_3(int p1) // func_000080\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    public override async Task Method_10(int p1) // func_0000A0\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    internal unsafe class type_NestedSync\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\nclass type_OuterWithAsyncNested\n"),
+        "{made}"
+    );
+    assert!(
+        !made.contains("\nunsafe class type_OuterWithAsyncNested\n"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n    internal class type_NestedAsync\n"),
+        "{made}"
+    );
+    // Pure non-async class keeps class-level `unsafe`.
+    assert!(made.contains("\nunsafe class type_PureSync\n"), "{made}");
+    assert!(made.contains("\n    void Run()\n"), "{made}");
 }

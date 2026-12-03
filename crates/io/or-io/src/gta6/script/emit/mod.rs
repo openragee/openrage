@@ -92,55 +92,367 @@ fn source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> String {
     format!("{header}\n{lines}{body}")
 }
 
-/// `text`, a file, with `unsafe` on each declaration at its margin whose text uses a pointer: a pointer's type, `*p`, `&x`, `p->f`, or a name the file declares a member of a pointer's type.
-// ⚠ C# takes a pointer only in an unsafe context, and a type's `unsafe` makes one of all it holds.
-// A call of a method that takes or gives a pointer is one too, so the word goes on the type and not
-// on the members that show a pointer; an `await` of the type's then stands in an unsafe context,
-// which C# refuses, as it refuses a pointer in an `async` method.
+/// `text`, a file, with `unsafe` on declarations that use a pointer: a pointer's type, `*p`, `&x`, `p->f`, or a name the file declares a member of a pointer's type.
+///
+/// Types that contain no `async` method or `await` receive `unsafe` on the type header itself.
+/// Types that contain an `async` method or `await` (directly or in a nested type) omit `unsafe` on
+/// the enclosing type header — because C# refuses `await` inside an `unsafe` context (`CS4004`) —
+/// and place `unsafe` individually on each pointer-using field, global, non-`async` non-iterator
+/// member, and non-`async` nested type.
 fn unsafe_where_pointed(text: &str) -> String {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let pointers = pointer_names(&lines);
-    let uses = |line: &str| holds_pointer(line) || names_any(line, &pointers);
+    let callables = pointer_callables(&lines);
     let mut out = String::with_capacity(text.len() + 64);
     let mut n = 0;
     while n < lines.len() {
-        let line = lines[n];
-        let head = ["static partial class ", "class ", "struct ", "interface "]
-            .iter()
-            .find(|start| line.starts_with(*start));
-        let Some(start) = head else {
-            out.push_str(line);
-            n += 1;
-            continue;
-        };
-        let end = (n + 1..lines.len())
-            .find(|m| lines[*m].trim_end() == "}")
-            .unwrap_or(lines.len() - 1);
-        if !lines[n..=end].iter().any(|line| uses(line)) {
-            out.push_str(&lines[n..=end].concat());
+        if let Some((kind, brace, end)) = type_block_end(&lines, n, 0) {
+            emit_type_block(
+                &lines[n..=end],
+                0,
+                kind,
+                brace - n,
+                &pointers,
+                &callables,
+                &mut out,
+            );
             n = end + 1;
-            continue;
+        } else {
+            out.push_str(lines[n]);
+            n += 1;
         }
-        // A head laid over lines goes on under itself, each line but its last ending with a comma;
-        // with its word it is laid again at the width.
-        let mut last = n;
-        while lines[last].trim_end().ends_with(',') && last < end {
-            last += 1;
-        }
-        let head: Vec<&str> = lines[n..=last].iter().map(|line| line.trim()).collect();
-        let head = head.join(" ");
-        let head = match *start {
-            "static partial class " => {
-                format!("static unsafe partial class {}", &head[start.len()..])
-            }
-            _ => format!("unsafe {head}"),
-        };
-        out.push_str(&print::laid(&head, 0));
-        out.push('\n');
-        out.push_str(&lines[last + 1..=end].concat());
-        n = end + 1;
     }
     out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeBlockKind {
+    /// `static partial class` or `public static partial class` (program file class).
+    FileClass,
+    /// `class`, `struct`, or `interface`.
+    UnsafeCapable,
+    /// `enum` (never takes `unsafe`).
+    Enum,
+}
+
+/// Classifies a type declaration header line (already trimmed of leading indentation).
+fn type_head_kind(trimmed: &str) -> Option<TypeBlockKind> {
+    if trimmed.is_empty() || trimmed.starts_with("//") {
+        return None;
+    }
+    if trimmed.starts_with("static partial class ")
+        || trimmed.starts_with("public static partial class ")
+    {
+        return Some(TypeBlockKind::FileClass);
+    }
+    let mut rest = trimmed;
+    for kw in [
+        "public ",
+        "internal ",
+        "private ",
+        "protected ",
+        "static ",
+        "partial ",
+    ] {
+        if let Some(after) = rest.strip_prefix(kw) {
+            rest = after;
+        }
+    }
+    if rest.starts_with("class ") || rest.starts_with("struct ") || rest.starts_with("interface ") {
+        Some(TypeBlockKind::UnsafeCapable)
+    } else if rest.starts_with("enum ") {
+        Some(TypeBlockKind::Enum)
+    } else {
+        None
+    }
+}
+
+/// If `lines[start]` opens a type declaration at `depth`, returns `(kind, brace_line, close_line)`.
+fn type_block_end(
+    lines: &[&str],
+    start: usize,
+    depth: usize,
+) -> Option<(TypeBlockKind, usize, usize)> {
+    let pad = "    ".repeat(depth);
+    let line = lines.get(start)?;
+    let rest = line.strip_prefix(pad.as_str())?;
+    if rest.starts_with(' ') {
+        return None;
+    }
+    let kind = type_head_kind(rest)?;
+    let mut brace = start;
+    while lines[brace].trim_end().ends_with(',') && brace + 1 < lines.len() {
+        brace += 1;
+    }
+    brace += 1;
+    let open_brace = format!("{pad}{{");
+    if lines.get(brace).map(|l| l.trim_end()) != Some(open_brace.as_str()) {
+        return None;
+    }
+    let close_brace = format!("{pad}}}");
+    let end = (brace + 1..lines.len()).find(|&m| lines[m].trim_end() == close_brace)?;
+    Some((kind, brace, end))
+}
+
+/// Emits one type block (`block[0..=end]`) with class-level `unsafe` if it contains no `async`/`await`,
+/// or per-member `unsafe` if it (or any nested type inside it) contains `async`/`await`.
+fn emit_type_block(
+    block: &[&str],
+    depth: usize,
+    kind: TypeBlockKind,
+    brace: usize,
+    pointers: &BTreeSet<String>,
+    callables: &BTreeSet<String>,
+    out: &mut String,
+) {
+    if kind == TypeBlockKind::Enum {
+        out.push_str(&block.concat());
+        return;
+    }
+    let uses =
+        |line: &str| holds_pointer(line) || names_any(line, pointers) || names_any(line, callables);
+    if !block.iter().any(|line| uses(line)) {
+        out.push_str(&block.concat());
+        return;
+    }
+    // A nested `public static partial class` (dotted program name) never takes `unsafe` on its own
+    // header so `reparse::unfiled` keeps reading it unchanged; its members take `unsafe` instead.
+    let nested_file_class = depth > 0 && kind == TypeBlockKind::FileClass;
+    if !has_async_or_await(block) && !nested_file_class {
+        let head = with_unsafe(&join_laid(&block[..brace]));
+        indent(out, depth);
+        out.push_str(&print::laid(&head, depth));
+        out.push('\n');
+        out.push_str(&block[brace..].concat());
+        return;
+    }
+    // Contains `async`/`await`: keep the enclosing type header safe and mark individual members.
+    out.push_str(&block[..=brace].concat());
+    let member_depth = depth + 1;
+    let member_pad = "    ".repeat(member_depth);
+    let member_open = format!("{member_pad}{{");
+    let member_close = format!("{member_pad}}}");
+    let body_end = block.len() - 1;
+    let mut i = brace + 1;
+    while i < body_end {
+        let trimmed = block[i].trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            out.push_str(block[i]);
+            i += 1;
+            continue;
+        }
+        if let Some((nested_kind, nested_brace, nested_end)) =
+            type_block_end(&block[..body_end], i, member_depth)
+        {
+            emit_type_block(
+                &block[i..=nested_end],
+                member_depth,
+                nested_kind,
+                nested_brace - i,
+                pointers,
+                callables,
+                out,
+            );
+            i = nested_end + 1;
+            continue;
+        }
+        let at_member = block[i]
+            .strip_prefix(member_pad.as_str())
+            .is_some_and(|rest| !rest.starts_with(' '));
+        if !at_member {
+            out.push_str(block[i]);
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        let mut handled = false;
+        while j < body_end {
+            if j > i && block[j].trim_end() == member_open {
+                if let Some(close) =
+                    (j + 1..body_end).find(|&k| block[k].trim_end() == member_close)
+                {
+                    let member_slice = &block[i..=close];
+                    // Non-async, non-iterator methods inside a pointer-using async class may access
+                    // cross-file `void*` fields/globals invisible to single-file text scanning; marking
+                    // every such member `unsafe` avoids `CS0214` while keeping `async` methods `CS4004`-free.
+                    if !has_async_or_await(member_slice) && !has_yield(member_slice) {
+                        let head = with_unsafe(&join_laid(&block[i..j]));
+                        indent(out, member_depth);
+                        out.push_str(&print::laid(&head, member_depth));
+                        out.push('\n');
+                        out.push_str(&block[j..=close].concat());
+                    } else {
+                        out.push_str(&member_slice.concat());
+                    }
+                    i = close + 1;
+                    handled = true;
+                }
+                break;
+            }
+            let code = block[j].split(" //").next().unwrap_or(block[j]).trim_end();
+            if code.ends_with(';') {
+                let member_slice = &block[i..=j];
+                if !has_async_or_await(member_slice)
+                    && member_slice.iter().any(|l| l.contains("=>") || uses(l))
+                {
+                    let head = with_unsafe(&join_laid(member_slice));
+                    indent(out, member_depth);
+                    out.push_str(&print::laid(&head, member_depth));
+                    out.push('\n');
+                } else {
+                    out.push_str(&member_slice.concat());
+                }
+                i = j + 1;
+                handled = true;
+                break;
+            }
+            j += 1;
+        }
+        if !handled {
+            out.push_str(block[i]);
+            i += 1;
+        }
+    }
+    out.push_str(block[body_end]);
+}
+
+/// Inserts `unsafe ` into a type or member header in valid C# modifier order.
+fn with_unsafe(head: &str) -> String {
+    if head.starts_with("unsafe ") || head.contains(" unsafe ") {
+        return head.to_owned();
+    }
+    for access in ["public ", "internal ", "private ", "protected "] {
+        if let Some(rest) = head.strip_prefix(access) {
+            return format!("{access}unsafe {rest}");
+        }
+    }
+    if let Some(rest) = head.strip_prefix("static partial class ") {
+        return format!("static unsafe partial class {rest}");
+    }
+    format!("unsafe {head}")
+}
+
+/// Rejoins lines previously broken by [`print::laid`] into a single string without adding spaces after `(` or `{`.
+fn join_laid(lines: &[&str]) -> String {
+    let mut out = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if i > 0 && !out.ends_with('(') && !out.ends_with('{') {
+            out.push(' ');
+        }
+        out.push_str(trimmed);
+    }
+    out
+}
+
+/// Whether `lines` contain an `async` modifier or an `await` expression outside comments and strings.
+fn has_async_or_await(lines: &[&str]) -> bool {
+    lines
+        .iter()
+        .any(|line| line_has_keyword(line, "async ") || line_has_keyword(line, "await "))
+}
+
+/// Whether `lines` contain a `yield return` or `yield break` statement outside comments and strings.
+fn has_yield(lines: &[&str]) -> bool {
+    lines
+        .iter()
+        .any(|line| line_has_keyword(line, "yield return") || line_has_keyword(line, "yield break"))
+}
+
+/// Whether `line` contains `phrase` as a C# keyword outside comments and string/char literals.
+fn line_has_keyword(line: &str, phrase: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//") {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    let needle = phrase.as_bytes();
+    if needle.is_empty() || bytes.len() < needle.len() {
+        return false;
+    }
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            break;
+        }
+        if b == b'"' || b == b'\'' {
+            quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(needle) {
+            let before_ok =
+                i == 0 || (!is_word(bytes[i - 1]) && bytes[i - 1] != b'@' && bytes[i - 1] != b'.');
+            let after_idx = i + needle.len();
+            let after_ok = needle.last() == Some(&b' ')
+                || after_idx == bytes.len()
+                || !is_word(bytes[after_idx]);
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The names of `func_*` functions/methods declared in `lines` whose signature holds a pointer.
+fn pointer_callables(lines: &[&str]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim_start();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            i += 1;
+            continue;
+        }
+        let code = trimmed.split(" //").next().unwrap_or(trimmed).trim_end();
+        if !code.contains('(') || code.ends_with(';') {
+            i += 1;
+            continue;
+        }
+        let Some((before, _)) = code.split_once('(') else {
+            i += 1;
+            continue;
+        };
+        if before.contains(['=', '.', '!']) {
+            i += 1;
+            continue;
+        }
+        let mut words = before.split_whitespace();
+        let Some(name) = words.next_back() else {
+            i += 1;
+            continue;
+        };
+        // A method declaration always has at least a return type before its name.
+        if words.next().is_none() || !name.starts_with("func_") {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while lines[j].trim_end().ends_with(',') && j + 1 < lines.len() {
+            j += 1;
+        }
+        if lines[i..=j].iter().any(|l| holds_pointer(l)) {
+            names.insert(name.to_owned());
+        }
+        i = j + 1;
+    }
+    names
 }
 
 /// The names `lines` declare a member of a pointer's type: a field or a global, `void* f_8;`,
@@ -273,7 +585,7 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
     let parts: Vec<&str> = path.split('.').collect();
     // ⚠ The form of old says nothing of who may reach a member, nor does true C# with `access` off.
     let access = (print::true_csharp(&cx.options) && cx.options.on(Pass::Modifiers))
-        .then(|| Access::of(unit, cx));
+        .then(|| Access::of(unit, &lambdas, cx));
     let shared = access
         .as_ref()
         .is_some_and(|access| access.globals(unit.program, cx));
@@ -480,7 +792,7 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                 }
             }
             let word = access.as_ref().and_then(|access| {
-                member_access(
+                let primary = member_access(
                     access,
                     class,
                     method,
@@ -488,7 +800,24 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                     cx,
                     depth > 0,
                     explicit.is_some(),
-                )
+                );
+                let secondary = match part {
+                    print::IndexerPart::Getter(Some(setter)) => member_access(
+                        access,
+                        class,
+                        setter,
+                        unit,
+                        cx,
+                        depth > 0,
+                        explicit.is_some(),
+                    ),
+                    _ => None,
+                };
+                match (primary, secondary) {
+                    (Some("public "), _) | (_, Some("public ")) => Some("public "),
+                    (Some(w), _) | (_, Some(w)) => Some(w),
+                    (None, None) => None,
+                }
             });
             match word {
                 Some(word) => out.push_str(&modified(&text, depth + 1, word)),

@@ -397,20 +397,44 @@ impl Writer<'_> {
         match labels {
             Labels::Read(key) => {
                 let name = types::display(self.project, self.names, key);
+                let via = self
+                    .sharp
+                    .then(|| types::enumeration(self.project, key))
+                    .flatten()
+                    .map(|of| super::enum_underlying_keyword(&of.underlying));
                 let inner = within_32(bits(value));
                 match whole_read(inner) {
                     Some((Some(owner), addr, offset)) => {
                         let base = self.field_base(addr);
-                        return format!("({name}){base}{}", self.field_name(Some(owner), offset));
+                        let field = format!("{base}{}", self.field_name(Some(owner), offset));
+                        let primitive = self
+                            .project
+                            .field(owner, offset)
+                            .is_some_and(|f| f.kind.is_integer());
+                        return match via.filter(|_| !primitive) {
+                            Some(via) => format!("({name})({via}){field}"),
+                            None => format!("({name}){field}"),
+                        };
                     }
                     Some((None, addr, offset)) => {
                         let (place, binds) = self.place_of(addr, offset, false, Some(4));
-                        return format!("({name}){}", super::cast_wrap(&name, place, binds));
+                        let primitive = self
+                            .named_field(addr, offset, 4)
+                            .is_some_and(|f| f.kind.is_integer());
+                        return match via.filter(|_| !primitive) {
+                            Some(via) => {
+                                format!("({name})({via}){}", super::cast_wrap(via, place, binds))
+                            }
+                            None => format!("({name}){}", super::cast_wrap(&name, place, binds)),
+                        };
                     }
                     None => {}
                 }
                 let (text, binds) = self.spelled(inner);
-                format!("({name}){}", super::cast_wrap(&name, text, binds))
+                match via.filter(|_| self.prints_non_primitive_switch(inner)) {
+                    Some(via) => format!("({name})({via}){}", super::cast_wrap(via, text, binds)),
+                    None => format!("({name}){}", super::cast_wrap(&name, text, binds)),
+                }
             }
             _ => match super::enum_field(self.project, value) {
                 Some((_, addr, owner, offset)) => {

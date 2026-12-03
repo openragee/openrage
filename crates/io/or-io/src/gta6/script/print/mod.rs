@@ -1190,6 +1190,7 @@ impl<'a> Writer<'a> {
         let narrow = narrow.or_else(|| self.returned_implied(value));
         let text = match narrow {
             Some(text) => text,
+            None if signed_i32 && self.prints_u32(value) => self.cast(Scalar::I32, bits(value)).0,
             None if unsigned_u32 && self.prints_i32(value) => self.cast(Scalar::U32, bits(value)).0,
             None => self.value(value),
         };
@@ -1899,10 +1900,11 @@ impl<'a> Writer<'a> {
                     if let Ok(off) = u32::try_from(c.bits) {
                         let base = self.field_base(addr);
                         let name = self.field_name(Some(owner), off);
-                        let stack_local = matches!(
-                            bits(addr),
-                            Expr::AddrOf { var, cell: 0 } if !matches!(var, Var::Global { .. })
-                        );
+                        let stack_local = self.bound.is_none()
+                            && matches!(
+                                bits(addr),
+                                Expr::AddrOf { var, cell: 0 } if !matches!(var, Var::Global { .. })
+                            );
                         if self.sharp && !base.contains("->") && !stack_local {
                             return (format!("addr(ref {base}{name})"), POSTFIX);
                         }
@@ -1943,18 +1945,31 @@ impl<'a> Writer<'a> {
                 let lhs = bits(then);
                 let rhs = bits(els);
                 let left = self.expr(lhs, 2);
-                let right = if self.sharp && reference(&self.kind_of(lhs)) {
+                let l_kind = self.kind_of(lhs);
+                let right = if self.sharp && reference(&l_kind) {
                     if is_zero(rhs) {
                         "null".to_owned()
                     } else {
+                        let ty_text = self.kind_text(&l_kind);
+                        let target = (ty_text != "object").then_some(ty_text);
                         match self.kind_of(rhs) {
                             Kind::Pointer => {
                                 let (operand, binds) = self.spelled(rhs);
-                                format!("(object)(Cell){}", cast_wrap("Cell", operand, binds))
+                                let boxed =
+                                    format!("(object)(Cell){}", cast_wrap("Cell", operand, binds));
+                                match target {
+                                    Some(ty) => format!("({ty}){boxed}"),
+                                    None => boxed,
+                                }
                             }
                             Kind::Unknown => {
                                 let (operand, binds) = self.spelled(rhs);
-                                format!("(object){}", cast_wrap("object", operand, binds))
+                                let boxed =
+                                    format!("(object){}", cast_wrap("object", operand, binds));
+                                match target {
+                                    Some(ty) => format!("({ty}){boxed}"),
+                                    None => boxed,
+                                }
                             }
                             _ => self.expr(rhs, 2),
                         }
@@ -2551,6 +2566,9 @@ impl<'a> Writer<'a> {
                 };
                 let text = match narrow {
                     Some(text) => text,
+                    None if signed_i32 && self.prints_u32(value) => {
+                        self.cast(Scalar::I32, bits(value)).0
+                    }
                     None if unsigned_u32 && self.prints_i32(value) => {
                         self.cast(Scalar::U32, bits(value)).0
                     }
@@ -2651,6 +2669,7 @@ impl<'a> Writer<'a> {
             };
             let item = match given.or(narrow) {
                 Some(item) => item,
+                None if signed_i32 && self.prints_u32(arg) => self.cast(Scalar::I32, bits(arg)).0,
                 None if unsigned_u32 && self.prints_i32(arg) => self.cast(Scalar::U32, bits(arg)).0,
                 None => self.value(arg),
             };
@@ -3083,8 +3102,18 @@ impl<'a> Writer<'a> {
                                     .get(&FunctionKey::new(*program, *at))
                                     .filter(|sig| sig.returns == 1)
                                     .map(|sig| &sig.result),
-                                Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
-                                    .and_then(|ty| self.project.slot_result(ty, *slot)),
+                                Callee::Virtual { ty, slot, .. } => {
+                                    TypeKey::of_name(ty).and_then(|ty| {
+                                        self.project.slot_result(ty, *slot).or_else(|| {
+                                            let function = self.project.slot(ty, *slot)?;
+                                            self.project
+                                                .signatures
+                                                .get(&function)
+                                                .filter(|sig| sig.returns == 1)
+                                                .map(|sig| &sig.result)
+                                        })
+                                    })
+                                }
                                 _ => None,
                             };
                             match from_project {
@@ -3157,8 +3186,59 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Whether `e` (unwrapping `ExprSugar::Method` / `ExprSugar::Property`) is a project-typed call (`Callee::Local`, `Callee::Import`, or `Callee::Virtual`) whose declared C# return type is `bool`.
+    fn project_bool_call(&self, e: &Expr) -> bool {
+        if !self.sharp {
+            return false;
+        }
+        let inner = match e {
+            Expr::Sugar {
+                kind: ExprSugar::Method | ExprSugar::Property,
+                e: inner,
+            } => &**inner,
+            other => other,
+        };
+        let Expr::Call {
+            callee, returns, ..
+        } = inner
+        else {
+            return false;
+        };
+        if !matches!(*returns, None | Some(1)) {
+            return false;
+        }
+        let result = match callee {
+            Callee::Local { at, .. } => self
+                .project
+                .signatures
+                .get(&FunctionKey::new(self.head.program, *at))
+                .filter(|sig| sig.returns == 1)
+                .map(|sig| &sig.result),
+            Callee::Import { program, at, .. } => self
+                .project
+                .signatures
+                .get(&FunctionKey::new(*program, *at))
+                .filter(|sig| sig.returns == 1)
+                .map(|sig| &sig.result),
+            Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty).and_then(|ty| {
+                self.project.slot_result(ty, *slot).or_else(|| {
+                    let function = self.project.slot(ty, *slot)?;
+                    self.project
+                        .signatures
+                        .get(&function)
+                        .filter(|sig| sig.returns == 1)
+                        .map(|sig| &sig.result)
+                })
+            }),
+            _ => None,
+        };
+        result == Some(&Kind::Bool)
+    }
+
     fn is_truth(&self, e: &Expr) -> bool {
-        self.kind_of(e) == Kind::Bool || self.dotnet_bool_expr(e).is_some()
+        self.kind_of(e) == Kind::Bool
+            || self.dotnet_bool_expr(e).is_some()
+            || self.project_bool_call(e)
     }
 
     /// [`Self::is_truth`], or under `truth-ops` a bitwise operator of two truths, which C# writes as a `bool` of `bool`s.
@@ -3314,6 +3394,9 @@ impl<'a> Writer<'a> {
                 var: var @ Var::Global { .. },
                 cell: 0,
             } if self.sharp => return (format!("addr(ref {})", self.var(*var)), POSTFIX),
+            Expr::AddrOf { var, cell: 0 } if self.sharp && self.bound.is_some() => {
+                return (format!("addr(ref {})", self.var(*var)), POSTFIX);
+            }
             Expr::AddrOf { var, cell: 0 } => return (format!("&{}", self.var(*var)), UNARY),
             Expr::AddrOf { var, cell } => {
                 return (format!("&{}[{cell}]", self.var(*var)), UNARY);
@@ -3553,19 +3636,9 @@ impl<'a> Writer<'a> {
                     _ => (self.expr(call, POSTFIX), POSTFIX),
                 };
             }
-            if matches!(
-                unread(l),
-                Expr::Binary {
-                    op: BinOp::And | BinOp::Or | BinOp::Xor,
-                    ..
-                }
-            ) && self.truthy(l)
-            {
-                let inner = unread(l);
-                return match op {
-                    BinOp::Eq => (format!("!{}", self.expr(inner, POSTFIX)), UNARY),
-                    _ => self.spelled(inner),
-                };
+            let inner = unread(l);
+            if self.truthy(inner) {
+                return self.truth(inner, op == BinOp::Eq, false);
             }
         }
         let typed = match self.sharp {
@@ -3726,7 +3799,7 @@ impl<'a> Writer<'a> {
 
     /// Whether `e`, printed as-is by `self.expr`, has C# type `bool` (which cannot directly meet an integer in `&`/`|`/`^` or any ordering operator).
     fn prints_bool(&self, e: &Expr) -> bool {
-        if self.kind_of(e) == Kind::Bool {
+        if self.kind_of(e) == Kind::Bool || self.project_bool_call(e) {
             return true;
         }
         if matches!(
@@ -4034,6 +4107,85 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Whether `e` is a non-constant expression that prints with C# type `uint` (which C# refuses to implicitly convert to `int`).
+    pub(super) fn prints_u32(&self, e: &Expr) -> bool {
+        let inner = bits(e);
+        if spell::folded(inner).is_some() || self.prints_non_primitive_switch(inner) {
+            return false;
+        }
+        if matches!(
+            inner,
+            Expr::Cast {
+                to: Scalar::U32,
+                ..
+            }
+        ) || matches!(
+            inner,
+            Expr::Binary { op, .. } if op.is_comparison() || op.is_logical()
+        ) {
+            return false;
+        }
+        match self.kind_of(inner) {
+            Kind::U32 | Kind::Hash => return true,
+            Kind::Unknown => {}
+            _ => return false,
+        }
+        match inner {
+            Expr::Sugar { e: under, .. } => self.prints_u32(under),
+            Expr::Select { then, els, .. } => self.prints_u32(then) || self.prints_u32(els),
+            Expr::Var(Var::Global {
+                program,
+                offset,
+                statics,
+            }) => {
+                let info = self.project.programs.get(program);
+                let stated = info.and_then(|info| match statics {
+                    true => info.statics.get(offset),
+                    false => info.globals.get(offset),
+                });
+                let cell = self.project.cell(*program, *offset, *statics);
+                let held = cell.and_then(crate::gta6::script::emit::held);
+                matches!(stated.or(held), Some(Kind::U32 | Kind::Hash))
+            }
+            Expr::Call {
+                callee, returns, ..
+            } if matches!(*returns, None | Some(1)) => match callee {
+                Callee::Builtin { path, .. } => path == "System.Convert.ToUInt32",
+                Callee::Intrinsic { name, .. } => {
+                    matches!(name.as_str(), "max_u32" | "min_u32" | "array_get_u32")
+                }
+                Callee::Local { at, .. } => self
+                    .project
+                    .signatures
+                    .get(&FunctionKey::new(self.head.program, *at))
+                    .is_some_and(|sig| {
+                        sig.returns == 1 && matches!(sig.result, Kind::U32 | Kind::Hash)
+                    }),
+                Callee::Import { program, at, .. } => self
+                    .project
+                    .signatures
+                    .get(&FunctionKey::new(*program, *at))
+                    .is_some_and(|sig| {
+                        sig.returns == 1 && matches!(sig.result, Kind::U32 | Kind::Hash)
+                    }),
+                Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty)
+                    .and_then(|ty| {
+                        self.project.slot_result(ty, *slot).or_else(|| {
+                            let function = self.project.slot(ty, *slot)?;
+                            self.project
+                                .signatures
+                                .get(&function)
+                                .filter(|sig| sig.returns == 1)
+                                .map(|sig| &sig.result)
+                        })
+                    })
+                    .is_some_and(|k| matches!(k, Kind::U32 | Kind::Hash)),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Formats a conversion `(T)value`, inserting an intermediate primitive cast `(int)`/`(uint)`/... when `T` is a script enum and `value` prints as `Cell`, `Bytes4`, or `void*` (C# does not chain user-defined `Cell -> int` + explicit `int -> Enum` in one cast).
     fn enum_cast(&mut self, raw_to: &str, value: &Expr) -> (String, u8) {
         let to = self.type_name(raw_to);
@@ -4074,7 +4226,7 @@ impl<'a> Writer<'a> {
                 var: Var::Global { .. },
                 cell: 0,
             } => true,
-            Expr::AddrOf { .. } => false,
+            Expr::AddrOf { .. } => self.bound.is_some(),
             Expr::Call {
                 callee: Callee::Intrinsic { name, .. },
                 args,
@@ -4084,10 +4236,43 @@ impl<'a> Writer<'a> {
             }
             base => {
                 let kind = self.kind_of(base);
+                let own = matches!(
+                    base,
+                    Expr::Var(var)
+                        if self.this == Some(*var)
+                            || (self.bound.is_some() && self.var(*var) == "this")
+                );
                 matches!(kind, Kind::Object(_))
-                    || (matches!(kind, Kind::Value { .. })
-                        && matches!(base, Expr::Var(var) if self.this == Some(*var)))
+                    || (own
+                        && (matches!(kind, Kind::Value { .. })
+                            || !self.project.types.is_empty()
+                            || self
+                                .project
+                                .members
+                                .contains_key(&FunctionKey::new(self.head.program, self.head.at))))
+                    || matches!(
+                        base,
+                        Expr::Call { callee: Callee::Intrinsic { name, .. }, .. }
+                            if name.starts_with("try_cast<") || name.starts_with("cast<")
+                    )
             }
+        }
+    }
+
+    /// A C# pointer expression (`Cell*`) for `array_element_address(array, index)` when used as the base of `->f_...` in true C#.
+    fn element_ptr(&mut self, array: &Expr, index: &Expr) -> String {
+        match self.kind_of(bits(array)) {
+            Kind::Array(_) => format!("((Cell*)(void*)addr(ref {}))", self.element(array, index)),
+            Kind::Pointer => format!("(&{})", self.element(array, index)),
+            Kind::Unknown | Kind::I64 | Kind::U64 | Kind::I32 | Kind::U32 => {
+                let idx = self
+                    .implied(Scalar::I32, index, false)
+                    .unwrap_or_else(|| self.value(index));
+                let (arr_text, arr_binds) = self.spelled(array);
+                let arr = cast_wrap("void*", arr_text, arr_binds);
+                format!("(&((Cell*)(void*){arr})[{idx}])")
+            }
+            _ => format!("(&{})", self.element(array, index)),
         }
     }
 
@@ -4168,15 +4353,24 @@ impl<'a> Writer<'a> {
                 && name == "array_element_address"
                 && args.len() == 2 =>
             {
-                let element = self.element(&args[0], &args[1]);
-                let wide = match self.kind_of(&args[0]) {
+                let wide = match self.kind_of(bits(&args[0])) {
                     Kind::Array(of) => element_bytes(&of),
                     _ => None,
                 };
-                return match bytes.is_some() && wide == bytes {
-                    true => (element, POSTFIX),
-                    false => (format!("(&{element})->f_0"), POSTFIX),
-                };
+                if bytes.is_some() && wide == bytes {
+                    return (self.element(&args[0], &args[1]), POSTFIX);
+                }
+                return (
+                    format!("{}->f_0", self.element_ptr(&args[0], &args[1])),
+                    POSTFIX,
+                );
+            }
+            Expr::Call {
+                callee: Callee::Intrinsic { name, .. },
+                args,
+                ..
+            } if sharp && name == "array_element_address" && args.len() == 2 => {
+                (self.element_ptr(&args[0], &args[1]), false)
             }
             pointer if own => (self.expr(bits(pointer), POSTFIX), false),
             // The first bytes of what a pointer points at are the thing itself.
@@ -4251,6 +4445,9 @@ impl<'a> Writer<'a> {
                 true => spell::unchecked_int(text),
                 false => text,
             };
+        }
+        if self.sharp && signed_i32 && self.prints_u32(value) {
+            return self.cast(Scalar::I32, bits(value)).0;
         }
         let text = if kind_bytes(&self.kind_of(value)) == Some(to.bytes()) {
             self.expr(value, 0)
@@ -4573,6 +4770,61 @@ impl<'a> Writer<'a> {
         self.line(indent, &format!("{word} ({text})"));
     }
 
+    /// Whether `raw_ty` names a non-nullable C# value type (struct, enum, primitive, or prelude handle), for which `x as T` triggers CS0077.
+    fn is_value_type(&self, raw_ty: &str) -> bool {
+        if TypeKey::of_name(raw_ty)
+            .and_then(|key| self.project.types.get(&key))
+            .is_some_and(TypeFacts::is_value)
+        {
+            return true;
+        }
+        let name = self.type_name(raw_ty);
+        if name.ends_with("[]") || name.ends_with('?') || name.ends_with('*') {
+            return false;
+        }
+        let short = name.rsplit('.').next().unwrap_or(&name);
+        if matches!(
+            short,
+            "bool"
+                | "byte"
+                | "sbyte"
+                | "short"
+                | "ushort"
+                | "int"
+                | "uint"
+                | "long"
+                | "ulong"
+                | "float"
+                | "double"
+                | "decimal"
+                | "char"
+                | "nint"
+                | "nuint"
+                | "Vector3"
+                | "Handle"
+                | "Cell"
+                | "Guid"
+                | "DateTime"
+                | "TimeSpan"
+                | "Decimal"
+                | "IntPtr"
+                | "UIntPtr"
+                | "RuntimeTypeHandle"
+                | "DictionaryEntry"
+        ) {
+            return true;
+        }
+        if crate::gta6::script::names::natives::WIDE_HANDLES.contains(&short) {
+            return true;
+        }
+        let numbered = |prefix: &str| {
+            short
+                .strip_prefix(prefix)
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        };
+        numbered("Cells") || numbered("Bytes")
+    }
+
     /// An intrinsic C# has an operator for, as that operator; `None` for one that stays a call.
     fn intrinsic(&mut self, name: &str, args: &[Expr]) -> Option<(String, u8)> {
         if let Some((l, r)) = self.whole_equality(name, args) {
@@ -4594,6 +4846,10 @@ impl<'a> Writer<'a> {
             }
             [value] => {
                 let ty = name.strip_prefix("try_cast<")?.strip_suffix('>')?;
+                if self.sharp && self.is_value_type(ty) {
+                    let text = format!("try_cast<{}>({})", self.type_name(ty), self.expr(value, 0));
+                    return Some((text, POSTFIX));
+                }
                 // An `as` on the left of an `as` is read first: it needs no parentheses.
                 let chained = matches!(bits(value), Expr::Call { callee: Callee::Intrinsic { name, .. }, args, .. }
                     if name.starts_with("try_cast<") && args.len() == 1);
@@ -4607,12 +4863,25 @@ impl<'a> Writer<'a> {
                 Some((text, 6))
             }
             [array, index] if name == "array_element_address" => {
-                let element = self.element(array, index);
-                if self.sharp && matches!(self.kind_of(bits(array)), Kind::Array(_)) {
-                    Some((format!("addr(ref {element})"), POSTFIX))
-                } else {
-                    Some((format!("&{element}"), UNARY))
+                if self.sharp {
+                    match self.kind_of(bits(array)) {
+                        Kind::Array(_) => {
+                            let element = self.element(array, index);
+                            return Some((format!("addr(ref {element})"), POSTFIX));
+                        }
+                        Kind::Unknown => {
+                            let idx = self
+                                .implied(Scalar::I32, index, false)
+                                .unwrap_or_else(|| self.value(index));
+                            let (arr_text, arr_binds) = self.spelled(array);
+                            let arr = cast_wrap("void*", arr_text, arr_binds);
+                            return Some((format!("&((Cell*)(void*){arr})[{idx}]"), UNARY));
+                        }
+                        _ => {}
+                    }
                 }
+                let element = self.element(array, index);
+                Some((format!("&{element}"), UNARY))
             }
             [array, index] if name == "array_get_value" => {
                 Some((self.element(array, index), POSTFIX))

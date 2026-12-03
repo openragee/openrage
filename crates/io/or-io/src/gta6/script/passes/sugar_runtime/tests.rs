@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use super::table::{reading, Form, Reading, TYPES};
 use super::*;
-use crate::gta6::script::ir::{Const, Head, Returns, VmType};
-use crate::gta6::script::project::Project;
-use crate::gta6::script::{Names, Options};
+use crate::gta6::script::ir::{Const, Head, Returns, TypeKey, VmType};
+use crate::gta6::script::project::{Project, TypeFacts};
+use crate::gta6::script::{print, reparse, Names, Options};
 
 /// The index in the runtime's table of the builtin type these tests call.
 const INDEX: u32 = 0x3E;
@@ -227,4 +227,130 @@ fn every_kind_the_table_states_is_of_a_member_of_its_type_that_answers_once_and_
         names.dedup();
         assert_eq!(names.len(), ty.results.len(), "{}", ty.name);
     }
+}
+
+#[test]
+fn boxed_value_type_calls_rewrite_to_receiver_methods_and_round_trip() {
+    let box_at = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "box_at".to_owned(),
+            ty: Some(VmType {
+                name: "type_00000000000000AA".to_owned(),
+                byte_size: 16,
+                id: 7,
+                flags: 0x04,
+            }),
+            wrapper: None,
+        },
+        args: vec![Expr::AddrOf {
+            var: Var::Param(1),
+            cell: 0,
+        }],
+        returns: Some(1),
+    };
+    let box_val = Expr::Call {
+        callee: Callee::Intrinsic {
+            name: "box<System.Int32>".to_owned(),
+            ty: None,
+            wrapper: None,
+        },
+        args: vec![p(0)],
+        returns: Some(1),
+    };
+    let mut f = tree::Function {
+        head: head(),
+        body: vec![
+            assign(
+                Var::Local(0),
+                builtin("System.ValueType.GetHashCode", vec![box_at.clone()], 1),
+            ),
+            assign(
+                Var::Local(1),
+                builtin("System.ValueType.Equals", vec![box_at, p(0)], 1),
+            ),
+            eval(builtin("System.Object.GetHashCode", vec![box_val], 1)),
+        ],
+    };
+    let names = Names::default();
+    let options = Options::default();
+    let cx = Context::new(&names, Project::empty(), options);
+    run(&mut f, &cx, &mut Stats::default());
+    assert!(on_receiver(&f.body, "System.ValueType.GetHashCode"));
+    assert!(on_receiver(&f.body, "System.ValueType.Equals"));
+    assert!(on_receiver(&f.body, "System.Object.GetHashCode"));
+
+    let mut text = String::new();
+    print::function_in(&mut text, &f, &cx);
+    assert!(
+        text.contains("box_at<type_00000000000000AA>(&p1).GetHashCode()"),
+        "{text}"
+    );
+    assert!(
+        text.contains("box_at<type_00000000000000AA>(&p1).Equals(p0)"),
+        "{text}"
+    );
+    assert!(text.contains("box<int>(p0).GetHashCode()"), "{text}");
+    let read = reparse::agrees_source_with(&f, &text, options, false, Project::empty());
+    assert_eq!(read, Ok(()), "{text}");
+}
+
+#[test]
+fn unsubclassed_builtin_virtual_methods_rewrite_on_globals_and_round_trip() {
+    let global = Expr::Var(Var::Global {
+        program: 0x1122_3344,
+        offset: 0x1C0,
+        statics: false,
+    });
+    let body = vec![
+        assign(
+            Var::Local(0),
+            builtin(
+                "System.Random.Next",
+                vec![global.clone(), int(5000), int(10000)],
+                1,
+            ),
+        ),
+        assign(
+            Var::Local(1),
+            builtin("System.Random.NextDouble", vec![global], 1),
+        ),
+        // Unboxed `System.Object` virtual call must never rewrite even with a populated project.
+        eval(builtin("System.Object.GetHashCode", vec![p(1)], 1)),
+    ];
+    let names = Names::default();
+    let options = Options::default();
+
+    // Populated project with no script class deriving from `System.Random`.
+    let mut project = Project::default();
+    project.types.insert(TypeKey(0xAA), TypeFacts::default());
+    let cx = Context::new(&names, &project, options);
+    let mut f = tree::Function {
+        head: head(),
+        body: body.clone(),
+    };
+    run(&mut f, &cx, &mut Stats::default());
+    assert!(on_receiver(&f.body, "System.Random.Next"));
+    assert!(on_receiver(&f.body, "System.Random.NextDouble"));
+    assert!(!on_receiver(&f.body, "System.Object.GetHashCode"));
+
+    let mut text = String::new();
+    print::function_in(&mut text, &f, &cx);
+    assert!(text.contains(".Next(5000, 10000)"), "{text}");
+    assert!(text.contains(".NextDouble()"), "{text}");
+    let read = reparse::agrees_source_with(&f, &text, options, false, &project);
+    assert_eq!(read, Ok(()), "{text}");
+
+    // When a script class derives from `System.Random`, its virtual calls stay static.
+    project.types.insert(
+        TypeKey(0xBB),
+        TypeFacts {
+            base: Some(TypeKey(u64::from(BUILTIN | INDEX))),
+            ..TypeFacts::default()
+        },
+    );
+    let cx_sub = Context::new(&names, &project, options);
+    let mut f_sub = tree::Function { head: head(), body };
+    run(&mut f_sub, &cx_sub, &mut Stats::default());
+    assert!(!on_receiver(&f_sub.body, "System.Random.Next"));
+    assert!(!on_receiver(&f_sub.body, "System.Random.NextDouble"));
 }

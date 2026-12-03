@@ -3066,9 +3066,10 @@ fn pointer_global_compares_with_null_and_coalesce_boxes_cell_or_pointer_and_read
             Kind::Object("type_00000000000000AB".to_owned()),
         ),
         (Var::Param(1), Kind::Unknown),
+        (Var::Param(2), Kind::Object("System.Object".to_owned())),
     ]);
-    h.params = 2;
-    h.locals = 3;
+    h.params = 3;
+    h.locals = 5;
     let g_0 = Expr::Var(Var::Global {
         program: 0x1122_3344,
         offset: 0x0,
@@ -3079,12 +3080,12 @@ fn pointer_global_compares_with_null_and_coalesce_boxes_cell_or_pointer_and_read
         offset: 0xD0,
         statics: false,
     });
-    let coalesce = |rhs: Expr| {
+    let coalesce = |lhs: Expr, rhs: Expr| {
         Expr::sugar(
             ExprSugar::Coalesce,
             Expr::Select {
-                cond: Box::new(Expr::binary(BinOp::Ne, param(0), int(0))),
-                then: Box::new(param(0)),
+                cond: Box::new(Expr::binary(BinOp::Ne, lhs.clone(), int(0))),
+                then: Box::new(lhs),
                 els: Box::new(rhs),
             },
         )
@@ -3100,12 +3101,14 @@ fn pointer_global_compares_with_null_and_coalesce_boxes_cell_or_pointer_and_read
             then: vec![tree::Stmt::Return(None)],
             els: Vec::new(),
         },
-        simple(assign(Var::Local(0), coalesce(param(1)))),
-        simple(assign(Var::Local(1), coalesce(g_0))),
-        simple(assign(Var::Local(2), coalesce(int(0)))),
+        simple(assign(Var::Local(0), coalesce(param(0), param(1)))),
+        simple(assign(Var::Local(1), coalesce(param(0), g_0.clone()))),
+        simple(assign(Var::Local(2), coalesce(param(0), int(0)))),
+        simple(assign(Var::Local(3), coalesce(param(2), param(1)))),
+        simple(assign(Var::Local(4), coalesce(param(2), g_0))),
         simple(Stmt::Eval(native(
             "USE",
-            vec![local(0), local(1), local(2)],
+            vec![local(0), local(1), local(2), local(3), local(4)],
         ))),
     ];
     let f = function_of(h, body);
@@ -3113,9 +3116,17 @@ fn pointer_global_compares_with_null_and_coalesce_boxes_cell_or_pointer_and_read
     let cx = Context::new(&names, &project, Options::default());
     let text = written_in(&f, &cx);
     assert!(text.contains("if (Global_D0 != null)"), "{text}");
-    assert!(text.contains("p0 ?? (object)p1;"), "{text}");
-    assert!(text.contains("p0 ?? (object)(Cell)Global_0;"), "{text}");
+    assert!(
+        text.contains("p0 ?? (type_00000000000000AB)(object)p1;"),
+        "{text}"
+    );
+    assert!(
+        text.contains("p0 ?? (type_00000000000000AB)(object)(Cell)Global_0;"),
+        "{text}"
+    );
     assert!(text.contains("p0 ?? null;"), "{text}");
+    assert!(text.contains("p2 ?? (object)p1;"), "{text}");
+    assert!(text.contains("p2 ?? (object)(Cell)Global_0;"), "{text}");
     reparse::agrees_source_with(&f, &text, cx.options, false, &project)
         .expect("pointer global null comparison and boxed coalesce read back");
 }
@@ -3403,4 +3414,493 @@ fn int_to_uint_targets_and_narrow_typed_stores_read_back() {
     assert!(off_text.contains("p2[0] = (byte)1;"), "{off_text}");
     reparse::agrees_source_with(&f, &off_text, no_implied, false, &project)
         .expect("narrow stores with Pass::ImpliedCasts off read back");
+}
+
+#[test]
+fn zero_bytes_on_implied_this_field_and_addr_of_local_inside_lambda_use_addr_ref_and_read_back() {
+    use crate::gta6::script::class::{Method, Role};
+    use crate::gta6::script::ir::VmType;
+    use crate::gta6::script::project::TypeFacts;
+    use crate::gta6::script::reparse;
+    use crate::gta6::script::tree::Sugar;
+    // Part A (CS0212): `zero_bytes` on a class instance field via `this` with untyped Param(0).
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.types.insert(
+        owner,
+        TypeFacts {
+            byte_size: 40,
+            flags: 0,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x10,
+            bytes: 24,
+            kind: Kind::Unknown,
+        }],
+    );
+    let h = head();
+    let field_addr = Expr::ByteOffset {
+        addr: Box::new(param(0)),
+        offset: Box::new(int(0x10)),
+    };
+    let member = Method {
+        function: function_of(
+            h,
+            vec![simple(Stmt::ZeroBytes {
+                addr: field_addr,
+                bytes: 24,
+            })],
+        ),
+        role: Role::Method,
+        is_static: false,
+        is_async: false,
+        slot: None,
+        overrides: false,
+    };
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let mut out = String::new();
+    method(
+        &mut out,
+        &member,
+        Some((owner, "type_00000000000000AB")),
+        1,
+        &cx,
+    );
+    assert!(
+        out.contains("zero_bytes(addr(ref this.f_10), 24);"),
+        "{out}"
+    );
+    reparse::agrees_source_with(&member.function, &out, cx.options, true, &project)
+        .expect("zero_bytes(addr(ref this.f_10), 24) on class receiver reads back");
+
+    // Part B (CS1686): taking the address of a local inside an inlined lambda uses `addr(ref ...)`.
+    let closure = VmType {
+        name: "type_00000000000000CC".to_owned(),
+        byte_size: 16,
+        id: 5,
+        flags: 0,
+    };
+    let delegate = VmType {
+        name: "System.Delegate".to_owned(),
+        byte_size: 32,
+        id: 9,
+        flags: 0,
+    };
+    let bind_call = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Ctor".to_owned(),
+            ty: 9,
+            method: 0,
+        },
+        args: vec![
+            local(1),
+            local(0),
+            Expr::sugar(
+                ExprSugar::Lambda,
+                Expr::FunctionRef {
+                    program: 0x1122_3344,
+                    at: 0x200,
+                },
+            ),
+        ],
+        returns: Some(0),
+    };
+    let binder_body = vec![
+        simple(assign(Var::Local(0), Expr::NewObject(closure))),
+        simple(Stmt::Store {
+            kind: StoreKind::U64,
+            addr: local(0),
+            offset: 8,
+            value: param(0),
+        }),
+        tree::Stmt::Sugar(Box::new(Sugar::Group {
+            kind: tree::Group::Delegate,
+            parts: vec![
+                assign(Var::Local(1), Expr::NewObject(delegate)),
+                Stmt::Eval(bind_call),
+            ],
+        })),
+        simple(Stmt::Eval(native("RUN", vec![local(1)]))),
+    ];
+    let binder = function_of(head(), binder_body);
+    let mut lam_head = head();
+    lam_head.at = 0x200;
+    lam_head.name = "func_000200".to_owned();
+    lam_head.params = 1;
+    lam_head.locals = 3;
+    let lambda_fn = function_of(
+        lam_head,
+        vec![
+            simple(Stmt::ZeroBytes {
+                addr: address(Var::Local(2), 0),
+                bytes: 20,
+            }),
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![address(Var::Local(2), 0), load(Scalar::U64, param(0), 8)],
+            ))),
+        ],
+    );
+    let mut lambdas = Lambdas::new();
+    lambdas.insert(0x200, &lambda_fn);
+    let cx_empty = Context::new(&names, Project::empty(), Options::default());
+    let sited = bound_in_place(&binder, &lambdas, &cx_empty);
+    assert_eq!(sited.iter().copied().collect::<Vec<u32>>(), [0x200]);
+    let mut lam_out = String::new();
+    method_in(
+        &mut lam_out,
+        &Method::free(binder.clone()),
+        None,
+        0,
+        &cx_empty,
+        &lambdas,
+    );
+    assert!(
+        lam_out.contains("zero_bytes(addr(ref local_2), 20);"),
+        "{lam_out}"
+    );
+    assert!(
+        lam_out.contains("DEMO.USE(addr(ref local_2), local_0.f_8);"),
+        "{lam_out}"
+    );
+    reparse::agrees_source_binding(
+        &binder,
+        &lam_out,
+        cx_empty.options,
+        cx_empty.project,
+        &lambdas,
+        &sited,
+        &names,
+    )
+    .expect("addr(ref local) inside inlined lambda reads back");
+}
+
+#[test]
+fn try_cast_to_value_type_uses_helper_while_is_and_reference_as_stay_operators_and_read_back() {
+    use crate::gta6::script::project::TypeFacts;
+    use crate::gta6::script::reparse;
+    let val_key = TypeKey(0xCD);
+    let ref_key = TypeKey(0xAB);
+    let val_ty = val_key.to_string();
+    let ref_ty = ref_key.to_string();
+    let mut project = Project::default();
+    project.types.insert(
+        val_key,
+        TypeFacts {
+            byte_size: 16,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        ref_key,
+        TypeFacts {
+            byte_size: 16,
+            flags: 0,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        val_key,
+        vec![FieldFacts {
+            offset: 0x8,
+            bytes: 4,
+            kind: Kind::I32,
+        }],
+    );
+    let mut h = kinds(&[(Var::Param(0), Kind::Unknown)]);
+    h.params = 1;
+    h.locals = 4;
+    let as_val = intrinsic(&format!("try_cast<{val_ty}>"), vec![param(0)]);
+    let as_val_field = Expr::sugar(
+        ExprSugar::Field { owner: val_key },
+        load(Scalar::I32, as_val.clone(), 0x8),
+    );
+    let as_u64 = intrinsic("try_cast<System.UInt64>", vec![param(0)]);
+    let as_ref = intrinsic(&format!("try_cast<{ref_ty}>"), vec![param(0)]);
+    let is_val = Expr::sugar(
+        ExprSugar::Is,
+        Expr::Binary {
+            op: BinOp::Ne,
+            at: Kind::U64,
+            l: Box::new(as_val.clone()),
+            r: Box::new(int(0)),
+        },
+    );
+    let f = function_of(
+        h,
+        vec![
+            simple(assign(Var::Local(0), as_val)),
+            simple(assign(Var::Local(1), as_val_field)),
+            simple(assign(Var::Local(2), as_u64)),
+            simple(assign(Var::Local(3), as_ref)),
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![is_val, local(0), local(1), local(2), local(3)],
+            ))),
+        ],
+    );
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains(&format!("try_cast<{val_ty}>(p0);")), "{text}");
+    assert!(
+        text.contains(&format!("try_cast<{val_ty}>(p0).f_8;")),
+        "{text}"
+    );
+    assert!(text.contains("try_cast<ulong>(p0);"), "{text}");
+    assert!(
+        text.contains(&format!("((object)p0) as {ref_ty};")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("((object)p0) is {val_ty}")),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("try_cast<ValueStruct> helper and reference as operator read back");
+}
+
+#[test]
+fn bool_returning_virtual_and_local_methods_simplify_zero_tests_and_read_back() {
+    use crate::gta6::script::project::{Signature, TypeFacts};
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let slot_82_fn = FunctionKey::new(0x1122_3344, 0x300);
+    let slot_83_fn = FunctionKey::new(0x1122_3344, 0x310);
+    let local_bool_fn = FunctionKey::new(0x1122_3344, 0x320);
+    let mut project = Project::default();
+    let mut facts = TypeFacts::default();
+    facts.slots.insert(82, slot_82_fn);
+    facts.slots.insert(83, slot_83_fn);
+    project.types.insert(owner, facts);
+    project.slot_results.insert(slot_82_fn, Kind::Bool);
+    project.signatures.insert(
+        slot_83_fn,
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::Bool,
+        },
+    );
+    project.signatures.insert(
+        local_bool_fn,
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::Bool,
+        },
+    );
+    let mut h = kinds(&[(Var::Param(0), Kind::Object(owner.to_string()))]);
+    h.params = 1;
+    h.locals = 2;
+    let vcall = |slot: u32| {
+        Expr::sugar(
+            ExprSugar::Method,
+            Expr::Call {
+                callee: Callee::Virtual {
+                    class: owner.to_string(),
+                    ty: owner.to_string(),
+                    slot,
+                    method: format!("Method_{slot}"),
+                },
+                args: vec![param(0)],
+                returns: Some(1),
+            },
+        )
+    };
+    let lcall = Expr::Call {
+        callee: Callee::Local {
+            at: 0x320,
+            name: "func_000320".to_owned(),
+        },
+        args: Vec::new(),
+        returns: Some(1),
+    };
+    let body = vec![
+        tree::Stmt::If {
+            cond: Expr::binary(BinOp::Eq, vcall(82), int(0)),
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        tree::Stmt::If {
+            cond: Expr::binary(BinOp::Ne, vcall(83), int(0)),
+            then: vec![tree::Stmt::Return(None)],
+            els: Vec::new(),
+        },
+        simple(assign(
+            Var::Local(0),
+            Expr::binary(BinOp::Eq, lcall, int(0)),
+        )),
+        simple(assign(
+            Var::Local(1),
+            Expr::binary(BinOp::Ne, vcall(82), int(0)),
+        )),
+        simple(Stmt::Eval(native("USE", vec![local(0), local(1)]))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("if (!p0.Method_82())"), "{text}");
+    assert!(text.contains("if (p0.Method_83())"), "{text}");
+    assert!(text.contains("local_0 = !func_000320();"), "{text}");
+    assert!(text.contains("local_1 = p0.Method_82();"), "{text}");
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("bool-returning virtual and local zero tests read back");
+}
+
+#[test]
+fn u32_and_hash_values_cast_to_int_for_i32_targets_and_read_back() {
+    use crate::gta6::script::project::{Param, Signature};
+    use crate::gta6::script::reparse;
+    let hash_native = NativeName {
+        namespace: Some("PLAYER".to_owned()),
+        name: "GET_HASH".to_owned(),
+        params: Vec::new(),
+        returns: Some("Hash".to_owned()),
+    };
+    let names = Names {
+        natives: Some(NativeDb::from_names("test", [(0x55AA, hash_native)])),
+        ..Names::default()
+    };
+    let mut project = Project::default();
+    project.signatures.insert(
+        FunctionKey::new(0x1122_3344, 0x40),
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::I32,
+        },
+    );
+    project.signatures.insert(
+        FunctionKey::new(0x1122_3344, 0x400),
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::I32,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::I32,
+                    cells: 1,
+                },
+            ],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::U32),
+        (Var::Param(1), Kind::Array(Box::new(Kind::I32))),
+        (Var::Local(0), Kind::I32),
+        (Var::Local(1), Kind::I32),
+    ]);
+    h.params = 2;
+    h.locals = 2;
+    h.returns = Returns::Cell;
+    let get_hash = || Expr::Call {
+        callee: Callee::Native {
+            namespace: Some("PLAYER".to_owned()),
+            name: "GET_HASH".to_owned(),
+            hash: 0x55AA,
+            rva: 0,
+        },
+        args: Vec::new(),
+        returns: Some(1),
+    };
+    let take_ints = Expr::Call {
+        callee: Callee::Local {
+            at: 0x400,
+            name: "func_000400".to_owned(),
+        },
+        args: vec![param(0), get_hash()],
+        returns: Some(0),
+    };
+    let body = vec![
+        simple(assign(Var::Local(0), param(0))),
+        simple(assign(Var::Local(1), get_hash())),
+        simple(Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![param(1), int(0), get_hash()],
+        ))),
+        simple(Stmt::Eval(take_ints)),
+        simple(Stmt::Eval(native("USE", vec![local(0), local(1)]))),
+        tree::Stmt::Return(Some(get_hash())),
+    ];
+    let f = function_of(h, body);
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("int local_0 = (int)p0;"), "{text}");
+    assert!(
+        text.contains("int local_1 = (int)PLAYER.GET_HASH();"),
+        "{text}"
+    );
+    assert!(text.contains("p1[0] = (int)PLAYER.GET_HASH();"), "{text}");
+    assert!(
+        text.contains("func_000400((int)p0, (int)PLAYER.GET_HASH());"),
+        "{text}"
+    );
+    assert!(text.contains("return (int)PLAYER.GET_HASH();"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("u32 and Hash values cast to int for i32 targets read back");
+}
+
+#[test]
+fn array_element_address_field_deref_casts_via_cell_ptr_and_reads_back() {
+    use crate::gta6::script::reparse;
+    let mut h = kinds(&[
+        (
+            Var::Param(0),
+            Kind::Array(Box::new(Kind::Value {
+                ty: "type_00000000000000EE".to_owned(),
+                cells: 4,
+            })),
+        ),
+        (Var::Param(1), Kind::I32),
+        (Var::Param(2), Kind::Unknown),
+    ]);
+    h.params = 3;
+    h.locals = 2;
+    let managed_elem = intrinsic("array_element_address", vec![param(0), param(1)]);
+    let cell_elem = intrinsic("array_element_address", vec![param(2), param(1)]);
+    let elem_field_addr = Expr::ByteOffset {
+        addr: Box::new(managed_elem),
+        offset: Box::new(int(0xC)),
+    };
+    let boxed = intrinsic("box_at<type_00000000000000CD>", vec![elem_field_addr]);
+    let cell_field_read = load(Scalar::I32, cell_elem.clone(), 0);
+    let bytes_eq = intrinsic("bytes_equal_24", vec![cell_elem, address(Var::Local(0), 0)]);
+    let body = vec![
+        simple(assign(Var::Local(0), boxed)),
+        simple(assign(Var::Local(1), cell_field_read)),
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![bytes_eq, local(0), local(1)],
+        ))),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("box_at<type_00000000000000CD>(&((Cell*)(void*)addr(ref p0[p1]))->f_C);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("(int)(&((Cell*)(void*)p2)[p1])->f_0;"),
+        "{text}"
+    );
+    assert!(
+        text.contains("bytes_equal_24(&((Cell*)(void*)p2)[p1], &local_0)"),
+        "{text}"
+    );
+    reparse::agrees_source_with(&f, &text, cx.options, false, &project)
+        .expect("array_element_address pointer casts read back");
 }

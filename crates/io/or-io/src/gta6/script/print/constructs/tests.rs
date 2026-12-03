@@ -580,7 +580,7 @@ void func_000040(Cell p0)
     let block = "    DEMO.USE((Cell p1) =>
     {
         Cell local_3 = 0;
-        DEMO.USE(p1, &local_3);
+        DEMO.USE(p1, addr(ref local_3));
     });
 ";
     let text = bound_in(&binder(), &scratch);
@@ -1355,6 +1355,113 @@ fn field_store_and_initialiser_int_to_uint_and_enum_array_initialiser_read_back(
     );
     reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
         .expect("int->uint field/initialiser stores and enum array initialiser read back");
+}
+
+#[test]
+fn int_array_initialiser_and_object_initialiser_cast_high_hex_and_hash_native_to_int_and_read_back()
+{
+    use crate::gta5::script::natives::{NativeDb, NativeName};
+    use crate::gta6::script::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x20,
+            bytes: 4,
+            kind: Kind::I32,
+        }],
+    );
+    let hash_native = NativeName {
+        namespace: Some("PLAYER".to_owned()),
+        name: "GET_HASH".to_owned(),
+        params: Vec::new(),
+        returns: Some("Hash".to_owned()),
+    };
+    let names = Names {
+        natives: Some(NativeDb::from_names("test", [(0x55AA, hash_native)])),
+        ..Names::default()
+    };
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::U32),
+    ]);
+    h.params = 2;
+    let int_vm = VmType {
+        name: "System.Int32".to_owned(),
+        byte_size: 4,
+        id: 2,
+        flags: 0x04,
+    };
+    let get_hash = || Expr::Call {
+        callee: Callee::Native {
+            namespace: Some("PLAYER".to_owned()),
+            name: "GET_HASH".to_owned(),
+            hash: 0x55AA,
+            rva: 0,
+        },
+        args: Vec::new(),
+        returns: Some(1),
+    };
+    let field_set = group(
+        Group::Field { owner },
+        vec![store(StoreKind::I32, param(0), 0x20, get_hash())],
+    );
+    let init_parts = vec![
+        assign(Var::Local(0), Expr::NewObject(object())),
+        store(StoreKind::I32, local(0), 0x20, get_hash()),
+    ];
+    let arr_parts = vec![
+        assign(
+            Var::Local(1),
+            Expr::NewArray {
+                ty: int_vm,
+                len: Box::new(int(4)),
+                wrapper: "new_arr".to_owned(),
+            },
+        ),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(1), int(0), constant_of(0x7994_84A4, Kind::U32)],
+        )),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(1), int(1), constant_of(0xFD92_05DA, Kind::U32)],
+        )),
+        Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![local(1), int(2), get_hash()],
+        )),
+        Stmt::Eval(intrinsic("array_set_u32", vec![local(1), int(3), param(1)])),
+    ];
+    let f = function_of(
+        h,
+        vec![
+            field_set,
+            group(Group::Construct, init_parts),
+            group(Group::Collection, arr_parts),
+            used(vec![local(0), local(1)]),
+        ],
+    );
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(
+        text.contains("    p0.f_20 = (int)PLAYER.GET_HASH();\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("new type_00000000000000AB { f_20 = (int)PLAYER.GET_HASH() }"),
+        "{text}"
+    );
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains(
+            "new int[] { 0x799484A4, unchecked((int)0xFD9205DA), (int)PLAYER.GET_HASH(), (int)p1 }"
+        ),
+        "{text}"
+    );
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("int array initialiser and Hash->int object initialiser read back");
 }
 
 /// An enumerator taken from `p0` and gone through, each item handed to a function.

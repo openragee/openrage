@@ -89,6 +89,26 @@ fn uses(body: &[Stmt]) -> BTreeMap<Var, Uses> {
     found
 }
 
+/// `e` under any source-reading sugar around it.
+fn bare(mut e: &Expr) -> &Expr {
+    while let Expr::Sugar { e: inner, .. } = e {
+        e = inner;
+    }
+    e
+}
+
+/// `e` under any 64-bit casts around it.
+fn bits(mut e: &Expr) -> &Expr {
+    while let Expr::Cast {
+        to: ir::Scalar::I64 | ir::Scalar::U64,
+        e: inner,
+    } = e
+    {
+        e = inner;
+    }
+    e
+}
+
 /// Whether `made` has the shape the printer actually collapses into one expression when inlined.
 fn form_inlines(made: &Stmt) -> bool {
     match made {
@@ -97,15 +117,42 @@ fn form_inlines(made: &Stmt) -> bool {
             tree::Sugar::Group {
                 kind: Group::Delegate,
                 parts,
-            } => parts.len() == 2,
+            } => match parts.as_slice() {
+                [ir::Stmt::Assign { target, value }, ir::Stmt::Eval(call)] => {
+                    matches!(bare(value), Expr::NewObject(_))
+                        && matches!(
+                            bare(call),
+                            Expr::Call { args, .. }
+                                if args.len() == 3 && *bare(bits(&args[0])) == Expr::Var(*target)
+                        )
+                }
+                _ => false,
+            },
             tree::Sugar::Group {
                 kind: Group::Collection,
                 parts,
-            } => (2..=4097).contains(&parts.len()),
+            } => match parts.split_first() {
+                Some((ir::Stmt::Assign { value, .. }, sets)) => {
+                    !sets.is_empty()
+                        && sets.len() <= 4096
+                        && matches!(
+                            bare(value),
+                            Expr::NewArray { len, .. }
+                                if matches!(bits(len), Expr::Const(c) if c.bits == sets.len() as u64)
+                        )
+                }
+                _ => false,
+            },
             tree::Sugar::Group {
                 kind: Group::Construct,
                 parts,
-            } => parts.len() >= 2,
+            } => {
+                parts.len() >= 2
+                    && matches!(
+                        parts.first(),
+                        Some(ir::Stmt::Assign { value, .. }) if matches!(bare(value), Expr::NewObject(_))
+                    )
+            }
             _ => false,
         },
         _ => false,
@@ -118,15 +165,20 @@ fn read_next(body: &[Stmt], head: &ir::Head) -> BTreeSet<Var> {
     let mut found = BTreeSet::new();
     let mut work: Vec<&[Stmt]> = vec![body];
     while let Some(list) = work.pop() {
-        for pair in list.windows(2) {
-            if !form_inlines(&pair[0]) {
-                continue;
-            }
-            if let Some(var) = made_in_place(&pair[0], &pair[1], &tally, head) {
-                if var.is_temporary() {
-                    found.insert(var);
+        let mut i = 0;
+        while i + 1 < list.len() {
+            if form_inlines(&list[i]) {
+                if let Some(var) = made_in_place(&list[i], &list[i + 1], &tally, head) {
+                    if var.is_temporary() {
+                        found.insert(var);
+                    }
+                    // The printer consumes both statements when folding a pair, so `list[i + 1]`
+                    // will not be folded into `list[i + 2]`.
+                    i += 2;
+                    continue;
                 }
             }
+            i += 1;
         }
         for stmt in list {
             match stmt {
@@ -269,6 +321,19 @@ fn names_of(f: &tree::Function) -> BTreeSet<String> {
 /// Gives each temporary of a lambda that goes by a name a function binding the lambda holds the next name of its word that neither holds, so that the lambda written in place hides nothing of its binder's.
 // ⚠ [`named`] names each function alone, and a lambda's body may be written inside its binder's.
 pub(crate) fn apart_in_place(unit: &mut Unit) {
+    // Async step inlining (`joined_steps`) clears variable names copied from step functions, and
+    // state-machine hoisting can expose unnamed temporaries after per-function `named` already ran.
+    let empty_names = Names::default();
+    for method in &mut unit.functions {
+        named(&mut method.function, &empty_names);
+    }
+    let mut open_mut: Vec<&mut Class> = unit.classes.iter_mut().collect();
+    while let Some(class) = open_mut.pop() {
+        for method in &mut class.methods {
+            named(&mut method.function, &empty_names);
+        }
+        open_mut.extend(class.nested.iter_mut());
+    }
     let program = unit.program;
     let mut binders: BTreeMap<u32, BTreeSet<String>> = BTreeMap::new();
     let mut open: Vec<&Class> = unit.classes.iter().collect();

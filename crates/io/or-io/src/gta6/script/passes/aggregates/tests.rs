@@ -1,8 +1,11 @@
 use super::*;
+use crate::gta5::script::natives::{NativeDb, NativeName, NativeParam};
 use crate::gta6::script::cfg::{Block, Cfg, Function, Terminator};
+use crate::gta6::script::class::Role;
+use crate::gta6::script::exec;
 use crate::gta6::script::ir::{Const, Returns, Scalar};
-use crate::gta6::script::project::Param;
-use crate::gta6::script::{Level, Names, Options};
+use crate::gta6::script::project::{FieldFacts, Member, Param, Signature, TypeFacts};
+use crate::gta6::script::{print, reparse, Level, Names, Options};
 
 const PROGRAM: u32 = 0x1122_3344;
 /// The function every test groups.
@@ -299,4 +302,218 @@ fn a_local_addressed_past_its_first_cell_is_widened_to_a_multi_cell_aggregate() 
         shape(&made, Var::Local(4)),
         Some((Width::Cells, Kind::Aggregate(2)))
     );
+}
+
+#[test]
+fn parameters_passed_to_multi_cell_callees_natives_and_groups_coalesce_and_agree() {
+    const WAVE: u64 = 0x7E57_1001;
+    let wave_native = NativeName {
+        namespace: Some("DEMO".to_owned()),
+        name: "WAVE_AT_PED".to_owned(),
+        params: vec![
+            NativeParam {
+                ty: "Ped".to_owned(),
+                name: "ped".to_owned(),
+            },
+            NativeParam {
+                ty: "int".to_owned(),
+                name: "times".to_owned(),
+            },
+        ],
+        returns: Some("void".to_owned()),
+    };
+    let names = Names {
+        natives: Some(NativeDb::from_names("test", [(WAVE, wave_native)])),
+        ..Names::default()
+    };
+    let native_call = Expr::Call {
+        callee: Callee::Native {
+            namespace: Some("DEMO".to_owned()),
+            name: "_0x000000007E571001".to_owned(),
+            hash: WAVE,
+            rva: 0,
+        },
+        args: vec![param(0), param(1), param(2)],
+        returns: Some(0),
+    };
+    let before = function(3, vec![Stmt::Eval(native_call)], leaves());
+    let project = Project::default();
+
+    // With NativeTypes off, native signatures are not consulted.
+    let no_native = Options::at(Level::Source).without(Pass::NativeTypes);
+    let mut untouched = before.clone();
+    run(
+        &mut untouched,
+        &Context::new(&names, &project, no_native),
+        &mut Stats::default(),
+    );
+    assert_eq!(shape(&untouched, Var::Param(0)), None);
+
+    // With NativeTypes on, `(p0, p1)` coalesces into a single 2-cell Handle parameter.
+    let opts = Options::at(Level::Source);
+    let mut after = before.clone();
+    let cx = Context::new(&names, &project, opts);
+    run(&mut after, &cx, &mut Stats::default());
+    assert_eq!(
+        shape(&after, Var::Param(0)),
+        Some((Width::Cells, Kind::Handle))
+    );
+    assert!(!after.head.vars.contains_key(&Var::Param(1)));
+    assert!(
+        !exec::agree(&before, &after, exec::Limits::DEFAULT, &project)
+            .expect("coalesced param agrees under oracle")
+            .skipped
+    );
+
+    // Printing and reparsing agree, and the printed signature takes two C# parameters instead of three.
+    let tree_fn = cfg::flat(after);
+    let mut text = String::new();
+    print::function_in(&mut text, &tree_fn, &cx);
+    reparse::agrees_source_named(&tree_fn, &text, opts, &project, &names)
+        .unwrap_or_else(|why| panic!("{why} in {text}"));
+    assert!(!text.contains("p1"), "p1 should be coalesced away:\n{text}");
+}
+
+#[test]
+fn parameters_in_cells_group_or_copied_to_multi_cell_local_or_stored_to_wide_field_coalesce() {
+    // 1. `Expr::Cells([p1, p2])` coalesces `p1..p2`, even without a project signature.
+    let group = Expr::Cells(vec![param(1), param(2)]);
+    let before = function(3, vec![used(0x100, vec![group])], leaves());
+    let after = grouped(before.clone(), Project::empty(), on());
+    assert_eq!(
+        shape(&after, Var::Param(1)),
+        Some((Width::Cells, Kind::Aggregate(2)))
+    );
+    assert_eq!(after.cfg.blocks[0].stmts, [used(0x100, vec![param(1)])]);
+    assert!(
+        !exec::agree(&before, &after, exec::Limits::DEFAULT, Project::empty())
+            .expect("cells param agrees")
+            .skipped
+    );
+
+    // 2. Copying `(p0, p1)` into a multi-cell local run coalesces `(p0, p1)` too,
+    //    while copying into unrelated single-cell locals leaves `(p0, p1)` separate.
+    let project = knowing(0x200, takes(&[(2, Kind::Handle)]));
+    let copied_wide = vec![
+        set(Var::Local(0), param(0)),
+        set(Var::Local(1), param(1)),
+        used(0x200, vec![local(0), local(1)]),
+    ];
+    let after_copy = grouped(function(2, copied_wide, leaves()), &project, on());
+    assert_eq!(
+        shape(&after_copy, Var::Param(0)),
+        Some((Width::Cells, Kind::Handle))
+    );
+    assert_eq!(
+        shape(&after_copy, Var::Local(0)),
+        Some((Width::Cells, Kind::Handle))
+    );
+
+    let copied_plain = vec![
+        set(Var::Local(0), param(0)),
+        set(Var::Local(1), param(1)),
+        used(0x300, vec![local(0)]),
+        used(0x300, vec![local(1)]),
+    ];
+    let plain = grouped(function(2, copied_plain, leaves()), Project::empty(), on());
+    assert_eq!(shape(&plain, Var::Param(0)), None);
+
+    // 3. Storing `(p1, p2)` into a 16-byte field of `this` coalesces `(p1, p2)`,
+    //    and never coalesces `Param(0)` (`this`) of an instance method.
+    let owner = TypeKey(0xCAFE);
+    let mut field_project = Project::default();
+    field_project.members.insert(
+        FunctionKey::new(PROGRAM, AT),
+        Member {
+            owner,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+    field_project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x20,
+            bytes: 16,
+            kind: Kind::Handle,
+        }],
+    );
+    let stores = vec![
+        Stmt::Store {
+            kind: StoreKind::U64,
+            addr: param(0),
+            offset: 0x20,
+            value: param(1),
+        },
+        Stmt::Store {
+            kind: StoreKind::U64,
+            addr: param(0),
+            offset: 0x28,
+            value: param(2),
+        },
+    ];
+    let after_store = grouped(function(3, stores, leaves()), &field_project, on());
+    assert_eq!(
+        shape(&after_store, Var::Param(1)),
+        Some((Width::Cells, Kind::Handle))
+    );
+
+    // Instance method receiver `p0` is never coalesced with `p1`.
+    let bad_receiver = function(
+        2,
+        vec![used(0x100, vec![Expr::Cells(vec![param(0), param(1)])])],
+        leaves(),
+    );
+    let kept = grouped(bad_receiver, &field_project, on());
+    assert_eq!(shape(&kept, Var::Param(0)), None);
+}
+
+#[test]
+fn virtual_override_inherits_base_multi_cell_param_unless_later_cell_is_typed() {
+    let base_ty = TypeKey(0x1001);
+    let derived_ty = TypeKey(0x1002);
+    let base_fn = FunctionKey::new(PROGRAM, 0x200);
+    let derived_fn = FunctionKey::new(PROGRAM, AT);
+
+    let mut project = Project::default();
+    let mut base_facts = TypeFacts::default();
+    base_facts.slots.insert(4, base_fn);
+    let mut derived_facts = TypeFacts {
+        base: Some(base_ty),
+        ..TypeFacts::default()
+    };
+    derived_facts.slots.insert(4, derived_fn);
+    project.types.insert(base_ty, base_facts);
+    project.types.insert(derived_ty, derived_facts);
+    project.members.insert(
+        derived_fn,
+        Member {
+            owner: derived_ty,
+            role: Role::Method,
+            is_static: false,
+            slot: Some(4),
+        },
+    );
+    project
+        .signatures
+        .insert(base_fn, takes(&[(1, Kind::Unknown), (2, Kind::Handle)]));
+
+    // Derived body only reads `p1` alone, yet inherits the 2-cell Handle parameter from base.
+    let f = function(3, vec![used(0x300, vec![param(1)])], leaves());
+    let done = grouped(f.clone(), &project, on());
+    assert_eq!(
+        shape(&done, Var::Param(1)),
+        Some((Width::Cells, Kind::Handle))
+    );
+
+    // If derived's own signature types `p2` as a known 1-cell kind, `types` would re-insert `p2`,
+    // so coalescing is skipped to avoid emitting both `Handle p1` and `int p2`.
+    let mut blocked = project.clone();
+    blocked.signatures.insert(
+        derived_fn,
+        takes(&[(1, Kind::Unknown), (1, Kind::Unknown), (1, Kind::I32)]),
+    );
+    let skipped = grouped(f, &blocked, on());
+    assert_eq!(shape(&skipped, Var::Param(1)), None);
 }

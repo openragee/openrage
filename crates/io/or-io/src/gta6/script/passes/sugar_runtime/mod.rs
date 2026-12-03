@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::gta6::script::ir::{self, Callee, Expr, ExprSugar, Kind, Scalar, Var, VarInfo, Width};
 use crate::gta6::script::tree::{self, Group, Stmt, Sugar};
-use crate::gta6::script::{Context, Pass, Stats};
+use crate::gta6::script::{Context, Pass, Project, Stats};
 
 use super::sugar_expressions::Reached;
 
@@ -46,12 +46,15 @@ pub fn run(f: &mut tree::Function, cx: &Context<'_>, _stats: &mut Stats) {
     let body = &mut f.body;
     let frame = Frame::of(body, &f.head.vars);
     let made = made(body, &frame, &f.head.vars);
+    let mut subclassed: Option<BTreeSet<u32>> = None;
     // An explicit stack: a body nests as deep as its listing does.
     let mut work: Vec<&mut Vec<Stmt>> = vec![body];
     while let Some(list) = work.pop() {
         construct(list, &frame);
         for stmt in list {
-            tops(stmt, &mut |top, taken| read_all(top, taken, &made));
+            tops(stmt, &mut |top, taken| {
+                read_all(top, taken, &made, cx.project, &mut subclassed);
+            });
             work.extend(tree::nested_mut(stmt));
         }
     }
@@ -96,7 +99,13 @@ fn simple_tops(stmt: &mut ir::Stmt, f: &mut impl FnMut(&mut Expr, bool)) {
 }
 
 /// Reads every call inside `top` the table says what it is, but a call another reading already holds.
-fn read_all(top: &mut Expr, taken: bool, made: &BTreeMap<Var, u32>) {
+fn read_all(
+    top: &mut Expr,
+    taken: bool,
+    made: &BTreeMap<Var, u32>,
+    project: &Project,
+    subclassed: &mut Option<BTreeSet<u32>>,
+) {
     let mut held: BTreeSet<*const Expr> = BTreeSet::new();
     top.walk(&mut |e| {
         if let Expr::Sugar { e: inner, .. } = e {
@@ -111,12 +120,18 @@ fn read_all(top: &mut Expr, taken: bool, made: &BTreeMap<Var, u32>) {
         if held.contains(&at) {
             return;
         }
-        read(e, taken || at != whole, made);
+        read(e, taken || at != whole, made, project, subclassed);
     });
 }
 
 /// Reads one call as the method call or the use of a type's property it is; `taken` says whether its value is.
-fn read(e: &mut Expr, taken: bool, made: &BTreeMap<Var, u32>) {
+fn read(
+    e: &mut Expr,
+    taken: bool,
+    made: &BTreeMap<Var, u32>,
+    project: &Project,
+    subclassed: &mut Option<BTreeSet<u32>>,
+) {
     let Expr::Call {
         callee: Callee::Builtin { path, ty, .. },
         args,
@@ -128,11 +143,14 @@ fn read(e: &mut Expr, taken: bool, made: &BTreeMap<Var, u32>) {
     let kind = match table::reading(path, args.len()) {
         Some(Reading::Method) if args.first().is_some_and(object) => ExprSugar::Method,
         // ⚠ `x.M()` of a method an override may replace runs the override: the call reads so only
-        // on an object of exactly the type that declares it.
+        // on an object of exactly the type that declares it, on a freshly boxed value (`box<T>` /
+        // `box_at<T>`), or when the project proves no script class derives from the builtin type.
         Some(Reading::Virtual)
-            if args
-                .first()
-                .is_some_and(|receiver| exact(receiver, made) == Some(*ty & !BUILTIN)) =>
+            if args.first().is_some_and(|receiver| {
+                exact(receiver, made) == Some(*ty & !BUILTIN)
+                    || boxed_receiver(path, receiver)
+                    || (object(receiver) && unsubclassed(path, *ty, project, subclassed))
+            }) =>
         {
             ExprSugar::Method
         }
@@ -143,6 +161,57 @@ fn read(e: &mut Expr, taken: bool, made: &BTreeMap<Var, u32>) {
         _ => return,
     };
     *e = Expr::sugar(kind, std::mem::replace(e, Expr::GuidEmpty));
+}
+
+/// Whether `e` is a freshly boxed value (`box<T>(..)` or `box_at<T>(..)`) calling a `ValueType` or `Object` member.
+fn boxed_receiver(path: &str, e: &Expr) -> bool {
+    if !(path.starts_with("System.ValueType.") || path.starts_with("System.Object.")) {
+        return false;
+    }
+    let mut e = e;
+    loop {
+        match e {
+            Expr::Sugar { e: inner, .. }
+            | Expr::Cast {
+                to: Scalar::U64 | Scalar::I64,
+                e: inner,
+            } => e = &**inner,
+            Expr::Call {
+                callee: Callee::Intrinsic { name, .. },
+                ..
+            } => {
+                return name == "box_at"
+                    || name.starts_with("box_at<")
+                    || name == "box"
+                    || name.starts_with("box<");
+            }
+            _ => return false,
+        }
+    }
+}
+
+/// Whether the loaded project proves no script type derives from the builtin type `ty` (excluding root `Object` and `ValueType`).
+fn unsubclassed(
+    path: &str,
+    ty: u32,
+    project: &Project,
+    subclassed: &mut Option<BTreeSet<u32>>,
+) -> bool {
+    if project.types.is_empty()
+        || path.starts_with("System.Object.")
+        || path.starts_with("System.ValueType.")
+    {
+        return false;
+    }
+    let derived = subclassed.get_or_insert_with(|| {
+        project
+            .types
+            .values()
+            .filter_map(|facts| facts.base.and_then(|base| base.builtin()))
+            .map(|id| id & !BUILTIN)
+            .collect()
+    });
+    !derived.contains(&(ty & !BUILTIN))
 }
 
 /// Whether `e` may be a reference a method can be called on: no address, no constant, no load narrower than a cell and no address of an element.

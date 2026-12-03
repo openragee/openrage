@@ -192,6 +192,14 @@ pub(crate) fn wait_and_patch() {
                             "oml: {why}; a served file must keep its row's length"
                         )),
                     }
+                    match super::gfx::patch(base) {
+                        Ok((slot_rva, how)) => log::line(&format!(
+                            "oml: scaleform stream/*.gfx hook patched (+{slot_rva:#x}, found by {how})"
+                        )),
+                        Err(why) => log::line(&format!(
+                            "oml: {why}; stream/*.gfx mods are inactive"
+                        )),
+                    }
                     return;
                 }
                 Err(why) => {
@@ -246,7 +254,7 @@ fn find_game() -> Option<(usize, usize, &'static str)> {
 
 /// The size of the image mapped at `base`, by its own header; `None` for a small image or
 /// what is not one.
-fn image_size(base: usize) -> Option<usize> {
+pub(crate) fn image_size(base: usize) -> Option<usize> {
     let nt = u32::from_le_bytes(read_bytes(base.wrapping_add(0x3C), 4)?.try_into().ok()?) as usize;
     if read_bytes(base.wrapping_add(nt), 4)? != b"PE\0\0" {
         return None;
@@ -260,7 +268,7 @@ fn image_size(base: usize) -> Option<usize> {
 }
 
 /// The readable regions of the image `size` long at `base`.
-fn readable_regions(base: usize, size: usize) -> Vec<&'static [u8]> {
+pub(crate) fn readable_regions(base: usize, size: usize) -> Vec<&'static [u8]> {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS};
     let (mut at, end, mut out) = (base, base.wrapping_add(size), Vec::new());
     while at < end {
@@ -357,7 +365,7 @@ pub(crate) fn is_the_game(base: usize) -> bool {
 }
 
 /// A readable `usize` at `at`, or `None` where the page is not committed.
-fn read_usize(at: usize) -> Option<usize> {
+pub(crate) fn read_usize(at: usize) -> Option<usize> {
     let bytes = read_bytes(at, std::mem::size_of::<usize>())?;
     let mut value = [0u8; std::mem::size_of::<usize>()];
     value.copy_from_slice(bytes);
@@ -365,7 +373,7 @@ fn read_usize(at: usize) -> Option<usize> {
 }
 
 /// Readable bytes at `at`, or `None` where the page is not committed.
-fn read_bytes(at: usize, len: usize) -> Option<&'static [u8]> {
+pub(crate) fn read_bytes(at: usize, len: usize) -> Option<&'static [u8]> {
     let mut info = zeroed_query();
     let asked = unsafe {
         VirtualQuery(
@@ -714,7 +722,7 @@ unsafe extern "system" fn our_close(
 
 /// Every mod of the build, in load order: a folder under `mods`, by name, with `.disabled`
 /// parked. The last mod to hold a path wins it, as the last writer of a path does.
-fn mods_in_order(build: &Path) -> Vec<PathBuf> {
+pub(crate) fn mods_in_order(build: &Path) -> Vec<PathBuf> {
     let Ok(listed) = std::fs::read_dir(build.join("mods")) else {
         return Vec::new();
     };
@@ -785,8 +793,8 @@ fn loose_bytes(name: &str) -> Option<Vec<u8>> {
         return None;
     }
     // "common:/data/x.meta" is a data file, served by "<mod folder>/data/common/data/x.meta":
-    // the device names the first folder under `data`, as the game's own paths name it. `stream`
-    // beside it stays for binary assets served by name, which no row of this kind has yet.
+    // the device names the first folder under `data`, as the game's own paths name it. Scaleform
+    // `.gfx` movies live beside it under `stream` and are served through `gfx.rs`.
     let loose = format!("data/{}", name.replace(':', ""));
     let dir = game_dir()?;
     let file = resolve(&mods_in_order(&dir), &loose)?;

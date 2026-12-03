@@ -4,9 +4,9 @@ use or_io::gta5::particle::RawKeyframeEntry;
 use or_io::gta5::particle::{
     PtxBiasLink, PtxEffectRule, PtxEmitterRule, PtxKeyframeEntry, PtxKeyframeProp, ShaderVar,
 };
-use or_particle::behaviour::Behaviour;
-use or_particle::keyframe::KeyframePropData;
-use or_particle::rules::{EvolutionList, EvolvedKeyframeProp};
+use or_particle_model::behaviour::Behaviour;
+use or_particle_model::keyframe::KeyframePropData;
+use or_particle_model::rules::{EvolutionList, EvolvedKeyframeProp};
 pub const MAX_EVOLUTIONS: usize = 8;
 pub mod evo_blend {
     pub const AVERAGE: u32 = 0;
@@ -489,8 +489,12 @@ mod tests {
         assert!((v_past - 10.0).abs() < 1e-5);
     }
 
-    fn make_evolved(idx: i32, value: f32, is_lod: bool) -> or_particle::rules::EvolvedKeyframe {
-        or_particle::rules::EvolvedKeyframe {
+    fn make_evolved(
+        idx: i32,
+        value: f32,
+        is_lod: bool,
+    ) -> or_particle_model::rules::EvolvedKeyframe {
+        or_particle_model::rules::EvolvedKeyframe {
             evolution_index: idx,
             is_lod_evolution: is_lod,
             entries: vec![RawKeyframeEntry {

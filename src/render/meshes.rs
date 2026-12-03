@@ -544,7 +544,7 @@ pub fn build_meshes_from_ypt_drawable(
     asset: &or_io::gta5::PtxFxList,
     drawable_hash: u32,
 ) -> Vec<MeshUpload> {
-    or_particle::list::model(asset, drawable_hash)
+    or_particle_model::list::model(asset, drawable_hash)
         .map_or_else(Vec::new, |mesh| drawable_meshes(mesh, 0, None))
 }
 

@@ -1,7 +1,7 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::PointBuffer;
 use glam::Vec4;
-use or_particle::behaviour::DecalBehaviour;
+use or_particle_model::behaviour::DecalBehaviour;
 #[derive(Debug, Clone)]
 pub struct DrawDecal {
     pub data: DecalBehaviour,

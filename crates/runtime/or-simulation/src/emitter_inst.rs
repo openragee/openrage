@@ -10,8 +10,8 @@ use or_io::gta5::particle::{
     PtxDomain, PtxEffectSpawner, PtxEmitterRule, PtxEventEmitter, PtxParticleRule,
     PtxSpawnedEffectScalars, ShaderVar,
 };
-use or_particle::behaviour::Behaviour;
-use or_particle::list;
+use or_particle_model::behaviour::Behaviour;
+use or_particle_model::list;
 #[derive(Debug, Clone, Copy)]
 pub struct SpawnedScalars {
     pub duration_scalar: f32,
@@ -229,7 +229,7 @@ pub struct EmitterInst {
     pub max_particles_soft_cap: usize,
     pub next_rand_index: u8,
     pub pending_spawns: Vec<PendingSpawn>,
-    pub evolution_list: Option<or_particle::rules::EvolutionList>,
+    pub evolution_list: Option<or_particle_model::rules::EvolutionList>,
     pub evo_values: Vec<f32>,
     pub prev_world_pos: Vec3,
     pub has_prev_world_pos: bool,
@@ -279,7 +279,7 @@ impl EmitterInst {
         self.has_fired_one_shot = false;
     }
 
-    pub fn set_evolution_list(&mut self, list: Option<or_particle::rules::EvolutionList>) {
+    pub fn set_evolution_list(&mut self, list: Option<or_particle_model::rules::EvolutionList>) {
         for v in self.evo_values.iter_mut() {
             *v = 0.0;
         }
@@ -913,7 +913,7 @@ pub struct BehaviourParamsTemplate<'a> {
     pub wind_velocity: Vec3,
     pub random: &'a RandomTable,
     pub ptx_random_table: &'a crate::random_table::PtxRandomTable,
-    pub evo_list: Option<&'a or_particle::rules::EvolutionList>,
+    pub evo_list: Option<&'a or_particle_model::rules::EvolutionList>,
     pub evo_values: &'a [f32],
     pub effect_rule: &'a or_io::gta5::particle::PtxEffectRule<or_io::decl::Gen8>,
     pub camera_pos: Vec3,

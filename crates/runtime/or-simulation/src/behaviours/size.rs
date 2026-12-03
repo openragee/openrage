@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams, DrawKind};
 use crate::kfp::{bias_value_kpd, key_time_for_mode, KeyframeMode, KfpClock};
 use crate::point::PointBuffer;
 use glam::Vec4;
-use or_particle::behaviour::SizeBehaviour;
+use or_particle_model::behaviour::SizeBehaviour;
 #[derive(Debug, Clone)]
 pub struct Size {
     pub data: SizeBehaviour,

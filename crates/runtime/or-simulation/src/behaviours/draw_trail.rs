@@ -1,6 +1,6 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
-use or_particle::behaviour::DrawTrailBehaviour;
+use or_particle_model::behaviour::DrawTrailBehaviour;
 #[derive(Debug, Clone)]
 pub struct DrawTrail {
     pub data: DrawTrailBehaviour,

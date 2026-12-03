@@ -4,9 +4,9 @@ use or_io::decl::{Gen8, OwnedOrKeyed};
 use or_io::gta5::particle::{
     PtxEffectRule, PtxEmitterRule, PtxEvent, PtxEventEmitter, PtxFxList, PtxParticleRule,
 };
-use or_particle::keyframe::constant;
-use or_particle::list;
-use or_particle::rules::EvolutionList;
+use or_particle_model::keyframe::constant;
+use or_particle_model::list;
+use or_particle_model::rules::EvolutionList;
 #[derive(Debug, Clone)]
 pub enum PreviewTarget {
     Effect(usize),

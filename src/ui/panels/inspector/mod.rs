@@ -788,7 +788,7 @@ fn check_bool8(ui: &mut egui::Ui, label: &str, value: &mut or_io::decl::Bool8, d
 fn drag_vec3(
     ui: &mut egui::Ui,
     label: &str,
-    value: &mut or_particle::domain::Vec3,
+    value: &mut or_particle_model::domain::Vec3,
     dirty: &mut bool,
 ) {
     ui.horizontal(|ui| {

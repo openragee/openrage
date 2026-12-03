@@ -19,7 +19,7 @@ or-title.workspace = true
 # The world core: the contract, the kept file and the driver the neutral world verbs answer through.
 or-world.workspace = true
 # The titles whose world this build opens, for the world verbs any title answers.
-or-worlds.workspace = true
+or-world-registry.workspace = true
 # GTA V's world: its model, for openrage-cli world on a `.ymap` or `.ytyp`, and its index, its forest, its collision
 # and its search, for the world verbs of GTA V's own.
 or-world-gta5.workspace = true
@@ -80,7 +80,7 @@ tempfile.workspace = true
 # Finds the shared corpus the behaviour baseline samples.
 or-test-support.workspace = true
 # The editor's calls that make the small particle list the command tests build a pack from.
-or-particle.workspace = true
+or-particle-model.workspace = true
 # The zlib chunks of the synthetic GTA VI archive the `mcp` archive tools are tested on.
 flate2.workspace = true
 # The archive of a mapping the tests of `project adopt` write, with the crate that reads it.

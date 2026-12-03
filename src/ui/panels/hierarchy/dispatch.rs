@@ -164,7 +164,7 @@ pub(crate) mod children {
 
     pub(crate) fn ypt(payload: &DocPayload) -> bool {
         use crate::state::particle_target::{on_particle_target, ParticleTarget};
-        use or_particle::list;
+        use or_particle_model::list;
         on_particle_target!(payload, T => T::list(payload).is_some_and(|asset| {
             list::effect_rules(asset).next().is_some()
                 || list::emitter_rules(asset).next().is_some()

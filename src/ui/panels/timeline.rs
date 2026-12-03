@@ -389,7 +389,7 @@ fn collect_curve_series_for_selection<T: ParticleTarget>(
     selection: Option<crate::state::SelectionKey>,
 ) -> Vec<CurveSeries> {
     use crate::state::SelectionKey;
-    use or_particle::list;
+    use or_particle_model::list;
     let particle_rule_name = match selection {
         Some(SelectionKey::YptEmitter { effect, emitter }) => list::effect_rules(asset)
             .nth(effect)
@@ -435,13 +435,13 @@ fn collect_curve_series_for_selection<T: ParticleTarget>(
 
 fn behaviour_kpd_curves(
     b_idx: usize,
-    b: &or_particle::behaviour::Behaviour,
+    b: &or_particle_model::behaviour::Behaviour,
 ) -> Vec<(
     String,
     ParticleKfpSlot,
-    &Option<or_particle::keyframe::KeyframePropData>,
+    &Option<or_particle_model::keyframe::KeyframePropData>,
 )> {
-    use or_particle::behaviour::Behaviour;
+    use or_particle_model::behaviour::Behaviour;
     let prefix = format!("[{b_idx}] ");
     match b {
         Behaviour::Acceleration(d) => vec![
@@ -651,11 +651,11 @@ fn authored_seconds<T: ParticleTarget>(
         SelectionKey::YptDomain { effect, .. } => Some(effect),
         _ => None,
     });
-    let all: Vec<f32> = (or_particle::list::effect_rules(asset))
+    let all: Vec<f32> = (or_particle_model::list::effect_rules(asset))
         .map(|effect| effect.duration_max)
         .filter(|seconds| seconds.is_finite())
         .collect();
-    let own = effect.and_then(|at| or_particle::list::effect_rules(asset).nth(at));
+    let own = effect.and_then(|at| or_particle_model::list::effect_rules(asset).nth(at));
     match own
         .map(|effect| effect.duration_max)
         .filter(|s| s.is_finite())
@@ -670,7 +670,7 @@ fn collect_track_rows<T: ParticleTarget>(
     selection: Option<crate::state::SelectionKey>,
 ) -> Vec<TrackRow> {
     use crate::state::SelectionKey;
-    use or_particle::list;
+    use or_particle_model::list;
 
     let emitter_lib_name = match selection {
         Some(SelectionKey::YptEmitterLib(id)) => {
@@ -763,19 +763,19 @@ fn apply_kfp_edits_to<T: ParticleTarget>(
     let mut before = Vec::new();
     if let Some(asset) = (state.document_mut(doc_id)).and_then(|d| T::list_mut(&mut d.payload)) {
         for edit in edits {
-            let Some(particle) = or_particle::list::particle_rules_mut(asset)
+            let Some(particle) = or_particle_model::list::particle_rules_mut(asset)
                 .find(|p| p.name == edit.source.particle_name)
             else {
                 continue;
             };
             let was = particle.clone();
-            let mut behaviours = or_particle::list::behaviours(particle);
+            let mut behaviours = or_particle_model::list::behaviours(particle);
             let Some(behaviour) = behaviours.get_mut(edit.source.behaviour_index) else {
                 continue;
             };
             if let Some(kpd) = kpd_for_slot_mut(behaviour, edit.source.slot) {
                 if apply_single_edit(kpd, edit) {
-                    or_particle::list::set_behaviours(particle, &behaviours);
+                    or_particle_model::list::set_behaviours(particle, &behaviours);
                     before.push(was);
                 }
             }
@@ -789,10 +789,10 @@ fn apply_kfp_edits_to<T: ParticleTarget>(
 }
 
 fn kpd_for_slot_mut(
-    b: &mut or_particle::behaviour::Behaviour,
+    b: &mut or_particle_model::behaviour::Behaviour,
     slot: ParticleKfpSlot,
-) -> Option<&mut or_particle::keyframe::KeyframePropData> {
-    use or_particle::behaviour::Behaviour;
+) -> Option<&mut or_particle_model::keyframe::KeyframePropData> {
+    use or_particle_model::behaviour::Behaviour;
     use ParticleKfpSlot::*;
     match (b, slot) {
         (Behaviour::Acceleration(d), AccelMin) => d.xyz_min_keyframes.as_mut(),
@@ -829,7 +829,7 @@ fn kpd_for_slot_mut(
 }
 
 pub(crate) fn apply_single_edit(
-    kpd: &mut or_particle::keyframe::KeyframePropData,
+    kpd: &mut or_particle_model::keyframe::KeyframePropData,
     edit: &KfpEdit,
 ) -> bool {
     if edit.entry_idx >= kpd.entries.len() {
@@ -928,7 +928,7 @@ pub(crate) fn pin_label(state: &AppState, key: &crate::state::sim::SimBuildKey) 
     };
     let name = state.document(key.doc_id).and_then(|doc| {
         on_particle_target!(&doc.payload, T => T::list(&doc.payload).and_then(|asset| {
-            or_particle::list::effect_rules(asset).nth(idx).map(|e| e.name.clone())
+            or_particle_model::list::effect_rules(asset).nth(idx).map(|e| e.name.clone())
         }), else None)
     });
     name.filter(|name| !name.is_empty())
@@ -940,8 +940,8 @@ mod tests {
     use super::*;
     use crate::state::DocPayload;
     use or_io::gta5::particle::RawKeyframeEntry;
-    use or_particle::behaviour::{AnimateTextureBehaviour, Behaviour};
-    use or_particle::keyframe::KeyframePropData;
+    use or_particle_model::behaviour::{AnimateTextureBehaviour, Behaviour};
+    use or_particle_model::keyframe::KeyframePropData;
 
     fn build_state_with_anim_kfp() -> (AppState, crate::state::DocumentId) {
         build_state_with_anim_kfp_at::<or_io::decl::Gen8>(or_io::Asset::Particles)
@@ -954,7 +954,7 @@ mod tests {
         state.documents.clear();
         state.active_document = None;
         let mut asset = or_io::gta5::PtxFxList::<T>::default();
-        or_particle::list::add_particle_rule(&mut asset, "p");
+        or_particle_model::list::add_particle_rule(&mut asset, "p");
         let behaviours = vec![Behaviour::AnimateTexture(AnimateTextureBehaviour {
             anim_rate_min: 1.0,
             anim_rate_max: 1.0,
@@ -973,8 +973,8 @@ mod tests {
             }),
             ..Default::default()
         })];
-        if let Some(particle) = or_particle::list::particle_rules_mut(&mut asset).next() {
-            or_particle::list::set_behaviours(particle, &behaviours);
+        if let Some(particle) = or_particle_model::list::particle_rules_mut(&mut asset).next() {
+            or_particle_model::list::set_behaviours(particle, &behaviours);
         }
         let id: crate::state::DocumentId = crate::state::DocumentId(1);
         let doc = crate::state::Document::new(
@@ -990,7 +990,7 @@ mod tests {
     #[test]
     fn a_list_nothing_simulates_is_scaled_to_the_effect_it_selects_else_the_longest() {
         use crate::state::SelectionKey;
-        use or_particle::list;
+        use or_particle_model::list;
 
         // The seconds taken with nothing selected, with the short effect and with an event of the long one.
         fn authored<T: ParticleTarget>() -> [f32; 3] {
@@ -1032,7 +1032,10 @@ mod tests {
         let rule = |state: &AppState| {
             let payload = &state.document(id).expect("open").payload;
             let asset = T::list(payload).expect("not a YPT doc");
-            format!("{:?}", or_particle::list::particle_rules(asset).next())
+            format!(
+                "{:?}",
+                or_particle_model::list::particle_rules(asset).next()
+            )
         };
         let opened = rule(&state);
         let drag = |time: f32| KfpEdit {
@@ -1084,10 +1087,10 @@ mod tests {
         let DocPayload::Resource(or_io::Asset::Particles(asset)) = &doc.payload else {
             panic!("not a YPT doc")
         };
-        let particle = or_particle::list::particle_rules(asset)
+        let particle = or_particle_model::list::particle_rules(asset)
             .next()
             .expect("the rule is there");
-        let behaviours = or_particle::list::behaviours(particle);
+        let behaviours = or_particle_model::list::behaviours(particle);
         let Behaviour::AnimateTexture(at) = &behaviours[0] else {
             panic!("not an animate-texture behaviour")
         };

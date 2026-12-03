@@ -567,9 +567,9 @@ Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recom
 
 Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recommendation-2026-09-26) (OD-REGISTRY). `or_asset::format_registry` splits: its detection, the header and extension scoring and the target, becomes or_io::open and its Asset, and `FormatHandler` and `Tier` move into the app's `src/state/` as editor policy. Moving both halves into `gta5::formats`, where the specification's module map had put it, and keeping it as it is were not taken.
 
-### or-ptx splits between or-io and or-particle (2026-09-26)
+### or-ptx splits between or-io and or-particle-model (2026-09-26)
 
-Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recommendation-2026-09-26) (OD-PTX). `or-io` cannot depend on `or-ptx`, so its file vocabulary, `ShaderVar` included, moves into `gta5::particle` and its editor half into `or-particle`, with behaviour unchanged (D9) and held by R66e's simulation baselines. The crate is deleted only after `or-asset` and the pack repository stop depending on it, since both import it today. Keeping the behaviour codec and `YptAsset` in `or-particle` was not taken.
+Taken under the [standing instruction](#r66s-open-decisions-take-the-plans-recommendation-2026-09-26) (OD-PTX). `or-io` cannot depend on `or-ptx`, so its file vocabulary, `ShaderVar` included, moves into `gta5::particle` and its editor half into `or-particle-model`, with behaviour unchanged (D9) and held by R66e's simulation baselines. The crate is deleted only after `or-asset` and the pack repository stop depending on it, since both import it today. Keeping the behaviour codec and `YptAsset` in `or-particle-model` was not taken.
 
 ### D16's sample stays as approved, and an engine-named twin compiles (2026-09-26)
 

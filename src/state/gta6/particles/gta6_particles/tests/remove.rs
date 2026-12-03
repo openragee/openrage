@@ -1,7 +1,7 @@
 //! A rule deleted from a scanned list's GTA V form and an event bound to another rule, as the
 //! removals and the values its save writes.
 
-use or_particle::list::{canonical, effect_rules_mut, events_mut, remove_emitter_rule};
+use or_particle_model::list::{canonical, effect_rules_mut, events_mut, remove_emitter_rule};
 
 use super::*;
 use crate::state::gta6_particles_save::{from_ypt, remove::removals};

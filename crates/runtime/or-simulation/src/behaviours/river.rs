@@ -1,7 +1,7 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::PointBuffer;
 use glam::Vec3;
-use or_particle::behaviour::RiverBehaviour;
+use or_particle_model::behaviour::RiverBehaviour;
 pub trait RiverField: std::fmt::Debug {
     fn velocity_at(&self, pos: Vec3) -> Vec3;
 }

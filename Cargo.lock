@@ -2998,7 +2998,7 @@ dependencies = [
  "or-job",
  "or-maps",
  "or-media",
- "or-particle",
+ "or-particle-model",
  "or-particles",
  "or-plugin",
  "or-project",
@@ -3014,7 +3014,7 @@ dependencies = [
  "or-world",
  "or-world-gta5",
  "or-world-gta6",
- "or-worlds",
+ "or-world-registry",
  "pelite",
  "pollster",
  "rayon",
@@ -3090,7 +3090,7 @@ dependencies = [
  "or-job",
  "or-maps",
  "or-media",
- "or-particle",
+ "or-particle-model",
  "or-particles",
  "or-project",
  "or-shader-front",
@@ -3102,7 +3102,7 @@ dependencies = [
  "or-world",
  "or-world-gta5",
  "or-world-gta6",
- "or-worlds",
+ "or-world-registry",
  "serde",
  "serde_json",
  "sha1",
@@ -3269,7 +3269,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "or-particle"
+name = "or-particle-model"
 version = "0.2.0"
 dependencies = [
  "or-io",
@@ -3282,7 +3282,7 @@ name = "or-particles"
 version = "0.2.0"
 dependencies = [
  "or-io",
- "or-particle",
+ "or-particle-model",
  "or-project",
  "or-source",
  "or-test-support",
@@ -3342,7 +3342,7 @@ dependencies = [
  "or-interchange",
  "or-io",
  "or-job",
- "or-particle",
+ "or-particle-model",
  "or-test-support",
  "or-title",
  "or-world",
@@ -3409,7 +3409,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "or-io",
- "or-particle",
+ "or-particle-model",
  "or-test-support",
  "or-transport",
  "rayon",
@@ -3425,7 +3425,7 @@ dependencies = [
  "image",
  "or-interchange",
  "or-io",
- "or-particle",
+ "or-particle-model",
  "or-test-support",
  "schemars",
  "serde",
@@ -3555,7 +3555,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "or-worlds"
+name = "or-world-registry"
 version = "0.2.0"
 dependencies = [
  "glam",

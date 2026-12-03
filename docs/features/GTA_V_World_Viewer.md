@@ -583,7 +583,7 @@ The world is the map a game starts on, the story's, unless **Mode** says multipl
 ## How it is read and drawn
 
 Nothing is read on the thread that draws. The session opens the install through the registry of
-titles (`or_worlds`), streams and selects with the world core's `Driver` on a thread of its own,
+titles (`or_world_registry`), streams and selects with the world core's `Driver` on a thread of its own,
 and reads maps, models and textures in the core's reader pools. A frame takes what arrived, puts
 it on the device, and lays out the instances of the last selection the camera sees.
 

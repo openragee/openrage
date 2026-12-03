@@ -10,7 +10,7 @@ description = "Skeletal animation runtime for RAGE clips: forward kinematics, po
 
 [dependencies]
 # The playback clock, and nothing else from that direction. This used to be
-# `or-particle`, which meant animation depended on the particle rule hierarchy
+# `or-particle-model`, which meant animation depended on the particle rule hierarchy
 # to know what time it was.
 or-transport.workspace = true
 # The io layer, and only that: this reads formats, it never mounts an

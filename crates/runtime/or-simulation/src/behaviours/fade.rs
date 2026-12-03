@@ -1,6 +1,6 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::PointBuffer;
-use or_particle::behaviour::{FadeInBehaviour, FadeOutBehaviour};
+use or_particle_model::behaviour::{FadeInBehaviour, FadeOutBehaviour};
 #[derive(Debug, Clone)]
 pub struct FadeIn {
     pub data: FadeInBehaviour,

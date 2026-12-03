@@ -46,7 +46,7 @@ fn sources_of(folder: &Path) -> Vec<String> {
 fn one_undo_takes_the_added_files_out_of_the_pack_and_one_redo_puts_them_back() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, folder) = a_particles_project(dir.path());
-    let ypt = or_particle::sample::list_of("fx_test", &["fx_spark"]);
+    let ypt = or_particle_model::sample::list_of("fx_test", &["fx_spark"]);
     state.add_particles(vec![dropped(dir.path(), "fx_test.ypt", &ypt)]);
     until(&mut state, "the import", |s| {
         !s.workbench.imports.is_running()

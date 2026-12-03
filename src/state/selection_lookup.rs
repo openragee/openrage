@@ -130,7 +130,7 @@ pub fn ypt_drawable_for_selection<T: DrawableTarget>(
     list: &PtxFxList<T>,
     selection: SelectionKey,
 ) -> Option<&or_io::gta5::drawable::RmcDrawable<T>> {
-    or_particle::list::model(list, selection.dict_hash()?)
+    or_particle_model::list::model(list, selection.dict_hash()?)
 }
 
 pub fn ydr_drawable_texture_name_for_selection(
@@ -177,7 +177,7 @@ pub fn ypt_model_texture_names<T: ParticleTarget>(
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let Some(mesh) = or_particle::list::model(asset, model_hash) else {
+    let Some(mesh) = or_particle_model::list::model(asset, model_hash) else {
         return out;
     };
     let Some(group) = mesh.shader_group.as_deref() else {
@@ -236,13 +236,13 @@ pub fn ypt_model_texture_lookup<'a, T: Lookup>(
                 .and_then(|sg| sg.texture_dictionary.as_deref()),
         )
     };
-    if let Some(tex) = or_particle::list::model(asset, model_hash).and_then(of_model) {
+    if let Some(tex) = or_particle_model::list::model(asset, model_hash).and_then(of_model) {
         return Some(tex);
     }
     if let Some(tex) = lookup(asset.texture_dict.as_deref()) {
         return Some(tex);
     }
-    or_particle::list::models(asset)
+    or_particle_model::list::models(asset)
         .filter(|(h, _)| *h != model_hash)
         .find_map(|(_, model)| of_model(model))
 }

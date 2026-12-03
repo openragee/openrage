@@ -2,7 +2,7 @@ use crate::kfp::query_kfp;
 use crate::random::RandomTable;
 use glam::{Mat4, Quat, Vec3, Vec4};
 use or_io::gta5::particle::PtxDomain;
-use or_particle::domain::PtxDomainShape;
+use or_particle_model::domain::PtxDomainShape;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DomainSlot {
     Creation,

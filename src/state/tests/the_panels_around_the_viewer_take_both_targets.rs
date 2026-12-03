@@ -11,7 +11,7 @@ use or_io::gta5::{
     gen8, gen9, DrawableTarget, FragDrawable, GrmShaderGroup, GtaFragType, PgDictionary, PtxFxList,
     RmcDrawable,
 };
-use or_particle::list;
+use or_particle_model::list;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN9};
 
 use crate::state::prefs::Prefs;

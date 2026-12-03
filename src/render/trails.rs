@@ -1,7 +1,7 @@
 use glam::{Vec3, Vec4};
 use or_io::gta5::particle::{PtxParticleRule, ShaderVar};
 use or_io::gta5::PtxFxList;
-use or_particle::behaviour::Behaviour;
+use or_particle_model::behaviour::Behaviour;
 use or_renderer::trails::{
     trail_tessellation_enabled, TrailBatch, TrailVertex, MAX_TRAIL_TESSELLATION,
 };
@@ -63,7 +63,7 @@ pub fn build_trail_batches(
             0
         };
         let (wrap_length, tex_offset) = if let Some(d) = trail_data {
-            tex_info_at(d, 0.0, or_particle::list::code(&rules.rule.name))
+            tex_info_at(d, 0.0, or_particle_model::list::code(&rules.rule.name))
         } else {
             (1.0, 0.0)
         };
@@ -131,7 +131,7 @@ pub fn build_trail_batches(
 
 fn find_draw_trail(
     behaviours: &[Behaviour],
-) -> Option<&or_particle::behaviour::DrawTrailBehaviour> {
+) -> Option<&or_particle_model::behaviour::DrawTrailBehaviour> {
     for b in behaviours {
         if let Behaviour::DrawTrail(d) = b {
             return Some(d);
@@ -141,7 +141,7 @@ fn find_draw_trail(
 }
 
 fn tex_info_at(
-    d: &or_particle::behaviour::DrawTrailBehaviour,
+    d: &or_particle_model::behaviour::DrawTrailBehaviour,
     time: f32,
     rand_seed: u32,
 ) -> (f32, f32) {

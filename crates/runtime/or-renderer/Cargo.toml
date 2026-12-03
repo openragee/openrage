@@ -48,7 +48,7 @@ rayon.workspace = true
 
 # The particle rule types the material binder reads: pure data, since the
 # renderer never opens a file.
-or-particle.workspace = true
+or-particle-model.workspace = true
 # The scene a drawable extracts to, which `game_shaders::drawable` turns into the surfaces the game's passes draw.
 or-interchange.workspace = true
 # A texture of a scene is a PNG.

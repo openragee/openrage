@@ -3,7 +3,7 @@ use glam::{Mat3, Vec3};
 use or_io::gta5::particle::ReferenceSpace;
 #[inline]
 #[allow(dead_code)]
-pub fn to_glam(v: or_particle::domain::Vec3) -> Vec3 {
+pub fn to_glam(v: or_particle_model::domain::Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
 }
 

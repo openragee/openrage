@@ -239,7 +239,7 @@ fn simulate(asset: &PtxFxList, rules: &Arc<PtxFxList>, effect: usize) -> Option<
 fn effects(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let asset = PtxFxList::open(path).map_err(|e| e.to_string())?;
     let rules = rules_of(asset.clone());
-    Ok(or_particle::list::effect_rules(&asset)
+    Ok(or_particle_model::list::effect_rules(&asset)
         .enumerate()
         .filter_map(|(index, effect)| {
             let stream = simulate(&asset, &rules, index)?;

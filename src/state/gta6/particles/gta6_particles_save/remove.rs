@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use or_io::gta5::particle::PtxFxList;
 use or_io::gta6::headerless::{ParticleEffects, ParticleRemovals};
-use or_particle::list::{effect_rules, emitter_rules, particle_rules};
+use or_particle_model::list::{effect_rules, emitter_rules, particle_rules};
 
 /// The places in `held`'s order of the names `kept` lacks.
 fn gone<'a>(kept: &HashSet<&str>, held: impl Iterator<Item = &'a str>) -> BTreeSet<usize> {

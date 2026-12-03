@@ -23,7 +23,7 @@ fn coloured(colours_used: u32, max: &[([f32; 4], [f32; 4])]) -> ParticleEffects 
 }
 
 fn enable(ypt: &mut PtxFxList) -> &mut Bool8 {
-    let rule = or_particle::list::particle_rules_mut(ypt)
+    let rule = or_particle_model::list::particle_rules_mut(ypt)
         .next()
         .expect("a particle rule");
     (rule.all_behaviours.iter_mut())
@@ -42,7 +42,7 @@ fn a_colours_maximum_is_drawn_where_two_or_more_are_in_use_and_an_edit_saves_as_
     for (used, drawn) in [(0, false), (1, false), (2, true), (3, true), (5, true)] {
         let stored = coloured(used, &MAX);
         let mut ypt = as_ypt(&stored);
-        or_particle::list::canonical(&mut ypt);
+        or_particle_model::list::canonical(&mut ypt);
         assert_eq!(enable(&mut ypt).get(), drawn, "{used} colours in use");
         assert_eq!(
             from_ypt(&stored, &ypt),
@@ -56,7 +56,7 @@ fn a_colours_maximum_is_drawn_where_two_or_more_are_in_use_and_an_edit_saves_as_
         };
         assert_eq!(colours_used >= 2, !drawn, "{used} edited");
         let mut back = as_ypt(&edited);
-        or_particle::list::canonical(&mut back);
+        or_particle_model::list::canonical(&mut back);
         assert_eq!(enable(&mut back).get(), !drawn, "{used} read back");
     }
 }

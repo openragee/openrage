@@ -9,7 +9,7 @@ use or_io::decl::{File, Gen8};
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::particle::{PtxEventEmitter, PtxFxList};
 use or_io::gta5::PgDictionary;
-use or_particle::behaviour::{AccelerationBehaviour, Behaviour, ColourBehaviour};
+use or_particle_model::behaviour::{AccelerationBehaviour, Behaviour, ColourBehaviour};
 use or_source::asset::Source;
 use or_source::particles::{self, RULES};
 use or_source::sample;
@@ -21,10 +21,14 @@ fn a_list() -> PtxFxList {
         name: "fx_test".into(),
         ..Default::default()
     };
-    assert!(or_particle::list::add_effect(&mut list, "fx_spark"));
-    assert!(or_particle::list::add_emitter_rule(&mut list, "em_spark"));
-    assert!(or_particle::list::add_particle_rule(&mut list, "pt_spark"));
-    let effect = or_particle::list::effect_rules_mut(&mut list)
+    assert!(or_particle_model::list::add_effect(&mut list, "fx_spark"));
+    assert!(or_particle_model::list::add_emitter_rule(
+        &mut list, "em_spark"
+    ));
+    assert!(or_particle_model::list::add_particle_rule(
+        &mut list, "pt_spark"
+    ));
+    let effect = or_particle_model::list::effect_rules_mut(&mut list)
         .next()
         .expect("the effect");
     effect.num_loops = 3;
@@ -34,10 +38,10 @@ fn a_list() -> PtxFxList {
         particle_rule_name: "pt_spark".into(),
         ..Default::default()
     })));
-    let particle = or_particle::list::particle_rules_mut(&mut list)
+    let particle = or_particle_model::list::particle_rules_mut(&mut list)
         .next()
         .expect("the particle rule");
-    or_particle::list::set_behaviours(
+    or_particle_model::list::set_behaviours(
         particle,
         &[
             Behaviour::Acceleration(AccelerationBehaviour::default()),
@@ -48,7 +52,7 @@ fn a_list() -> PtxFxList {
         PgDictionary::<GrcTexture>::from_bytes(&sample::texture_dictionary("fx_smoke", 40))
             .expect("a sample dictionary reads");
     list.texture_dict = Some(Box::new(dictionary));
-    or_particle::list::canonical(&mut list);
+    or_particle_model::list::canonical(&mut list);
     list
 }
 

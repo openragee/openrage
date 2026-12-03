@@ -14,7 +14,7 @@ fn camera_facing_quad_is_perpendicular_to_view_direction() {
         return;
     }
     let asset = or_io::gta5::PtxFxList::open(&path).expect("the fixture opens owned");
-    let eff_idx = or_particle::list::effect_rules(&asset)
+    let eff_idx = or_particle_model::list::effect_rules(&asset)
         .position(|e| e.name == EFFECT_NAME)
         .expect("effect present");
 

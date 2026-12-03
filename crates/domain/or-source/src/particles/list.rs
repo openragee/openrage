@@ -85,7 +85,7 @@ pub fn write<T: DrawableTarget>(list: &PtxFxList<T>) -> Value {
     document.insert(
         "effect_rules".into(),
         Value::Array(
-            or_particle::list::effect_rules(list)
+            or_particle_model::list::effect_rules(list)
                 .map(Json::write)
                 .collect(),
         ),
@@ -93,7 +93,7 @@ pub fn write<T: DrawableTarget>(list: &PtxFxList<T>) -> Value {
     document.insert(
         "emitter_rules".into(),
         Value::Array(
-            or_particle::list::emitter_rules(list)
+            or_particle_model::list::emitter_rules(list)
                 .map(Json::write)
                 .collect(),
         ),
@@ -101,7 +101,7 @@ pub fn write<T: DrawableTarget>(list: &PtxFxList<T>) -> Value {
     document.insert(
         "particle_rules".into(),
         Value::Array(
-            or_particle::list::particle_rules(list)
+            or_particle_model::list::particle_rules(list)
                 .map(Json::write)
                 .collect(),
         ),
@@ -124,7 +124,7 @@ pub fn read<T: DrawableTarget>(document: &Value) -> Result<PtxFxList<T>, Fault> 
         &r.name
     })?;
     ask_for_the_maps(&mut list);
-    or_particle::list::canonical(&mut list);
+    or_particle_model::list::canonical(&mut list);
     Ok(list)
 }
 
@@ -142,11 +142,11 @@ fn ask_for_the_maps<T: DrawableTarget>(list: &mut PtxFxList<T>) {
             }];
         }
     };
-    for rule in or_particle::list::effect_rules_mut(list) {
+    for rule in or_particle_model::list::effect_rules_mut(list) {
         if let Some(l) = rule.evolution_list.as_deref_mut() {
             stale(l);
         }
-        for event in or_particle::list::events_mut(rule) {
+        for event in or_particle_model::list::events_mut(rule) {
             if let Some(l) = event.base.evolution_list.as_deref_mut() {
                 stale(l);
             }

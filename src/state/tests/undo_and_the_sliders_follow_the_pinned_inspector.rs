@@ -4,7 +4,7 @@
 
 use or_io::gta5::particle::{PtxEvolution, PtxEvolutionList};
 use or_io::Asset;
-use or_particle::list;
+use or_particle_model::list;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8};
 use winit::keyboard::{Key, KeyCode, PhysicalKey};
 

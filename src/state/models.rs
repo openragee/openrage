@@ -61,9 +61,9 @@ pub(crate) mod rows {
         fn models<T: or_io::gta5::DrawableTarget>(
             list: &or_io::gta5::PtxFxList<T>,
         ) -> Vec<DocumentModel> {
-            or_particle::list::models(list)
+            or_particle_model::list::models(list)
                 .map(|(hash, _)| {
-                    let name = or_particle::list::model_info(list, hash)
+                    let name = or_particle_model::list::model_info(list, hash)
                         .map(|d| d.name.clone())
                         .filter(|n| !n.is_empty())
                         .unwrap_or_else(|| format!("#{hash:08X}"));

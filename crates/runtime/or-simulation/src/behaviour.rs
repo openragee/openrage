@@ -2,7 +2,7 @@ use crate::point::PointBuffer;
 use crate::random::RandomTable;
 use crate::random_table::PtxRandomTable;
 use glam::{Mat4, Vec3};
-use or_particle::rules::EvolutionList;
+use or_particle_model::rules::EvolutionList;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AttractorGeometry {
     pub pos: Vec3,
@@ -112,7 +112,7 @@ pub struct BehaviourParams<'a> {
 impl<'a> BehaviourParams<'a> {
     pub fn query_kpd(
         &self,
-        kpd: &Option<or_particle::KeyframePropData>,
+        kpd: &Option<or_particle_model::KeyframePropData>,
         time: f32,
         default_value: glam::Vec4,
     ) -> glam::Vec4 {
@@ -153,7 +153,7 @@ impl<'a> BehaviourParams<'a> {
 
     pub fn query_kpd_at(
         &self,
-        kpd: &Option<or_particle::KeyframePropData>,
+        kpd: &Option<or_particle_model::KeyframePropData>,
         clock: crate::kfp::KfpClock,
         point_life: f32,
         default_value: glam::Vec4,
@@ -166,7 +166,7 @@ impl<'a> BehaviourParams<'a> {
         &self,
         buf: &crate::point::PointBuffer,
         idx: usize,
-        kpd: &Option<or_particle::KeyframePropData>,
+        kpd: &Option<or_particle_model::KeyframePropData>,
         time: f32,
         default_value: glam::Vec4,
     ) -> glam::Vec4 {
@@ -199,7 +199,7 @@ impl<'a> BehaviourParams<'a> {
         &self,
         buf: &crate::point::PointBuffer,
         idx: usize,
-        kpd: &Option<or_particle::KeyframePropData>,
+        kpd: &Option<or_particle_model::KeyframePropData>,
         clock: crate::kfp::KfpClock,
         point_life: f32,
         default_value: glam::Vec4,

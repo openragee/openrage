@@ -1,4 +1,4 @@
-use or_particle::rules::EvolutionList;
+use or_particle_model::rules::EvolutionList;
 
 pub const WEATHER_EVOLUTION_NAMES: &[&str] = &["weather", "weathertype", "rain", "wetness"];
 

@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec3, Vec4};
 use or_io::decl::Gen8;
 use or_io::gta5::particle::{PtxEffectRule, PtxEmitterRule, PtxParticleRule};
-use or_particle::behaviour::AttractorBehaviour;
+use or_particle_model::behaviour::AttractorBehaviour;
 use or_simulation::behaviour::{AttractorGeometry, BehaviourImpl, BehaviourParams};
 use or_simulation::behaviours::Attractor;
 use or_simulation::point::{PointBuffer, PointFlags};

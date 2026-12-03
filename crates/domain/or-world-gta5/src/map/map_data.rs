@@ -1,7 +1,7 @@
 //! `CMapData`: what a `.ymap` places, as a view over the value tree.
 //!
 //! ⚠ Nothing here copies the tree: a model holding its own copy of every field
-//! drops, when written back, the fields it forgot — the mistake `or-particle`
+//! drops, when written back, the fields it forgot — the mistake `or-particle-model`
 //! cost ~329,000 mismatches to learn.
 
 use glam::{Quat, Vec3};

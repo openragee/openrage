@@ -16,7 +16,7 @@ or-io = { workspace = true, features = ["authoring", "bc7-encode", "meta"] }
 # A model source is a glb, which this reads and writes.
 or-interchange.workspace = true
 # The layout a particle list is laid out in before it is written as a source or compiled from one.
-or-particle.workspace = true
+or-particle-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The JSON Schemas of asset.json, textures.json, drawable.json and dictionary.json.

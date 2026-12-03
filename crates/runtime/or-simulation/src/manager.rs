@@ -12,7 +12,7 @@ use crate::time::SimClock;
 use glam::{Mat4, Vec3};
 use or_io::decl::OwnedOrKeyed;
 use or_io::gta5::particle::PtxFxList;
-use or_particle::list;
+use or_particle_model::list;
 use std::sync::Arc;
 #[derive(Debug, Clone)]
 pub struct SnapshotFrame {
@@ -293,7 +293,7 @@ impl PtfxManager {
         effect.high_quality_evo = self.env.high_quality_evo;
         crate::zcull_spawner::give(&mut effect, &self.zcull_spawners);
         let r = &self.random;
-        let seed = or_particle::list::code(&effect.rule.name).wrapping_add(0xC0FF_EE01);
+        let seed = or_particle_model::list::code(&effect.rule.name).wrapping_add(0xC0FF_EE01);
         let bx = r.value(seed) * 2.0 - 1.0;
         let by = r.value(seed.wrapping_add(1)) * 2.0 - 1.0;
         let bz = r.value(seed.wrapping_add(2)) * 2.0 - 1.0;
@@ -434,7 +434,7 @@ impl PtfxManager {
         self.spawned_effects.clear();
         if let Some(asset) = self.asset_snapshot.as_ref() {
             for child_snap in &frame.spawned {
-                let Some(eff_idx) = or_particle::list::effect_rules(asset)
+                let Some(eff_idx) = or_particle_model::list::effect_rules(asset)
                     .position(|e| e.name == child_snap.effect_rule_name)
                 else {
                     continue;
@@ -567,11 +567,11 @@ impl PtfxManager {
                 break;
             }
             if let Some(asset) = self.asset_snapshot.as_ref() {
-                if let Some(eff_idx) = or_particle::list::effect_rules(asset)
+                if let Some(eff_idx) = or_particle_model::list::effect_rules(asset)
                     .position(|e| e.name == req.effect_rule_name)
                 {
                     let rule_hash =
-                        or_particle::rage::hash::string_hash(req.effect_rule_name.as_bytes());
+                        or_particle_model::rage::hash::string_hash(req.effect_rule_name.as_bytes());
                     let world_pos = req.matrix.w_axis.truncate();
                     if self.history_check_radius > 0.0
                         && self

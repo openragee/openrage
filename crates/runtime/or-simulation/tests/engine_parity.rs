@@ -81,7 +81,7 @@ fn age_advances_life_by_one_over_life_times_dt() {
     let rand = RandomTable::new();
     let ptx_table = PtxRandomTable::default();
     let params = make_params(&rule, &effect, &emitter, &rand, &ptx_table, 0.5);
-    let age = Age::from_data(or_particle::behaviour::AgeBehaviour::default());
+    let age = Age::from_data(or_particle_model::behaviour::AgeBehaviour::default());
     age.update_point(0, &mut buf2, &params);
     assert!(
         (buf2.life_ratio[0] - 0.25).abs() < 1e-5,
@@ -93,7 +93,7 @@ fn age_advances_life_by_one_over_life_times_dt() {
 #[test]
 fn pause_clamps_life_on_transition_frame() {
     let mut buf = one_point(0.6);
-    let mut data = or_particle::behaviour::PauseBehaviour::default();
+    let mut data = or_particle_model::behaviour::PauseBehaviour::default();
     data.pause_life_ratio = 0.5;
     data.unpause_time = 100.0;
     let p = Pause::from_data(data);
@@ -123,7 +123,7 @@ fn ptx_random_table_cursor_wraps_at_256() {
 }
 
 use or_io::gta5::particle::ReferenceSpace;
-use or_particle::behaviour::{WindBehaviour, ZCullingBehaviour};
+use or_particle_model::behaviour::{WindBehaviour, ZCullingBehaviour};
 use or_simulation::behaviours::{Dampening, Wind, ZCulling};
 fn zcull_data(mode: u32, refspace: ReferenceSpace) -> ZCullingBehaviour {
     let mut d = ZCullingBehaviour::default();
@@ -175,7 +175,7 @@ fn wind_outside_low_lod_is_no_op() {
     );
 }
 
-use or_particle::behaviour::DampeningBehaviour as DampB;
+use or_particle_model::behaviour::DampeningBehaviour as DampB;
 
 #[test]
 fn dampening_effect_space_scales_matrix_columns_not_vector() {
@@ -183,15 +183,15 @@ fn dampening_effect_space_scales_matrix_columns_not_vector() {
     let mut buf = one_point(0.5);
     buf.curr_vel[0] = Vec3::new(5.0, 0.0, 0.0);
     let mut data = DampB::default();
-    data.xyz_min = or_particle::domain::Vec3::new(0.0, 1.0, 0.0);
-    data.xyz_max = or_particle::domain::Vec3::new(0.0, 1.0, 0.0);
+    data.xyz_min = or_particle_model::domain::Vec3::new(0.0, 1.0, 0.0);
+    data.xyz_max = or_particle_model::domain::Vec3::new(0.0, 1.0, 0.0);
     data.reference_space = ReferenceSpace::EFFECT;
     data.enable_air_resistance = false;
     let d = Dampening::from_data(data);
     let rule = PtxParticleRule::default();
     let effect = PtxEffectRule::default();
     let mut emitter = PtxEmitterRule::default();
-    emitter.dampening_scalar_kfp = or_particle::keyframe::constant([100.0; 4]);
+    emitter.dampening_scalar_kfp = or_particle_model::keyframe::constant([100.0; 4]);
     let rand = RandomTable::new();
     let ptx_table = PtxRandomTable::default();
     let mut params = make_params(&rule, &effect, &emitter, &rand, &ptx_table, 0.1);
@@ -229,14 +229,14 @@ fn update_culled_effect_freezes_clock() {
 #[test]
 fn size_sprite_tblr_layout_matches_engine_swizzle() {
     use or_io::gta5::particle::KeyframeMode;
-    use or_particle::behaviour::SizeBehaviour;
+    use or_particle_model::behaviour::SizeBehaviour;
     use or_simulation::behaviours::Size as SizeSim;
     let mut buf = one_point(0.5);
     buf.curr_vel[0] = Vec3::ZERO;
     let mut data = SizeBehaviour::default();
     data.is_proportional = true;
     data.keyframe_mode = KeyframeMode::Point;
-    data.whd_min_keyframes = Some(or_particle::KeyframePropData {
+    data.whd_min_keyframes = Some(or_particle_model::KeyframePropData {
         entries: vec![or_io::gta5::particle::RawKeyframeEntry {
             time: [0.0, 0.0, 0.0, 0.0],
             value: [4.0, 8.0, 0.0, 0.0],
@@ -249,7 +249,7 @@ fn size_sprite_tblr_layout_matches_engine_swizzle() {
     rule.draw_type = 0;
     let effect = PtxEffectRule::default();
     let mut emitter = PtxEmitterRule::default();
-    emitter.size_scalar_kfp = or_particle::keyframe::constant([100.0; 4]);
+    emitter.size_scalar_kfp = or_particle_model::keyframe::constant([100.0; 4]);
     let rand = RandomTable::new();
     let ptx_table = PtxRandomTable::default();
     let params = make_params(&rule, &effect, &emitter, &rand, &ptx_table, 0.016);
@@ -268,8 +268,8 @@ fn size_sprite_tblr_layout_matches_engine_swizzle() {
 #[test]
 fn query_kpd_point_uses_per_particle_snapshot_not_live_slider() {
     use or_io::gta5::particle::RawKeyframeEntry;
-    use or_particle::keyframe::KeyframePropData;
-    use or_particle::rules::{EvolutionList, EvolvedKeyframe, EvolvedKeyframeProp};
+    use or_particle_model::keyframe::KeyframePropData;
+    use or_particle_model::rules::{EvolutionList, EvolvedKeyframe, EvolvedKeyframeProp};
     let mut buf = PointBuffer::default();
     buf.spawn(0);
     buf.set_evo_snapshot(0, &[0.25_f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
@@ -279,7 +279,7 @@ fn query_kpd_point_uses_per_particle_snapshot_not_live_slider() {
         ..Default::default()
     });
     let evo_list = EvolutionList {
-        evolutions: vec![or_particle::rules::Evolution {
+        evolutions: vec![or_particle_model::rules::Evolution {
             name: "TestSlider".into(),
             name_hash: 0,
             override_value: 0.0,
@@ -327,7 +327,7 @@ fn query_kpd_point_uses_per_particle_snapshot_not_live_slider() {
 #[test]
 fn colour_folds_lod_alpha_mult_and_resets_alpha_mult() {
     use or_io::gta5::particle::KeyframeMode;
-    use or_particle::behaviour::ColourBehaviour;
+    use or_particle_model::behaviour::ColourBehaviour;
     use or_simulation::behaviours::Colour as ColourSim;
     let mut buf = one_point(0.5);
     buf.alpha_mult[0] = 0.5;
@@ -359,7 +359,7 @@ fn colour_folds_lod_alpha_mult_and_resets_alpha_mult() {
 /// particles stay embedded in the surface.
 #[test]
 fn collision_kill_chance_runs_after_position_fix() {
-    use or_particle::behaviour::CollisionBehaviour;
+    use or_particle_model::behaviour::CollisionBehaviour;
     use or_simulation::behaviours::Collision as CollisionSim;
     let mut data = CollisionBehaviour::default();
     data.collision_chance = 100;

@@ -7,7 +7,7 @@
 //! `openrage-cli particles` runs it without the editor.
 //!
 //! The source of a `.ypt` is `or_source::particles`: its rules as one document, its textures as exact DDS files and its models kept whole.
-//! `or-particle` is the editor's model of an open list, and this crate is the kind of content a project holds.
+//! `or-particle-model` is the editor's model of an open list, and this crate is the kind of content a project holds.
 //!
 //! ⚠ **Nothing here says an effect plays in game.** A build says that every file it wrote reloads through the readers, which is all
 //! that can be measured without running GTA V.

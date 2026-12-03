@@ -127,7 +127,7 @@ pub(super) fn add_menu_for_event_emitter<T: ParticleTarget>(
         ui.close_kind(egui::UiKind::Menu);
     }
     ui.menu_button("Bind emitter rule…", |ui| {
-        for rule in or_particle::list::emitter_rules(list) {
+        for rule in or_particle_model::list::emitter_rules(list) {
             let active = rule.name == current_emitter_name;
             let label = if active {
                 format!("{}  \u{2022} current", rule.name)
@@ -143,12 +143,15 @@ pub(super) fn add_menu_for_event_emitter<T: ParticleTarget>(
                 ui.close_kind(egui::UiKind::Menu);
             }
         }
-        if or_particle::list::emitter_rules(list).next().is_none() {
+        if or_particle_model::list::emitter_rules(list)
+            .next()
+            .is_none()
+        {
             ui.add(detail_label("(no emitter rules in library)"));
         }
     });
     ui.menu_button("Bind particle rule…", |ui| {
-        for rule in or_particle::list::particle_rules(list) {
+        for rule in or_particle_model::list::particle_rules(list) {
             let active = rule.name == current_particle_name;
             let label = if active {
                 format!("{}  \u{2022} current", rule.name)
@@ -164,7 +167,10 @@ pub(super) fn add_menu_for_event_emitter<T: ParticleTarget>(
                 ui.close_kind(egui::UiKind::Menu);
             }
         }
-        if or_particle::list::particle_rules(list).next().is_none() {
+        if or_particle_model::list::particle_rules(list)
+            .next()
+            .is_none()
+        {
             ui.add(detail_label("(no particle rules in library)"));
         }
     });
@@ -229,11 +235,14 @@ pub(super) fn add_menu_for_behaviour<T: ParticleTarget>(
     b_idx: usize,
     ops: &mut Vec<YptDeferredOp>,
 ) {
-    use or_particle::Behaviour as B;
-    let Some(rule) = or_particle::list::particle_rules(list).nth(rule_idx) else {
+    use or_particle_model::Behaviour as B;
+    let Some(rule) = or_particle_model::list::particle_rules(list).nth(rule_idx) else {
         return;
     };
-    let Some(held) = or_particle::list::behaviours(rule).into_iter().nth(b_idx) else {
+    let Some(held) = or_particle_model::list::behaviours(rule)
+        .into_iter()
+        .nth(b_idx)
+    else {
         return;
     };
     if matches!(
@@ -245,8 +254,8 @@ pub(super) fn add_menu_for_behaviour<T: ParticleTarget>(
     let class = std::mem::discriminant(&held);
     ui.menu_button(tr!("Copy to rule…"), |ui| {
         let mut offered = false;
-        for (into, other) in or_particle::list::particle_rules(list).enumerate() {
-            let behaviours = or_particle::list::behaviours(other);
+        for (into, other) in or_particle_model::list::particle_rules(list).enumerate() {
+            let behaviours = or_particle_model::list::behaviours(other);
             if into == rule_idx
                 || behaviours
                     .iter()

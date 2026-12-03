@@ -1003,11 +1003,11 @@ pub(crate) mod rows {
                 name: &str,
             ) -> Option<Texture<'p>> {
                 selected
-                    .and_then(|hash| or_particle::list::model(asset, hash))
+                    .and_then(|hash| or_particle_model::list::model(asset, hash))
                     .map(drawable_textures)
                     .into_iter()
                     .chain(
-                        or_particle::list::models(asset)
+                        or_particle_model::list::models(asset)
                             .filter(|(hash, _)| Some(*hash) != selected)
                             .map(|(_, model)| drawable_textures(model)),
                     )

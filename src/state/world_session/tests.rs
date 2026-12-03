@@ -169,7 +169,7 @@ fn the_active_install_decides_whose_world_is_opened_and_another_drops_the_one_he
     );
     assert_eq!(state.world.opened, 2);
     let kinds = state.world_session().map(|session| session.option_kinds());
-    let title = or_worlds::of_game(Game::GtaVLegacy)
+    let title = or_world_registry::of_game(Game::GtaVLegacy)
         .expect("GTA V has a title")
         .0
         .title;
@@ -251,7 +251,7 @@ fn a_map_a_weather_gates_is_in_under_that_weather_and_out_under_the_one_the_worl
     ];
     let install = install(&[("x64a.rpf", files)]);
     let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (entry, game) = or_worlds::of_game(Game::GtaVLegacy).expect("GTA V has a title");
+    let (entry, game) = or_world_registry::of_game(Game::GtaVLegacy).expect("GTA V has a title");
     let key = WorldKey {
         game: Game::GtaVLegacy,
         install: install.path().to_path_buf(),
@@ -310,7 +310,7 @@ pub(crate) fn over_the_child() -> (DrivenSession, WorldKey, [tempfile::TempDir; 
     use or_world::contract::WorldSpec;
     let install = crate::forest_fixture::install(&[("x64a.rpf", crate::hand_built::files())]);
     let scratch = tempfile::tempdir().expect("a scratch folder");
-    let (entry, game) = or_worlds::of_game(Game::GtaVLegacy).expect("GTA V has a title");
+    let (entry, game) = or_world_registry::of_game(Game::GtaVLegacy).expect("GTA V has a title");
     let key = WorldKey {
         game: Game::GtaVLegacy,
         install: install.path().to_path_buf(),

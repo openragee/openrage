@@ -1,5 +1,5 @@
 [package]
-name = "or-particle"
+name = "or-particle-model"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -10,7 +10,7 @@ description = "The particle editor's model: the effect / emitter / particle rule
 
 [dependencies]
 serde.workspace = true
-# Jenkins hashing lives below this crate now. `or_particle::rage` re-exports it so
+# Jenkins hashing lives below this crate now. `or_particle_model::rage` re-exports it so
 # existing callers are unaffected; see that module for why it moved.
 or-io.workspace = true
 

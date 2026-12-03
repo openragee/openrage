@@ -303,7 +303,7 @@ fn faults_of_the_adapters(root: &Path) -> Vec<String> {
         .flatten()
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.starts_with("or-world-"))
+        .filter(|name| name.starts_with("or-world-") && name != "or-world-registry")
         .collect();
     adapters.sort();
     // ⚠ A crate of the domain that an adapter leaned on would be free to lean on the adapter no

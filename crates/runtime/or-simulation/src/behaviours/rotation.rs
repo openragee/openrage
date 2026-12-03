@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams, DrawKind};
 use crate::kfp::bias_value_kpd;
 use crate::point::PointBuffer;
 use glam::{Quat, Vec3, Vec4};
-use or_particle::behaviour::{RotationBehaviour, RotationSpeedBehaviour};
+use or_particle_model::behaviour::{RotationBehaviour, RotationSpeedBehaviour};
 
 // Sprites/trails store spin radians in quat.x (not a real quaternion); models use full orientation.
 fn rotation_quat(draw_kind: DrawKind, a: Vec3, rotate_init_angle_axes: bool) -> Quat {

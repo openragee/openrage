@@ -3,7 +3,7 @@ use crate::kfp::{key_time_for_mode, KeyframeMode as SimKeyframeMode};
 use crate::point::PointBuffer;
 use glam::{Vec2, Vec4};
 use or_io::gta5::particle::{AnimTexLoopMode, KeyframeMode};
-use or_particle::behaviour::AnimateTextureBehaviour;
+use or_particle_model::behaviour::AnimateTextureBehaviour;
 #[derive(Debug, Clone)]
 pub struct AnimateTexture {
     pub data: AnimateTextureBehaviour,
@@ -172,7 +172,7 @@ mod tests {
     use or_io::decl::Gen8;
     use or_io::gta5::particle::RawKeyframeEntry;
     use or_io::gta5::particle::{PtxEffectRule, PtxParticleRule};
-    use or_particle::keyframe::KeyframePropData;
+    use or_particle_model::keyframe::KeyframePropData;
     fn make_buf() -> PointBuffer {
         let mut buf = PointBuffer::default();
         let _ = buf.spawn(0);

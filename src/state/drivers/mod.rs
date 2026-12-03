@@ -12,7 +12,7 @@ pub use weather::{WeatherDriver, WeatherState};
 pub use world::{WorldEvolutionDriver, WorldPhysicsDriver};
 pub use world_background::WorldBackgroundDriver;
 
-use or_particle::rules::EvolutionList;
+use or_particle_model::rules::EvolutionList;
 use or_simulation::{EffectInst, PtfxManager};
 
 #[derive(Debug, Clone, Default)]

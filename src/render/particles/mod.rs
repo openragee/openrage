@@ -12,7 +12,7 @@ use or_io::decl::Gen8;
 use or_io::gta5::data::ptx_clip_regions::ClipRegionTable;
 use or_io::gta5::particle::{PtxEffectRule, PtxParticleRule, ShaderVar};
 use or_io::gta5::PtxFxList;
-use or_particle::behaviour::Behaviour;
+use or_particle_model::behaviour::Behaviour;
 use or_renderer::particles::{
     ParticleAlignment, ParticleBatch, ParticleBlendMode, ParticleCullMode, ParticleInstance,
 };
@@ -291,7 +291,7 @@ pub(crate) fn resolve_atlas_dims(
     clip_regions: &ClipRegionTable,
 ) -> (u32, u32) {
     if let Some(name) = diffuse_texture_name {
-        let hash = or_particle::rage::hash::string_hash(name.as_bytes());
+        let hash = or_particle_model::rage::hash::string_hash(name.as_bytes());
         if let Some(entry) = clip_regions.get_by_hash(hash) {
             trace_once_atlas_engine(&rule.name, name, entry.num_rows, entry.num_columns);
             return (entry.num_rows.max(1), entry.num_columns.max(1));

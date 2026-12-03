@@ -1293,7 +1293,7 @@ changing. The figures are in [Keys](OR_IO_Specification.md#keys-d4).
 
 **Done.** A per-title reverse index over both hash functions, with collisions recorded, `.nametable`
 read and written, and `openrage-cli hash` and `names`. `string_hash` is pinned against names the
-game writes. `crates/domain/or-particle/src/rage/mod.rs` re-exports `or_io::hash`, so there is one
+game writes. `crates/domain/or-particle-model/src/rage/mod.rs` re-exports `or_io::hash`, so there is one
 hash; the literal-hash schema index of `or_io::meta`
 (`crates/io/or-io/src/meta/binary/hash_index.rs`) stays separate. Persistence waits on
 [R26](#r26-index-dependencies-and-summaries).
@@ -8640,7 +8640,7 @@ it sits at 0x58 ([Oracle_Testimony.md](../guides/Oracle_Testimony.md)).
 - **Bit ranges** (OD-BITS): `#[bits]` is in `#[record]`, and RPF7's header and entry name their
   ranges with it (#262); no GTA V resource declaration declares its bit ranges yet.
 - **What references still leave.** A copied `.ypt` rule and a hand-written `RefPath` are tracked
-  by position in a run: reordering breaks the copy (`or_particle::list::canonical` lays a list out
+  by position in a run: reordering breaks the copy (`or_particle_model::list::canonical` lays a list out
   so the dictionaries own the rules, #320), and removing an earlier element saves an equal copy as
   its alias (OD-ALIAS-BY-VALUE). [The owned form](OR_IO_Specification.md#the-owned-form-d16) owns
   the detail.
@@ -8650,7 +8650,7 @@ it sits at 0x58 ([Oracle_Testimony.md](../guides/Oracle_Testimony.md)).
 [↑ checklist](#phase-1--the-or-io-crate-the-critical-path)
 
 **What.** Phase P4: the viewport mesh walk, `or-interchange` for both targets, `or-anim`,
-`or-simulation` and `or-particle` with behaviour unchanged (D9), the editors, `or-cli` and the
+`or-simulation` and `or-particle-model` with behaviour unchanged (D9), the editors, `or-cli` and the
 app's one resource payload, onto the owned values of D16. It replaces
 [R65i](#r65i-animation-on-the-pack) through [R65n](#r65n-the-cli-on-the-pack).
 
@@ -10867,7 +10867,7 @@ and `openrage-cli world index`, `at`, `ground`, `find` and `select` for any regi
 ([brief](Unified_World_Plan.md#the-gta-v-world-behind-the-contract-and-one-kept-file-r71d)).
 
 **Where it stands.** Built, with no file moved: `crates/domain/or-world-gta5` answers the
-contract for both games and `crates/domain/or-worlds` lists it. The kit passes over an install
+contract for both games and `crates/domain/or-world-registry` lists it. The kit passes over an install
 built by hand; on each install the selection through the core's driver is `WorldForest`'s at
 16 of 16 views (`the_adapter_selects_as_the_forest_does_at_fixed_cameras_of_a_real_install`,
 2026-11-28) and 13 of the kit's 20 rules are asked; the verbs answer with `--neutral`. A body
@@ -11029,7 +11029,7 @@ else of the row is built
 [Crate_Reference.md](../reference/Crate_Reference.md#the-world-session)).
 `crates/domain/or-maps/src/store.rs` is GTA V's store: it places or deletes an entity, holds
 the edit unwritten, guards each map file, and answers each changed map as a body. The kit's
-four edit rules hold it (`crates/domain/or-worlds/tests/gta5_passes_the_kit.rs`).
+four edit rules hold it (`crates/domain/or-world-registry/tests/gta5_passes_the_kit.rs`).
 
 *A session's own maps.* `OwnMap` is the row an edit session states of a map the index holds
 none of: the driver streams it from the session alone
@@ -11225,7 +11225,7 @@ surface as it is, and GTA V's index on the core's kept file
   script forms that reads a sample map of `or-maps`, which is now
   `crates/domain/or-maps/tests/a_heading_written_for_a_stored_rotation_is_the_turn_about_z.rs`.
 - **Counted.** `cargo nextest list --profile all` over `or-world`, `or-world-gta5`, `or-world-gta6`,
-  `or-worlds`, `or-depends`, `or-maps`, `or-project`, `or-cli` and the app lists 6142 tests before
+  `or-world-registry`, `or-depends`, `or-maps`, `or-project`, `or-cli` and the app lists 6142 tests before
   and after, with no test's name lost or gained; no body changed. The ledger of
   `crates/domain/or-world/tests/the_core_names_no_game.rs` shrank from 22 files and 29 pairs to
   one file and two pairs, and to nothing once [R71b](#r71b-the-gta-vi-world-behind-the-contract)'s

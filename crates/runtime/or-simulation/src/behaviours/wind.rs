@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::kfp::bias_value_kpd;
 use crate::point::{PointBuffer, PointFlags};
 use glam::Vec4;
-use or_particle::behaviour::WindBehaviour;
+use or_particle_model::behaviour::WindBehaviour;
 #[derive(Debug, Clone)]
 pub struct Wind {
     pub data: WindBehaviour,

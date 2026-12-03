@@ -1,7 +1,7 @@
 mod synthetic;
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
-use or_particle::behaviour::{FogVolumeBehaviour, LightBehaviour, LiquidBehaviour};
+use or_particle_model::behaviour::{FogVolumeBehaviour, LightBehaviour, LiquidBehaviour};
 use or_simulation::{
     behaviour::{AttractorGeometry, BehaviourImpl, BehaviourParams, EmitSink},
     behaviours::{DrawFogVolume, DrawLight, Liquid},
@@ -129,8 +129,8 @@ fn a_liquid_that_collides_is_drained_as_an_emit_where_it_struck() {
 }
 
 /// A curve that holds `value` for the whole of a life.
-fn held(value: [f32; 4]) -> Option<or_particle::keyframe::KeyframePropData> {
-    Some(or_particle::keyframe::KeyframePropData {
+fn held(value: [f32; 4]) -> Option<or_particle_model::keyframe::KeyframePropData> {
+    Some(or_particle_model::keyframe::KeyframePropData {
         entries: vec![or_io::gta5::particle::RawKeyframeEntry {
             time: [0.0; 4],
             value,

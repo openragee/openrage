@@ -11,7 +11,7 @@ use ops::*;
 use super::*;
 use crate::state::particle_target::{on_particle_target, ParticleTarget};
 use or_io::gta5::particle::{PtxDomainObj, PtxEffectRule, PtxEventEmitter, PtxFxList};
-use or_particle::list;
+use or_particle_model::list;
 
 pub(super) fn draw_ypt(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     let Some(doc) = state.document(doc_id) else {
@@ -873,8 +873,8 @@ fn link_chip(
     });
 }
 
-fn behaviour_name(behaviour: &or_particle::Behaviour) -> &'static str {
-    use or_particle::Behaviour;
+fn behaviour_name(behaviour: &or_particle_model::Behaviour) -> &'static str {
+    use or_particle_model::Behaviour;
     match behaviour {
         Behaviour::Acceleration(_) => "Acceleration",
         Behaviour::Velocity(_) => "Velocity",

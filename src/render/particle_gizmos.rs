@@ -1,5 +1,5 @@
 use glam::{Quat, Vec3, Vec4};
-use or_particle::behaviour::{Behaviour, LightBehaviour};
+use or_particle_model::behaviour::{Behaviour, LightBehaviour};
 use or_renderer::LineVertex;
 use or_simulation::PtfxManager;
 

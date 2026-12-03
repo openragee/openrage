@@ -9,7 +9,7 @@ pub(super) use selected::draw_ypt;
 
 use super::*;
 use or_io::gta5::particle::PtxKeyframeProp;
-use or_particle::list;
+use or_particle_model::list;
 
 /// The live values of the effect the preview plays, a slider per evolution named from that effect, whichever one the inspector shows.
 pub(super) fn draw_ypt_evolution_sliders(ui: &mut egui::Ui, state: &mut AppState) {

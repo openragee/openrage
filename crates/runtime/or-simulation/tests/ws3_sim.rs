@@ -1,5 +1,5 @@
 use or_io::gta5::particle::PtxFxList;
-use or_particle::behaviour::Behaviour;
+use or_particle_model::behaviour::Behaviour;
 use or_simulation::{build, PreviewTarget, PtfxManager};
 
 mod synthetic;

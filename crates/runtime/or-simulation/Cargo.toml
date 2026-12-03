@@ -10,7 +10,7 @@ description = "Particle simulation engine for RAGE engine particle effects"
 
 [dependencies]
 or-transport.workspace = true
-or-particle.workspace = true
+or-particle-model.workspace = true
 or-io.workspace = true
 tracing.workspace = true
 glam.workspace = true

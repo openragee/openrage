@@ -134,7 +134,7 @@ publication (R66g, R66h).
 | `crates/foundation/` | or-job, or-test-support, or-transport |
 | `crates/io/` | or-io, or-io-macros, or-io-verify, or-kraken, or-media |
 | `crates/title/` | or-title |
-| `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-worlds |
+| `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle-model, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-world-registry |
 | `crates/runtime/` | or-anim, or-renderer, or-simulation |
 | `crates/tools/` | or-cli (`openrage-cli`), or-loader (`openrage-loader`), or-shader-front, or-shader-tool, xtask |
 | `src/` | the `openrage` app, which also builds the `openrage-cli` binary |
@@ -150,7 +150,7 @@ publication (R66g, R66h).
   `or-title`; code that needs only the bytes goes in `or-io`, but a new decoder
   of a file's audio or video goes in `or-media`, where code ported from an open
   implementation keeps its licence out of `or-io`.
-- Edges that stay absent: `or-anim` → `or-particle` (the playback clock is
+- Edges that stay absent: `or-anim` → `or-particle-model` (the playback clock is
   `or-transport`).
 - The app owns egui integration; `or-renderer` has no egui dependency.
 - Adding a title is one `GameProfile` impl and one registry line

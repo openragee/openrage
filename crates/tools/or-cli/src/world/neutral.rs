@@ -702,7 +702,7 @@ fn said(verb: &str, args: &[String]) -> Result<Vec<String>, String> {
     let layers_asked = (verb == "layers").then(|| layers_asked(args)).transpose()?;
     let (install, rest) = crate::world::index::install_of(args, VALUED_FLAGS)?;
     let root = std::fs::canonicalize(&install).map_err(|e| format!("{install}: {e}"))?;
-    let (entry, game) = or_worlds::of_install(&root)
+    let (entry, game) = or_world_registry::of_install(&root)
         .ok_or("no title of this build opens a world of that install")?;
     let world = WorldSpec {
         options: options_of(args, &entry.title.options())?,

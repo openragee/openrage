@@ -3,7 +3,7 @@ use crate::kfp::{bias_value_kpd, KfpClock};
 use crate::point::{PointBuffer, PointFlags};
 use glam::{Mat3, Vec3, Vec4};
 use or_io::gta5::particle::ReferenceSpace;
-use or_particle::behaviour::DampeningBehaviour;
+use or_particle_model::behaviour::DampeningBehaviour;
 #[derive(Debug, Clone)]
 pub struct Dampening {
     pub data: DampeningBehaviour,

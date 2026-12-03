@@ -88,7 +88,7 @@ keep, then its origin.
 | `crates/io/or-io/src/gta6/bcpack/bc1_tables.rs` | the two JSON tables of its data folder | The preset endpoints and the quadrant indices of the BC1 mode, which bcpack-rs fitted; the values are unchanged. |
 | `crates/io/or-io/src/gta6/bcpack/tests.rs` | encode.rs of its sources | The coder the tests build their streams with; the tests are OpenRage's own. |
 
-`crates/io/or-io/src/gta6/bcpack.rs` is OpenRage's own, and so are
+`crates/io/or-io/src/gta6/bcpack/mod.rs` is OpenRage's own, and so are
 `crates/io/or-io/src/gta6/bcpack/bc2.rs`, which rebuilds BC2 blocks from their fifteen lanes,
 `crates/io/or-io/src/gta6/bcpack/planes.rs`, which rebuilds BC1, BC3, BC4 and BC5 blocks through
 tables, and `crates/io/or-io/src/gta6/bcpack/calibrate.rs`, which fits those tables on the user's
@@ -199,7 +199,7 @@ contributors' Rust translation of Google's Zopfli, offered under Apache-2.0
 with the appendix line Copyright 2011 Google Inc. Its terms are the Apache-2.0
 text reproduced at the end of this file for rusty_mp3, word for word but for
 that line. It is pure Rust, and the package carries no NOTICE file. Only
-`crates/io/or-io/src/container/rpf/gta6_patch.rs` calls it.
+`crates/io/or-io/src/container/rpf/rpf9/gta6_patch.rs` calls it.
 
 ## Linked: the Opus codec
 
@@ -207,7 +207,7 @@ that line. It is pure Rust, and the package carries no NOTICE file. Only
 [ropus](https://crates.io/crates/ropus) crate, version 0.12.18, a pure-Rust
 fixed-point port of the Xiph.Org Opus codec, offered under BSD-3-Clause. Its
 licence is reproduced at the end of this file, with the royalty-free patent
-licences it points to. Only `crates/io/or-media/src/opus.rs` calls it.
+licences it points to. Only `crates/io/or-media/src/opus/mod.rs` calls it.
 
 ## Bundled: the Inter typeface
 

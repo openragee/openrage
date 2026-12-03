@@ -1,8 +1,10 @@
 //! GTA VI's world behind the world contract: the index of an install with its kept file, mount
 //! binding, scan and states, the maps streamed in around a camera with what of them draws, their
-//! interiors and occluders, and a model's material record.
+//! interiors and occluders, a model's material record, and the day's atmosphere, ephemeris,
+//! exposure, clouds, weather and wind.
 
 pub mod ambient;
+pub mod day;
 pub mod edit;
 pub mod find;
 pub mod index;

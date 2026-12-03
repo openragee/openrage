@@ -381,6 +381,6 @@ fn the_forest_takes_how_a_parent_waits_from_the_policy() {
         "the forest states one title's rule as a constructor of its own again"
     );
     // The one driver outside the core states its title's rule by the same policy value.
-    let outside = read("crates/domain/or-world-gta5/src/world_forest.rs");
+    let outside = read("crates/domain/or-world-gta5/src/streaming/world_forest/mod.rs");
     assert!(outside.contains("Forest::waiting_for(Children::Stated)"));
 }

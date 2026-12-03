@@ -159,7 +159,7 @@ with each reason, and how many shaders are still being built.
   them by the coverage of a multisampled frame or, with no multisampling, by its sub-sampled
   alpha and a pass after it; the frame here has neither, so a material of a far tree effect that
   states no alpha to cut under is not drawn (`left_out` in
-  `crates/domain/or-world-gta5/src/profile.rs`,
+  `crates/domain/or-world-gta5/src/map/profile.rs`,
   `a_far_tree_card_that_states_no_alpha_to_cut_under_is_left_out_of_the_frame_and_listed`), and
   the panel counts them. The far hills are bare of trees until one of the two is built.
 - **The sea and the lakes** are drawn by the game's water effect: each quad of the level's water
@@ -175,7 +175,7 @@ with each reason, and how many shaders are still being built.
 - **A river, a pool and a fountain** are meshes of a map with water shaders of their own, and are
   drawn in the pass of the sea, after its sheets, by the technique the game takes for them where
   no fog pass of the water runs first: one for a river and a fountain, another for a pool and
-  shallow water (`WATER_TECHNIQUES` in `crates/domain/or-world-gta5/src/profile.rs`). Each reads
+  shallow water (`WATER_TECHNIQUES` in `crates/domain/or-world-gta5/src/map/profile.rs`). Each reads
   the registers the sea reads, the copy of the lit frame and how far that lies, the map of the
   sky, the sun's shadow and the sea's maps that stand still, and a river the two times its flow
   map is read at, which follow the clock

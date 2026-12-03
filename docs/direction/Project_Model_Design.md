@@ -20,7 +20,7 @@ It is the Visual Studio model with one level less: the solution and the project 
 
 ## Where the project stands today
 
-The project file is `.openrage-proj` at `PROJECT_SCHEMA` 3 (`src/state/project.rs`): a workspace, the open tabs and the member documents, beside a `vfs/` folder that the virtual filesystem reads ahead of the install. [R48](Roadmap.md#r48-projects) describes it as membership "across every editable type", so it is already untyped. A key a build does not know is carried and written back, which is what lets this model add keys without breaking an older file.
+The project file is `.openrage-proj` at `PROJECT_SCHEMA` 3 (`src/state/project/mod.rs`): a workspace, the open tabs and the member documents, beside a `vfs/` folder that the virtual filesystem reads ahead of the install. [R48](Roadmap.md#r48-projects) describes it as membership "across every editable type", so it is already untyped. A key a build does not know is carried and written back, which is what lets this model add keys without breaking an older file.
 
 ## The questions it answers
 
@@ -267,4 +267,4 @@ Superseded for ordering by [Workbench_Plan.md](Workbench_Plan.md); this table st
 
 ## Sources
 
-[R48](Roadmap.md#r48-projects) and `src/state/project.rs` for the project as it is; [Clothing_Tool_Design.md](Clothing_Tool_Design.md) for the first module and the incumbents; Visual Studio's solution and project model as general knowledge; the owner's Vestium for a project that holds several packs. The manifest lines above are illustrative.
+[R48](Roadmap.md#r48-projects) and `src/state/project/mod.rs` for the project as it is; [Clothing_Tool_Design.md](Clothing_Tool_Design.md) for the first module and the incumbents; Visual Studio's solution and project model as general knowledge; the owner's Vestium for a project that holds several packs. The manifest lines above are illustrative.

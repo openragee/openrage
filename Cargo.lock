@@ -3446,8 +3446,6 @@ name = "or-title"
 version = "0.2.0"
 dependencies = [
  "dirs",
- "glam",
- "memmap2",
  "or-io",
  "or-media",
  "or-test-support",
@@ -3543,6 +3541,7 @@ version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "memmap2",
  "or-io",
  "or-job",
  "or-test-support",

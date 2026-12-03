@@ -156,7 +156,7 @@ Two steps, as Visual Studio does. Step one is the template gallery; the right si
 | Status bar | Game switcher, workspace, path, jobs | Adds the project name, which opens the recent list (each recent project the command the File menu and the palette hold). The Build button is not in it: the window has one, at the right of the menu bar, with its state dot and a word inside it (Not built, Building…, Built, Failed, or the count of the plan's problems). The workspace is not written in the status bar, since the buttons above show it, and the install's folder reads Game folder: with its path; the count reads tabs open, and the Log entry says what it counts (Log · 1 error); with no document open the hint is the screen's (what a drop there does and the command that does it) | `src/ui/panels/status_bar.rs` |
 | Files and Outline panels | Left column | Project panel (Content and Builds) with Outline as a tab beside it in the Project workspace | `src/ui/panels/registry.rs` |
 | Start page | Installs, open from disk, recents, keys | Buttons, cards, installs, keys | `src/ui/panels/game_picker.rs` |
-| Project file | Workspace, tabs, members | Content, builds and shown buttons as added keys; unknown keys are still carried | `src/state/project.rs` |
+| Project file | Workspace, tabs, members | Content, builds and shown buttons as added keys; unknown keys are still carried | `src/state/project/mod.rs` |
 
 The edit mode banner needs the explanation: it protects the base game. Showing Read only above a project file that is being edited would be false, and a false word in that corner teaches people to ignore it when it matters.
 
@@ -853,4 +853,4 @@ The same day the owner also asked for the project system to be implemented prope
 
 ## Sources
 
-The OpenRage tree at `a9b7cb96`: the menu bar in `src/ui/panels/menu.rs`, the start page in `src/ui/panels/game_picker.rs`, the workspaces in `src/ui/dock.rs`, the status bar in `src/ui/panels/status_bar.rs` and the project file in `src/state/project.rs`. The incumbents are described in [Clothing_Tool_Design.md](Clothing_Tool_Design.md). Visual Studio's new-project flow and project menu are used from general knowledge. The mockups of this design were drawn in the conversation that produced it and are not committed.
+The OpenRage tree at `a9b7cb96`: the menu bar in `src/ui/panels/menu.rs`, the start page in `src/ui/panels/game_picker.rs`, the workspaces in `src/ui/dock.rs`, the status bar in `src/ui/panels/status_bar.rs` and the project file in `src/state/project/mod.rs`. The incumbents are described in [Clothing_Tool_Design.md](Clothing_Tool_Design.md). Visual Studio's new-project flow and project menu are used from general knowledge. The mockups of this design were drawn in the conversation that produced it and are not committed.

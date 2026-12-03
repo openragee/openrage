@@ -6,11 +6,13 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "GTA VI's world behind the world contract: its index with its kept file, mount binding, scan and states, the maps streamed around a camera and what of them draws, its interiors, its occluders, its material record and its lights' law"
+description = "GTA VI's world behind the world contract: its index with its kept file, mount binding, scan and states, the maps streamed around a camera and what of them draws, its interiors, its occluders, its material record, its lights' law, and its day's atmosphere, ephemeris, exposure, clouds, weather and wind"
 
 [dependencies]
 bytemuck.workspace = true
 glam.workspace = true
+# The executable the day's variable table is read from.
+memmap2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -19,7 +21,7 @@ tracing.workspace = true
 or-job.workspace = true
 # The readers of a map body, a model's material and an archive's bodies.
 or-io = { workspace = true, features = ["gta6", "meta"] }
-# The mount: which packs register a map, and the day's variables.
+# The mount: which packs register a map.
 or-title.workspace = true
 # The core: the reader pool, a view and a map's boxes.
 or-world.workspace = true

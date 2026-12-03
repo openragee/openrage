@@ -222,7 +222,7 @@ starts the editor take the focus of the owner's desktop. Do not run them.
   panel, and exits non-zero on a panic, a panel that painted nothing, or a
   run that wrote no preferences.
 - It resolves its configuration to a scratch directory it removes, and
-  `src/self_check.rs` refuses to run against the real one; set
+  `src/self_check/mod.rs` refuses to run against the real one; set
   `OPENRAGE_CONFIG_DIR` to keep what it writes.
 - `--viewport` adds a surfaceless wgpu device and draws through the render
   bridge. Nothing reaches winit or a window surface, so if a change cannot be

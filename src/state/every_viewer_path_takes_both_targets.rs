@@ -369,7 +369,7 @@ const NOT_THE_VIEWERS: &[(&str, &str, &str)] = &[
         "the particle simulation's, which builds from a Legacy list only",
     ),
     (
-        "src/render/game_scene.rs",
+        "src/render/game_scene/mod.rs",
         "surfaces_shown",
         "the ground under the particle simulation's effect, which builds from a Legacy list only",
     ),

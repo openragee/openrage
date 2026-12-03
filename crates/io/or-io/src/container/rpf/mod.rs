@@ -3,54 +3,12 @@ pub mod builder;
 pub mod crypto;
 pub mod defrag;
 pub mod entry;
-#[cfg(feature = "gta6")]
-pub mod gta6_archive;
-#[cfg(feature = "gta6")]
-pub mod gta6_chunk_table;
-#[cfg(feature = "gta6")]
-pub mod gta6_container_write;
-#[cfg(feature = "gta6")]
-pub mod gta6_content;
-#[cfg(feature = "gta6")]
-pub mod gta6_dependencies;
-#[cfg(feature = "gta6")]
-pub mod gta6_extract;
-#[cfg(feature = "gta6")]
-pub mod gta6_form_h;
-#[cfg(feature = "gta6")]
-pub mod gta6_image;
-#[cfg(feature = "gta6")]
-pub mod gta6_keygate;
-#[cfg(feature = "gta6")]
-pub mod gta6_kinds;
-#[cfg(feature = "gta6")]
-pub mod gta6_mount;
-#[cfg(feature = "gta6")]
-pub mod gta6_navigation_rows;
-#[cfg(feature = "gta6")]
-pub mod gta6_patch;
-#[cfg(feature = "gta6")]
-pub mod gta6_rpf;
-#[cfg(feature = "gta6")]
-pub mod gta6_strings;
-#[cfg(feature = "gta6")]
-pub mod gta6_write;
 pub mod header;
 mod layout;
 mod lzb16;
 pub mod oodle;
 mod reader;
 pub mod rpf9;
-#[cfg(feature = "gta6")]
-mod rpf9_first_entry;
-#[cfg(feature = "gta6")]
-pub mod rpf9_grow;
-#[cfg(feature = "gta6")]
-pub mod rpf9_scan;
-#[cfg(feature = "gta6")]
-pub mod rpf9_toc;
-#[cfg(feature = "gta6")]
-pub mod rpf9_write;
 pub mod rsc8;
 pub mod version;
 
@@ -93,65 +51,70 @@ pub use entry::{
     Compressor, FiPackEntry, FiPackEntryDirectory, FiPackEntryFile, FiPackEntryResource,
     FiPackEntryU, RpfBinaryEntry, RpfDirectoryEntry, RpfEntry, RpfEntryKind, RpfResourceEntry,
 };
-#[cfg(feature = "gta6")]
-pub use gta6_archive::{
-    Gta6Archive, Gta6Cipher, Gta6Entry, Gta6EntryExtra, Gta6NestedRow, NameResolver,
-    GROUP_CHUNK_RECORD, GROUP_CIPHER, GROUP_CONTENT_HASH, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20,
-    GROUP_NAME32, GROUP_NAME64,
-};
-#[cfg(feature = "gta6")]
-pub use gta6_container_write::{Rpf9ArchiveWriter, Rpf9Piece, Rpf9Plan};
-#[cfg(feature = "gta6")]
-pub use gta6_keygate::{decode_masked, encode_masked, gate_key, is_masked, MASKED_MAGIC};
-#[cfg(feature = "gta6")]
-pub use gta6_kinds::Gta6Kind;
-#[cfg(feature = "gta6")]
-pub use gta6_mount::{open_at, Gta6DecryptedBody, Gta6Mount};
-#[cfg(feature = "gta6")]
-pub use gta6_navigation_rows::{navigation_cell, navigation_cells, NAVIGATION_MESH};
-#[cfg(feature = "gta6")]
-pub use gta6_patch::{
-    plan_patch, write_patched_copy, write_planned_copy, BodyPatch, ChunkPatch, PatchPlan,
-    PatchRefusal, PatchReport,
-};
-#[cfg(feature = "gta6")]
-pub use gta6_rpf::{
-    debug_name_from_virtual, default_names_dir, shipped_dir, shipped_script_names_dir,
-    substitute_platform_letter, Gta6Context, Rpf9Kind, Rpf9Place, GTA6_NAMES_ENV,
-    GTA6_SCRIPT_NAMES_ENV,
-};
-#[cfg(feature = "gta6")]
-pub use gta6_write::{Rpf9Builder, Rpf9CipherCore};
 pub use header::{
     FiPackHeader, RpfEncryption, RpfHeader, RPF7_MAGIC, RPF_AES_MAGIC, RPF_DIRECTORY_OFFSET_MARKER,
     RPF_FILE_ALIGNMENT, RPF_FILE_ALIGNMENT_SHIFT, RPF_MAX_RESOURCE_CONSUMED_SIZE,
     RPF_NAME_OFFSET_MAX_SHIFT, RPF_NG_MAGIC, RPF_OPEN_MAGIC, RPF_TRAILING_PAD,
 };
 pub use reader::BodyForm;
-pub use rpf9::RPF9_MAGIC;
 #[cfg(feature = "gta6")]
-pub use rpf9::{rpf9_platform_of, Rpf9Header, RPF9_HEADER_SIZE};
+pub use rpf9::gta6_archive::{
+    Gta6Archive, Gta6Cipher, Gta6Entry, Gta6EntryExtra, Gta6NestedRow, NameResolver,
+    GROUP_CHUNK_RECORD, GROUP_CIPHER, GROUP_CONTENT_HASH, GROUP_ENTRY_ROW, GROUP_ENTRY_ROW_20,
+    GROUP_NAME32, GROUP_NAME64,
+};
 #[cfg(feature = "gta6")]
-pub use rpf9_first_entry::rpf9_first_entry_end;
+pub use rpf9::gta6_container_write::{Rpf9ArchiveWriter, Rpf9Piece, Rpf9Plan};
 #[cfg(feature = "gta6")]
-pub use rpf9_grow::{grow_section, Rpf9GrowError, Rpf9Section};
+pub use rpf9::gta6_keygate::{decode_masked, encode_masked, gate_key, is_masked, MASKED_MAGIC};
 #[cfg(feature = "gta6")]
-pub use rpf9_scan::EMPTY_ARCHIVE_PLACEHOLDER;
+pub use rpf9::gta6_kinds::Gta6Kind;
 #[cfg(feature = "gta6")]
-pub use rpf9_scan::{
+pub use rpf9::gta6_mount::{open_at, Gta6DecryptedBody, Gta6Mount};
+#[cfg(feature = "gta6")]
+pub use rpf9::gta6_navigation_rows::{navigation_cell, navigation_cells, NAVIGATION_MESH};
+#[cfg(feature = "gta6")]
+pub use rpf9::gta6_patch::{
+    plan_patch, write_patched_copy, write_planned_copy, BodyPatch, ChunkPatch, PatchPlan,
+    PatchRefusal, PatchReport,
+};
+#[cfg(feature = "gta6")]
+pub use rpf9::gta6_rpf::{
+    debug_name_from_virtual, default_names_dir, shipped_dir, shipped_script_names_dir,
+    substitute_platform_letter, Gta6Context, Rpf9Kind, Rpf9Place, GTA6_NAMES_ENV,
+    GTA6_SCRIPT_NAMES_ENV,
+};
+#[cfg(feature = "gta6")]
+pub use rpf9::gta6_write::{Rpf9Builder, Rpf9CipherCore};
+#[cfg(feature = "gta6")]
+pub use rpf9::rpf9_grow::{grow_section, Rpf9GrowError, Rpf9Section};
+#[cfg(feature = "gta6")]
+pub use rpf9::rpf9_scan::EMPTY_ARCHIVE_PLACEHOLDER;
+#[cfg(feature = "gta6")]
+pub use rpf9::rpf9_scan::{
     extract_rpf9_body, read_rpf9_body, seal_rpf9_scan, starts_stored_rpf9_resource,
     unseal_rpf9_scan, Rpf9Block, Rpf9BodyKind, Rpf9BodyReader, Rpf9Content, Rpf9Family,
     Rpf9Resource, Rpf9Role, Rpf9Scan, Rpf9ScanCarry, Rpf9ScanError, Rpf9ScanFind, Rpf9Signature,
     Rpf9Walk, Rpf9ZlibRun, RPF9_MISSING_RUN, RPF9_SLOT,
 };
 #[cfg(feature = "gta6")]
-pub use rpf9_scan::{rpf9_block_streams, rpf9_names_by_count_at, Rpf9NamesByCount};
+pub use rpf9::rpf9_scan::{rpf9_block_streams, rpf9_names_by_count_at, Rpf9NamesByCount};
 #[cfg(feature = "gta6")]
-pub use rpf9_toc::{
+pub use rpf9::rpf9_toc::{
     GtaViKeys, Rpf9Group, Rpf9Toc, GTA6_EXE_ENV, GTA6_SNAPSHOT_ENV, GTA6_SNAPSHOT_FILE_NAME,
 };
 #[cfg(feature = "gta6")]
-pub use rpf9_write::write_rpf9_resource_capped;
+pub use rpf9::rpf9_write::write_rpf9_resource_capped;
 #[cfg(feature = "gta6")]
-pub use rpf9_write::{write_rpf9_resource, Rpf9Form, Rpf9Sections, Rpf9WriteError};
+pub use rpf9::rpf9_write::{write_rpf9_resource, Rpf9Form, Rpf9Sections, Rpf9WriteError};
+pub use rpf9::RPF9_MAGIC;
+#[cfg(feature = "gta6")]
+pub use rpf9::{
+    gta6_archive, gta6_chunk_table, gta6_container_write, gta6_content, gta6_dependencies,
+    gta6_extract, gta6_form_h, gta6_image, gta6_keygate, gta6_kinds, gta6_mount,
+    gta6_navigation_rows, gta6_patch, gta6_rpf, gta6_strings, gta6_write, rpf9_grow, rpf9_scan,
+    rpf9_toc, rpf9_write,
+};
+#[cfg(feature = "gta6")]
+pub use rpf9::{rpf9_first_entry_end, rpf9_platform_of, Rpf9Header, RPF9_HEADER_SIZE};
 pub use version::RpfVersion;

@@ -13,69 +13,30 @@
 //! ⚠ **Nothing here says a pack loads in game.** A build says that every file it wrote reloads
 //! through the readers, which is all that can be measured without running GTA V.
 
-pub mod adopt;
-pub mod alloc;
-pub mod alternate;
-pub mod audio;
-pub mod backup;
-pub mod behaviour;
-pub mod budget;
-pub mod bulk;
-pub mod cache;
-pub mod changes;
-pub mod credits;
-pub mod dress;
-pub mod dummies;
-pub mod dump;
-pub mod duplicate;
-pub mod edit;
-pub mod export;
-pub mod facts;
-pub mod firstperson;
-pub mod fix;
-pub mod flags;
-pub mod follow;
-pub mod freeze;
-pub mod gctproject;
-pub mod hair;
-pub mod heels;
-mod images;
-pub mod import;
-mod intake;
-pub mod layout;
-pub mod lock;
-pub mod maps;
-pub mod mask;
-pub mod measure;
-pub mod mesh;
-pub mod metadata;
+pub mod build;
+pub mod intake;
 pub mod model;
-pub mod names;
-pub mod options;
-pub mod outfit;
-pub mod pack_package;
-pub mod package;
-pub mod plan;
-pub mod query;
-pub mod redo;
-pub mod reopen;
-mod repair;
-pub mod replace;
-pub mod replace_mode;
-pub mod resolve;
-pub mod review;
-pub mod rules;
-pub mod search;
-pub mod settings;
+pub mod ops;
 pub mod shop;
-pub mod shop_edit;
-pub mod sizes;
-pub mod slots;
-mod source_facts;
-pub mod textures;
-pub mod variations;
-pub mod verify;
-pub mod wind;
+
+pub use build::{
+    alloc, export, freeze, layout, metadata, options, outfit, plan, replace_mode, sizes, verify,
+};
+pub use intake::{
+    adopt, cache, facts, follow, gctproject, import, measure, pack_package, package, reopen,
+    resolve,
+};
+pub(crate) use intake::{images, source_facts};
+pub use model::{
+    alternate, audio, behaviour, dummies, firstperson, flags, hair, heels, mask, names, rules,
+    settings, wind,
+};
+pub(crate) use ops::repair;
+pub use ops::{
+    backup, budget, bulk, duplicate, edit, fix, lock, maps, mesh, redo, replace, slots, textures,
+    variations,
+};
+pub use shop::{changes, credits, dress, dump, query, review, search, shop_edit};
 
 pub use adopt::Clothing;
 pub use alloc::{allocate, places_of, Allocation, Placed, Refused, MAX_PARTS, MAX_POSITION};

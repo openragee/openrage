@@ -167,7 +167,7 @@ Does not do: the clothing model (wave F), anything in the app.
 
 ### Wave C: the project container
 
-Read [Project_Model_Design.md](Project_Model_Design.md) in full, the project file code in `src/state/project.rs` and the project cases in `src/state/the_front_door.rs`.
+Read [Project_Model_Design.md](Project_Model_Design.md) in full, the project file code in `src/state/project/mod.rs` and the project cases in `src/state/the_front_door.rs`.
 
 Build, in a new domain crate (the working name is or-project), so that the app and the CLI share it:
 

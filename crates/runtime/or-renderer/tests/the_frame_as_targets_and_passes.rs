@@ -32,42 +32,46 @@ enum Draws {
 /// Each source file that begins a render pass, a compute pass or a copy between textures, with
 /// how many places of each it holds.
 const SITES: [(&str, Draws, [usize; 3]); 21] = [
-    ("game_shaders/ambient.rs", Draws::Frame, [1, 0, 0]),
-    ("game_shaders/bloom.rs", Draws::Frame, [1, 0, 0]),
-    ("game_shaders/dome.rs", Draws::Frame, [1, 0, 0]),
-    ("game_shaders/frame.rs", Draws::Apart, [3, 0, 0]),
-    ("game_shaders/meshlets.rs", Draws::Model, [2, 0, 0]),
+    ("game_shaders/core/frame.rs", Draws::Apart, [3, 0, 0]),
+    ("game_shaders/core/stand_in.rs", Draws::Apart, [2, 0, 0]),
+    // A helper of tests, compiled for them alone.
+    ("game_shaders/core/test_pack.rs", Draws::Apart, [1, 0, 0]),
+    ("game_shaders/geometry/meshlets.rs", Draws::Model, [2, 0, 0]),
     // The lit frame with the forward surfaces over it, and what each lets through of it.
-    ("game_shaders/meshlets/forward.rs", Draws::Model, [2, 0, 0]),
+    (
+        "game_shaders/geometry/meshlets/forward.rs",
+        Draws::Model,
+        [2, 0, 0],
+    ),
     // The light from all around GTA VI's lighting programs read, written before they light.
     (
-        "game_shaders/meshlets/frame_around.rs",
+        "game_shaders/geometry/meshlets/frame_around.rs",
         Draws::Model,
         [1, 0, 0],
     ),
     // The copies of the normals and of the depth the game's occlusion program reads.
     (
-        "game_shaders/meshlets/frame_cones.rs",
+        "game_shaders/geometry/meshlets/frame_cones.rs",
         Draws::Model,
         [1, 0, 0],
     ),
     // The editor's count of the pixels nothing covers, which the meter is told to leave out.
     (
-        "game_shaders/meshlets/frame_covered.rs",
+        "game_shaders/geometry/meshlets/frame_covered.rs",
         Draws::Model,
         [0, 1, 0],
     ),
     // The tables GTA VI's lighting programs read, each baked once a device, and the compute pass
     // that counts material kinds in the colour target into 32 bins on the GPU.
     (
-        "game_shaders/meshlets/frame_light.rs",
+        "game_shaders/geometry/meshlets/frame_light.rs",
         Draws::Apart,
         [1, 1, 1],
     ),
     // The copy of the shadow's map the game's resolve of it samples, or of the traced rays'
     // mask into the mask the lighting reads.
     (
-        "game_shaders/meshlets/frame_shadow.rs",
+        "game_shaders/geometry/meshlets/frame_shadow.rs",
         Draws::Model,
         [1, 0, 0],
     ),
@@ -75,14 +79,16 @@ const SITES: [(&str, Draws, [usize; 3]); 21] = [
     // that take each pixel's occlusion and resolve the sun's shadow, and that meter, expose
     // and tone the lit frame.
     (
-        "game_shaders/meshlets/frame_steps.rs",
+        "game_shaders/geometry/meshlets/frame_steps.rs",
         Draws::Model,
         [1, 1, 0],
     ),
+    ("game_shaders/lighting/ambient.rs", Draws::Frame, [1, 0, 0]),
+    ("game_shaders/lighting/dome.rs", Draws::Frame, [1, 0, 0]),
+    ("game_shaders/lighting/shadow.rs", Draws::Frame, [2, 0, 0]),
+    ("game_shaders/post/bloom.rs", Draws::Frame, [1, 0, 0]),
     // The passes that measure a world's lit frame, and the copy of the exposure into each texel it is read from.
-    ("game_shaders/meter.rs", Draws::Frame, [1, 0, 1]),
-    ("game_shaders/shadow.rs", Draws::Frame, [2, 0, 0]),
-    ("game_shaders/stand_in.rs", Draws::Apart, [2, 0, 0]),
+    ("game_shaders/post/meter.rs", Draws::Frame, [1, 0, 1]),
     // The sun's mask of a model written by rays, a tile at a time.
     ("game_shaders/trace/pass.rs", Draws::Model, [0, 3, 1]),
     ("surface.rs", Draws::Apart, [1, 0, 0]),
@@ -91,8 +97,6 @@ const SITES: [(&str, Draws, [usize; 3]); 21] = [
     ("viewport/game_frame.rs", Draws::Frame, [4, 0, 1]),
     // A world's sea over the lit frame, and the copy of the frame it reads behind itself.
     ("viewport/world_water.rs", Draws::Frame, [1, 0, 1]),
-    // A helper of tests, compiled for them alone.
-    ("game_shaders/test_pack.rs", Draws::Apart, [1, 0, 0]),
 ];
 
 /// The calls counted in a file, in the order of a site's three numbers: a pass is begun on the encoder, or by the recorder's method of it, which notes it and begins it.
@@ -202,7 +206,7 @@ fn steps() -> Vec<Step> {
             times: Times::Fixed(4),
             ..step(
                 "world.record_fed_cascade",
-                ("sun-shadow-cast", "game_shaders/shadow.rs"),
+                ("sun-shadow-cast", "game_shaders/lighting/shadow.rs"),
                 "shadow map",
                 Surfaces,
                 From::Game,
@@ -210,49 +214,49 @@ fn steps() -> Vec<Step> {
         },
         step(
             "scene.record_shadow",
-            ("sun-shadow-cast", "game_shaders/shadow.rs"),
+            ("sun-shadow-cast", "game_shaders/lighting/shadow.rs"),
             "shadow map",
             Surfaces,
             From::Game,
         ),
         step(
             "passes.record_shadow_receive",
-            ("sun-shadow-receive", "game_shaders/shadow.rs"),
+            ("sun-shadow-receive", "game_shaders/lighting/shadow.rs"),
             "G-buffer 2, alpha",
             Screen,
             From::Game,
         ),
         step(
             "passes.record_ambient",
-            ("ssao-downscale", "game_shaders/ambient.rs"),
+            ("ssao-downscale", "game_shaders/lighting/ambient.rs"),
             "half depth",
             Screen,
             From::Game,
         ),
         step(
             "passes.record_ambient",
-            ("ssao-process", "game_shaders/ambient.rs"),
+            ("ssao-process", "game_shaders/lighting/ambient.rs"),
             "half occlusion",
             Screen,
             From::Game,
         ),
         step(
             "passes.record_ambient",
-            ("ssao-blur-x", "game_shaders/ambient.rs"),
+            ("ssao-blur-x", "game_shaders/lighting/ambient.rs"),
             "half occlusion",
             Screen,
             From::Game,
         ),
         step(
             "passes.record_ambient",
-            ("ssao-blur-y", "game_shaders/ambient.rs"),
+            ("ssao-blur-y", "game_shaders/lighting/ambient.rs"),
             "half occlusion",
             Screen,
             From::Game,
         ),
         step(
             "passes.record_ambient",
-            ("ssao-upscale", "game_shaders/ambient.rs"),
+            ("ssao-upscale", "game_shaders/lighting/ambient.rs"),
             "G-buffer 3, red and green",
             Screen,
             From::Game,
@@ -298,7 +302,7 @@ fn steps() -> Vec<Step> {
         ),
         step(
             "passes.record_sky_noise",
-            ("sky-noise-pass", "game_shaders/dome.rs"),
+            ("sky-noise-pass", "game_shaders/lighting/dome.rs"),
             "cloud noise",
             Screen,
             From::Game,
@@ -374,7 +378,7 @@ fn steps() -> Vec<Step> {
             times: Times::MeterPlan,
             ..step(
                 "passes.record_meter",
-                ("viewport-exposure-pass", "game_shaders/meter.rs"),
+                ("viewport-exposure-pass", "game_shaders/post/meter.rs"),
                 "exposure buffers, the exposure",
                 Screen,
                 From::Game,
@@ -384,7 +388,7 @@ fn steps() -> Vec<Step> {
             times: Times::BloomPlan,
             ..step(
                 "passes.record_bloom",
-                ("bloom", "game_shaders/bloom.rs"),
+                ("bloom", "game_shaders/post/bloom.rs"),
                 "bloom buffers, lit frame",
                 Screen,
                 From::Game,

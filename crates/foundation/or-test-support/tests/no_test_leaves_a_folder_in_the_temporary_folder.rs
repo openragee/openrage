@@ -30,7 +30,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "the folder a served run names for its scratch, which the run removes when it ends",
     ),
     (
-        "src/state/game_pack.rs",
+        "src/state/game_pack/mod.rs",
         "where the game pack goes when the platform has no configuration folder",
     ),
     (

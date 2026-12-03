@@ -12,7 +12,7 @@ The `openrage` package: the desktop editor, and the entry point of the `openrage
 | `src/render/` | the bridge from a document to what `or-renderer` draws |
 | `src/i18n/` | the interface languages, as `.po` catalogs |
 | `src/platform/` | what differs per operating system, such as file associations |
-| `src/self_check.rs` | every panel drawn through real frames with no window |
+| `src/self_check/mod.rs` | every panel drawn through real frames with no window |
 
 The files under `src/repo_tests/` (`doc_*.rs`, `src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs`, and the string checks) are tests that read the documents and the shape of this folder.
 

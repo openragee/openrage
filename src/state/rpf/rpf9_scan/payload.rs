@@ -41,9 +41,10 @@ pub(super) fn body_payload(
             return Ok(DocPayload::Meta(MetaDocument::from_bytes_with(
                 bytes,
                 gta6.install.clone(),
+                gta6.rpf9.clone(),
             )));
         }
-        View::Headerless => headerless(&gta6.install, path, &resource()?, &bytes),
+        View::Headerless => headerless(gta6, path, &resource()?, &bytes),
         View::TextTable => gta6_text::Gta6TextDocument::open(resource()?.sections(&bytes).0)
             .inspect(|text| gta6_dialogue::note_table(&gta6.audio, &text.table))
             .map(|text| DocPayload::Gta6Text(Box::new(text))),
@@ -71,7 +72,7 @@ pub(super) fn body_payload(
             let (virtual_section, physical) = resource.sections(&bytes);
             match gta6_face::learn(&gta6.anim, path, signature, virtual_section) {
                 Some(gta6_face::Learned::Skeleton(skeleton)) => {
-                    skeletons().insert(path.to_path_buf(), Ok(skeleton));
+                    skeletons(&gta6.rpf9).insert(path.to_path_buf(), Ok(skeleton));
                 }
                 Some(gta6_face::Learned::Expressions(set)) => {
                     return Ok(DocPayload::Gta6Expressions(Arc::from(set)))
@@ -137,7 +138,7 @@ pub(super) fn body_payload(
             };
             if let Some(fragment) = fragment {
                 let skeleton = skeleton_of(virtual_section, fragment);
-                skeletons().insert(path.to_path_buf(), skeleton);
+                skeletons(&gta6.rpf9).insert(path.to_path_buf(), skeleton);
                 // Keep the stated model name so a hash-named tree row can show the drawable's
                 // or fragment's own leaf name in place of its hash.
                 let label = if fragment { "fragment" } else { "drawable" };
@@ -157,8 +158,15 @@ pub(super) fn body_payload(
             read.map(|read| {
                 let read = Arc::new(read);
                 if let Some(fragment) = fragment {
-                    gta6_head::keep(path, &read, virtual_section, physical, fragment);
-                    gta6_weapon_parts::keep(&gta6.install, path, archive, &read);
+                    gta6_head::keep(
+                        &gta6.drawable,
+                        path,
+                        &read,
+                        virtual_section,
+                        physical,
+                        fragment,
+                    );
+                    gta6_weapon_parts::keep(gta6, path, archive, &read);
                 }
                 DocPayload::Gta6Drawable(read)
             })

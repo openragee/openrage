@@ -112,7 +112,12 @@ fn keep_listed(install: &Path, folders: Vec<PathBuf>) -> Result<(), String> {
 
 /// Read each package of `folders` and bring the install at `install` to them in that order, telling
 /// `job` the bytes done; none takes every package out. How it ended.
-fn apply(install: &Path, asked: &Apply, job: &Running) -> Result<Ended, String> {
+fn apply(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    install: &Path,
+    asked: &Apply,
+    job: &Running,
+) -> Result<Ended, String> {
     let folders = &asked.folders;
     if folders.is_empty() {
         gta6_mod::uninstall_all(install).map_err(|e| e.to_string())?;
@@ -123,7 +128,7 @@ fn apply(install: &Path, asked: &Apply, job: &Running) -> Result<Ended, String> 
             restored: asked.restored.len(),
         });
     }
-    let keys = crate::state::rpf9_scan::rpf9_table::keys()?;
+    let keys = crate::state::rpf9_scan::rpf9_table::keys(rpf9)?;
     let mut packages = Vec::with_capacity(folders.len());
     for folder in folders {
         let package = ModPackage::read(folder).map_err(|e| e.to_string())?;
@@ -345,9 +350,10 @@ impl AppState {
             ),
         });
         self.panels.get_or_default_mut::<Gta6Mods>().running = Some(Arc::clone(&job));
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
             // A stop that came after the moves began does not stop them, so what ended wins.
-            let ended = match apply(&asked.install, &asked, &job) {
+            let ended = match apply(&rpf9, &asked.install, &asked, &job) {
                 Ok(ended) => ended,
                 Err(_) if job.cancel.is_set() => Ended::Stopped,
                 Err(why) => Ended::Failed(why),

@@ -13,10 +13,11 @@ use or_io::container::rpf::{
 use or_io::gta6::other_bodies::OtherBody;
 
 use crate::state::document::{DocumentId, HexDocument, MetaDocument, RpfNodeId};
+use crate::state::rpf::Rpf9Session;
 use crate::state::{document_io, AppState, DocPayload, RpfEntryBinding};
 
 /// Where the worker finds the keys the archive's tables open with.
-pub(in crate::state) type Keys = fn() -> Result<Arc<GtaViKeys>, String>;
+pub(in crate::state) type Keys = Arc<dyn Fn() -> Result<Arc<GtaViKeys>, String> + Send + Sync>;
 
 /// The most a row opened from the tree inflates to, as for a body opened from a scan's list.
 const LIMIT: u64 = 1 << 30;
@@ -31,52 +32,56 @@ struct Row {
     edited: Option<Arc<Vec<u8>>>,
 }
 
-/// The rows the tree left for the load worker, by the path their body opens under.
-// ponytail: one map for the whole app, which no close empties; a row is a few words, and it stays
-// so a reload of the body reads by its table again.
-static ROWS: Mutex<BTreeMap<PathBuf, Row>> = Mutex::new(BTreeMap::new());
+type NamedMap = BTreeMap<PathBuf, (PathBuf, RpfEntryBinding)>;
 
-fn rows() -> MutexGuard<'static, BTreeMap<PathBuf, Row>> {
-    ROWS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct TreeOpenCache {
+    rows: Arc<Mutex<BTreeMap<PathBuf, Row>>>,
+    named: Arc<Mutex<NamedMap>>,
+    copies: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
+}
+
+fn rows(rpf9: &Rpf9Session) -> MutexGuard<'_, BTreeMap<PathBuf, Row>> {
+    rpf9.tree_open
+        .rows
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Leave the read the load worker opens `path`, the body of `place`, with: the body `edited` a save into the row left, a ciphered row's decipher, or a clear row's table; a headerless resource's row, whose body starts past the slot at `row_start`, reads as a scan does.
 pub(in crate::state) fn leave(
+    rpf9: &Rpf9Session,
     path: &Path,
     place: &Rpf9Place,
     row_start: u64,
-    keys: Keys,
+    keys: impl Fn() -> Result<Arc<GtaViKeys>, String> + Send + Sync + 'static,
     edited: Option<Arc<Vec<u8>>>,
 ) {
     let row = Row {
         base: place.base,
         entry: place.entry,
-        keys,
+        keys: Arc::new(keys),
         edited,
     };
     if row.edited.is_some() {
-        crate::state::rpf9_scan::forget_ciphered(path);
-        rows().insert(path.to_path_buf(), row);
+        crate::state::rpf9_scan::forget_ciphered(rpf9, path);
+        rows(rpf9).insert(path.to_path_buf(), row);
     } else if place.ciphered {
-        rows().remove(path);
-        crate::state::rpf9_scan::remember_ciphered(path, place.base, place.entry);
+        rows(rpf9).remove(path);
+        crate::state::rpf9_scan::remember_ciphered(rpf9, path, place.base, place.entry);
     } else if place.offset == row_start {
-        crate::state::rpf9_scan::forget_ciphered(path);
-        rows().insert(path.to_path_buf(), row);
+        crate::state::rpf9_scan::forget_ciphered(rpf9, path);
+        rows(rpf9).insert(path.to_path_buf(), row);
     } else {
         // A row whose edit is gone reads what the file holds again.
-        crate::state::rpf9_scan::forget_ciphered(path);
-        rows().remove(path);
+        crate::state::rpf9_scan::forget_ciphered(rpf9, path);
+        rows(rpf9).remove(path);
     }
 }
 
-/// A row the tree opened, by the path its body opens under: the path its document shows, as a
-/// GTA V entry's does, and the row.
-// ponytail: one map for the whole app, which no close empties, as the rows above.
-static NAMED: Mutex<BTreeMap<PathBuf, (PathBuf, RpfEntryBinding)>> = Mutex::new(BTreeMap::new());
-
-fn named() -> MutexGuard<'static, BTreeMap<PathBuf, (PathBuf, RpfEntryBinding)>> {
-    NAMED
+fn named(rpf9: &Rpf9Session) -> MutexGuard<'_, NamedMap> {
+    rpf9.tree_open
+        .named
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -97,29 +102,28 @@ pub(in crate::state) fn name(state: &AppState, path: &Path, parent: DocumentId, 
         parent_doc_id: parent,
         entry_id: node,
     };
-    named().insert(path.to_path_buf(), (shown, row));
+    named(&state.gta6.rpf9).insert(path.to_path_buf(), (shown, row));
 }
 
 /// The path the body at `path` shows once the tree opened it; `None` for any other path.
-pub(in crate::state) fn shown(path: &Path) -> Option<PathBuf> {
-    named().get(path).map(|(shown, _)| shown.clone())
+pub(in crate::state) fn shown(rpf9: &Rpf9Session, path: &Path) -> Option<PathBuf> {
+    named(rpf9).get(path).map(|(shown, _)| shown.clone())
 }
 
 /// The tree row the body at `path` was opened from, while the tree holding it is open.
 pub(in crate::state) fn row_of(state: &AppState, path: &Path) -> Option<RpfEntryBinding> {
-    let row = named().get(path).map(|(_, row)| *row)?;
+    let row = named(&state.gta6.rpf9).get(path).map(|(_, row)| *row)?;
     state.document(row.parent_doc_id).is_some().then_some(row)
 }
 
 /// Show every body the tree `tree` opened under the copy `to` it became, in place of the archive `from`.
 // The body's own path stays its key: every read, origin and held edit of the body is keyed by it.
-pub(in crate::state) fn follow_copy(tree: DocumentId, from: &Path, to: &Path) {
-    let mut copies = copies();
-    for (body, (shown, row)) in named().iter_mut() {
+pub(in crate::state) fn follow_copy(rpf9: &Rpf9Session, tree: DocumentId, from: &Path, to: &Path) {
+    let mut copies = copies(rpf9);
+    for (body, (shown, row)) in named(rpf9).iter_mut() {
         if row.parent_doc_id != tree {
             continue;
         }
-        // Ids repeat across apps of one process: only a body shown under this tree's archive moves.
         if let Ok(inner) = shown.strip_prefix(from) {
             *shown = to.join(inner);
             copies.insert(body.clone(), to.to_path_buf());
@@ -127,19 +131,16 @@ pub(in crate::state) fn follow_copy(tree: DocumentId, from: &Path, to: &Path) {
     }
 }
 
-/// The copy on disk the body at `path` shows under since its tree was saved as one, kept so a
-/// frame never asks the disk which part of the path is a file.
-static COPIES: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
-
-fn copies() -> MutexGuard<'static, BTreeMap<PathBuf, PathBuf>> {
-    COPIES
+fn copies(rpf9: &Rpf9Session) -> MutexGuard<'_, BTreeMap<PathBuf, PathBuf>> {
+    rpf9.tree_open
+        .copies
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The archive file the body at `path` shows under after its tree was saved as a copy.
-pub(in crate::state) fn copy_of(path: &Path) -> Option<PathBuf> {
-    copies().get(path).cloned()
+pub(in crate::state) fn copy_of(rpf9: &Rpf9Session, path: &Path) -> Option<PathBuf> {
+    copies(rpf9).get(path).cloned()
 }
 
 /// What a row's read gives the views.
@@ -154,20 +155,22 @@ pub(in crate::state) enum TableRead {
 
 /// The read of the row the tree left for `path`, whose body is at `offset` of the file at `archive`; `None` for a path no row was left for.
 pub(in crate::state) fn read(
+    rpf9: &Rpf9Session,
     path: &Path,
     archive: &Path,
     offset: u64,
 ) -> Option<Result<TableRead, String>> {
-    let row = rows().get(path).cloned()?;
+    let row = rows(rpf9).get(path).cloned()?;
     if let Some(edited) = &row.edited {
-        return Some(read_edited(path, archive, offset, edited));
+        return Some(read_edited(rpf9, path, archive, offset, edited));
     }
-    Some(read_row(path, archive, offset, row))
+    Some(read_row(rpf9, path, archive, offset, row))
 }
 
 /// The body `edited` a save left in the row whose body is at `offset` of `archive`: a headerless
 /// resource's loose form read as a loose file is, any other body under the kind the file's start names.
 fn read_edited(
+    rpf9: &Rpf9Session,
     path: &Path,
     archive: &Path,
     offset: u64,
@@ -185,11 +188,17 @@ fn read_edited(
             stated(&mut find, stored, edited);
             Ok(TableRead::Body(find, edited.to_vec()))
         }
-        Err(_) => Ok(TableRead::Plain(by_head(path, edited.to_vec()))),
+        Err(_) => Ok(TableRead::Plain(by_head(rpf9, path, edited.to_vec()))),
     }
 }
 
-fn read_row(path: &Path, archive: &Path, offset: u64, row: Row) -> Result<TableRead, String> {
+fn read_row(
+    rpf9: &Rpf9Session,
+    path: &Path,
+    archive: &Path,
+    offset: u64,
+    row: Row,
+) -> Result<TableRead, String> {
     let keys = (row.keys)()?;
     let mut file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let mount = Gta6Mount {
@@ -222,7 +231,7 @@ fn read_row(path: &Path, archive: &Path, offset: u64, row: Row) -> Result<TableR
             stated(&mut find, stored, &bytes);
             TableRead::Body(find, bytes)
         }
-        Err(_) => TableRead::Plain(by_head(path, bytes)),
+        Err(_) => TableRead::Plain(by_head(rpf9, path, bytes)),
     })
 }
 
@@ -255,9 +264,13 @@ fn stated(find: &mut Rpf9ScanFind, stored: u64, bytes: &[u8]) {
 }
 
 /// `bytes` opened by their head: metadata, text, else its bytes under the reason none reads them.
-fn by_head(path: &Path, bytes: Vec<u8>) -> DocPayload {
+fn by_head(rpf9: &Rpf9Session, path: &Path, bytes: Vec<u8>) -> DocPayload {
     if bytes.starts_with(b"PSIN") || bytes.starts_with(b"RBF0") {
-        return DocPayload::Meta(MetaDocument::from_bytes(bytes));
+        return DocPayload::Meta(MetaDocument::from_bytes_with(
+            bytes,
+            Default::default(),
+            rpf9.clone(),
+        ));
     }
     if document_io::is_text(&bytes) {
         return crate::state::rpf9_scan::gta6_data_xml::payload(path, bytes);
@@ -266,7 +279,7 @@ fn by_head(path: &Path, bytes: Vec<u8>) -> DocPayload {
     DocPayload::Hex(HexDocument { bytes, banner })
 }
 
-mod bind;
+pub(crate) mod bind;
 
 #[cfg(test)]
 mod names_tests;
@@ -291,10 +304,13 @@ mod tests {
         const MAX_DEPTH: usize = 3;
         const MAX_TRIES: usize = 400;
 
+        let gta6 = crate::state::gta6::session::Gta6Session::default();
         let root = std::env::var_os(BUILD_ENV)
             .map(PathBuf::from)
             .filter(|p| p.is_dir());
-        let keys = root.as_ref().and_then(|_| rpf9_table::keys().ok());
+        let keys = root
+            .as_ref()
+            .and_then(|_| rpf9_table::keys(&gta6.rpf9).ok());
         let (Some(root), Some(keys)) = (root, keys) else {
             or_test_support::skip_install(
                 "gta6 tree row open",
@@ -372,8 +388,16 @@ mod tests {
                     match shape {
                         0 => {
                             let real = entry.real.expect("a chunked row states its size");
-                            leave(&path, &place, start, rpf9_table::keys, None);
-                            let len = match read(&path, &disk, offset) {
+                            let rpf9 = gta6.rpf9.clone();
+                            leave(
+                                &gta6.rpf9,
+                                &path,
+                                &place,
+                                start,
+                                move || rpf9_table::keys(&rpf9),
+                                None,
+                            );
+                            let len = match read(&gta6.rpf9, &path, &disk, offset) {
                                 Some(Ok(TableRead::Body(f, _))) if is_resource(&f) => continue,
                                 Some(Ok(TableRead::Body(_, bytes))) => Some(bytes.len()),
                                 Some(Ok(TableRead::Plain(payload))) => match payload {
@@ -391,14 +415,21 @@ mod tests {
                             }
                         }
                         1 => {
-                            leave(&path, &place, start, rpf9_table::keys, None);
-                            assert!(read(&path, &disk, offset).is_none());
-                            let gta6 = crate::state::gta6::session::Gta6Session::default();
+                            let rpf9 = gta6.rpf9.clone();
+                            leave(
+                                &gta6.rpf9,
+                                &path,
+                                &place,
+                                start,
+                                move || rpf9_table::keys(&rpf9),
+                                None,
+                            );
+                            assert!(read(&gta6.rpf9, &path, &disk, offset).is_none());
                             if read_body(&gta6, &path, &disk, offset).is_err() {
                                 continue;
                             }
                             let stated = nested.map_or(0, |n| n.stored_size());
-                            if let Some((find, _)) = scan_origin(&path) {
+                            if let Some((find, _)) = scan_origin(&gta6.rpf9, &path) {
                                 assert!(
                                     find.stored_len.is_none_or(|s| s + RPF9_SLOT <= stated),
                                     "row {}'s body lies inside the extent its row states",
@@ -407,7 +438,9 @@ mod tests {
                             }
                         }
                         _ => {
-                            let Ok(bytes) = decipher_entry(&disk, mount.base, entry.index) else {
+                            let Ok(bytes) =
+                                decipher_entry(&gta6.rpf9, &disk, mount.base, entry.index)
+                            else {
                                 continue;
                             };
                             if let Some(real) = entry.real {
@@ -416,8 +449,15 @@ mod tests {
                         }
                     }
                     // The read works, so the open does.
-                    leave(&path, &place, start, rpf9_table::keys, None);
-                    let gta6 = crate::state::gta6::session::Gta6Session::default();
+                    let rpf9 = gta6.rpf9.clone();
+                    leave(
+                        &gta6.rpf9,
+                        &path,
+                        &place,
+                        start,
+                        move || rpf9_table::keys(&rpf9),
+                        None,
+                    );
                     if let Err(e) = read_body(&gta6, &path, &disk, offset) {
                         panic!("{}: row {} opens: {e}", disk.display(), entry.index);
                     }

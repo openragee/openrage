@@ -23,7 +23,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, state: &mut AppState, doc: DocumentId) {
     if !is_gta_vi(ui, &root) {
         return;
     }
-    fallback(ui, state, &root, &gta6_keys());
+    fallback(ui, state, &root, &gta6_keys(&state.gta6.rpf9));
 }
 
 /// The scan and the harvest over the folder at `root`, drawn only while `keys` says none is held:

@@ -295,7 +295,7 @@ mod tests {
             Ok(held)
         );
         let path = body_path(&archive, entry, View::Bytes);
-        let origin = scan_origin(&path).map(|(find, _)| find.offset);
+        let origin = scan_origin(&state.gta6.rpf9, &path).map(|(find, _)| find.offset);
         assert_eq!(origin, Some(entry), "its origin is kept for the inspector");
     }
 

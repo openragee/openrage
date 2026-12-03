@@ -458,7 +458,9 @@ fn unheld_material_keys(
         .chain(beside)
         .flat_map(|drawable| &drawable.shaders);
     let keys = shaders.flat_map(|s| s.texture_keys.iter().flatten().copied());
-    let keys = keys.chain(crate::state::gta6_shaders::ped_assets::dressed_keys());
+    let keys = keys.chain(crate::state::gta6_shaders::ped_assets::dressed_keys(
+        &state.gta6.drawable,
+    ));
     keys.filter(|key| !held(*key)).collect()
 }
 

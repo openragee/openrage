@@ -173,13 +173,22 @@ fn read(root: &Path) -> Option<SkinTones> {
 }
 
 type Slot = Arc<Mutex<Option<Option<Arc<SkinTones>>>>>;
+type SkinTonesMap = BTreeMap<PathBuf, Slot>;
 
-static READ: Mutex<BTreeMap<PathBuf, Slot>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct SkinTonesCache(Arc<Mutex<SkinTonesMap>>);
 
 /// The skin tones of the install at `root`: `Err` while a worker reads them, which the first ask
 /// starts; `None` where no archive holds them.
-fn under(root: &Path) -> Result<Option<Arc<SkinTones>>, ()> {
-    let mut read_ = READ.lock().unwrap_or_else(|p| p.into_inner());
+fn under(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    root: &Path,
+) -> Result<Option<Arc<SkinTones>>, ()> {
+    let mut read_ = drawable
+        .skin_tones
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if let Some(slot) = read_.get(root) {
         return slot
             .lock()
@@ -211,7 +220,7 @@ pub(crate) fn worn(state: &crate::state::AppState) -> Result<Option<Arc<SkinTone
         return Ok(None);
     };
     match crate::state::gta6_texture_index::root_of(state, doc) {
-        Some(root) => under(&root),
+        Some(root) => under(&state.gta6.drawable, &root),
         None => Ok(None),
     }
 }

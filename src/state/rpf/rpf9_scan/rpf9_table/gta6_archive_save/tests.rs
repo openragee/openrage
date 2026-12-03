@@ -155,20 +155,21 @@ fn a_row_saved_on_its_own_is_a_listed_job_whose_stop_leaves_no_file_and_logs_not
     );
     let (_, start) = start_of(&std::fs::read(&source).expect("the source"), BIG);
     let out = dir.path().join("copy.rpf");
+    let rpf9 = Rpf9Session::default();
     let worker = {
-        let (source, out) = (source.clone(), out.clone());
+        let (source, out, rpf9) = (source.clone(), out.clone(), rpf9.clone());
         let body = vec![b'b'; 1 << 20];
-        std::thread::spawn(move || write_copy(&source, start, None, body, &out, &keys))
+        std::thread::spawn(move || write_copy(&rpf9, &source, start, None, body, &out, &keys))
     };
     // Stopped as Cancel on the job's row stops it, as soon as the list shows it.
     let mut seen = Vec::new();
     while !worker.is_finished() {
-        let now = jobs();
+        let now = jobs(&rpf9);
         if !now.is_empty() {
             if seen.is_empty() {
                 seen = now;
             }
-            stop();
+            stop(&rpf9);
         }
     }
     let stopped = worker.join().expect("the save's worker ends");
@@ -178,7 +179,7 @@ fn a_row_saved_on_its_own_is_a_listed_job_whose_stop_leaves_no_file_and_logs_not
     };
     assert_eq!(job.kind, JobKind::Save);
     assert!(job.doing.contains("source.rpf"), "{}", job.doing);
-    assert!(jobs().is_empty(), "a stopped save leaves the job list");
+    assert!(jobs(&rpf9).is_empty(), "a stopped save leaves the job list");
     assert_eq!(listed(dir.path()), ["source.rpf"], "and no file");
 
     // The poll says nothing was written, and shows no error.
@@ -187,7 +188,7 @@ fn a_row_saved_on_its_own_is_a_listed_job_whose_stop_leaves_no_file_and_logs_not
         body_path(&source, start, View::Bytes),
         DocPayload::Meta(meta),
     );
-    ended().push((
+    ended(&state.gta6.rpf9).push((
         crate::state::DocumentId(9_000),
         out.clone(),
         Err(Unplanned::Stopped),
@@ -251,19 +252,45 @@ fn the_archive_read_is_never_written_and_what_names_no_entry_is_refused() {
     let (_, start) = start_of(&before, PSO);
     let keys = synthetic_keys().expect("the synthetic snapshot parses");
 
+    let rpf9 = Rpf9Session::default();
     let over = refused(
-        write_copy(&source, start, None, table_form_pso(), &source, &keys)
-            .expect_err("over the source"),
+        write_copy(
+            &rpf9,
+            &source,
+            start,
+            None,
+            table_form_pso(),
+            &source,
+            &keys,
+        )
+        .expect_err("over the source"),
     );
     assert!(over.contains("never written"), "{over}");
     let existing = dir.path().join("existing.rpf");
     std::fs::write(&existing, b"kept").expect("written");
-    assert!(write_copy(&source, start, None, table_form_pso(), &existing, &keys).is_err());
+    assert!(write_copy(
+        &rpf9,
+        &source,
+        start,
+        None,
+        table_form_pso(),
+        &existing,
+        &keys
+    )
+    .is_err());
     assert_eq!(std::fs::read(&existing).expect("kept"), b"kept");
     let none = dir.path().join("none.rpf");
     let why = refused(
-        write_copy(&source, start + 4, None, table_form_pso(), &none, &keys)
-            .expect_err("no entry there"),
+        write_copy(
+            &rpf9,
+            &source,
+            start + 4,
+            None,
+            table_form_pso(),
+            &none,
+            &keys,
+        )
+        .expect_err("no entry there"),
     );
     assert!(why.contains("no entry"), "{why}");
     assert!(!none.exists(), "a refused save leaves no file");

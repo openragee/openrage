@@ -243,9 +243,9 @@ fn a_gltf_replaces_a_gta_vi_drawable_s_geometry_as_a_step_that_undoes_and_saves(
     assert_eq!(g.triangles, triangles);
 
     // The body opened anew, as after a close that did not save, holds none of its imports.
-    assert!(imports().contains_key(&path));
+    assert!(imports(&state.gta6.drawable).contains_key(&path));
     crate::state::rpf9_scan::read_body(&state.gta6, &path, &path, 0).expect("it opens again");
-    assert!(!imports().contains_key(&path));
+    assert!(!imports(&state.gta6.drawable).contains_key(&path));
 }
 
 #[test]

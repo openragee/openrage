@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use or_io::container::rpf::{open_at, GtaViKeys, NameResolver, RPF9_MAGIC};
 
 use crate::state::jobs::file_name;
+use crate::state::rpf::Rpf9Session;
 use crate::state::DocPayload;
 
 /// Whether the table of the archive at `path` opens with `keys`, else the sentence that says a scan lists it.
@@ -36,35 +38,49 @@ fn scanned(path: &Path, why: String) -> String {
 /// Where the keys are loaded from: the executable that unmasks them and the snapshot the
 /// environment names.
 type KeySource = (Option<PathBuf>, Option<std::ffi::OsString>);
+type HeldKeys = BTreeMap<KeySource, Result<Arc<GtaViKeys>, String>>;
+
+/// Per-session cache of unmasked GTA VI keys, resolver warm-up flag, and unopened-table toasts.
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct Rpf9TableCache {
+    keys: Arc<Mutex<HeldKeys>>,
+    warming: Arc<AtomicBool>,
+    offers: Arc<Mutex<BTreeMap<PathBuf, String>>>,
+}
 
 /// GTA VI's keys as the app loads them, held with the failure when none are found: unmasking a
 /// snapshot reads and hashes a large executable. They are loaded again once their source changes.
-pub(crate) fn keys() -> Result<Arc<GtaViKeys>, String> {
-    keys_from(gta6_keys_flow::executable())
+pub(crate) fn keys(rpf9: &Rpf9Session) -> Result<Arc<GtaViKeys>, String> {
+    keys_from(rpf9, gta6_keys_flow::executable())
 }
 
 /// The keys of the build of `platform`, which an archive states in its header, where that build's install folder is set; else [`keys`].
-pub(crate) fn keys_of(platform: Option<or_io::Platform>) -> Result<Arc<GtaViKeys>, String> {
+pub(crate) fn keys_of(
+    rpf9: &Rpf9Session,
+    platform: Option<or_io::Platform>,
+) -> Result<Arc<GtaViKeys>, String> {
     let exe = platform.and_then(gta6_keys_flow::executable_of);
-    keys_from(exe.or_else(gta6_keys_flow::executable))
+    keys_from(rpf9, exe.or_else(gta6_keys_flow::executable))
 }
 
 /// The keys the executable `exe` unmasks, held for each source they were loaded from, so two builds' keys are held side by side.
-fn keys_from(exe: Option<PathBuf>) -> Result<Arc<GtaViKeys>, String> {
-    type Held = std::collections::BTreeMap<KeySource, Result<Arc<GtaViKeys>, String>>;
-    static KEYS: Mutex<Held> = Mutex::new(Held::new());
+fn keys_from(rpf9: &Rpf9Session, exe: Option<PathBuf>) -> Result<Arc<GtaViKeys>, String> {
     let source: KeySource = (
         exe,
         std::env::var_os(or_io::container::rpf::GTA6_SNAPSHOT_ENV),
     );
-    let mut held = KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut held = rpf9
+        .table
+        .keys
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(keys) = held.get(&source) {
         return keys.clone();
     }
     let keys = gta6_keys_flow::load_gta6_keys_with(source.0.as_deref()).map(Arc::new);
     held.insert(source, keys.clone());
     if keys.is_ok() {
-        warm_names();
+        warm_names(rpf9);
     }
     keys
 }
@@ -104,60 +120,57 @@ fn names_from(dir: Option<&Path>, config: Option<&Path>) -> NameResolver {
 }
 
 /// Builds [`resolver`] on a worker once a run where keys are held, before an archive asks for it.
-pub(crate) fn warm_names() {
+pub(crate) fn warm_names(rpf9: &Rpf9Session) {
     if RESOLVER.get().is_some() {
         return;
     }
-    static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if WARMING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+    if rpf9.table.warming.swap(true, Ordering::AcqRel) {
         return;
     }
-    std::thread::spawn(|| {
+    let rpf9 = rpf9.clone();
+    std::thread::spawn(move || {
         // Names are read only for a run that holds keys: an archive opens with none otherwise.
-        if keys().is_ok() {
+        if keys(&rpf9).is_ok() {
             resolver();
         }
-        WARMING.store(false, std::sync::atomic::Ordering::Release);
+        rpf9.table.warming.store(false, Ordering::Release);
     });
 }
 
-/// Why the scan lists each archive opened from disk, by its path, until the app that opened it says so.
-// ponytail: one map for the process; an open whose document never arrives leaves its entry behind.
-static OFFERS: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
-
-fn offers() -> MutexGuard<'static, BTreeMap<PathBuf, String>> {
-    OFFERS
+fn offers(rpf9: &Rpf9Session) -> MutexGuard<'_, BTreeMap<PathBuf, String>> {
+    rpf9.table
+        .offers
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// On the load's worker, keep why the scan lists the RPF9 archive at `path` where its table does not open.
-pub(in crate::state) fn offer(path: &Path) {
+pub(in crate::state) fn offer(rpf9: &Rpf9Session, path: &Path) {
     let mut head = [0u8; 4];
-    let rpf9 = File::open(path)
+    let rpf9_file = File::open(path)
         .and_then(|mut f| f.read_exact(&mut head))
         .is_ok()
         && u32::from_le_bytes(head) == RPF9_MAGIC;
-    if !rpf9 {
+    if !rpf9_file {
         return;
     }
-    let keys = keys();
+    let keys = keys(rpf9);
     if let Err(why) = table_opens(path, keys.as_deref().map_err(Clone::clone)) {
         // What `offer_unopened` kept of the tree's own open says more, and stays.
-        offers().entry(path.to_path_buf()).or_insert(why);
+        offers(rpf9).entry(path.to_path_buf()).or_insert(why);
     }
 }
 
 /// On the load's worker, keep `why` the RPF9 archive at `path` did not open as a tree with the keys held, for the toast its scan's tab says.
-pub(in crate::state) fn offer_unopened(path: &Path, why: String) {
-    offers().insert(path.to_path_buf(), scanned(path, why));
+pub(in crate::state) fn offer_unopened(rpf9: &Rpf9Session, path: &Path, why: String) {
+    offers(rpf9).insert(path.to_path_buf(), scanned(path, why));
 }
 
 impl crate::state::AppState {
     /// Say in a toast why the scan lists each archive whose tab is open, once that tab is open.
     pub(in crate::state) fn poll_table_opens(&mut self) {
         let opened: Vec<PathBuf> = {
-            let offers = offers();
+            let offers = offers(&self.gta6.rpf9);
             if offers.is_empty() {
                 return;
             }
@@ -172,7 +185,8 @@ impl crate::state::AppState {
                 .collect()
         };
         for path in opened {
-            if let Some(why) = offers().remove(&path) {
+            let why = offers(&self.gta6.rpf9).remove(&path);
+            if let Some(why) = why {
                 self.show_info_toast(why);
             }
         }
@@ -185,4 +199,4 @@ pub(crate) mod gta6_keys_flow;
 
 mod names_cache;
 
-mod gta6_archive_save;
+pub(crate) mod gta6_archive_save;

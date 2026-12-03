@@ -407,10 +407,11 @@ impl AppState {
             cancel: cancel.clone(),
             progress: progress.clone(),
         });
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
             // A panic still ends the job, or the view waits on it for ever.
             let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                let keys = rpf9_table::keys()?;
+                let keys = rpf9_table::keys(&rpf9)?;
                 let resolver = rpf9_table::resolver();
                 let archives = or_title::install::gta6_files::list(&root).archive_paths();
                 let (most, stop, tick) = (MOST_KEYS, &cancel, &progress);
@@ -455,11 +456,13 @@ impl AppState {
             ciphered: table.ciphered,
         };
         let path = body_path(&line.archive, table.offset, View::Bytes);
+        let rpf9 = self.gta6.rpf9.clone();
         crate::state::rpf_archive_open::tree_open::leave(
+            &self.gta6.rpf9,
             &path,
             &place,
             table.start,
-            rpf9_table::keys,
+            move || rpf9_table::keys(&rpf9),
             None,
         );
         *lock(&self.gta6.modding.text_search.focus) = Some((path.clone(), key));
@@ -510,9 +513,10 @@ impl AppState {
             cancel,
             progress,
         });
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
             let written = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                let keys = rpf9_table::keys()?;
+                let keys = rpf9_table::keys(&rpf9)?;
                 Ok::<_, String>(write_edits(&edits, &folder, &keys))
             }))
             .unwrap_or_else(|_| Err(tr!("It stopped on an internal error").to_string()));

@@ -191,7 +191,7 @@ pub(super) fn photograph(
     };
     let (models, kits) = super::timing::time("04 gta6: models", || {
         crate::state::gta6_models_and_kits(
-            &state.gta6.install,
+            &state.gta6,
             &root,
             under,
             only.as_ref(),
@@ -204,7 +204,7 @@ pub(super) fn photograph(
         root.display()
     );
     if ctx.wheels.is_some() {
-        let found = crate::state::gta6_models(&state.gta6.install, &root, WHEELS_UNDER, None)?;
+        let found = crate::state::gta6_models(&state.gta6, &root, WHEELS_UNDER, None)?;
         println!("{} wheel models", found.len());
         ctx.wheel_models = Some(found.into_iter().map(|m| (m.name.clone(), m)).collect());
     }
@@ -212,7 +212,7 @@ pub(super) fn photograph(
         // A part's layers come from the build's layered materials, which a worker reads once: a
         // picture drawn before it ends shows every part with no material.
         let until = Instant::now() + FIRST_SETTLE;
-        while crate::state::gta6_shaders::layer_index::under(&root).is_none()
+        while crate::state::gta6_shaders::layer_index::under(&state.gta6.drawable, &root).is_none()
             && Instant::now() < until
         {
             std::thread::sleep(Duration::from_millis(50));
@@ -319,7 +319,7 @@ pub(super) fn photograph(
                         let file = std::fs::File::open(&model.archive).ok()?;
                         Some(crate::state::gta6_weapon_parts::read_part(&file, model.offset)?.1)
                     };
-                    crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
+                    crate::render::gta6_drawable::wheel_parts(&state.gta6.rpf9, doc, wheels, &read)
                 });
                 bridge.gta6_overrides_mut().set_beside(beside);
                 if ctx.shaded {
@@ -600,15 +600,15 @@ fn photograph_kits(
     // A part's maps are the ones its state names in the build's asset lists, which a worker reads.
     let until = Instant::now() + FIRST_SETTLE;
     let lists = loop {
-        match index::under(root) {
+        match index::under(&state.gta6.drawable, root) {
             Some(read) => break read,
             None if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
             None => return Err("the build's ped asset lists were not read in time".into()),
         }
     };
     println!("the build's ped asset lists are read");
-    let poses = crate::render::gta6_ped_pose::load_human_poses(root);
-    let hair_lib = crate::render::gta6_hair::HairLibrary::load(root);
+    let poses = crate::render::gta6_ped_pose::load_human_poses(&state.gta6.rpf9, root);
+    let hair_lib = crate::render::gta6_hair::HairLibrary::load(&state.gta6.rpf9, root);
     let mut settle = FIRST_SETTLE;
     for (name, kit) in kits {
         let target = options
@@ -722,11 +722,14 @@ fn photograph_kits(
             overrides.ped_pose = pose;
             overrides.set_beside(Some(beside));
         }
-        index::dress(Some(
-            (parts.iter())
-                .map(|(model, textures)| (drawable_word(&model.name), textures.clone()))
-                .collect(),
-        ));
+        index::dress(
+            &state.gta6.drawable,
+            Some(
+                (parts.iter())
+                    .map(|(model, textures)| (drawable_word(&model.name), textures.clone()))
+                    .collect(),
+            ),
+        );
         let look = Some(kit_look(dressing.kind));
         let made = state.hold_gta6_model(parts[0].0, root).and_then(|id| {
             state.active_document = Some(id);
@@ -735,7 +738,7 @@ fn photograph_kits(
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
         });
-        index::dress(None);
+        index::dress(&state.gta6.drawable, None);
         tally.record(name, made);
     }
     Ok(())

@@ -11,6 +11,7 @@ use or_job::{Cancel, Progress};
 
 use super::{lock, stored_body, Planned, Replaced};
 use crate::state::jobs::{file_name, JobKind, RunningJob};
+use crate::state::rpf::Rpf9Session;
 
 /// What a plan tells its job: the row in hand, and the bytes planned of all; `false` stops it.
 pub(crate) type Tick<'a> = &'a mut dyn FnMut(&str, u64, u64) -> bool;
@@ -43,25 +44,29 @@ struct Planning {
     progress: Progress,
 }
 
-// ponytail: a list for the process, as the save's own lists are; each plan leaves it as it ends.
-static PLANNING: Mutex<Vec<Arc<Planning>>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct PlanJobCache(Arc<Mutex<Vec<Arc<Planning>>>>);
 
-/// Takes its plan out of [`PLANNING`] however the plan ends, a panic included.
-struct Listed(Arc<Planning>);
+/// Takes its plan out of its session's planning list however the plan ends, a panic included.
+struct Listed {
+    list: Arc<Mutex<Vec<Arc<Planning>>>>,
+    job: Arc<Planning>,
+}
 
 impl Drop for Listed {
     fn drop(&mut self) {
-        lock(&PLANNING).retain(|job| !Arc::ptr_eq(job, &self.0));
+        lock(&self.list).retain(|job| !Arc::ptr_eq(job, &self.job));
     }
 }
 
 /// Run `plan` of a save of the archive at `source` as a job the list shows, telling it the row in
 /// hand and the bytes planned; a stop ends it as [`Unplanned::Stopped`], whatever it returned.
 pub(super) fn tracked<T>(
+    rpf9: &Rpf9Session,
     source: &Path,
     plan: impl FnOnce(Tick<'_>) -> Result<T, String>,
 ) -> Result<T, Unplanned> {
-    run_listed(source, None, |job| {
+    run_listed(rpf9, source, None, |job| {
         plan(&mut |row: &str, done: u64, total: u64| {
             job.progress.now_on(row);
             job.progress.reached(done, total);
@@ -73,11 +78,12 @@ pub(super) fn tracked<T>(
 /// Run `write` of a planned save into the new file `out` as the same job, telling it the bytes
 /// written of all; a stop ends it as [`Unplanned::Stopped`] and leaves no file at `out`.
 pub(super) fn tracked_write<T>(
+    rpf9: &Rpf9Session,
     source: &Path,
     out: &Path,
     write: impl FnOnce(&mut dyn FnMut(u64, u64) -> bool) -> Result<T, String>,
 ) -> Result<T, Unplanned> {
-    run_listed(source, Some(out), |job| {
+    run_listed(rpf9, source, Some(out), |job| {
         let written = write(&mut |done: u64, total: u64| {
             job.progress.reached(done, total);
             !job.cancel.is_set()
@@ -93,6 +99,7 @@ pub(super) fn tracked_write<T>(
 /// Plan `replaced` into the archive at `source`, then write it into the new file `out`, each as the
 /// job a tree's save is; a stop ends it as [`Unplanned::Stopped`] and leaves no file at `out`.
 pub(crate) fn save_tracked(
+    rpf9: &Rpf9Session,
     source: &Path,
     out: &Path,
     keys: &GtaViKeys,
@@ -100,16 +107,17 @@ pub(crate) fn save_tracked(
     writer: Rpf9ArchiveWriter,
 ) -> Result<super::Saved, Unplanned> {
     let cap = SAVE_OPTIMAL_CAP;
-    let planned = tracked(source, |tick| {
+    let planned = tracked(rpf9, source, |tick| {
         plan_save_with(source, keys, replaced, Vec::new(), writer, cap, tick)
     })?;
-    tracked_write(source, out, |tick| {
+    tracked_write(rpf9, source, out, |tick| {
         super::write_planned_with(source, out, keys, &planned, tick)
     })
 }
 
 /// Run `run` as a job the list shows while it runs; a stop ends it as [`Unplanned::Stopped`].
 fn run_listed<T>(
+    rpf9: &Rpf9Session,
     source: &Path,
     writing: Option<&Path>,
     run: impl FnOnce(&Planning) -> Result<T, String>,
@@ -120,18 +128,19 @@ fn run_listed<T>(
         cancel: Cancel::new(),
         progress: Progress::new(),
     });
-    lock(&PLANNING).push(Arc::clone(&job));
-    let listed = Listed(job);
-    let ran = run(&listed.0);
-    if listed.0.cancel.is_set() {
+    let list = Arc::clone(&rpf9.plan_job.0);
+    lock(&list).push(Arc::clone(&job));
+    let listed = Listed { list, job };
+    let ran = run(&listed.job);
+    if listed.job.cancel.is_set() {
         return Err(Unplanned::Stopped);
     }
     ran.map_err(Unplanned::Refused)
 }
 
 /// Each save being planned or written, as the job list draws it.
-pub(in crate::state) fn jobs() -> Vec<RunningJob> {
-    (lock(&PLANNING).iter())
+pub(in crate::state) fn jobs(rpf9: &Rpf9Session) -> Vec<RunningJob> {
+    (lock(&rpf9.plan_job.0).iter())
         .map(|job| {
             let at = job.progress.snapshot();
             let (done, total) = (
@@ -177,8 +186,10 @@ pub(in crate::state) fn jobs() -> Vec<RunningJob> {
 }
 
 /// Stop every save being planned or written: each ends within a part of the optimal parse or of the copy, and leaves no file.
-pub(in crate::state) fn stop() {
-    lock(&PLANNING).iter().for_each(|job| job.cancel.set());
+pub(in crate::state) fn stop(rpf9: &Rpf9Session) {
+    lock(&rpf9.plan_job.0)
+        .iter()
+        .for_each(|job| job.cancel.set());
 }
 
 /// How far `got` bytes are from the `want` a row or a chunk states.
@@ -304,7 +315,7 @@ mod tests {
     use super::super::tests::{
         archive_of, listed, reading_with, row_holding, showing, synthetic_keys, tree, DOC,
     };
-    use super::super::{plan_tree_with, tree_edits, write_planned_with, Edit, ENDED};
+    use super::super::{plan_tree_with, push_ended, tree_edits, write_planned_with, Edit};
     use super::*;
     use crate::state::jobs::{Outcome, Then};
     use crate::state::rpf_session::RpfDocument;
@@ -343,10 +354,11 @@ mod tests {
             plan_tree_with(&path, &edits, &keys, &mut |_, _, _| true).expect("the save plans");
         let out = dir.path().join("copy.rpf");
 
-        let stopped = tracked_write(&path, &out, |tick| {
+        let rpf9 = Rpf9Session::default();
+        let stopped = tracked_write(&rpf9, &path, &out, |tick| {
             write_planned_with(&path, &out, &keys, &planned, &mut |done, total| {
                 // Stopped as Cancel on the job's row stops it.
-                stop();
+                stop(&rpf9);
                 tick(done, total)
             })
         });
@@ -355,11 +367,17 @@ mod tests {
             "{:?}",
             stopped.err()
         );
-        assert!(jobs().is_empty(), "a stopped write leaves the job list");
+        assert!(
+            jobs(&rpf9).is_empty(),
+            "a stopped write leaves the job list"
+        );
         assert_eq!(listed(dir.path()), ["source.rpf"], "and no file");
 
         let mut state = showing(path.clone(), tree);
-        lock(&ENDED).push((DOC, 0, out.clone(), Err(Unplanned::Stopped)));
+        push_ended(
+            &state.gta6.rpf9,
+            (DOC, 0, out.clone(), Err(Unplanned::Stopped)),
+        );
         state.poll_archive_saves();
         let ended = state.jobs.ended().first().map(|e| e.outcome.clone());
         assert_eq!(ended, Some(Outcome::Stopped(Then::Nothing)));

@@ -621,11 +621,11 @@ impl Drop for Fill {
     }
 }
 
-// ponytail: one fill for the whole app, of the archive it was last started for.
-static FILL: Mutex<Option<Fill>> = Mutex::new(None);
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::world) struct FillCache(Arc<Mutex<Option<Fill>>>);
 
-fn held() -> MutexGuard<'static, Option<Fill>> {
-    FILL.lock().unwrap_or_else(|p| p.into_inner())
+fn held(world: &crate::state::gta6::world::WorldSession) -> MutexGuard<'_, Option<Fill>> {
+    world.fill.0.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 fn ended_of(fill: &Fill) -> Option<Ended> {
@@ -634,7 +634,12 @@ fn ended_of(fill: &Fill) -> Option<Ended> {
 
 /// Read the world of `archive` on a worker, in place of any fill before; the plan draws what it
 /// read once it ends.
-pub(super) fn start(archive: &Path, offsets: Option<Vec<u64>>, region: Option<Region>) {
+pub(super) fn start(
+    world: crate::state::gta6::world::WorldSession,
+    archive: &Path,
+    offsets: Option<Vec<u64>>,
+    region: Option<Region>,
+) {
     let fill = Fill {
         archive: archive.to_path_buf(),
         cancel: Cancel::new(),
@@ -648,6 +653,7 @@ pub(super) fn start(archive: &Path, offsets: Option<Vec<u64>>, region: Option<Re
         fill.progress.clone(),
         Arc::clone(&fill.ended),
     );
+    let session = world.clone();
     std::thread::spawn(move || {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             match read(&archive, offsets, region, &cancel, &progress) {
@@ -659,7 +665,7 @@ pub(super) fn start(archive: &Path, offsets: Option<Vec<u64>>, region: Option<Re
                     };
                     // The grids are built here, off the UI thread.
                     let area = Arc::new(Area::new(archive, filled));
-                    super::world().area = Some(area);
+                    super::world(&session).area = Some(area);
                     read
                 }
                 Ok(None) => Ended::Stopped,
@@ -669,23 +675,25 @@ pub(super) fn start(archive: &Path, offsets: Option<Vec<u64>>, region: Option<Re
         .unwrap_or_else(|_| Ended::Failed("The world fill stopped unexpectedly".into()));
         *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
     });
-    *held() = Some(fill);
+    *held(&world) = Some(fill);
 }
 
 /// Whether a fill is running.
-pub(crate) fn running() -> bool {
-    held().as_ref().is_some_and(|fill| ended_of(fill).is_none())
+pub(crate) fn running(world: &crate::state::gta6::world::WorldSession) -> bool {
+    held(world)
+        .as_ref()
+        .is_some_and(|fill| ended_of(fill).is_none())
 }
 
-pub(crate) fn stop() {
-    if let Some(fill) = held().as_ref() {
+pub(crate) fn stop(world: &crate::state::gta6::world::WorldSession) {
+    if let Some(fill) = held(world).as_ref() {
         fill.cancel.set();
     }
 }
 
 /// The fill while it runs, as the job list draws it.
-pub(crate) fn job() -> Option<RunningJob> {
-    let held = held();
+pub(crate) fn job(world: &crate::state::gta6::world::WorldSession) -> Option<RunningJob> {
+    let held = held(world);
     let fill = held.as_ref().filter(|fill| ended_of(fill).is_none())?;
     Some(RunningJob {
         kind: JobKind::ArchetypeSearch,
@@ -700,8 +708,8 @@ pub(crate) fn job() -> Option<RunningJob> {
 }
 
 /// How the fill ended, as the job list says it, once.
-pub(crate) fn ended() -> Option<(Outcome, String)> {
-    let mut held = held();
+pub(crate) fn ended(world: &crate::state::gta6::world::WorldSession) -> Option<(Outcome, String)> {
+    let mut held = held(world);
     let fill = held.as_mut().filter(|fill| !fill.said)?;
     let told = match ended_of(fill)? {
         Ended::Read {

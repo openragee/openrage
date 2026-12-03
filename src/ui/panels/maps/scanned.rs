@@ -383,7 +383,7 @@ fn parent_row(
 
 /// What the interior entity `index` places holds, or why it is not read.
 fn interior_rows(ui: &mut egui::Ui, state: &AppState, scanned: &ScannedMap, index: usize) {
-    match links::interior_of(scanned, index) {
+    match links::interior_of(&state.gta6, scanned, index) {
         Some(Ok(i)) => {
             row(
                 ui,

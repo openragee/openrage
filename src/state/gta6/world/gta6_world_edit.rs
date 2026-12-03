@@ -111,7 +111,7 @@ impl AppState {
             None => self.open_world_map(&path)?,
         };
         let no_record = || crate::i18n::tr(NO_RECORD.key()).to_string();
-        let e = match opened_map(&path) {
+        let e = match opened_map(&self.gta6.world, &path) {
             Some(Ok(body)) => match &*body {
                 MapBody::Data(m) => m.entities.get(place).cloned().ok_or_else(no_record)?,
                 MapBody::Types(_) => return Err(no_record()),

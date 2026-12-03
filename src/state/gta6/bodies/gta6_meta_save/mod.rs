@@ -98,10 +98,13 @@ impl AppState {
         }
         // The text is parsed and the body written on the save's worker, never on the UI thread.
         let meta = meta.clone();
+        let rpf9 = self.gta6.rpf9.clone();
         let write: Arc<crate::state::gta6_other_bodies_save::Write> = Arc::new(move || {
             let mut meta = meta.clone();
             meta.ensure_text_current();
-            meta_bytes(&meta, || crate::state::rpf9_scan::rpf9_table::keys().ok())
+            meta_bytes(&meta, || {
+                crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok()
+            })
         });
         let item = ExtractItem::written(name.clone(), write);
         Some(self.start_scanned_extraction(name, dest, reads, vec![item], OnClash::Save))

@@ -93,13 +93,17 @@ fn bound_key(state: &AppState, doc: DocumentId, name: &str) -> Option<(PathBuf, 
 
 /// The texture the document shows embedded under `key` in the body at `path`, if it reads, and
 /// whether it is a 2D texture of one slice; `None` where none is embedded.
-fn shown(textures: &TexturesSession, path: &Path, key: u64) -> Option<(Option<Texture>, bool)> {
-    match edited(textures, path, key) {
+fn shown(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    path: &Path,
+    key: u64,
+) -> Option<(Option<Texture>, bool)> {
+    match edited(&gta6.textures, path, key) {
         Some(Held::Texture(texture)) => return Some((Some(texture), true)),
         Some(Held::Removed) => return None,
         None => {}
     }
-    let head = crate::state::gta6_head::head_of(path)?;
+    let head = crate::state::gta6_head::head_of(&gta6.drawable, path)?;
     let found = ((*head).as_ref().ok()?.textures.iter())
         .flatten()
         .find(|t| t.key == key)?;
@@ -109,11 +113,11 @@ fn shown(textures: &TexturesSession, path: &Path, key: u64) -> Option<(Option<Te
 }
 
 /// The keys the document shows embedded in the body at `path`.
-fn shown_keys(textures: &TexturesSession, path: &Path) -> BTreeSet<u64> {
-    let head = crate::state::gta6_head::head_of(path);
+fn shown_keys(gta6: &crate::state::gta6::session::Gta6Session, path: &Path) -> BTreeSet<u64> {
+    let head = crate::state::gta6_head::head_of(&gta6.drawable, path);
     let read = (head.iter()).flat_map(|h| (**h).as_ref().ok().map(|h| &h.textures));
     let mut keys: BTreeSet<u64> = read.flatten().flatten().map(|t| t.key).collect();
-    for (key, held) in edits(textures).get(path).into_iter().flatten() {
+    for (key, held) in edits(&gta6.textures).get(path).into_iter().flatten() {
         match held {
             Held::Texture(_) => keys.insert(*key),
             Held::Removed => keys.remove(key),
@@ -126,17 +130,20 @@ fn shown_keys(textures: &TexturesSession, path: &Path) -> BTreeSet<u64> {
 /// of `doc` binds and shows embedded; `None` where it embeds none of that name.
 fn embedded_key(state: &AppState, doc: DocumentId, name: &str) -> Option<(PathBuf, bool, u64)> {
     let (path, fragment, key, _) = bound_key(state, doc, name)?;
-    is_shown(&state.gta6.textures, &path, key).then_some((path, fragment, key))
+    is_shown(&state.gta6, &path, key).then_some((path, fragment, key))
 }
 
 /// Whether [`shown`] finds a texture, without copying its pixels: the preview asks every frame.
-fn is_shown(textures: &TexturesSession, path: &Path, key: u64) -> bool {
-    match edits(textures).get(path).and_then(|held| held.get(&key)) {
+fn is_shown(gta6: &crate::state::gta6::session::Gta6Session, path: &Path, key: u64) -> bool {
+    match edits(&gta6.textures)
+        .get(path)
+        .and_then(|held| held.get(&key))
+    {
         Some(Held::Texture(_)) => return true,
         Some(Held::Removed) => return false,
         None => {}
     }
-    crate::state::gta6_head::head_of(path).is_some_and(|head| {
+    crate::state::gta6_head::head_of(&gta6.drawable, path).is_some_and(|head| {
         (*head)
             .as_ref()
             .is_ok_and(|h| h.textures.iter().flatten().any(|t| t.key == key))
@@ -292,7 +299,7 @@ impl AppState {
         image: &Path,
         (format, options): (FormatChoice, &TextureBuildOptions),
     ) -> Result<TextureEdit, String> {
-        let (read, one_slice) = shown(&self.gta6.textures, &path, key)
+        let (read, one_slice) = shown(&self.gta6, &path, key)
             .ok_or_else(|| tr!("{name} is not in this dictionary", name = name))?;
         if !one_slice {
             return Err(tr!(
@@ -329,16 +336,14 @@ impl AppState {
     ) -> Option<Result<TextureEdit, String>> {
         let (path, _, key, _) = bound_key(self, doc, &texture.name)?;
         let name = texture.name.clone();
-        let others = shown_keys(&self.gta6.textures, &path)
-            .into_iter()
-            .any(|k| k != key);
+        let others = shown_keys(&self.gta6, &path).into_iter().any(|k| k != key);
         if others {
             return Some(Err(tr!(
                 "This drawable already embeds another texture, and a dictionary of two was never measured, so {name} is not embedded.",
                 name = name
             )));
         }
-        let replaced = shown(&self.gta6.textures, &path, key).is_some();
+        let replaced = shown(&self.gta6, &path, key).is_some();
         let held = match of_grc(key, texture) {
             Ok(held) => held,
             Err(why) => return Some(Err(why)),
@@ -356,7 +361,7 @@ impl AppState {
         name: &str,
     ) -> Option<Result<TextureEdit, String>> {
         let (path, _, key, slots) = bound_key(self, doc, name)?;
-        if shown(&self.gta6.textures, &path, key).is_none() {
+        if shown(&self.gta6, &path, key).is_none() {
             return Some(Err(tr!(
                 "{name} is not carried by this drawable",
                 name = name

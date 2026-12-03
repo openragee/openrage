@@ -213,7 +213,8 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let clean = held.clean;
     // The session of this install is held: another game's, where one was, ends here.
     state.world_session();
-    let mut viewer = gta6_worldview::viewer();
+    let world = state.gta6.world.clone();
+    let mut viewer = gta6_worldview::viewer(&world);
     viewer.open(&root);
     viewer.poll();
     remember(ui, state, &mut viewer, &root);
@@ -256,7 +257,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if holds_keys {
         moving |= keys::fly(ui, &response, &mut turned);
     }
-    let mut viewer = gta6_worldview::viewer();
+    let mut viewer = gta6_worldview::viewer(&state.gta6.world);
     viewer.camera = turned;
     if response.hovered() {
         let notches = ui.input(|i| i.smooth_scroll_delta.y) / 50.0;
@@ -314,7 +315,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
-            bridge.refresh_world();
+            bridge.refresh_world(&state.gta6.world);
             bridge.push_inputs(Default::default());
             match bridge.texture_id() {
                 Some(texture) => {

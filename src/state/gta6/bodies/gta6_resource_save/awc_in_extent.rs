@@ -30,11 +30,11 @@ pub(super) fn edited(
         return Some(awc.to_bytes().map(EditedSave::Bytes));
     };
     let (path, archive, awc) = (path.to_path_buf(), archive.to_path_buf(), awc.clone());
-    let install = gta6.install.clone();
+    let gta6 = gta6.clone();
     let write: Arc<Write> = Arc::new(move || {
         let mut awc = awc.clone();
         let whole = awc.to_bytes()?;
-        let fitted = (as_read(&install, &path, &archive, offset))
+        let fitted = (as_read(&gta6, &path, &archive, offset))
             .and_then(|source| laid(&source, awc.file(AwcKey::default())?));
         Ok(fitted.unwrap_or_else(|why| {
             tracing::warn!(
@@ -52,13 +52,13 @@ pub(super) fn edited(
 /// The container the body at `offset` of `archive` opened as under `path`, read again by the door
 /// it opened through: its tree row's table, else a scan's read.
 fn as_read(
-    install: &crate::state::gta6::install::InstallSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     path: &Path,
     archive: &Path,
     offset: u64,
 ) -> Result<Vec<u8>, String> {
-    match tree_open::read(path, archive, offset) {
-        None => crate::state::rpf9_scan::extracted_body(install, archive, offset),
+    match tree_open::read(&gta6.rpf9, path, archive, offset) {
+        None => crate::state::rpf9_scan::extracted_body(&gta6.install, archive, offset),
         Some(read) => match read? {
             TableRead::Body(_, bytes) => Ok(bytes),
             TableRead::Plain(DocPayload::Hex(hex)) => Ok(hex.bytes),
@@ -280,7 +280,7 @@ mod tests {
         // ⚠ A built archive deflates every body, which a scan names no audio container, so the
         // document the tree's door would open is put in place by hand on the row's path.
         let path = body_path(&place.file, place.offset, View::Audio);
-        leave(&path, &place, start, synthetic_keys, None);
+        leave(&state.gta6.rpf9, &path, &place, start, synthetic_keys, None);
         name(&state, &path, DOC, node);
         let awc = crate::audio::AwcDocument::open(&container()).expect("an ADAT container");
         let doc = state.insert_document(path.clone(), DocPayload::Awc(awc), None, None);
@@ -340,7 +340,9 @@ mod tests {
         let started = Instant::now();
         let wait = || (Instant::now() + WAIT).min(started + END);
         let build = (std::env::var_os(BUILD_ENV).map(PathBuf::from)).filter(|p| p.is_dir());
-        let keys = (build.as_ref()).and_then(|_| crate::state::rpf9_scan::rpf9_table::keys().ok());
+        let rpf9 = crate::state::rpf::Rpf9Session::default();
+        let keys =
+            (build.as_ref()).and_then(|_| crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok());
         let (Some(build), Some(keys)) = (build, keys) else {
             or_test_support::skip_install(
                 WHAT,
@@ -507,7 +509,7 @@ mod tests {
                         continue;
                     }
                     let (archive, offset) = scanned_body(&path).expect("a body of the archive");
-                    let source = as_read(&state.gta6.install, &path, archive, offset)
+                    let source = as_read(&state.gta6, &path, archive, offset)
                         .expect("the container as read");
                     let in_extent = laid(&source, state.awc_file(doc).expect("its container"));
                     match &in_extent {

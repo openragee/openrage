@@ -88,7 +88,11 @@ impl Gta6Refs {
     }
 
     /// The index of `root`; the read is started where none is held.
-    fn index(&mut self, root: &Path) -> Result<Arc<Index>, Answer> {
+    fn index(
+        &mut self,
+        rpf9: &crate::state::rpf::Rpf9Session,
+        root: &Path,
+    ) -> Result<Arc<Index>, Answer> {
         if self.root.as_deref() != Some(root) {
             self.root = Some(root.to_path_buf());
             self.forget();
@@ -98,7 +102,7 @@ impl Gta6Refs {
             Some(Stage::Read(Err(why))) => Err(Answer::Cannot(why.clone())),
             Some(Stage::Reading(_)) => Err(Answer::Looking),
             None => {
-                self.stage = Some(Stage::Reading(start(root.to_path_buf())));
+                self.stage = Some(Stage::Reading(start(rpf9.clone(), root.to_path_buf())));
                 Err(Answer::Looking)
             }
         }
@@ -127,12 +131,12 @@ impl Gta6Refs {
 }
 
 /// The read of the install at `root` on a worker.
-fn start(root: PathBuf) -> Reading {
+fn start(rpf9: crate::state::rpf::Rpf9Session, root: PathBuf) -> Reading {
     let (cancel, progress) = (Cancel::new(), Progress::new());
     let (tx, receiver) = channel();
     let (worker_cancel, worker_progress) = (cancel.clone(), progress.clone());
     std::thread::spawn(move || {
-        let _ = tx.send(read(&root, &worker_cancel, &worker_progress));
+        let _ = tx.send(read(&rpf9, &root, &worker_cancel, &worker_progress));
     });
     Reading {
         cancel,
@@ -149,9 +153,14 @@ fn kept_file(root: &Path) -> Option<PathBuf> {
 }
 
 /// Read the install at `root` with the app's keys and names, taking what is kept where it is unchanged, and keep what was read.
-fn read(root: &Path, cancel: &Cancel, progress: &Progress) -> Result<(Index, String), String> {
+fn read(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    root: &Path,
+    cancel: &Cancel,
+    progress: &Progress,
+) -> Result<(Index, String), String> {
     progress.now_on(tr!("Loading the keys and the names"));
-    let keys = crate::state::rpf9_scan::rpf9_table::keys()?;
+    let keys = crate::state::rpf9_scan::rpf9_table::keys(rpf9)?;
     let names = crate::state::rpf9_scan::rpf9_table::resolver();
     let file = kept_file(root);
     let kept = match file.as_deref().map(kept::load) {
@@ -260,8 +269,9 @@ impl AppState {
         let Some((root, path)) = self.gta6_place(doc, row) else {
             return Answer::Cannot(tr!("This file is in no GTA VI install folder").to_string());
         };
+        let rpf9 = self.gta6.rpf9.clone();
         let refs = &mut self.bg.dependencies.gta6;
-        let index = match refs.index(&root) {
+        let index = match refs.index(&rpf9, &root) {
             Ok(index) => index,
             Err(answer) => return answer,
         };

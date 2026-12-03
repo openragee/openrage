@@ -347,8 +347,8 @@ impl Settle {
 }
 
 /// What the viewer holds and waits for now, or why it has no index.
-fn found() -> Result<Found, String> {
-    let viewer = viewer();
+fn found(state: &AppState) -> Result<Found, String> {
+    let viewer = viewer(&state.gta6.world);
     if let Some(why) = &viewer.failed {
         return Err(format!("the GTA VI world was not indexed: {why}"));
     }
@@ -399,13 +399,14 @@ fn hex(names: &[u32]) -> Vec<String> {
 /// the textures the device holds of it (`textures`).
 /// `whole` is the models told once whole, the seconds they waited on the device for their maps in all, and the most; `frame` is what the last frame drew.
 fn dump(
+    state: &AppState,
     path: &Path,
     (version, open): (u64, Vec<bool>),
     textures: Vec<String>,
     whole: (usize, f64, f32),
     frame: serde_json::Value,
 ) -> Result<(), String> {
-    let mut viewer = viewer();
+    let mut viewer = viewer(&state.gta6.world);
     let selected = (viewer.selected(&mut Vec::new()))
         .ok_or("no world streams yet: put `world settle` before `world dump`")?;
     let pose = Pose::of(&viewer.camera);
@@ -509,12 +510,12 @@ impl Shell {
             WorldStep::Camera(pose) => {
                 // ⚠ The viewer puts its camera over the middle of the maps as it takes the index, so a camera is set after that.
                 self.indexed(state)?;
-                let mut viewer = viewer();
+                let mut viewer = viewer(&state.gta6.world);
                 pose.put(&mut viewer.camera);
             }
             WorldStep::Hour(hour) => {
                 // What is placed for some hours alone follows the viewer's hour, and the Time bar says the same one.
-                viewer().hour = *hour;
+                viewer(&state.gta6.world).hour = *hour;
                 let day = &mut state.drivers.time_of_day;
                 day.set_hour(*hour);
                 // ⚠ A day that runs would move the hour under a run.
@@ -544,6 +545,7 @@ impl Shell {
                     "bytes": drawn.bytes,
                 });
                 dump(
+                    state,
                     &out.join(name),
                     open,
                     textures,
@@ -552,13 +554,13 @@ impl Shell {
                 )?;
             }
             // The groups follow the modes, as they do on the screen until a group is ticked.
-            WorldStep::Modes(modes) => viewer().enabled.modes = *modes,
+            WorldStep::Modes(modes) => viewer(&state.gta6.world).enabled.modes = *modes,
             WorldStep::Fly(velocity, seconds) => self.fly(state, *velocity, *seconds, false)?,
             WorldStep::Glide(velocity, seconds) => self.fly(state, *velocity, *seconds, true)?,
             WorldStep::Perf(name, frames) => self.perf(state, *frames, &out.join(name))?,
             WorldStep::Move(to, over, name) => self.walk(state, to, *over, &out.join(name))?,
             WorldStep::Group(id, on) => {
-                let mut viewer = viewer();
+                let mut viewer = viewer(&state.gta6.world);
                 viewer.groups_chosen = true;
                 viewer.enabled.groups.retain(|g| g != id);
                 if *on {
@@ -611,12 +613,12 @@ impl Shell {
             true => or_transport::clock::now(),
             false => Instant::now(),
         };
-        let (started, from) = (clock(), viewer().camera.position);
+        let (started, from) = (clock(), viewer(&state.gta6.world).camera.position);
         // ⚠ The last frame is not cut short at `seconds`: a short last step would read as a camera
         // slowing to a stop, and a dump after the flight is to see it still flying.
         loop {
             let flown = clock().duration_since(started);
-            viewer().camera.position = from + velocity * flown.as_secs_f32();
+            viewer(&state.gta6.world).camera.position = from + velocity * flown.as_secs_f32();
             self.idle(state, 1)?;
             if flown >= seconds {
                 return Ok(());
@@ -627,7 +629,7 @@ impl Shell {
     /// Draw frames until the install's index is held.
     fn indexed(&mut self, state: &mut AppState) -> Result<(), String> {
         let until = Instant::now() + INDEX_DEADLINE;
-        while !found()?.indexed {
+        while !found(state)?.indexed {
             if Instant::now() > until {
                 return Err(format!(
                     "the GTA VI world was still being indexed after {} minutes",
@@ -641,8 +643,8 @@ impl Shell {
     }
 
     /// What this frame finds, with what came to the device.
-    fn found_on_device(&self) -> Result<Found, String> {
-        let mut found = found()?;
+    fn found_on_device(&self, state: &AppState) -> Result<Found, String> {
+        let mut found = found(state)?;
         found.device = self.bridge.world_changes();
         Ok(found)
     }
@@ -656,7 +658,7 @@ impl Shell {
             self.idle(state, 1)?;
             frames += 1;
             let now = started.elapsed();
-            let found = self.found_on_device()?;
+            let found = self.found_on_device(state)?;
             if rule.settled(now, found) {
                 println!(
                     "  settled after {:.1} s; last waited for: {}",

@@ -42,24 +42,24 @@ fn level_of(leaf: &str, only: Option<&HashSet<String>>) -> Option<(String, usize
 /// Every drawable and fragment whose path starts with `under`, in every archive below `root`,
 /// nested ones included: one per model, at the most detailed level it has, in name order.
 pub(crate) fn gta6_models(
-    install: &crate::state::gta6::install::InstallSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     root: &Path,
     under: &str,
     only: Option<&HashSet<String>>,
 ) -> Result<Vec<Gta6Model>, String> {
-    Ok(gta6_models_and_kits(install, root, under, only, None)?.0)
+    Ok(gta6_models_and_kits(gta6, root, under, only, None)?.0)
 }
 
 /// [`gta6_models`], and in the same walk the ped catalogue of each kit `kits` names, by the
 /// kit's name: the metadata body of that name in an archive that holds paths under `under`.
 pub(crate) fn gta6_models_and_kits(
-    install: &crate::state::gta6::install::InstallSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     root: &Path,
     under: &str,
     only: Option<&HashSet<String>>,
     kits: Option<&HashSet<String>>,
 ) -> Result<(Vec<Gta6Model>, BTreeMap<String, Gta6Model>), String> {
-    let keys = super::rpf9_scan::rpf9_table::keys()?;
+    let keys = super::rpf9_scan::rpf9_table::keys(&gta6.rpf9)?;
     let names = super::rpf9_scan::rpf9_table::resolver();
     let mut archives = Vec::new();
     archives_under(root, &mut archives)
@@ -90,7 +90,7 @@ pub(crate) fn gta6_models_and_kits(
         // A weapon's parts are found by the names of the bodies beside it.
         let labels = std::mem::take(&mut walk.labels);
         if !labels.is_empty() {
-            super::gta6_names::add_labels(install, path, labels);
+            super::gta6_names::add_labels(&gta6.install, path, labels);
         }
     }
     let models = found.into_values().map(|(_, model)| model).collect();

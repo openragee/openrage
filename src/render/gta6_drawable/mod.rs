@@ -42,7 +42,7 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
     let posed = crate::state::gta6_anim_play::gta6_posed(req.state);
     let own = posed
         .as_ref()
-        .and_then(|_| own_skeleton(&req.state.gta6.anim, req.doc, req.selection));
+        .and_then(|_| own_skeleton(&req.state.gta6, req.doc, req.selection));
     let posing = (posed.as_ref()).map(|p| (p.skeleton, own.as_ref()));
     let (lod, channel) = (
         req.state.preview_scene.lod,
@@ -221,7 +221,7 @@ pub(crate) fn parts_drawn(
     doc: &crate::state::Document,
 ) -> Option<Arc<Vec<Part>>> {
     (state.preview_scene.assemble_parts)
-        .then(|| crate::state::gta6_weapon_parts::of(doc.path.as_deref()?))
+        .then(|| crate::state::gta6_weapon_parts::of(&state.gta6.drawable, doc.path.as_deref()?))
         .flatten()
 }
 
@@ -385,11 +385,11 @@ pub(crate) fn drawn_geometries(
 /// The skeleton of a scanned drawable or fragment, or of the dictionary entry `selection` is in,
 /// read when it opened.
 fn own_skeleton(
-    anim: &crate::state::gta6::anim::AnimSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     doc: &crate::state::Document,
     selection: Option<crate::state::SelectionKey>,
 ) -> Option<Skeleton> {
-    crate::state::gta6_entry_skeletons::shown(anim, doc, selection)
+    crate::state::gta6_entry_skeletons::shown(gta6, doc, selection)
 }
 
 /// The level of detail `lod`, or the first where that one has no models.
@@ -449,7 +449,7 @@ pub(crate) fn meshes_at(
 
 /// Each geometry of the drawn level of `doc` that does not join `skeleton`: its model, its index and why.
 pub(crate) fn unjoined(
-    anim: &crate::state::gta6::anim::AnimSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     doc: &crate::state::Document,
     selection: Option<crate::state::SelectionKey>,
     lod: usize,
@@ -461,7 +461,7 @@ pub(crate) fn unjoined(
     let Some(drawable) = drawable_of(resource, selection) else {
         return Vec::new();
     };
-    let own = own_skeleton(anim, doc, selection);
+    let own = own_skeleton(gta6, doc, selection);
     let mut out = Vec::new();
     for (m, model) in drawn_level(drawable, lod).enumerate() {
         for (g, geometry) in model.geometries.iter().enumerate() {

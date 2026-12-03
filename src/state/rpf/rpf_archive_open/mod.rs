@@ -3,14 +3,24 @@ use std::sync::Arc;
 
 use or_io::container::{RpfArchive, RpfCryptoProvider};
 
+use crate::state::rpf::Rpf9Session;
+
 pub fn open_archive_from_disk(
+    path: &Path,
+    crypto: Arc<dyn RpfCryptoProvider>,
+) -> Result<Arc<RpfArchive>, String> {
+    open_archive_from_disk_with(&Rpf9Session::default(), path, crypto)
+}
+
+pub(in crate::state) fn open_archive_from_disk_with(
+    rpf9: &Rpf9Session,
     path: &Path,
     crypto: Arc<dyn RpfCryptoProvider>,
 ) -> Result<Arc<RpfArchive>, String> {
     // A GTA VI archive is read with the keys and names this app holds, carried into the open; any
     // other archive keeps the crypto it was handed.
     let crypto = match is_rpf9(path) {
-        true => gta6_crypto(path).unwrap_or(crypto),
+        true => gta6_crypto(rpf9, path).unwrap_or(crypto),
         false => crypto,
     };
     let opened = RpfArchive::open_with(path, crypto);
@@ -21,11 +31,14 @@ pub fn open_archive_from_disk(
 }
 
 /// A GTA VI archive on disk as the tree every archive opens as, read entry by entry from its file; `None` for any other file, with no key, and, said in a toast, where it does not open.
-pub(in crate::state) fn gta6_tree(path: &Path) -> Option<crate::state::DocPayload> {
+pub(in crate::state) fn gta6_tree(
+    rpf9: &Rpf9Session,
+    path: &Path,
+) -> Option<crate::state::DocPayload> {
     if !is_rpf9(path) {
         return None;
     }
-    let crypto = gta6_crypto(path)?;
+    let crypto = gta6_crypto(rpf9, path)?;
     let opened = RpfArchive::open_with(path, crypto)
         .map_err(|e| {
             crate::state::gta_vi::rpf9_unopened_at(path, &e).unwrap_or_else(|| e.to_string())
@@ -34,7 +47,7 @@ pub(in crate::state) fn gta6_tree(path: &Path) -> Option<crate::state::DocPayloa
     match opened {
         Ok(tree) => Some(crate::state::DocPayload::Rpf(tree)),
         Err(why) => {
-            crate::state::rpf9_scan::rpf9_table::offer_unopened(path, why);
+            crate::state::rpf9_scan::rpf9_table::offer_unopened(rpf9, path, why);
             None
         }
     }
@@ -54,11 +67,14 @@ fn is_rpf9(path: &Path) -> bool {
 /// handed; `None` when the app holds no keys, so the archive is refused rather than read.
 // ⚠ Waits until the names are built, so it is reached only from a load's or a tree row's worker,
 // whose loading row shows meanwhile.
-pub(in crate::state) fn gta6_crypto(path: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
+pub(in crate::state) fn gta6_crypto(
+    rpf9: &Rpf9Session,
+    path: &Path,
+) -> Option<Arc<dyn RpfCryptoProvider>> {
     use or_io::container::rpf::Gta6Context;
     // The keys are those of the build whose platform letter the archive's header states at 0x19.
     let platform = or_io::container::rpf::rpf9_platform_of(path);
-    let keys = crate::state::rpf9_scan::rpf9_table::keys_of(platform).ok()?;
+    let keys = crate::state::rpf9_scan::rpf9_table::keys_of(rpf9, platform).ok()?;
     Some(Arc::new(Gta6Context {
         keys,
         names: crate::state::rpf9_scan::rpf9_table::resolver(),
@@ -141,11 +157,13 @@ impl crate::state::AppState {
         };
         let view = crate::state::rpf9_scan::View::Bytes;
         let path = crate::state::rpf9_scan::body_path(&place.file, place.offset, view);
+        let rpf9 = self.gta6.rpf9.clone();
         tree_open::leave(
+            &self.gta6.rpf9,
             &path,
             &place,
             row_start,
-            crate::state::rpf9_scan::rpf9_table::keys,
+            move || crate::state::rpf9_scan::rpf9_table::keys(&rpf9),
             edited,
         );
         tree_open::name(self, &path, parent, entry);

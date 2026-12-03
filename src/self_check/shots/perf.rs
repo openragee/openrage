@@ -63,7 +63,7 @@ impl Shell {
                 .find(|(s, _)| *s == name)
                 .map(|s| s.1)
         };
-        let viewer = viewer();
+        let viewer = viewer(&state.gta6.world);
         Ok(json!({
             "frame_ms": ms(frame),
             "refresh_ms": ms(cost.refresh),
@@ -127,7 +127,7 @@ impl Shell {
             self.bridge.relay_world();
             relaid.push(self.measured(state)?);
         }
-        let pose = Pose::of(&viewer().camera);
+        let pose = Pose::of(&viewer(&state.gta6.world).camera);
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let json = json!({
             "camera": pose.line(),
@@ -149,12 +149,12 @@ impl Shell {
         over: Duration,
         path: &Path,
     ) -> Result<(), String> {
-        let from = Pose::of(&viewer().camera);
+        let from = Pose::of(&viewer(&state.gta6.world).camera);
         let started = Instant::now();
         let mut frames = Vec::new();
         loop {
             let t = (started.elapsed().as_secs_f32() / over.as_secs_f32()).min(1.0);
-            between(&from, to, t).put(&mut viewer().camera);
+            between(&from, to, t).put(&mut viewer(&state.gta6.world).camera);
             let mut frame = self.measured(state)?;
             frame["t"] = json!(t);
             frames.push(frame);

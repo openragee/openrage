@@ -109,11 +109,12 @@ fn a_child_finds_its_parent_in_a_map_body_open_and_a_line_joins_them() {
         vec![link(None, -1, -1)],
         vec![vec![[5.0; 3], [6.0, 7.0, 8.0]]],
     );
-    opened().insert(parent_at.clone(), Ok(Arc::new(MapBody::Data(parent))));
-    links().insert(child_at.clone(), Ok(Arc::new(child_links)));
-    links().insert(parent_at.clone(), Ok(Arc::new(parent_links)));
+    let world = crate::state::gta6::world::WorldSession::default();
+    opened(&world).insert(parent_at.clone(), Ok(Arc::new(MapBody::Data(parent))));
+    links(&world).insert(child_at.clone(), Ok(Arc::new(child_links)));
+    links(&world).insert(parent_at.clone(), Ok(Arc::new(parent_links)));
 
-    let shown = shown(&child_at, &child);
+    let shown = shown(&world, &child_at, &child);
     let found: Vec<_> = (shown.parents.iter())
         .map(|p| p.as_ref().and_then(|p| p.found.clone()))
         .collect();
@@ -140,6 +141,7 @@ fn a_child_finds_its_parent_in_a_map_body_open_and_a_line_joins_them() {
     assert_eq!(shown.points.len(), 3);
 
     let none = super::shown(
+        &world,
         Path::new("no-links-test.rpf/0x30.ymap"),
         &map(1, Vec::new(), Vec::new()),
     );

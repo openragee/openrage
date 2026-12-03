@@ -6,7 +6,6 @@
 
 use glam::{Vec2, Vec3};
 
-use super::Viewer;
 use crate::state::prefs::Game;
 use crate::state::the_world_screen_has_a_manipulator::{key, moved, SIZE};
 use crate::state::AppState;
@@ -56,25 +55,14 @@ pub(super) fn showing(install: &std::path::Path) -> AppState {
     state
 }
 
-/// Puts the viewer of the process back at rest when the test that drew GTA VI's view ends.
-// ⚠ The view opens that viewer on the test's folder, and the index it began stays a running job of the whole process until a frame polls it: every test that counts the jobs would list it. Held after the serial lock, so it goes first.
-pub(super) struct AtRest;
-
-impl Drop for AtRest {
-    fn drop(&mut self) {
-        *super::viewer() = Viewer::default();
-    }
-}
-
-fn flown() -> Vec3 {
-    super::viewer().camera.position
+fn flown(state: &AppState) -> Vec3 {
+    super::viewer(&state.gta6.world).camera.position
 }
 
 #[test]
 fn a_letter_typed_into_a_field_beside_gta_vis_view_is_the_fields_and_flies_the_camera_only_once_no_field_holds_the_keyboard(
 ) {
     let _serial = crate::ui::theme::serial();
-    let _rest = AtRest;
     let dir = tempfile::tempdir().expect("a scratch folder");
     let mut state = showing(dir.path());
     let (ctx, mut text) = (egui::Context::default(), String::new());
@@ -82,7 +70,7 @@ fn a_letter_typed_into_a_field_beside_gta_vis_view_is_the_fields_and_flies_the_c
     ctx.memory_mut(|memory| memory.request_focus(egui::Id::new(FIELD)));
     frame(&ctx, &mut state, &mut text, Vec::new());
     assert!(ctx.egui_wants_keyboard_input(), "the field holds the keys");
-    let stood = flown();
+    let stood = flown(&state);
 
     // W goes down and stays down for some frames, with the pointer over the view all the while.
     let w = vec![key(egui::Key::W), egui::Event::Text("w".to_owned())];
@@ -91,7 +79,7 @@ fn a_letter_typed_into_a_field_beside_gta_vis_view_is_the_fields_and_flies_the_c
     frame(&ctx, &mut state, &mut text, Vec::new());
     assert_eq!(text, "w");
     assert_eq!(
-        flown(),
+        flown(&state),
         stood,
         "a letter typed into a field flew the camera"
     );
@@ -101,5 +89,5 @@ fn a_letter_typed_into_a_field_beside_gta_vis_view_is_the_fields_and_flies_the_c
     frame(&ctx, &mut state, &mut text, Vec::new());
     frame(&ctx, &mut state, &mut text, Vec::new());
     assert_eq!(text, "w");
-    assert_ne!(flown(), stood);
+    assert_ne!(flown(&state), stood);
 }

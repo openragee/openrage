@@ -20,7 +20,9 @@ fn every_row_of_the_builds_smallest_archives_keeps_its_size_kind_and_hash() {
     const WHAT: &str = "a walk of the build keeps each row's size, kind and table hash";
     const ARCHIVES: usize = 4;
     let build_root = std::env::var_os("OPENRAGE_GTA6_BUILD").map(PathBuf::from);
-    let (Some(build_root), Ok(keys)) = (build_root, crate::state::rpf9_scan::rpf9_table::keys())
+    let rpf9 = crate::state::rpf::Rpf9Session::default();
+    let (Some(build_root), Ok(keys)) =
+        (build_root, crate::state::rpf9_scan::rpf9_table::keys(&rpf9))
     else {
         or_test_support::skip_install(WHAT, "set OPENRAGE_GTA6_BUILD and OPENRAGE_GTA6_KEYS");
         return;

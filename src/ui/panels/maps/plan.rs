@@ -303,7 +303,12 @@ fn canvas(ui: &mut egui::Ui, state: &mut AppState, shown: &mut MapsUi) {
             let ctrl = ui.input(|i| i.modifiers.command);
             // Ctrl and a click marks an entity, or unmarks it, for Duplicate.
             if !super::scanned_author::marked_by_click(ui.ctx(), key.as_ref(), index, ctrl) {
-                (shown.world).pick(world.to_array(), map.view.pixels_per_metre, hit.is_some());
+                (shown.world).pick(
+                    &state.gta6.world,
+                    world.to_array(),
+                    map.view.pixels_per_metre,
+                    hit.is_some(),
+                );
                 pick = Some(hit.map(|(i, _)| Pick {
                     source: scene.placed[i].source.clone(),
                     kind: PickKind::Entity(scene.placed[i].index),

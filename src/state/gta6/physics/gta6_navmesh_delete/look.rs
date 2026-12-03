@@ -79,9 +79,14 @@ fn bodies_of(
 }
 
 /// Look through the table of `archive` on a worker for a navigation row of each of `wanted`.
-fn look_through(cache: LooksCache, archive: PathBuf, wanted: Vec<u32>) {
+fn look_through(
+    rpf9: crate::state::rpf::Rpf9Session,
+    cache: LooksCache,
+    archive: PathBuf,
+    wanted: Vec<u32>,
+) {
     std::thread::spawn(move || {
-        let keys = rpf9_table::keys();
+        let keys = rpf9_table::keys(&rpf9);
         let keyless = keys.is_err();
         let found = bodies_of(&archive, keys, &wanted);
         let mut held = cache.lock();
@@ -106,7 +111,7 @@ impl AppState {
         let mut held = cache.lock();
         let look = held.entry(archive.to_path_buf()).or_default();
         if look.keyless {
-            look.refresh(rpf9_table::keys().is_ok());
+            look.refresh(rpf9_table::keys(&self.gta6.rpf9).is_ok());
         }
         let unknown: Vec<u32> = (near.iter())
             .filter(|(c, body)| body.is_none() && !look.found.contains_key(c))
@@ -117,7 +122,12 @@ impl AppState {
         }
         if !look.running {
             look.running = true;
-            look_through(cache.clone(), archive.to_path_buf(), unknown.clone());
+            look_through(
+                self.gta6.rpf9.clone(),
+                cache.clone(),
+                archive.to_path_buf(),
+                unknown.clone(),
+            );
         }
         let cells: Vec<String> = unknown.iter().map(u32::to_string).collect();
         Err(cells.join(", "))

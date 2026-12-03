@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::gta6::map::lanes::{self, Junction, LaneBody, Link, NodeAddress, PathNode};
 use or_io::gta6::map::lights::{self, LightEffect, LightOwner, MapLights, Pose};
@@ -225,22 +225,29 @@ pub struct World {
     pub area: Option<Arc<Area>>,
 }
 
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::world) struct WorldCache(Arc<Mutex<World>>);
+
 /// What is kept, locked: the plan draws from it and the readers add to it.
-pub fn world() -> MutexGuard<'static, World> {
-    static WORLD: LazyLock<Mutex<World>> = LazyLock::new(Mutex::default);
-    WORLD.lock().unwrap_or_else(|p| p.into_inner())
+pub(crate) fn world(session: &super::WorldSession) -> MutexGuard<'_, World> {
+    session.world.0.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Keep what the world readers read of the scanned body at `path`, after the map reader kept it.
-pub(in crate::state) fn keep(path: &Path, virtual_section: &[u8], physical: &[u8]) {
+pub(in crate::state) fn keep(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    path: &Path,
+    virtual_section: &[u8],
+    physical: &[u8],
+) {
     let Some(kind) = map::root_type(virtual_section).and_then(WorldKind::of_root) else {
         return;
     };
     match kind {
         WorldKind::MapData | WorldKind::MapTypes => {
-            let body = crate::state::gta6_map::opened_map(path).and_then(Result::ok);
+            let body = crate::state::gta6_map::opened_map(&gta6.world, path).and_then(Result::ok);
             let found = lights::open(virtual_section, physical).ok();
-            let mut world = world();
+            let mut world = world(&gta6.world);
             match (body.as_deref(), &found) {
                 (Some(MapBody::Data(m)), _) => world.index(path, m),
                 (Some(MapBody::Types(t)), Some(found)) => world.keep_archetype_lights(t, found),
@@ -253,7 +260,7 @@ pub(in crate::state) fn keep(path: &Path, virtual_section: &[u8], physical: &[u8
         }
         WorldKind::LaneNodes | WorldKind::LaneLinks | WorldKind::LaneJunctions => {
             if let Ok(body) = lanes::open(virtual_section, physical) {
-                world().lanes.keep(body);
+                world(&gta6.world).lanes.keep(body);
             }
         }
         WorldKind::EntityGroup => {}
@@ -264,13 +271,14 @@ pub(in crate::state) fn keep(path: &Path, virtual_section: &[u8], physical: &[u8
 /// sections.
 // ponytail: the light reader reads the body's tables again after the map reader; hand it the model if a search is slow.
 pub(in crate::state) fn keep_searched_types(
+    session: &super::WorldSession,
     types: &MapTypes,
     virtual_section: &[u8],
     physical: &[u8],
 ) {
     if let Ok(found) = lights::open(virtual_section, physical) {
         if !found.effects.is_empty() {
-            world().keep_archetype_lights(types, &found);
+            world(session).keep_archetype_lights(types, &found);
         }
     }
 }
@@ -441,7 +449,7 @@ impl crate::state::AppState {
             }
             _ => None,
         });
-        fill::start(&archive, offsets, region);
+        fill::start(self.gta6.world.clone(), &archive, offsets, region);
         Ok(())
     }
 

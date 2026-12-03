@@ -29,15 +29,17 @@ struct Kept {
 
 /// The head of each scanned drawable or fragment opened last, read on the load's worker, oldest
 /// first.
-static HEADS: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(super) struct HeadsCache(Arc<Mutex<Vec<Kept>>>);
 
-fn heads() -> MutexGuard<'static, Vec<Kept>> {
-    (HEADS.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
+fn heads(drawable: &super::DrawableSession) -> MutexGuard<'_, Vec<Kept>> {
+    (drawable.heads.0.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Read the head of the drawable, or of the fragment's drawable where `fragment`, that the scanned
 /// body at `path` holds, and keep it for `resource`, the body read.
 pub(in crate::state) fn keep(
+    drawable: &super::DrawableSession,
     path: &Path,
     resource: &Arc<Resource>,
     virtual_section: &[u8],
@@ -50,12 +52,17 @@ pub(in crate::state) fn keep(
             e = e
         )
     });
-    hold(path, resource, head);
+    hold(drawable, path, resource, head);
 }
 
-fn hold(path: &Path, resource: &Arc<Resource>, head: Result<DrawableHead, String>) {
+fn hold(
+    drawable: &super::DrawableSession,
+    path: &Path,
+    resource: &Arc<Resource>,
+    head: Result<DrawableHead, String>,
+) {
     let at = Arc::as_ptr(resource) as usize;
-    let mut heads = heads();
+    let mut heads = heads(drawable);
     // A body read again replaces its head, and a resource where a gone one lay replaces that one's.
     heads.retain(|k| k.path != path && k.resource != at);
     heads.push(Kept {
@@ -66,9 +73,12 @@ fn hold(path: &Path, resource: &Arc<Resource>, head: Result<DrawableHead, String
 }
 
 /// Drop the oldest heads past [`MOST_HEADS`] of the bodies none of `documents` shows.
-pub(in crate::state) fn trim(documents: &[crate::state::Document]) {
+pub(in crate::state) fn trim(
+    drawable: &super::DrawableSession,
+    documents: &[crate::state::Document],
+) {
     let open = |path: &Path| documents.iter().any(|d| d.path.as_deref() == Some(path));
-    trim_kept(&mut heads(), open);
+    trim_kept(&mut heads(drawable), open);
 }
 
 fn trim_kept(heads: &mut Vec<Kept>, open: impl Fn(&Path) -> bool) {
@@ -82,8 +92,8 @@ fn trim_kept(heads: &mut Vec<Kept>, open: impl Fn(&Path) -> bool) {
 }
 
 /// The head the scanned body at `path` was last read with; `None` for any other document.
-pub(crate) fn head_of(path: &Path) -> Option<Head> {
-    let heads = heads();
+pub(crate) fn head_of(drawable: &super::DrawableSession, path: &Path) -> Option<Head> {
+    let heads = heads(drawable);
     let found = heads.iter().rev().find(|k| k.path == path);
     found.map(|k| Arc::clone(&k.head))
 }
@@ -104,7 +114,7 @@ pub(in crate::state) fn texture_named<'p>(
         .flat_map(|s| s.texture_keys.iter().flatten())
         .copied()
         .find(|key| texture_name(gta6, *key).eq_ignore_ascii_case(name))?;
-    let heads = heads();
+    let heads = heads(&gta6.drawable);
     // Only the head read with this very body: another of the same name may embed other pixels.
     let (path, head) = (heads.iter())
         .filter(|k| k.resource == Arc::as_ptr(resource) as usize)
@@ -292,9 +302,10 @@ mod tests {
 
     #[test]
     fn a_kept_head_leaves_its_body_editable_and_a_body_read_again_replaces_it() {
+        let session = super::super::DrawableSession::default();
         let path = Path::new("gta6_head_test_again");
         let mut opened = drawable("gta6_head_test_again.#dr");
-        hold(path, resource(&opened), Ok(head("first")));
+        hold(&session, path, resource(&opened), Ok(head("first")));
         let DocPayload::Gta6Drawable(r) = &mut opened else {
             unreachable!("a GTA VI drawable")
         };
@@ -303,10 +314,11 @@ mod tests {
             "an edit takes the body as its own"
         );
         let again = drawable("gta6_head_test_again.#dr");
-        hold(path, resource(&again), Ok(head("second")));
-        let kept = heads().iter().filter(|k| k.path == path).count();
+        hold(&session, path, resource(&again), Ok(head("second")));
+        let kept = heads(&session).iter().filter(|k| k.path == path).count();
         assert_eq!(kept, 1);
-        let name = head_of(path).and_then(|h| h.as_ref().as_ref().ok().map(|h| h.name.clone()));
+        let name =
+            head_of(&session, path).and_then(|h| h.as_ref().as_ref().ok().map(|h| h.name.clone()));
         assert_eq!(name.as_deref(), Some("second"));
     }
 
@@ -330,7 +342,9 @@ mod tests {
             extra_skeletons: Vec::new(),
         })));
         let colours = vec![[0x10, 0x80, 0x30, 0xFF], [0xF0, 0x40, 0x20, 0xFF]];
+        let gta6 = crate::state::gta6::session::Gta6Session::default();
         hold(
+            &gta6.drawable,
             path,
             resource(&opened),
             Ok(DrawableHead {
@@ -346,7 +360,6 @@ mod tests {
                 unlisted_vertex_buffers: 0,
             }),
         );
-        let gta6 = crate::state::gta6::session::Gta6Session::default();
         let found = texture_named(&gta6, &opened, None, &texture_name(&gta6, PAL_KEY))
             .expect("palette key resolves to a 1D RGBA8 texture");
         let Texture::Owned(grc) = found else {

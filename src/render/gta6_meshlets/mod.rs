@@ -722,7 +722,7 @@ pub(crate) fn meshlets(
         &mut |drawable, models, placement| {
             let name = drawable.name.as_str();
             let sources = Sources {
-                shading: &gta6_shaders::shading,
+                shading: &|hash, data| gta6_shaders::shading(&state.gta6.drawable, hash, data),
                 effect_name: &|hash| effect_name(&state.gta6.bodies, hash),
                 map: &|key| session.decoded(key, || stored(key)),
                 layered: &|| gta6_layer_index::worn_as(state, name, true),

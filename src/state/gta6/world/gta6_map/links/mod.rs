@@ -20,7 +20,7 @@ use or_io::gta6::map::{Archetype, ArchetypeClass, InstanceList, MapBody, MapData
 use or_job::{Cancel, Progress};
 use or_renderer::LineVertex;
 
-use super::{opened, ScannedMap, Source, BODY_LIMIT, KNOWN};
+use super::{opened, ScannedMap, Source, BODY_LIMIT};
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::workbench::dressed::scene::{DressedScene, Geometry, ScenePart};
 use crate::state::workbench::PickKind;
@@ -35,56 +35,87 @@ pub const MOST_MODELS: usize = 48;
 const LINK: [f32; 4] = [0.9, 0.55, 0.95, 0.9];
 
 type LinksBy = BTreeMap<PathBuf, Result<Arc<Links>, String>>;
+type InteriorsBy = BTreeMap<(PathBuf, u64), Arc<Interior>>;
+type KeysBy = BTreeMap<PathBuf, HashMap<u32, Vec<u64>>>;
+
+#[derive(Clone)]
+pub(in crate::state::gta6::world) struct LinksCache {
+    links: Arc<Mutex<LinksBy>>,
+    interiors: Arc<Mutex<InteriorsBy>>,
+    keys: Arc<Mutex<KeysBy>>,
+    /// Names each scene of models read, so the viewport builds its draws again for a new one alone.
+    reads: Arc<AtomicU64>,
+}
+
+impl Default for LinksCache {
+    fn default() -> Self {
+        Self {
+            links: Arc::default(),
+            interiors: Arc::default(),
+            keys: Arc::default(),
+            reads: Arc::new(AtomicU64::new(1)),
+        }
+    }
+}
 
 /// What each scanned map body opened links to, or why that was refused, by its path.
-// ponytail: one map for the whole app, which no close empties, as the map bodies' is.
-fn links() -> MutexGuard<'static, LinksBy> {
-    static LINKS: Mutex<LinksBy> = Mutex::new(BTreeMap::new());
-    LINKS.lock().unwrap_or_else(|p| p.into_inner())
+fn links(world: &crate::state::gta6::world::WorldSession) -> MutexGuard<'_, LinksBy> {
+    world.links.links.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// The interiors read, by the body open or the archive searched that holds them and their name word.
-type InteriorsBy = BTreeMap<(PathBuf, u64), Arc<Interior>>;
-
-fn interiors() -> MutexGuard<'static, InteriorsBy> {
-    static INTERIORS: Mutex<InteriorsBy> = Mutex::new(BTreeMap::new());
-    INTERIORS.lock().unwrap_or_else(|p| p.into_inner())
+fn interiors(world: &crate::state::gta6::world::WorldSession) -> MutexGuard<'_, InteriorsBy> {
+    world
+        .links
+        .interiors
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 /// Each drawable dictionary body of an archive whose index is whole, by the key of each of its
 /// drawables: every body that holds the key.
-type KeysBy = BTreeMap<PathBuf, HashMap<u32, Vec<u64>>>;
-
-fn dictionary_keys() -> MutexGuard<'static, KeysBy> {
-    static KEYS: Mutex<KeysBy> = Mutex::new(BTreeMap::new());
-    KEYS.lock().unwrap_or_else(|p| p.into_inner())
+fn dictionary_keys(world: &crate::state::gta6::world::WorldSession) -> MutexGuard<'_, KeysBy> {
+    world.links.keys.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Keep what the map body at `path`, which the map reader read, links to.
-pub(super) fn keep(path: &Path, virtual_section: &[u8], physical: &[u8]) {
+pub(super) fn keep(
+    world: &crate::state::gta6::world::WorldSession,
+    path: &Path,
+    virtual_section: &[u8],
+    physical: &[u8],
+) {
     let Ok((_, read)) = map_links::open(virtual_section, physical) else {
         return;
     };
     if let Ok(Links::Types(found)) = &read {
-        keep_interiors(path, found);
+        keep_interiors(world, path, found);
     }
-    links().insert(
+    links(world).insert(
         path.to_path_buf(),
         read.map(Arc::new).map_err(|e| e.to_string()),
     );
-    KNOWN.fetch_add(1, Ordering::Relaxed);
+    world.map.known.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The interior of name word `word` that the first of `held_by`, bodies open or archives searched,
 /// lays out.
-pub(crate) fn interior_in(held_by: &[&Path], word: u64) -> Option<Arc<Interior>> {
-    let kept = interiors();
+pub(crate) fn interior_in(
+    world: &crate::state::gta6::world::WorldSession,
+    held_by: &[&Path],
+    word: u64,
+) -> Option<Arc<Interior>> {
+    let kept = interiors(world);
     (held_by.iter()).find_map(|p| kept.get(&(p.to_path_buf(), word)).cloned())
 }
 
 /// Keep the interiors a map types body of `held_by`, a body open or an archive searched, links to.
-pub(crate) fn keep_interiors(held_by: &Path, found: &[Interior]) {
-    let mut kept = interiors();
+pub(crate) fn keep_interiors(
+    world: &crate::state::gta6::world::WorldSession,
+    held_by: &Path,
+    found: &[Interior],
+) {
+    let mut kept = interiors(world);
     for interior in found {
         kept.insert(
             (held_by.to_path_buf(), interior.name_word),
@@ -94,14 +125,19 @@ pub(crate) fn keep_interiors(held_by: &Path, found: &[Interior]) {
 }
 
 /// Keep the interiors of what a map types body of the archive `archive` links to.
-pub(super) fn keep_read_interiors(archive: &Path, read: &Result<Links, MapError>) {
+pub(super) fn keep_read_interiors(
+    world: &crate::state::gta6::world::WorldSession,
+    archive: &Path,
+    read: &Result<Links, MapError>,
+) {
     if let Ok(Links::Types(found)) = read {
-        keep_interiors(archive, found);
+        keep_interiors(world, archive, found);
     }
 }
 
 /// The interior entity `index`'s archetype lays out, or why its links were refused; `None` for none read.
 pub(crate) fn interior_of(
+    gta6: &crate::state::gta6::session::Gta6Session,
     scanned: &ScannedMap,
     index: usize,
 ) -> Option<Result<Arc<Interior>, String>> {
@@ -111,7 +147,7 @@ pub(crate) fn interior_of(
     }
     let held_by = match source {
         Source::Open(path) => {
-            if let Some(Err(why)) = links().get(path) {
+            if let Some(Err(why)) = links(&gta6.world).get(path) {
                 return Some(Err(why.clone()));
             }
             path.clone()
@@ -120,7 +156,10 @@ pub(crate) fn interior_of(
             .0
             .to_path_buf(),
     };
-    interiors().get(&(held_by, a.name_word)).cloned().map(Ok)
+    interiors(&gta6.world)
+        .get(&(held_by, a.name_word))
+        .cloned()
+        .map(Ok)
 }
 
 /// An element's level-of-detail parent, and what it names there once that map body is open.
@@ -165,8 +204,12 @@ fn parent_at(p: &MapData, pl: Option<&MapLinks>, target: LodTarget) -> Option<Ve
 }
 
 /// What the map `m`, the body at `path`, links to, with each parent looked for among the map bodies open.
-pub(super) fn shown(path: &Path, m: &MapData) -> Shown {
-    let read = links().get(path).cloned();
+pub(super) fn shown(
+    world: &crate::state::gta6::world::WorldSession,
+    path: &Path,
+    m: &MapData,
+) -> Shown {
+    let read = links(world).get(path).cloned();
     let links_of = match read {
         None => return Shown::default(),
         Some(Err(why)) => {
@@ -180,14 +223,14 @@ pub(super) fn shown(path: &Path, m: &MapData) -> Shown {
     let Links::Data(l) = &*links_of else {
         return Shown::default();
     };
-    let maps: HashMap<u32, (PathBuf, Arc<MapBody>)> = (opened().iter())
+    let maps: HashMap<u32, (PathBuf, Arc<MapBody>)> = (opened(world).iter())
         .filter_map(|(p, b)| match b.as_ref().ok().map(|b| (&**b, b)) {
             Some((MapBody::Data(d), b)) => Some((d.name, (p.clone(), Arc::clone(b)))),
             _ => None,
         })
         .collect();
     let parent_links: HashMap<PathBuf, Arc<Links>> = {
-        let kept = links();
+        let kept = links(world);
         (maps.values())
             .filter_map(|(p, _)| Some((p.clone(), Arc::clone(kept.get(p)?.as_ref().ok()?))))
             .collect()
@@ -249,13 +292,14 @@ pub(crate) fn lod_lines(state: &AppState) -> &[LineVertex] {
 /// Index every drawable dictionary body at `offsets` of `file`, the archive at `archive`, by its
 /// drawables' keys, unless that archive's index is whole already; nothing is kept when stopped.
 pub(super) fn index_dictionaries(
+    world: &crate::state::gta6::world::WorldSession,
     archive: &Path,
     file: &File,
     offsets: &[u64],
     (cancel, progress): (&Cancel, &Progress),
     (done, total): (&mut u64, u64),
 ) {
-    if dictionary_keys().contains_key(archive) {
+    if dictionary_keys(world).contains_key(archive) {
         return;
     }
     let mut keys: HashMap<u32, Vec<u64>> = HashMap::new();
@@ -269,8 +313,8 @@ pub(super) fn index_dictionaries(
             keys.entry(code).or_default().push(*offset);
         }
     }
-    dictionary_keys().insert(archive.to_path_buf(), keys);
-    KNOWN.fetch_add(1, Ordering::Relaxed);
+    dictionary_keys(world).insert(archive.to_path_buf(), keys);
+    world.map.known.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The keys of the drawables of the dictionary body at `offset`, none for another body.
@@ -315,6 +359,7 @@ fn sole_holder(keys: &HashMap<u32, Vec<u64>>, names: &HashSet<u32>) -> Option<u6
 /// Fill in each entity whose archetype names a drawable dictionary: the one body the index of
 /// `archive` holds every key of, the keys being the names of the map's archetypes that name it.
 pub(super) fn dictionary_models(
+    world: &crate::state::gta6::world::WorldSession,
     archive: Option<&Path>,
     archetypes: &[Option<(Source, Archetype)>],
     models: &mut [Option<u64>],
@@ -322,7 +367,7 @@ pub(super) fn dictionary_models(
     let Some(archive) = archive else {
         return;
     };
-    let index = dictionary_keys();
+    let index = dictionary_keys(world);
     let Some(keys) = index.get(archive) else {
         return;
     };
@@ -522,9 +567,6 @@ impl Drop for ModelsRead {
     }
 }
 
-/// Names each scene of models read, so the viewport builds its draws again for a new one alone.
-static READS: AtomicU64 = AtomicU64::new(1);
-
 impl AppState {
     /// Read the models to draw in place again when the map, the entity selected or the radius
     /// changed since, and take what a read that ended found.
@@ -567,7 +609,7 @@ impl AppState {
                     parts.len(),
                     of = of
                 );
-                let key = READS.fetch_add(1, Ordering::Relaxed);
+                let key = self.gta6.world.links.reads.fetch_add(1, Ordering::Relaxed);
                 place.scene = Some(Arc::new(DressedScene::new(key, parts)));
                 (Outcome::Done(Then::Nothing), said)
             }

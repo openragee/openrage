@@ -86,7 +86,15 @@ impl AppState {
             .and_then(|ext| DocumentKind::from_path(Path::new(&format!("row.{ext}"))));
         if shown.is_some_and(|kind| self.active_workspace.handles_kind(kind)) {
             let path = body_path(&place.file, place.offset, View::Bytes);
-            tree_open::leave(&path, &place, row_start, rpf9_table::keys, edited);
+            let rpf9 = self.gta6.rpf9.clone();
+            tree_open::leave(
+                &self.gta6.rpf9,
+                &path,
+                &place,
+                row_start,
+                move || rpf9_table::keys(&rpf9),
+                edited,
+            );
             tree_open::name(self, &path, doc, node);
             self.open_scanned_path(path, true);
         }

@@ -16,7 +16,9 @@ fn details_sizes_a_nested_archive_as_its_column_does_past_4_gib_too() {
     const WHAT: &str = "Details sizes a nested GTA VI archive as its column does";
     let _serial = crate::ui::theme::serial();
     let build_root = std::env::var_os("OPENRAGE_GTA6_BUILD").map(PathBuf::from);
-    let (Some(build_root), Ok(keys)) = (build_root, crate::state::rpf9_scan::rpf9_table::keys())
+    let rpf9 = crate::state::rpf::Rpf9Session::default();
+    let (Some(build_root), Ok(keys)) =
+        (build_root, crate::state::rpf9_scan::rpf9_table::keys(&rpf9))
     else {
         or_test_support::skip_install(WHAT, "set OPENRAGE_GTA6_BUILD and OPENRAGE_GTA6_KEYS");
         return;

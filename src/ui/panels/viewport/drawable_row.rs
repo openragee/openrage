@@ -42,7 +42,9 @@ pub(crate) fn draw(ui: &mut egui::Ui, rect: egui::Rect, top: f32, state: &mut Ap
         skeleton: bones::can_draw(state),
         weapon: (state.active_document())
             .and_then(|doc| doc.path.as_deref())
-            .is_some_and(|path| crate::state::gta6_weapon_parts::of(path).is_some()),
+            .is_some_and(|path| {
+                crate::state::gta6_weapon_parts::of(&state.gta6.drawable, path).is_some()
+            }),
         export: gta6_model(state)
             .and_then(|doc| commands::on(state, Action::ExportGltf, Target::Document(doc))),
     };

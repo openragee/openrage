@@ -15,7 +15,7 @@ use crate::state::rpf_archive_open::tree_verbs::Writes;
 use crate::state::{AppState, DocPayload};
 
 /// Where a plan finds the keys the archive's tables open with.
-pub(crate) type Keys = fn() -> Result<Arc<GtaViKeys>, String>;
+pub(crate) type Keys = Arc<dyn Fn() -> Result<Arc<GtaViKeys>, String> + Send + Sync>;
 
 /// What a save of a changed map into a copy of its archive would write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,16 +80,26 @@ pub struct WorldFits {
 impl AppState {
     /// Ask whether the map document at `path` still fits its place, as it stands now: a worker plans its save and [`Self::world_fit`] says the answer.
     pub(in crate::state) fn world_fit_is_asked(&mut self, path: &Path) {
-        let keys = self.workbench.maps.gta6.world_fits.keys;
-        self.world_fit_is_asked_with(
-            path,
-            keys.unwrap_or(crate::state::rpf9_scan::rpf9_table::keys),
-        );
+        let keys = (self.workbench.maps.gta6.world_fits.keys.clone()).unwrap_or_else(|| {
+            let rpf9 = self.gta6.rpf9.clone();
+            Arc::new(move || crate::state::rpf9_scan::rpf9_table::keys(&rpf9))
+        });
+        self.world_fit_ask(path, keys);
     }
 
     /// [`Self::world_fit_is_asked`], the plan and every later one finding its keys through `keys`.
-    pub(crate) fn world_fit_is_asked_with(&mut self, path: &Path, keys: Keys) {
-        self.workbench.maps.gta6.world_fits.keys = Some(keys);
+    #[cfg(test)]
+    pub(crate) fn world_fit_is_asked_with(
+        &mut self,
+        path: &Path,
+        keys: impl Fn() -> Result<Arc<GtaViKeys>, String> + Send + Sync + 'static,
+    ) {
+        let keys: Keys = Arc::new(keys);
+        self.workbench.maps.gta6.world_fits.keys = Some(Arc::clone(&keys));
+        self.world_fit_ask(path, keys);
+    }
+
+    fn world_fit_ask(&mut self, path: &Path, keys: Keys) {
         let Some(doc) = self.meta_document_at(path) else {
             return;
         };

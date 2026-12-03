@@ -212,6 +212,7 @@ fn related(
 /// A body's document as an edit leaves it, holding the other side: its tree, its layout and the
 /// sections of each side, so a swap reads the side it puts in as the Map screen's map again.
 pub(super) struct MapPart {
+    world: crate::state::gta6::world::WorldSession,
     path: PathBuf,
     tree: MetaInstance,
     layout: Option<MetaLayout>,
@@ -233,7 +234,12 @@ impl Swap for MapPart {
         std::mem::swap(&mut meta.layout, &mut self.layout);
         std::mem::swap(&mut self.other, &mut self.here);
         meta.after_visual_edit_in_place();
-        super::keep(&self.path, &self.here.virtual_section, &self.here.physical);
+        super::keep(
+            &self.world,
+            &self.path,
+            &self.here.virtual_section,
+            &self.here.physical,
+        );
         true
     }
 }
@@ -256,11 +262,11 @@ impl Drop for Job {
     }
 }
 
-// ponytail: one edit for the whole app; another started in its place drops it, and says nothing of it.
-static JOB: Mutex<Option<Job>> = Mutex::new(None);
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::world) struct EntityJobCache(Arc<Mutex<Option<Job>>>);
 
-fn running_job() -> MutexGuard<'static, Option<Job>> {
-    JOB.lock().unwrap_or_else(|p| p.into_inner())
+fn running_job(world: &crate::state::gta6::world::WorldSession) -> MutexGuard<'_, Option<Job>> {
+    world.entity_job.0.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 fn has_ended(job: &Job) -> bool {
@@ -272,8 +278,8 @@ fn has_ended(job: &Job) -> bool {
 
 /// The edit while it reads, as the job list draws it.
 // ponytail: listed as an archetype search, whose Stop stops it, as the world's fill is.
-pub(super) fn job() -> Option<RunningJob> {
-    let held = running_job();
+pub(super) fn job(world: &crate::state::gta6::world::WorldSession) -> Option<RunningJob> {
+    let held = running_job(world);
     let job = held.as_ref().filter(|job| !has_ended(job))?;
     Some(RunningJob {
         kind: JobKind::ArchetypeSearch,
@@ -287,8 +293,8 @@ pub(super) fn job() -> Option<RunningJob> {
     })
 }
 
-pub(super) fn stop() {
-    if let Some(job) = running_job().as_ref() {
+pub(super) fn stop(world: &crate::state::gta6::world::WorldSession) {
+    if let Some(job) = running_job(world).as_ref() {
         job.cancel.set();
     }
 }
@@ -492,7 +498,7 @@ impl AppState {
             let Some(p) = d.path.as_deref().filter(|p| *p != path.as_path()) else {
                 continue;
             };
-            if !matches!(super::opened_map(p), Some(Ok(_))) {
+            if !matches!(super::opened_map(&self.gta6.world, p), Some(Ok(_))) {
                 continue;
             }
             let Some((a, at)) = scanned_body(p) else {
@@ -544,14 +550,14 @@ impl AppState {
             .unwrap_or_else(|_| Err("The map entity edit stopped unexpectedly".into()));
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
-        *running_job() = Some(job);
+        *running_job(&self.gta6.world) = Some(job);
         Ok(())
     }
 
     /// Say in the job list how the edit that ended went, and make it where it was made.
     pub(super) fn poll_entity_edit(&mut self) {
         let job = {
-            let mut held = running_job();
+            let mut held = running_job(&self.gta6.world);
             if !held.as_ref().is_some_and(has_ended) {
                 return;
             }
@@ -658,7 +664,12 @@ impl AppState {
             &before.physical,
             self.gta6.install.clone(),
         )?;
-        super::keep(path, &before.virtual_section, &before.physical);
+        super::keep(
+            &self.gta6.world,
+            path,
+            &before.virtual_section,
+            &before.physical,
+        );
         let (active, workspace) = (self.active_document, self.active_workspace);
         let doc = self.insert_document(path.to_path_buf(), DocPayload::Meta(meta), None, None);
         (self.active_document, self.active_workspace) = (active, workspace);
@@ -675,6 +686,7 @@ impl AppState {
         label: String,
     ) -> Result<(), String> {
         let mut part = MapPart {
+            world: self.gta6.world.clone(),
             path: path.to_path_buf(),
             tree: after.tree,
             layout: Some(after.layout),

@@ -252,12 +252,13 @@ impl AppState {
             dry_run: false,
         };
         let label = tr!("{count} row(s) as files people open", count = rows.len());
+        let rpf9 = self.gta6.rpf9.clone();
         self.bg.extract_jobs.start(
             JobKind::Export,
             label,
             folder,
             reads,
-            move |cancel, progress| exported(&roots, &ask, &cancel, &progress),
+            move |cancel, progress| exported(&rpf9, &roots, &ask, &cancel, &progress),
         );
         true
     }
@@ -266,6 +267,7 @@ impl AppState {
 /// The export run on the worker with the keys and names the app holds, as the report the jobs
 /// list ends with.
 fn exported(
+    rpf9: &crate::state::rpf::Rpf9Session,
     roots: &[Gta6BulkRoot],
     ask: &Gta6BulkExport,
     cancel: &Cancel,
@@ -273,7 +275,7 @@ fn exported(
 ) -> Report {
     use crate::state::rpf9_scan::rpf9_table;
     let started = Instant::now();
-    let run = rpf9_table::keys().and_then(|keys| {
+    let run = rpf9_table::keys(rpf9).and_then(|keys| {
         let names = rpf9_table::resolver();
         or_cli::gta6_bulk_export(roots, ask, &keys, &names, cancel, progress)
     });

@@ -59,8 +59,8 @@ pub(crate) struct HairLibrary {
 
 impl HairLibrary {
     /// Load the secondary-motion asset map, cloth entry index, and hair colour database from `root`.
-    pub(crate) fn load(root: &Path) -> Option<Self> {
-        let Ok(keys) = crate::state::rpf9_scan::rpf9_table::keys() else {
+    pub(crate) fn load(rpf9: &crate::state::rpf::Rpf9Session, root: &Path) -> Option<Self> {
+        let Ok(keys) = crate::state::rpf9_scan::rpf9_table::keys(rpf9) else {
             tracing::warn!("could not load GTA VI keys to build hair library");
             return None;
         };

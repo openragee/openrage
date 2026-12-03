@@ -238,8 +238,8 @@ impl AppState {
         .flatten()
         .chain(self.archive_scans().filter_map(|scan| scan.job()))
         .chain(self.archive_scans().filter_map(|scan| scan.effects_job()))
-        .chain(super::gta6_effects::install_job())
-        .chain(super::gta6_shaders::job())
+        .chain(super::gta6_effects::install_job(&self.gta6.drawable))
+        .chain(super::gta6_shaders::job(&self.gta6.drawable))
         .chain(self.texture_naming_jobs())
         .chain(self.neighbour_search_job())
         .chain(self.set_finding_jobs())
@@ -250,7 +250,9 @@ impl AppState {
         .chain(super::gta6_install_scan::job(&self.gta6.install))
         .chain(super::gta6_modding::text_search::job(&self.gta6.modding))
         .chain(super::ttpf_document::calibration::job(&self.gta6.ttpf))
-        .chain(super::rpf_archive_open::tree_verbs::plan_job::jobs())
+        .chain(super::rpf_archive_open::tree_verbs::plan_job::jobs(
+            &self.gta6.rpf9,
+        ))
         .collect()
     }
 
@@ -291,7 +293,7 @@ impl AppState {
             JobKind::Save => {
                 self.cancel_save();
                 // ⚠ A GTA VI tree's save being planned says its end once its worker sees the stop.
-                super::rpf_archive_open::tree_verbs::plan_job::stop();
+                super::rpf_archive_open::tree_verbs::plan_job::stop(&self.gta6.rpf9);
                 false
             }
             JobKind::Conversion => {
@@ -341,8 +343,8 @@ impl AppState {
             // ⚠ Its end is said once its worker sees the stop, by `poll_effects_reads`.
             JobKind::EffectsRead => {
                 self.archive_scans().for_each(|scan| scan.stop_effects());
-                super::gta6_effects::stop_install_read();
-                super::gta6_shaders::stop();
+                super::gta6_effects::stop_install_read(&self.gta6.drawable);
+                super::gta6_shaders::stop(&self.gta6.drawable);
                 false
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_texture_naming`.
@@ -367,7 +369,7 @@ impl AppState {
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_map_search`.
             JobKind::WorldIndex => {
-                super::gta6_world::worldview::viewer().stop();
+                super::gta6_world::worldview::viewer(&self.gta6.world).stop();
                 false
             }
             // ⚠ Its end shows in the audio game data's view once its worker sees the stop.

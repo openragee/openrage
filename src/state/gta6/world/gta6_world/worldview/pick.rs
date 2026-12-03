@@ -2,7 +2,7 @@
 //! its viewer selected and the shapes the viewer holds, and tells the viewer what the bridge tints.
 
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
@@ -31,12 +31,6 @@ pub(super) const ASPECT: f32 = 16.0 / 9.0;
 /// Where the tree and the lamp stand: ahead of a camera at the origin that looks along +Y, the lamp to its right.
 pub(super) const TREE_AT: [f32; 3] = [0.0, 20.0, 0.0];
 pub(super) const LAMP_AT: [f32; 3] = [6.0, 20.0, 0.0];
-
-/// The viewer the session of these tests is a shell over, in place of the one of the process.
-fn made_up_viewer() -> MutexGuard<'static, Viewer> {
-    static VIEWER: LazyLock<Mutex<Viewer>> = LazyLock::new(Mutex::default);
-    VIEWER.lock().unwrap_or_else(|p| p.into_inner())
-}
 
 fn entity(word: u64, at: [f32; 3]) -> StreamEntity {
     StreamEntity {
@@ -154,6 +148,8 @@ fn a_click_at_a_pixel_selects_the_entity_that_stands_there_and_a_click_on_the_sk
         Vec::new(),
     ));
     let install = PathBuf::from("a-build");
+    let world = crate::state::gta6::world::WorldSession::default();
+    let made_up_viewer = || super::viewer(&world);
     *made_up_viewer() = Viewer {
         root: Some(install.clone()),
         world: Some(World::of_maps(
@@ -171,7 +167,7 @@ fn a_click_at_a_pixel_selects_the_entity_that_stands_there_and_a_click_on_the_sk
         install,
         options: Vec::new(),
     };
-    let mut session = Gta6Session::over(key, made_up_viewer);
+    let mut session = Gta6Session::over(key, world.clone());
 
     // Nothing is on the device yet: nothing draws, and a click on the tree meets nothing.
     until(&mut session, "the models waited for", |_| {

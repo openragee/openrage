@@ -261,13 +261,26 @@ fn build(root: &Path) -> Index {
 }
 
 type Slot = Arc<Mutex<Option<Arc<Index>>>>;
+type BuiltMap = BTreeMap<PathBuf, Slot>;
+type DressedMap = Option<Arc<BTreeMap<u64, PedTextures>>>;
 
-static BUILT: Mutex<BTreeMap<PathBuf, Slot>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct PedAssetsCache {
+    built: Arc<Mutex<BuiltMap>>,
+    dressed: Arc<Mutex<DressedMap>>,
+}
 
 /// The index of the install or folder at `root`: `None` while a worker reads it, which the first
 /// ask starts.
-pub(crate) fn under(root: &Path) -> Option<Arc<Index>> {
-    let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
+pub(crate) fn under(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    root: &Path,
+) -> Option<Arc<Index>> {
+    let mut built = drawable
+        .ped_assets
+        .built
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if let Some(slot) = built.get(root) {
         return slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
     }
@@ -289,24 +302,40 @@ pub(crate) fn joined(index: &Index, name: &str) -> Option<PedTextures> {
     ped_assets::join(word, &index.catalogues, &index.lists)
 }
 
-/// The textures of each drawable a run shows as a ped's part, by the drawable's word: what the
-/// character that wears it states, which the join by a drawable's name alone cannot tell.
-static DRESSED: Mutex<Option<Arc<BTreeMap<u64, PedTextures>>>> = Mutex::new(None);
-
 /// Have the drawables shown from now on wear `parts`, each by its word, or what they join to.
-pub(crate) fn dress(parts: Option<BTreeMap<u64, PedTextures>>) {
-    *DRESSED.lock().unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
+pub(crate) fn dress(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    parts: Option<BTreeMap<u64, PedTextures>>,
+) {
+    *drawable
+        .ped_assets
+        .dressed
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = parts.map(Arc::new);
 }
 
 /// What [`dress`] gave the drawable named `name`.
-pub(crate) fn dressed(name: &str) -> Option<PedTextures> {
-    let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+pub(crate) fn dressed(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    name: &str,
+) -> Option<PedTextures> {
+    let dressed = drawable
+        .ped_assets
+        .dressed
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     dressed?.get(&ped_assets::drawable_word(name)).cloned()
 }
 
 /// The key of every texture [`dress`] gave a drawable.
-pub(crate) fn dressed_keys() -> Vec<u64> {
-    let dressed = DRESSED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+pub(crate) fn dressed_keys(drawable: &crate::state::gta6::drawable::DrawableSession) -> Vec<u64> {
+    let dressed = drawable
+        .ped_assets
+        .dressed
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     let parts = dressed.iter().flat_map(|parts| parts.values());
     parts
         .flat_map(|t| {
@@ -320,12 +349,12 @@ pub(crate) fn dressed_keys() -> Vec<u64> {
 /// What the GTA VI drawable named `name` the active document shows joins to; `None` where the
 /// document is in no folder. The first ask has a worker read the index of its install.
 pub(crate) fn worn(state: &crate::state::AppState, name: &str) -> Option<Worn> {
-    if let Some(worn) = dressed(name) {
+    if let Some(worn) = dressed(&state.gta6.drawable, name) {
         return Some(Worn::Joined(Some(worn)));
     }
     let doc = state.active_document()?;
     let root = crate::state::gta6_texture_index::root_of(state, doc)?;
-    Some(match under(&root) {
+    Some(match under(&state.gta6.drawable, &root) {
         Some(index) => Worn::Joined(joined(&index, name)),
         None => Worn::Reading,
     })

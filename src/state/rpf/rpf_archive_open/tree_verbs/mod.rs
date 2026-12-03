@@ -26,12 +26,10 @@ use crate::platform::file_dialogs;
 use crate::state::document::{ArchiveId, DocumentId, RpfNodeId};
 use crate::state::extract_job::{plan, ExtractItem, TypeFilter};
 use crate::state::jobs::{JobKind, Outcome, Then};
+use crate::state::rpf::Rpf9Session;
 use crate::state::rpf_node::{ArchiveSource, RpfNodeBacking};
 use crate::state::rpf_session::RpfEditSession;
 use crate::state::{AppState, DocPayload};
-
-/// Where a save finds the keys the archive's tables open with.
-type Keys = fn() -> Result<Arc<GtaViKeys>, String>;
 
 /// How a save of a tree ended: its document, the edit it was at, the new file, and how it was
 /// written with the file read back as an archive where it reopens, or why it was refused.
@@ -264,15 +262,22 @@ struct Plan {
     planned: Planned,
 }
 
-// ponytail: lists for the process, emptied by the next frame's poll: the saves that ended, the plans
-// whose question has not been asked, the plan whose question waits on its answer (one at a time, a
-// later plan taking its place), and the plan whose dialog picked the file the save writes.
-static ENDED: Mutex<Vec<Ended>> = Mutex::new(Vec::new());
-static PLANNED: Mutex<Vec<(DocumentId, Result<Plan, Unplanned>)>> = Mutex::new(Vec::new());
-static ASKED: Mutex<Option<Plan>> = Mutex::new(None);
-static HELD: Mutex<Option<Plan>> = Mutex::new(None);
+type PlannedList = Vec<(DocumentId, Result<Plan, Unplanned>)>;
 
-fn lock<T>(list: &'static Mutex<T>) -> MutexGuard<'static, T> {
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct TreeVerbsCache {
+    ended: Arc<Mutex<Vec<Ended>>>,
+    planned: Arc<Mutex<PlannedList>>,
+    asked: Arc<Mutex<Option<Plan>>>,
+    held: Arc<Mutex<Option<Plan>>>,
+}
+
+#[cfg(test)]
+fn push_ended(rpf9: &Rpf9Session, entry: Ended) {
+    lock(&rpf9.tree_verbs.ended).push(entry);
+}
+
+fn lock<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
     list.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -626,13 +631,16 @@ pub(crate) fn write_plan(
 /// Plan the archive at `source` with `edits` made as a job the list shows, reading only, then write
 /// it into the new file `out` as planned, as the same job.
 fn write_tree(
+    rpf9: &Rpf9Session,
     source: &Path,
     edits: &[Edit],
     out: &Path,
     keys: &GtaViKeys,
 ) -> Result<Saved, Unplanned> {
-    let planned = plan_job::tracked(source, |tick| plan_tree_with(source, edits, keys, tick))?;
-    plan_job::tracked_write(source, out, |tick| {
+    let planned = plan_job::tracked(rpf9, source, |tick| {
+        plan_tree_with(source, edits, keys, tick)
+    })?;
+    plan_job::tracked_write(rpf9, source, out, |tick| {
         write_planned_with(source, out, keys, &planned, tick)
     })
 }
@@ -736,10 +744,18 @@ impl AppState {
         doc_id: DocumentId,
         out: &Path,
     ) -> Option<bool> {
-        self.save_gta6_tree_with(doc_id, out, crate::state::rpf9_scan::rpf9_table::keys)
+        let rpf9 = self.gta6.rpf9.clone();
+        self.save_gta6_tree_with(doc_id, out, move || {
+            crate::state::rpf9_scan::rpf9_table::keys(&rpf9)
+        })
     }
 
-    fn save_gta6_tree_with(&mut self, doc_id: DocumentId, out: &Path, keys: Keys) -> Option<bool> {
+    fn save_gta6_tree_with(
+        &mut self,
+        doc_id: DocumentId,
+        out: &Path,
+        keys: impl FnOnce() -> Result<Arc<GtaViKeys>, String> + Send + 'static,
+    ) -> Option<bool> {
         let doc = self.document(doc_id)?;
         let DocPayload::Rpf(rpf) = &doc.payload else {
             return None;
@@ -761,19 +777,20 @@ impl AppState {
             }
         };
         // The plan the dialog showed is the one written; a save asked with no dialog plans first.
-        let held = (lock(&HELD).take())
+        let held = (lock(&self.gta6.rpf9.tree_verbs.held).take())
             .filter(|plan| plan.doc_id == doc_id && plan.at == at && plan.source == source);
         let out = out.to_path_buf();
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
             let said = match held {
-                Some(plan) => plan_job::tracked_write(&source, &out, |tick| {
+                Some(plan) => plan_job::tracked_write(&rpf9, &source, &out, |tick| {
                     write_planned_with(&source, &out, &plan.keys, &plan.planned, tick)
                 }),
                 None => (keys().map_err(Unplanned::Refused))
-                    .and_then(|keys| write_tree(&source, &edits, &out, &keys)),
+                    .and_then(|keys| write_tree(&rpf9, &source, &edits, &out, &keys)),
             };
             let said = said.map(|saved| (saved, adopt::reopened(&out, crypto, &listed)));
-            lock(&ENDED).push((doc_id, at, out, said));
+            lock(&rpf9.tree_verbs.ended).push((doc_id, at, out, said));
         });
         Some(true)
     }
@@ -781,7 +798,10 @@ impl AppState {
     /// Plan a save of the GTA VI tree `doc_id` on a worker, writing nothing, for the next poll to say
     /// in the save dialog; false for any other document.
     pub(crate) fn plan_gta6_tree_save(&self, doc_id: DocumentId) -> bool {
-        self.plan_tree_save(doc_id, crate::state::rpf9_scan::rpf9_table::keys)
+        let rpf9 = self.gta6.rpf9.clone();
+        self.plan_tree_save(doc_id, move || {
+            crate::state::rpf9_scan::rpf9_table::keys(&rpf9)
+        })
     }
 
     fn plan_tree_save(
@@ -801,10 +821,11 @@ impl AppState {
         };
         let at = doc.history.at();
         let edits = tree_edits(&rpf.session);
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
             let plan = edits.map_err(Unplanned::from).and_then(|edits| {
                 let keys = keys()?;
-                let planned = plan_job::tracked(&source, |tick| {
+                let planned = plan_job::tracked(&rpf9, &source, |tick| {
                     plan_tree_with(&source, &edits, &keys, tick)
                 })?;
                 Ok(Plan {
@@ -815,7 +836,7 @@ impl AppState {
                     planned,
                 })
             });
-            lock(&PLANNED).push((doc_id, plan));
+            lock(&rpf9.tree_verbs.planned).push((doc_id, plan));
         });
         true
     }
@@ -823,7 +844,7 @@ impl AppState {
     /// The short title and the full sentence of the planned save whose question waits, for a tree
     /// this app shows.
     pub(crate) fn planned_save_question(&self) -> Option<(&'static str, String)> {
-        let asked = lock(&ASKED);
+        let asked = lock(&self.gta6.rpf9.tree_verbs.asked);
         let plan = asked.as_ref().filter(|p| self.shows(p))?;
         let file = crate::state::jobs::file_name(&plan.source);
         let title = planned_title(&plan.planned);
@@ -837,7 +858,7 @@ impl AppState {
 
     /// Answer the planned save's question: `go` asks where the copy goes and writes it there.
     pub(crate) fn answer_planned_save(&mut self, go: bool) {
-        let plan = lock(&ASKED).take_if(|p| self.shows(p));
+        let plan = lock(&self.gta6.rpf9.tree_verbs.asked).take_if(|p| self.shows(p));
         let Some(plan) = plan.filter(|_| go) else {
             return;
         };
@@ -849,7 +870,7 @@ impl AppState {
             return;
         };
         let doc_id = plan.doc_id;
-        *lock(&HELD) = Some(plan);
+        *lock(&self.gta6.rpf9.tree_verbs.held) = Some(plan);
         // Save as… asks what every save asks, the retail gate included, then writes the plan held.
         let previous = self.active_document.replace(doc_id);
         self.save_active_document_as(out);
@@ -859,8 +880,7 @@ impl AppState {
     /// Hold each tree's save planned for its question, which says what the save writes and why.
     fn ask_where_planned_saves_go(&mut self) {
         let arrived: Vec<_> = {
-            let mut planned = lock(&PLANNED);
-            // ponytail: a plan of another app's document is left for that app's poll.
+            let mut planned = lock(&self.gta6.rpf9.tree_verbs.planned);
             let (here, others): (Vec<_>, Vec<_>) = (std::mem::take(&mut *planned).into_iter())
                 .partition(|(doc_id, _)| self.document(*doc_id).is_some());
             *planned = others;
@@ -891,7 +911,7 @@ impl AppState {
                 self.plan_tree_save(doc_id, move || Ok(keys));
                 continue;
             }
-            *lock(&ASKED) = Some(plan);
+            *lock(&self.gta6.rpf9.tree_verbs.asked) = Some(plan);
         }
     }
 
@@ -899,7 +919,7 @@ impl AppState {
     pub(in crate::state) fn poll_tree_saves(&mut self) {
         self.ask_where_planned_saves_go();
         let done: Vec<_> = {
-            let mut ended = lock(&ENDED);
+            let mut ended = lock(&self.gta6.rpf9.tree_verbs.ended);
             // A save of another app's document is left for that app's poll, as a plan is.
             let (here, others): (Vec<_>, Vec<_>) = (std::mem::take(&mut *ended).into_iter())
                 .partition(|(doc_id, ..)| self.document(*doc_id).is_some());
@@ -927,9 +947,10 @@ impl AppState {
             };
             // The tree becomes the new file, which holds its edits; one that cannot keeps every edit
             // marked, and one edited since the save began stays unsaved.
+            let rpf9 = self.gta6.rpf9.clone();
             if let Some(doc) = self.document_mut(doc_id) {
                 let current = doc.history.at() == at;
-                if !current || copy.is_some_and(|copy| adopt::become_copy(doc, copy, &out)) {
+                if !current || copy.is_some_and(|copy| adopt::become_copy(&rpf9, doc, copy, &out)) {
                     doc.saved_as_of(at);
                 }
             }

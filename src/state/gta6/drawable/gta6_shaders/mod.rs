@@ -25,6 +25,7 @@ use or_io::gta6::hash::name_hash32;
 use or_job::{Cancel, Progress};
 use or_renderer::game_shaders::pack::GamePack;
 
+use super::DrawableSession;
 use crate::state::jobs::{JobKind, JobLog, Outcome as Ended, RunningJob, Then};
 
 /// The bytes one effect container is read to while an install's archive is searched for them.
@@ -154,11 +155,11 @@ pub(crate) enum Status {
     },
 }
 
-// ponytail: one session's translations for the whole app, as the effects database is.
-static SHADERS: Mutex<Option<Shaders>> = Mutex::new(None);
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct ShadersCache(Arc<Mutex<Option<Shaders>>>);
 
-fn with<T>(f: impl FnOnce(&mut Shaders) -> T) -> T {
-    let mut held = SHADERS.lock().unwrap_or_else(|p| p.into_inner());
+fn with<T>(drawable: &DrawableSession, f: impl FnOnce(&mut Shaders) -> T) -> T {
+    let mut held = drawable.shaders.0.lock().unwrap_or_else(|p| p.into_inner());
     f(held.get_or_insert_with(Shaders::default))
 }
 
@@ -169,6 +170,7 @@ fn stopped() -> String {
 /// Keep the `SGD5` container `bytes`, read at `base` of `archive`, as a place programs are read from.
 // ponytail: opens the container a second time beside the effects read; one open when it shows.
 pub(in crate::state) fn add_source(
+    drawable: &DrawableSession,
     archive: &Path,
     base: u64,
     bytes: &[u8],
@@ -183,7 +185,7 @@ pub(in crate::state) fn add_source(
         file,
         whole: true,
     };
-    with(|s| keep(s, vec![Arc::new(source)]));
+    with(drawable, |s| keep(s, vec![Arc::new(source)]));
 }
 
 fn keep(s: &mut Shaders, sources: Vec<Arc<ShaderSource>>) {
@@ -206,8 +208,13 @@ fn keep(s: &mut Shaders, sources: Vec<Arc<ShaderSource>>) {
 /// for others is stopped. `install` is the GTA VI install's `shaders.rpf`, asked for when a job
 /// starts and searched once a session where no container read holds one. `hardware` says whether
 /// the drawing adapter is hardware rather than software.
-pub(crate) fn request(worn: &[Worn], install: impl FnOnce() -> Option<PathBuf>, hardware: bool) {
-    with(|s| {
+pub(crate) fn request(
+    drawable: &DrawableSession,
+    worn: &[Worn],
+    install: impl FnOnce() -> Option<PathBuf>,
+    hardware: bool,
+) {
+    with(drawable, |s| {
         if let Some((input, wanted)) = asked(s, worn, install, hardware) {
             s.running = Some(Running::start(input, wanted));
         }
@@ -836,8 +843,8 @@ fn search(
 
 /// Take what a job that ended found into the session's translations, build their pack, and say
 /// in the job list how it went.
-pub(in crate::state) fn poll(jobs: &mut JobLog) {
-    let said = with(|s| {
+pub(in crate::state) fn poll(drawable: &DrawableSession, jobs: &mut JobLog) {
+    let said = with(drawable, |s| {
         let result = (s.running.as_ref()?.ended.lock())
             .unwrap_or_else(|p| p.into_inner())
             .take()?;
@@ -957,15 +964,15 @@ fn pack_of(s: &Shaders) -> GamePack {
 }
 
 /// The pack of what is translated so far and its number; `None` before a job has ended.
-pub(crate) fn pack() -> Option<(u64, Arc<GamePack>)> {
-    with(|s| s.pack.clone())
+pub(crate) fn pack(drawable: &DrawableSession) -> Option<(u64, Arc<GamePack>)> {
+    with(drawable, |s| s.pack.clone())
 }
 
 /// The pass that draws a geometry whose vertex data is `vertex_data` with the effect whose name
 /// hashes to `hash`, or why the renderer cannot be handed one; `None` before a job has
 /// translated it.
-pub(crate) fn shading(hash: u32, vertex_data: &[u8]) -> Shading {
-    with(|s| shading_in(s, hash, vertex_data))
+pub(crate) fn shading(drawable: &DrawableSession, hash: u32, vertex_data: &[u8]) -> Shading {
+    with(drawable, |s| shading_in(s, hash, vertex_data))
 }
 
 /// [`shading`], of the session `s`.
@@ -981,13 +988,13 @@ fn picked(s: &Shaders, hash: u32, streams: u32) -> Shading {
 }
 
 /// Whether a translation job runs.
-pub(crate) fn running() -> bool {
-    with(|s| s.running.is_some())
+pub(crate) fn running(drawable: &DrawableSession) -> bool {
+    with(drawable, |s| s.running.is_some())
 }
 
 /// Where the effects `hashes` name stand.
-pub(crate) fn status(hashes: &[u32]) -> Status {
-    with(|s| status_of(s, hashes))
+pub(crate) fn status(drawable: &DrawableSession, hashes: &[u32]) -> Status {
+    with(drawable, |s| status_of(s, hashes))
 }
 
 fn status_of(s: &Shaders, hashes: &[u32]) -> Status {
@@ -1014,10 +1021,12 @@ fn status_of(s: &Shaders, hashes: &[u32]) -> Status {
 }
 
 /// The translation while it runs, as the job list draws it.
-pub(in crate::state) fn job() -> Option<RunningJob> {
-    with(|s| {
+pub(in crate::state) fn job(drawable: &DrawableSession) -> Option<RunningJob> {
+    with(drawable, |s| {
         let running = s.running.as_ref()?;
-        let ended = (running.ended.lock())
+        let ended = running
+            .ended
+            .lock()
             .unwrap_or_else(|p| p.into_inner())
             .is_some();
         (!ended).then(|| RunningJob {
@@ -1031,12 +1040,8 @@ pub(in crate::state) fn job() -> Option<RunningJob> {
 }
 
 /// Ask the translation to stop; its end is said by [`poll`].
-pub(in crate::state) fn stop() {
-    with(|s| {
-        if let Some(running) = &s.running {
-            running.cancel.set();
-        }
-    });
+pub(in crate::state) fn stop(drawable: &DrawableSession) {
+    with(drawable, |s| s.running.iter().for_each(|r| r.cancel.set()));
 }
 
 impl crate::state::AppState {

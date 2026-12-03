@@ -133,9 +133,10 @@ impl AppState {
         let building = Arc::new(Building::default());
         let stage = Arc::clone(&building);
         let session = self.gta6.script.clone();
+        let rpf9 = self.gta6.rpf9.clone();
         let work = move |progress: &Progress| {
             let built = super::guarded(|| {
-                build::build(&session.build, &archive, &folder, &stage, progress)
+                build::build(&session.build, &rpf9, &archive, &folder, &stage, progress)
             });
             match built {
                 Ok(Ok(_)) => script.again(&session, &asked, progress),

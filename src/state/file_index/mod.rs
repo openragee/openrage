@@ -191,7 +191,7 @@ impl Root {
         self.walk.is_some()
     }
 
-    fn start(&mut self, source: Source) {
+    fn start(&mut self, rpf9: crate::state::rpf::Rpf9Session, source: Source) {
         let previous = self.walked.then(|| Arc::clone(&self.listing));
         let root = self.path.clone();
         // A first walk takes the index kept from the last run, if one was, and checks it.
@@ -221,7 +221,7 @@ impl Root {
                     cancel: stop,
                 };
                 // A GTA VI install's archives open only with the keys of its own build.
-                let provider = gta6_provider(&root).unwrap_or(provider);
+                let provider = gta6_provider(&rpf9, &root).unwrap_or(provider);
                 tracing::info!(root = %root.display(), "a file index walk began");
                 walk_disk(&walk, provider, previous);
                 let ms = began.elapsed().as_millis();
@@ -763,7 +763,10 @@ fn walk_disk(
 
 /// The GTA VI session the first RPF9 archive below `root` opens with, `None` where there is none
 /// or no key is held; it waits for the names, so only a walk's worker asks.
-fn gta6_provider(root: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
+fn gta6_provider(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    root: &Path,
+) -> Option<Arc<dyn RpfCryptoProvider>> {
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
@@ -771,7 +774,7 @@ fn gta6_provider(root: &Path) -> Option<Arc<dyn RpfCryptoProvider>> {
             if path.is_dir() {
                 folders.push(path);
             } else if ends_rpf(&entry.file_name().to_string_lossy()) && is_rpf9(&path) {
-                return super::rpf_archive_open::gta6_crypto(&path);
+                return super::rpf_archive_open::gta6_crypto(rpf9, &path);
             }
         }
     }
@@ -892,9 +895,10 @@ impl AppState {
             } else {
                 Some(Source::Disk(self.keys.provider()))
             };
+            let rpf9 = self.gta6.rpf9.clone();
             let root = &mut self.find.file_index.roots[at];
             match source {
-                Some(source) => root.start(source),
+                Some(source) => root.start(rpf9, source),
                 None => root.settle_empty(),
             }
         }
@@ -963,8 +967,9 @@ mod tests {
         const WHAT: &str = "a GTA VI row is found by the name hash its table states";
         const ARCHIVES: usize = 8;
         let build_root = std::env::var_os("OPENRAGE_GTA6_BUILD").map(PathBuf::from);
+        let rpf9 = crate::state::rpf::Rpf9Session::default();
         let (Some(build_root), Ok(keys)) =
-            (build_root, crate::state::rpf9_scan::rpf9_table::keys())
+            (build_root, crate::state::rpf9_scan::rpf9_table::keys(&rpf9))
         else {
             or_test_support::skip_install(WHAT, "set OPENRAGE_GTA6_BUILD and OPENRAGE_GTA6_KEYS");
             return;

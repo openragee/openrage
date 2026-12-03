@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use glam::Vec3;
 use or_job::{Cancel, Progress};
@@ -163,6 +163,9 @@ pub struct Viewer {
     /// Where the camera stood the frame before, and how many times it jumped from there.
     last_eye: Option<Vec3>,
     pub jumps: usize,
+    sky: sky::SkyCache,
+    water: water::WaterCache,
+    ground: water::GroundCache,
 }
 
 impl Default for Viewer {
@@ -211,6 +214,9 @@ impl Default for Viewer {
             stale: [0; 2],
             last_eye: None,
             jumps: 0,
+            sky: sky::SkyCache::default(),
+            water: water::WaterCache::default(),
+            ground: water::GroundCache::default(),
         }
     }
 }
@@ -237,11 +243,12 @@ impl PickStanding {
     }
 }
 
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::world) struct ViewerCache(Arc<Mutex<Viewer>>);
+
 /// The viewer, locked: the screen draws from it and the render bridge asks it what draws.
-// ponytail: one viewer for the whole app, of the install it was last opened on.
-pub fn viewer() -> MutexGuard<'static, Viewer> {
-    static VIEWER: LazyLock<Mutex<Viewer>> = LazyLock::new(Mutex::default);
-    VIEWER.lock().unwrap_or_else(|p| p.into_inner())
+pub(crate) fn viewer(world: &crate::state::gta6::world::WorldSession) -> MutexGuard<'_, Viewer> {
+    world.viewer.0.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 impl Viewer {
@@ -256,6 +263,9 @@ impl Viewer {
             camera: self.camera.clone(),
             lod_scale: self.lod_scale,
             hour: self.hour,
+            sky: self.sky.clone(),
+            water: self.water.clone(),
+            ground: self.ground.clone(),
             ..Self::default()
         };
         self.start(false);
@@ -503,7 +513,11 @@ impl Viewer {
             self.aspect,
         );
         world.look(eye, self.distance_scale(), sight);
-        if let Some(tables) = self.root.as_deref().and_then(sky::tables) {
+        if let Some(tables) = self
+            .root
+            .as_deref()
+            .and_then(|root| sky::tables(&self.sky, root))
+        {
             world.set_fade(stream::fade_of(&tables.visual_settings));
         }
         // The groups the world-state data has on at this hour and these modes, unless the person chose them.

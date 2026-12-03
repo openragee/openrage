@@ -36,33 +36,38 @@ pub(crate) fn state_parts(table: std::collections::HashMap<String, Vec<String>>)
     let _ = STATED.set(table);
 }
 
-static PARTS: Mutex<BTreeMap<PathBuf, Arc<Vec<Part>>>> = Mutex::new(BTreeMap::new());
+type PartsMap = BTreeMap<PathBuf, Arc<Vec<Part>>>;
 
-fn held() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<Vec<Part>>>> {
-    PARTS
+#[derive(Clone, Default)]
+pub(super) struct WeaponPartsCache(Arc<Mutex<PartsMap>>);
+
+fn held(drawable: &super::DrawableSession) -> MutexGuard<'_, PartsMap> {
+    drawable
+        .weapon_parts
+        .0
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The parts kept for the weapon the scanned body at `path` is; `None` for any other body.
-pub(crate) fn of(path: &Path) -> Option<Arc<Vec<Part>>> {
-    held().get(path).cloned()
+pub(crate) fn of(drawable: &super::DrawableSession, path: &Path) -> Option<Arc<Vec<Part>>> {
+    held(drawable).get(path).cloned()
 }
 
 /// Read and keep the parts of `read`, the body at `path` of `archive`, where its skeleton offers a
 /// point and the archive's names are kept; a body opened again keeps what this read finds.
 pub(in crate::state) fn keep(
-    install: &crate::state::gta6::install::InstallSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     path: &Path,
     archive: &Path,
     read: &Resource,
 ) {
-    let parts = crate::state::rpf9_scan::scanned_skeleton(path)
+    let parts = crate::state::rpf9_scan::scanned_skeleton(&gta6.rpf9, path)
         .ok()
         .zip(crate::state::gta6_resource::drawable_of(read, None))
         .filter(|(skeleton, _)| !points(skeleton, Mat4::IDENTITY).is_empty())
         .map(|(skeleton, drawable)| {
-            let labels = crate::state::gta6_names::labels(install, archive);
+            let labels = crate::state::gta6_names::labels(&gta6.install, archive);
             let Ok(file) = File::open(archive) else {
                 return Vec::new();
             };
@@ -75,8 +80,8 @@ pub(in crate::state) fn keep(
         })
         .unwrap_or_default();
     match parts.is_empty() {
-        true => held().remove(path),
-        false => held().insert(path.to_path_buf(), Arc::new(parts)),
+        true => held(&gta6.drawable).remove(path),
+        false => held(&gta6.drawable).insert(path.to_path_buf(), Arc::new(parts)),
     };
 }
 

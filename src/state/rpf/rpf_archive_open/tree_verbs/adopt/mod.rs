@@ -121,7 +121,12 @@ pub(super) fn reopened(
 
 /// Make the tree `doc` the copy `written` at `out`, named for it; false, the tree left as it was,
 /// where the copy holds no entry of a row's path.
-pub(super) fn become_copy(doc: &mut Document, written: Reopened, out: &Path) -> bool {
+pub(super) fn become_copy(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    doc: &mut Document,
+    written: Reopened,
+    out: &Path,
+) -> bool {
     let DocPayload::Rpf(rpf) = &mut doc.payload else {
         return false;
     };
@@ -150,7 +155,7 @@ pub(super) fn become_copy(doc: &mut Document, written: Reopened, out: &Path) -> 
     }
     rpf.session = session;
     if let Some(from) = &doc.path {
-        crate::state::rpf_archive_open::tree_open::follow_copy(doc.id, from, out);
+        crate::state::rpf_archive_open::tree_open::follow_copy(rpf9, doc.id, from, out);
     }
     doc.path = Some(out.to_path_buf());
     if let Some(stem) = out.file_stem().and_then(|s| s.to_str()) {

@@ -10,14 +10,15 @@ use or_world_gta6::day::{read_day, DayTables};
 const ARCHIVE: &str = "common.rpf";
 
 type Read = Arc<OnceLock<Arc<DayTables>>>;
+type HeldList = Vec<(PathBuf, Read)>;
 
-// ponytail: read again each session, about a second; kept beside the world index if it shows.
-static HELD: Mutex<Vec<(PathBuf, Read)>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(super) struct SkyCache(Arc<Mutex<HeldList>>);
 
 /// The day's tables of the install at `root`, read once on a worker and held: `None` until they are read, and where the install states none.
-pub fn tables(root: &Path) -> Option<Arc<DayTables>> {
+pub(super) fn tables(cache: &SkyCache, root: &Path) -> Option<Arc<DayTables>> {
     let archive = root.join(ARCHIVE);
-    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+    let mut held = cache.0.lock().unwrap_or_else(|p| p.into_inner());
     let slot = match held.iter().find(|(path, _)| *path == archive) {
         Some((_, slot)) => Arc::clone(slot),
         None => {

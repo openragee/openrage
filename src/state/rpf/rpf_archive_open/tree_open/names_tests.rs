@@ -118,9 +118,10 @@ fn rows_of_a_real_archive_opened_from_the_tree_are_named_by_their_rows() {
     const WHAT: &str = "gta6 tree row names";
     const ROWS: usize = 3;
     let build = (std::env::var_os(BUILD_ENV).map(PathBuf::from)).filter(|p| p.is_dir());
+    let rpf9 = crate::state::rpf::Rpf9Session::default();
     let keys = build
         .as_ref()
-        .and_then(|_| crate::state::rpf9_scan::rpf9_table::keys().ok());
+        .and_then(|_| crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok());
     let (Some(build), Some(keys)) = (build, keys) else {
         let why = format_args!("set OPENRAGE_GTA6_KEYS and {BUILD_ENV}");
         or_test_support::skip_install(WHAT, why);

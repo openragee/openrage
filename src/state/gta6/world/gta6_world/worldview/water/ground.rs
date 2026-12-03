@@ -28,21 +28,25 @@ const BODY_LIMIT: u64 = 16 << 20;
 // stream the tiles by the grid's radius at their own size if a shore needs the metre.
 const KEPT: u32 = 128;
 
-type Read = Arc<OnceLock<Option<Arc<WaterGround>>>>;
-
 /// What [`held`] keeps: each install's root and its slot, empty while it is read.
 pub(super) type Slots<T> = Mutex<Vec<(PathBuf, Arc<OnceLock<Option<Arc<T>>>>)>>;
 
-static HELD: Mutex<Vec<(PathBuf, Read)>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::world::gta6_world::worldview) struct GroundCache(
+    Arc<Slots<WaterGround>>,
+);
 
 /// The ground under the water of the install at `root`, read once on a worker and held: `None` until it is read, and where the install's tables give none or it does not read.
-pub fn ground(root: &Path) -> Option<Arc<WaterGround>> {
-    held(&HELD, root, "the ground under the water", read)
+pub(in crate::state::gta6::world::gta6_world::worldview) fn ground(
+    cache: &GroundCache,
+    root: &Path,
+) -> Option<Arc<WaterGround>> {
+    held(&cache.0, root, "the ground under the water", read)
 }
 
 /// What `read` makes of the install at `root`, read once on a worker and held in `slots`: `None` until it is read, and where it does not read.
 pub(super) fn held<T: Send + Sync + 'static>(
-    slots: &'static Slots<T>,
+    slots: &Slots<T>,
     root: &Path,
     what: &'static str,
     read: fn(&Path, &GtaViKeys) -> Result<T, String>,
@@ -92,8 +96,8 @@ pub(super) fn reading<T>(slots: &Slots<T>, root: &Path) -> bool {
 }
 
 /// Whether the ground under the water of the install at `root` was asked for and is still being read.
-pub fn ground_reading(root: &Path) -> bool {
-    reading(&HELD, root)
+pub(super) fn ground_reading(cache: &GroundCache, root: &Path) -> bool {
+    reading(&cache.0, root)
 }
 
 /// The grid the document `entry` of the install at `root` states.

@@ -114,7 +114,7 @@ impl AppState {
                     .ok_or_else(|| {
                         tr!("This document has no file, so it holds no GTA VI skeleton.")
                     })?;
-                crate::state::rpf9_scan::scanned_skeleton(&path)?.bones
+                crate::state::rpf9_scan::scanned_skeleton(&self.gta6.rpf9, &path)?.bones
             }
             _ => Vec::new(),
         };

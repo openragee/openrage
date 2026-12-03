@@ -177,9 +177,10 @@ fn each_neutral_verb_answers_of_a_gta5_install_what_gta5s_own_verb_answers() {
     let (printed, _, ok) = world(&config, &["find", &game, "TOWN", "--neutral"]);
     assert!(ok, "{printed}");
     let lines: Vec<&str> = printed.lines().collect();
-    assert_eq!(lines[0], "`TOWN`: 1 map(s)");
+    assert_eq!(lines[0], "Find `TOWN`");
+    assert_eq!(lines[1], "  Map: 1");
     assert!(
-        lines[1].starts_with("  map       m_town  0x") && lines[1].ends_with("  places 2"),
+        lines[2].contains("map") && lines[2].contains("m_town") && lines[2].contains("0x"),
         "{printed}"
     );
 

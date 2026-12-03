@@ -19509,3 +19509,12 @@ msgstr "水的已声明限制：水面平静，因为游戏在着色器之外移
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "未提供给水的内容：游戏模拟铺下的泡沫与潮湿、吹在波纹上的风，以及穿过雾的阳光"
+
+msgid "Named place"
+msgstr "命名地点"
+
+msgid "Placed object"
+msgstr "已放置对象"
+
+msgid "What was typed reads as no place and no hash"
+msgstr "输入的内容既不是地点也不是哈希值"

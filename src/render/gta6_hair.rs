@@ -408,7 +408,7 @@ fn collect_color_overrides(
 ) -> HashMap<u32, u32> {
     let mut map = HashMap::new();
     let mut ingest = |vals: &[u32]| {
-        for pair in vals.chunks_exact(2) {
+        for pair in vals.as_chunks::<2>().0 {
             if pair[0] != 0 && pair[1] != 0 {
                 map.insert(pair[0], pair[1]);
             }

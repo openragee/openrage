@@ -24,12 +24,14 @@ Records, plans and specifications: what is decided, what comes next, and the des
 - [Clothing_Tool_Design.md](direction/Clothing_Tool_Design.md): where a clothing and ped-component tool lives.
 - [Wardrobe_Parity.md](direction/Wardrobe_Parity.md): what each clothing tool does that the Wardrobe does, will do or leaves out, and what a project costs a clothing creator.
 - [Shader_Pipeline_Design.md](direction/Shader_Pipeline_Design.md): how the original compiled shaders run natively on each OS.
+- [Mod_Loader_Architecture.md](direction/Mod_Loader_Architecture.md): comparative analysis of RAGE mod loaders, cross-platform architecture evaluation, `or-loader` design, verified engine seams, and format coverage.
 
 ## Reference
 
 Contracts that code is written against, and the map of the tree.
 
 - [Crate_Reference.md](reference/Crate_Reference.md): where each crate and part of the app sits, the rules between them and their traps.
+- [Mod_Standard.md](reference/Mod_Standard.md): the vendor-neutral OpenRage Mod Standard (`openrage-mod/1`) for package layout, `mod.json`, `load_order.json`, VFS layers, and `oml-report.json`.
 - [CLI_Server_Protocol.md](reference/CLI_Server_Protocol.md): the wire contract of `openrage-cli serve`, with a Go client, [openrage_client.go](reference/openrage_client.go).
 - [MCP_Server.md](reference/MCP_Server.md): `openrage-cli mcp`, the server an AI agent drives OpenRage through, how a client is given it and its tools.
 - [Plan_Document.md](reference/Plan_Document.md): the JSON a build's plan is written as, which `openrage-cli wardrobe plan` prints.

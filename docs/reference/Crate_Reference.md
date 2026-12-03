@@ -2762,6 +2762,8 @@ and refuses by name (`Unbound`) a program the renderer has nothing to give. Ever
 `rdna` assembles its input from the encodings' field layouts and none reads a game file.
 For these the crate depends on `or-io`'s `gta6` feature, and `or-cli` depends on the crate.
 
+**or-loader** implements the OpenRage Mod Standard (`openrage-mod/1`, [Mod_Standard.md](Mod_Standard.md)) and its runtime mod loader ([Mod_Loader_Architecture.md](../direction/Mod_Loader_Architecture.md)). `crates/tools/or-loader/src/core/` is pure cross-platform Rust with no OS dependencies (manifest parsing with legacy `openrage-gta6-mod` and LML `install.xml` fallback, target gating, Kahn topological load-order resolution, indexed O(1) VFS over `data/`, `stream/`, and `files/`, Scaleform `.gfx`/`.swf` validation and PS5-to-Xbox symbol rewriting, root-preserving path rewriting, and `oml-report.json`). `crates/tools/or-loader/src/win/` holds the Windows `or_loader.dll` runtime hooks (`fiPackfile` vtable with `Size64` and `GetFileSize`, Scaleform `URLBuilder::BuildURL` vtable, and build-independent Win32/DirectStorage PE32+ IAT + COM hooks). `crates/tools/or-loader/src/main.rs` builds `openrage-loader`, providing cross-platform `check <game-dir>` validation on every OS and suspended DLL injection (`--game`, `--engine`) on Windows.
+
 **xtask** is the repository's own tasks, run as `cargo xtask <task>` (an alias
 in `.cargo/config.toml`): the chunked formatter, the encoding and provenance
 lints, the pre-commit hook and its installer, the test tiers' environment and

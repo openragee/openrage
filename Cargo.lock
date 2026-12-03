@@ -3249,6 +3249,8 @@ dependencies = [
 name = "or-loader"
 version = "0.2.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tempfile",
  "windows-sys 0.59.0",
 ]

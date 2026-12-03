@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    // The loader is a Windows library: on any other target the crate is empty and needs no stubs.
+    // Winmm proxy stubs are generated on Windows targets only; `core` builds on every platform.
     if env::var_os("CARGO_CFG_WINDOWS").is_none() {
         return;
     }

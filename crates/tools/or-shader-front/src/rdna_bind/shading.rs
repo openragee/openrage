@@ -480,16 +480,6 @@ const CHECKED_ON_SOFTWARE: u64 = 800_000;
 // first frame; a three-layer one of 7,746 and 2,152, the largest that draws, is under it.
 const PIXEL_CHECKED_ON_SOFTWARE: u64 = 17_000_000;
 
-/// Whether the stages bound here are drawn by a hardware adapter, as the program that draws them said.
-// ponytail: one switch a process; stages bound before a device is made anew on another kind of
-// adapter are not bound again. Hand the kind to `feed` if a session ever changes adapters.
-static DRAWN_BY_HARDWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Says whether the adapter that draws is a hardware one: a stage past what the software adapter draws is refused only where it is not.
-pub fn drawn_by_hardware(hardware: bool) {
-    DRAWN_BY_HARDWARE.store(hardware, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// Whether a stage is refused for its size: past what the software adapter draws, where that adapter draws it.
 fn unchecked(hardware: bool, mesh: bool, stores: u32, branches: u32) -> bool {
     !hardware && past_the_software_adapter(mesh, stores, branches)
@@ -856,8 +846,9 @@ fn one_entry(module: &mut naga::Module, group: u32, binding: u32) -> bool {
 
 /// `lowered`, a program of a model's shading pass, with what fills each of its bindings; the
 /// pixel stage's bindings are moved to group 1, and each stage's arrays to the group two above
-/// its own, since a device binds no array beside a constant buffer. `table` is the program's own variable table and
-/// `effect` the first table of the effect that runs it.
+/// its own, since a device binds no array beside a constant buffer. `table` is the program's own variable table,
+/// `effect` the first table of the effect that runs it, and `hardware` whether the drawing adapter
+/// is hardware rather than software (a stage past what the software adapter draws is refused only when false).
 // The object's matrix is told by shape: the one buffer of 64-byte elements a mesh program binds
 // that the effect's own table names.
 pub fn feed(
@@ -865,8 +856,9 @@ pub fn feed(
     lowered: Lowered,
     table: &Sgd5Table,
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<Stage, Unfed> {
-    feed_noting(native, lowered, table, effect).map(|(stage, _)| stage)
+    feed_noting(native, lowered, table, effect, hardware).map(|(stage, _)| stage)
 }
 
 /// [`feed`], with what it did to the stage's buffers to hold it to a device with default limits.
@@ -875,8 +867,9 @@ pub fn feed_noting(
     lowered: Lowered,
     table: &Sgd5Table,
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<(Stage, Fitted), Unfed> {
-    fed(native, lowered, table, effect, None, false)
+    fed(native, lowered, table, effect, None, false, hardware)
 }
 
 /// [`feed`] for a program of a pass that bakes a table a lighting pass reads, or that draws a
@@ -887,8 +880,9 @@ pub fn feed_table(
     lowered: Lowered,
     table: &Sgd5Table,
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<Stage, Unfed> {
-    fed(native, lowered, table, effect, None, true).map(|(stage, _)| stage)
+    fed(native, lowered, table, effect, None, true, hardware).map(|(stage, _)| stage)
 }
 
 /// [`feed`] for a device that gives a stage `budget`: where the bindings the editor leaves at
@@ -900,8 +894,17 @@ pub fn feed_within(
     table: &Sgd5Table,
     effect: &Sgd5Table,
     budget: &Budget,
+    hardware: bool,
 ) -> Result<(Stage, Fitted), Unfed> {
-    fed(native, lowered, table, effect, Some(budget), false)
+    fed(
+        native,
+        lowered,
+        table,
+        effect,
+        Some(budget),
+        false,
+        hardware,
+    )
 }
 
 /// Why [`feed`] refuses a stage of `native` whose lowering binds `resources`, where its program and
@@ -1019,6 +1022,7 @@ fn fed(
     effect: &Sgd5Table,
     merging: Option<&Budget>,
     baked: bool,
+    hardware: bool,
 ) -> Result<(Stage, Fitted), Unfed> {
     // First, so that a caller that asked it before the optimiser ran is told the same.
     if let Some(why) = refused(native, &lowered.resources, table, effect, baked) {
@@ -1316,7 +1320,6 @@ fn fed(
         }
     }
     let (stores, branches) = stores_and_branches(&module);
-    let hardware = DRAWN_BY_HARDWARE.load(std::sync::atomic::Ordering::Relaxed);
     if !unguarded() && unchecked(hardware, mesh, stores, branches) {
         return Err(Unfed::Unchecked(stores, branches));
     }
@@ -1521,7 +1524,14 @@ mod tests {
                 intersections: Vec::new(),
                 region: None,
             };
-            feed(&bare_mesh(), lowered, &program(), &Sgd5Table::default()).map(|_| ())
+            feed(
+                &bare_mesh(),
+                lowered,
+                &program(),
+                &Sgd5Table::default(),
+                false,
+            )
+            .map(|_| ())
         };
         assert_eq!(fed(BTreeMap::new()), Ok(()));
         assert_eq!(
@@ -1598,13 +1608,13 @@ mod tests {
             resources: vec![resource(0x05, 0, super::super::forward::FRAME_SCALE)],
             ..Sgd5Table::default()
         };
-        let deferred =
-            feed(&native, lowered(), &table, &Sgd5Table::default()).expect("deferred pixel feeds");
+        let deferred = feed(&native, lowered(), &table, &Sgd5Table::default(), false)
+            .expect("deferred pixel feeds");
         assert_eq!(
             deferred.feeds[0].feed,
             Feed::Stated(super::super::forward::frame_scale_at_rest())
         );
-        let lit = feed_table(&native, lowered(), &table, &Sgd5Table::default())
+        let lit = feed_table(&native, lowered(), &table, &Sgd5Table::default(), false)
             .expect("lighting pixel feeds");
         assert_eq!(
             lit.feeds[0].feed,

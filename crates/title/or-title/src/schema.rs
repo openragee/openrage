@@ -1,8 +1,10 @@
-//! Where the editor and the CLI find the metadata schema snapshot: the
-//! variable, then the user's configuration directory, then, from a source
-//! tree only, the shared store beside the checkout.
+//! Where the editor and the CLI find and install the metadata host: mined
+//! parser names, GTA VI's names snapshot, and the default schema snapshot
+//! (the variable, then the user's configuration directory, then, from a source
+//! tree only, the shared store beside the checkout).
 
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 /// Names a snapshot file, or `none` to run with no schema.
 pub const SCHEMA_ENV: &str = "OPENRAGE_SCHEMA";
@@ -29,6 +31,16 @@ pub const GTA6_CONFIG_SNAPSHOT: &str = "gta6_schema_snapshot.bin";
 
 /// GTA VI's snapshot in the shared store, of the same shape as [`STORE_FILE`].
 pub const GTA6_STORE_FILE: &str = "or-meta/v3/gta6_schema_snapshot.bin";
+
+/// The subfolder under the user's configuration directory holding GTA VI's mined names table.
+pub const MINED_NAMES_DIR: &str = "gta6_names";
+
+/// Where the mined parser-names table sits under `config_dir`.
+pub fn mined_names_path(config_dir: &Path) -> PathBuf {
+    config_dir
+        .join(MINED_NAMES_DIR)
+        .join(or_io::meta::binary::ragepar_names::RESOLVED_NAMES_FILE)
+}
 
 /// ⚠ A word, not an empty value: PowerShell deletes a variable assigned `""`,
 /// so an empty-string convention would silently mean "unset".
@@ -121,6 +133,58 @@ fn gta6_candidates(
     paths
 }
 
+/// Initialise the metadata host once per process, in the fixed order its
+/// singletons require:
+///
+/// 1. Register the mined parser-names file via
+///    [`or_io::meta::binary::ragepar_names::load_from`] before anything can
+///    resolve [`or_io::meta::binary::ragepar_names::installed`] or build the
+///    default hash index.
+/// 2. Discover and install GTA VI's names snapshot via
+///    [`or_io::meta::install_names_snapshot`].
+/// 3. Discover and install the default schema snapshot via
+///    [`or_io::meta::install_snapshot`].
+///
+/// `config_dir` is evaluated only on the first call, so repeat lookups (such as
+/// per-frame UI calls) allocate nothing.
+pub fn init_meta_host(
+    config_dir: impl FnOnce() -> Option<PathBuf>,
+) -> &'static or_io::meta::SchemaLibrary {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        let config = config_dir();
+        let mined = config.as_deref().map(mined_names_path);
+        install_meta_host(config.as_deref(), mined.as_deref());
+    });
+    or_io::meta::default_library()
+}
+
+fn install_meta_host(config_dir: Option<&Path>, mined_names_file: Option<&Path>) {
+    if let Some(path) = mined_names_file {
+        or_io::meta::binary::ragepar_names::load_from(path);
+    }
+    if let Some(path) = find_gta6_snapshot(config_dir) {
+        if let Err(error) = or_io::meta::install_names_snapshot(&path) {
+            tracing::warn!(
+                path = %path.display(),
+                %error,
+                "GTA VI's schema snapshot is unusable"
+            );
+        }
+    }
+    let Some(path) = find_snapshot(config_dir) else {
+        tracing::info!("no metadata schema snapshot found; field names read as hashes");
+        return;
+    };
+    if let Err(error) = or_io::meta::install_snapshot(&path) {
+        tracing::warn!(
+            path = %path.display(),
+            %error,
+            "the schema snapshot is unusable; field names read as hashes"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,5 +207,88 @@ mod tests {
             Path::new(STORE_FILE).parent(),
             "one shape, one directory"
         );
+    }
+
+    #[test]
+    fn mined_names_path_lives_under_gta6_names_folder() {
+        let config = PathBuf::from("C:/cfg");
+        assert_eq!(
+            mined_names_path(&config),
+            config
+                .join(MINED_NAMES_DIR)
+                .join(or_io::meta::binary::ragepar_names::RESOLVED_NAMES_FILE)
+        );
+    }
+
+    #[test]
+    fn init_meta_host_registers_mined_names_and_snapshots_in_order_once() {
+        use or_io::meta::binary::hash_index::{default_hash_index, title_names};
+        use or_io::meta::schema::{SchemaLibrary, StructDef};
+
+        let dir = tempfile::tempdir().expect("scratch config dir");
+        let mined_name = "or_title_meta_host_test_name";
+        let mined_hash = or_io::string_hash(mined_name.as_bytes());
+        let mined_file = mined_names_path(dir.path());
+        std::fs::create_dir_all(mined_file.parent().expect("parent")).expect("create dir");
+        std::fs::write(&mined_file, format!("0x{mined_hash:08x}\t{mined_name}\n"))
+            .expect("write mined names");
+
+        let make_lib = |struct_name: &str| {
+            let mut lib = SchemaLibrary::new();
+            lib.insert_struct(StructDef {
+                name: struct_name.to_string(),
+                base: None,
+                abstract_: false,
+                simple: true,
+                fields: Vec::new(),
+                source_path: String::new(),
+            });
+            or_io::meta::encode_snapshot(&lib).expect("encode snapshot")
+        };
+        std::fs::write(
+            dir.path().join(CONFIG_SNAPSHOT),
+            make_lib("OrTitleTestDefaultStruct"),
+        )
+        .expect("write default snapshot");
+        std::fs::write(
+            dir.path().join(GTA6_CONFIG_SNAPSHOT),
+            make_lib("OrTitleTestGta6Struct"),
+        )
+        .expect("write gta6 snapshot");
+
+        let first = init_meta_host(|| Some(dir.path().to_path_buf()));
+        let second = init_meta_host(|| panic!("meta host bootstrap must run only once"));
+        assert!(std::ptr::eq(first, second));
+
+        assert_eq!(
+            default_hash_index().lookup(mined_hash),
+            Some(mined_name),
+            "mined parser names must be registered before the hash index is built"
+        );
+
+        let schema_env_unset = std::env::var(SCHEMA_ENV)
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true);
+        let gta6_env_unset = std::env::var(GTA6_SCHEMA_ENV)
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true);
+        if schema_env_unset {
+            assert!(first.structs.contains_key("OrTitleTestDefaultStruct"));
+            if gta6_env_unset {
+                assert!(or_io::meta::names_library()
+                    .is_some_and(|l| l.structs.contains_key("OrTitleTestGta6Struct")));
+                let _guard = title_names();
+                let idx = default_hash_index();
+                assert_eq!(
+                    idx.lookup(or_io::literal_string_hash(b"OrTitleTestGta6Struct")),
+                    Some("OrTitleTestGta6Struct")
+                );
+                assert_eq!(
+                    idx.lookup(or_io::literal_string_hash(b"OrTitleTestDefaultStruct")),
+                    Some("OrTitleTestDefaultStruct")
+                );
+                assert_eq!(idx.lookup(mined_hash), Some(mined_name));
+            }
+        }
     }
 }

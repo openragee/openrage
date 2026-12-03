@@ -1547,14 +1547,14 @@ fn fed_pair(
         };
         if !metal {
             let (fed, done) =
-                shading::feed_noting(native, lowered, table, effect).map_err(unfed)?;
+                shading::feed_noting(native, lowered, table, effect, false).map_err(unfed)?;
             notes.extend(metal::fed_notes(word, &done));
             return Ok::<_, String>(fed);
         }
         // The renderer draws a mesh program lowered to a vertex stage with no vertex buffer.
         let budget = metal::metal_budget(stage, 0);
         let (fed, done) =
-            shading::feed_within(native, lowered, table, effect, &budget).map_err(unfed)?;
+            shading::feed_within(native, lowered, table, effect, &budget, false).map_err(unfed)?;
         notes.extend(metal::fit_notes(word, &done, &budget, &fed.module));
         Ok(fed)
     };

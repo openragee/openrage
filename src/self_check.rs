@@ -977,11 +977,11 @@ fn describe_panic(payload: Box<dyn std::any::Any + Send>) -> String {
 /// A `RenderBridge` over a `wgpu` device with no surface behind it.
 pub(crate) fn headless_bridge() -> Result<crate::render::RenderBridge, String> {
     let (device, queue) = headless_gpu()?;
-    Ok(crate::render::RenderBridge::new(
-        device,
-        queue,
-        wgpu::TextureFormat::Rgba8UnormSrgb,
-    ))
+    let hardware = device.adapter_info().device_type != wgpu::DeviceType::Cpu;
+    Ok(
+        crate::render::RenderBridge::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb)
+            .with_hardware_adapter(hardware),
+    )
 }
 
 /// A `wgpu` device and queue with no surface behind them.
@@ -998,7 +998,6 @@ fn headless_gpu() -> Result<(std::sync::Arc<wgpu::Device>, std::sync::Arc<wgpu::
     }));
     let adapter = or_renderer::instance::headless_adapter(&instance)?;
     tracing::info!(backend = ?adapter.get_info().backend, adapter = %adapter.get_info().name, "the self-check's device");
-    or_cli::gta6_drawn_by_hardware(adapter.get_info().device_type != wgpu::DeviceType::Cpu);
 
     let adapter_features = adapter.features();
     let mut required_features = wgpu::Features::empty();

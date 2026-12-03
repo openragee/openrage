@@ -480,7 +480,7 @@ impl RenderBridge {
         self.frame_world_shaded(shaded);
         // ⚠ Asked again: a frame that did not prepare is drawn in Material.
         let shaded = self.world_shaded();
-        self.mode = if shaded {
+        self.frame.mode = if shaded {
             ShadingMode::Shaded
         } else {
             self.world_plain_mode()
@@ -501,7 +501,7 @@ impl RenderBridge {
         self.upload_arrived_models(feed, &budgets, (taken, time, more));
 
         let camera = feed.camera();
-        let (width, height) = self.desired_size;
+        let (width, height) = self.frame.desired_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let view_proj = camera.view_proj(aspect);
         // What is picked is laid out again with its tint, as anything that changed on the device is.

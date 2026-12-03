@@ -183,7 +183,7 @@ fn a_shaded_frame_of_the_games_programs_is_seen_as_the_bytes_their_last_program_
     let (device, queue) = (Arc::new(device), Arc::new(queue));
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut bridge = RenderBridge::new(Arc::clone(&device), Arc::clone(&queue), format);
-    bridge.desired_size = (SIDE, SIDE);
+    bridge.frame.desired_size = (SIDE, SIDE);
     bridge.renderer.resize(&device, SIDE, SIDE);
     assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
     let mut fed = wall();
@@ -247,7 +247,7 @@ fn a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote() {
     let mut bridge = RenderBridge::new(Arc::clone(&device), Arc::clone(&queue), format);
     bridge.renderer.resize(&device, SIDE, SIDE);
     assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
-    let pack = bridge.game_pack.clone().expect("the pack is read");
+    let pack = bridge.game_scene.pack.clone().expect("the pack is read");
     // A square that fills the view of the camera a viewport begins with, drawn by the game's `default` effect with no map of its own.
     let corners = [[-9.0f32, -9.0], [9.0, -9.0], [9.0, 9.0], [-9.0, 9.0]];
     let square = Drawn {
@@ -266,7 +266,7 @@ fn a_drawable_in_shaded_is_seen_as_the_bytes_the_games_last_program_wrote() {
     (bridge.renderer)
         .prepare_deferred(&device, &queue, &pack, &[(square, material)])
         .expect("the frame of one drawable prepares");
-    bridge.mode = ShadingMode::Shaded;
+    bridge.frame.mode = ShadingMode::Shaded;
     let camera = or_renderer::OrbitCamera {
         pitch: std::f32::consts::FRAC_PI_2 - 0.3,
         ..or_renderer::OrbitCamera::default()
@@ -310,7 +310,7 @@ fn a_shaded_world_is_handed_what_casts_into_its_view_from_out_of_sight() {
     let (device, queue) = (Arc::new(device), Arc::new(queue));
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut bridge = RenderBridge::new(Arc::clone(&device), Arc::clone(&queue), format);
-    bridge.desired_size = (SIDE, SIDE);
+    bridge.frame.desired_size = (SIDE, SIDE);
     bridge.renderer.resize(&device, SIDE, SIDE);
     assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
     // The wall ahead, and the same model 12 m behind the camera, on the sun's side of the first cascade: out of the camera's sight, and across the light from what it sees.

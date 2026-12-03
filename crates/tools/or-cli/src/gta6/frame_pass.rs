@@ -86,19 +86,21 @@ pub fn gta6_table_program(file: &Sgd5File, table: Gta6Table) -> Result<FrameProg
 
 /// The pixel stage of a pass that bakes a table: the inflated container `pixel` translated and
 /// linked to `producer`, a vertex stage that covers the target and gives, as its parameters in
-/// order, what the program reads of each slot it takes; `table` is the program's own and
-/// `effect` the first table of the effect that runs it.
+/// order, what the program reads of each slot it takes; `table` is the program's own,
+/// `effect` the first table of the effect that runs it, and `hardware` whether the drawing
+/// adapter is hardware rather than software.
 pub fn translate_gta6_table_pass(
     producer: &mut naga::Module,
     pixel: &[u8],
     table: &Sgd5Table,
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<Stage, String> {
     let native = rdna_bind::native(pixel).map_err(|why| why.to_string())?;
     let lowered =
         rdna_bind::kept::lower(&native, &BTreeSet::new()).map_err(|why| said("pixel", &why))?;
     let mut stage =
-        feed_table(&native, lowered, table, effect).map_err(|why| said("pixel", &why))?;
+        feed_table(&native, lowered, table, effect, hardware).map_err(|why| said("pixel", &why))?;
     let slots = (native.program.inputs.iter())
         .map(|input| u32::from(input.slot))
         .collect();
@@ -136,19 +138,22 @@ pub fn gta6_post_programs<'f>(
 
 /// A pass that draws a step of the frame after its lighting, of the inflated containers
 /// `vertex` and `pixel`, translated and linked, with what fills each binding; `tables` are the
-/// programs' own and `effects` the first table of the effect that runs each. `Err` says why the
-/// renderer cannot be handed it.
+/// programs' own, `effects` the first table of the effect that runs each, and `hardware` whether
+/// the drawing adapter is hardware rather than software. `Err` says why the renderer cannot be
+/// handed it.
 pub fn translate_gta6_draw_step(
     vertex: &[u8],
     pixel: &[u8],
     tables: [&Sgd5Table; 2],
     effects: [&Sgd5Table; 2],
+    hardware: bool,
 ) -> Result<Gta6FramePass, String> {
     let native = |container: &[u8]| rdna_bind::native(container).map_err(|why| why.to_string());
     let (first, second) = (native(vertex)?, native(pixel)?);
     let stage = |native: &rdna_bind::Native, at: usize, word: &str| -> Result<Stage, String> {
         let lowered = lighting::lower(native, tables[at]).map_err(|why| said(word, &why))?;
-        feed_table(native, lowered, tables[at], effects[at]).map_err(|why| said(word, &why))
+        feed_table(native, lowered, tables[at], effects[at], hardware)
+            .map_err(|why| said(word, &why))
     };
     let (mut vertex, mut pixel) = (stage(&first, 0, "vertex")?, stage(&second, 1, "pixel")?);
     // The pixel program reads each parameter at the register the two stages' signature gives it.
@@ -182,16 +187,21 @@ pub fn gta6_step_program<'f>(file: &'f Sgd5File, name: &str) -> Result<&'f Sgd5P
 }
 
 /// The compute program of the inflated container `compute` translated as a step of the frame,
-/// with what fills each binding; `table` is the program's own. `Err` says why the renderer
-/// cannot be handed it.
-pub fn translate_gta6_compute_step(compute: &[u8], table: &Sgd5Table) -> Result<Stage, String> {
+/// with what fills each binding; `table` is the program's own, and `hardware` whether the
+/// drawing adapter is hardware rather than software. `Err` says why the renderer cannot be
+/// handed it.
+pub fn translate_gta6_compute_step(
+    compute: &[u8],
+    table: &Sgd5Table,
+    hardware: bool,
+) -> Result<Stage, String> {
     let native = rdna_bind::native(compute).map_err(|why| why.to_string())?;
     if native.program.kind != or_shader_front::dxil::ShaderKind::Compute {
         return Err("it is no compute program".to_string());
     }
     let lowered = lighting::lower(&native, table).map_err(|why| said("compute", &why))?;
     // No effect's table tells a material's constants from the frame's here: the program's own.
-    feed_table(&native, lowered, table, table).map_err(|why| said("compute", &why))
+    feed_table(&native, lowered, table, table, hardware).map_err(|why| said("compute", &why))
 }
 
 fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
@@ -200,7 +210,8 @@ fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
 
 /// The lighting pass of the inflated containers `vertex` and `pixel` translated, with what
 /// fills each binding; `tables` are the programs' own and `effects` the first table of the
-/// effect that runs each. The pass lights the pixels `lights` says and discards the rest.
+/// effect that runs each. The pass lights the pixels `lights` says and discards the rest;
+/// `hardware` says whether the drawing adapter is hardware rather than software.
 /// `Err` says why the renderer cannot be handed it.
 pub fn translate_gta6_frame_pass(
     vertex: &[u8],
@@ -208,16 +219,17 @@ pub fn translate_gta6_frame_pass(
     tables: [&Sgd5Table; 2],
     effects: [&Sgd5Table; 2],
     lights: &Lights,
+    hardware: bool,
 ) -> Result<Gta6FramePass, String> {
     let native = |container: &[u8]| rdna_bind::native(container).map_err(|why| why.to_string());
     let (first, second) = (native(vertex)?, native(pixel)?);
     let lowered = lighting::lower(&second, tables[1]).map_err(|why| said("pixel", &why))?;
-    let mut pixel =
-        feed(&second, lowered, tables[1], effects[1]).map_err(|why| said("pixel", &why))?;
+    let mut pixel = feed(&second, lowered, tables[1], effects[1], hardware)
+        .map_err(|why| said("pixel", &why))?;
     let lowered =
         rdna_bind::kept::lower(&first, &BTreeSet::new()).map_err(|why| said("vertex", &why))?;
-    let mut vertex =
-        feed(&first, lowered, tables[0], effects[0]).map_err(|why| said("vertex", &why))?;
+    let mut vertex = feed(&first, lowered, tables[0], effects[0], hardware)
+        .map_err(|why| said("vertex", &why))?;
     let linked = link::link(
         std::sync::Arc::make_mut(&mut vertex.module),
         std::sync::Arc::make_mut(&mut pixel.module),
@@ -278,7 +290,7 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
         );
     };
     // As the app binds for a hardware adapter: no stage is refused for its size.
-    or_shader_front::rdna_bind::shading::drawn_by_hardware(true);
+    let hardware = true;
     let offset = crate::rpf::parse_offset(offset)?;
     let file = std::fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
     let (_, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
@@ -292,7 +304,7 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
         let stream = bytes.get(program.stream.clone());
         let inflated = stream.and_then(|stream| program.inflate(stream).ok());
         let inflated = inflated.ok_or("the program does not inflate")?;
-        let stage = translate_gta6_compute_step(&inflated, &program.variables)?;
+        let stage = translate_gta6_compute_step(&inflated, &program.variables, hardware)?;
         return said_stage("compute", &stage, folder.as_deref(), &name);
     }
     if let Some(name) = post {
@@ -306,7 +318,7 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
             return Err("a program does not inflate".to_string());
         };
         let tables = [&vertex.variables, &pixel.variables];
-        let pass = translate_gta6_draw_step(&a, &b, tables, [effect, effect])?;
+        let pass = translate_gta6_draw_step(&a, &b, tables, [effect, effect], hardware)?;
         said_stage("vertex", &pass.vertex, folder.as_deref(), &name)?;
         return said_stage("pixel", &pass.pixel, folder.as_deref(), &name);
     }
@@ -322,8 +334,8 @@ pub(crate) fn cmd_scan_frame_pass(args: &[String]) -> Result<(), String> {
     let started = std::time::Instant::now();
     let tables = [&vertex.variables, &pixel.variables];
     let lights = Lights::of(kind as u32, &LIT_KINDS);
-    let pass =
-        translate_gta6_frame_pass(&a, &b, tables, [screen, lit], &lights).inspect_err(|_| {
+    let pass = translate_gta6_frame_pass(&a, &b, tables, [screen, lit], &lights, hardware)
+        .inspect_err(|_| {
             // What the pixel stage picks by a number, for the binding a refusal is about.
             let lowered = rdna_bind::native(&b)
                 .ok()

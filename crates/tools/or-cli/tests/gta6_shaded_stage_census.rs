@@ -206,8 +206,9 @@ fn translate_effect(bytes: &[u8], file: &Sgd5File, effect: &Sgd5Effect, tally: &
         }
         seen.insert(first.at);
         let stage = pixels.entry(pixel.at).or_insert_with(|| {
-            let stage =
-                guarded(|| translate_gta6_pixel_stage(&fragment, &pixel.variables, parameters));
+            let stage = guarded(|| {
+                translate_gta6_pixel_stage(&fragment, &pixel.variables, parameters, false)
+            });
             (tally.entry(("own", "pixel")).or_default())
                 .count(stage.as_ref().map(|_| ()).map_err(Clone::clone));
             stage
@@ -218,8 +219,9 @@ fn translate_effect(bytes: &[u8], file: &Sgd5File, effect: &Sgd5Effect, tally: &
                 .or_default() += 1;
             continue;
         };
-        let pass =
-            guarded(|| translate_gta6_mesh_stage(&mesh, &first.variables, parameters, stage));
+        let pass = guarded(|| {
+            translate_gta6_mesh_stage(&mesh, &first.variables, parameters, stage, false)
+        });
         draws |= pass.is_ok();
         (tally.entry(("own", "vertex")).or_default()).count(pass.map(|_| ()));
     }

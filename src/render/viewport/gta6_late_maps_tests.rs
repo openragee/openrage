@@ -50,7 +50,7 @@ fn a_surface_whose_pass_is_built_draws_by_it_while_its_map_is_still_decoded() {
         wgpu::TextureFormat::Rgba8UnormSrgb,
     );
     // Nothing a driver compiled is read from, or kept in, the configuration's folder.
-    bridge.gta6_pipelines = Default::default();
+    bridge.gta6.pipelines = Default::default();
     bridge.renderer.resize(&device, 64, 64);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let stage =
@@ -80,21 +80,21 @@ fn a_surface_whose_pass_is_built_draws_by_it_while_its_map_is_still_decoded() {
         }))
     };
     for _ in 0..4000 {
-        bridge.gta6_own = bridge.prepare_gta6_meshlets_of(read);
-        if bridge.gta6_building.is_none() {
+        bridge.gta6.own = bridge.prepare_gta6_meshlets_of(read);
+        if bridge.gta6.building.is_none() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let own = bridge.gta6_own.clone().expect("a drawable");
+    let own = bridge.gta6.own.clone().expect("a drawable");
     let own = own.expect("drawn by its own pass while its map is decoded");
     assert_eq!((own.drawn, own.rest, own.why), (1, 0, None));
     let scene = bridge.renderer.gta6_scene().expect("a scene");
     assert_eq!((scene.drawn(), scene.waiting.len()), (1, 0));
     // It waits for the map, and was prepared once.
-    assert!(bridge.gta6_decoding);
-    assert_eq!(bridge.gta6_maps.prepares, 1);
-    assert!(!bridge.gta6_maps.all_in, "a map is still decoded");
+    assert!(bridge.gta6.decoding);
+    assert_eq!(bridge.gta6.maps.prepares, 1);
+    assert!(!bridge.gta6.maps.all_in, "a map is still decoded");
     let refused = pollster::block_on(validation.pop()).map(|e| e.to_string());
     assert_eq!(refused, None);
 }

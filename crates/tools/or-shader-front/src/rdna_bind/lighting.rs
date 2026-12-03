@@ -565,7 +565,7 @@ mod tests {
         let names = [VIEW_LIGHTING, LIGHTS, FRAME_RECORD, DIRECTIONAL_LIGHT];
         let (native, table) = exporting(&LIGHTING, &names);
         let none = Sgd5Table::default();
-        let stage = feed(&native, lowered(OCCLUSION), &table, &none)
+        let stage = feed(&native, lowered(OCCLUSION), &table, &none, false)
             .expect("a lighting stage is fed whole");
         let feeds: Vec<Feed> = stage.feeds.into_iter().map(|fed| fed.feed).collect();
         assert_eq!(feeds[0], Feed::Frame(Frame::ViewLighting));
@@ -574,29 +574,30 @@ mod tests {
         assert_eq!(feeds[3], Feed::Frame(Frame::DirectionalLight));
         // One channel fewer of the second target is no lighting pass, and no pass the frame knows.
         let (other, table) = exporting(&[(9, 0), (0, 15), (1, 1)], &names);
-        let fed = feed(&other, lowered(OCCLUSION), &table, &none);
+        let fed = feed(&other, lowered(OCCLUSION), &table, &none, false);
         assert_eq!(fed.err(), Some(Unfed::Targets));
         // A name the table does not state is refused by that name.
         let other = [VIEW_LIGHTING, LIGHTS, FRAME_RECORD, UNSTATED];
         let (native, table) = exporting(&LIGHTING, &other);
-        let fed = feed(&native, lowered(OCCLUSION), &table, &none);
+        let fed = feed(&native, lowered(OCCLUSION), &table, &none, false);
         assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
         // A pass that bakes a table is fed whatever one target it writes, and only when asked.
         let (bake, table) = exporting(&[(0, 15)], &[UNSTATED; 4]);
-        let fed = crate::rdna_bind::shading::feed_table(&bake, lowered(OCCLUSION), &table, &none);
+        let fed =
+            crate::rdna_bind::shading::feed_table(&bake, lowered(OCCLUSION), &table, &none, false);
         assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
         let (bake, table) = exporting(&[(0, 3)], &[LIGHTS; 4]);
         assert_eq!(
-            feed(&bake, lowered(OCCLUSION), &table, &none).err(),
+            feed(&bake, lowered(OCCLUSION), &table, &none, false).err(),
             Some(Unfed::Targets)
         );
         // The occlusion's strength is a lighting pass's to read: a lit forward one is refused it,
         // and a lighting pass is refused a place of the record nothing states.
         let (forward, table) = exporting(&[(9, 0), (0, 15), (1, 15)], &names);
-        let fed = feed(&forward, lowered(OCCLUSION), &table, &none);
+        let fed = feed(&forward, lowered(OCCLUSION), &table, &none, false);
         assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
         let (native, table) = exporting(&LIGHTING, &names);
-        let fed = feed(&native, lowered("cb0_[4].x"), &table, &none);
+        let fed = feed(&native, lowered("cb0_[4].x"), &table, &none, false);
         assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
     }
 
@@ -696,7 +697,8 @@ mod tests {
     fn a_compute_program_is_fed_what_the_frame_keeps_and_one_of_an_unstated_name_is_not() {
         let (native, table, lowered) = computing([METER_CONSTANTS, BINS, MEANS]);
         // A compute program is a step of the frame whether or not a caller says it bakes.
-        let stage = feed(&native, lowered, &table, &table).expect("a compute program is fed");
+        let stage =
+            feed(&native, lowered, &table, &table, false).expect("a compute program is fed");
         let feeds: Vec<Feed> = (stage.feeds.iter()).map(|fed| fed.feed.clone()).collect();
         let kept = |hash| Feed::Frame(Frame::Kept(hash));
         assert_eq!(feeds, [kept(METER_CONSTANTS), kept(BINS), kept(MEANS)]);
@@ -710,7 +712,7 @@ mod tests {
         assert!(text.contains("@compute"), "{text}");
         // A texture it writes under a name nothing states is refused by that name.
         let (native, table, lowered) = computing([METER_CONSTANTS, BINS, UNSTATED]);
-        let fed = feed(&native, lowered, &table, &table);
+        let fed = feed(&native, lowered, &table, &table, false);
         assert_eq!(fed.err(), Some(Unfed::Unlit(UNSTATED)));
         // The frame without its surfaces' colours is at rest: the meter's constants state none.
         assert_eq!(rest_of(0xE714_702C), Some(Rest::Noughts));

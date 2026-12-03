@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{PoisonError, RwLock};
 
 use naga::back::hlsl;
 use naga::ShaderStage;
@@ -48,10 +48,66 @@ const MOST: hlsl::ShaderModel = hlsl::ShaderModel::V6_6;
 /// The features a device is asked for where its adapter has them, to be handed a kept stage.
 pub(super) const FEATURES: wgpu::Features = wgpu::Features::PASSTHROUGH_SHADERS;
 
-static FOLDER: OnceLock<PathBuf> = OnceLock::new();
-/// The file whose being there says that the device refused a stage compiled here, named by its
-/// adapter, driver and compiler.
-static MARK: OnceLock<PathBuf> = OnceLock::new();
+struct FolderState {
+    folder: Option<PathBuf>,
+    /// The file whose being there says that the device refused a stage compiled here, named by its
+    /// adapter, driver and compiler.
+    mark: Option<PathBuf>,
+}
+
+struct FolderSlot(RwLock<FolderState>);
+
+impl FolderSlot {
+    const fn new() -> Self {
+        Self(RwLock::new(FolderState {
+            folder: None,
+            mark: None,
+        }))
+    }
+
+    fn set(&self, folder: PathBuf) {
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        if state.folder.as_ref() == Some(&folder) {
+            return;
+        }
+        state.folder = Some(folder);
+        state.mark = None;
+    }
+
+    fn folder(&self) -> Option<PathBuf> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .folder
+            .clone()
+    }
+
+    fn mark(&self) -> Option<PathBuf> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .mark
+            .clone()
+    }
+
+    fn mark_for(&self, folder: &Path, adapter: &str, compiler: &str) -> PathBuf {
+        let named = hex(&digest(&[MIRRORED, adapter, compiler]));
+        let mark = folder.join(format!("refused-{named}"));
+        let cached = self
+            .0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .mark
+            .as_ref()
+            == Some(&mark);
+        if !cached {
+            self.0.write().unwrap_or_else(PoisonError::into_inner).mark = Some(mark.clone());
+        }
+        mark
+    }
+}
+
+static STATE: FolderSlot = FolderSlot::new();
 static REFUSED: AtomicBool = AtomicBool::new(false);
 static PARTS: AtomicU64 = AtomicU64::new(0);
 
@@ -62,9 +118,9 @@ thread_local! {
     static OFF: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Keep the compiled stages in `folder`; the first call of a process decides.
+/// Keep the compiled stages in `folder`.
 pub(super) fn keep_in(folder: PathBuf) {
-    let _ = FOLDER.set(folder);
+    STATE.set(folder);
 }
 
 /// Whether a device of `backend` with `features` is handed stages compiled here.
@@ -123,8 +179,8 @@ pub(super) fn without<T, E>(build: impl FnOnce() -> Result<T, E>) -> Result<T, E
     OFF.with(|off| off.set(false));
     if built.is_ok() {
         REFUSED.store(true, Ordering::Relaxed);
-        if let Some(mark) = MARK.get() {
-            store(mark, b"");
+        if let Some(mark) = STATE.mark() {
+            store(&mark, b"");
         }
         tracing::warn!("the device refuses Direct3D 12 stages compiled here: passes are compiled by wgpu until its driver or the compiler changes");
     }
@@ -144,16 +200,13 @@ fn dxil_of(
     if !used_on(info.backend, device.features()) {
         return None;
     }
-    let folder = FOLDER.get()?;
+    let folder = STATE.folder()?;
     let dxc = dxc::compiler()?;
     let adapter = format!(
         "{} {:x}:{:x} {} {}",
         info.name, info.vendor, info.device, info.driver, info.driver_info
     );
-    let mark = MARK.get_or_init(|| {
-        let named = hex(&digest(&[MIRRORED, adapter.as_str(), dxc.identity()]));
-        folder.join(format!("refused-{named}"))
-    });
+    let mark = STATE.mark_for(&folder, &adapter, dxc.identity());
     if mark.exists() {
         REFUSED.store(true, Ordering::Relaxed);
         return None;

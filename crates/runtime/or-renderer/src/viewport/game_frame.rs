@@ -17,18 +17,18 @@ impl ViewportRenderer {
         )],
     ) -> Result<(usize, Vec<(String, String)>), String> {
         use crate::game_shaders::deferred::{
-            hdr_target, ldr_target, DeferredScene, DepthViews, FramePasses, GBuffer, Inputs,
-            ReflectionTarget, HDR_FORMAT,
+            hdr_target, ldr_target, DepthViews, FramePasses, GBuffer, Inputs, ReflectionTarget,
+            HDR_FORMAT,
         };
-        if self.deferred.is_none() {
-            let gbuffer = GBuffer::new(device, self.width, self.height);
-            let depth = DepthViews::of(self.depth_view.texture());
-            let hdr = hdr_target(device, self.width, self.height);
+        if self.deferred.frame.is_none() {
+            let gbuffer = GBuffer::new(device, self.targets.width, self.targets.height);
+            let depth = DepthViews::of(self.targets.depth_view.texture());
+            let hdr = hdr_target(device, self.targets.width, self.targets.height);
             let ldr = ldr_target(
                 device,
                 self.colour_format.remove_srgb_suffix(),
-                self.width,
-                self.height,
+                self.targets.width,
+                self.targets.height,
             );
             let reflection = ReflectionTarget::new(device, REFLECTION_WIDTH, REFLECTION_LEVELS);
             let passes = FramePasses::new(
@@ -47,8 +47,8 @@ impl ViewportRenderer {
             )
             .map_err(|e| e.to_string())?;
             let mut passes = passes;
-            passes.set_sky_textures(self.sky_textures.clone());
-            self.deferred = Some(DeferredFrame {
+            passes.set_sky_textures(self.env.sky_textures.clone());
+            self.deferred.frame = Some(DeferredFrame {
                 passes,
                 gbuffer,
                 depth,
@@ -64,8 +64,8 @@ impl ViewportRenderer {
         self.rebind_deferred(device, queue);
         // Water reads the lit frame behind it and how far that lies, which are made as the frame is drawn
         let has_water = surfaces.iter().any(|(_, m)| is_water(m));
-        self.refracts = has_water;
-        self.refraction_stale = false;
+        self.deferred.refracts = has_water;
+        self.deferred.refraction_stale = false;
         let dressed;
         let surfaces = if has_water {
             dressed = self.dress_water(device, queue, surfaces);
@@ -73,16 +73,12 @@ impl ViewportRenderer {
         } else {
             surfaces
         };
-        let scene = DeferredScene::prepare(
-            device,
-            queue,
-            pack,
-            &mut self.deferred_pipelines,
-            HDR_FORMAT,
-            surfaces,
-        );
+        let scene = self
+            .deferred
+            .pipelines
+            .prepare(device, queue, pack, HDR_FORMAT, surfaces);
         let report = scene.report();
-        self.deferred_scene = Some(scene);
+        self.deferred.scene = Some(scene);
         Ok(report)
     }
 
@@ -100,9 +96,10 @@ impl ViewportRenderer {
         crate::game_shaders::mesh::Material,
     )> {
         use crate::game_shaders::stand_in::constant_view;
-        let size = (self.width, self.height);
+        let size = self.size();
         let frame = self
             .deferred
+            .frame
             .as_mut()
             .expect("the frame is made before its water is dressed");
         let refraction = frame
@@ -163,7 +160,7 @@ impl ViewportRenderer {
                 image.srgb,
             )
         };
-        let maps = &self.water_textures;
+        let maps = &self.env.water_textures;
         if let Some(bump) = &maps.bump {
             inputs.push(("StaticBumpSampler", uploaded(bump)));
         }
@@ -190,36 +187,29 @@ impl ViewportRenderer {
 
     /// Whether the scene holds water that reads a copy of the frame made before the targets were made anew, so that it is to be prepared again.
     pub fn deferred_needs_prepare(&self) -> bool {
-        self.refraction_stale
+        self.deferred.refraction_stale
     }
 
     /// Take the deferred scene away.
     pub fn clear_deferred(&mut self) {
-        self.refracts = false;
-        self.refraction_stale = false;
-        self.deferred_scene = None;
-        let (gbuffer, blended, shadow, fog) = &mut self.deferred_pipelines;
-        for cache in [gbuffer, blended, shadow, fog] {
-            cache.forget_textures();
-        }
+        self.deferred.refracts = false;
+        self.deferred.refraction_stale = false;
+        self.deferred.scene = None;
+        self.deferred.pipelines.forget_textures();
     }
 
     pub fn has_deferred(&self) -> bool {
-        self.deferred_scene.is_some()
+        self.deferred.scene.is_some()
     }
 
     /// Forget what was built for the deferred passes, such as pipelines the device refused or ones made for another pack.
     pub fn reset_deferred_pipelines(&mut self) {
-        self.refracts = false;
-        self.refraction_stale = false;
-        self.deferred_pipelines = Default::default();
-        self.deferred = None;
-        self.deferred_scene = None;
+        self.deferred = DeferredResources::default();
     }
 
     /// Make the deferred passes read the targets again where they were made anew.
     fn rebind_deferred(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let Some(frame) = self.deferred.as_mut().filter(|frame| frame.stale) else {
+        let Some(frame) = self.deferred.frame.as_mut().filter(|frame| frame.stale) else {
             return;
         };
         frame.passes.bind(
@@ -248,8 +238,8 @@ impl ViewportRenderer {
         let _ = self.collect_gpu_times(device);
         self.rebind_deferred(device, queue);
         let sky = self.sky();
-        let revision = self.day_revision;
-        let Some(frame) = self.deferred.as_mut() else {
+        let revision = self.env.day_revision;
+        let Some(frame) = self.deferred.frame.as_mut() else {
             return;
         };
         if frame.reflection_of != Some(revision) {
@@ -272,7 +262,7 @@ impl ViewportRenderer {
     pub(super) fn sky(&self) -> crate::game_shaders::sky::Sky {
         use crate::game_shaders::lighting::View;
         use crate::game_shaders::sky::Sky;
-        let Some(day) = &self.day else {
+        let Some(day) = &self.env.day else {
             return Sky::new(&Default::default(), Vec3::Z, Vec3::ZERO);
         };
         let lighting = day.lighting(&View {
@@ -299,42 +289,46 @@ impl ViewportRenderer {
         &crate::game_shaders::deferred::DeferredScene,
     )> {
         match mode {
-            ShadingMode::Shaded => self.deferred.as_ref().zip(self.deferred_scene.as_ref()),
+            ShadingMode::Shaded => self
+                .deferred
+                .frame
+                .as_ref()
+                .zip(self.deferred.scene.as_ref()),
             _ => None,
         }
     }
 
     /// The colour of the sun and of the ambient light the game's passes are lit by; a clear day until set.
     pub fn set_game_light(&mut self, sun_colour: Vec3, ambient: Vec3) {
-        self.game_light = (sun_colour, ambient);
+        self.lighting.game_light = (sun_colour, ambient);
     }
 
     /// The colour of the sun and of the ambient light the game's passes are lit by.
     pub fn game_light(&self) -> (Vec3, Vec3) {
-        self.game_light
+        self.lighting.game_light
     }
 
     /// The way towards the sun the game's passes are lit from; none puts it over the camera's shoulder.
     /// Draw the game's own sky of the moment of the day where nothing else is drawn, in place of the background colour; it needs the passes of the game and a moment of the day.
     pub fn set_sky_background(&mut self, on: bool) {
-        self.sky_background = on;
+        self.env.sky_background = on;
     }
 
     /// Whether the sun's shadow is cast and received by the game's passes; on until set.
     pub fn set_shadows(&mut self, on: bool) {
-        self.shadows = on;
+        self.lighting.shadows = on;
     }
 
     /// Whether the sun's shadow is cast and received by the game's passes.
     pub fn shadows(&self) -> bool {
-        self.shadows
+        self.lighting.shadows
     }
 
     /// What the cycle of the day gives the cascades of the sun's shadow over a world; the split as it is where no day is set.
     pub(crate) fn cycle_shadow(&self) -> crate::world::shadow::CycleShadow {
         use crate::world::shadow::{CycleShadow, CASCADE0_SCALE, DISTANCE_MULTIPLIER, SOFTNESS};
         let none = CycleShadow::default();
-        (self.day.as_ref()).map_or(none, |day| CycleShadow {
+        (self.env.day.as_ref()).map_or(none, |day| CycleShadow {
             distance: day.keyframe.get_or(DISTANCE_MULTIPLIER, none.distance),
             cascade0: day.keyframe.get_or(CASCADE0_SCALE, none.cascade0),
             softness: day.keyframe.get_or(SOFTNESS, none.softness),
@@ -344,7 +338,7 @@ impl ViewportRenderer {
     /// What the frame gives a program that draws what blends in a world, each by its sampler's name: the map of what is reflected, and the map of the sun's shadow where one is `cast`.
     // ⚠ The fog's rays have no map here: a program that reads one reads the stand-in of a map nothing gives.
     pub(crate) fn forward_maps(&self, cast: bool) -> Vec<(&'static str, wgpu::TextureView)> {
-        let Some(frame) = &self.deferred else {
+        let Some(frame) = &self.deferred.frame else {
             return Vec::new();
         };
         let mut maps = vec![("ReflectionSampler", frame.reflection.view().clone())];
@@ -360,12 +354,12 @@ impl ViewportRenderer {
         engine: &crate::game_shaders::engine::EngineConstants,
     ) -> Vec<(&'static str, Vec<f32>)> {
         use crate::game_shaders::deferred::{lighting_values, Screen, OF_THE_SCREEN};
-        let Some(frame) = &self.deferred else {
+        let Some(frame) = &self.deferred.frame else {
             return Vec::new();
         };
         let screen = Screen {
-            width: self.width,
-            height: self.height,
+            width: self.targets.width,
+            height: self.targets.height,
             near: camera.near,
             far: camera.far,
             reflection_levels: frame.reflection.levels(),
@@ -379,54 +373,40 @@ impl ViewportRenderer {
 
     /// Whether the sky is what shows where nothing is drawn.
     pub(super) fn shows_sky(&self, deferred: &DeferredFrame) -> bool {
-        self.sky_background && self.day.is_some() && deferred.passes.has_sky()
+        self.env.sky_background && self.env.day.is_some() && deferred.passes.has_sky()
     }
 
     pub fn set_game_sun(&mut self, towards: Option<Vec3>) {
-        self.game_sun = towards;
+        self.lighting.game_sun = towards;
     }
 
     /// The seconds of the game's clock a frame of the game's programs is fed; none leaves the timer where a drawable alone has it.
     pub fn set_game_seconds(&mut self, seconds: Option<f32>) {
-        self.game_seconds = seconds;
+        self.env.game_seconds = seconds;
     }
 
     /// The game's clock the frames are drawn at, in seconds; nought where a host set none.
     pub(crate) fn game_clock(&self) -> f32 {
-        self.game_seconds.unwrap_or(0.0)
+        self.env.game_seconds.unwrap_or(0.0)
     }
 
     /// The moment of the day the game's passes are lit by, with the sun, the ambient light and the fog the game's own day gives it; none lights them by the colours and the sun set above.
     pub fn set_day(&mut self, day: Option<crate::game_shaders::lighting::Day>) {
-        self.day = day;
-        self.day_revision += 1;
+        self.env.day = day;
+        self.env.day_revision += 1;
     }
 
     /// The skin matrices of the pose, one for each bone of the palette of the scene; none where there is no pose or no skinned surface.
     fn posed_bones(&self) -> Option<Vec<Mat4>> {
-        let scene = self.deferred_scene.as_ref()?;
-        if self.skin.is_empty() || scene.palette().is_empty() {
-            return None;
-        }
-        Some(
-            scene
-                .palette()
-                .iter()
-                .map(|bone| {
-                    self.skin
-                        .get(usize::from(*bone))
-                        .copied()
-                        .unwrap_or(Mat4::IDENTITY)
-                })
-                .collect(),
-        )
+        let scene = self.deferred.scene.as_ref()?;
+        self.skinning.posed_bones(scene.palette())
     }
 
     /// Draw the skinned surfaces of the game's passes in the pose `skin` gives, one skin matrix for each bone of the skeleton; an empty pose draws them at rest.
     ///
     /// ⚠ Not a change of the targets: `take_dirty` says the colour texture was made again, which its owner registers anew, and a pose changes every frame of a clip.
     pub fn set_skin(&mut self, skin: Vec<Mat4>) {
-        self.skin = skin;
+        self.skinning.matrices = skin;
     }
 
     /// The constants the game's shaders read, from the camera of this frame.
@@ -437,7 +417,7 @@ impl ViewportRenderer {
     ) -> crate::game_shaders::engine::EngineConstants {
         let projection =
             perspective_reverse_z_rh(camera.fov_y, aspect.max(0.0001), camera.near, camera.far);
-        let lighting = self.day.as_ref().map(|day| {
+        let lighting = self.env.day.as_ref().map(|day| {
             day.lighting(&crate::game_shaders::lighting::View {
                 camera_height: camera.eye().z,
                 projection,
@@ -448,26 +428,26 @@ impl ViewportRenderer {
             world: Mat4::IDENTITY,
             view: camera.view(),
             projection,
-            sun_direction: self.game_sun.unwrap_or_else(|| {
+            sun_direction: self.lighting.game_sun.unwrap_or_else(|| {
                 crate::game_shaders::mesh::light_towards(
                     camera.eye(),
                     camera.target,
                     OrbitCamera::WORLD_UP,
                 )
             }),
-            sun_colour: self.game_light.0,
-            ambient: self.game_light.1,
+            sun_colour: self.lighting.game_light.0,
+            ambient: self.lighting.game_light.1,
             lighting,
             bones: self.posed_bones(),
-            screen: [self.width as f32, self.height as f32],
-            seconds: self.game_seconds,
+            screen: [self.targets.width as f32, self.targets.height as f32],
+            seconds: self.env.game_seconds,
         }
     }
 
     /// The background as a target written through [`Self::colour_display_view`] takes it: such a view does not encode what is written, so a colour of an sRGB target is encoded here.
     pub(super) fn display_background(&self) -> wgpu::Color {
         if !self.colour_format.is_srgb() {
-            return self.background;
+            return self.env.background;
         }
         let encode = |linear: f64| {
             if linear <= 0.003_130_8 {
@@ -477,10 +457,10 @@ impl ViewportRenderer {
             }
         };
         wgpu::Color {
-            r: encode(self.background.r),
-            g: encode(self.background.g),
-            b: encode(self.background.b),
-            a: self.background.a,
+            r: encode(self.env.background.r),
+            g: encode(self.env.background.g),
+            b: encode(self.env.background.b),
+            a: self.env.background.a,
         }
     }
 
@@ -505,7 +485,7 @@ impl ViewportRenderer {
             ),
             None => (engine.sun_colour, engine.sun_direction.z),
         };
-        let (day_fog, ground) = self.day.as_ref().map_or((1.0, glam::Vec3::ONE), |day| {
+        let (day_fog, ground) = self.env.day.as_ref().map_or((1.0, glam::Vec3::ONE), |day| {
             (
                 day.keyframe.get_or("fog_hdr", 1.0),
                 glam::Vec3::new(
@@ -529,7 +509,7 @@ impl ViewportRenderer {
         engine: &crate::game_shaders::engine::EngineConstants,
     ) -> crate::game_shaders::tone::Tone {
         use crate::game_shaders::tone::{Tone, ToneSettings};
-        match (&self.day, &engine.lighting) {
+        match (&self.env.day, &engine.lighting) {
             (Some(day), Some(lighting)) => day.tone(lighting),
             _ => {
                 let lighting = crate::game_shaders::lighting::Lighting {
@@ -553,11 +533,11 @@ impl ViewportRenderer {
         scene: &crate::game_shaders::deferred::DeferredScene,
     ) {
         let engine = self.game_constants(camera, aspect);
-        let occlusion = self.day.as_ref().map_or(0.0, |day| day.occlusion());
+        let occlusion = self.env.day.as_ref().map_or(0.0, |day| day.occlusion());
         scene.update(queue, &engine);
         let screen = crate::game_shaders::deferred::Screen {
-            width: self.width,
-            height: self.height,
+            width: self.targets.width,
+            height: self.targets.height,
             near: camera.near,
             far: camera.far,
             reflection_levels: deferred.reflection.levels(),
@@ -565,11 +545,11 @@ impl ViewportRenderer {
         // Where the sun shines the drawable shades itself: its surfaces are cast from the sun, and the G-buffer keeps what reaches each pixel
         let shadow = scene
             .sphere()
-            .filter(|_| self.shadows)
+            .filter(|_| self.lighting.shadows)
             .and_then(|sphere| deferred.passes.shadow_fit(&engine, sphere));
         // A world is shadowed by the four cascades fitted about what the camera sees, each cast by every entity's own technique.
-        let cascades =
-            (self.world.cascades()).filter(|_| self.shadows && deferred.passes.has_shadow());
+        let cascades = (self.world.cascades())
+            .filter(|_| self.lighting.shadows && deferred.passes.has_shadow());
         if let Some(cascades) = cascades {
             let shadow = cascades.values(camera.eye());
             (deferred.passes).write_shadow_with(queue, &engine, &screen, shadow);
@@ -579,7 +559,7 @@ impl ViewportRenderer {
         }
         let tone = self.tone_of(&engine);
         // A world's exposure is measured from its lit frame by the game's own passes; one drawable alone keeps the exposure worked out for its light.
-        let measured = match self.world.is_fed() && self.day.is_some() {
+        let measured = match self.world.is_fed() && self.env.day.is_some() {
             true => (deferred.passes).write_meter(queue, &engine, &tone, self.game_clock()),
             false => None,
         };
@@ -591,17 +571,17 @@ impl ViewportRenderer {
             (occlusion, measured.is_some()),
         );
         // The lights of a world's models and maps are drawn with the particles', each kind by its pass, where the world is drawn by the game's programs.
-        let of_the_world = self.world.is_fed().then_some(&self.world_lights);
+        let of_the_world = self.world.is_fed().then_some(&self.lighting.world_lights);
         let points = with(
-            &self.point_lights,
+            &self.lighting.point_lights,
             of_the_world.map(|lights| &lights.points[..]),
         );
         let spots = with(
-            &self.spot_lights,
+            &self.lighting.spot_lights,
             of_the_world.map(|lights| &lights.spots[..]),
         );
         let capsules = with(
-            &self.capsule_lights,
+            &self.lighting.capsule_lights,
             of_the_world.map(|lights| &lights.capsules[..]),
         );
         deferred
@@ -613,11 +593,12 @@ impl ViewportRenderer {
         deferred
             .passes
             .write_capsule_lights(queue, &engine, &screen, &capsules);
-        let (look, distant) = &self.distant_lights;
+        let (look, distant) = &self.lighting.distant_lights;
         (deferred.passes).write_distant_lights(queue, &engine, &screen, (*look, distant));
         let glows = of_the_world.and_then(|lights| lights.coronas.as_ref());
         let glows = glows.filter(|(_, glows)| !glows.is_empty());
-        let coronas = (glows.or(self.coronas.as_ref())).map(|(look, c)| (*look, c.as_slice()));
+        let coronas =
+            (glows.or(self.lighting.coronas.as_ref())).map(|(look, c)| (*look, c.as_slice()));
         let coronas = coronas.filter(|(_, c)| !c.is_empty());
         let none = (
             crate::CoronaLook {
@@ -634,14 +615,14 @@ impl ViewportRenderer {
             &engine,
             &screen,
             &self.fog_sky(&engine),
-            &self.fog_volumes,
+            &self.env.fog_volumes,
         );
         {
             let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-gbuffer-pass"),
                 color_attachments: &deferred.gbuffer.attachments(),
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(0.0),
                         store: wgpu::StoreOp::Store,
@@ -670,13 +651,15 @@ impl ViewportRenderer {
                     scene.record_shadow(pass);
                 }),
             }
-            deferred
-                .passes
-                .record_shadow_receive(encoder, &deferred.gbuffer, &self.depth_view);
+            deferred.passes.record_shadow_receive(
+                encoder,
+                &deferred.gbuffer,
+                &self.targets.depth_view,
+            );
             self.gpu_mark(encoder, "shadows");
         }
         // Water reads how far the opaque surfaces lie, where the pass that works that out has no occlusion to give
-        let refracts = self.refracts;
+        let refracts = self.deferred.refracts;
         // The coronas read how far the opaque surfaces lie as well
         let depth_wanted = refracts || has_coronas || self.draws_world_sea();
         deferred
@@ -689,7 +672,7 @@ impl ViewportRenderer {
                 "viewport-lighting-pass",
                 &deferred.hdr,
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                &self.depth_view,
+                &self.targets.depth_view,
                 None,
             );
             deferred.passes.record_lighting(&mut pass, &engine);
@@ -711,14 +694,18 @@ impl ViewportRenderer {
                 "viewport-sky-pass",
                 &deferred.hdr,
                 wgpu::LoadOp::Load,
-                &self.depth_view,
+                &self.targets.depth_view,
                 None,
             );
             deferred.passes.record_sky(&mut pass);
         }
         self.gpu_mark(encoder, "sky");
         // The water's fog gives it its colour before the copy is taken: its own pass lays the colour of the water into the frame where it lies in front of what is opaque, scaled by the light the water takes
-        if let (true, true, Some(sink)) = (self.refracts, scene.has_water(), &deferred.fog_sink) {
+        if let (true, true, Some(sink)) = (
+            self.deferred.refracts,
+            scene.has_water(),
+            &deferred.fog_sink,
+        ) {
             let attachment = |view, load| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
@@ -737,7 +724,7 @@ impl ViewportRenderer {
                     attachment(sink, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
                 ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: None,
                     stencil_ops: None,
                 }),
@@ -762,7 +749,7 @@ impl ViewportRenderer {
                 "viewport-glow-pass",
                 &deferred.hdr,
                 wgpu::LoadOp::Load,
-                &self.depth_view,
+                &self.targets.depth_view,
                 Some(wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
@@ -778,8 +765,8 @@ impl ViewportRenderer {
                 deferred.hdr.texture().as_image_copy(),
                 refraction.texture().as_image_copy(),
                 wgpu::Extent3d {
-                    width: self.width,
-                    height: self.height,
+                    width: self.targets.width,
+                    height: self.targets.height,
                     depth_or_array_layers: 1,
                 },
             );
@@ -792,7 +779,7 @@ impl ViewportRenderer {
                 "viewport-blended-pass",
                 &deferred.hdr,
                 wgpu::LoadOp::Load,
-                &self.depth_view,
+                &self.targets.depth_view,
                 Some(wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
@@ -807,13 +794,13 @@ impl ViewportRenderer {
         }
         self.gpu_mark(encoder, "blended");
         // The fog the particles fill the air with is laid over what blends, testing the depth and leaving the stencil be
-        if !self.fog_volumes.is_empty() {
+        if !self.env.fog_volumes.is_empty() {
             let mut pass = over_the_frame(
                 encoder,
                 "viewport-fog-volume-pass",
                 &deferred.hdr,
                 wgpu::LoadOp::Load,
-                &self.depth_view,
+                &self.targets.depth_view,
                 None,
             );
             deferred.passes.record_fog(&mut pass);
@@ -839,7 +826,7 @@ impl ViewportRenderer {
                     view: if antialiased {
                         &deferred.ldr
                     } else {
-                        &self.colour_display_view
+                        &self.targets.colour_display_view
                     },
                     depth_slice: None,
                     resolve_target: None,
@@ -853,7 +840,7 @@ impl ViewportRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: None,
                     stencil_ops: None,
                 }),
@@ -873,7 +860,7 @@ impl ViewportRenderer {
             let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-antialias-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.colour_display_view,
+                    view: &self.targets.colour_display_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {

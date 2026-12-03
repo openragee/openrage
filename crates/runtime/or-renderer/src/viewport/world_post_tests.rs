@@ -11,7 +11,11 @@ use crate::game_shaders::meter;
 
 /// The stops the frame's meter keeps.
 fn kept_stops(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &ViewportRenderer) -> f32 {
-    let frame = renderer.deferred.as_ref().expect("the frame's passes");
+    let frame = renderer
+        .deferred
+        .frame
+        .as_ref()
+        .expect("the frame's passes");
     let kept = frame.passes.measured_exposure().expect("the pack meters");
     let read = crate::game_shaders::frame::read_back;
     let texel = read(device, queue, kept, meter::EXPOSURE_FORMAT, 1).bytes;
@@ -142,7 +146,11 @@ fn a_world_under_a_day_is_mapped_by_the_composite_pass_which_darkens_its_corners
         renderer.set_sky_background(true);
         renderer.prepare_game_frame(&device, &queue);
         prepared(&device, &queue, &mut renderer, &camera);
-        let frame = renderer.deferred.as_ref().expect("the frame's passes");
+        let frame = renderer
+            .deferred
+            .frame
+            .as_ref()
+            .expect("the frame's passes");
         assert!(frame.passes.composites(), "the pack has the composite pass");
         let pixels = shown(&device, &queue, &renderer, &camera);
         let green = |x: usize, y: usize| f32::from(pixels[4 * (y * 128 + x) + 1]);

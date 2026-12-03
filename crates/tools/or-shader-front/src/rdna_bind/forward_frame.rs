@@ -253,12 +253,19 @@ return vec4<f32>(f32(s25_), f32(cb1_[3].w), f32(cb2_[98].x), f32(cb3_.x));
             lowered("cb0_[114].w"),
             &table,
             &Sgd5Table::default(),
+            false,
         );
         assert_eq!(fed.err(), Some(Unfed::Loop(DIRECTIONAL_LIGHT)));
         // A place of the view's record nothing states (+0x40) is refused by the record's name.
         let names = [VIEW_LIGHTING, CASCADES, FRAME_RECORD, PROBES];
         let (stage, table) = native(&names);
-        let fed = feed(&stage, lowered("cb0_[4].x"), &table, &Sgd5Table::default());
+        let fed = feed(
+            &stage,
+            lowered("cb0_[4].x"),
+            &table,
+            &Sgd5Table::default(),
+            false,
+        );
         assert_eq!(fed.err(), Some(Unfed::Unread(VIEW_LIGHTING)));
     }
 }

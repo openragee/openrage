@@ -106,16 +106,18 @@ pub fn is_gta6_forward_pass(first: &[u8], pixel: &[u8]) -> bool {
 }
 
 /// The pass of the inflated containers `first` and `pixel` translated, with what fills each
-/// binding; the tables are the programs' own, in that order, and `effect` is the first table of
-/// the effect that runs them. `Err` says why the renderer cannot be handed it.
+/// binding; the tables are the programs' own, in that order, `effect` is the first table of
+/// the effect that runs them, and `hardware` whether the drawing adapter is hardware rather than
+/// software. `Err` says why the renderer cannot be handed it.
 pub fn translate_gta6_shading(
     first: &[u8],
     pixel: &[u8],
     tables: [&Sgd5Table; 2],
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<Gta6ShadingPass, String> {
-    let pixel = translate_gta6_pixel_stage(pixel, tables[1], effect)?;
-    translate_gta6_mesh_stage(first, tables[0], effect, &pixel)
+    let pixel = translate_gta6_pixel_stage(pixel, tables[1], effect, hardware)?;
+    translate_gta6_mesh_stage(first, tables[0], effect, &pixel, hardware)
 }
 
 /// The pixel stage of a model's shading pass, which several passes of an effect share: the
@@ -140,11 +142,13 @@ fn said(stage: &str, why: &dyn std::fmt::Display) -> String {
 }
 
 /// The inflated container `pixel` translated as the pixel stage of a shading pass; `table` is
-/// its own and `effect` the first table of the effect that runs it.
+/// its own, `effect` the first table of the effect that runs it, and `hardware` whether the
+/// drawing adapter is hardware rather than software.
 pub fn translate_gta6_pixel_stage(
     pixel: &[u8],
     table: &Sgd5Table,
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<Gta6PixelStage, String> {
     let pixel = native(pixel)?;
     // A forward stage whose blend no effect states is refused before it is lowered, as the
@@ -158,12 +162,12 @@ pub fn translate_gta6_pixel_stage(
     let half_slots = fragment.half_slots.clone();
     let (stage, merged) = match stage_budget(false) {
         Some(budget) => {
-            let (stage, fitted) = feed_within(&pixel, fragment, table, effect, &budget)
+            let (stage, fitted) = feed_within(&pixel, fragment, table, effect, &budget, hardware)
                 .map_err(|why| said("pixel", &why))?;
             (stage, fitted.merged)
         }
         None => (
-            feed(&pixel, fragment, table, effect).map_err(|why| said("pixel", &why))?,
+            feed(&pixel, fragment, table, effect, hardware).map_err(|why| said("pixel", &why))?,
             Vec::new(),
         ),
     };
@@ -176,12 +180,14 @@ pub fn translate_gta6_pixel_stage(
 }
 
 /// The pass whose mesh program is the inflated container `first` and whose pixel stage is
-/// `pixel`; `table` is the mesh program's own.
+/// `pixel`; `table` is the mesh program's own, and `hardware` whether the drawing adapter is
+/// hardware rather than software.
 pub fn translate_gta6_mesh_stage(
     first: &[u8],
     table: &Sgd5Table,
     effect: &Sgd5Table,
     pixel: &Gta6PixelStage,
+    hardware: bool,
 ) -> Result<Gta6ShadingPass, String> {
     let first = native(first)?;
     // The mesh stage exports as halves what the pixel stage reads as halves.
@@ -193,12 +199,12 @@ pub fn translate_gta6_mesh_stage(
         lowered_to_feed(&first, &halves, table, effect).map_err(|why| said("mesh", &why))?;
     let (mut mesh, mut merged) = match stage_budget(true) {
         Some(budget) => {
-            let (mesh, fitted) = feed_within(&first, geometry, table, effect, &budget)
+            let (mesh, fitted) = feed_within(&first, geometry, table, effect, &budget, hardware)
                 .map_err(|why| said("mesh", &why))?;
             (mesh, fitted.merged)
         }
         None => (
-            feed(&first, geometry, table, effect).map_err(|why| said("mesh", &why))?,
+            feed(&first, geometry, table, effect, hardware).map_err(|why| said("mesh", &why))?,
             Vec::new(),
         ),
     };
@@ -297,10 +303,12 @@ pub(crate) fn cmd_scan_shading(args: &[String]) -> Result<(), String> {
         _ => None,
     };
     // As the app binds for a hardware adapter: no stage is refused for its size.
-    if let Some(at) = args.iter().position(|a| a == "--hardware") {
+    let hardware = if let Some(at) = args.iter().position(|a| a == "--hardware") {
         args.remove(at);
-        or_shader_front::rdna_bind::shading::drawn_by_hardware(true);
-    }
+        true
+    } else {
+        false
+    };
     let [path, offset, wanted] = args.as_slice() else {
         return Err(
             "usage: rpf scan-shading <archive.rpf> <offset> <effect or 0xhash> [--wgsl <folder>] [--hardware] [--limit <bytes>]"
@@ -362,7 +370,7 @@ pub(crate) fn cmd_scan_shading(args: &[String]) -> Result<(), String> {
         }
         let started = std::time::Instant::now();
         let tables = [&first.variables, &pixel.variables];
-        match translate_gta6_shading(&a, &b, tables, &effect.parameters) {
+        match translate_gta6_shading(&a, &b, tables, &effect.parameters, hardware) {
             Err(why) => report_untranslated_pass(&why, &a, &b, tables),
             Ok(pass) => report_translated_pass(
                 &pass,
@@ -741,12 +749,14 @@ pub fn mesh_streams(
     first: &[u8],
     table: &Sgd5Table,
     effect: &Sgd5Table,
+    hardware: bool,
 ) -> Result<BTreeSet<u32>, String> {
     let first = native(first)?;
     // Which slots cross as halves is the pixel stage's to say, and it moves no read of a stream.
     let geometry = lowered_to_feed(&first, &BTreeSet::new(), table, effect)
         .map_err(|why| said("mesh", &why))?;
-    let stage = feed(&first, geometry, table, effect).map_err(|why| said("mesh", &why))?;
+    let stage =
+        feed(&first, geometry, table, effect, hardware).map_err(|why| said("mesh", &why))?;
     Ok(stage.streams)
 }
 
@@ -1001,7 +1011,7 @@ pub(crate) fn cmd_scan_effect_use(args: &[String]) -> Result<(), String> {
                 let tables = [&first.variables, &pixel.variables];
                 // A translation that panics is a refusal of its own, and the census goes on.
                 let translated = std::panic::catch_unwind(|| {
-                    translate_gta6_shading(&a, &b, tables, &effect.parameters)
+                    translate_gta6_shading(&a, &b, tables, &effect.parameters, false)
                 });
                 match translated {
                     Ok(Ok(pass)) => passes.push(pass),

@@ -175,6 +175,12 @@ pub fn install_names_snapshot(path: &Path) -> Result<&'static SchemaLibrary> {
     if let Some(held) = NAMES.get() {
         return Ok(held);
     }
+    if crate::meta::binary::hash_index::has_default_index() {
+        tracing::warn!(
+            path = %path.display(),
+            "a default hash index was already built before GTA VI's names snapshot was installed"
+        );
+    }
     let library = load_snapshot(path)?;
     Ok(NAMES.get_or_init(|| library))
 }

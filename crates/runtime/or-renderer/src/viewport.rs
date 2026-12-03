@@ -1,9 +1,14 @@
-use crate::context::CLEAR_COLOR;
 use crate::recorder::Noted;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
+
+use state::{
+    CameraUniformGpu, DeferredFrame, DeferredResources, EnvironmentState, Gta6GpuState,
+    LineOverlayGpu, ParticleGpuState, PlainPipelines, SceneLighting, SkinningState,
+    ViewportTargets,
+};
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShadingMode {
     Wireframe,
@@ -242,98 +247,21 @@ fn perspective_reverse_z_rh(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat
 
 pub struct ViewportRenderer {
     pub colour_format: wgpu::TextureFormat,
-    width: u32,
-    height: u32,
-    dirty: bool,
-    colour: wgpu::Texture,
-    colour_view: wgpu::TextureView,
-    /// The colour target as the post-processing writes it, which gamma-encodes by itself where the target is sRGB.
-    colour_display_view: wgpu::TextureView,
-    depth_view: wgpu::TextureView,
-    pipeline: wgpu::RenderPipeline,
-    bind_group: wgpu::BindGroup,
-    camera_buffer: wgpu::Buffer,
-    camera_bgl: Arc<wgpu::BindGroupLayout>,
-    line_buffer: Option<wgpu::Buffer>,
-    line_count: u32,
-    /// How many of the lines, at the end of the buffer, draw over everything else.
-    lines_in_front: u32,
-    line_buffer_capacity: u64,
-    front_line_pipeline: wgpu::RenderPipeline,
-    solid_pipeline: wgpu::RenderPipeline,
-    material_pipeline: wgpu::RenderPipeline,
-    /// The material's translucent texels, drawn after every opaque one and writing no depth.
-    material_blend_pipeline: wgpu::RenderPipeline,
-    /// The material of a mesh whose texture is a normal map.
-    bump_pipeline: wgpu::RenderPipeline,
-    channel_pipeline: wgpu::RenderPipeline,
-    material_bgl: Arc<wgpu::BindGroupLayout>,
-    fallback_material_bg: Arc<wgpu::BindGroup>,
-    fallback_material_bytes: u64,
-    meshes: Vec<MeshDraw>,
+    targets: ViewportTargets,
+    camera: CameraUniformGpu,
+    lines: LineOverlayGpu,
+    plain: PlainPipelines,
     /// The placed meshes of a world, drawn once for each instance.
     pub(crate) world: crate::world::World,
     game_scene: Option<crate::game_shaders::mesh::MeshScene>,
-    /// A GTA VI model drawn by its own mesh and pixel programs, which Shaded draws in place of `game_scene` where there is one.
-    gta6_scene: Option<crate::game_shaders::meshlets::MeshletScene>,
-    gta6_sky: crate::game_shaders::meshlets::Sky,
-    /// The scene drawn by the game's deferred passes, which Shaded draws in place of `game_scene` where there is one.
-    deferred: Option<DeferredFrame>,
-    deferred_scene: Option<crate::game_shaders::deferred::DeferredScene>,
-    /// Whether the deferred scene holds water, which reads a copy of the frame behind it and so is prepared again when the targets are made anew.
-    refracts: bool,
-    refraction_stale: bool,
-    /// The pipelines built for the deferred scenes, for the next to take.
-    deferred_pipelines: (
-        crate::game_shaders::mesh::PipelineCache,
-        crate::game_shaders::mesh::PipelineCache,
-        crate::game_shaders::mesh::PipelineCache,
-        crate::game_shaders::mesh::PipelineCache,
-    ),
-    /// The sun's colour and the ambient light the game's passes are lit by.
-    game_light: (Vec3, Vec3),
-    /// The way towards the sun the game's passes are lit from; over the camera's shoulder where none is set.
-    game_sun: Option<Vec3>,
-    /// The seconds of the game's clock a frame of the game's programs is fed.
-    game_seconds: Option<f32>,
-    /// The way towards the key light of the plain modes, and its strength.
-    key_light: (Vec3, f32),
-    /// Whether the game's own sky is drawn where nothing else is, in place of the background colour.
-    sky_background: bool,
-    /// Whether the sun's shadow is cast and received by the game's passes.
-    shadows: bool,
-    /// The moment of the day the game's passes are lit by, which takes the place of the sun and the ambient light above.
-    day: Option<crate::game_shaders::lighting::Day>,
-    /// How many days have been set, so that what depends on the day knows it has changed.
-    day_revision: u64,
-    /// The sprites, trails and models of the particle batches drawn with the game's own passes; none where there is no pack.
-    game_particles: Option<crate::particle_game::GameParticles>,
+    gta6: Gta6GpuState,
+    deferred: DeferredResources,
+    lighting: SceneLighting,
+    env: EnvironmentState,
+    particles: ParticleGpuState,
+    skinning: SkinningState,
     /// How long each stage of a frame took on the device, where the device can time them.
     gpu_timer: Option<crate::gpu_timer::GpuTimer>,
-    particle_batches: Vec<crate::particles::ParticleBatch>,
-    trail_batches: Vec<crate::trails::TrailBatch>,
-    model_batches: Vec<crate::particle_models::ModelBatch>,
-    /// The lights the particles give, which light what the frame draws.
-    point_lights: Vec<crate::game_shaders::point_lights::PointLight>,
-    spot_lights: Vec<crate::game_shaders::spot_lights::SpotLight>,
-    capsule_lights: Vec<crate::game_shaders::capsule_lights::CapsuleLight>,
-    distant_lights: (
-        crate::game_shaders::distant_lights::SpriteLook,
-        Arc<[crate::game_shaders::distant_lights::DistantLight]>,
-    ),
-    /// The coronas of the lights, and how the pass reads the depth about each; none draws no corona.
-    coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>,
-    /// The lights of a world's models and maps, which light a Shaded frame of it beside the particles'.
-    world_lights: crate::world::WorldLights,
-    fog_volumes: Vec<crate::game_shaders::fog_volumes::FogVolume>,
-    /// The stars and the face of the moon the install gives, which a sky background draws at night.
-    sky_textures: crate::game_shaders::dome::SkyTextures,
-    /// The ripples and the foam of the game's water.
-    water_textures: crate::game_shaders::water::WaterTextures,
-    /// The skin matrices of the pose the skinned surfaces of the game's passes are drawn in, by bone of the skeleton; none draws them at rest.
-    skin: Vec<Mat4>,
-    /// What the colour target is cleared to before anything is drawn.
-    background: wgpu::Color,
 }
 
 /// The depth and stencil target: the stencil tells what the G-buffer passes drew from what nothing did, and the lighting passes read both.
@@ -342,26 +270,6 @@ const DEPTH_FORMAT: wgpu::TextureFormat = crate::game_shaders::deferred::DEPTH_S
 /// The width of the map of the sky that surfaces reflect, and how many levels it has: the roughest a surface may be is the smallest of them.
 const REFLECTION_WIDTH: u32 = 256;
 const REFLECTION_LEVELS: u32 = 8;
-
-/// The game's deferred passes for the drawable Shaded shows, with the G-buffer they write and read.
-struct DeferredFrame {
-    passes: crate::game_shaders::deferred::FramePasses,
-    gbuffer: crate::game_shaders::deferred::GBuffer,
-    depth: crate::game_shaders::deferred::DepthViews,
-    /// Where the light is summed before it is mapped to the screen.
-    hdr: wgpu::TextureView,
-    /// Where the light is mapped to before the game's anti-aliasing draws it to the screen.
-    ldr: wgpu::TextureView,
-    /// The map of the sky that surfaces reflect, and the revision of the day it shows.
-    reflection: crate::game_shaders::deferred::ReflectionTarget,
-    reflection_of: Option<u64>,
-    /// Whether the targets were made again since the scene read them.
-    stale: bool,
-    /// A copy of the lit frame that water reads behind itself, made when a scene holds water and made again with the targets.
-    refraction: Option<wgpu::TextureView>,
-    /// Where the second colour the water fog pass writes goes, which nothing reads; made with the copy.
-    fog_sink: Option<wgpu::TextureView>,
-}
 
 /// A pass over `colour` that reads the depth and the stencil of the frame and writes neither, as the lighting, the sky and what blends are drawn: `stencil` says what it does with the stencil where it marks it.
 fn over_the_frame<'a>(
@@ -396,39 +304,39 @@ fn over_the_frame<'a>(
 
 impl ViewportRenderer {
     pub fn set_particle_batches(&mut self, batches: Vec<crate::particles::ParticleBatch>) {
-        self.particle_batches = batches;
+        self.particles.sprites = batches;
     }
 
     pub fn set_trail_batches(&mut self, batches: Vec<crate::trails::TrailBatch>) {
-        self.trail_batches = batches;
+        self.particles.trails = batches;
     }
 
     pub fn set_model_batches(&mut self, batches: Vec<crate::particle_models::ModelBatch>) {
-        self.model_batches = batches;
+        self.particles.models = batches;
     }
 
     /// The stars and the face of the moon the install gives, which a sky background draws at night; none by default.
     pub fn set_sky_textures(&mut self, textures: crate::game_shaders::dome::SkyTextures) {
-        if let Some(frame) = self.deferred.as_mut() {
+        if let Some(frame) = self.deferred.frame.as_mut() {
             frame.passes.set_sky_textures(textures.clone());
         }
-        self.sky_textures = textures;
+        self.env.sky_textures = textures;
     }
 
     /// The ripples and the foam the install gives its water, which a scene that holds water is prepared again to read.
     pub fn set_water_textures(&mut self, textures: crate::game_shaders::water::WaterTextures) {
-        self.water_textures = textures;
-        self.refraction_stale = self.refracts;
+        self.env.water_textures = textures;
+        self.deferred.refraction_stale = self.deferred.refracts;
     }
 
     /// The lights the particles give, which light what is drawn in Shaded; none by default.
     pub fn set_point_lights(&mut self, lights: Vec<crate::game_shaders::point_lights::PointLight>) {
-        self.point_lights = lights;
+        self.lighting.point_lights = lights;
     }
 
     /// Light Shaded with `lights` that shine in a cone, which the game's spot pass draws.
     pub fn set_spot_lights(&mut self, lights: Vec<crate::game_shaders::spot_lights::SpotLight>) {
-        self.spot_lights = lights;
+        self.lighting.spot_lights = lights;
     }
 
     /// Light Shaded with `lights` that shine from a segment, which the game's capsule pass draws.
@@ -436,7 +344,7 @@ impl ViewportRenderer {
         &mut self,
         lights: Vec<crate::game_shaders::capsule_lights::CapsuleLight>,
     ) {
-        self.capsule_lights = lights;
+        self.lighting.capsule_lights = lights;
     }
 
     /// Show `lights` seen from afar in Shaded as sprites of `size`, which the game's distant lights pass draws.
@@ -445,22 +353,22 @@ impl ViewportRenderer {
         size: crate::game_shaders::distant_lights::SpriteLook,
         lights: Arc<[crate::game_shaders::distant_lights::DistantLight]>,
     ) {
-        self.distant_lights = (size, lights);
+        self.lighting.distant_lights = (size, lights);
     }
 
     /// Show the glow of the lights' sources in Shaded, which the game's corona pass draws where nothing nearer hides them.
     pub fn set_coronas(&mut self, coronas: Option<(crate::CoronaLook, Vec<crate::Corona>)>) {
-        self.coronas = coronas;
+        self.lighting.coronas = coronas;
     }
 
     /// Light a Shaded frame of the world with `lights`, each kind by the game's own pass for it, beside what the particles give; an empty set lights it by the sun alone.
     pub fn set_world_lights(&mut self, lights: crate::world::WorldLights) {
-        self.world_lights = lights;
+        self.lighting.world_lights = lights;
     }
 
     /// How many lights of the world the last set holds: those that shine all round, in a cone and from a segment, and the glows about their sources.
     pub fn world_lights(&self) -> [usize; 4] {
-        let lights = &self.world_lights;
+        let lights = &self.lighting.world_lights;
         let glows = lights.coronas.as_ref().map_or(0, |(_, glows)| glows.len());
         [
             lights.points.len(),
@@ -472,12 +380,12 @@ impl ViewportRenderer {
 
     /// Fill the air of Shaded with `volumes`, which the game's fog volume pass draws over the lit frame.
     pub fn set_fog_volumes(&mut self, volumes: Vec<crate::game_shaders::fog_volumes::FogVolume>) {
-        self.fog_volumes = volumes;
+        self.env.fog_volumes = volumes;
     }
 
     /// Draw the sprites, trails and models of particle batches with this pack's `ptfx_sprite`, `ptfx_trail` and `ptfx_model` passes; `None` draws no particles.
     pub fn set_game_pack(&mut self, pack: Option<Arc<crate::game_shaders::pack::GamePack>>) {
-        self.game_particles =
+        self.particles.game =
             pack.map(|pack| crate::particle_game::GameParticles::new(&pack, self.game_target()));
         self.refresh_soft_depth();
     }
@@ -485,13 +393,14 @@ impl ViewportRenderer {
     /// Hand the particles the depth of this frame to fade out against, made anew with the targets.
     fn refresh_soft_depth(&mut self) {
         let depth = self
+            .targets
             .depth_view
             .texture()
             .create_view(&wgpu::TextureViewDescriptor {
                 aspect: wgpu::TextureAspect::DepthOnly,
                 ..Default::default()
             });
-        if let Some(particles) = self.game_particles.as_mut() {
+        if let Some(particles) = self.particles.game.as_mut() {
             particles.trails.set_depth(Some(depth.clone()));
             particles.sprites.set_depth(Some(depth));
         }
@@ -504,60 +413,60 @@ impl ViewportRenderer {
         queue: &wgpu::Queue,
         camera: &OrbitCamera,
     ) {
-        let aspect = self.width as f32 / self.height as f32;
+        let aspect = self.targets.aspect();
         let scene = self.game_constants(camera, aspect);
-        if let Some(particles) = self.game_particles.as_mut() {
+        if let Some(particles) = self.particles.game.as_mut() {
             let batches = crate::particle_game::FrameBatches {
-                sprites: &self.particle_batches,
-                trails: &self.trail_batches,
-                models: &self.model_batches,
+                sprites: &self.particles.sprites,
+                trails: &self.particles.trails,
+                models: &self.particles.models,
             };
             particles.prepare(device, queue, &batches, &scene, camera.eye());
         }
     }
 
     pub fn material_bind_group_layout(&self) -> Arc<wgpu::BindGroupLayout> {
-        self.material_bgl.clone()
+        self.plain.material_bgl.clone()
     }
 
     pub fn camera_bind_group_layout(&self) -> Arc<wgpu::BindGroupLayout> {
-        self.camera_bgl.clone()
+        self.camera.bgl.clone()
     }
 
     pub fn colour_texture(&self) -> &wgpu::Texture {
-        &self.colour
+        &self.targets.colour
     }
 
     pub fn colour_view(&self) -> &wgpu::TextureView {
-        &self.colour_view
+        &self.targets.colour_view
     }
 
     /// The view of the colour target a frame of `mode` is shown through by what lays it on a screen and takes a texel for the bytes it holds, as egui does.
     // ⚠ The last of a game's programs writes what a screen shows, encoded for it already, so its frame is handed as the bytes it holds: read through the target's own view they would be decoded once more, and the frame shown too dark. A frame of OpenRage's own shaders is handed as it always was.
     pub fn shown_view(&self, mode: ShadingMode) -> &wgpu::TextureView {
         match self.deferred_in(mode) {
-            Some(_) => &self.colour_display_view,
-            None => &self.colour_view,
+            Some(_) => &self.targets.colour_display_view,
+            None => &self.targets.colour_view,
         }
     }
 
     pub fn depth_view(&self) -> &wgpu::TextureView {
-        &self.depth_view
+        &self.targets.depth_view
     }
 
     pub fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
+        (self.targets.width, self.targets.height)
     }
 
     /// The bytes of the targets this renderer holds; sized by the viewport and never evicted.
     pub fn target_bytes(&self) -> u64 {
-        let deferred = self.deferred.iter().flat_map(|d| {
+        let deferred = self.deferred.frame.iter().flat_map(|d| {
             d.gbuffer
                 .textures()
                 .chain([d.hdr.texture(), d.ldr.texture()])
                 .chain(d.passes.textures())
         });
-        [&self.colour, self.depth_view.texture()]
+        [&self.targets.colour, self.targets.depth_view.texture()]
             .into_iter()
             .chain(deferred)
             .map(texture_bytes)
@@ -567,14 +476,14 @@ impl ViewportRenderer {
     /// The bytes this renderer holds outside its targets and mesh draws, by class.
     pub fn resident_bytes(&self) -> ResidentBytes {
         let own = ResidentBytes {
-            line_buffers: self.line_buffer.as_ref().map_or(0, wgpu::Buffer::size),
-            uniform_buffers: buffer_bytes([Some(&self.camera_buffer)]),
-            default_textures: self.fallback_material_bytes,
+            line_buffers: self.lines.buffer.as_ref().map_or(0, wgpu::Buffer::size),
+            uniform_buffers: buffer_bytes([Some(&self.camera.buffer)]),
+            default_textures: self.plain.fallback_material_bytes,
             ..Default::default()
         };
         [
             Some(own),
-            self.game_particles.as_ref().map(|p| p.resident_bytes()),
+            self.particles.game.as_ref().map(|p| p.resident_bytes()),
         ]
         .into_iter()
         .flatten()
@@ -582,7 +491,7 @@ impl ViewportRenderer {
     }
 
     pub fn take_dirty(&mut self) -> bool {
-        std::mem::replace(&mut self.dirty, false)
+        std::mem::replace(&mut self.targets.dirty, false)
     }
 
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
@@ -591,22 +500,22 @@ impl ViewportRenderer {
             height.max(1),
             device.limits().max_texture_dimension_2d,
         );
-        if width == self.width && height == self.height {
+        if width == self.targets.width && height == self.targets.height {
             return;
         }
-        self.width = width;
-        self.height = height;
+        self.targets.width = width;
+        self.targets.height = height;
         let (colour, colour_view, colour_display_view, depth_view) =
             create_targets(device, self.colour_format, width, height);
-        self.colour = colour;
-        self.colour_view = colour_view;
-        self.colour_display_view = colour_display_view;
-        self.depth_view = depth_view;
+        self.targets.colour = colour;
+        self.targets.colour_view = colour_view;
+        self.targets.colour_display_view = colour_display_view;
+        self.targets.depth_view = depth_view;
         self.refresh_soft_depth();
-        if let Some(scene) = self.gta6_scene.as_mut() {
+        if let Some(scene) = self.gta6.scene.as_mut() {
             scene.resize(device, (width, height));
         }
-        if let Some(deferred) = self.deferred.as_mut() {
+        if let Some(deferred) = self.deferred.frame.as_mut() {
             deferred.gbuffer = crate::game_shaders::deferred::GBuffer::new(device, width, height);
             deferred.hdr = crate::game_shaders::deferred::hdr_target(device, width, height);
             deferred.ldr = crate::game_shaders::deferred::ldr_target(
@@ -616,13 +525,13 @@ impl ViewportRenderer {
                 height,
             );
             deferred.depth =
-                crate::game_shaders::deferred::DepthViews::of(self.depth_view.texture());
+                crate::game_shaders::deferred::DepthViews::of(self.targets.depth_view.texture());
             deferred.stale = true;
             deferred.refraction = None;
             deferred.fog_sink = None;
-            self.refraction_stale = self.refracts;
+            self.deferred.refraction_stale = self.deferred.refracts;
         }
-        self.dirty = true;
+        self.targets.dirty = true;
     }
 
     /// The lines to draw, the last `in_front` of them over everything else.
@@ -633,15 +542,15 @@ impl ViewportRenderer {
         vertices: &[LineVertex],
         in_front: usize,
     ) {
-        self.line_count = vertices.len() as u32;
-        self.lines_in_front = in_front.min(vertices.len()) as u32;
+        self.lines.count = vertices.len() as u32;
+        self.lines.in_front = in_front.min(vertices.len()) as u32;
         if vertices.is_empty() {
             return;
         }
 
         let needed_bytes = std::mem::size_of_val(vertices) as wgpu::BufferAddress;
 
-        if self.line_buffer.is_none() || self.line_buffer_capacity < needed_bytes {
+        if self.lines.buffer.is_none() || self.lines.capacity < needed_bytes {
             let cap = needed_bytes.next_power_of_two().max(4096);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("viewport-line-buffer"),
@@ -649,28 +558,28 @@ impl ViewportRenderer {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.line_buffer = Some(buffer);
-            self.line_buffer_capacity = cap;
+            self.lines.buffer = Some(buffer);
+            self.lines.capacity = cap;
         }
 
-        if let Some(buffer) = &self.line_buffer {
+        if let Some(buffer) = &self.lines.buffer {
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(vertices));
         }
     }
 
     pub fn set_meshes(&mut self, meshes: Vec<MeshDraw>) {
-        self.meshes = meshes;
+        self.plain.meshes = meshes;
     }
 
     /// The colour the target is cleared to before anything is drawn.
     pub fn set_background(&mut self, rgba: [f32; 4]) {
         let [r, g, b, a] = rgba.map(f64::from);
-        self.background = wgpu::Color { r, g, b, a };
+        self.env.background = wgpu::Color { r, g, b, a };
     }
 
     /// The background colour, as it was set.
     pub fn background(&self) -> wgpu::Color {
-        self.background
+        self.env.background
     }
 
     /// The colour and depth target a scene drawn in [`ShadingMode::Shaded`] is prepared for: this viewport's own, with its reversed depth.
@@ -695,34 +604,34 @@ impl ViewportRenderer {
 
     /// The GTA VI model [`ShadingMode::Shaded`] draws by its own programs, prepared for [`Self::game_target`] and [`Self::size`]; `None` takes it away.
     pub fn set_gta6_scene(&mut self, scene: Option<crate::game_shaders::meshlets::MeshletScene>) {
-        self.gta6_scene = scene;
+        self.gta6.scene = scene;
     }
 
     /// The GTA VI model [`ShadingMode::Shaded`] draws by its own programs, where one is set.
     pub fn gta6_scene(&self) -> Option<&crate::game_shaders::meshlets::MeshletScene> {
-        self.gta6_scene.as_ref()
+        self.gta6.scene.as_ref()
     }
 
     /// Take the GTA VI model away, for [`ViewportRenderer::set_gta6_scene`] to hand back or another.
     pub fn take_gta6_scene(&mut self) -> Option<crate::game_shaders::meshlets::MeshletScene> {
-        self.gta6_scene.take()
+        self.gta6.scene.take()
     }
 
     /// The sun and the sky a GTA VI drawable's own passes are lit by.
     pub fn set_gta6_sky(&mut self, sky: crate::game_shaders::meshlets::Sky) {
-        self.gta6_sky = sky;
+        self.gta6.sky = sky;
     }
 
     /// The light the plain modes (solid, material) light a surface by: the way towards it and how strongly it lights. A way of no length puts it where it began.
     ///
     /// ⚠ Only a key light: the head light that follows the camera and the ambient light stay as they are, and the channel and wireframe modes are unlit.
     pub fn set_key_light(&mut self, towards: Vec3, strength: f32) {
-        self.key_light = (towards, strength);
+        self.lighting.key_light = (towards, strength);
     }
 
     /// The way towards the key light and its strength, as they were set.
     pub fn key_light(&self) -> (Vec3, f32) {
-        self.key_light
+        self.lighting.key_light
     }
 
     /// The stages of the last frame the device timed, with the milliseconds each took; none where it cannot time them.
@@ -738,13 +647,13 @@ impl ViewportRenderer {
         queue: &wgpu::Queue,
         camera: &OrbitCamera,
     ) {
-        let Some(scene) = &self.gta6_scene else {
+        let Some(scene) = &self.gta6.scene else {
             return;
         };
-        let aspect = self.width as f32 / self.height as f32;
+        let aspect = self.targets.aspect();
         let lighting = crate::game_shaders::meshlets::Lighting {
             view_proj: camera.view_proj(aspect),
-            sky: self.gta6_sky,
+            sky: self.gta6.sky,
             camera: camera.eye(),
         };
         scene.update(queue, &lighting);
@@ -758,13 +667,13 @@ impl ViewportRenderer {
         camera: &OrbitCamera,
         mode: ShadingMode,
     ) {
-        let aspect = self.width as f32 / self.height as f32;
+        let aspect = self.targets.aspect();
         // Where the frame is anti-aliased over time, everything drawn takes the camera's offset of this frame
         let view_proj = camera.view_proj(aspect);
         let inv_view_proj = view_proj.inverse();
         let eye = camera.eye();
         queue.write_buffer(
-            &self.camera_buffer,
+            &self.camera.buffer,
             0,
             bytemuck::cast_slice(&[CameraUniform {
                 view_proj: view_proj.to_cols_array_2d(),
@@ -773,10 +682,10 @@ impl ViewportRenderer {
                 camera_misc: [
                     camera.near,
                     camera.far,
-                    self.width as f32,
-                    self.height as f32,
+                    self.targets.width as f32,
+                    self.targets.height as f32,
                 ],
-                key_light: key_light_uniform(self.key_light.0, self.key_light.1),
+                key_light: key_light_uniform(self.lighting.key_light.0, self.lighting.key_light.1),
             }]),
         );
 
@@ -786,10 +695,10 @@ impl ViewportRenderer {
         let deferred = self.deferred_in(mode);
         if let Some((deferred, scene)) = deferred {
             self.render_deferred(encoder, queue, camera, aspect, deferred, scene);
-        } else if let (ShadingMode::Shaded, Some(scene)) = (mode, &self.gta6_scene) {
+        } else if let (ShadingMode::Shaded, Some(scene)) = (mode, &self.gta6.scene) {
             let lighting = crate::game_shaders::meshlets::Lighting {
                 view_proj,
-                sky: self.gta6_sky,
+                sky: self.gta6.sky,
                 camera: eye,
             };
             scene.update(queue, &lighting);
@@ -802,20 +711,20 @@ impl ViewportRenderer {
             let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-opaque-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.colour_view,
+                    view: &self.targets.colour_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         // What the deferred passes lit is kept, and the lines and models are drawn over it
                         load: match deferred {
                             Some(_) => wgpu::LoadOp::Load,
-                            None => wgpu::LoadOp::Clear(self.background),
+                            None => wgpu::LoadOp::Clear(self.env.background),
                         },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: match deferred {
                             Some(_) => wgpu::LoadOp::Load,
@@ -836,19 +745,20 @@ impl ViewportRenderer {
                 multiview_mask: None,
             });
 
-            let depth_tested = self.line_count - self.lines_in_front;
-            if let (Some(buffer), true) = (&self.line_buffer, depth_tested > 0) {
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
+            let depth_tested = self.lines.count - self.lines.in_front;
+            if let (Some(buffer), true) = (&self.lines.buffer, depth_tested > 0) {
+                pass.set_pipeline(&self.lines.pipeline);
+                pass.set_bind_group(0, &self.camera.bind_group, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..depth_tested, 0..1);
             }
 
             self.draw_surface_meshes(&mut pass, mode);
-            self.world.draw_forward(&mut pass, &self.bind_group, mode);
+            self.world
+                .draw_forward(&mut pass, &self.camera.bind_group, mode);
 
-            if let Some(game) = &self.game_particles {
-                game.models.draw(&mut pass, &self.model_batches);
+            if let Some(game) = &self.particles.game {
+                game.models.draw(&mut pass, &self.particles.models);
             }
             self.draw_lines_in_front(&mut pass);
         }
@@ -858,7 +768,7 @@ impl ViewportRenderer {
             let mut pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-transparent-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.colour_view,
+                    view: &self.targets.colour_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -867,7 +777,7 @@ impl ViewportRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: None,
                     stencil_ops: None,
                 }),
@@ -875,23 +785,25 @@ impl ViewportRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(game) = &self.game_particles {
+            if let Some(game) = &self.particles.game {
                 game.sprites
-                    .draw(&mut pass, &self.particle_batches, &|b| !b.depth_write);
-                game.trails.draw(&mut pass, &self.trail_batches, &|_| true);
+                    .draw(&mut pass, &self.particles.sprites, &|b| !b.depth_write);
+                game.trails
+                    .draw(&mut pass, &self.particles.trails, &|_| true);
             }
         }
         self.gpu_mark(encoder, "particles");
 
         let has_write_enabled = self
-            .particle_batches
+            .particles
+            .sprites
             .iter()
             .any(|b| b.depth_write && !b.instances.is_empty());
         if has_write_enabled {
             let mut write_pass = encoder.noted_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport-transparent-pass-depth-write"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.colour_view,
+                    view: &self.targets.colour_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -900,7 +812,7 @@ impl ViewportRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
@@ -914,9 +826,9 @@ impl ViewportRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(game) = &self.game_particles {
+            if let Some(game) = &self.particles.game {
                 game.sprites
-                    .draw(&mut write_pass, &self.particle_batches, &|b| b.depth_write);
+                    .draw(&mut write_pass, &self.particles.sprites, &|b| b.depth_write);
             }
         }
         if let Some(timer) = &self.gpu_timer {
@@ -925,13 +837,16 @@ impl ViewportRenderer {
     }
 
     fn draw_lines_in_front<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
-        let (Some(buffer), true) = (&self.line_buffer, self.lines_in_front > 0) else {
+        let (Some(buffer), true) = (&self.lines.buffer, self.lines.in_front > 0) else {
             return;
         };
-        pass.set_pipeline(&self.front_line_pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_pipeline(&self.lines.front_pipeline);
+        pass.set_bind_group(0, &self.camera.bind_group, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(self.line_count - self.lines_in_front..self.line_count, 0..1);
+        pass.draw(
+            self.lines.count - self.lines.in_front..self.lines.count,
+            0..1,
+        );
     }
 
     fn draw_surface_meshes<'pass>(
@@ -944,17 +859,22 @@ impl ViewportRenderer {
             (ShadingMode::Shaded, _) if self.deferred_in(ShadingMode::Shaded).is_some() => return,
             // A GTA VI model its lighting passes do not light yet is drawn as a material would
             (ShadingMode::Shaded, _)
-                if (self.gta6_scene.as_ref()).is_some_and(|scene| !scene.lit_by_game()) =>
+                if (self.gta6.scene.as_ref()).is_some_and(|scene| !scene.lit_by_game()) =>
             {
                 ShadingMode::Material
             }
-            (ShadingMode::Shaded, _) if self.gta6_scene.is_some() => {
-                if let Some(scene) = &self.gta6_scene {
+            (ShadingMode::Shaded, _) if self.gta6.scene.is_some() => {
+                if let Some(scene) = &self.gta6.scene {
                     scene.record(pass);
                     // What its programs do not draw is drawn as a material, over the same depth
-                    let rest = || scene.rest.iter().filter_map(|mesh| self.meshes.get(*mesh));
-                    pass.set_bind_group(0, &self.bind_group, &[]);
-                    for pipeline in [&self.material_pipeline, &self.material_blend_pipeline] {
+                    let rest = || {
+                        scene
+                            .rest
+                            .iter()
+                            .filter_map(|mesh| self.plain.meshes.get(*mesh))
+                    };
+                    pass.set_bind_group(0, &self.camera.bind_group, &[]);
+                    for pipeline in [&self.plain.material, &self.plain.material_blend] {
                         pass.set_pipeline(pipeline);
                         for draw in rest() {
                             self.draw_mesh(pass, draw, ShadingMode::Material);
@@ -973,24 +893,24 @@ impl ViewportRenderer {
         };
         let default_pipeline = match mode {
             ShadingMode::Wireframe | ShadingMode::Shaded => return,
-            ShadingMode::Solid => &self.solid_pipeline,
-            ShadingMode::Material => &self.material_pipeline,
-            ShadingMode::Channel => &self.channel_pipeline,
+            ShadingMode::Solid => &self.plain.solid,
+            ShadingMode::Material => &self.plain.material,
+            ShadingMode::Channel => &self.plain.channel,
         };
         let material = matches!(mode, ShadingMode::Material);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        for draw in &self.meshes {
+        pass.set_bind_group(0, &self.camera.bind_group, &[]);
+        for draw in &self.plain.meshes {
             pass.set_pipeline(match material && draw.bump {
-                true => &self.bump_pipeline,
+                true => &self.plain.bump,
                 false => default_pipeline,
             });
             self.draw_mesh(pass, draw, mode);
         }
         // In the order the drawable lists them, as the game's alpha bucket is
         if material {
-            pass.set_pipeline(&self.material_blend_pipeline);
+            pass.set_pipeline(&self.plain.material_blend);
             // A normal map has no translucent texel: its alpha is no coverage.
-            for draw in self.meshes.iter().filter(|draw| !draw.bump) {
+            for draw in self.plain.meshes.iter().filter(|draw| !draw.bump) {
                 self.draw_mesh(pass, draw, mode);
             }
         }
@@ -1004,7 +924,7 @@ impl ViewportRenderer {
     ) {
         let bg = match (mode, draw.texture_bind_group.as_ref()) {
             (ShadingMode::Material, Some(bg)) => bg.as_ref(),
-            _ => self.fallback_material_bg.as_ref(),
+            _ => self.plain.fallback_material_bg.as_ref(),
         };
         pass.set_bind_group(1, bg, &[]);
         pass.set_vertex_buffer(0, draw.vertex_buffer.slice(..));
@@ -1306,6 +1226,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
 mod build;
 mod game_frame;
+mod state;
 mod world_water;
 pub use world_water::{FOG_PASS, SEA_COPY, SEA_PASS};
 #[cfg(any(test, feature = "test-support"))]

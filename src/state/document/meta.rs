@@ -11,40 +11,9 @@ pub struct ParsedMeta {
     pub revision: u64,
 }
 
-/// Has the metadata reader read the user's mined names; ⚠ called before any panel builds the hash index, which reads them once.
-pub fn read_the_mined_names() {
-    if let Some(config) = crate::state::prefs::config_root() {
-        or_io::meta::binary::ragepar_names::load_from(
-            &config
-                .join("gta6_names")
-                .join(or_io::meta::binary::ragepar_names::RESOLVED_NAMES_FILE),
-        );
-    }
-}
-
 /// The metadata schema, installed on first use from where `or_title::schema` finds it.
 pub fn meta_schema() -> &'static or_io::meta::SchemaLibrary {
-    static FOUND: std::sync::Once = std::sync::Once::new();
-    FOUND.call_once(|| {
-        let config = crate::state::prefs::config_root();
-        if let Some(path) = or_title::schema::find_gta6_snapshot(config.as_deref()) {
-            if let Err(error) = or_io::meta::install_names_snapshot(&path) {
-                tracing::warn!(path = %path.display(), %error, "GTA VI's schema snapshot is unusable");
-            }
-        }
-        let Some(path) = or_title::schema::find_snapshot(config.as_deref()) else {
-            tracing::info!("no metadata schema snapshot found; field names read as hashes");
-            return;
-        };
-        if let Err(e) = or_io::meta::install_snapshot(&path) {
-            tracing::warn!(
-                path = %path.display(),
-                error = %e,
-                "the schema snapshot is unusable; field names read as hashes"
-            );
-        }
-    });
-    or_io::meta::default_library()
+    or_title::schema::init_meta_host(crate::state::prefs::config_root)
 }
 
 /// The name of the first element `bytes` open, without its namespace prefix, read from the first 8 KiB.

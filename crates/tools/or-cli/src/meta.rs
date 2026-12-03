@@ -1146,25 +1146,7 @@ impl Options {
 
 /// The metadata schema, installed on first use from where `or_title::schema` finds it.
 pub(crate) fn schema() -> &'static or_io::meta::SchemaLibrary {
-    static FOUND: std::sync::Once = std::sync::Once::new();
-    FOUND.call_once(|| {
-        if let Some(path) = or_title::schema::find_gta6_snapshot(config_dir().as_deref()) {
-            if let Err(error) = or_io::meta::install_names_snapshot(&path) {
-                tracing::warn!(path = %path.display(), %error, "GTA VI's schema snapshot is unusable");
-            }
-        }
-        let Some(path) = or_title::schema::find_snapshot(config_dir().as_deref()) else {
-            return;
-        };
-        if let Err(e) = or_io::meta::install_snapshot(&path) {
-            tracing::warn!(
-                path = %path.display(),
-                error = %e,
-                "the schema snapshot is unusable; field names read as hashes"
-            );
-        }
-    });
-    or_io::meta::default_library()
+    or_title::schema::init_meta_host(config_dir)
 }
 
 pub(crate) fn has_schema() -> bool {

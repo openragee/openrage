@@ -131,7 +131,7 @@ fn map_types_body(word: u64, name: u32) -> Vec<u8> {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !state.map_search.is_empty() {
+    while !state.gta6_finders.map_search.is_empty() {
         state.poll_map_search();
         assert!(Instant::now() < deadline, "the search never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -157,7 +157,11 @@ fn an_archetype_a_map_names_is_found_among_the_bodies_of_its_scan_as_a_job() {
     assert_eq!(state.scanned_map().map(ScannedMap::markers), Some(2));
 
     state.find_gta6_archetypes().expect("a scan to look in");
-    assert_eq!(state.map_search.len(), 1, "the search is a job");
+    assert_eq!(
+        state.gta6_finders.map_search.len(),
+        1,
+        "the search is a job"
+    );
     assert!(state
         .running_jobs()
         .iter()
@@ -232,7 +236,7 @@ fn what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_wh
 
     // A body still on its way is waited for, and nothing is selected meanwhile.
     state.workbench.maps.gta6.wanted = Some((map_path.clone(), 1));
-    state.pending_loads.push_back(map_path.clone());
+    state.io_queue.pending_loads.push_back(map_path.clone());
     state.select_what_was_wanted_on_the_map();
     assert_eq!(
         state.workbench.maps.gta6.wanted,
@@ -243,7 +247,7 @@ fn what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_wh
     assert_eq!(state.active_workspace, before);
 
     // Once the Map screen shows it, the entity asked for is selected there and that screen is shown.
-    state.pending_loads.clear();
+    state.io_queue.pending_loads.clear();
     let doc = open(&mut state, map_path.clone());
     state.active_document = Some(doc);
     state.refresh_scanned_map();

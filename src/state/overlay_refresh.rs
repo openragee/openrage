@@ -63,7 +63,7 @@ impl AppState {
     pub fn check_overlay_staleness(&mut self) {
         if !self.prefs.read_overlay_first {
             // Copies nothing reads hide nothing.
-            self.overlay_copy.stale.clear();
+            self.bg.overlay_copy.stale.clear();
             return;
         }
         let Some(root) = self.overlay_install_root() else {
@@ -78,7 +78,7 @@ impl AppState {
             let _ = tx.send((root, found));
         });
         // A check still running is dropped: it holds the keys from before this one.
-        self.overlay_copy.checking = Some(rx);
+        self.bg.overlay_copy.checking = Some(rx);
     }
 
     /// Where a finished staleness check or weighing lands, each frame.
@@ -88,26 +88,26 @@ impl AppState {
     }
 
     fn poll_overlay_staleness(&mut self) {
-        let Some(check) = &self.overlay_copy.checking else {
+        let Some(check) = &self.bg.overlay_copy.checking else {
             return;
         };
         let (root, found) = match check.try_recv() {
             Ok(answer) => answer,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
-                self.overlay_copy.checking = None;
+                self.bg.overlay_copy.checking = None;
                 return;
             }
         };
-        self.overlay_copy.checking = None;
+        self.bg.overlay_copy.checking = None;
         if self.overlay_install_root().as_ref() != Some(&root) {
             return;
         }
         let news: Vec<String> = (found.iter())
-            .filter(|stale| self.overlay_copy.stale_copy(&stale.copy).is_none())
+            .filter(|stale| self.bg.overlay_copy.stale_copy(&stale.copy).is_none())
             .map(|stale| self.overlay_name(&stale.copy))
             .collect();
-        self.overlay_copy.stale = found;
+        self.bg.overlay_copy.stale = found;
         if news.is_empty() {
             return;
         }
@@ -126,12 +126,12 @@ impl AppState {
 
     /// Work out what refreshing the overlay copy at `copy` from the patched archive would discard, then offer it.
     pub fn refresh_overlay_copy(&mut self, copy: &Path) {
-        let Some(stale) = self.overlay_copy.stale_copy(copy).cloned() else {
+        let Some(stale) = self.bg.overlay_copy.stale_copy(copy).cloned() else {
             return;
         };
-        let busy = self.overlay_copy.running().is_some()
-            || self.overlay_copy.weighing.is_some()
-            || self.overlay_copy.offer.is_some();
+        let busy = self.bg.overlay_copy.running().is_some()
+            || self.bg.overlay_copy.weighing.is_some()
+            || self.bg.overlay_copy.offer.is_some();
         if busy {
             self.show_error_toast(tr!("An overlay copy is already under way"));
             return;
@@ -174,7 +174,7 @@ impl AppState {
             .map_err(|e| e.to_string());
             let _ = tx.send(plan);
         });
-        self.overlay_copy.weighing = Some(Weighing {
+        self.bg.overlay_copy.weighing = Some(Weighing {
             stale,
             cancel,
             receiver: rx,
@@ -182,7 +182,7 @@ impl AppState {
     }
 
     fn poll_overlay_weighing(&mut self) {
-        let Some(job) = &self.overlay_copy.weighing else {
+        let Some(job) = &self.bg.overlay_copy.weighing else {
             return;
         };
         let result = match job.receiver.try_recv() {
@@ -193,12 +193,12 @@ impl AppState {
             }
         };
         let (stale, cancelled) = (job.stale.clone(), job.cancel.is_set());
-        self.overlay_copy.weighing = None;
+        self.bg.overlay_copy.weighing = None;
         // A weighing asked to stop offers nothing, even where the worker finished first.
         match result {
             Ok(plan) if !cancelled => {
                 let bytes = std::fs::metadata(&stale.base).map_or(0, |meta| meta.len());
-                self.overlay_copy.offer = Some(OverlayCopyOffer {
+                self.bg.overlay_copy.offer = Some(OverlayCopyOffer {
                     source: stale.base,
                     dest: stale.copy,
                     bytes,
@@ -256,9 +256,12 @@ impl AppState {
 
     /// The copy at `copy` was replaced: forget what the session read from it, and what was indexed of the old one.
     pub(super) fn refreshed_overlay_copy(&mut self, copy: &Path) {
-        self.overlay_copy.stale.retain(|stale| stale.copy != copy);
+        self.bg
+            .overlay_copy
+            .stale
+            .retain(|stale| stale.copy != copy);
         // ⚠ Every offset the session read from this file is stale now.
-        self.expander.files_replaced();
+        self.bg.expander.files_replaced();
         let mut reopen = Vec::new();
         for doc in self.documents.iter_mut() {
             let DocPayload::Rpf(rpf) = &mut doc.payload else {
@@ -276,7 +279,7 @@ impl AppState {
         for (doc_id, root) in reopen {
             self.request_expand(doc_id, root);
         }
-        self.name_index.stop_bg_scan();
+        self.install.name_index.stop_bg_scan();
         self.maybe_start_name_scan();
         let said = tr!(
             "Refreshed {copy} from the patched archive",
@@ -339,7 +342,7 @@ mod tests {
         let base = root.join("update").join("update.rpf");
         std::fs::write(&base, archive(SHIPPED)).expect("the shipped archive");
         let mut state = AppState::new();
-        state.retail_edit_session_allow = false;
+        state.prompts.retail_edit_session_allow = false;
         state.prefs.edit_mode = EditMode::Overlay;
         state
             .prefs
@@ -359,9 +362,9 @@ mod tests {
     /// Poll until nothing the overlay is doing is still running.
     fn settle(state: &mut AppState) {
         let deadline = Instant::now() + Duration::from_secs(60);
-        while state.overlay_copy.running().is_some()
-            || state.overlay_copy.weighing.is_some()
-            || state.overlay_copy.checking.is_some()
+        while state.bg.overlay_copy.running().is_some()
+            || state.bg.overlay_copy.weighing.is_some()
+            || state.bg.overlay_copy.checking.is_some()
         {
             state.poll_overlay_copy();
             state.poll_overlay_refresh();
@@ -440,7 +443,7 @@ mod tests {
         scene.check();
 
         scene.refresh();
-        let offer = scene.state.overlay_copy.offer.clone().expect("an offer");
+        let offer = scene.state.bg.overlay_copy.offer.clone().expect("an offer");
         let plan = offer.replaces.expect("a refresh says what it replaces");
         assert_eq!(
             plan.yours,
@@ -460,10 +463,10 @@ mod tests {
             std::fs::read(&scene.base).expect("the patched archive"),
             "the refresh is the patched archive"
         );
-        assert!(scene.state.overlay_copy.stale.is_empty());
+        assert!(scene.state.bg.overlay_copy.stale.is_empty());
         scene.check();
         assert!(
-            scene.state.overlay_copy.stale.is_empty(),
+            scene.state.bg.overlay_copy.stale.is_empty(),
             "the refreshed copy is of the patched archive, so it is fresh"
         );
     }
@@ -482,7 +485,11 @@ mod tests {
         settle(&mut scene.state);
 
         assert_eq!(std::fs::read(&scene.copy).expect("the copy"), edited);
-        assert_eq!(scene.state.overlay_copy.stale.len(), 1, "still out of date");
+        assert_eq!(
+            scene.state.bg.overlay_copy.stale.len(),
+            1,
+            "still out of date"
+        );
     }
 
     #[test]
@@ -511,7 +518,7 @@ mod tests {
         );
         settle(&mut scene.state);
 
-        assert!(scene.state.overlay_copy.offer.is_none());
+        assert!(scene.state.bg.overlay_copy.offer.is_none());
         assert!(listed(&scene.state).is_none());
         assert_eq!(std::fs::read(&scene.copy).expect("the copy"), edited);
         let ended = (scene.state.jobs.ended().iter())
@@ -519,7 +526,11 @@ mod tests {
             .expect("the stop is recorded");
         assert_eq!(ended.outcome, Outcome::Stopped(Then::Nothing));
         assert_eq!(ended.said, "Nothing was refreshed");
-        assert_eq!(scene.state.overlay_copy.stale.len(), 1, "still out of date");
+        assert_eq!(
+            scene.state.bg.overlay_copy.stale.len(),
+            1,
+            "still out of date"
+        );
     }
 
     #[test]
@@ -536,7 +547,7 @@ mod tests {
         rpf.session.mark_archive_dirty(node);
 
         scene.refresh();
-        assert!(scene.state.overlay_copy.offer.is_none());
+        assert!(scene.state.bg.overlay_copy.offer.is_none());
         assert!(
             (scene.state.toasts.iter()).any(|t| t.message.contains("Save or discard")),
             "the refusal says what to do first"

@@ -99,7 +99,7 @@ fn delete_asks_before_anything_goes() {
     settled(&ctx, &mut state);
     key(&ctx, &mut state, egui::Key::End);
     pressed(&ctx, &mut state, delete_key());
-    let asked = state.pending_delete.clone().expect("Delete asks first");
+    let asked = state.prompts.delete.clone().expect("Delete asks first");
     assert_eq!(asked.name, "notes.txt");
     assert_eq!(
         listed(&state, doc).len(),
@@ -128,7 +128,7 @@ fn the_files_view_deletes_on_the_key_the_user_bound_to_delete_and_no_other() {
     );
     assert_eq!(pressed(&ctx, &mut state, delete_key()), None);
     assert!(
-        state.pending_delete.is_none(),
+        state.prompts.delete.is_none(),
         "the Files view asked to delete on Delete, which is bound to something else"
     );
     assert_eq!(listed(&state, doc).len(), 4);
@@ -136,13 +136,14 @@ fn the_files_view_deletes_on_the_key_the_user_bound_to_delete_and_no_other() {
     assert_eq!(pressed(&ctx, &mut state, f8), Some(Action::Delete));
     assert_eq!(
         state
-            .pending_delete
+            .prompts
+            .delete
             .as_ref()
             .map(|asked| asked.name.as_str()),
         Some("notes.txt"),
         "the key Delete was bound to asks to delete"
     );
-    state.pending_delete = None;
+    state.prompts.delete = None;
     frame(&ctx, &mut state, Vec::new());
 
     // And Delete bound to another command runs that command, not a delete.
@@ -158,6 +159,6 @@ fn the_files_view_deletes_on_the_key_the_user_bound_to_delete_and_no_other() {
         Some(Action::ShowGrid)
     );
     assert_ne!(state.prefs.viewport.show_grid, grid);
-    assert!(state.pending_delete.is_none());
+    assert!(state.prompts.delete.is_none());
     assert_eq!(listed(&state, doc).len(), 4);
 }

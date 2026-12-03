@@ -219,7 +219,7 @@ impl AppState {
     /// while its worker still writes; a base-game prompt can be confirmed
     /// long after it was raised, so the tail asks again.
     fn defrag_busy(&mut self) -> bool {
-        let busy = self.defrag.is_running() || self.defrag.offer.is_some();
+        let busy = self.bg.defrag.is_running() || self.bg.defrag.offer.is_some();
         if busy {
             self.show_error_toast(tr!("A defragment is already under way"));
         }
@@ -242,7 +242,7 @@ impl AppState {
             "Working out what defragmenting {path} reclaims",
             path = file_name(&path)
         );
-        self.defrag.start(path, doing, move |progress, cancel| {
+        self.bg.defrag.start(path, doing, move |progress, cancel| {
             let planned = plan_from_disk(&worker_path, &crypto, progress);
             if cancel.is_set() {
                 return Outcome::Stopped;
@@ -261,7 +261,7 @@ impl AppState {
 
     /// Rebuild and write the offered archive, or drop the offer; the gate and the refusals are asked again.
     pub fn answer_defrag(&mut self, accept: bool) {
-        let Some(offer) = self.defrag.offer.take() else {
+        let Some(offer) = self.bg.defrag.offer.take() else {
             return;
         };
         if !accept {
@@ -279,7 +279,8 @@ impl AppState {
             return;
         }
         let doing = tr!("Defragmenting {path}", path = file_name(&offer.path));
-        self.defrag
+        self.bg
+            .defrag
             .start(offer.path.clone(), doing, move |progress, cancel| {
                 let path = &offer.path;
                 let previewed = (offer.before, offer.modified);
@@ -311,7 +312,7 @@ impl AppState {
 
     /// Where a finished preview or write lands, each frame.
     pub fn poll_defrag(&mut self) {
-        let Some(job) = &self.defrag.running else {
+        let Some(job) = &self.bg.defrag.running else {
             return;
         };
         let outcome = match job.receiver.try_recv() {
@@ -322,9 +323,9 @@ impl AppState {
             )
             .to_string())),
         };
-        self.defrag.running = None;
+        self.bg.defrag.running = None;
         match outcome {
-            Outcome::Planned(Ok(offer)) => self.defrag.offer = Some(offer),
+            Outcome::Planned(Ok(offer)) => self.bg.defrag.offer = Some(offer),
             Outcome::Stopped => {
                 self.jobs.record(
                     JobKind::Defragment,
@@ -334,7 +335,7 @@ impl AppState {
             }
             Outcome::Written(Ok(done)) => {
                 // ⚠ Every offset the session read from this file is stale now.
-                self.expander.files_replaced();
+                self.bg.expander.files_replaced();
                 self.file_replaced(&done.path);
                 if let Some(DocPayload::Rpf(rpf)) =
                     self.document_mut(done.doc_id).map(|d| &mut d.payload)

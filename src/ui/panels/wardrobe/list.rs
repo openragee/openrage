@@ -186,13 +186,13 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     egui::Panel::bottom(ui.id().with("wardrobe_strip"))
         .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 3)))
         .show_inside(ui, |ui| {
-            header::progress(ui, state);
+            header::progress(ui, state.workbench.wardrobe());
             if figures {
                 strip::draw(ui, state, &module);
             }
             header::build_chooser(ui, state, &module);
         });
-    if state.workbench.wardrobe.quick_look {
+    if state.workbench.wardrobe().is_quick_look_open() {
         egui::Panel::bottom(ui.id().with("wardrobe_quick_look"))
             .resizable(false)
             .show_inside(ui, |ui| quick::draw(ui, state, &mut shown));
@@ -208,7 +208,7 @@ fn body(ui: &mut egui::Ui, state: &mut AppState, shown: &mut WardrobeUi, module:
     // The garments picked and no longer listed, which are let go once the list is drawn.
     let mut unlisted: Option<Vec<String>> = None;
     {
-        let Some(pack) = state.workbench.packs().iter().find(|p| p.module == module) else {
+        let Some(pack) = state.workbench.pack(module) else {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(
@@ -228,7 +228,7 @@ fn body(ui: &mut egui::Ui, state: &mut AppState, shown: &mut WardrobeUi, module:
         let findings = state.workbench.findings();
         refresh(
             shown,
-            state.workbench.wardrobe.generation,
+            state.workbench.wardrobe().generation(),
             module,
             read,
             findings,
@@ -265,7 +265,7 @@ fn body(ui: &mut egui::Ui, state: &mut AppState, shown: &mut WardrobeUi, module:
                 cached,
                 picked: &picked,
                 linked,
-                dressed: &state.workbench.wardrobe.dressed,
+                dressed: state.workbench.dressed(),
                 filters: &filters,
             };
             rows(ui, &frame, tiles, view, &mut asked);
@@ -334,11 +334,7 @@ fn body(ui: &mut egui::Ui, state: &mut AppState, shown: &mut WardrobeUi, module:
     if let Some(id) = asked.open_model {
         state.open_garment_model(&id);
     }
-    state
-        .workbench
-        .wardrobe
-        .dressed
-        .ask_row_thumbs(asked.thumbs);
+    state.workbench.dressed_mut().ask_row_thumbs(asked.thumbs);
 }
 
 /// What the filters in force are, in words: the text typed, the ped chosen and the chip pressed; nothing while none is on.

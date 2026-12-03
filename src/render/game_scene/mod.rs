@@ -188,7 +188,12 @@ fn surfaces_with_wheels(
         }
     }
     let mut surfaces = surfaces_of(scene, &found);
-    let bound = state.anim.binding.as_ref().map(|binding| &binding.skeleton);
+    let bound = state
+        .animation
+        .session
+        .binding
+        .as_ref()
+        .map(|binding| &binding.skeleton);
     rebind_joints(&mut surfaces, &skeleton_tags(scene), |tag| {
         bound.and_then(|skeleton| skeleton.index_for_tag(tag))
     });

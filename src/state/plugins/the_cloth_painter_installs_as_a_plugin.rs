@@ -123,7 +123,7 @@ fn the_painter_is_refused_its_write_while_the_editor_is_read_only() {
         .prefs
         .game_paths
         .set(or_title::Game::GtaVLegacy, Some(dir.path().to_path_buf()));
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = EditMode::ReadOnly;
     state.load_plugin_surfaces();
 

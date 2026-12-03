@@ -95,7 +95,7 @@ impl OpenUnder {
 
     fn look(&mut self, state: &mut AppState, id: RpfNodeId, depth: usize, busy: usize) -> Look {
         let doc_id = self.doc_id;
-        let in_flight = state.expander.is_in_flight(doc_id, id);
+        let in_flight = state.bg.expander.is_in_flight(doc_id, id);
         let Some(DocPayload::Rpf(rpf)) = state.document(doc_id).map(|d| &d.payload) else {
             return Look::Open(Vec::new());
         };
@@ -257,13 +257,13 @@ impl AppState {
         if planning.walk.step(self) {
             return planning.start(self);
         }
-        self.extract_jobs.planning = Some(planning);
+        self.bg.extract_jobs.planning = Some(planning);
         ExtractStart::Planning
     }
 
     /// The per-frame tick of an extraction still opening its rows.
     pub(super) fn advance_planning(&mut self) {
-        let Some(mut planning) = self.extract_jobs.planning.take() else {
+        let Some(mut planning) = self.bg.extract_jobs.planning.take() else {
             return;
         };
         if self.document(planning.walk.doc_id).is_none() {
@@ -272,7 +272,7 @@ impl AppState {
         if planning.walk.step(self) {
             planning.start(self);
         } else {
-            self.extract_jobs.planning = Some(planning);
+            self.bg.extract_jobs.planning = Some(planning);
         }
     }
 
@@ -288,19 +288,19 @@ impl AppState {
         node: RpfNodeId,
     ) -> (Vec<(String, usize)>, Counting) {
         let told = self.told_not_to_list(doc_id);
-        let opening = match self.extract_jobs.census.take() {
+        let opening = match self.bg.extract_jobs.census.take() {
             Some((doc, root, mut walk)) if (doc, root) == (doc_id, node) => {
                 if walk.step(self) {
                     self.finish_census_walk(doc, &walk);
                     None
                 } else {
                     let left = walk.left();
-                    self.extract_jobs.census = Some((doc, root, walk));
+                    self.bg.extract_jobs.census = Some((doc, root, walk));
                     Some(Counting::Opening { left })
                 }
             }
             other => {
-                self.extract_jobs.census = other;
+                self.bg.extract_jobs.census = other;
                 None
             }
         };
@@ -316,7 +316,7 @@ impl AppState {
 
     /// The per-frame tick of a count of "Only one type", so that closing the menu that shows it does not park it.
     pub(super) fn advance_census(&mut self) {
-        let Some((doc, root, mut walk)) = self.extract_jobs.census.take() else {
+        let Some((doc, root, mut walk)) = self.bg.extract_jobs.census.take() else {
             return;
         };
         if self.document(doc).is_none() {
@@ -325,14 +325,14 @@ impl AppState {
         if walk.step(self) {
             self.finish_census_walk(doc, &walk);
         } else {
-            self.extract_jobs.census = Some((doc, root, walk));
+            self.bg.extract_jobs.census = Some((doc, root, walk));
         }
     }
 
     /// A count that has opened what it can: what would not open is told, and not asked for again.
     fn finish_census_walk(&mut self, doc: DocumentId, walk: &OpenUnder) {
         let failed = walk.skip.iter().map(|&row| (doc, row));
-        self.extract_jobs.census_failed.extend(failed);
+        self.bg.extract_jobs.census_failed.extend(failed);
         self.tell_unopened(&walk.failed, "counted");
     }
 
@@ -340,19 +340,19 @@ impl AppState {
     pub fn count_types_under(&mut self, doc_id: DocumentId, node: RpfNodeId) {
         let mut walk = OpenUnder::new(doc_id, &[node]);
         walk.skip = self.told_not_to_list(doc_id);
-        self.extract_jobs.census = Some((doc_id, node, walk));
+        self.bg.extract_jobs.census = Some((doc_id, node, walk));
     }
 
     /// The rows of `doc_id` a count told would not open, less the folders that list again since, which are asked for afresh.
     fn told_not_to_list(&mut self, doc_id: DocumentId) -> HashSet<RpfNodeId> {
-        let mended: Vec<_> = (self.extract_jobs.census_failed.iter())
+        let mended: Vec<_> = (self.bg.extract_jobs.census_failed.iter())
             .filter(|(doc, row)| *doc == doc_id && self.may_read_again(doc_id, *row))
             .copied()
             .collect();
         for row in mended {
-            self.extract_jobs.census_failed.remove(&row);
+            self.bg.extract_jobs.census_failed.remove(&row);
         }
-        (self.extract_jobs.census_failed.iter())
+        (self.bg.extract_jobs.census_failed.iter())
             .filter(|(doc, _)| *doc == doc_id)
             .map(|(_, row)| *row)
             .collect()
@@ -374,11 +374,11 @@ impl AppState {
         doc_id: DocumentId,
         nodes: &[RpfNodeId],
     ) -> Result<(), String> {
-        let mut walk = match self.extract_jobs.drag_opening.take() {
+        let mut walk = match self.bg.extract_jobs.drag_opening.take() {
             Some((doc, rows, walk)) if doc == doc_id && rows == nodes => walk,
             _ => {
                 let mut walk = OpenUnder::new(doc_id, nodes);
-                let told = (self.extract_jobs.drag_told.as_ref())
+                let told = (self.bg.extract_jobs.drag_told.as_ref())
                     .filter(|(doc, rows, _)| *doc == doc_id && rows == nodes)
                     .map(|(_, _, told)| told.clone());
                 // ⚠ A folder that lists again was mended since, and is asked for afresh: an archive cannot be told so without opening it
@@ -393,7 +393,7 @@ impl AppState {
             return Ok(());
         }
         let left = walk.left();
-        self.extract_jobs.drag_opening = Some((doc_id, nodes.to_vec(), walk));
+        self.bg.extract_jobs.drag_opening = Some((doc_id, nodes.to_vec(), walk));
         Err(format!(
             "{left} folder(s) or archive(s) under the selection are opening: \
              drag it again once they have, or use Extract… instead"
@@ -419,14 +419,14 @@ impl AppState {
 
     /// The per-frame tick of the rows a drag out asked to open.
     pub(super) fn advance_drag_opening(&mut self) {
-        let Some((doc, nodes, mut walk)) = self.extract_jobs.drag_opening.take() else {
+        let Some((doc, nodes, mut walk)) = self.bg.extract_jobs.drag_opening.take() else {
             return;
         };
         if self.document(doc).is_none() {
             return;
         }
         if !walk.step(self) {
-            self.extract_jobs.drag_opening = Some((doc, nodes, walk));
+            self.bg.extract_jobs.drag_opening = Some((doc, nodes, walk));
             return;
         }
         self.finish_drag_walk(doc, &nodes, walk);
@@ -436,7 +436,7 @@ impl AppState {
     /// Tell what would not open, and remember it for the next drag of the same rows.
     fn finish_drag_walk(&mut self, doc: DocumentId, nodes: &[RpfNodeId], walk: OpenUnder) {
         self.tell_unopened(&walk.failed, "dragged out");
-        self.extract_jobs.drag_told =
+        self.bg.extract_jobs.drag_told =
             (!walk.skip.is_empty()).then(|| (doc, nodes.to_vec(), walk.skip));
     }
 

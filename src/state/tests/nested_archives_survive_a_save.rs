@@ -74,7 +74,7 @@ pub(in crate::state) fn save(state: &mut AppState, doc: DocumentId) {
     state.set_active_document(doc);
     assert!(state.save_active_document(), "{:?}", errors(state));
     let deadline = Instant::now() + Duration::from_secs(60);
-    while state.save_receiver.is_some() {
+    while state.io_queue.save_receiver.is_some() {
         assert!(Instant::now() < deadline, "the save did not finish");
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
@@ -177,7 +177,7 @@ fn an_edit_two_archives_deep_saves(how: Saved) {
     let outer = archive(&[("mid.rpf", &mid), ("a.txt", b"a")]);
     let dir = tempfile::tempdir().expect("a scratch directory");
     let mut state = AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     let opened = Opened::InAnInstallTree;
     if how == Saved::WithTheTree {
         std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
@@ -197,7 +197,7 @@ fn an_edit_two_archives_deep_saves(how: Saved) {
         state.set_active_document(doc);
         assert!(state.save_active_document());
         assert!(
-            state.pending_retail_edit.is_some(),
+            state.prompts.retail_edit.is_some(),
             "the gate does not ask about the archive on disk: {:?}",
             errors(&state)
         );
@@ -215,6 +215,7 @@ fn an_edit_two_archives_deep_saves(how: Saved) {
         edited.mark_edited();
         assert!(state.save_active_document());
         let choice = state
+            .prompts
             .save_destination
             .clone()
             .expect("saving an archive entry asks where it goes");

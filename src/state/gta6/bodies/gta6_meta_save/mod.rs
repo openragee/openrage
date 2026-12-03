@@ -169,7 +169,7 @@ mod tests {
 
     fn finished(state: &mut AppState) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.extract_jobs.is_running() {
+        while state.bg.extract_jobs.is_running() {
             state.poll_extract_job();
             assert!(Instant::now() < deadline, "the save never ended");
             std::thread::sleep(Duration::from_millis(5));
@@ -181,7 +181,7 @@ mod tests {
         state.open_scanned_body(doc, row_at(&rows(state, doc), offset));
         settle(state);
         let body = (state.active_document).filter(|&d| d != doc);
-        let body = body.unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
+        let body = body.unwrap_or_else(|| panic!("the body: {}", state.error_dialog.message));
         let Some(DocPayload::Meta(meta)) = state.document_mut(body).map(|d| &mut d.payload) else {
             panic!("a metadata document");
         };

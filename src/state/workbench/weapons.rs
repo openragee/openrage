@@ -115,6 +115,87 @@ pub struct WeaponsWork {
     pub adding: Option<(usize, String)>,
 }
 
+impl WeaponsWork {
+    /// Submit or clear the preview scene request, poll for completion, and report whether a read is still in flight.
+    pub fn sync_preview(
+        &mut self,
+        request: Option<super::weapons_scene::Request>,
+        crypto: std::sync::Arc<dyn or_io::container::rpf::crypto::RpfCryptoProvider>,
+    ) -> bool {
+        match request {
+            Some(request) => self.scene.want(request, crypto),
+            None => self.scene.clear(),
+        }
+        self.scene.poll();
+        self.scene.is_reading()
+    }
+
+    /// The assembled weapon scene ready to render, if any.
+    pub fn preview_scene(&self) -> Option<&super::dressed::scene::DressedScene> {
+        self.scene.scene.as_ref()
+    }
+
+    /// Overlay status caption for the weapon preview when no model is drawn or a read is in flight.
+    pub fn preview_status(&self) -> Option<String> {
+        match (&self.scene.error, self.scene.is_reading()) {
+            (Some(why), _) => Some(why.clone()),
+            (None, true) => Some(tr!("Reading the files…").to_string()),
+            (None, false) if self.scene.scene.is_none() => {
+                Some(tr!("The weapon has no model in the pack to draw").to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// The active shading/view mode for the assembled weapon.
+    pub fn view_mode(&self) -> ViewMode {
+        self.view
+    }
+
+    /// Change the shading/view mode for the assembled weapon.
+    pub fn set_view_mode(&mut self, mode: ViewMode) {
+        self.view = mode;
+    }
+
+    /// The component choices currently worn on each attach bone.
+    pub fn choice(&self) -> &Choice {
+        &self.choice
+    }
+
+    /// Pick `component` (or none) for `bone` in the assembled weapon preview.
+    pub fn choose_part(&mut self, bone: String, component: Option<String>) {
+        self.choice.insert(bone, component);
+    }
+
+    /// The current weapon list filter text.
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// Mutable access to the weapon list filter text.
+    pub fn filter_mut(&mut self) -> &mut String {
+        &mut self.filter
+    }
+
+    /// The id of the currently selected weapon, if any.
+    pub fn selected_id(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    /// Mutable reference to the in-progress rename text for weapon `id`, initialized to `current`.
+    pub fn rename_draft(&mut self, id: &str, current: &str) -> &mut String {
+        match &mut self.renaming {
+            Some((held, typed)) if held == id => typed,
+            slot => &mut slot.insert((id.to_string(), current.to_string())).1,
+        }
+    }
+
+    /// Clear any in-progress weapon rename buffer.
+    pub fn clear_rename(&mut self) {
+        self.renaming = None;
+    }
+}
+
 impl Workbench {
     /// The weapons contents as the last scan read them.
     pub fn weapons_read(&self) -> &[WeaponsRead] {

@@ -550,8 +550,8 @@ fn every_context_menu_offers_its_app_commands_with_the_registrys_label_binding_a
         .game_paths
         .set(game, Some(dir.path().to_path_buf()));
     state.prefs.active_game = Some(game);
-    state.search.root = Some(dir.path().to_path_buf());
-    state.search.hits = vec![or_title::install::content::ContentHit {
+    state.find.session.root = Some(dir.path().to_path_buf());
+    state.find.session.hits = vec![or_title::install::content::ContentHit {
         path: "notes.txt".into(),
         container: or_title::install::LOOSE.into(),
         offsets: vec![0],

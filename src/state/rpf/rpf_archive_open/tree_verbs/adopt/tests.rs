@@ -110,7 +110,7 @@ fn opened(state: &mut AppState, node: RpfNodeId) -> DocumentId {
     name(state, &path, DOC, node);
     state.load_file(path.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() || !state.pending_loads.is_empty() {
+    while state.io_queue.load_receiver.is_some() || !state.io_queue.pending_loads.is_empty() {
         state.poll_load_result();
         assert!(Instant::now() < deadline, "the load never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -118,7 +118,7 @@ fn opened(state: &mut AppState, node: RpfNodeId) -> DocumentId {
     (state.documents.iter())
         .find(|d| d.path.as_deref() == Some(path.as_path()))
         .map(|d| d.id)
-        .unwrap_or_else(|| panic!("row {node} opened: {}", state.error_dialog_message))
+        .unwrap_or_else(|| panic!("row {node} opened: {}", state.error_dialog.message))
 }
 
 /// Whether a save has said how it ended.

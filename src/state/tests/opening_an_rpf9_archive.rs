@@ -115,7 +115,7 @@ fn load(state: &mut AppState, path: PathBuf) {
 /// Wait for the loads in flight to end.
 pub(in crate::state) fn settle(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() || !state.pending_loads.is_empty() {
+    while state.io_queue.load_receiver.is_some() || !state.io_queue.pending_loads.is_empty() {
         state.poll_load_result();
         assert!(Instant::now() < deadline, "the load never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -126,11 +126,11 @@ pub(in crate::state) fn settle(state: &mut AppState) {
 pub(in crate::state) fn scanned(state: &mut AppState, path: PathBuf) -> DocumentId {
     load(state, path);
     let doc = (state.active_document)
-        .unwrap_or_else(|| panic!("the archive did not open: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the archive did not open: {}", state.error_dialog.message));
     let Some(DocPayload::Rpf9(scan)) = state.document(doc).map(|d| &d.payload) else {
         panic!(
             "not a GTA VI archive document: {}",
-            state.error_dialog_message
+            state.error_dialog.message
         );
     };
     let deadline = Instant::now() + Duration::from_secs(30);

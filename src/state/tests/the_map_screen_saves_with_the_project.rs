@@ -43,7 +43,7 @@ fn save_with_a_tab_in_front_writes_the_maps_on_the_map_screen_and_the_tab_everyw
         let ctx = egui::Context::default();
         crate::ui::commands::run_action(state, &ctx, crate::ui::commands::Action::Save);
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.save_receiver.is_some() {
+        while state.io_queue.save_receiver.is_some() {
             assert!(Instant::now() < deadline, "the save never ended");
             state.poll_save_result();
             std::thread::sleep(Duration::from_millis(5));

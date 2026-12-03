@@ -69,7 +69,7 @@ fn why_not_shaded(status: &GamePackStatus) -> String {
 
 fn view_mode(ui: &mut egui::Ui, state: &mut AppState) {
     // ⚠ Shaded draws as Material until the game's shaders are baked, so it is not offered before: a choice that changes nothing is worse than none.
-    let status = state.game_pack.status().clone();
+    let status = state.install.game_pack.status().clone();
     let baked = matches!(status, GamePackStatus::Ready { .. });
     let dressed = &mut state.workbench.wardrobe.dressed;
     // Two lines a choice, eight choices: taller than a list of one-line words, which would scroll.

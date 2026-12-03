@@ -16,7 +16,7 @@ use crate::state::{AppState, DocumentId};
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -76,7 +76,7 @@ fn a_scanned_dictionary_texture_resized_re_encoded_and_added_saves_planned_anew_
     let mut state = AppState::new();
     state.load_file(path);
     settle(&mut state);
-    let doc = (state.active_document).unwrap_or_else(|| panic!("{}", state.error_dialog_message));
+    let doc = (state.active_document).unwrap_or_else(|| panic!("{}", state.error_dialog.message));
     let opened = textures(&state, doc);
     let start = state.document(doc).expect("open").history.at();
     let (at, options) = (TextureSource::Document, TextureBuildOptions::default());
@@ -127,7 +127,7 @@ fn a_scanned_dictionary_texture_resized_re_encoded_and_added_saves_planned_anew_
     assert!(state.save_active_document_as(saved.clone()));
     finished(&mut state);
     let said: Vec<_> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(saved.exists(), "{said:?} {}", state.error_dialog_message);
+    assert!(saved.exists(), "{said:?} {}", state.error_dialog.message);
     let sections = read_back(&saved);
     let read =
         read_dictionary(&sections.virtual_section, Some(&sections.physical)).expect("it reads");

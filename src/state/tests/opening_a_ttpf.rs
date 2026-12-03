@@ -78,7 +78,7 @@ pub(in crate::state) fn pack(rgb565: u16) -> Vec<u8> {
 pub(in crate::state) fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     state.load_file(path.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -86,7 +86,7 @@ pub(in crate::state) fn open(state: &mut AppState, path: PathBuf) -> DocumentId 
         matches!(state.loading, LoadingState::Idle),
         "{}: {}",
         path.display(),
-        state.error_dialog_message
+        state.error_dialog.message
     );
     state
         .active_document
@@ -104,7 +104,7 @@ pub(in crate::state) fn save_as(state: &mut AppState, doc: DocumentId, to: &Path
     state.set_active_document(doc);
     let started = state.save_active_document_as(to.to_path_buf());
     let until = Instant::now() + Duration::from_secs(60);
-    while state.save_receiver.is_some() {
+    while state.io_queue.save_receiver.is_some() {
         assert!(Instant::now() < until, "the save did not finish");
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
@@ -159,7 +159,7 @@ fn a_ttpf_texture_replaced_from_an_image_saves_as_a_new_pack_that_reads_it_back(
     assert!(
         save_as(&mut state, doc, &saved),
         "{}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
     let reopened = or_io::gta6::TexturePack::open(&saved).expect("the saved pack opens");
     let texture = reopened
@@ -278,7 +278,7 @@ pub(in crate::state) fn named_by_the_rules(state: &mut AppState) {
     }
     state.poll_jobs();
     assert!(
-        state.texture_naming.is_empty(),
+        state.gta6_finders.texture_naming.is_empty(),
         "a naming run is still running"
     );
 }

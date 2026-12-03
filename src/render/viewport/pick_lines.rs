@@ -125,7 +125,7 @@ pub(super) fn bound_mesh_under(state: &AppState, ray: &Ray) -> Option<Hit> {
     let DocPayload::Resource(or_io::Asset::Bounds(bound)) = &state.document(doc)?.payload else {
         return None;
     };
-    let palette = state.materials_palette.palette_ref();
+    let palette = state.install.materials_palette.palette_ref();
     let mut best: Option<(f32, u64)> = None;
     for (row, meshes) in bound_node_meshes(bound, palette) {
         for upload in &meshes {

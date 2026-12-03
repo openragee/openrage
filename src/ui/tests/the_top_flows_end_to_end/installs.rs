@@ -18,10 +18,10 @@ fn open_from_install(at: &mut Flow, path: &str) -> Step {
     at.double_click_row(&name)?;
     let wanted = name.clone();
     at.wait(&format!("{name} open"), move |flow| {
-        flow.shell.state.show_error_dialog || flow.active_name() == wanted
+        flow.shell.state.error_dialog.show || flow.active_name() == wanted
     })?;
-    if at.shell.state.show_error_dialog {
-        let said = at.shell.state.error_dialog_message.clone();
+    if at.shell.state.error_dialog.show {
+        let said = at.shell.state.error_dialog.message.clone();
         return Err(format!("{name} did not open: {said}"));
     }
     Ok(())

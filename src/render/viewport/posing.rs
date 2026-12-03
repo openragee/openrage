@@ -38,5 +38,8 @@ pub(crate) fn skin_of(state: &AppState) -> (u64, &[glam::Mat4]) {
         return crate::state::gta6_anim_play::gta6_drawn(state)
             .map_or((0, &[][..]), |p| (p.revision, p.skin));
     }
-    (state.anim.skin_revision(), &state.anim.skin_matrices)
+    (
+        state.animation.session.skin_revision(),
+        &state.animation.session.skin_matrices,
+    )
 }

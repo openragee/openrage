@@ -42,7 +42,7 @@ impl AppState {
 
         let suggestion = crate::state::preview_scene::suggest_skeleton(&tags, &candidates);
         if self.preview_scene.adopt_suggested_skeleton(suggestion) {
-            self.anim.invalidate();
+            self.animation.session.invalidate();
         }
     }
 
@@ -53,7 +53,7 @@ impl AppState {
             .collect();
         for id in stale {
             if self.preview_scene.forget_document(id) {
-                self.anim.invalidate();
+                self.animation.session.invalidate();
             }
         }
 
@@ -63,20 +63,23 @@ impl AppState {
         self.resolve_skeleton_automatically();
 
         if self
-            .anim
+            .animation
+            .session
             .needs_rebuild(&self.preview_scene, self.skeleton_epoch())
         {
             self.rebuild_anim_session();
         }
 
         let dt = self.sim.step_real_dt();
-        let _ = self.anim_transport.take_seek();
-        self.anim_transport.tick(dt);
-        let time = self.anim_transport.time;
+        let _ = self.animation.transport.take_seek();
+        self.animation.transport.tick(dt);
+        let time = self.animation.transport.time;
         let apply_root_motion = self.preview_scene.apply_root_motion;
-        let edits = std::mem::take(&mut self.anim_edits);
-        self.anim.evaluate(time, apply_root_motion, &edits);
-        self.anim_edits = edits;
+        let edits = std::mem::take(&mut self.animation.edits);
+        self.animation
+            .session
+            .evaluate(time, apply_root_motion, &edits);
+        self.animation.edits = edits;
     }
 
     /// Record the pose layer as it stood `before` an edit, as a step of the clip's document.
@@ -89,7 +92,7 @@ impl AppState {
         else {
             return;
         };
-        if before == self.anim_edits {
+        if before == self.animation.edits {
             return;
         }
         self.record(document, label, Change::Pose(before));
@@ -153,17 +156,17 @@ impl AppState {
     }
 
     pub fn bake_anim_edits(&mut self) -> Result<Option<String>, String> {
-        if self.anim_edits.is_empty() {
+        if self.animation.edits.is_empty() {
             return Ok(None);
         }
         let Some(selection) = self.preview_scene.clip else {
             return Ok(None);
         };
-        let Some(binding) = self.anim.binding.as_ref() else {
+        let Some(binding) = self.animation.session.binding.as_ref() else {
             return Err("no skeleton is bound, so edits cannot be baked".to_string());
         };
         let skeleton = binding.skeleton.clone();
-        let edits = std::mem::take(&mut self.anim_edits);
+        let edits = std::mem::take(&mut self.animation.edits);
         let edit_count = edits.len();
 
         // ⚠ Before the bake changes the clips: `mark_edited` after it would read them over.
@@ -180,7 +183,7 @@ impl AppState {
         let baked = match baked {
             Ok(baked) => baked,
             Err(reason) => {
-                self.anim_edits = edits;
+                self.animation.edits = edits;
                 return Err(reason);
             }
         };
@@ -202,7 +205,7 @@ impl AppState {
         if let Some(doc) = self.document_mut(selection.document) {
             doc.mark_edited();
         }
-        self.anim.invalidate();
+        self.animation.session.invalidate();
         Ok(Some(summary))
     }
 
@@ -260,9 +263,9 @@ impl AppState {
         let epoch = self.skeleton_epoch();
         // ⚠ Read before the install, which sets it: only another clip or skeleton source is a new choice.
         // Whatever else asks for a rebuild (a key, an edit, a bake, a toggle) leaves the user's working range and Loop.
-        let same_choice = self.anim.holds_the_transport_for(&scene);
+        let same_choice = self.animation.session.holds_the_transport_for(&scene);
         let Some((clip, skeleton_source)) = scene.clip.zip(scene.skeleton_source) else {
-            self.anim.clear(&scene, epoch);
+            self.animation.session.clear(&scene, epoch);
             return;
         };
 
@@ -294,19 +297,21 @@ impl AppState {
                         tags = binding.report.clip_tags(),
                         "clip does not match the selected skeleton; not playing"
                     );
-                    self.anim.clear(&scene, epoch);
-                    self.anim.binding = Some(binding);
+                    self.animation.session.clear(&scene, epoch);
+                    self.animation.session.binding = Some(binding);
                     return;
                 }
                 if same_choice {
-                    let looped_changed = self.anim.looped_changed(&player);
-                    follow_the_clip(looped_changed, &player, &mut self.anim_transport);
+                    let looped_changed = self.animation.session.looped_changed(&player);
+                    follow_the_clip(looped_changed, &player, &mut self.animation.transport);
                 } else {
-                    player.configure_transport(&mut self.anim_transport);
+                    player.configure_transport(&mut self.animation.transport);
                 }
-                self.anim.install(&scene, epoch, player, binding);
+                self.animation
+                    .session
+                    .install(&scene, epoch, player, binding);
             }
-            None => self.anim.clear(&scene, epoch),
+            None => self.animation.session.clear(&scene, epoch),
         }
     }
 }

@@ -819,14 +819,14 @@ impl AppState {
         form: BodyForm,
         filter: TypeFilter,
     ) -> ExtractStart {
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             self.show_error_toast(tr!("{what} is already running", what = what));
             return ExtractStart::AlreadyRunning;
         }
         match self.gate_permits(Some(&dest)) {
             GateOutcome::Refused => return ExtractStart::Refused,
             GateOutcome::Confirm(target) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::ExtractInto {
                         doc_id,
                         nodes,
@@ -846,7 +846,7 @@ impl AppState {
 
     /// Answer the question about files already in an extraction's destination; `None` drops the extraction.
     pub fn answer_extract_clash(&mut self, answer: Option<OnClash>) {
-        let Some(clash) = self.extract_jobs.clash.take() else {
+        let Some(clash) = self.bg.extract_jobs.clash.take() else {
             return;
         };
         if let Some(on_clash) = answer {
@@ -873,7 +873,7 @@ impl AppState {
 
     /// Answer the pending export-fixes question, and remember the answer when asked to.
     pub fn apply_export_fixes(&mut self, apply: bool, remember: bool) {
-        let Some(pending) = self.pending_export_fixes.take() else {
+        let Some(pending) = self.prompts.export_fixes.take() else {
             return;
         };
         if remember {
@@ -894,7 +894,7 @@ impl AppState {
             } => {
                 self.extract_rpf_nodes_inner(doc_id, &nodes, dest, form, filter, Some(apply), None);
             }
-            PendingExportFixes::DragOut => self.drag_out_fixes = Some(apply),
+            PendingExportFixes::DragOut => self.prompts.drag_out_fixes = Some(apply),
             PendingExportFixes::SaveEntry { doc_id, path } => self.save_entry_to_inner(
                 doc_id,
                 super::save_destination::SaveDestination::LooseFile(path),
@@ -942,7 +942,7 @@ impl AppState {
             .map(Path::to_path_buf)
             .collect();
         // ⚠ A defragment rewrites its archive under any offset planned here.
-        if let Some(held) = reads.iter().find(|path| self.defrag.holds(path)) {
+        if let Some(held) = reads.iter().find(|path| self.bg.defrag.holds(path)) {
             self.show_error_toast(tr!(
                 "`{held}` is being defragmented; extract once that is done",
                 held = held.display()
@@ -960,7 +960,7 @@ impl AppState {
             }
         }
         let Some(fixes) = fixes.or_else(|| self.export_fixes_for(&items, form)) else {
-            self.pending_export_fixes = Some(PendingExportFixes::Extract {
+            self.prompts.export_fixes = Some(PendingExportFixes::Extract {
                 doc_id,
                 nodes: nodes.to_vec(),
                 dest,
@@ -993,7 +993,7 @@ impl AppState {
         let on_clash = match (on_clash, clashing.first()) {
             (Some(answer), _) => answer,
             (None, Some(first)) => {
-                self.extract_jobs.clash = Some(ExtractClash {
+                self.bg.extract_jobs.clash = Some(ExtractClash {
                     doc_id,
                     nodes: nodes.to_vec(),
                     first: first.to_string(),
@@ -1017,7 +1017,7 @@ impl AppState {
         }
 
         let worker_dest = dest.clone();
-        self.extract_jobs.start(
+        self.bg.extract_jobs.start(
             JobKind::Extraction,
             label,
             dest,
@@ -1044,14 +1044,14 @@ impl AppState {
         self.advance_planning();
         self.advance_drag_opening();
         self.advance_census();
-        let Some(job) = &self.extract_jobs.active else {
+        let Some(job) = &self.bg.extract_jobs.active else {
             return;
         };
         let Ok(report) = job.receiver.try_recv() else {
             return;
         };
         let (kind, dest, saves) = (job.kind, job.dest.clone(), job.saves);
-        self.extract_jobs.active = None;
+        self.bg.extract_jobs.active = None;
         if let Some((doc, at)) = saves.filter(|_| !report.cancelled && report.counts.failed == 0) {
             // An edit made while it wrote is not in the file, so it stays unsaved.
             if let Some(doc) = self.document_mut(doc).filter(|d| d.history.at() == at) {

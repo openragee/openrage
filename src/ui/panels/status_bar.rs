@@ -112,7 +112,7 @@ fn draw_installs_found(ui: &mut egui::Ui, state: &mut AppState) {
     if !found_any {
         ui.label(egui::RichText::new(tr!("No install found")).color(theme::TEXT_SECONDARY));
     }
-    if state.discovery.is_running() {
+    if state.bg.discovery.is_running() {
         ui.horizontal(|ui| {
             ui.spinner();
             ui.label(
@@ -309,7 +309,7 @@ fn nothing_open_hint(state: &AppState) -> String {
 }
 
 fn draw_texture_resolution(ui: &mut egui::Ui, state: &AppState) {
-    let report = &state.texture_report;
+    let report = &state.textures.report;
     if report.is_empty() || report.document != state.active_document {
         return;
     }
@@ -427,7 +427,7 @@ fn draw_right(ui: &mut egui::Ui, state: &mut AppState) {
         ui.label(
             egui::RichText::new(tr!(
                 "Error: {error_dialog_title}",
-                error_dialog_title = state.error_dialog_title
+                error_dialog_title = state.error_dialog.title
             ))
             .small()
             .color(theme::ERROR),
@@ -656,10 +656,10 @@ mod tests {
         let mut state = AppState::default();
         state.documents.clear();
         state.active_document = None;
-        state.frame_stats.tick();
+        state.perf.frame_stats.tick();
         std::thread::sleep(std::time::Duration::from_millis(2));
-        state.frame_stats.tick();
-        assert!(state.frame_stats.fps() > 0.0, "no frame was timed");
+        state.perf.frame_stats.tick();
+        assert!(state.perf.frame_stats.fps() > 0.0, "no frame was timed");
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let output = ctx.run_ui(egui::RawInput::default(), |ui| draw(ui, &mut state));
@@ -719,7 +719,8 @@ mod tests {
         click(&ctx, &mut state, Game::GtaVLegacy.label());
         click(&ctx, &mut state, Game::GtaVEnhanced.label());
         let pending = state
-            .pending_close
+            .prompts
+            .close
             .clone()
             .expect("the switch did not go through the close request");
         assert_eq!(state.unsaved_documents(&pending.documents), [file]);

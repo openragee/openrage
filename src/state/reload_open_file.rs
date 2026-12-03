@@ -39,8 +39,8 @@ impl AppState {
         let mut reloaded = 0;
         for (id, kind, dirty) in open {
             if dirty && !over_edits(id) {
-                if !self.reload_conflicts.iter().any(|p| p == path) {
-                    self.reload_conflicts.push(path.to_path_buf());
+                if !self.prompts.reload_conflicts.iter().any(|p| p == path) {
+                    self.prompts.reload_conflicts.push(path.to_path_buf());
                 }
                 continue;
             }
@@ -48,7 +48,7 @@ impl AppState {
             if let Some(doc) = self.document_mut(id) {
                 doc.reloaded(payload, resource);
             }
-            self.texture_cache.forget_document(id);
+            self.textures.cache.forget_document(id);
             reloaded += 1;
         }
         if reloaded > 0 {
@@ -68,8 +68,8 @@ impl AppState {
             return;
         };
         if dirty && !over_edits {
-            if !self.reload_conflicts.iter().any(|p| p == path) {
-                self.reload_conflicts.push(path.to_path_buf());
+            if !self.prompts.reload_conflicts.iter().any(|p| p == path) {
+                self.prompts.reload_conflicts.push(path.to_path_buf());
             }
             return;
         }

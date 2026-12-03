@@ -209,7 +209,7 @@ fn a_folder_that_holds_one_of_the_names(what: &str) -> Option<Clash> {
     );
     convert_from_the_menu(&ctx, &mut state, &names[0], "Convert to Enhanced…");
     assert_eq!(
-        state.convert.done.as_ref().map(|done| done.files.len()),
+        state.bg.convert.done.as_ref().map(|done| done.files.len()),
         Some(2),
         "the menu converts the selection"
     );
@@ -311,7 +311,7 @@ fn replace_writes_over_the_file_already_there_and_skip_leaves_it_as_it_is() {
             "{choice} still writes the file nothing was holding"
         );
         assert!(
-            state.convert.clash.is_none() && state.convert.done.is_none(),
+            state.bg.convert.clash.is_none() && state.bg.convert.done.is_none(),
             "{choice} answers the question"
         );
     }
@@ -320,7 +320,7 @@ fn replace_writes_over_the_file_already_there_and_skip_leaves_it_as_it_is() {
 fn cancelling_a_conversions_write_stops_it_and_never_stops_an_extraction() {
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let mut state = AppState::from_prefs(Prefs::default());
-    state.extract_jobs.start(
+    state.bg.extract_jobs.start(
         JobKind::Conversion,
         "3 files".into(),
         scratch.path().to_path_buf(),
@@ -388,7 +388,7 @@ fn press(ctx: &egui::Context, state: &mut AppState, at: egui::Pos2, which: egui:
 
 fn opened(state: &mut AppState) -> DocumentId {
     let until = Instant::now() + DEADLINE;
-    while state.load_receiver.is_some() && Instant::now() < until {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < until {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -429,7 +429,7 @@ fn a_document_converts_from_its_tab_as_it_stands_its_unsaved_edits_included() {
     let on_disk = std::fs::read(&model).expect("staged");
     let mut state = AppState::from_prefs(Prefs::default());
     state.prefs.explorer = Default::default();
-    state.shader_defs.remap = Arc::new(remap);
+    state.install.shader_defs.remap = Arc::new(remap);
     state.load_file(model.clone());
     let doc = opened(&mut state);
     edit_the_first_distance(&mut state, doc, DISTANCE);
@@ -451,12 +451,12 @@ fn a_document_converts_from_its_tab_as_it_stands_its_unsaved_edits_included() {
     let item = find(&menu, egui::Rect::EVERYTHING, "Convert to Enhanced…");
     press(&ctx, &mut state, item, egui::PointerButton::Primary);
     let until = Instant::now() + DEADLINE;
-    while state.convert.done.is_none() && Instant::now() < until {
+    while state.bg.convert.done.is_none() && Instant::now() < until {
         state.poll_jobs();
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        state.convert.done.is_some(),
+        state.bg.convert.done.is_some(),
         "the tab's conversion never asked"
     );
 

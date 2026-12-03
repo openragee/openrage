@@ -115,9 +115,9 @@ fn a_tab_with_unsaved_edits_waits_for_an_answer_and_is_then_read_again() {
 
     c.save_an_image(200);
     until(&mut c.state, "the question", |s| {
-        !s.reload_conflicts.is_empty()
+        !s.prompts.reload_conflicts.is_empty()
     });
-    assert_eq!(c.state.reload_conflicts, [c.output.clone()]);
+    assert_eq!(c.state.prompts.reload_conflicts, [c.output.clone()]);
     assert_eq!(
         c.tab().payload_epoch(),
         epoch,

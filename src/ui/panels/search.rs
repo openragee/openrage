@@ -10,7 +10,7 @@ use crate::ui::theme;
 pub(crate) const RESULTS: DocumentId = DocumentId(0);
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
-    if state.search.is_running() {
+    if state.find.session.is_running() {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(100));
     }
@@ -41,9 +41,9 @@ fn draw_query(ui: &mut egui::Ui, state: &mut AppState, install: std::path::PathB
     let mut submit = false;
     ui.horizontal(|ui| {
         let resp = ui.add(
-            egui::TextEdit::singleline(&mut state.search_query.pattern)
+            egui::TextEdit::singleline(&mut state.find.query.pattern)
                 .desired_width(280.0)
-                .hint_text(match state.search_query.mode {
+                .hint_text(match state.find.query.mode {
                     SearchMode::Hex => "52 50 46 37",
                     _ => "WEAPON_RAILGUN",
                 }),
@@ -51,14 +51,14 @@ fn draw_query(ui: &mut egui::Ui, state: &mut AppState, install: std::path::PathB
         submit |= resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
 
         for mode in SearchMode::ALL {
-            let selected = state.search_query.mode == mode;
+            let selected = state.find.query.mode == mode;
             if ui.selectable_label(selected, mode.label()).clicked() {
-                state.search_query.mode = mode;
+                state.find.query.mode = mode;
             }
         }
         ui.add_enabled(
-            state.search_query.mode != SearchMode::Hex,
-            egui::Checkbox::new(&mut state.search_query.case_sensitive, "Aa"),
+            state.find.query.mode != SearchMode::Hex,
+            egui::Checkbox::new(&mut state.find.query.case_sensitive, "Aa"),
         )
         .on_hover_text(tr!("Case sensitive. Hex is always exact."));
     });
@@ -66,7 +66,7 @@ fn draw_query(ui: &mut egui::Ui, state: &mut AppState, install: std::path::PathB
     ui.horizontal(|ui| {
         ui.label(tr!("Only"));
         ui.add(
-            egui::TextEdit::singleline(&mut state.search_query.extensions)
+            egui::TextEdit::singleline(&mut state.find.query.extensions)
                 .desired_width(120.0)
                 .hint_text("meta,ytd"),
         )
@@ -76,7 +76,7 @@ fn draw_query(ui: &mut egui::Ui, state: &mut AppState, install: std::path::PathB
         ));
         ui.label(tr!("under"));
         ui.add(
-            egui::TextEdit::singleline(&mut state.search_query.under)
+            egui::TextEdit::singleline(&mut state.find.query.under)
                 .desired_width(200.0)
                 .hint_text(tr!("whole install")),
         )
@@ -85,16 +85,16 @@ fn draw_query(ui: &mut egui::Ui, state: &mut AppState, install: std::path::PathB
         ));
 
         ui.separator();
-        if state.search.is_running() {
+        if state.find.session.is_running() {
             if ui.button(tr!("Stop")).clicked() {
                 state.cancel_job(crate::state::jobs::JobKind::Search);
             }
         } else if ui.button(tr!("Search")).clicked() {
             submit = true;
         }
-        if !state.search.hits.is_empty() {
+        if !state.find.session.hits.is_empty() {
             if ui.button(tr!("Copy results")).clicked() {
-                ui.ctx().copy_text(state.search.export());
+                ui.ctx().copy_text(state.find.session.export());
             }
             if ui.button(tr!("Export…")).clicked() {
                 export_to_file(state);
@@ -102,32 +102,32 @@ fn draw_query(ui: &mut egui::Ui, state: &mut AppState, install: std::path::PathB
         }
     });
 
-    if submit && !state.search.is_running() {
+    if submit && !state.find.session.is_running() {
         let request = SearchRequest {
-            pattern: state.search_query.pattern.clone(),
-            mode: state.search_query.mode,
-            case_sensitive: state.search_query.case_sensitive,
-            extensions: split_extensions(&state.search_query.extensions),
-            under: state.search_query.under.clone(),
+            pattern: state.find.query.pattern.clone(),
+            mode: state.find.query.mode,
+            case_sensitive: state.find.query.case_sensitive,
+            extensions: split_extensions(&state.find.query.extensions),
+            under: state.find.query.under.clone(),
             max_hits: 0,
         };
         let provider = state.keys.provider();
-        state.search.start(request, install, provider);
+        state.find.session.start(request, install, provider);
     }
 }
 
 fn draw_status(ui: &mut egui::Ui, state: &AppState) {
-    if let Some(error) = &state.search.error {
+    if let Some(error) = &state.find.session.error {
         ui.colored_label(theme::ERROR, error);
         return;
     }
-    let progress = &state.search.progress;
+    let progress = &state.find.session.progress;
     let line = format!(
         "{} match(es) · {} file(s) read of {} seen · {}",
         progress.hits,
         progress.files_read,
         progress.files_seen,
-        if state.search.is_running() {
+        if state.find.session.is_running() {
             "searching…"
         } else if progress.stopped {
             "stopped"
@@ -138,7 +138,7 @@ fn draw_status(ui: &mut egui::Ui, state: &AppState) {
         }
     );
     ui.colored_label(theme::TEXT_SECONDARY, egui::RichText::new(line).small());
-    if state.search.truncated() {
+    if state.find.session.truncated() {
         ui.colored_label(
             theme::WARNING,
             egui::RichText::new(tr!(
@@ -150,12 +150,12 @@ fn draw_status(ui: &mut egui::Ui, state: &AppState) {
 }
 
 fn draw_results(ui: &mut egui::Ui, state: &mut AppState) {
-    if state.search.hits.is_empty() {
+    if state.find.session.hits.is_empty() {
         ui.add_space(theme::SPACING_RELAXED);
         ui.vertical_centered(|ui| {
             ui.colored_label(
                 theme::TEXT_DIM,
-                if state.search.is_running() {
+                if state.find.session.is_running() {
                     tr!("No matches yet.")
                 } else {
                     tr!("No results.")
@@ -166,7 +166,7 @@ fn draw_results(ui: &mut egui::Ui, state: &mut AppState) {
     }
 
     let row_height = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
-    let count = state.search.hits.len();
+    let count = state.find.session.hits.len();
     let mut asked: Option<Command> = None;
     // ⚠ The selected hit's lines below keep their room whether or not one is
     // selected: the list fills the height it is given, and a layout that
@@ -178,7 +178,7 @@ fn draw_results(ui: &mut egui::Ui, state: &mut AppState) {
         .max_height((ui.available_height() - foot).max(row_height))
         .show_rows(ui, row_height, count, |ui, range| {
             for i in range {
-                let hit = &state.search.hits[i];
+                let hit = &state.find.session.hits[i];
                 let label = format!(
                     "{}  ({} hit{})",
                     hit.path,
@@ -187,7 +187,7 @@ fn draw_results(ui: &mut egui::Ui, state: &mut AppState) {
                 );
                 let text = egui::RichText::new(label).monospace();
                 let container = hit.container.clone();
-                let resp = result_row(ui, &mut state.search.selection, i, count, text);
+                let resp = result_row(ui, &mut state.find.session.selection, i, count, text);
                 hits_menu(&resp, state, Hits::Search, i, &mut asked);
                 if resp.on_hover_text(container).double_clicked() {
                     asked = open_hit(state, Hits::Search, i);
@@ -199,11 +199,12 @@ fn draw_results(ui: &mut egui::Ui, state: &mut AppState) {
     }
 
     let Some(hit) = state
-        .search
+        .find
+        .session
         .selection
         .selected(RESULTS)
         .and_then(crate::state::SelectionKey::row)
-        .and_then(|i| state.search.hits.get(i as usize))
+        .and_then(|i| state.find.session.hits.get(i as usize))
     else {
         return;
     };
@@ -266,8 +267,8 @@ pub(crate) fn hits_menu(
 ) {
     resp.context_menu(|ui| {
         let selection = match list {
-            Hits::Search => &state.search.selection,
-            Hits::Inside(_) => &state.deep_find.selection,
+            Hits::Search => &state.find.session.selection,
+            Hits::Inside(_) => &state.find.deep.selection,
         };
         let picked = selection.selected_ids(RESULTS);
         let mut rows = vec![row];
@@ -294,7 +295,7 @@ pub(crate) fn hits_menu(
 /// The tree on screen with nothing filtered out of it, so a revealed row is drawn.
 pub(crate) fn show_tree(state: &mut AppState) {
     super::hierarchy::ui_state(state).filter.clear();
-    state.deep_find.clear();
+    state.find.deep.clear();
     let ws = state.active_workspace;
     state
         .workspace_docks

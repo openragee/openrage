@@ -98,14 +98,14 @@ pub(in crate::state) fn three_streams() -> Vec<u8> {
 fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     state.load_file(path);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
         matches!(state.loading, LoadingState::Idle),
         "the load did not finish: {}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
     let doc = state
         .active_document
@@ -182,7 +182,7 @@ fn a_replaced_stream_saves_and_reopens_equal() {
     let path = dir.path().join("saved.awc");
     assert!(state.save_active_document_as(path.clone()));
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -248,7 +248,7 @@ fn a_replaced_adpcm_stream_saves_and_reopens_within_adpcm_error() {
     let path = dir.path().join("saved.awc");
     assert!(state.save_active_document_as(path.clone()));
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -425,7 +425,7 @@ fn a_replaced_two_channel_adpcm_stream_saves_and_decodes_continuous() {
     let path = dir.path().join("saved.awc");
     assert!(state.save_active_document_as(path.clone()));
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -1,16 +1,13 @@
+use super::document_io::{
+    atomic_write_with_backup, parse_payload, parse_payload_from_path, read_file_generation,
+    resource_image_for, serialize_archive_records,
+};
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
 use super::*;
 
 mod save_source;
 use save_source::write_the_save;
-pub(super) use save_source::SaveSource;
-
-/// A save on a worker: the file it writes, the flag that stops it before the write, and where its result arrives.
-pub(super) struct SaveJob {
-    pub(super) path: PathBuf,
-    pub(super) cancel: or_job::Cancel,
-    pub(super) receiver: Receiver<SaveResult>,
-}
+pub(super) use save_source::{SaveJob, SaveSource};
 
 /// `payload`, read from `path`, with what its first frames make already made, on the loader rather than the UI thread.
 ///
@@ -75,7 +72,7 @@ impl AppState {
     }
 
     pub fn load_file(&mut self, path: PathBuf) {
-        self.pending_loads.push_back(path);
+        self.io_queue.pending_loads.push_back(path);
         self.try_start_next_load();
     }
 
@@ -83,17 +80,17 @@ impl AppState {
         if paths.is_empty() {
             return;
         }
-        if paths.len() > 1 || !self.pending_loads.is_empty() || self.load_receiver.is_some() {
-            self.batch_loading = true;
+        if paths.len() > 1 || self.io_queue.has_active_or_queued_loads() {
+            self.io_queue.batch_loading = true;
         }
         for path in paths {
-            self.pending_loads.push_back(path);
+            self.io_queue.pending_loads.push_back(path);
         }
         self.try_start_next_load();
     }
 
     fn needs_enhanced_switch_prompt(&mut self, path: &std::path::Path) -> bool {
-        if self.pending_enhanced_open.is_some() {
+        if self.prompts.enhanced_open.is_some() {
             return false;
         }
 
@@ -114,7 +111,7 @@ impl AppState {
             return false;
         };
 
-        self.pending_enhanced_open = Some(PendingEnhancedOpen {
+        self.prompts.enhanced_open = Some(PendingEnhancedOpen {
             path: path.to_path_buf(),
             game,
             version,
@@ -124,14 +121,14 @@ impl AppState {
     }
 
     pub fn apply_pending_enhanced_open(&mut self, decision: EnhancedOpenDecision) {
-        let Some(prompt) = self.pending_enhanced_open.take() else {
+        let Some(prompt) = self.prompts.enhanced_open.take() else {
             return;
         };
 
         match decision {
             EnhancedOpenDecision::Cancel => {
-                if self.pending_loads.front() == Some(&prompt.path) {
-                    self.pending_loads.pop_front();
+                if self.io_queue.pending_loads.front() == Some(&prompt.path) {
+                    self.io_queue.pending_loads.pop_front();
                 }
                 self.show_info_toast(tr!("Cancelled — the file was not opened"));
             }
@@ -141,8 +138,8 @@ impl AppState {
                 match self.prefs.game_paths.get(game).cloned() {
                     Some(root) if root.exists() => {
                         // ⚠ The file waits on the switch, which may wait on the user: it opens once the switch is made.
-                        if self.pending_loads.front() == Some(&prompt.path) {
-                            self.pending_loads.pop_front();
+                        if self.io_queue.pending_loads.front() == Some(&prompt.path) {
+                            self.io_queue.pending_loads.pop_front();
                         }
                         self.switch_game_then(game, root, Some(prompt.path));
                     }
@@ -162,16 +159,16 @@ impl AppState {
     }
 
     fn try_start_next_load(&mut self) {
-        if self.load_receiver.is_some() {
+        if self.io_queue.load_receiver.is_some() {
             return;
         }
         if let Some((path, kind, data, row)) = self.next_waiting_load() {
             return self.spawn_inline_load(path, kind, data, row);
         }
-        let path = match self.pending_loads.pop_front() {
+        let path = match self.io_queue.pending_loads.pop_front() {
             Some(p) => p,
             None => {
-                self.batch_loading = false;
+                self.io_queue.batch_loading = false;
                 return;
             }
         };
@@ -186,7 +183,7 @@ impl AppState {
         let kind = DocumentKind::from_path(&path).unwrap_or(DocumentKind::Hex);
 
         if self.needs_enhanced_switch_prompt(&path) {
-            self.pending_loads.push_front(path);
+            self.io_queue.pending_loads.push_front(path);
             return;
         }
 
@@ -202,7 +199,7 @@ impl AppState {
         self.loading = LoadingState::Loading;
 
         let (tx, rx): (Sender<LoadResult>, Receiver<LoadResult>) = channel();
-        self.load_receiver = Some((path.clone(), rx));
+        self.io_queue.load_receiver = Some((path.clone(), rx));
 
         let provider = self.keys.provider();
         let path_clone = path.clone();
@@ -237,7 +234,7 @@ impl AppState {
         self.tabs.keep(row);
         if let Some(existing) = self.entry_document(row) {
             // A dictionary the app opened for itself is the user's once opened: it gets a tab and stays.
-            self.auto_opened_texture_docs.remove(&existing);
+            self.textures.auto_opened_docs.remove(&existing);
             self.set_active_document(existing);
             self.remember_recent(existing);
             return;
@@ -327,13 +324,13 @@ impl AppState {
         binding: Option<RpfEntryBinding>,
     ) {
         // ⚠ Never read here while the worker is busy: a parse on the UI thread froze the window for as long as it took.
-        if self.load_receiver.is_some() {
+        if self.io_queue.load_receiver.is_some() {
             return self.wait_for_the_loader((path, kind, data, binding));
         }
         let provider = self.keys.provider();
         self.loading = LoadingState::Loading;
         let (tx, rx): (Sender<LoadResult>, Receiver<LoadResult>) = channel();
-        self.load_receiver = Some((path.clone(), rx));
+        self.io_queue.load_receiver = Some((path.clone(), rx));
         self.tabs.arriving = binding;
         let path_clone = path.clone();
         thread::spawn(move || {
@@ -360,39 +357,34 @@ impl AppState {
     /// A file that would not open: its name and one plain sentence are said, and the reader's own words are the window's details and the Log's.
     fn report_load_error(&mut self, path: &Path, message: String) {
         let headline = super::load_error::headline(path);
-        if self.batch_loading {
+        if self.io_queue.batch_loading {
             self.show_error_toast(headline);
             self.loading = LoadingState::Idle;
         } else {
             self.set_error(tr!("Could not open the file"), message.clone());
-            self.error_dialog_title = headline;
             // A body a scan found says what it is and why it does not open, which no plain sentence says.
-            self.error_dialog_plain = (super::rpf9_scan::scanned_body(path).is_none())
+            let plain = (super::rpf9_scan::scanned_body(path).is_none())
                 .then(|| super::load_error::plain_reason(&message).to_string());
+            self.error_dialog.open_plain(headline, plain, message);
         }
     }
 
     /// Show the error window, titled with the operation that failed, as in `Could not save the file`.
     pub fn set_error(&mut self, title: &'static str, message: String) {
         self.loading = LoadingState::Error(message.clone());
-        self.error_dialog_title = title.to_string();
-        self.error_dialog_message = message;
-        self.error_dialog_plain = None;
-        self.show_error_dialog = true;
+        self.error_dialog.open(title, message);
     }
 
     pub fn clear_error(&mut self) {
         if matches!(self.loading, LoadingState::Error(_)) {
             self.loading = LoadingState::Idle;
         }
-        self.show_error_dialog = false;
-        self.error_dialog_message.clear();
-        self.error_dialog_plain = None;
+        self.error_dialog.dismiss();
     }
 
     pub fn poll_load_result(&mut self) {
         self.poll_gta6_scripts();
-        let result = match &self.load_receiver {
+        let result = match &self.io_queue.load_receiver {
             Some((path, receiver)) => match receiver.try_recv() {
                 Ok(result) => result,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -403,7 +395,7 @@ impl AppState {
             },
             None => return,
         };
-        self.load_receiver = None;
+        self.io_queue.load_receiver = None;
 
         match result {
             LoadResult::Success {
@@ -442,8 +434,8 @@ impl AppState {
 
     /// The open in flight, as the job list draws it.
     pub(super) fn load_job(&self) -> Option<RunningJob> {
-        let (path, _) = self.load_receiver.as_ref()?;
-        let waiting = self.pending_loads.len();
+        let (path, _) = self.io_queue.load_receiver.as_ref()?;
+        let waiting = self.io_queue.pending_loads.len();
         Some(RunningJob {
             kind: JobKind::Load,
             doing: tr!("Opening {path}", path = file_name(path)),
@@ -459,19 +451,19 @@ impl AppState {
     /// Drop the open in flight and every one waiting; `false` when none runs.
     pub(super) fn cancel_loads(&mut self) -> bool {
         // ⚠ A parse takes no cancel, so its worker finishes unheard and opens nothing.
-        if self.load_receiver.take().is_none() {
+        if self.io_queue.load_receiver.take().is_none() {
             return false;
         }
-        self.pending_loads.clear();
+        self.io_queue.pending_loads.clear();
         self.forget_waiting_loads();
-        self.batch_loading = false;
+        self.io_queue.batch_loading = false;
         self.loading = LoadingState::Idle;
         true
     }
 
     /// The save in flight, as the job list draws it.
     pub(super) fn save_job(&self) -> Option<RunningJob> {
-        let job = self.save_receiver.as_ref()?;
+        let job = self.io_queue.save_receiver.as_ref()?;
         Some(RunningJob {
             kind: JobKind::Save,
             doing: tr!("Saving {path}", path = file_name(&job.path)),
@@ -483,14 +475,14 @@ impl AppState {
 
     /// ⚠ A save stops only before its write begins: once writing, it finishes, or the file would be half of each.
     pub(super) fn cancel_save(&mut self) {
-        if let Some(job) = &self.save_receiver {
+        if let Some(job) = &self.io_queue.save_receiver {
             job.cancel.set();
         }
     }
 
     pub fn poll_save_result(&mut self) {
         self.poll_tree_row_saves();
-        let Some(job) = &self.save_receiver else {
+        let Some(job) = &self.io_queue.save_receiver else {
             return;
         };
         let result = match job.receiver.try_recv() {
@@ -501,7 +493,7 @@ impl AppState {
             },
         };
         let name = file_name(&job.path);
-        self.save_receiver = None;
+        self.io_queue.save_receiver = None;
         match result {
             SaveResult::Success { doc_id, path, at } => {
                 tracing::info!(path = %path.display(), "Save completed successfully");
@@ -586,7 +578,7 @@ impl AppState {
         match self.gate_permits(Some(&path)) {
             GateOutcome::Refused => return false,
             GateOutcome::Confirm(target) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::SaveLooseFile { doc_id },
                     target_path: target,
                     verb: "save",
@@ -626,7 +618,7 @@ impl AppState {
             GateOutcome::Proceed => self.save_dirty_archives_inner(doc_id),
             GateOutcome::Refused => {}
             GateOutcome::Confirm(path) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::SaveDirtyArchives { doc_id },
                     target_path: path,
                     verb: "save",
@@ -728,7 +720,7 @@ impl AppState {
         }
         atomic_write_with_backup(&fs_path, &bytes)
             .map_err(|e| tr!("Write '{fs_path}': {e}", e = e, fs_path = fs_path.display()))?;
-        self.expander.files_replaced();
+        self.bg.expander.files_replaced();
         self.file_replaced(&fs_path);
         let Some(doc) = self.document_mut(doc_id) else {
             return Ok(fs_path);
@@ -788,7 +780,7 @@ impl AppState {
                     archive_id = archive_id
                 )
             })?;
-            if self.defrag.holds(&fs_path) {
+            if self.bg.defrag.holds(&fs_path) {
                 return Err(tr!(
                     "`{fs_path}` is being defragmented; save once that is done",
                     fs_path = fs_path.display()
@@ -841,7 +833,7 @@ impl AppState {
         match self.gate_permits(Some(&path)) {
             GateOutcome::Refused => return false,
             GateOutcome::Confirm(target) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::SaveAs {
                         doc_id,
                         path: path.clone(),
@@ -1010,7 +1002,7 @@ impl AppState {
         thread::spawn(move || {
             let _ = tx.send(work(&worker_cancel));
         });
-        self.save_receiver = Some(SaveJob {
+        self.io_queue.save_receiver = Some(SaveJob {
             path,
             cancel,
             receiver,

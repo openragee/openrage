@@ -302,7 +302,7 @@ impl AppState {
                 return;
             }
         };
-        if self.convert.running.is_some() || self.convert.done.is_some() {
+        if self.bg.convert.running.is_some() || self.bg.convert.done.is_some() {
             self.show_error_toast("A conversion is already under way");
             return;
         }
@@ -311,8 +311,10 @@ impl AppState {
         };
         // ⚠ Each lands under its own name in one folder, so two of one name keep the first.
         let (items, collided) = plan_named_rows(&rpf.session, &rows, &TypeFilter::All);
-        let held = (items.iter())
-            .find_map(|item| item.archive_read().filter(|path| self.defrag.holds(path)));
+        let held = (items.iter()).find_map(|item| {
+            item.archive_read()
+                .filter(|path| self.bg.defrag.holds(path))
+        });
         if let Some(held) = held {
             self.show_error_toast(format!(
                 "`{}` is being defragmented; convert once that is done",
@@ -366,7 +368,7 @@ impl AppState {
             Ok(to) => to,
             Err(why) => return self.show_error_toast(why),
         };
-        if self.convert.running.is_some() || self.convert.done.is_some() {
+        if self.bg.convert.running.is_some() || self.bg.convert.done.is_some() {
             return self.show_error_toast("A conversion is already under way");
         }
         let bytes = match self.saved_bytes(doc) {
@@ -388,9 +390,9 @@ impl AppState {
         reads: Vec<PathBuf>,
         of_document: bool,
     ) {
-        let remap = Arc::clone(&self.shader_defs.remap);
+        let remap = Arc::clone(&self.install.shader_defs.remap);
         let without_database = remap.shader_count() == 0;
-        self.convert.start(
+        self.bg.convert.start(
             label,
             without_database,
             of_document,
@@ -416,7 +418,7 @@ impl AppState {
 
     /// Answer the question about files a conversion's folder already holds; `None` keeps the conversion's question, to choose another place.
     pub fn answer_conversion_clash(&mut self, answer: Option<OnClash>) {
-        let Some(clash) = self.convert.clash.take() else {
+        let Some(clash) = self.bg.convert.clash.take() else {
             return;
         };
         if let Some(on_clash) = answer {
@@ -435,7 +437,7 @@ impl AppState {
     /// Skip or Keep both once, as an extraction into it does, and is written
     /// again with the answer as `on_clash`.
     pub fn write_conversion(&mut self, dest: PathBuf, on_clash: Option<OnClash>) {
-        let Some(done) = &self.convert.done else {
+        let Some(done) = &self.bg.convert.done else {
             return;
         };
         let names: Vec<String> = done.made().map(|(name, _)| name.to_string()).collect();
@@ -443,7 +445,7 @@ impl AppState {
             return;
         }
         let several = names.len() > 1;
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             self.show_error_toast(format!("{what} is running; write once it is done"));
             return;
         }
@@ -474,7 +476,7 @@ impl AppState {
         let on_clash = match (on_clash, taken.first()) {
             (Some(answer), _) => answer,
             (None, Some(first)) => {
-                self.convert.clash = Some(ConvertClash {
+                self.bg.convert.clash = Some(ConvertClash {
                     dest,
                     clashes: taken.len(),
                     planned: names.len(),
@@ -487,7 +489,7 @@ impl AppState {
             (None, None) if several => OnClash::Skip,
             (None, None) => OnClash::Replace,
         };
-        let Some(done) = self.convert.done.take() else {
+        let Some(done) = self.bg.convert.done.take() else {
             return;
         };
         let writes: Vec<(PathBuf, Vec<u8>)> = (done.files.into_iter())
@@ -505,7 +507,7 @@ impl AppState {
             _ => (format!("{} files", writes.len()), dest),
         };
         // The write runs as the extraction's machinery, named as the conversion's job.
-        self.extract_jobs.start(
+        self.bg.extract_jobs.start(
             JobKind::Conversion,
             label,
             folder,
@@ -534,19 +536,19 @@ impl AppState {
 
     /// Where a finished conversion lands: its question waits on an answer, and a stopped one leaves nothing.
     pub(super) fn poll_conversion(&mut self) {
-        let received = match &self.convert.running {
+        let received = match &self.bg.convert.running {
             Some(running) => running.receiver.try_recv(),
             None => return,
         };
         if matches!(received, Err(TryRecvError::Empty)) {
             return;
         }
-        let Some(running) = self.convert.running.take() else {
+        let Some(running) = self.bg.convert.running.take() else {
             return;
         };
         let (outcome, said) = match received {
             Ok(Some(files)) => {
-                self.convert.done = Some(Converted {
+                self.bg.convert.done = Some(Converted {
                     files,
                     without_database: running.without_database,
                     of_document: running.of_document,

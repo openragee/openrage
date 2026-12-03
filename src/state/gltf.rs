@@ -281,7 +281,7 @@ impl AppState {
     /// Why `model` cannot go out to glTF now, or its file name.
     pub fn exports_gltf(&self, model: Model) -> Result<String, &'static str> {
         let name = self.model_at(model)?;
-        if self.gltf.busy() {
+        if self.bg.gltf.busy() {
             return Err(crate::i18n::tr(BUSY));
         }
         Ok(name)
@@ -297,7 +297,7 @@ impl AppState {
                 .ok_or(crate::i18n::tr(OPEN_IT))?,
         };
         self.model_at(Model::Document(doc))?;
-        if self.gltf.busy() {
+        if self.bg.gltf.busy() {
             return Err(crate::i18n::tr(BUSY));
         }
         Ok(doc)
@@ -360,7 +360,7 @@ impl AppState {
             Ok(bytes) => bytes,
             Err(why) => return self.show_error_toast(why),
         };
-        self.gltf.asked = Some(Asked::Export(Export {
+        self.bg.gltf.asked = Some(Asked::Export(Export {
             name,
             bytes,
             choice: ExportChoice {
@@ -396,7 +396,7 @@ impl AppState {
         };
         let drawables = drawables(&document.payload);
         let entry = drawables.first().map_or(0, |(entry, _)| *entry);
-        self.gltf.asked = Some(Asked::Import(Import {
+        self.bg.gltf.asked = Some(Asked::Import(Import {
             doc,
             name: model_name(document),
             mesh,
@@ -429,7 +429,7 @@ impl AppState {
         let Some(document) = self.document(doc) else {
             return;
         };
-        self.gltf.asked = Some(Asked::Import(Import {
+        self.bg.gltf.asked = Some(Asked::Import(Import {
             doc,
             name: document.file_name(),
             mesh,
@@ -447,7 +447,7 @@ impl AppState {
     /// Work out the question's export or import again, for the choice it holds now.
     pub fn rerun_gltf(&mut self) {
         type Work = Box<dyn FnOnce(&Cancel) -> Option<Worked> + Send>;
-        let (doing, work): (String, Work) = match &mut self.gltf.asked {
+        let (doing, work): (String, Work) = match &mut self.bg.gltf.asked {
             Some(Asked::Export(asked)) => {
                 asked.made = None;
                 let (name, bytes) = (asked.name.clone(), Arc::clone(&asked.bytes));
@@ -519,23 +519,23 @@ impl AppState {
             }
             None => return,
         };
-        self.gltf.start(doing, work);
+        self.bg.gltf.start(doing, work);
     }
 
     /// Where a finished export or import lands: in the question waiting on its answer.
     pub(super) fn poll_gltf(&mut self) {
-        let received = match &self.gltf.running {
+        let received = match &self.bg.gltf.running {
             Some(running) => running.receiver.try_recv(),
             None => return,
         };
         if matches!(received, Err(TryRecvError::Empty)) {
             return;
         }
-        let Some(running) = self.gltf.running.take() else {
+        let Some(running) = self.bg.gltf.running.take() else {
             return;
         };
         let broke = tr!("It stopped on an internal error; nothing was written").to_string();
-        let (outcome, said) = match (received, &mut self.gltf.asked) {
+        let (outcome, said) = match (received, &mut self.bg.gltf.asked) {
             (Ok(None), _) => (
                 Outcome::Stopped(Then::Nothing),
                 tr!("Stopped before it finished; nothing was written").to_string(),
@@ -589,7 +589,7 @@ impl AppState {
     pub fn write_gltf(&mut self, dest: PathBuf) {
         let Some(Asked::Export(Export {
             made: Some(Ok(_)), ..
-        })) = &self.gltf.asked
+        })) = &self.bg.gltf.asked
         else {
             return;
         };
@@ -603,7 +603,7 @@ impl AppState {
                 ))
             }
         };
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             return self
                 .show_error_toast(tr!("{what} is running; write once it is done", what = what));
         }
@@ -624,7 +624,7 @@ impl AppState {
         let Some(Asked::Export(Export {
             made: Some(Ok(scene)),
             ..
-        })) = &self.gltf.asked
+        })) = &self.bg.gltf.asked
         else {
             return;
         };
@@ -639,8 +639,8 @@ impl AppState {
         {
             return self.show_error_toast(why);
         }
-        self.gltf.asked = None;
-        self.extract_jobs.start(
+        self.bg.gltf.asked = None;
+        self.bg.extract_jobs.start(
             JobKind::Export,
             file_name(&dest),
             folder,
@@ -668,7 +668,7 @@ impl AppState {
                 }))
             )
         };
-        if !made(&self.gltf.asked) {
+        if !made(&self.bg.gltf.asked) {
             return;
         }
         let Some(Asked::Import(Import {
@@ -678,7 +678,7 @@ impl AppState {
             made: Some(Ok((payload, _))),
             gta6,
             ..
-        })) = self.gltf.asked.take()
+        })) = self.bg.gltf.asked.take()
         else {
             return;
         };

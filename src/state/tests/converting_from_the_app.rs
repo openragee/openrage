@@ -83,7 +83,7 @@ pub(in crate::state) fn clis_entry(input: &Path, out: &Path, defs: &Path) -> Val
 pub(in crate::state) fn browsing(input: &Path, remap: &ParamRemap) -> (AppState, egui::Context) {
     let mut state = AppState::from_prefs(Prefs::default());
     state.prefs.explorer = Default::default();
-    state.shader_defs.remap = Arc::new(remap.clone());
+    state.install.shader_defs.remap = Arc::new(remap.clone());
     state.open_folder(input.to_path_buf());
     let doc = state.active_document.expect("the folder opens");
     let ctx = accessible();
@@ -108,12 +108,12 @@ pub(in crate::state) fn convert_from_the_menu(
     let menu = frame(ctx, state, Vec::new());
     click(ctx, state, find(&menu, egui::Rect::EVERYTHING, item));
     let until = Instant::now() + DEADLINE;
-    while state.convert.done.is_none() && Instant::now() < until {
+    while state.bg.convert.done.is_none() && Instant::now() < until {
         state.poll_jobs();
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        state.convert.done.is_some(),
+        state.bg.convert.done.is_some(),
         "{name}: the conversion never asked"
     );
 }
@@ -268,7 +268,7 @@ pub(in crate::state) fn buttons(ctx: &egui::Context, state: &mut AppState) -> Ve
 
 pub(in crate::state) fn written_by_the_job(state: &mut AppState) {
     let until = Instant::now() + DEADLINE;
-    while state.extract_jobs.is_running() && Instant::now() < until {
+    while state.bg.extract_jobs.is_running() && Instant::now() < until {
         state.poll_extract_job();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -349,7 +349,7 @@ fn a_drawable_converts_from_its_menu_and_its_report_equals_the_clis() {
         state.write_conversion(dest.clone(), None);
         written_by_the_job(&mut state);
         assert!(
-            state.convert.done.is_none(),
+            state.bg.convert.done.is_none(),
             "{name}: the question is answered"
         );
         let written = std::fs::read(&dest).unwrap_or_else(|e| panic!("{name}: {e}"));

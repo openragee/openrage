@@ -12,7 +12,7 @@ const TEXT: &[u8] = b"first line\r\nsecond line\r\n";
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -25,7 +25,7 @@ fn opened(state: &mut AppState, doc: DocumentId, offset: u64) -> DocumentId {
     settle(state);
     (state.active_document)
         .filter(|&d| d != doc)
-        .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message))
+        .unwrap_or_else(|| panic!("the body: {}", state.error_dialog.message))
 }
 
 /// An archive of `bodies`, each deflated at the start of a 4 KiB page from 0x1000.

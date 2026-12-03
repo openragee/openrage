@@ -55,7 +55,11 @@ pub(super) fn draw_ycd(
     ui.separator();
 
     grid(ui, "ycd_clip", |ui| {
-        row(ui, "Key", &hash_text(key, state.name_index.name_of(key)));
+        row(
+            ui,
+            "Key",
+            &hash_text(key, state.install.name_index.name_of(key)),
+        );
         row(
             ui,
             "Type",

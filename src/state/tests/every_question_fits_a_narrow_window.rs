@@ -23,7 +23,7 @@ fn told(state: &AppState, what: &str) -> bool {
 
 /// A job of `kind` holding the one slot, that runs until it is stopped.
 fn holding_the_slot(state: &mut AppState, kind: JobKind, dest: &std::path::Path) {
-    state.extract_jobs.start(
+    state.bg.extract_jobs.start(
         kind,
         "prop.glb".into(),
         dest.to_path_buf(),
@@ -48,7 +48,7 @@ fn a_second_write_names_the_job_that_holds_the_slot_as_the_list_does() {
         let scratch = tempfile::tempdir().expect("a scratch folder");
         holding_the_slot(&mut state, kind, scratch.path());
 
-        state.gltf.asked = Some(exported(Scene::default()));
+        state.bg.gltf.asked = Some(exported(Scene::default()));
         state.write_gltf(scratch.path().join("again.glb"));
         assert!(
             told(&state, &format!("{noun} is running")),
@@ -64,12 +64,12 @@ fn questions() -> Vec<(&'static str, AppState)> {
     let mut all = Vec::new();
 
     let mut state = AppState::from_prefs(Prefs::default());
-    state.gltf.asked = Some(exported(Scene::default()));
+    state.bg.gltf.asked = Some(exported(Scene::default()));
     all.push(("the glTF export's", state));
 
     let mut state = AppState::from_prefs(Prefs::default());
     let payload = DocPayload::Resource(or_io::Asset::Drawable(Default::default()));
-    state.gltf.asked = Some(Asked::Import(Import {
+    state.bg.gltf.asked = Some(Asked::Import(Import {
         doc: crate::state::DocumentId(1),
         name: "prop.ydr".into(),
         mesh: PathBuf::from("prop.glb"),
@@ -84,7 +84,7 @@ fn questions() -> Vec<(&'static str, AppState)> {
     all.push(("the glTF import's", state));
 
     let mut state = AppState::from_prefs(Prefs::default());
-    state.pending_delete = Some(PendingDelete {
+    state.prompts.delete = Some(PendingDelete {
         doc_id: crate::state::DocumentId(1),
         node_id: crate::state::RpfNodeId(1),
         name: "a_file_with_a_name.ytd".into(),
@@ -96,7 +96,7 @@ fn questions() -> Vec<(&'static str, AppState)> {
     all.push(("the delete's", state));
 
     let mut state = AppState::from_prefs(Prefs::default());
-    state.extract_jobs.clash = Some(ExtractClash {
+    state.bg.extract_jobs.clash = Some(ExtractClash {
         doc_id: crate::state::DocumentId(1),
         nodes: vec![crate::state::RpfNodeId(1)],
         dest: PathBuf::from("C:/somewhere/out"),
@@ -172,7 +172,7 @@ fn a_conversion_written_while_another_job_holds_the_slot_names_it_and_keeps_the_
             .to_bytes()
             .expect("a Legacy .ytd saves");
         let made = or_cli::retarget_file("paint.ytd", &bytes, &Default::default());
-        state.convert.done = Some(crate::state::convert::Converted {
+        state.bg.convert.done = Some(crate::state::convert::Converted {
             files: vec![crate::state::convert::ConvertedFile {
                 name: "paint.ytd".into(),
                 outcome: Ok(made.expect("it converts")),
@@ -188,7 +188,7 @@ fn a_conversion_written_while_another_job_holds_the_slot_names_it_and_keeps_the_
             state.toasts.iter().map(|t| &t.message).collect::<Vec<_>>()
         );
         assert!(
-            state.convert.done.is_some() && !dest.exists(),
+            state.bg.convert.done.is_some() && !dest.exists(),
             "a refused write must keep the question and write nothing"
         );
         state.cancel_job(kind);

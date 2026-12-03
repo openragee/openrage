@@ -20,10 +20,10 @@ struct Asked {
 }
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
-    if state.mod_manager.root.as_ref() != state.prefs.active_game_root() {
+    if state.bg.mod_manager.root.as_ref() != state.prefs.active_game_root() {
         state.refresh_mods();
     }
-    let Some(root) = state.mod_manager.root.clone() else {
+    let Some(root) = state.bg.mod_manager.root.clone() else {
         theme::empty_message(ui, tr!("Choose a game install to see its mods"));
         return;
     };
@@ -36,7 +36,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
             if gta6 {
                 super::mods_gta6::draw(ui, state);
                 // The loose-mods part reads a `mods` folder, which a GTA VI install without one lacks.
-                if state.mod_manager.mods.is_empty() {
+                if state.bg.mod_manager.mods.is_empty() {
                     return;
                 }
             }
@@ -59,7 +59,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                 )
                 .on_hover_text(path);
             });
-            let manager = &state.mod_manager;
+            let manager = &state.bg.mod_manager;
             let in_order: Vec<&InstalledMod> = (manager.mods.iter())
                 .filter(|m| m.place == ModPlace::Overlay)
                 .collect();
@@ -271,7 +271,7 @@ fn list(ui: &mut egui::Ui, lines: &[String]) {
 }
 
 fn draw_question(ctx: &egui::Context, state: &mut AppState) {
-    let Some(pending) = state.mod_manager.pending_move.clone() else {
+    let Some(pending) = state.bg.mod_manager.pending_move.clone() else {
         return;
     };
     let (title, words) = if pending.enable {

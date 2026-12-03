@@ -145,7 +145,7 @@ impl AppState {
     /// ponytail: lists the folder on the UI thread, as the command does before
     /// it builds; a job of its own if a folder of many thousand files stalls it.
     pub fn ask_dlc_pack(&mut self, folder: PathBuf) {
-        if self.dlc_pack.running.is_some() {
+        if self.bg.dlc_pack.running.is_some() {
             self.show_error_toast(tr!("A DLC pack is already being built"));
             return;
         }
@@ -165,7 +165,7 @@ impl AppState {
             focus_name: true,
         };
         asked.recheck();
-        self.dlc_pack.asked = Some(asked);
+        self.bg.dlc_pack.asked = Some(asked);
     }
 
     /// Build the asked pack as `<dest>/<name>/dlc.rpf` on a worker, as the command builds it.
@@ -175,11 +175,11 @@ impl AppState {
     /// gate is asked all the same, as every write asks it. A refusal keeps the
     /// question, so another folder can be chosen.
     pub fn create_dlc_pack(&mut self, dest: PathBuf) {
-        let Some(asked) = &self.dlc_pack.asked else {
+        let Some(asked) = &self.bg.dlc_pack.asked else {
             return;
         };
         let archive = dest.join(&asked.spec.name).join("dlc.rpf");
-        if self.dlc_pack.running.is_some() {
+        if self.bg.dlc_pack.running.is_some() {
             self.show_error_toast(tr!("A DLC pack is already being built"));
             return;
         }
@@ -199,35 +199,37 @@ impl AppState {
             // ⚠ Only an install asks, and an install was refused above.
             GateOutcome::Refused | GateOutcome::Confirm(_) => return,
         }
-        let Some(asked) = self.dlc_pack.asked.take() else {
+        let Some(asked) = self.bg.dlc_pack.asked.take() else {
             return;
         };
         let (name, encryption) = (asked.spec.name.clone(), encryption(asked.encryption));
         let folder = asked.folder.clone();
-        self.dlc_pack.start(name, folder, move |cancel, progress| {
-            // ponytail: bytes written against the folder's size, which
-            // compression and padding make approximate.
-            let total = (asked.spec.files.iter())
-                .filter_map(|file| std::fs::metadata(&file.source).ok())
-                .map(|meta| meta.len())
-                .sum();
-            or_cli::create_dlc_pack(&asked.spec, &dest, encryption, &mut |written| {
-                progress.reached(written, total);
-                !cancel.is_set()
-            })
-        });
+        self.bg
+            .dlc_pack
+            .start(name, folder, move |cancel, progress| {
+                // ponytail: bytes written against the folder's size, which
+                // compression and padding make approximate.
+                let total = (asked.spec.files.iter())
+                    .filter_map(|file| std::fs::metadata(&file.source).ok())
+                    .map(|meta| meta.len())
+                    .sum();
+                or_cli::create_dlc_pack(&asked.spec, &dest, encryption, &mut |written| {
+                    progress.reached(written, total);
+                    !cancel.is_set()
+                })
+            });
     }
 
     /// Where a finished build lands: the pack's window and its line, or why it stopped.
     pub(super) fn poll_dlc_pack(&mut self) {
-        let received = match &self.dlc_pack.running {
+        let received = match &self.bg.dlc_pack.running {
             Some(running) => running.receiver.try_recv(),
             None => return,
         };
         if matches!(received, Err(TryRecvError::Empty)) {
             return;
         }
-        let Some(running) = self.dlc_pack.running.take() else {
+        let Some(running) = self.bg.dlc_pack.running.take() else {
             return;
         };
         let (outcome, said) = match received {
@@ -241,7 +243,7 @@ impl AppState {
                     line = line,
                     archive = archive.display()
                 );
-                self.dlc_pack.built = Some(Built {
+                self.bg.dlc_pack.built = Some(Built {
                     folder: folder.clone(),
                     line,
                 });

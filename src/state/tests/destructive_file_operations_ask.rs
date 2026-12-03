@@ -101,7 +101,7 @@ pub(in crate::state) fn node_at(state: &mut AppState, doc: DocumentId, path: &st
     for name in path.split('/') {
         state.request_expand(doc, node);
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.expander.is_in_flight(doc, node) {
+        while state.bg.expander.is_in_flight(doc, node) {
             state.poll_expansions();
             assert!(Instant::now() < deadline, "the tree's scan never finished");
             std::thread::sleep(Duration::from_millis(2));
@@ -130,7 +130,7 @@ fn deleting_a_loose_folder_asks_first_and_sends_it_to_the_recycle_bin() {
     state
         .rpf_delete_node(doc, props)
         .expect("a delete outside an install asks rather than refuses");
-    let asked = state.pending_delete.clone().expect("the delete asks first");
+    let asked = state.prompts.delete.clone().expect("the delete asks first");
     assert!(
         loose.join("props/lod/chair_lod.ydr").is_file(),
         "nothing goes before the answer"
@@ -151,7 +151,7 @@ fn deleting_a_loose_folder_asks_first_and_sends_it_to_the_recycle_bin() {
     );
 
     state.answer_delete(false);
-    assert!(state.pending_delete.is_none());
+    assert!(state.prompts.delete.is_none());
     assert!(loose.join("props/chair.ydr").is_file(), "a no keeps it");
     assert!(child(&state, doc, session(&state, doc).root_id(), "props").is_some());
 
@@ -180,7 +180,7 @@ fn a_delete_inside_an_archive_asks_and_waits_for_the_save() {
     let models = child(&state, doc, root, "models").expect("models");
 
     state.rpf_delete_node(doc, models).expect("asks");
-    let asked = state.pending_delete.clone().expect("the delete asks first");
+    let asked = state.prompts.delete.clone().expect("the delete asks first");
     assert_eq!(asked.from, DeleteFrom::Session(Some("fixture.rpf".into())));
     assert_eq!(asked.contents(), "2 files in 1 folder, 8 B");
     assert!(
@@ -263,8 +263,9 @@ fn contents(dest: &Path) -> Vec<(String, Vec<u8>)> {
 fn extracting_over_existing_files_asks_once_and_writes_nothing_until_answered() {
     let (_tmp, dest, mut state, _, started) = a_clashing_extraction();
     assert_eq!(started, ExtractStart::AwaitingConfirmation);
-    assert!(!state.extract_jobs.is_running());
+    assert!(!state.bg.extract_jobs.is_running());
     let clash = state
+        .bg
         .extract_jobs
         .clash
         .as_ref()
@@ -274,6 +275,9 @@ fn extracting_over_existing_files_asks_once_and_writes_nothing_until_answered() 
     assert_eq!(before.len(), 2);
 
     state.answer_extract_clash(None);
-    assert!(!state.extract_jobs.is_running(), "cancel extracts nothing");
+    assert!(
+        !state.bg.extract_jobs.is_running(),
+        "cancel extracts nothing"
+    );
     assert_eq!(contents(&dest), before);
 }

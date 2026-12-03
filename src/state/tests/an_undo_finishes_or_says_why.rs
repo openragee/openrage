@@ -198,7 +198,10 @@ fn undoing_a_cut_asks_the_edit_gate_before_it_writes_the_file_back() {
     std::fs::write(game.join("gta5.exe"), b"an install marker").expect("marker");
     std::fs::write(game.join("readme.txt"), SHIPPED).expect("a shipped file");
     let (mut state, tree) = install(&game, &[("x.rpf", archive(&[("kept.txt", b"kept")]))]);
-    (state.prefs.edit_mode, state.retail_edit_session_allow) = (EditMode::Everything, true);
+    (
+        state.prefs.edit_mode,
+        state.prompts.retail_edit_session_allow,
+    ) = (EditMode::Everything, true);
     let readme = node_at(&mut state, tree, "readme.txt");
     let x_row = node_at(&mut state, tree, "x.rpf");
     state.set_active_document(tree);
@@ -224,10 +227,10 @@ fn undoing_a_cut_asks_the_edit_gate_before_it_writes_the_file_back() {
 
     // A mode that permits the write, with the session not yet allowed it: the gate would ask, so the undo asks
     state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.toasts.clear();
     assert_eq!(state.undo(), None, "the undo went ahead unasked");
-    let asked = state.pending_retail_edit.as_ref().expect("the undo asked");
+    let asked = state.prompts.retail_edit.as_ref().expect("the undo asked");
     assert_eq!(asked.target_path, game.join("readme.txt"));
     assert_eq!(asked.verb, "undo");
     assert!(

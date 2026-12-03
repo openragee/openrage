@@ -231,7 +231,7 @@ fn a_pack_is_never_built_into_a_game_install() {
     let mut state = AppState::from_prefs(Prefs::default());
     (state.prefs.game_paths).set(Game::GtaVLegacy, Some(install.clone()));
     state.ask_dlc_pack(source);
-    if let Some(asked) = state.dlc_pack.asked.as_mut() {
+    if let Some(asked) = state.bg.dlc_pack.asked.as_mut() {
         asked.spec.name = "mypack".into();
         asked.recheck();
     }
@@ -242,11 +242,11 @@ fn a_pack_is_never_built_into_a_game_install() {
         (EditMode::Everything, dlcpacks(&install)),
     ] {
         state.prefs.edit_mode = mode;
-        state.retail_edit_session_allow = true;
+        state.prompts.retail_edit_session_allow = true;
         state.create_dlc_pack(dest.clone());
         built_by_the_job(&mut state);
         assert!(
-            state.dlc_pack.asked.is_some(),
+            state.bg.dlc_pack.asked.is_some(),
             "{mode:?}: a refused build keeps its question, to choose another folder"
         );
         assert!(
@@ -301,6 +301,7 @@ fn a_folder_opened_with_open_folder_packs_from_its_own_row() {
     );
     assert_eq!(
         state
+            .bg
             .dlc_pack
             .asked
             .as_ref()
@@ -359,6 +360,7 @@ fn the_palette_packs_the_folder_opened_when_no_row_is_selected() {
 
     assert_eq!(
         state
+            .bg
             .dlc_pack
             .asked
             .as_ref()

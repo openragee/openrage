@@ -38,7 +38,7 @@ fn resource(name: &str) -> (String, Rpf9NewBody) {
 
 fn settle(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() || !state.pending_loads.is_empty() {
+    while state.io_queue.load_receiver.is_some() || !state.io_queue.pending_loads.is_empty() {
         state.poll_load_result();
         assert!(Instant::now() < deadline, "the load never ended");
         std::thread::sleep(Duration::from_millis(5));

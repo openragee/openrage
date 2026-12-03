@@ -471,8 +471,8 @@ impl AppState {
     /// Have `doc`'s textures come from the packs under `root`, whatever folder its file is in, and
     /// keep the index of those packs when a document is let go.
     pub(crate) fn serve_textures_from(&mut self, doc: DocumentId, root: &Path) {
-        (self.texture_packs.asked).insert(doc, Some(root.to_path_buf()));
-        self.texture_packs.kept_across_documents = true;
+        (self.gta6_finders.texture_packs.asked).insert(doc, Some(root.to_path_buf()));
+        self.gta6_finders.texture_packs.kept_across_documents = true;
     }
 
     /// Whether the active GTA VI drawable binds a key nothing open holds.
@@ -482,13 +482,13 @@ impl AppState {
 
     /// Whether a worker still opens a pack [`Self::try_open_texture_pack`] asked for.
     pub(crate) fn texture_packs_opening(&self) -> bool {
-        !self.texture_packs.opening.asked.is_empty()
+        !self.gta6_finders.texture_packs.opening.asked.is_empty()
     }
 
     /// Add as documents, once every one asked for is in and in the order asked, the packs workers
     /// have opened; whether one was.
     fn take_opened_texture_packs(&mut self) -> bool {
-        let opening = &mut self.texture_packs.opening;
+        let opening = &mut self.gta6_finders.texture_packs.opening;
         let mut opened = {
             let mut opened = opening.opened.lock().unwrap_or_else(|p| p.into_inner());
             if opened.len() < opening.asked.len() {
@@ -513,7 +513,7 @@ impl AppState {
             let id = self.alloc_doc_id();
             let payload = DocPayload::Ttpf(Arc::new(ttpf));
             (self.documents).push(Document::new(id, Some(path.clone()), payload));
-            self.auto_opened_texture_docs.insert(id);
+            self.textures.auto_opened_docs.insert(id);
             tracing::info!(path = %path.display(), "opened the texture pack that holds a drawable's key");
             any = true;
         }
@@ -523,18 +523,21 @@ impl AppState {
     /// Have workers open the packs the active drawable's missing maps are in, each once.
     fn ask_for_texture_packs(&mut self) {
         // A drawable that asked and closed reopens under another id, so its folder is walked again.
-        let (documents, asked) = (&self.documents, self.texture_packs.asked.len());
-        (self.texture_packs.asked).retain(|id, _| documents.iter().any(|d| d.id == *id));
-        if self.texture_packs.asked.len() < asked && !self.texture_packs.kept_across_documents {
-            self.texture_packs.forget();
+        let (documents, asked) = (&self.documents, self.gta6_finders.texture_packs.asked.len());
+        (self.gta6_finders.texture_packs.asked)
+            .retain(|id, _| documents.iter().any(|d| d.id == *id));
+        if self.gta6_finders.texture_packs.asked.len() < asked
+            && !self.gta6_finders.texture_packs.kept_across_documents
+        {
+            self.gta6_finders.texture_packs.forget();
         }
         let Some(doc) = self.active_document() else {
             return;
         };
         let doc_id = doc.id;
         // The maps the drawable names and nothing open holds, then the tiles of its material.
-        let mut missing: Vec<u64> = match self.texture_report.document == Some(doc_id) {
-            true => (self.texture_report.missing().into_iter())
+        let mut missing: Vec<u64> = match self.textures.report.document == Some(doc_id) {
+            true => (self.textures.report.missing().into_iter())
                 .filter_map(key_of)
                 .collect(),
             false => Vec::new(),
@@ -545,18 +548,21 @@ impl AppState {
         if missing.is_empty() || !matches!(doc.payload, DocPayload::Gta6Drawable(_)) {
             return;
         }
-        let root = match self.texture_packs.asked.get(&doc_id) {
+        let root = match self.gta6_finders.texture_packs.asked.get(&doc_id) {
             Some(root) => root.clone(),
             None => root_of(self, doc),
         };
-        self.texture_packs.asked.insert(doc_id, root.clone());
+        self.gta6_finders
+            .texture_packs
+            .asked
+            .insert(doc_id, root.clone());
         // ponytail: one index at a time, walked again when a drawable under another folder asks.
-        if root.is_some() && root != self.texture_packs.root {
+        if root.is_some() && root != self.gta6_finders.texture_packs.root {
             self.index_texture_packs(root);
             return;
         }
         let wanted: Vec<PathBuf> = {
-            let built = self.texture_packs.built.lock();
+            let built = self.gta6_finders.texture_packs.built.lock();
             let built = built.unwrap_or_else(|p| p.into_inner());
             let Some(index) = built.as_ref() else {
                 return;
@@ -568,15 +574,15 @@ impl AppState {
         }; // Every pack wanted is asked for at once, so that their headers are read side by side.
         for path in wanted {
             let open = (self.documents.iter()).any(|d| d.path.as_deref() == Some(path.as_path()));
-            if self.texture_packs.tried.insert(path.clone()) && !open {
-                open_on_a_worker(&mut self.texture_packs.opening, path);
+            if self.gta6_finders.texture_packs.tried.insert(path.clone()) && !open {
+                open_on_a_worker(&mut self.gta6_finders.texture_packs.opening, path);
             }
         }
     }
 
     /// The format code the directory of the indexed pack that holds `key` states, open or not.
     pub(crate) fn indexed_texture_format(&self, key: u64) -> Option<u16> {
-        let built = self.texture_packs.built.lock();
+        let built = self.gta6_finders.texture_packs.built.lock();
         (built
             .unwrap_or_else(|p| p.into_inner())
             .as_ref()?
@@ -588,7 +594,7 @@ impl AppState {
     /// The folder that serves `doc`, once every pack under it is indexed whole and none holds
     /// texture `name`, which no open document resolves either: there is no texture to load for it.
     pub(crate) fn held_by_no_pack(&self, doc: DocumentId, name: &str) -> Option<PathBuf> {
-        let packs = &self.texture_packs;
+        let packs = &self.gta6_finders.texture_packs;
         // ⚠ Another drawable's folder may be the one indexed now: its packs say nothing of this one's keys.
         let root = (packs.asked.get(&doc)?.as_ref()).filter(|r| packs.root.as_ref() == Some(r))?;
         let key = key_of(name)?;
@@ -608,7 +614,7 @@ impl AppState {
 
     /// 0 until the packs are indexed, then a count that moves with each index: what was built from [`Self::held_by_no_pack`] is built again when it moves.
     pub(crate) fn texture_packs_indexed(&self) -> u64 {
-        let built = self.texture_packs.built.lock();
+        let built = self.gta6_finders.texture_packs.built.lock();
         let built = built.unwrap_or_else(|p| p.into_inner());
         built
             .as_ref()
@@ -617,8 +623,10 @@ impl AppState {
 
     /// Forget the index once `path`, which the app wrote, moved or removed, is under its folder.
     pub(in crate::state) fn texture_packs_changed(&mut self, path: &Path) {
-        if (self.texture_packs.root.as_deref()).is_some_and(|root| path.starts_with(root)) {
-            self.texture_packs.forget();
+        if (self.gta6_finders.texture_packs.root.as_deref())
+            .is_some_and(|root| path.starts_with(root))
+        {
+            self.gta6_finders.texture_packs.forget();
         }
     }
 
@@ -628,14 +636,14 @@ impl AppState {
             return;
         };
         let built = Arc::new(Mutex::new(None));
-        self.texture_packs = PackIndex {
+        self.gta6_finders.texture_packs = PackIndex {
             root,
             built: Arc::clone(&built),
-            asked: std::mem::take(&mut self.texture_packs.asked),
+            asked: std::mem::take(&mut self.gta6_finders.texture_packs.asked),
             tried: HashSet::new(),
-            opening: std::mem::take(&mut self.texture_packs.opening),
-            dictionaries: std::mem::take(&mut self.texture_packs.dictionaries),
-            kept_across_documents: self.texture_packs.kept_across_documents,
+            opening: std::mem::take(&mut self.gta6_finders.texture_packs.opening),
+            dictionaries: std::mem::take(&mut self.gta6_finders.texture_packs.dictionaries),
+            kept_across_documents: self.gta6_finders.texture_packs.kept_across_documents,
         };
         let doing = tr!(
             "Indexing the GTA VI texture packs under {folder}",
@@ -651,7 +659,7 @@ impl AppState {
             *built.lock().unwrap_or_else(|p| p.into_inner()) = Some(index);
             NamingEnded::Indexed(packs, opened)
         });
-        self.texture_naming.push(run);
+        self.gta6_finders.texture_naming.push(run);
     }
 }
 
@@ -752,7 +760,7 @@ mod tests {
             formats: HashMap::from([(normal, 71 << 3), (colour, 72 << 3)]),
             whole: true,
         };
-        state.texture_packs.built = Arc::new(Mutex::new(Some(index)));
+        state.gta6_finders.texture_packs.built = Arc::new(Mutex::new(Some(index)));
         assert_eq!(state.indexed_texture_format(colour), Some(72 << 3));
         assert_eq!(state.indexed_texture_format(colour ^ 1), None);
         assert_eq!(base(&state), Some(texture_name(colour)));

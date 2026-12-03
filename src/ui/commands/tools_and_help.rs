@@ -13,15 +13,23 @@ pub(super) const BAKE_SHADERS: Spec = Spec {
         "Translate your install's shaders so the viewport draws models as the \
             game does. Runs in the background, once; later launches reuse the result."
     ),
-    enabled: |state| none_if(state.game_pack.is_baking(), tr!("A bake is under way")),
+    enabled: |state| {
+        none_if(
+            state.install.game_pack.is_baking(),
+            tr!("A bake is under way"),
+        )
+    },
     label_now: Some(|state| {
         use crate::state::GamePackStatus;
-        if state.game_pack.is_baking() {
+        if state.install.game_pack.is_baking() {
             tr!(
                 "{short_label} (View ▸ Background jobs cancels it)",
-                short_label = state.game_pack.status().short_label()
+                short_label = state.install.game_pack.status().short_label()
             )
-        } else if matches!(state.game_pack.status(), GamePackStatus::Ready { .. }) {
+        } else if matches!(
+            state.install.game_pack.status(),
+            GamePackStatus::Ready { .. }
+        ) {
             tr!("Re-bake game shaders").to_string()
         } else {
             tr!("Bake game shaders").to_string()

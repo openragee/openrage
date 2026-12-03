@@ -133,7 +133,7 @@ impl AppState {
         let Ok(meta) = std::fs::metadata(source) else {
             return false;
         };
-        self.overlay_copy.offer = Some(OverlayCopyOffer {
+        self.bg.overlay_copy.offer = Some(OverlayCopyOffer {
             source: source.to_path_buf(),
             dest,
             bytes: meta.len(),
@@ -144,13 +144,13 @@ impl AppState {
 
     /// Start the offered copy on a worker, or drop the offer.
     pub fn answer_overlay_copy(&mut self, accept: bool) {
-        let Some(offer) = self.overlay_copy.offer.take() else {
+        let Some(offer) = self.bg.overlay_copy.offer.take() else {
             return;
         };
         if !accept {
             return;
         }
-        if let Some(running) = self.overlay_copy.running() {
+        if let Some(running) = self.bg.overlay_copy.running() {
             let busy = tr!(
                 "Not copied: the overlay copy of `{source}` is still running",
                 source = running.source.display()
@@ -172,7 +172,7 @@ impl AppState {
         let (source, dest) = (offer.source.clone(), offer.dest.clone());
         let replace = offer.replaces.is_some();
         let tracking = self.base_tracking();
-        self.overlay_copy.start(offer, move |cancel, progress| {
+        self.bg.overlay_copy.start(offer, move |cancel, progress| {
             // ⚠ Taken before the copy reads the original, so the record is of what the copy holds.
             let record = tracking.as_ref().map(|(records, crypto)| {
                 (BaseRecord::of(&source, crypto), record_file(records, &dest))
@@ -185,7 +185,7 @@ impl AppState {
 
     /// Where a finished copy lands, each frame.
     pub fn poll_overlay_copy(&mut self) {
-        let Some(job) = &self.overlay_copy.running else {
+        let Some(job) = &self.bg.overlay_copy.running else {
             return;
         };
         let result = match job.receiver.try_recv() {
@@ -197,7 +197,7 @@ impl AppState {
         };
         let (dest, cancelled) = (job.offer.dest.clone(), job.cancel.is_set());
         let refreshed = job.offer.replaces.is_some();
-        self.overlay_copy.running = None;
+        self.bg.overlay_copy.running = None;
         match result {
             Ok(()) if refreshed => self.refreshed_overlay_copy(&dest),
             Ok(()) => {
@@ -325,12 +325,12 @@ mod tests {
         std::fs::write(&shipped, &bytes).expect("archive");
 
         let mut state = AppState::new();
-        state.retail_edit_session_allow = false;
+        state.prompts.retail_edit_session_allow = false;
         state.prefs.edit_mode = EditMode::Overlay;
         assert!(state.offer_overlay_copy(&shipped));
         let dest = install.join("mods").join("update").join("update.rpf");
         assert_eq!(
-            state.overlay_copy.offer,
+            state.bg.overlay_copy.offer,
             Some(OverlayCopyOffer {
                 source: shipped.clone(),
                 dest: dest.clone(),
@@ -343,7 +343,7 @@ mod tests {
 
         state.answer_overlay_copy(true);
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.overlay_copy.running().is_some() {
+        while state.bg.overlay_copy.running().is_some() {
             state.poll_overlay_copy();
             assert!(Instant::now() < deadline, "the copy never reported");
             std::thread::sleep(Duration::from_millis(2));

@@ -871,16 +871,16 @@ impl AppState {
     /// Index the active install and every install, folder and archive Files shows, and take what the walks found.
     pub fn tick_file_index(&mut self) {
         let keys = self.keys.has_keys();
-        if self.file_index.keys != keys {
+        if self.find.file_index.keys != keys {
             // New keys open archives the last walks could not, and a walk again reopens only what changed.
-            self.file_index = FileIndex {
+            self.find.file_index = FileIndex {
                 keys,
                 ..FileIndex::default()
             };
         }
         let wanted = self.index_roots();
-        for at in self.file_index.sync(wanted) {
-            let root = &self.file_index.roots[at];
+        for at in self.find.file_index.sync(wanted) {
+            let root = &self.find.file_index.roots[at];
             let source = if root.archive {
                 let doc = root.doc.and_then(|doc| self.document(doc));
                 match doc.map(|doc| &doc.payload) {
@@ -892,13 +892,13 @@ impl AppState {
             } else {
                 Some(Source::Disk(self.keys.provider()))
             };
-            let root = &mut self.file_index.roots[at];
+            let root = &mut self.find.file_index.roots[at];
             match source {
                 Some(source) => root.start(source),
                 None => root.settle_empty(),
             }
         }
-        for root in &mut self.file_index.roots {
+        for root in &mut self.find.file_index.roots {
             if let Some(files) = root.drain() {
                 let said = format!("{files} files of {}", file_name(&root.path));
                 self.jobs

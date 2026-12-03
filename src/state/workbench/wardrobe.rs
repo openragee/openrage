@@ -357,6 +357,79 @@ impl WardrobeWork {
     pub fn undo_label(&self) -> Option<&str> {
         self.undo.last().map(|step| step.label.as_str())
     }
+
+    /// Switch the clothing content shown in the Wardrobe and clear the garment selection.
+    pub fn select_module(&mut self, module: String) {
+        self.module = Some(module);
+        self.selected = None;
+    }
+
+    /// The id of the currently selected garment, if any.
+    pub fn selected_garment_id(&self) -> Option<&str> {
+        self.selected.as_ref().map(|(_, id)| id.as_str())
+    }
+
+    /// Consume any pending request to focus the rename input.
+    pub fn take_rename_request(&mut self) -> bool {
+        std::mem::take(&mut self.rename_asked)
+    }
+
+    /// Whether the docked quick-look panel is open.
+    pub fn is_quick_look_open(&self) -> bool {
+        self.quick_look
+    }
+
+    /// Close the docked quick-look panel.
+    pub fn close_quick_look(&mut self) {
+        self.quick_look = false;
+    }
+
+    /// Generation counter bumped whenever the scanned packs change.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Earlier versions of the current pack, once loaded.
+    pub fn versions(&self) -> Option<&super::Versions> {
+        self.versions.as_ref()
+    }
+
+    /// Read-only access to the mesh doctor state.
+    pub fn mesh(&self) -> &super::MeshDesk {
+        &self.mesh
+    }
+
+    /// Toggle flag for whether Fix all safe also adds missing LOD levels.
+    pub fn fix_levels_mut(&mut self) -> &mut bool {
+        &mut self.mesh.fix_levels
+    }
+
+    /// Update the target shares and replacement flag for LOD generation.
+    pub fn set_mesh_levels(&mut self, medium: u8, low: u8, replace: bool) {
+        (self.mesh.medium, self.mesh.low, self.mesh.replace) = (medium, low, replace);
+    }
+
+    /// Show or hide the previous model replaced by the last mesh-doctor step.
+    pub fn set_mesh_show_before(&mut self, shown: bool) {
+        if let Some(before) = self.mesh.before.as_mut() {
+            before.shown = shown;
+        }
+    }
+
+    /// Watched external-editor folder bindings belonging to `garment`.
+    pub fn bindings_for_garment(&self, garment: &str) -> Vec<&or_wardrobe::slots::Binding> {
+        self.textures
+            .bindings()
+            .iter()
+            .map(|(_, _, b)| b)
+            .filter(|b| b.garment == garment)
+            .collect()
+    }
+
+    /// Mutable access to the quick-look thumbnail reader.
+    pub fn glance_mut(&mut self) -> &mut super::Glance {
+        &mut self.glance
+    }
 }
 
 impl AppState {
@@ -736,7 +809,7 @@ impl AppState {
 
     /// Put the image dropped on a tile into the texture of that tile's variation.
     pub fn replace_dropped_image(&mut self, image: PathBuf) {
-        if let Some((garment, variation)) = self.workbench.wardrobe.dressed.drop_tile.take() {
+        if let Some((garment, variation)) = self.workbench.dressed_mut().take_drop_tile() {
             self.replace_variation_image(garment, variation, image);
         }
     }

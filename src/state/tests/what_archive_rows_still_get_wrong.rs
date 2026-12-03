@@ -50,7 +50,7 @@ fn a_folder_dropped_onto_itself_or_a_folder_inside_it_is_refused_with_nothing_wr
     std::fs::write(dropped.join("f.txt"), b"f").expect("a file");
     let (mut state, tree) = install(dir.path(), &[]);
     state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     let before = everything_under(dir.path());
 
     for onto in ["a/b", "a"] {
@@ -61,7 +61,7 @@ fn a_folder_dropped_onto_itself_or_a_folder_inside_it_is_refused_with_nothing_wr
             DropTarget::Folder { doc: tree, folder },
         );
         assert!(
-            state.pending_retail_edit.is_none(),
+            state.prompts.retail_edit.is_none(),
             "the drop onto {onto} asked to write rather than refusing"
         );
         let refusals = errors(&state).split_off(said);

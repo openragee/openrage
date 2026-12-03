@@ -444,7 +444,7 @@ fn file_row(
 impl AppState {
     /// The name of the file Select for compare chose, while its row is open.
     pub fn selected_for_compare(&self) -> Option<String> {
-        let (doc, row) = self.compare.selected?;
+        let (doc, row) = self.bg.compare.selected?;
         file_row(self, doc, row).map(|(_, name, _)| name)
     }
 
@@ -459,7 +459,7 @@ impl AppState {
             (name, kind)
         });
         if let Some((name, kind)) = chosen {
-            self.compare.selected = Some((doc, row));
+            self.bg.compare.selected = Some((doc, row));
             self.show_info_toast(tr!(
                 "{name} is selected: Compare with selected on another {kind} compares the two",
                 name = name,
@@ -500,7 +500,7 @@ impl AppState {
         // ⚠ A defragment rewrites its archive under any offset read here. The menus are off while
         // one holds it, and compare_with_selected asks again; compare_with_original does not, so
         // this is its refusal, for a defragment begun since its menu drew.
-        if let Some(held) = reads.iter().find(|path| self.defrag.holds(path)) {
+        if let Some(held) = reads.iter().find(|path| self.bg.defrag.holds(path)) {
             self.show_error_toast(tr!(
                 "`{held}` is being defragmented; compare once that is done",
                 held = held.display()
@@ -508,12 +508,12 @@ impl AppState {
             return;
         }
         let work = move |stop: &AtomicBool| compare_sides(headings, places, names, sides, stop);
-        self.compare.start(title, reads, work);
+        self.bg.compare.start(title, reads, work);
     }
 
     /// Whether a defragment is rewriting, or has on offer, the archive `side` is read out of.
     fn is_defragmenting(&self, side: &Side) -> bool {
-        side.file().is_some_and(|file| self.defrag.holds(&file))
+        side.file().is_some_and(|file| self.bg.defrag.holds(&file))
     }
 
     /// Whether `row` of `doc` is read out of an archive a defragment holds.
@@ -529,6 +529,7 @@ impl AppState {
         row: RpfNodeId,
     ) -> Result<(), &'static str> {
         let selected = self
+            .bg
             .compare
             .selected
             .ok_or(tr!("Select for compare on another file first"))?;
@@ -564,7 +565,7 @@ impl AppState {
             self.show_error_toast(why);
             return;
         }
-        let Some((selected, at)) = self.compare.selected else {
+        let Some((selected, at)) = self.bg.compare.selected else {
             return;
         };
         let (Some(left), Some(right)) = (self.side(selected, at), self.side(doc, row)) else {
@@ -670,7 +671,7 @@ impl AppState {
     }
 
     fn idle_comparing(&self) -> Result<(), &'static str> {
-        match self.compare.running {
+        match self.bg.compare.running {
             Some(_) => Err(crate::i18n::tr(RUNNING)),
             None => Ok(()),
         }
@@ -688,14 +689,14 @@ impl AppState {
 
     /// Where a finished comparison lands: a document of its own, or what stopped it.
     pub(super) fn poll_compare(&mut self) {
-        let received = match &self.compare.running {
+        let received = match &self.bg.compare.running {
             Some(running) => running.receiver.try_recv(),
             None => return,
         };
         if matches!(received, Err(TryRecvError::Empty)) {
             return;
         }
-        let Some(running) = self.compare.running.take() else {
+        let Some(running) = self.bg.compare.running.take() else {
             return;
         };
         let (outcome, said) = match received {

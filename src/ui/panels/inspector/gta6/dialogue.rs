@@ -200,7 +200,7 @@ fn draw_station(
 /// shown name of the station of the wheel it is the twin of where it is one; else its key.
 fn hidden_name(state: &AppState, lines: &Lines, language: &str, station: &Station) -> String {
     let Some(name) = lines.station_name(station.key) else {
-        return hash_text(station.key, state.name_index.name_of(station.key));
+        return hash_text(station.key, state.install.name_index.name_of(station.key));
     };
     let twin = name
         .strip_prefix("hidden_")

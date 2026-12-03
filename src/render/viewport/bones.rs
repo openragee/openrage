@@ -157,17 +157,17 @@ pub(super) fn shown(state: &AppState) -> Vec<Shown<'_>> {
     });
     (sources(state).into_iter())
         .map(|(doc, named, data)| {
-            let posed = (state.anim.skeleton()).filter(|skeleton| {
+            let posed = (state.animation.session.skeleton()).filter(|skeleton| {
                 animation
                     && skeleton.bone_count() == data.bones.len()
-                    && state.anim.world_matrices.len() == skeleton.bone_count()
+                    && state.animation.session.world_matrices.len() == skeleton.bone_count()
             });
             match posed {
                 Some(skeleton) => Shown {
                     doc,
                     named,
                     skeleton: Rest::Posed(skeleton),
-                    posed: Some(&state.anim.world_matrices),
+                    posed: Some(&state.animation.session.world_matrices),
                 },
                 None => Shown {
                     doc,

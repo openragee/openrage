@@ -29,7 +29,7 @@ fn an_extraction_beside_a_file_a_job_reads_goes_ahead_and_over_it_is_refused() {
         std::fs::create_dir(folder).expect("a folder to extract into");
     }
     let reads = vec![beside.join("other.txt")];
-    (state.compare).start("a pair".into(), reads, |_| Ended::Failed(String::new()));
+    (state.bg.compare).start("a pair".into(), reads, |_| Ended::Failed(String::new()));
     state.extract_rpf_node(
         tree,
         notes,
@@ -46,7 +46,7 @@ fn an_extraction_beside_a_file_a_job_reads_goes_ahead_and_over_it_is_refused() {
 
     ended(&mut state, JobKind::Compare);
     let reads = vec![over.join("notes.txt")];
-    (state.compare).start("a pair".into(), reads, |_| Ended::Failed(String::new()));
+    (state.bg.compare).start("a pair".into(), reads, |_| Ended::Failed(String::new()));
     state.extract_rpf_node(
         tree,
         notes,
@@ -89,7 +89,7 @@ fn a_write_into_a_folder_a_job_reads_is_refused_however_the_disk_is_asked_for_it
 
     let mut failed = Vec::new();
     for (what, folder, refused) in spellings {
-        state.convert.done = Some(made(&["prop.ydr"]));
+        state.bg.convert.done = Some(made(&["prop.ydr"]));
         state.write_conversion(folder.join("prop.ydr"), None);
         written_by_the_job(&mut state);
         if named(&state, BUILD) != refused {

@@ -723,14 +723,14 @@ fn texture_preview_units(
     ];
     for (what, payload) in previewed {
         let outcome = payload.and_then(|payload| {
-            let before = state.texture_cache.bytes();
+            let before = state.textures.cache.bytes();
             kind_panel(
                 state,
                 bridge.as_deref_mut(),
                 frames,
                 ids::TEXTURE_PREVIEW,
                 payload,
-                |state| state.texture_cache.bytes() > before,
+                |state| state.textures.cache.bytes() > before,
             )
         });
         report.record(what, outcome);

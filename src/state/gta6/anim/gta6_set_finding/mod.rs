@@ -182,21 +182,29 @@ impl AppState {
                 archive = archive.display()
             ));
         }
-        self.set_finding
+        self.gta6_finders
+            .set_finding
             .push(SetFinding::start(archive, offsets, wanted));
         Ok(())
     }
 
     /// The searches still running, as the job list draws them.
     pub(in crate::state) fn set_finding_jobs(&self) -> impl Iterator<Item = RunningJob> + '_ {
-        (self.set_finding.iter().filter_map(SetFinding::job))
-            .chain(self.clip_finding_job())
-            .chain(self.particle_model_finding_job())
+        (self
+            .gta6_finders
+            .set_finding
+            .iter()
+            .filter_map(SetFinding::job))
+        .chain(self.clip_finding_job())
+        .chain(self.particle_model_finding_job())
     }
 
     /// Ask every search to stop; each says it stopped once its worker sees the stop.
     pub(in crate::state) fn stop_set_finding(&self) {
-        self.set_finding.iter().for_each(|f| f.cancel.set());
+        self.gta6_finders
+            .set_finding
+            .iter()
+            .for_each(|f| f.cancel.set());
         self.stop_clip_finding();
         self.stop_particle_model_finding();
     }
@@ -206,7 +214,7 @@ impl AppState {
         self.poll_clip_finding();
         self.poll_particle_model_finding();
         let mut ended = Vec::new();
-        self.set_finding.retain(|f| match f.ended() {
+        self.gta6_finders.set_finding.retain(|f| match f.ended() {
             Some(e) => {
                 ended.push(e);
                 false

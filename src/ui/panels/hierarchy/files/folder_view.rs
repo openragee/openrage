@@ -132,7 +132,7 @@ pub(super) fn draw_listing(
 
     let mut asked: Option<Command> = None;
     if listing.order.is_empty() {
-        let busy = state.expander.is_in_flight(doc, listing.folder);
+        let busy = state.bg.expander.is_in_flight(doc, listing.folder);
         // An archive that did not open is not an empty folder: it says why it did not.
         let refused = match state.document(doc).map(|d| &d.payload) {
             Some(DocPayload::Rpf(rpf)) => match rpf.session.node(listing.folder) {
@@ -252,7 +252,7 @@ fn row_of(state: &AppState, doc: DocumentId, id: RpfNodeId) -> Option<Row> {
     };
     Some(Row {
         supported: node.is_dir() || rpf_path_supported(&icon_node.name) || kind.is_some(),
-        in_flight: state.expander.is_in_flight(doc, id),
+        in_flight: state.bg.expander.is_in_flight(doc, id),
         unsaved: rpf.session.archive_unsaved(id),
         node,
         icon_node,

@@ -804,7 +804,7 @@ fn tile_picture(
 ) -> Tile {
     let view = ChannelView::preview_default(tex.format);
     let key = (doc_id, tex.name.clone(), view);
-    if let Some(tile) = state.texture_cache.tile(ctx, &key) {
+    if let Some(tile) = state.textures.cache.tile(ctx, &key) {
         return tile;
     }
     let held = state.document(doc_id).and_then(|d| {
@@ -822,7 +822,7 @@ fn tile_picture(
         // A GTA VI drawable's listing knows no format: its texture lies in another document.
         None => textures::resolved_for_gta6(state, doc_id, None, &tex.name),
     };
-    (state.texture_cache).ask_tile(ctx, key, TILE_PICTURE_SIDE, texture)
+    (state.textures.cache).ask_tile(ctx, key, TILE_PICTURE_SIDE, texture)
 }
 
 #[derive(Clone, Copy)]

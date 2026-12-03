@@ -64,7 +64,7 @@ fn walked_lately(ctx: &egui::Context, state: &AppState) -> Walked {
 }
 
 fn readings_of(state: &AppState, ctx: &egui::Context, walked: Walked) -> Readings {
-    let previews = state.texture_cache.texture_ids();
+    let previews = state.textures.cache.texture_ids();
     let egui_texture_bytes = ctx
         .tex_manager()
         .read()
@@ -73,14 +73,14 @@ fn readings_of(state: &AppState, ctx: &egui::Context, walked: Walked) -> Reading
         .map(|(_, meta)| meta.bytes_used())
         .sum();
     Readings {
-        fps: state.frame_stats.fps(),
-        frame_ms: state.frame_stats.frame_ms(),
-        phase_ms: state.frame_stats.phase_ms(),
-        cache_bytes: state.texture_cache.bytes(),
-        cache_budget: state.texture_cache.budget(),
-        gpu: state.gpu_usage,
+        fps: state.perf.frame_stats.fps(),
+        frame_ms: state.perf.frame_stats.frame_ms(),
+        phase_ms: state.perf.frame_stats.phase_ms(),
+        cache_bytes: state.textures.cache.bytes(),
+        cache_budget: state.textures.cache.budget(),
+        gpu: state.perf.gpu_usage,
         gpu_budget: state.prefs.gpu_texture_budget(),
-        gpu_stages: state.gpu_stages.clone(),
+        gpu_stages: state.perf.gpu_stages.clone(),
         egui_texture_bytes,
         cpu: walked.cpu,
         documents: walked.documents,

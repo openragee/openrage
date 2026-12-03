@@ -388,7 +388,7 @@ pub(super) fn selection(
 /// The view: the world through the fly camera.
 pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     state.world_follows_the_project();
-    let pack_status = state.game_pack.status().short_label();
+    let pack_status = state.install.game_pack.status().short_label();
     let keyed = view_keys::edit_key(ui, &state.prefs);
     let held = state.panels.get_or_default_mut::<Capture>();
     let was_clean = held.clean;
@@ -583,7 +583,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
 /// The panel beside the view.
 pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridge>) {
     let drawn = bridge.as_deref().map(|bridge| bridge.world_drawn());
-    let pack_status = state.game_pack.status().short_label();
+    let pack_status = state.install.game_pack.status().short_label();
     let Some(session) = state.world_session() else {
         return;
     };

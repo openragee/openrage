@@ -99,7 +99,7 @@ fn target_at(ctx: &egui::Context, state: &mut AppState, p: egui::Pos2) -> DropTa
     {
         // A tile of a texture variation takes the image for its own texture; the rest of the Wardrobe adds clothes.
         if let Some(tile) = crate::ui::panels::wardrobe::variant_at(ctx, state, p) {
-            state.workbench.wardrobe.dressed.drop_tile = Some(tile);
+            state.workbench.dressed_mut().set_drop_tile(tile);
             return DropTarget::Variant;
         }
         return DropTarget::Wardrobe;
@@ -270,9 +270,9 @@ fn paint_hint(
             )
         }
         DropTarget::Variant => {
-            if let Some((garment, variation)) = state.workbench.wardrobe.dressed.drop_tile.clone() {
+            if let Some((garment, variation)) = state.workbench.dressed().drop_tile() {
                 if let Some(rect) =
-                    crate::ui::panels::wardrobe::variant_rect(state, &garment, variation)
+                    crate::ui::panels::wardrobe::variant_rect(state, garment, variation)
                 {
                     outline(rect.shrink(1.0), 4.0, egui::StrokeKind::Inside);
                 }

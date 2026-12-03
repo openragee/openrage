@@ -68,7 +68,7 @@ pub(super) fn draw_ydd(
         ),
         (
             "Hash".into(),
-            hash_text(code, state.name_index.name_of(code)),
+            hash_text(code, state.install.name_index.name_of(code)),
         ),
     ];
     facts.extend(drawable_facts(

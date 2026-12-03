@@ -74,7 +74,7 @@ fn skinned_body() -> Vec<u8> {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -110,7 +110,7 @@ fn a_bone_edit_undoes_and_saves_over_its_loose_resource_with_the_inverse_binds_u
     state.load_file(path.clone());
     settle(&mut state);
     let doc =
-        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
+        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
     let opened_as = held(&path);
     assert_eq!(opened_as.bones.len(), 2);
 

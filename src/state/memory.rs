@@ -65,14 +65,14 @@ impl AppState {
             }
         }
         CpuState {
-            name_index: self.name_index.held_bytes(),
-            file_index: self.file_index.held_bytes(),
-            search_results: self.search.held_bytes() + self.deep_find.held_bytes(),
+            name_index: self.install.name_index.held_bytes(),
+            file_index: self.find.file_index.held_bytes(),
+            search_results: self.find.session.held_bytes() + self.find.deep.held_bytes(),
             archive_tree: tree,
             archive_tables: tables,
             undo_history: history,
             simulation: self.sim.held_bytes(),
-            dependency_index: self.dependencies.held_bytes(),
+            dependency_index: self.bg.dependencies.held_bytes(),
         }
     }
 }

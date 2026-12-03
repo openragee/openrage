@@ -17,7 +17,7 @@ impl Shell {
     pub(super) fn on(state: &AppState, device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>) -> Self {
         let mut bridge = RenderBridge::new(device.clone(), queue.clone(), FORMAT);
         // A pack baked elsewhere is named by `OPENRAGE_GAME_PACK`; without one the mode is not offered
-        bridge.set_game_pack_path(state.game_pack.root());
+        bridge.set_game_pack_path(state.install.game_pack.root());
         Shell {
             bridge,
             renderer: egui_wgpu::Renderer::new(

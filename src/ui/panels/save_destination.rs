@@ -8,7 +8,7 @@ use crate::state::save_destination::SaveDestination;
 use crate::state::{AppState, EditMode};
 
 pub fn draw(ctx: &egui::Context, state: &mut AppState) {
-    let Some(choice) = state.save_destination.clone() else {
+    let Some(choice) = state.prompts.save_destination.clone() else {
         return;
     };
     let kind = state.document(choice.doc_id).map(|d| d.kind());

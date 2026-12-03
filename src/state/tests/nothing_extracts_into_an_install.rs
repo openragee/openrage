@@ -35,7 +35,7 @@ fn state_holding_two_entries() -> (AppState, DocumentId, RpfNodeId) {
     let mut state = AppState::new();
     state.documents.clear();
     state.active_document = None;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
 
     let mut session = RpfEditSession::empty();
     let root = session.root_id();
@@ -71,7 +71,7 @@ fn state_holding_two_entries() -> (AppState, DocumentId, RpfNodeId) {
 /// reaches it hangs here rather than passing.
 pub(in crate::state) fn run_to_completion(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         if Instant::now() > deadline {
             panic!("the extraction never reported through the per-frame tick");
@@ -152,7 +152,7 @@ fn a_destination_outside_an_install_extracts_and_one_inside_it_does_not() {
         refused.display()
     );
     assert!(
-        !state.extract_jobs.is_running(),
+        !state.bg.extract_jobs.is_running(),
         "a refused extraction must not have spawned a worker"
     );
     assert!(
@@ -187,10 +187,10 @@ fn declining_a_shipped_destination_writes_nothing_and_grants_nothing() {
         ExtractStart::AwaitingConfirmation
     );
     state.apply_pending_retail_edit(RetailEditDecision::No);
-    assert!(!state.extract_jobs.is_running());
+    assert!(!state.bg.extract_jobs.is_running());
     assert!(!dest.exists());
     assert!(
-        !state.retail_edit_session_allow,
+        !state.prompts.retail_edit_session_allow,
         "declining must not widen the gate for the rest of the session"
     );
 }

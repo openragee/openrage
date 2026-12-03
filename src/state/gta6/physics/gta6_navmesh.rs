@@ -463,14 +463,15 @@ impl AppState {
             });
             *ended.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
         });
-        self.neighbour_search = Some(found);
+        self.gta6_finders.neighbour_search = Some(found);
     }
 
     /// Open the cells the search found and say how it ended, once.
     pub(in crate::state) fn poll_neighbour_search(&mut self) {
-        let ended = (self.neighbour_search.as_ref()).and_then(|s| s.ended.lock().ok()?.take());
+        let ended =
+            (self.gta6_finders.neighbour_search.as_ref()).and_then(|s| s.ended.lock().ok()?.take());
         if ended.is_some() {
-            self.neighbour_search = None;
+            self.gta6_finders.neighbour_search = None;
         }
         let (outcome, said) = match ended {
             None => return,
@@ -495,7 +496,7 @@ impl AppState {
 
     /// The search while it runs, as the job list draws it.
     pub(in crate::state) fn neighbour_search_job(&self) -> Option<RunningJob> {
-        let s = self.neighbour_search.as_ref()?;
+        let s = self.gta6_finders.neighbour_search.as_ref()?;
         if s.ended.lock().ok()?.is_some() {
             return None;
         }
@@ -509,7 +510,7 @@ impl AppState {
     }
 
     pub(in crate::state) fn stop_neighbour_search(&self) {
-        if let Some(s) = &self.neighbour_search {
+        if let Some(s) = &self.gta6_finders.neighbour_search {
             s.cancel.set();
         }
     }

@@ -39,7 +39,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut crate::state::AppState) {
     }
 
     let source = {
-        let Some(binding) = state.anim.binding.as_ref() else {
+        let Some(binding) = state.animation.session.binding.as_ref() else {
             let message = match state.preview_scene.clip {
                 None => format!(
                     "Select a clip in {} to play it",
@@ -92,14 +92,14 @@ pub fn draw(ui: &mut egui::Ui, state: &mut crate::state::AppState) {
     if let Some(selection) = clip_subject {
         tl.0.ensure_subject(selection);
     }
-    let mut transport = state.anim_transport;
+    let mut transport = state.animation.transport;
     let output = timeline::draw(ui, &source, &mut transport, &mut tl.0);
     state.panels.put(tl);
-    state.anim_transport = transport;
+    state.animation.transport = transport;
 
     if let Some(time) = output.seek_to {
-        state.anim_transport.time = state.anim_transport.range.clamp(time);
-        state.anim_transport.seek_pending = None;
+        state.animation.transport.time = state.animation.transport.range.clamp(time);
+        state.animation.transport.seek_pending = None;
     }
 
     draw_key_controls(ui, state, &source);
@@ -111,10 +111,10 @@ fn insert_key(
     track: or_anim::EditTrack,
     time: f32,
 ) -> bool {
-    let Some(frame) = state.anim.frame_at(time) else {
+    let Some(frame) = state.animation.session.frame_at(time) else {
         return false;
     };
-    let Some(local) = state.anim.pose.local(bone).copied() else {
+    let Some(local) = state.animation.session.pose.local(bone).copied() else {
         return false;
     };
     let value = match track {
@@ -123,7 +123,8 @@ fn insert_key(
         or_anim::EditTrack::Rotation => or_anim::EditValue::Rotation(local.rotation),
     };
     state
-        .anim_edits
+        .animation
+        .edits
         .set(or_anim::EditKey { bone, track, frame }, value)
 }
 
@@ -132,8 +133,8 @@ fn draw_key_controls(
     state: &mut crate::state::AppState,
     source: &YcdTimelineSource,
 ) {
-    let time = state.anim_transport.time;
-    let Some(frame) = state.anim.frame_at(time) else {
+    let time = state.animation.transport.time;
+    let Some(frame) = state.animation.session.frame_at(time) else {
         return;
     };
     let selected: Vec<(u16, or_anim::EditTrack)> = state
@@ -162,14 +163,14 @@ fn draw_key_controls(
                 )
                 .clicked()
             {
-                let before = state.anim_edits.clone();
+                let before = state.animation.edits.clone();
                 let mut applied = false;
                 for (bone, track) in &selected {
                     applied |= insert_key(state, *bone, *track, time);
                 }
                 if applied {
                     state.push_anim_edit("insert key", before);
-                    state.anim.invalidate();
+                    state.animation.session.invalidate();
                 }
             }
             if ui
@@ -177,10 +178,10 @@ fn draw_key_controls(
                 .on_hover_text("Remove the key at the playhead on the selected rows")
                 .clicked()
             {
-                let before = state.anim_edits.clone();
+                let before = state.animation.edits.clone();
                 let mut applied = false;
                 for (bone, track) in &selected {
-                    applied |= state.anim_edits.remove(&or_anim::EditKey {
+                    applied |= state.animation.edits.remove(&or_anim::EditKey {
                         bone: *bone,
                         track: *track,
                         frame,
@@ -188,7 +189,7 @@ fn draw_key_controls(
                 }
                 if applied {
                     state.push_anim_edit("clear key", before);
-                    state.anim.invalidate();
+                    state.animation.session.invalidate();
                 }
             }
         });

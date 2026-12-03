@@ -179,13 +179,17 @@ impl RenderBridge {
 
     /// Give the game's passes the pose the animation holds, which is by bone of the skeleton the surfaces were bound to, when it has changed.
     fn refresh_skin(&mut self, state: &AppState) {
-        let key = (state.anim.skin_revision(), state.anim.skin_matrices.len());
+        let key = (
+            state.animation.session.skin_revision(),
+            state.animation.session.skin_matrices.len(),
+        );
         if self.game_scene.skin_key == Some(key) {
             return;
         }
         self.game_scene.skin_key = Some(key);
         self.dressed.held.skin_key = None;
-        self.renderer.set_skin(state.anim.skin_matrices.clone());
+        self.renderer
+            .set_skin(state.animation.session.skin_matrices.clone());
     }
 
     pub(super) fn drop_game_scene(&mut self) {
@@ -201,13 +205,13 @@ impl RenderBridge {
 
     /// Hand the renderer the stars, the moon's face and the water's maps of the install, when they were read again.
     pub(super) fn refresh_sky_textures(&mut self, state: &AppState) {
-        let revision = state.clip_regions.sky_revision();
+        let revision = state.install.clip_regions.sky_revision();
         if self.game_scene.sky_textures_of != revision {
             self.game_scene.sky_textures_of = revision;
             self.renderer
-                .set_sky_textures((*state.clip_regions.sky_textures()).clone());
+                .set_sky_textures((*state.install.clip_regions.sky_textures()).clone());
             self.renderer
-                .set_water_textures((*state.clip_regions.water_textures()).clone());
+                .set_water_textures((*state.install.clip_regions.water_textures()).clone());
         }
     }
 

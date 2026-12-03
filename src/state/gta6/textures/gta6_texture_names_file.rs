@@ -68,6 +68,6 @@ impl AppState {
             }
             NamingEnded::Loaded(named)
         });
-        self.texture_naming.push(run);
+        self.gta6_finders.texture_naming.push(run);
     }
 }

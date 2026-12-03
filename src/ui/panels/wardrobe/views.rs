@@ -5,6 +5,7 @@
 use or_wardrobe::dress::Sets;
 
 use super::kit::combo;
+use crate::state::workbench::Dressed;
 use crate::state::AppState;
 use crate::ui::guide_links::{self, CHECK_ON_THE_PED};
 
@@ -26,12 +27,10 @@ pub(super) fn sets_of_the_ped(state: &AppState) -> Vec<(String, String)> {
 /// Which sets of alternate variations the ped wears: those a garment worn causes, none, or one of the pack's sets as if its garment were worn.
 ///
 /// Not drawn where the pack has no set for the ped.
-pub(super) fn alternate_sets(ui: &mut egui::Ui, state: &mut AppState) {
-    let sets = sets_of_the_ped(state);
+pub(super) fn alternate_sets(ui: &mut egui::Ui, dressed: &mut Dressed, sets: &[(String, String)]) {
     if sets.is_empty() {
         return;
     }
-    let dressed = &mut state.workbench.wardrobe.dressed;
     let shown = match &dressed.sets {
         Sets::Worn => tr!("As worn").to_string(),
         Sets::Off => tr!("None").to_string(),
@@ -44,7 +43,7 @@ pub(super) fn alternate_sets(ui: &mut egui::Ui, state: &mut AppState) {
             .on_hover_text(tr!("The sets a garment worn causes, as the game applies them: a hat that changes the hair changes it here"));
         ui.selectable_value(&mut dressed.sets, Sets::Off, tr!("None"))
             .on_hover_text(tr!("No set: every garment is worn with its own model"));
-        for (id, name) in &sets {
+        for (id, name) in sets {
             ui.selectable_value(&mut dressed.sets, Sets::Only(id.clone()), name)
                 .on_hover_text(tr!(
                     "Only this set, as if a garment that causes it were worn"

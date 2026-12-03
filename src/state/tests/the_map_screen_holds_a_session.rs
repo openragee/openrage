@@ -732,7 +732,7 @@ fn a_project_closed_without_saving_writes_no_edit_and_one_closed_with_save_write
     move_to(&mut state, HARBOUR, 0, 12.5);
     state.close_project();
     assert!(
-        state.pending_close.is_some(),
+        state.prompts.close.is_some(),
         "an edit of the maps is asked about"
     );
     state.answer_close(CloseAnswer::Cancel);
@@ -808,7 +808,7 @@ fn a_source_changed_on_disk_under_the_session_is_read_again_or_asked_about_as_a_
     assert_eq!(state.workbench.maps.undo.len(), 1);
     moved_outside(&pack, 40.0);
     scanned(&mut state);
-    assert_eq!(state.reload_conflicts, Vec::<PathBuf>::new());
+    assert_eq!(state.prompts.reload_conflicts, Vec::<PathBuf>::new());
     assert_eq!(held_xs(&mut state, HARBOUR), [12.5, 40.0]);
     assert_eq!(shown_xs(&state, HARBOUR), [12.5, 40.0]);
     assert!(
@@ -831,7 +831,7 @@ fn a_source_changed_on_disk_under_the_session_is_read_again_or_asked_about_as_a_
         "a refused save writes nothing"
     );
     scanned(&mut state);
-    assert_eq!(state.reload_conflicts, std::slice::from_ref(&file));
+    assert_eq!(state.prompts.reload_conflicts, std::slice::from_ref(&file));
     assert_eq!(
         shown_xs(&state, HARBOUR),
         [14.0, 40.0],
@@ -840,10 +840,10 @@ fn a_source_changed_on_disk_under_the_session_is_read_again_or_asked_about_as_a_
 
     // Kept, the edit is written over the file at the next save, and what was done outside is gone.
     state.answer_reload_conflicts(false);
-    assert!(state.reload_conflicts.is_empty());
+    assert!(state.prompts.reload_conflicts.is_empty());
     scanned(&mut state);
     assert!(
-        state.reload_conflicts.is_empty(),
+        state.prompts.reload_conflicts.is_empty(),
         "the question is asked once"
     );
     save(&mut state);
@@ -857,15 +857,15 @@ fn a_source_changed_on_disk_under_the_session_is_read_again_or_asked_about_as_a_
     move_to(&mut state, HARBOUR, 0, 18.0);
     moved_outside(&pack, 60.0);
     scanned(&mut state);
-    assert_eq!(state.reload_conflicts, std::slice::from_ref(&file));
+    assert_eq!(state.prompts.reload_conflicts, std::slice::from_ref(&file));
     state.answer_reload_conflicts(true);
-    assert!(state.reload_conflicts.is_empty());
+    assert!(state.prompts.reload_conflicts.is_empty());
     assert!(state.workbench.maps.undo.is_empty());
     assert!(!state.map_edits_unwritten());
     assert_eq!(held_xs(&mut state, HARBOUR), [14.0, 60.0]);
     scanned(&mut state);
     assert_eq!(shown_xs(&state, HARBOUR), [14.0, 60.0]);
-    assert!(state.reload_conflicts.is_empty());
+    assert!(state.prompts.reload_conflicts.is_empty());
 }
 
 /// What a move costs on the Map screen on a large map: the operation in the session, and what the session then holds laid over

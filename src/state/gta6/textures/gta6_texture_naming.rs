@@ -113,24 +113,32 @@ impl Drop for TextureNaming {
 impl AppState {
     /// The naming runs still running, as the job list draws them.
     pub(in crate::state) fn texture_naming_jobs(&self) -> impl Iterator<Item = RunningJob> + '_ {
-        self.texture_naming.iter().filter_map(TextureNaming::job)
+        self.gta6_finders
+            .texture_naming
+            .iter()
+            .filter_map(TextureNaming::job)
     }
 
     /// Ask every naming run to stop; each says it stopped once its worker sees the stop.
     pub(in crate::state) fn stop_texture_naming(&self) {
-        self.texture_naming.iter().for_each(|n| n.cancel.set());
+        self.gta6_finders
+            .texture_naming
+            .iter()
+            .for_each(|n| n.cancel.set());
     }
 
     /// Say in the job list how each naming run that ended went, and drop it.
     pub(in crate::state) fn poll_texture_naming(&mut self) {
         let mut ended = Vec::new();
-        self.texture_naming.retain(|n| match n.ended() {
-            Some(e) => {
-                ended.push(e);
-                false
-            }
-            None => true,
-        });
+        self.gta6_finders
+            .texture_naming
+            .retain(|n| match n.ended() {
+                Some(e) => {
+                    ended.push(e);
+                    false
+                }
+                None => true,
+            });
         for e in ended {
             let (outcome, said) = match e {
                 NamingEnded::Named(count) => (

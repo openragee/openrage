@@ -70,6 +70,8 @@ pub struct SimSession {
     pub last_sim_ms: f32,
     pub pinned_effects: Vec<SimBuildKey>,
     pub pin_offsets: HashMap<SimBuildKey, f32>,
+    pub collision_bvh: Option<Arc<or_simulation::BvhCollider>>,
+    pub sinks: super::sinks::EditorSinks,
 }
 
 impl Default for SimSession {
@@ -83,6 +85,8 @@ impl Default for SimSession {
             last_sim_ms: 0.0,
             pinned_effects: Vec::new(),
             pin_offsets: HashMap::new(),
+            collision_bvh: None,
+            sinks: super::sinks::EditorSinks::new(),
         }
     }
 }

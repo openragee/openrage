@@ -250,18 +250,23 @@ fn searched_for(root: &Path, hits: usize) -> (AppState, DocumentId) {
         under: String::new(),
         max_hits: 0,
     };
-    state.search.start(
+    state.find.session.start(
         request,
         root.to_path_buf(),
         Arc::new(NoOpCryptoProvider::new()),
     );
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.search.is_running() {
+    while state.find.session.is_running() {
         assert!(Instant::now() < deadline, "the search never finished");
-        state.search.poll();
+        state.find.session.poll();
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(state.search.hits.len(), hits, "{:?}", state.search.hits);
+    assert_eq!(
+        state.find.session.hits.len(),
+        hits,
+        "{:?}",
+        state.find.session.hits
+    );
     (state, install)
 }
 
@@ -271,7 +276,7 @@ fn a_search_panel_result_inside_a_dlc_sub_pack_in_the_title_update_opens_from_it
     let root = install_with_a_sub_pack_in_the_title_update();
     let (mut state, install) = searched_for(root.path(), 1);
     assert_eq!(
-        crate::state::search_session::hit_path(&state.search.hits[0]),
+        crate::state::search_session::hit_path(&state.find.session.hits[0]),
         NOTES,
         "the hit names the whole chain of archives holding the file"
     );
@@ -296,7 +301,7 @@ fn extract_writes_every_selected_result_through_the_job_and_asks_before_replacin
     let (mut state, _install) = searched(root.path());
     let mut screen = Screen::new(crate::ui::panels::search::draw);
     let selected = |state: &AppState| -> Vec<usize> {
-        let rows = state.search.selection.selected_ids(RESULTS);
+        let rows = state.find.session.selection.selected_ids(RESULTS);
         rows.into_iter()
             .filter_map(|row| row.row().map(|i| i as usize))
             .collect()
@@ -334,7 +339,7 @@ fn extract_writes_every_selected_result_through_the_job_and_asks_before_replacin
     };
     state.go_to_search_hits(&rows, extract());
     screen.until(&mut state, "the extraction never wrote both", |state| {
-        !state.extract_jobs.is_running()
+        !state.bg.extract_jobs.is_running()
             && dest.path().join("one.txt").is_file()
             && dest.path().join("two.txt").is_file()
     });
@@ -349,10 +354,10 @@ fn extract_writes_every_selected_result_through_the_job_and_asks_before_replacin
 
     state.go_to_search_hits(&rows, extract());
     screen.until(&mut state, "extracting again did not ask", |state| {
-        state.extract_jobs.clash.is_some()
+        state.bg.extract_jobs.clash.is_some()
     });
     assert_eq!(
-        state.extract_jobs.clash.as_ref().map(|c| c.clashes),
+        state.bg.extract_jobs.clash.as_ref().map(|c| c.clashes),
         Some(2)
     );
 }

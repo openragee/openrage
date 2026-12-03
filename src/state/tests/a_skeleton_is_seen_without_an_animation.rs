@@ -385,7 +385,7 @@ fn a_skeleton_chosen<T: Held>() {
         let mut p = previewing_the_rig::<T>(holder, false);
         assert!(p.state.preview_scene.clip.is_none());
         assert!(
-            p.state.anim.skeleton().is_none(),
+            p.state.animation.session.skeleton().is_none(),
             "no clip binds a skeleton"
         );
 
@@ -432,7 +432,8 @@ fn a_clip_that_does_not_bind<T: Held>() {
         p.state.preview_scene.set_clip(p.clips, CLIP);
         p.state.tick_animation();
         assert!(
-            p.state.anim.player.is_none() && p.state.anim.world_matrices.is_empty(),
+            p.state.animation.session.player.is_none()
+                && p.state.animation.session.world_matrices.is_empty(),
             "{:?}: the clip over other bones poses the skeleton",
             p.holder
         );

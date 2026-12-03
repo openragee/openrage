@@ -51,8 +51,11 @@ fn walk(state: &mut AppState, shown: &mut WardrobeUi, module: &str, down: bool, 
     else {
         return;
     };
-    let at = (state.workbench.wardrobe.selected.as_ref())
-        .and_then(|(_, id)| order.iter().position(|o| o == id));
+    let at = state
+        .workbench
+        .wardrobe()
+        .selected_garment_id()
+        .and_then(|id| order.iter().position(|o| o == id));
     let to = match (at, down) {
         (None, _) => 0,
         (Some(at), true) => (at + 1).min(order.len() - 1),

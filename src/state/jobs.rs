@@ -213,21 +213,21 @@ impl AppState {
     /// Every job running now, in the order the list draws them.
     pub fn running_jobs(&self) -> Vec<RunningJob> {
         [
-            self.extract_jobs.job(),
-            self.defrag.job(),
-            self.overlay_copy.job(),
-            self.search.job(),
-            self.file_index.job(),
+            self.bg.extract_jobs.job(),
+            self.bg.defrag.job(),
+            self.bg.overlay_copy.job(),
+            self.find.session.job(),
+            self.find.file_index.job(),
             self.keys.job(),
-            self.game_pack.job(),
-            self.name_index.job(),
+            self.install.game_pack.job(),
+            self.install.name_index.job(),
             self.load_job(),
             self.save_job(),
-            self.convert.job(),
-            self.dlc_pack.job(),
-            self.gltf.job(),
-            self.dependencies.job(),
-            self.compare.job(),
+            self.bg.convert.job(),
+            self.bg.dlc_pack.job(),
+            self.bg.gltf.job(),
+            self.bg.dependencies.job(),
+            self.bg.compare.job(),
             self.project_build_job(),
             self.project_read_job(),
             self.project_import_job(),
@@ -257,33 +257,33 @@ impl AppState {
     /// Stop the running job of `kind`: at once where it can drop its work, else once it has finished what it cannot.
     pub fn cancel_job(&mut self, kind: JobKind) {
         let dropped = match kind {
-            JobKind::Extraction | JobKind::Export => self.extract_jobs.request_cancel(kind),
+            JobKind::Extraction | JobKind::Export => self.bg.extract_jobs.request_cancel(kind),
             JobKind::Defragment => {
-                self.defrag.cancel();
+                self.bg.defrag.cancel();
                 false
             }
             JobKind::OverlayCopy => {
-                self.overlay_copy.cancel();
+                self.bg.overlay_copy.cancel();
                 false
             }
             JobKind::Search => {
-                let running = self.search.is_running();
-                self.search.stop();
+                let running = self.find.session.is_running();
+                self.find.session.stop();
                 running
             }
-            JobKind::FileIndex => self.file_index.stop(),
+            JobKind::FileIndex => self.find.file_index.stop(),
             JobKind::Keys => {
                 self.keys.cancel();
                 false
             }
             JobKind::GamePackBake => {
-                self.game_pack.cancel();
+                self.install.game_pack.cancel();
                 false
             }
             JobKind::NameScan => {
-                let running = self.name_index.is_scanning();
+                let running = self.install.name_index.is_scanning();
                 if running {
-                    self.name_index.stop_bg_scan();
+                    self.install.name_index.stop_bg_scan();
                 }
                 running
             }
@@ -295,17 +295,17 @@ impl AppState {
                 false
             }
             JobKind::Conversion => {
-                self.convert.cancel();
-                self.extract_jobs.request_cancel(kind);
+                self.bg.convert.cancel();
+                self.bg.extract_jobs.request_cancel(kind);
                 false
             }
             JobKind::DlcPack => {
-                self.dlc_pack.cancel();
+                self.bg.dlc_pack.cancel();
                 false
             }
-            JobKind::Gltf => self.gltf.cancel(),
-            JobKind::Dependencies => self.dependencies.cancel(),
-            JobKind::Compare => self.compare.cancel(),
+            JobKind::Gltf => self.bg.gltf.cancel(),
+            JobKind::Dependencies => self.bg.dependencies.cancel(),
+            JobKind::Compare => self.bg.compare.cancel(),
             JobKind::ProjectBuild => {
                 self.workbench.stop_building();
                 self.show_info_toast(tr!(
@@ -420,7 +420,7 @@ impl AppState {
         paths: impl IntoIterator<Item = &'a Path>,
         then: &str,
     ) -> Result<(), String> {
-        self.no_job_touches(self.extract_jobs.reads(), paths, then)
+        self.no_job_touches(self.bg.extract_jobs.reads(), paths, then)
     }
 
     /// As [`no_job_reads`](Self::no_job_reads), for what removes or relocates `path`: an extraction still opening its rows also holds every file under the rows it names.
@@ -429,7 +429,7 @@ impl AppState {
     /// archives an opening extraction has asked for, and a save of any other
     /// file under the install goes ahead.
     pub(super) fn no_job_holds(&self, path: &Path, then: &str) -> Result<(), String> {
-        self.no_job_touches(self.extract_jobs.holds(), [path], then)
+        self.no_job_touches(self.bg.extract_jobs.holds(), [path], then)
     }
 
     fn no_job_touches<'a>(
@@ -440,9 +440,9 @@ impl AppState {
     ) -> Result<(), String> {
         let reads = [
             extraction,
-            self.convert.reads(),
-            self.dlc_pack.reads(),
-            self.compare.reads(),
+            self.bg.convert.reads(),
+            self.bg.dlc_pack.reads(),
+            self.bg.compare.reads(),
         ];
         let reading: Vec<(String, Vec<PathBuf>)> = (reads.into_iter().flatten())
             .map(|(job, files)| {
@@ -550,22 +550,22 @@ impl AppState {
     }
 
     fn poll_search(&mut self) {
-        if !self.search.poll() {
+        if !self.find.session.poll() {
             return;
         }
-        let progress = &self.search.progress;
+        let progress = &self.find.session.progress;
         let said = tr!(
             "{hits} hit(s) in {files_seen} file(s) for {asked}",
             hits = progress.hits,
             files_seen = progress.files_seen,
-            asked = self.search.asked()
+            asked = self.find.session.asked()
         );
         let then = Then::Panel(crate::state::panel_ids::SEARCH);
         self.jobs.record(JobKind::Search, Outcome::Done(then), said);
     }
 
     fn poll_name_scan(&mut self) {
-        if let Some(names) = self.name_index.drain_bg() {
+        if let Some(names) = self.install.name_index.drain_bg() {
             let said = tr!(
                 "{files} ready for the pickers",
                 files = crate::state::front_door::counted(names, "game name")

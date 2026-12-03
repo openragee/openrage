@@ -547,7 +547,7 @@ impl AppState {
     ) {
         use or_io::container::rpf::BodyForm;
 
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             self.show_error_toast(tr!("{what} is already running", what = what));
             return;
         }
@@ -582,7 +582,7 @@ impl AppState {
         let Some(fixes) =
             fixes.or_else(|| self.export_fixes_for(std::slice::from_ref(&item), BodyForm::Decoded))
         else {
-            self.pending_export_fixes = Some(super::extract_job::PendingExportFixes::ExportAs {
+            self.prompts.export_fixes = Some(super::extract_job::PendingExportFixes::ExportAs {
                 doc_id: doc,
                 node,
                 path,
@@ -595,7 +595,7 @@ impl AppState {
         );
         let reads = item.archive_read().into_iter().collect();
         let now_on = label.clone();
-        self.extract_jobs.start(
+        self.bg.extract_jobs.start(
             super::jobs::JobKind::Export,
             label,
             folder,

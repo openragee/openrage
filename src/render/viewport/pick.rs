@@ -384,7 +384,7 @@ fn gta6_part(state: &AppState, doc: DocumentId, ray: &Ray) -> Option<Hit> {
 
 /// The retarget and the pose the viewport's mesh cache and skinning give an upload.
 fn posed_as_drawn(upload: &mut MeshUpload, state: &AppState) {
-    if let Some(binding) = &state.anim.binding {
+    if let Some(binding) = &state.animation.session.binding {
         upload.retarget_onto(&binding.skeleton);
     }
     upload.apply_pose(

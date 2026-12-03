@@ -403,7 +403,7 @@ mod tests {
         settle(&mut state);
         let doc = (state.active_document)
             .filter(|&d| d != archive)
-            .unwrap_or_else(|| panic!("the cell: {}", state.error_dialog_message));
+            .unwrap_or_else(|| panic!("the cell: {}", state.error_dialog.message));
         (state, doc)
     }
 
@@ -490,7 +490,7 @@ mod tests {
 
     fn finished(state: &mut AppState) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while state.extract_jobs.is_running() {
+        while state.bg.extract_jobs.is_running() {
             state.poll_extract_job();
             assert!(std::time::Instant::now() < deadline, "the save never ended");
             std::thread::sleep(std::time::Duration::from_millis(5));

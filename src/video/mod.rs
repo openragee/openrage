@@ -9,8 +9,6 @@ use or_media::{Decoders, Frame, MediaError, VideoStream};
 
 pub mod bink;
 
-use crate::state::{AppState, DocPayload, DocumentId};
-
 pub const PREVIEW_WIDTH: u32 = 640;
 pub const PREVIEW_HEIGHT: u32 = 360;
 /// Frames per second a movie that states no rate plays at.
@@ -33,36 +31,12 @@ impl BikDocument {
             preview: Arc::default(),
         }
     }
-}
 
-impl AppState {
-    /// The document's preview, started on first use.
-    pub fn video_preview(&self, doc: DocumentId) -> Option<MutexGuard<'_, Preview>> {
-        let DocPayload::Bik(bik) = &self.document(doc)?.payload else {
-            return None;
-        };
-        let mut preview = bik.preview.lock().unwrap_or_else(PoisonError::into_inner);
-        preview.prepare(&bik.bytes);
-        Some(preview)
-    }
-
-    /// Gives the speaker what `doc`'s preview owes it: the movie's sound started where the picture
-    /// stands, or stopped.
-    pub fn sound_the_movie(&mut self, doc: DocumentId) {
-        let owed = self
-            .video_preview(doc)
-            .map(|mut preview| (preview.take_cue(), preview.position));
-        match owed {
-            Some((Some(SoundCue::Play(sound)), position)) => {
-                if let Err(why) = self.audio.play_movie(doc, &sound, position) {
-                    if let Some(mut preview) = self.video_preview(doc) {
-                        preview.set_sound_problem(why);
-                    }
-                }
-            }
-            Some((Some(SoundCue::Stop), _)) => self.audio.stop_movie(doc),
-            _ => {}
-        }
+    /// Locks this movie's preview, starting decode on first use.
+    pub(crate) fn lock_prepared(&self) -> MutexGuard<'_, Preview> {
+        let mut preview = self.preview.lock().unwrap_or_else(PoisonError::into_inner);
+        preview.prepare(&self.bytes);
+        preview
     }
 }
 

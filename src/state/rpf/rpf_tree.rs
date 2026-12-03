@@ -448,9 +448,9 @@ impl AppState {
             return;
         }
         self.prefs.edit_mode = mode;
-        self.retail_edit_session_allow = false;
-        self.pending_retail_edit = None;
-        self.refused_write = None;
+        self.prompts.retail_edit_session_allow = false;
+        self.prompts.retail_edit = None;
+        self.prompts.refused_write = None;
         save_prefs(&self.prefs);
     }
 
@@ -489,7 +489,7 @@ impl AppState {
                         path = path.display(),
                         semantics = mode.semantics()
                     ))
-                } else if self.retail_edit_session_allow {
+                } else if self.prompts.retail_edit_session_allow {
                     RetailGuard::Allowed
                 } else {
                     RetailGuard::NeedsConfirmation(path.to_path_buf())
@@ -518,7 +518,7 @@ impl AppState {
     /// Write paths call this rather than matching on [`RetailGuard`] themselves,
     /// so every refusal is toasted one way and offers to change the mode.
     pub(crate) fn gate_permits(&mut self, target: Option<&Path>) -> GateOutcome {
-        if let Some(path) = target.filter(|p| self.defrag.holds(p)) {
+        if let Some(path) = target.filter(|p| self.bg.defrag.holds(p)) {
             self.show_error_toast(tr!(
                 "`{path}` is being defragmented; try again once that is done",
                 path = path.display()
@@ -541,7 +541,7 @@ impl AppState {
                     .filter(|_| self.prefs.edit_mode.permits_overlay())
                     .is_some_and(|path| self.offer_overlay_copy(path));
                 if !offered {
-                    self.refused_write = target.map(Path::to_path_buf);
+                    self.prompts.refused_write = target.map(Path::to_path_buf);
                 }
                 GateOutcome::Refused
             }
@@ -560,7 +560,7 @@ impl AppState {
             GateOutcome::Proceed => Ok(()),
             GateOutcome::Refused => Err(retail_pending_message()),
             GateOutcome::Confirm(target_path) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action,
                     target_path,
                     verb,
@@ -590,7 +590,7 @@ impl AppState {
     }
 
     pub fn apply_pending_retail_edit(&mut self, decision: RetailEditDecision) {
-        let prompt = match self.pending_retail_edit.take() {
+        let prompt = match self.prompts.retail_edit.take() {
             Some(p) => p,
             None => return,
         };
@@ -600,7 +600,7 @@ impl AppState {
                 return;
             }
             RetailEditDecision::YesSession => {
-                self.retail_edit_session_allow = true;
+                self.prompts.retail_edit_session_allow = true;
             }
         }
         match prompt.action {

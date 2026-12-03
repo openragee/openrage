@@ -1,4 +1,5 @@
 mod animation_session;
+mod app_clusters;
 pub mod batch;
 pub mod bone_numbers;
 pub mod capabilities;
@@ -73,6 +74,7 @@ mod keys;
 pub mod kinds;
 mod load_error;
 mod materials_palette;
+mod media_playback;
 pub mod memory;
 pub(crate) mod meta_edit;
 pub mod mod_manager;
@@ -134,39 +136,64 @@ pub mod workbench;
 pub mod workspace;
 pub mod world_session;
 
-pub use clip_regions::*;
-pub use closing::{AfterClose, CloseAnswer, PendingClose};
+pub use app_clusters::{
+    AnimationState, BackgroundControllers, ErrorDialog, FrameTelemetry, InstallReferenceData,
+    PendingPrompts, SearchState, TextureResolutionState,
+};
+use app_clusters::{DocumentIoQueue, Gta6Finders};
+
+pub use clip_regions::ClipRegionsLoadResult;
+pub use closing::{AfterClose, CloseAnswer};
 pub use clothing::{Clothing, ClothingVariant};
-pub use document::*;
+pub use document::{
+    drawable_mut, enhanced_drawable_mut, enhanced_drawables_of, gta6_script, hash_name_or_text,
+    hash_text_name, meta_names_from_the_text, meta_schema, meta_text_name, name_table_text,
+    natives_dir, ArchiveId, BaselineValue, DatTable, DocPayload, Document, DocumentId,
+    DocumentKind, DocumentStrings, FxcDocument, Gta6ScriptDocument, HexDocument, LoadingState,
+    MaterialAddress, MaterialBaseline, MetaDocument, RelDocument, ResourceImage, RpfNodeId,
+    ScriptDocument, Slot, TextDocument, STRING_NAMES_NEED_KEYS,
+};
 pub use document_io::{described_root, never_written};
+use document_io::{empty_file_bytes_for_kind, empty_payload_for_kind, unique_child_name};
 pub use edit_history::{Change, ClipFieldSnapshot, EditDirection, EditHistory, Swap};
-pub use expander::*;
-pub use extract_job::{ExtractJobs, PendingExportFixes, TypeFilter};
-pub use frame_stats::FrameStats;
-pub use game_pack::{GamePackController, GamePackStatus};
-pub use keys::*;
-pub use materials_palette::*;
+pub use expander::{
+    DiskScanItem, ExpansionRequest, ExpansionResult, ResolvedArchive, WorkerArchiveSource,
+};
+pub use extract_job::{PendingExportFixes, TypeFilter};
+pub use game_pack::GamePackStatus;
+pub use keys::{
+    apply_successful_extraction, gta_install_root_from_prefs, rpf_needs_keys, ExtractionResult,
+    KeysController,
+};
+pub use materials_palette::{MaterialPaletteLoadResult, MaterialPaletteStatus};
 pub use meta_edit::MetaEdit;
 pub use models::{DocumentModel, ModelListing};
-pub use or_title::{format_recovery_hint, KnownArchiveNames};
-pub use pending_prompts::*;
-pub use prefs::*;
-pub use preview_scene::{AnimSession, MeshSource, PreviewScene, SkeletonSource};
-pub use project::*;
-pub use rpf::rpf_node::*;
-pub use rpf::rpf_session::*;
-pub use selection::*;
-pub use shader_defs::*;
-pub use texture_cache::*;
-pub use texture_resolution::{AttachedDictionary, TextureResolutionReport};
+pub use or_title::format_recovery_hint;
+pub(crate) use pending_prompts::retail_pending_message;
+pub(in crate::state) use pending_prompts::RetailGuard;
+pub use pending_prompts::{
+    EnhancedOpenDecision, GateOutcome, PendingEnhancedOpen, PendingRetailEdit,
+    PendingRetailEditPrompt, RetailEditDecision,
+};
+#[cfg(test)]
+pub use prefs::{config_root, load_prefs_from, real_config_root, save_prefs_to};
+pub use prefs::{
+    load_prefs, save_prefs, AppearancePrefs, EditMode, ExportFixes, FontChoice, Game,
+    PersistedBinding, Prefs, RecentFile, RpfOutputMode, ThemeChoice, ViewportPrefs,
+    DEFAULT_GPU_TEXTURE_MIB,
+};
+pub use preview_scene::{MeshSource, PreviewScene, SkeletonSource};
+pub use project::{ProjectDocument, PROJECT_EXTENSION};
+pub use rpf::rpf_node::{ArchiveSource, RpfNodeBacking, RpfSessionNode, RpfSessionNodeKind};
+pub use rpf::rpf_session::{RpfDocument, RpfEditSession, RpfEntryBinding};
+pub use selection::{DictPart, Selection, SelectionKey, YptDomainKind};
+pub use shader_defs::ShaderDefsStatus;
+pub use texture_cache::{CachedTexture, DEFAULT_BUDGET_MIB};
+pub use texture_resolution::TextureResolutionReport;
 pub use texture_tiles::Tile;
 pub use textures::{DocumentTexture, TextureListing, TextureResolution, TextureSource};
 pub use toasts::{ToastType, Toasts};
 pub use workspace::Workspace;
-
-pub use search_session::SearchQuery;
-
-use document_io::*;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -212,16 +239,8 @@ pub struct AppState {
     pub selection: Selection,
     pub records_selected: presets::RecordSelection,
     pub presets: presets::PresetLibrary,
-    pub texture_cache: TextureCache,
-    pub pinned_texture_docs: std::collections::HashMap<DocumentId, Vec<DocumentId>>,
-    pub auto_opened_texture_docs: std::collections::HashSet<DocumentId>,
-    pub attached_texture_docs: Vec<AttachedDictionary>,
+    pub textures: TextureResolutionState,
     pub clothing: Clothing,
-    pub attempted_texture_siblings: std::collections::HashSet<DocumentId>,
-    pub attempted_shared_dictionaries: std::collections::HashSet<(DocumentId, &'static str)>,
-    pub attempted_texture_search_paths: std::collections::HashSet<DocumentId>,
-    pub attempted_texture_project: std::collections::HashSet<DocumentId>,
-    pub texture_report: TextureResolutionReport,
     pub closed_documents: Vec<DocumentId>,
     pub prefs: Prefs,
     pub project_path: Option<PathBuf>,
@@ -231,95 +250,32 @@ pub struct AppState {
     pub world: world_session::Held,
     pub front_door: front_door::FrontDoor,
     pub loading: LoadingState,
-    /// The file being opened, and where its result arrives.
-    load_receiver: Option<(PathBuf, Receiver<LoadResult>)>,
-    pending_loads: std::collections::VecDeque<PathBuf>,
-    batch_loading: bool,
-    save_receiver: Option<file_io::SaveJob>,
-    pub show_error_dialog: bool,
-    /// The operation that failed, as the error window's title names it, and the file when it was an open.
-    pub error_dialog_title: String,
-    /// What the reader said, which the window keeps for its details.
-    pub error_dialog_message: String,
-    /// One plain sentence in place of `error_dialog_message`, for an open that failed.
-    pub error_dialog_plain: Option<String>,
+    io_queue: DocumentIoQueue,
+    pub error_dialog: ErrorDialog,
     pub toasts: Toasts,
     pub keys: KeysController,
-    pub materials_palette: MaterialsPaletteController,
-    pub clip_regions: ClipRegionsController,
-    pub name_index: name_index::NameIndex,
-    pub interiors: reference_names::InstallInteriors,
-    pub game_tables: reference_names::InstallTables,
-    pub search: search_session::SearchSession,
-    pub search_query: SearchQuery,
-    pub deep_find: vfs_session::VfsSession,
-    pub file_index: file_index::FileIndex,
+    pub install: InstallReferenceData,
+    pub find: SearchState,
     pub navigation: navigation::Navigation,
     pub tabs: tabs::Tabs,
-    /// The game's shaders as a SPIR-V pack, which a helper program bakes.
-    pub game_pack: GamePackController,
-    pub shader_defs: ShaderDefsController,
-    pub expander: ExpansionWorker,
     pub panels: panel_state::PanelStore,
     pub plugins: plugins::PluginSession,
     pub preview_scene: PreviewScene,
     pub cameras: viewport_camera::DocumentCameras,
-    pub anim: AnimSession,
-    pub anim_edits: or_anim::PoseEdits,
-    pub anim_transport: or_transport::Transport,
+    pub animation: AnimationState,
     pub last_window_title: String,
-    pub frame_stats: FrameStats,
-    /// What the viewport holds on the GPU, as the render bridge last published it.
-    pub gpu_usage: crate::render::gpu_budget::GpuUsage,
-    /// The stages of the last viewport frame the device timed, each with its milliseconds; none where it cannot time them.
-    pub gpu_stages: Vec<(&'static str, f32)>,
+    pub perf: FrameTelemetry,
     next_doc_id: AtomicU64,
-    pub known_archive_names: KnownArchiveNames,
-    pub discovery: game_discovery::DiscoveryWorker,
-    pub extract_jobs: ExtractJobs,
-    pub defrag: defrag_job::DefragJobs,
-    pub convert: convert::Conversions,
-    pub dlc_pack: dlc_pack::DlcPacks,
-    pub mod_manager: mod_manager::ModManager,
-    pub gltf: gltf::Interchange,
-    pub dependencies: dependencies::Dependencies,
-    pub compare: compare::Comparisons,
-    texture_naming: Vec<gta6_texture_naming::TextureNaming>,
-    texture_packs: gta6_texture_index::PackIndex,
-    set_finding: Vec<gta6_set_finding::SetFinding>,
-    clip_finding: Option<gta6_clip_finding::ClipFinding>,
-    particle_model_finding: Option<gta6_particle_models::ModelFinding>,
-    map_search: Vec<gta6_map::ArchetypeSearch>,
-    neighbour_search: Option<gta6_navmesh::Search>,
+    pub bg: BackgroundControllers,
+    gta6_finders: Gta6Finders,
     pub jobs: jobs::JobLog,
-    /// A delete in the archive tree waiting on its answer.
-    pub pending_delete: Option<delete_prompt::PendingDelete>,
-    pub collision_bvh: Option<std::sync::Arc<or_simulation::BvhCollider>>,
-    pub retail_edit_session_allow: bool,
-    pub pending_retail_edit: Option<PendingRetailEditPrompt>,
-    /// A write the edit mode refused, offering to change the mode until answered.
-    pub refused_write: Option<PathBuf>,
-    /// An export waiting on whether to apply OpenRage's export fixes.
-    pub pending_export_fixes: Option<PendingExportFixes>,
-    /// The answer a drag out asked for, held for the next drag out.
-    pub drag_out_fixes: Option<bool>,
-    pub pending_enhanced_open: Option<PendingEnhancedOpen>,
-    pub overlay_copy: overlay_copy::OverlayCopy,
-    pub overlay_loader: overlay_loader::OverlayLoaderChecks,
-    /// A save of an archive entry waiting on where it goes.
-    pub save_destination: Option<save_destination::SaveDestinationChoice>,
-    /// A close waiting on whether to save what it would drop.
-    pub pending_close: Option<PendingClose>,
+    pub prompts: PendingPrompts,
     /// Set once an exit's close has gone ahead; the editor loop exits on it.
     pub should_exit: bool,
-    /// Files that changed on disk while they hold unsaved edits, waiting on whether to reload.
-    pub reload_conflicts: Vec<PathBuf>,
     /// Counts the recooks that read an open tab again; what is drawn from another tab's file, as a model is from its dictionary, is built again when it moves.
     pub recooked: u64,
     pub sim: sim::SimSession,
-    pub file_watcher: file_watcher::FileWatcher,
     pub drivers: drivers::Drivers,
-    pub ptfx_sinks: sinks::EditorSinks,
     pub audio: crate::audio::AudioOut,
 }
 
@@ -343,22 +299,8 @@ impl AppState {
         crate::i18n::apply(prefs.language.as_deref());
         let mut keys = KeysController::default();
         keys.try_load_cached(&prefs);
-        let mut materials_palette = MaterialsPaletteController::default();
-        let mut clip_regions = ClipRegionsController::default();
-        let game_pack = GamePackController::aimed(gta_install_root_from_prefs(&prefs).as_deref());
-        let mut shader_defs = ShaderDefsController::default();
-        shader_defs.start_staged();
-        if let Some(install_root) = gta_install_root_from_prefs(&prefs) {
-            if keys.has_keys() {
-                materials_palette.start_load(install_root.clone(), keys.provider());
-                clip_regions.start_load(
-                    install_root.clone(),
-                    keys.provider(),
-                    prefs.mount_options(),
-                    None,
-                );
-            }
-        }
+        let install_root = gta_install_root_from_prefs(&prefs);
+        let install = InstallReferenceData::from_install(install_root.as_deref(), &keys, &prefs);
         let known_game_paths: Vec<(Game, PathBuf)> = Game::all()
             .filter_map(|g| prefs.game_paths.get(g).cloned().map(|p| (g, p)))
             .collect();
@@ -374,6 +316,7 @@ impl AppState {
         if let Some(game) = prefs.active_game {
             crate::diagnostics::crash::note_edition(game.generation().edition_label());
         }
+        let textures = TextureResolutionState::new(prefs.texture_cache_budget());
         let mut state = Self {
             documents: Vec::new(),
             active_document: None,
@@ -382,16 +325,8 @@ impl AppState {
             selection: Selection::default(),
             records_selected: Default::default(),
             presets: Default::default(),
-            texture_cache: TextureCache::new(prefs.texture_cache_budget()),
-            pinned_texture_docs: Default::default(),
-            auto_opened_texture_docs: Default::default(),
-            attached_texture_docs: Vec::new(),
+            textures,
             clothing: Clothing::default(),
-            attempted_texture_siblings: Default::default(),
-            attempted_shared_dictionaries: Default::default(),
-            attempted_texture_search_paths: Default::default(),
-            attempted_texture_project: Default::default(),
-            texture_report: TextureResolutionReport::default(),
             closed_documents: Vec::new(),
             prefs,
             project_path: None,
@@ -400,79 +335,30 @@ impl AppState {
             world: Default::default(),
             front_door: Default::default(),
             loading: LoadingState::Idle,
-            load_receiver: None,
-            pending_loads: std::collections::VecDeque::new(),
-            batch_loading: false,
-            save_receiver: None,
-            show_error_dialog: false,
-            error_dialog_title: String::new(),
-            error_dialog_message: String::new(),
-            error_dialog_plain: None,
+            io_queue: DocumentIoQueue::default(),
+            error_dialog: ErrorDialog::default(),
             toasts: Toasts::default(),
             keys,
-            materials_palette,
-            clip_regions,
-            name_index: name_index::NameIndex::new(),
-            interiors: reference_names::InstallInteriors::default(),
-            game_tables: reference_names::InstallTables::default(),
-            search: search_session::SearchSession::default(),
-            search_query: SearchQuery::default(),
-            deep_find: vfs_session::VfsSession::default(),
-            file_index: Default::default(),
+            install,
+            find: SearchState::default(),
             navigation: navigation::Navigation::default(),
             tabs: tabs::Tabs::default(),
-            game_pack,
-            shader_defs,
-            expander: ExpansionWorker::default(),
             panels: Default::default(),
             plugins: Default::default(),
             preview_scene,
             cameras: Default::default(),
-            anim: AnimSession::default(),
-            anim_edits: or_anim::PoseEdits::new(),
-            anim_transport: or_transport::Transport::default(),
+            animation: AnimationState::default(),
             last_window_title: String::new(),
-            frame_stats: FrameStats::default(),
-            gpu_usage: Default::default(),
-            gpu_stages: Vec::new(),
+            perf: FrameTelemetry::default(),
             next_doc_id: AtomicU64::new(1),
-            known_archive_names: KnownArchiveNames::with_stock(),
-            discovery: game_discovery::DiscoveryWorker::spawn(known_game_paths),
-            extract_jobs: ExtractJobs::default(),
-            defrag: defrag_job::DefragJobs::default(),
-            convert: Default::default(),
-            dlc_pack: Default::default(),
-            mod_manager: Default::default(),
-            gltf: Default::default(),
-            dependencies: Default::default(),
-            compare: Default::default(),
-            texture_naming: Vec::new(),
-            texture_packs: Default::default(),
-            set_finding: Vec::new(),
-            clip_finding: None,
-            particle_model_finding: None,
-            map_search: Vec::new(),
-            neighbour_search: None,
+            bg: BackgroundControllers::spawn(known_game_paths),
+            gta6_finders: Gta6Finders::default(),
             jobs: jobs::JobLog::default(),
-            pending_delete: None,
-            retail_edit_session_allow: false,
-            pending_retail_edit: None,
-            refused_write: None,
-            pending_export_fixes: None,
-            drag_out_fixes: None,
-            pending_enhanced_open: None,
-            overlay_copy: overlay_copy::OverlayCopy::default(),
-            overlay_loader: overlay_loader::OverlayLoaderChecks::default(),
-            save_destination: None,
-            pending_close: None,
+            prompts: PendingPrompts::default(),
             should_exit: false,
-            reload_conflicts: Vec::new(),
             recooked: 0,
             sim: sim::SimSession::default(),
-            file_watcher: file_watcher::FileWatcher::new(),
             drivers,
-            collision_bvh: None,
-            ptfx_sinks: sinks::EditorSinks::new(),
             audio: crate::audio::AudioOut::default(),
         };
         if let Some(root) = state
@@ -566,13 +452,14 @@ impl AppState {
     }
 
     pub fn tick_frame_stats(&mut self) {
-        self.frame_stats.tick();
+        self.perf.frame_stats.tick();
     }
 
     /// Store the texture cache budget, save it, and evict down to it at once.
     pub fn set_texture_cache_budget_mib(&mut self, mib: u32) {
         self.prefs.texture_cache_mib = mib;
-        self.texture_cache
+        self.textures
+            .cache
             .set_budget(self.prefs.texture_cache_budget());
         save_prefs(&self.prefs);
     }
@@ -627,7 +514,7 @@ impl AppState {
     }
 
     pub fn tick_previews(&mut self) {
-        let changed = self.file_watcher.poll();
+        let changed = self.io_queue.file_watcher.poll();
         for path in changed {
             self.reload_ypt_from_disk(&path, false);
         }
@@ -681,8 +568,8 @@ impl AppState {
         self.sim.manager.wall_time_seconds += dt;
         self.sim
             .manager
-            .set_collision_bvh(self.collision_bvh.clone());
-        self.ptfx_sinks.install(&mut self.sim.manager);
+            .set_collision_bvh(self.sim.collision_bvh.clone());
+        self.sim.sinks.install(&mut self.sim.manager);
         self.sim.manager.tick(dt);
         self.sim.last_sim_ms = start.elapsed().as_secs_f32() * 1000.0;
     }
@@ -750,8 +637,7 @@ impl AppState {
         self.documents.remove(pos);
         self.selection.forget(id);
         self.navigation.forget(id);
-        self.texture_cache.forget_document(id);
-        self.forget_texture_resolution(id);
+        self.textures.clear_for_document(id);
         self.closed_documents.push(id);
         self.sim.forget_doc(id);
 
@@ -793,14 +679,15 @@ impl AppState {
             doc.read_only = Some(rpf9_scan::READ_ONLY_BODY);
         }
         let kind = doc.kind();
-        self.name_index.absorb(&doc.payload);
+        self.install.name_index.absorb(&doc.payload);
         if let Some((names, keys)) =
             ttpf_document::texture_naming_work(&self.documents, &doc.payload)
         {
-            (self.texture_naming).push(gta6_texture_naming::TextureNaming::start(names, keys));
+            (self.gta6_finders.texture_naming)
+                .push(gta6_texture_naming::TextureNaming::start(names, keys));
         }
         if matches!(kind, DocumentKind::Ypt) {
-            self.file_watcher.watch(path.clone());
+            self.io_queue.file_watcher.watch(path.clone());
         }
         // A dictionary opens on its first entry: the viewport draws an entry only while it is selected.
         let first_entry = selection_lookup::ydd_first_entry_hash(&doc.payload);

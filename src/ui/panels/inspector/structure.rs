@@ -118,9 +118,11 @@ pub(super) fn draw_editable_summary(
     // Each hash row's name, read before the rows' menus borrow the state.
     let names: Vec<Option<String>> = (summary.rows.iter())
         .map(|r| match (&r.held, r.hash) {
-            (Some(ScalarValue::Int(v)), true) => {
-                state.name_index.name_of(*v as u32).map(str::to_string)
-            }
+            (Some(ScalarValue::Int(v)), true) => state
+                .install
+                .name_index
+                .name_of(*v as u32)
+                .map(str::to_string),
             _ => None,
         })
         .collect();

@@ -122,13 +122,13 @@ fn draw_clip_fields(ui: &mut egui::Ui, state: &mut AppState) {
             other: before,
         };
         state.record(selection.document, "Edit clip fields", change);
-        state.anim.invalidate();
+        state.animation.session.invalidate();
     }
 }
 
 fn draw_edit_section(ui: &mut egui::Ui, state: &mut AppState) {
     section_header(ui, "EDITS");
-    let count = state.anim_edits.len();
+    let count = state.animation.edits.len();
     if count == 0 {
         ui.label(
             egui::RichText::new(
@@ -141,7 +141,7 @@ fn draw_edit_section(ui: &mut egui::Ui, state: &mut AppState) {
         return;
     }
 
-    let bones = state.anim_edits.edited_bones();
+    let bones = state.animation.edits.edited_bones();
     ui.label(
         egui::RichText::new(format!(
             "{count} edited value{} across {} bone{}",
@@ -153,7 +153,7 @@ fn draw_edit_section(ui: &mut egui::Ui, state: &mut AppState) {
         .color(theme::ACCENT_TEXT),
     );
 
-    if let Some(skeleton) = state.anim.skeleton() {
+    if let Some(skeleton) = state.animation.session.skeleton() {
         let names: Vec<String> = bones
             .iter()
             .take(10)
@@ -178,10 +178,10 @@ fn draw_edit_section(ui: &mut egui::Ui, state: &mut AppState) {
             .on_hover_text("Revert to the source clip. Undoable.")
             .clicked()
         {
-            let before = state.anim_edits.clone();
-            state.anim_edits.clear();
+            let before = state.animation.edits.clone();
+            state.animation.edits.clear();
             state.push_anim_edit("discard edits", before);
-            state.anim.invalidate();
+            state.animation.session.invalidate();
         }
     });
 }
@@ -198,7 +198,7 @@ fn section_header(ui: &mut egui::Ui, text: &str) {
 
 fn draw_clip_section(ui: &mut egui::Ui, state: &mut AppState) {
     section_header(ui, "CLIP");
-    match state.anim.binding.as_ref() {
+    match state.animation.session.binding.as_ref() {
         Some(binding) => {
             ui.label(egui::RichText::new(&binding.clip_name).monospace());
             ui.label(
@@ -288,7 +288,7 @@ fn draw_skeleton_section(ui: &mut egui::Ui, state: &mut AppState) {
         // Choosing from the list is a decision, including choosing none, so
         // the automatic resolver stops overriding it.
         state.preview_scene.pin_skeleton(chosen);
-        state.anim.invalidate();
+        state.animation.session.invalidate();
     }
 
     if state.preview_scene.skeleton_pinned {
@@ -307,7 +307,7 @@ fn draw_skeleton_section(ui: &mut egui::Ui, state: &mut AppState) {
                 .clicked()
             {
                 state.preview_scene.unpin_skeleton();
-                state.anim.invalidate();
+                state.animation.session.invalidate();
             }
         });
     } else if let Some(suggestion) = suggest(state, &candidates) {
@@ -338,7 +338,7 @@ fn draw_skeleton_section(ui: &mut egui::Ui, state: &mut AppState) {
         .changed()
     {
         state.preview_scene.allow_mismatched_skeleton = allow;
-        state.anim.invalidate();
+        state.animation.session.invalidate();
     }
 
     let mut model = state.preview_scene.draw_skeleton_model;
@@ -382,7 +382,7 @@ fn suggest(
 
 fn draw_binding_report(ui: &mut egui::Ui, state: &mut AppState) {
     section_header(ui, "BINDING");
-    let Some(binding) = state.anim.binding.as_ref() else {
+    let Some(binding) = state.animation.session.binding.as_ref() else {
         ui.label(
             egui::RichText::new("Nothing bound yet.")
                 .small()
@@ -475,7 +475,7 @@ fn draw_binding_report(ui: &mut egui::Ui, state: &mut AppState) {
         );
     }
 
-    let errors = state.anim.last_errors();
+    let errors = state.animation.session.last_errors();
     if !errors.is_empty() {
         egui::CollapsingHeader::new(format!("{} decode problems", errors.len()))
             .id_salt("anim_decode_errors")
@@ -520,7 +520,7 @@ fn draw_mesh_section(ui: &mut egui::Ui, state: &mut AppState) {
     }
     if let Some(source) = remove {
         state.preview_scene.remove_mesh(source);
-        state.anim.invalidate();
+        state.animation.session.invalidate();
     }
 
     let candidates: Vec<MeshCandidate> = state
@@ -544,7 +544,7 @@ fn draw_mesh_section(ui: &mut egui::Ui, state: &mut AppState) {
             });
         if let Some(source) = to_add {
             state.preview_scene.add_mesh(source);
-            state.anim.invalidate();
+            state.animation.session.invalidate();
         }
     }
 
@@ -581,7 +581,7 @@ fn draw_display_section(ui: &mut egui::Ui, state: &mut AppState) {
         )
         .changed()
     {
-        state.anim.invalidate();
+        state.animation.session.invalidate();
     }
 }
 

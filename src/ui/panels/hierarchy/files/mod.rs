@@ -154,7 +154,7 @@ fn filter_row(ui: &mut egui::Ui, state: &mut AppState) {
                 .clicked()
         {
             ui_state(state).filter.clear();
-            state.deep_find.clear();
+            state.find.deep.clear();
         }
         let mut toggled = deep;
         let search = crate::ui::accessible_name::named(
@@ -170,7 +170,7 @@ fn filter_row(ui: &mut egui::Ui, state: &mut AppState) {
             .changed()
         {
             ui_state(state).deep = toggled;
-            state.deep_find.clear();
+            state.find.deep.clear();
         }
     });
 }

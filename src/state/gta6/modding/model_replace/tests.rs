@@ -182,7 +182,7 @@ fn a_geometry_replaced_in_the_app_is_a_step_that_undoes_and_a_save_makes_again()
     state.load_file(path.clone());
     settle(&mut state);
     let doc =
-        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
+        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
     assert_eq!(shown(&state, doc), 3);
 
     let mut scene = exported(&body());

@@ -173,11 +173,11 @@ impl AppState {
                 self.workbench
                     .note(tr!("Compiled {source}", source = leaf(&source)));
                 // ⚠ A model opened before its textures were first cooked was told there were none: it is allowed to ask for them again.
-                self.attempted_texture_project.clear();
-                let was_waiting = self.reload_conflicts.contains(&output);
+                self.textures.attempted_project.clear();
+                let was_waiting = self.prompts.reload_conflicts.contains(&output);
                 let read = self.reload_open_file(&output, false);
                 // ⚠ A tab with unsaved edits asks first, and a file OpenRage recooked itself is not a file somebody else changed.
-                if !was_waiting && self.reload_conflicts.contains(&output) {
+                if !was_waiting && self.prompts.reload_conflicts.contains(&output) {
                     self.workbench.refreshed.insert(output.clone());
                 }
                 if let Err(why) = read {
@@ -318,7 +318,7 @@ impl AppState {
             root: build_root(project),
             members: self.member_paths(),
             outputs,
-            remap: Arc::clone(&self.shader_defs.remap),
+            remap: Arc::clone(&self.install.shader_defs.remap),
             extensions,
             reproducible: false,
         })

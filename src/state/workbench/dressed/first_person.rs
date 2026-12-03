@@ -39,19 +39,19 @@ impl Dressed {
             return false;
         };
         let mut turn = OrbitCamera {
-            yaw: self.look.0,
-            pitch: self.look.1,
+            yaw: self.head.look.0,
+            pitch: self.head.look.1,
             ..OrbitCamera::default()
         };
         turn.orbit(inputs.orbit.x, inputs.orbit.y);
-        self.look = (turn.yaw, turn.pitch);
+        self.head.look = (turn.yaw, turn.pitch);
         // The way from the target to the eye is the way the head does not look.
         let behind = Vec3::new(
             turn.pitch.cos() * turn.yaw.cos(),
             turn.pitch.cos() * turn.yaw.sin(),
             turn.pitch.sin(),
         );
-        self.first_person_camera = OrbitCamera {
+        self.head.first_person_camera = OrbitCamera {
             target: eyes - behind * AHEAD,
             distance: AHEAD,
             fov_y: FIELD_OF_VIEW.to_radians(),
@@ -63,6 +63,6 @@ impl Dressed {
 
     /// The camera of the view from the head, as the last frame placed it.
     pub(super) fn head_camera(&self) -> &OrbitCamera {
-        &self.first_person_camera
+        &self.head.first_person_camera
     }
 }

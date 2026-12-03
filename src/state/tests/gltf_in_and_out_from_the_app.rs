@@ -117,7 +117,7 @@ fn tab_strip() -> egui::Rect {
 
 /// Polls until the question's export or import is worked out.
 fn worked_out(state: &mut AppState) {
-    let done = |state: &AppState| match &state.gltf.asked {
+    let done = |state: &AppState| match &state.bg.gltf.asked {
         Some(Asked::Export(asked)) => asked.made.is_some(),
         Some(Asked::Import(asked)) => asked.made.is_some(),
         None => true,
@@ -132,7 +132,7 @@ fn worked_out(state: &mut AppState) {
 
 fn written_by_the_job(state: &mut AppState) {
     let until = Instant::now() + DEADLINE;
-    while state.extract_jobs.is_running() && Instant::now() < until {
+    while state.bg.extract_jobs.is_running() && Instant::now() < until {
         state.poll_extract_job();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -140,7 +140,7 @@ fn written_by_the_job(state: &mut AppState) {
 
 fn opened(state: &mut AppState) -> DocumentId {
     let until = Instant::now() + DEADLINE;
-    while state.load_receiver.is_some() && Instant::now() < until {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < until {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -150,7 +150,7 @@ fn opened(state: &mut AppState) -> DocumentId {
 fn saved(state: &mut AppState, path: &Path) -> Vec<u8> {
     assert!(state.save_active_document_as(path.to_path_buf()));
     let until = Instant::now() + DEADLINE;
-    while state.save_receiver.is_some() && Instant::now() < until {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < until {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -410,7 +410,7 @@ fn a_ydr_exports_and_imports_back_from_its_menus_and_saves_what_the_cli_writes()
         let at = find(&asked, egui::Rect::EVERYTHING, "Replace").at;
         click(&ctx, &mut state, at);
         assert!(
-            state.gltf.asked.is_none(),
+            state.bg.gltf.asked.is_none(),
             "{name}: the question is still open"
         );
         let document = state.document(doc).expect("open");
@@ -546,7 +546,7 @@ fn every_level_without_textures_as_gltf(s: &Copied) {
     ] {
         choose(&ctx, &mut state, label);
     }
-    let Some(Asked::Export(asked)) = &state.gltf.asked else {
+    let Some(Asked::Export(asked)) = &state.bg.gltf.asked else {
         panic!("{}: the question closed", s.name);
     };
     let chosen = ExportChoice {
@@ -579,7 +579,7 @@ fn every_level_without_textures_as_gltf(s: &Copied) {
 
 fn one_drawable(s: &Copied) {
     let (mut state, ctx) = exporting(s);
-    let Some(Asked::Export(asked)) = &state.gltf.asked else {
+    let Some(Asked::Export(asked)) = &state.bg.gltf.asked else {
         panic!("{}: the question closed", s.name);
     };
     let (entry, drawable) = (asked.drawables.get(1).cloned())
@@ -594,7 +594,7 @@ fn one_drawable(s: &Copied) {
     // The combo box shows what is chosen, and a click there opens its list.
     choose(&ctx, &mut state, "Every drawable");
     choose(&ctx, &mut state, &format!("{entry}  {drawable}"));
-    let Some(Asked::Export(asked)) = &state.gltf.asked else {
+    let Some(Asked::Export(asked)) = &state.bg.gltf.asked else {
         panic!("{}: the question closed", s.name);
     };
     assert_eq!(
@@ -691,7 +691,7 @@ fn an_import_the_library_refuses_says_why_and_changes_nothing() {
     let at = find(&asked, egui::Rect::EVERYTHING, "Cancel").at;
     click(&ctx, &mut state, at);
     assert!(
-        state.gltf.asked.is_none(),
+        state.bg.gltf.asked.is_none(),
         "{name}: Cancel left the question open"
     );
     let document = state.document(doc).expect("open");
@@ -748,7 +748,7 @@ fn a_channel_the_mesh_leaves_out_is_refused_in_words_and_never_by_a_flag() {
     let doc = opened(&mut state);
     state.import_gltf(doc, mesh);
     worked_out(&mut state);
-    let Some(Asked::Import(asked)) = &state.gltf.asked else {
+    let Some(Asked::Import(asked)) = &state.bg.gltf.asked else {
         panic!("{name}: the import asked nothing");
     };
     let Some(Err(why)) = &asked.made else {
@@ -770,7 +770,7 @@ fn a_gltf_export_asks_the_edit_gate_where_it_writes() {
     let mut state = AppState::from_prefs(Prefs::default());
     (state.prefs.game_paths).set(Game::GtaVLegacy, Some(install.clone()));
     state.prefs.edit_mode = EditMode::ReadOnly;
-    state.gltf.asked = Some(Asked::Export(Export {
+    state.bg.gltf.asked = Some(Asked::Export(Export {
         name: "prop.ydr".into(),
         bytes: Default::default(),
         choice: ExportChoice {
@@ -792,7 +792,7 @@ fn a_gltf_export_asks_the_edit_gate_where_it_writes() {
         "Read only writes nothing inside the install"
     );
     assert!(
-        state.gltf.asked.is_some(),
+        state.bg.gltf.asked.is_some(),
         "a refused write keeps the question, to choose another place"
     );
 
@@ -800,5 +800,8 @@ fn a_gltf_export_asks_the_edit_gate_where_it_writes() {
     state.write_gltf(outside.clone());
     written_by_the_job(&mut state);
     assert!(outside.is_file(), "outside the install it writes");
-    assert!(state.gltf.asked.is_none(), "a write answers the question");
+    assert!(
+        state.bg.gltf.asked.is_none(),
+        "a write answers the question"
+    );
 }

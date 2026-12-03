@@ -342,11 +342,11 @@ impl Flow {
         let wanted = path.to_path_buf();
         self.wait(&format!("{} open", path.display()), move |flow| {
             let state = &flow.shell.state;
-            state.show_error_dialog
+            state.error_dialog.show
                 || (state.active_document()).is_some_and(|d| d.path.as_ref() == Some(&wanted))
         })?;
-        if self.shell.state.show_error_dialog {
-            let said = self.shell.state.error_dialog_message.clone();
+        if self.shell.state.error_dialog.show {
+            let said = self.shell.state.error_dialog.message.clone();
             return Err(format!("{} did not open: {said}", path.display()));
         }
         Ok(())
@@ -359,7 +359,7 @@ impl Flow {
     /// The search of this machine for installs over: a launch starts it and it ends within a few seconds.
     pub(super) fn wait_for_the_installs(&mut self) {
         let _ = self.wait_within(Duration::from_secs(20), "the search for installs", |flow| {
-            !flow.shell.state.discovery.is_running()
+            !flow.shell.state.bg.discovery.is_running()
         });
     }
 
@@ -377,7 +377,7 @@ impl Flow {
         self.click_beside("Open", game)?;
         self.wait("the install's rows", |flow| {
             let state = &flow.shell.state;
-            (state.active_document()).is_some_and(|doc| !state.expander.is_listing(doc.id))
+            (state.active_document()).is_some_and(|doc| !state.bg.expander.is_listing(doc.id))
         })
     }
 
@@ -407,7 +407,7 @@ impl Flow {
         let (file, before) = (to.to_path_buf(), self.toasts.len());
         self.wait(&format!("{} written", to.display()), move |flow| {
             std::fs::metadata(&file).is_ok_and(|m| m.len() > 0)
-                || flow.shell.state.show_error_dialog
+                || flow.shell.state.error_dialog.show
                 || flow.toasts.len() > before
         })?;
         if !to.exists() {

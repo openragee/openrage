@@ -95,7 +95,7 @@ fn draw_texture_paths_section(ui: &mut egui::Ui, state: &mut AppState) {
     if swap.is_some() || remove.is_some() {
         // ⚠ A changed order can change which dictionary answers, and the
         // refusal to retry is remembered per document.
-        state.attempted_texture_search_paths.clear();
+        state.textures.attempted_search_paths.clear();
     }
 }
 
@@ -114,7 +114,7 @@ fn draw_shader_definitions_section(ui: &mut egui::Ui, state: &AppState) {
     );
     ui.add_space(theme::SPACING_TIGHT);
 
-    let (colour, text) = match &state.shader_defs.status {
+    let (colour, text) = match &state.install.shader_defs.status {
         ShaderDefsStatus::Absent => (
             theme::WARNING,
             tr!("None loaded; material parameters show as hashes").to_string(),
@@ -141,7 +141,7 @@ fn draw_shader_definitions_section(ui: &mut egui::Ui, state: &AppState) {
         ),
     };
     ui.colored_label(colour, text);
-    if let Some(message) = state.shader_defs.status.failure_message() {
+    if let Some(message) = state.install.shader_defs.status.failure_message() {
         ui.add_space(theme::SPACING_HAIR);
         ui.colored_label(theme::ERROR, tr!("Error: {message}", message = message));
     }
@@ -161,9 +161,9 @@ pub(super) fn draw_materials_page(ui: &mut egui::Ui, state: &mut AppState) {
     );
     ui.add_space(theme::SPACING_TIGHT);
 
-    let palette = state.materials_palette.palette();
+    let palette = state.install.materials_palette.palette();
     let entry_count = palette.len();
-    let (badge_color, badge_text) = match &state.materials_palette.status {
+    let (badge_color, badge_text) = match &state.install.materials_palette.status {
         MaterialPaletteStatus::NotLoaded => (
             theme::WARNING,
             tr!("Source: not loaded — no install read yet").to_string(),
@@ -191,7 +191,7 @@ pub(super) fn draw_materials_page(ui: &mut egui::Ui, state: &mut AppState) {
     };
     ui.colored_label(badge_color, badge_text);
 
-    if let Some(message) = state.materials_palette.status.failure_message() {
+    if let Some(message) = state.install.materials_palette.status.failure_message() {
         ui.add_space(theme::SPACING_HAIR);
         ui.colored_label(theme::ERROR, tr!("Error: {message}", message = message));
     }
@@ -201,7 +201,7 @@ pub(super) fn draw_materials_page(ui: &mut egui::Ui, state: &mut AppState) {
     let reload_button = egui::Button::new(tr!("Reload from GTA install"));
     let response = ui
         .add_enabled(
-            can_reload && !state.materials_palette.is_loading(),
+            can_reload && !state.install.materials_palette.is_loading(),
             reload_button,
         )
         .on_hover_text(tr!(

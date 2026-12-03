@@ -432,7 +432,7 @@ mod tests {
             "the open install was closed for a switch that was refused"
         );
         assert!(
-            state.pending_close.is_none(),
+            state.prompts.close.is_none(),
             "a refused switch asked about unsaved work"
         );
         assert!(says(

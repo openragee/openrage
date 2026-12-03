@@ -83,7 +83,7 @@ impl AppState {
             .unwrap_or_default();
         let archive = self.holder_of(binding).map(|h| h.path().to_path_buf());
         let overlay = archive.as_deref().and_then(|p| self.overlay_for(p));
-        self.save_destination = Some(SaveDestinationChoice {
+        self.prompts.save_destination = Some(SaveDestinationChoice {
             doc_id,
             name,
             archive,
@@ -93,12 +93,12 @@ impl AppState {
     }
 
     pub fn cancel_save_destination(&mut self) {
-        self.save_destination = None;
+        self.prompts.save_destination = None;
     }
 
     /// Answer the open choice with `dest`.
     pub fn choose_save_destination(&mut self, dest: SaveDestination) {
-        if let Some(choice) = self.save_destination.take() {
+        if let Some(choice) = self.prompts.save_destination.take() {
             self.save_entry_to(choice.doc_id, dest);
         }
     }
@@ -125,7 +125,7 @@ impl AppState {
         match self.gate_permits(target.as_deref()) {
             GateOutcome::Refused => return,
             GateOutcome::Confirm(target_path) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::SaveEntry { doc_id, dest },
                     target_path,
                     verb: tr!("save to"),
@@ -222,7 +222,7 @@ impl AppState {
                     Some(true) => None,
                     Some(false) => Some(original),
                     None => {
-                        self.pending_export_fixes =
+                        self.prompts.export_fixes =
                             Some(PendingExportFixes::SaveEntry { doc_id, path });
                         return Ok(None);
                     }
@@ -304,7 +304,7 @@ impl AppState {
                 let (bytes, _) = self.archive_bytes(parent, archive_id, Some(&dest))?;
                 write_into_place(&dest, &bytes)?;
                 self.note_overlay_base(&base, &dest);
-                self.expander.files_replaced();
+                self.bg.expander.files_replaced();
                 self.file_replaced(&dest);
                 if let Some(doc) = self.document_mut(parent) {
                     if let DocPayload::Rpf(rpf) = &mut doc.payload {

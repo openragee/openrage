@@ -33,7 +33,7 @@ fn a_failed_save_is_titled_as_a_save_and_a_failed_open_as_an_open() {
     let mut state = AppState::default();
 
     let (tx, receiver) = std::sync::mpsc::channel();
-    state.save_receiver = Some(crate::state::file_io::SaveJob {
+    state.io_queue.save_receiver = Some(crate::state::file_io::SaveJob {
         path: "vehicle.ydr".into(),
         cancel: or_job::Cancel::new(),
         receiver,
@@ -55,7 +55,7 @@ fn a_failed_save_is_titled_as_a_save_and_a_failed_open_as_an_open() {
     state.clear_error();
 
     let (tx, rx) = std::sync::mpsc::channel();
-    state.load_receiver = Some(("vehicle.ydr".into(), rx));
+    state.io_queue.load_receiver = Some(("vehicle.ydr".into(), rx));
     tx.send(LoadResult::Error {
         path: "vehicle.ydr".into(),
         message: "not a drawable".into(),

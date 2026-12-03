@@ -44,7 +44,7 @@ fn a_picture_replaces_a_bcpack_coded_texture_of_an_open_pack_and_saves_it_in_cod
     assert!(
         save_as(&mut state, doc, &saved),
         "{}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
     let reopened = or_io::gta6::TexturePack::open(&saved).expect("the saved pack opens");
     let rows = reopened.rows_of(0).expect("its rows");

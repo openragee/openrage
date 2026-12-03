@@ -652,10 +652,13 @@ fn a_rotation_edited_in_a_bone_poses_the_previews_skeleton_again() {
         state.tick_animation();
         let epoch = state.skeleton_epoch();
         assert!(
-            !state.anim.needs_rebuild(&state.preview_scene, epoch),
+            !state
+                .animation
+                .session
+                .needs_rebuild(&state.preview_scene, epoch),
             "{target}: the session is built again with nothing changed"
         );
-        let child = state.anim.world_matrices[1].w_axis;
+        let child = state.animation.session.world_matrices[1].w_axis;
         assert_eq!(
             (child.x, child.y),
             (0.0, 2.0),
@@ -670,11 +673,18 @@ fn a_rotation_edited_in_a_bone_poses_the_previews_skeleton_again() {
             .expect("a rotation is edited");
         let epoch = state.skeleton_epoch();
         assert!(
-            state.anim.needs_rebuild(&state.preview_scene, epoch),
+            state
+                .animation
+                .session
+                .needs_rebuild(&state.preview_scene, epoch),
             "{target}: the edit asks for a new session"
         );
         state.tick_animation();
-        let skeleton = state.anim.skeleton().expect("a skeleton is bound");
+        let skeleton = state
+            .animation
+            .session
+            .skeleton()
+            .expect("a skeleton is bound");
         let turned = skeleton.bones[0].bind_rotation;
         let quarter = std::f32::consts::FRAC_1_SQRT_2;
         assert!(
@@ -685,7 +695,7 @@ fn a_rotation_edited_in_a_bone_poses_the_previews_skeleton_again() {
             (turned.z - quarter).abs() < 1e-5 && (turned.w - quarter).abs() < 1e-5,
             "{target}: the preview poses the rotation as {turned:?}"
         );
-        let child = state.anim.world_matrices[1].w_axis;
+        let child = state.animation.session.world_matrices[1].w_axis;
         assert!(
             (child.x + 1.0).abs() < 1e-5 && (child.y - 1.0).abs() < 1e-5,
             "{target}: the child is posed at ({}, {})",

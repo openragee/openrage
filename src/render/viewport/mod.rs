@@ -290,7 +290,7 @@ impl RenderBridge {
         crate::render::particles::gta6::prime(&mut self.particles.textures, state, doc_id);
         self.particles.model_meshes.invalidate_for_doc(doc_id);
 
-        let clip_regions = state.clip_regions.table();
+        let clip_regions = state.install.clip_regions.table();
         let retail_parity = matches!(self.frame.mode, ShadingMode::Shaded);
         let batches = crate::render::particles::build_batches(
             &mut self.particles.textures,
@@ -323,7 +323,7 @@ impl RenderBridge {
         );
         self.renderer.set_model_batches(model_batches);
 
-        crate::render::particle_air::give(&mut self.renderer, &state.ptfx_sinks);
+        crate::render::particle_air::give(&mut self.renderer, &state.sim.sinks);
     }
 
     pub fn texture_id(&self) -> Option<egui::TextureId> {
@@ -638,8 +638,8 @@ impl RenderBridge {
         self.doc_cache
             .gpu_textures
             .set_budget(state.prefs.gpu_texture_budget());
-        state.gpu_usage = self.gpu_usage();
-        state.gpu_stages = self.renderer.gpu_stages();
+        state.perf.gpu_usage = self.gpu_usage();
+        state.perf.gpu_stages = self.renderer.gpu_stages();
 
         if !self.frame.visible {
             return false;
@@ -980,14 +980,14 @@ mod tests {
             return;
         };
         // The same pose as no pose: every bone where it is
-        state.anim.skin_matrices = vec![glam::Mat4::IDENTITY; 512];
+        state.animation.session.skin_matrices = vec![glam::Mat4::IDENTITY; 512];
         bridge.refresh_game_scene(&state);
         let same = bridge
             .render_pass(&camera, ShadingMode::Shaded, PX)
             .unwrap();
         assert_eq!(same, rest, "{}: a pose at rest moved it", path.display());
         // A pose that carries every bone far off carries the drawable with it; the session numbers its poses, which this test does not, so this one has a bone more
-        state.anim.skin_matrices =
+        state.animation.session.skin_matrices =
             vec![glam::Mat4::from_translation(glam::Vec3::splat(1.0e4)); 513];
         bridge.refresh_game_scene(&state);
         let moved = bridge

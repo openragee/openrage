@@ -95,7 +95,7 @@ pub(super) fn draw_ycd(
         if resp.clicked() {
             state.selection.select(doc_id, sel);
             state.preview_scene.set_clip(doc_id, *key);
-            state.anim.invalidate();
+            state.animation.session.invalidate();
         }
     });
 }

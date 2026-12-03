@@ -81,7 +81,7 @@ fn with_archive(state: &mut AppState, path: &Path) -> (DocumentId, RpfNodeId) {
 
 pub(in crate::state) fn settle(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(60);
-    while state.defrag.is_running() {
+    while state.bg.defrag.is_running() {
         state.poll_defrag();
         assert!(Instant::now() < deadline, "the defragment never reported");
         std::thread::sleep(Duration::from_millis(2));
@@ -101,7 +101,7 @@ fn defragmenting_shrinks_the_archive_and_keeps_every_entry() {
 
     state.defragment_archive(doc_id, node);
     settle(&mut state);
-    let offer = state.defrag.offer.as_ref().expect("a size preview");
+    let offer = state.bg.defrag.offer.as_ref().expect("a size preview");
     assert_eq!(offer.before, original.len() as u64);
     assert!(
         offer.after < offer.before,
@@ -152,35 +152,38 @@ fn defragmenting_asks_the_gate() {
     std::fs::write(&shipped, &original).expect("archive");
 
     let mut state = AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = EditMode::ReadOnly;
     state.open_game_root(install.clone());
     let (doc_id, node) = with_archive(&mut state, &shipped);
 
     state.defragment_archive(doc_id, node);
     assert!(
-        !state.defrag.is_running() && state.defrag.offer.is_none(),
+        !state.bg.defrag.is_running() && state.bg.defrag.offer.is_none(),
         "`ReadOnly` starts nothing"
     );
 
     state.prefs.edit_mode = EditMode::Everything;
     state.defragment_archive(doc_id, node);
-    assert!(!state.defrag.is_running(), "a shipped archive asks first");
+    assert!(
+        !state.bg.defrag.is_running(),
+        "a shipped archive asks first"
+    );
     assert!(matches!(
-        state.pending_retail_edit.as_ref().map(|p| &p.action),
+        state.prompts.retail_edit.as_ref().map(|p| &p.action),
         Some(PendingRetailEdit::Defragment { .. })
     ));
     state.apply_pending_retail_edit(RetailEditDecision::YesSession);
     settle(&mut state);
     assert!(
-        state.defrag.offer.is_some(),
+        state.bg.defrag.offer.is_some(),
         "confirming starts the preview"
     );
 
     // The write asks again, so a mode changed while the preview was up still
     // holds. Settings drops the session's allow with the mode, as here.
     state.prefs.edit_mode = EditMode::ReadOnly;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.answer_defrag(true);
     settle(&mut state);
     assert_eq!(std::fs::read(&shipped).expect("archive"), original);
@@ -267,17 +270,17 @@ fn defragmenting_refuses_unsaved_edits_and_open_tabs() {
         spoil(rpf(&mut state, doc_id), doc_id, files[0]);
         state.defragment_archive(doc_id, node);
         assert!(
-            !state.defrag.is_running() && state.defrag.offer.is_none(),
+            !state.bg.defrag.is_running() && state.bg.defrag.offer.is_none(),
             "{what} refuses the start"
         );
 
         let (_tmp, path2, original2, mut state2, doc_id2, node2, files2) = staged();
         state2.defragment_archive(doc_id2, node2);
         settle(&mut state2);
-        assert!(state2.defrag.offer.is_some());
+        assert!(state2.bg.defrag.offer.is_some());
         spoil(rpf(&mut state2, doc_id2), doc_id2, files2[0]);
         state2.answer_defrag(true);
-        assert!(!state2.defrag.is_running(), "{what} refuses the write");
+        assert!(!state2.bg.defrag.is_running(), "{what} refuses the write");
         assert_eq!(std::fs::read(&path2).expect("archive"), original2);
         assert_eq!(std::fs::read(&path).expect("archive"), original);
     }
@@ -289,7 +292,7 @@ fn nothing_else_writes_an_archive_being_defragmented() {
     let (_tmp, path, original, mut state, doc_id, node, files) = staged();
     state.defragment_archive(doc_id, node);
     settle(&mut state);
-    assert!(state.defrag.offer.is_some());
+    assert!(state.bg.defrag.offer.is_some());
 
     assert!(state.rpf_rename_node(doc_id, files[0], "z.bin").is_err());
     assert!(state
@@ -310,7 +313,7 @@ fn a_file_changed_after_the_preview_is_not_replaced() {
     let (_tmp, path, original, mut state, doc_id, node, _) = staged();
     state.defragment_archive(doc_id, node);
     settle(&mut state);
-    assert!(state.defrag.offer.is_some());
+    assert!(state.bg.defrag.offer.is_some());
 
     let mut changed = original.clone();
     changed.extend_from_slice(&[0; 512]);

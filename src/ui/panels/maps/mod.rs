@@ -65,7 +65,13 @@ pub fn accepts_drop_at(ctx: &egui::Context, state: &AppState, at: egui::Pos2) ->
 pub(super) fn shown(state: &AppState, name: &or_maps::Name) -> String {
     name.text
         .clone()
-        .or_else(|| state.name_index.name_of(name.hash).map(str::to_string))
+        .or_else(|| {
+            state
+                .install
+                .name_index
+                .name_of(name.hash)
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| name.shown())
 }
 

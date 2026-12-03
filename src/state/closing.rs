@@ -64,7 +64,7 @@ impl AppState {
 
     /// Drop `documents`, then do `then`: at once when nothing unsaved goes with them, else once the user answers.
     pub fn request_close(&mut self, documents: Vec<DocumentId>, then: AfterClose) {
-        if self.pending_close.is_some() {
+        if self.prompts.close.is_some() {
             self.show_warning_toast(tr!(
                 "Answer the question about unsaved changes first, then try again"
             ));
@@ -81,12 +81,12 @@ impl AppState {
         {
             self.finish_close(pending);
         } else {
-            self.pending_close = Some(pending);
+            self.prompts.close = Some(pending);
         }
     }
 
     pub fn answer_close(&mut self, answer: CloseAnswer) {
-        let Some(mut pending) = self.pending_close.take() else {
+        let Some(mut pending) = self.prompts.close.take() else {
             return;
         };
         match answer {
@@ -102,7 +102,7 @@ impl AppState {
             CloseAnswer::DontSave => self.finish_close(pending),
             CloseAnswer::Save => {
                 pending.saving = true;
-                self.pending_close = Some(pending);
+                self.prompts.close = Some(pending);
             }
         }
     }
@@ -114,7 +114,7 @@ impl AppState {
             saving: true,
             tried,
             ..
-        }) = &self.pending_close
+        }) = &self.prompts.close
         else {
             return;
         };
@@ -125,7 +125,7 @@ impl AppState {
         let unsaved = self.unsaved_documents(&documents);
         // ⚠ A save that failed, or was declined at one of its prompts, closes nothing.
         if let Some(failed) = tried.filter(|id| unsaved.contains(id)) {
-            self.pending_close = None;
+            self.prompts.close = None;
             let name = self.document(failed).map(Document::file_name);
             self.show_warning_toast(tr!(
                 "{name} was not saved, so nothing was closed",
@@ -134,7 +134,7 @@ impl AppState {
             return;
         }
         let Some(&next) = unsaved.first() else {
-            let Some(pending) = self.pending_close.take() else {
+            let Some(pending) = self.prompts.close.take() else {
                 return;
             };
             // ⚠ After the files: one saved for the first time has the path that makes it a member only now.
@@ -145,7 +145,7 @@ impl AppState {
             self.finish_close(pending);
             return;
         };
-        if let Some(pending) = &mut self.pending_close {
+        if let Some(pending) = &mut self.prompts.close {
             pending.tried = Some(next);
         }
         let previous = self.active_document.replace(next);
@@ -160,9 +160,9 @@ impl AppState {
     /// A save, or a prompt one raised, that has not finished.
     fn save_in_flight(&self) -> bool {
         self.is_busy()
-            || self.pending_retail_edit.is_some()
-            || self.save_destination.is_some()
-            || self.pending_export_fixes.is_some()
+            || self.prompts.retail_edit.is_some()
+            || self.prompts.save_destination.is_some()
+            || self.prompts.export_fixes.is_some()
     }
 
     /// ⚠ With nothing left the window is the start page's, which Browse draws: a workspace left on screen drew its empty panels instead.
@@ -231,7 +231,7 @@ impl AppState {
     /// Whether closing `doc` loses work.
     pub fn loses_work(&self, doc: &Document) -> bool {
         // ⚠ Pose keys stay a layer over their clip until a save bakes them in.
-        let unbaked = !self.anim_edits.is_empty()
+        let unbaked = !self.animation.edits.is_empty()
             && self
                 .preview_scene
                 .clip
@@ -253,7 +253,7 @@ impl AppState {
 
     /// Answer the changed-on-disk question: reload over the unsaved edits, or keep them.
     pub fn answer_reload_conflicts(&mut self, reload: bool) {
-        for path in std::mem::take(&mut self.reload_conflicts) {
+        for path in std::mem::take(&mut self.prompts.reload_conflicts) {
             self.workbench.refreshed.remove(&path);
             if self.answer_for_a_map_source(&path, reload) {
                 continue;
@@ -304,7 +304,7 @@ mod tests {
     /// Polls as the editor's frame does until the close is answered for good.
     fn settle(state: &mut AppState, choose: impl Fn(&AppState, DocumentId) -> Option<PathBuf>) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.pending_close.is_some() {
+        while state.prompts.close.is_some() {
             assert!(Instant::now() < deadline, "the saves never finished");
             state.poll_save_result();
             state.drive_close(&choose);
@@ -381,7 +381,7 @@ mod tests {
                 state.document(id).is_some_and(|d| d.dirty),
                 "{path} dropped the document before the user answered"
             );
-            assert!(state.pending_close.is_some(), "{path} asked nothing");
+            assert!(state.prompts.close.is_some(), "{path} asked nothing");
             state.answer_close(CloseAnswer::Cancel);
             assert!(
                 state.document(id).is_some_and(|d| d.dirty) && !state.should_exit,
@@ -407,7 +407,7 @@ mod tests {
             state.document(id).is_some_and(|d| d.dirty),
             "a change on disk replaced the edits before the user answered"
         );
-        assert_eq!(state.reload_conflicts, std::slice::from_ref(&file));
+        assert_eq!(state.prompts.reload_conflicts, std::slice::from_ref(&file));
         state.answer_reload_conflicts(false);
         assert!(state.document(id).is_some_and(|d| d.dirty));
         state.reload_ypt_from_disk(&file, false);
@@ -416,7 +416,7 @@ mod tests {
             state.document(id).is_some_and(|d| !d.dirty),
             "Reload kept the edits"
         );
-        assert!(state.reload_conflicts.is_empty());
+        assert!(state.prompts.reload_conflicts.is_empty());
     }
 
     #[test]

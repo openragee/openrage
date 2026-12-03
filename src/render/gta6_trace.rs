@@ -186,7 +186,7 @@ impl Glue {
             }
             _ => building(),
         };
-        match state.anim.skin_matrices.is_empty() {
+        match state.animation.session.skin_matrices.is_empty() {
             true => said,
             false => format!(
                 "{said}\n{}",

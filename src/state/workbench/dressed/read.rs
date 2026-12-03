@@ -358,7 +358,7 @@ pub(in crate::state::workbench) fn thumb_with(
 impl super::Dressed {
     /// The bones of `ped`'s skeleton, as a skin without a skeleton of its own is bound to them: the install's, once read.
     pub fn bones(&self, ped: Ped) -> Option<&[or_interchange::Bone]> {
-        match &self.base {
+        match &self.install.base {
             super::Base::Ready(mounted) => {
                 mounted.bones.get(&ped)?.as_ref().ok().map(Vec::as_slice)
             }

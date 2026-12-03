@@ -29,7 +29,7 @@ impl AppState {
     /// Read `doc`'s payload back from its image if an image edit has not reached it, and forget the previews drawn from the old payload.
     pub(super) fn catch_up(&mut self, doc: DocumentId) {
         if self.document_mut(doc).is_some_and(|d| d.catch_up()) {
-            self.texture_cache.forget_document(doc);
+            self.textures.cache.forget_document(doc);
             self.rebuild_after_an_edit(doc);
         }
     }
@@ -125,7 +125,7 @@ impl AppState {
             self.file_replaced(path);
         }
         // ⚠ Decoded previews are keyed by name, so a step that swapped a texture's pixels would leave the old ones shown.
-        self.texture_cache.forget_document(doc);
+        self.textures.cache.forget_document(doc);
         self.rebuild_after_an_edit(doc);
         // ⚠ A removal the World screen made across several maps is one step: the others' go with this one.
         self.world_step_follows(doc, id, direction);
@@ -154,7 +154,7 @@ impl AppState {
                 GateOutcome::Refused => false,
                 GateOutcome::Confirm(target) => {
                     // The gate asks about this write as it asks about any other, and the answer takes the step
-                    self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                    self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                         action: PendingRetailEdit::Step {
                             doc_id: doc,
                             direction,
@@ -176,8 +176,8 @@ impl AppState {
         let gone = || crate::i18n::tr(super::edit_history::GONE).to_string();
         match change {
             Change::Pose(other) => {
-                std::mem::swap(&mut self.anim_edits, other);
-                self.anim.invalidate();
+                std::mem::swap(&mut self.animation.edits, other);
+                self.animation.session.invalidate();
                 Ok(())
             }
             Change::ClipFields { clip_key, other } => {
@@ -186,7 +186,7 @@ impl AppState {
                     return Err(gone());
                 }
                 *other = now;
-                self.anim.invalidate();
+                self.animation.session.invalidate();
                 Ok(())
             }
             change => (self.document_mut(doc))
@@ -205,7 +205,7 @@ impl AppState {
         ) {
             for held in &self.documents {
                 if matches!(held.payload, DocPayload::Gta6Drawable(_)) {
-                    self.texture_cache.forget_document(held.id);
+                    self.textures.cache.forget_document(held.id);
                 }
             }
         }

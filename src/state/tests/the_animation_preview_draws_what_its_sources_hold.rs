@@ -185,17 +185,21 @@ fn bone_x(state: &AppState, doc: DocumentId, bone: usize) -> (String, or_editor:
 
 /// What the preview poses of bone 1: its bind translation along x, and where its world matrix puts it along x.
 fn posed(state: &AppState) -> (f32, f32) {
-    let skeleton = state.anim.skeleton().expect("a skeleton is bound");
+    let skeleton = state
+        .animation
+        .session
+        .skeleton()
+        .expect("a skeleton is bound");
     (
         skeleton.bones[1].bind_translation.x,
-        state.anim.world_matrices[1].w_axis.x,
+        state.animation.session.world_matrices[1].w_axis.x,
     )
 }
 
 impl Previewing {
     fn needs_rebuild(&self) -> bool {
         let epoch = self.state.skeleton_epoch();
-        (self.state.anim).needs_rebuild(&self.state.preview_scene, epoch)
+        (self.state.animation.session).needs_rebuild(&self.state.preview_scene, epoch)
     }
 }
 
@@ -298,12 +302,12 @@ fn the_meshes_are_built_again_once_the_session_that_poses_them_is() {
 /// The clip's own working range and Loop, trimmed and turned on: what a user sets, and the preview must keep.
 fn trimmed_and_looping(p: &mut Previewing, target: &str) -> TimeRange {
     assert!(
-        !p.state.anim_transport.is_looping(),
+        !p.state.animation.transport.is_looping(),
         "{target}: the clip's own loop"
     );
     let trimmed = TimeRange::new(0.25, 0.75);
-    p.state.anim_transport.set_range(trimmed);
-    p.state.anim_transport.set_looping(true);
+    p.state.animation.transport.set_range(trimmed);
+    p.state.animation.transport.set_looping(true);
     trimmed
 }
 
@@ -324,11 +328,11 @@ fn an_edit_to_the_skeleton_source_keeps_the_transports_working_range_and_loop() 
         p.state.tick_animation();
         assert_eq!(posed(&p.state), (5.0, 5.0), "{target}: the session");
         assert_eq!(
-            p.state.anim_transport.range, trimmed,
+            p.state.animation.transport.range, trimmed,
             "{target}: the working range after an edit of a bone"
         );
         assert!(
-            p.state.anim_transport.is_looping(),
+            p.state.animation.transport.is_looping(),
             "{target}: Loop after an edit of a bone"
         );
     }
@@ -349,11 +353,11 @@ fn a_key() -> (or_anim::EditKey, or_anim::EditValue) {
 
 /// What the Insert key button does, on the clip's document.
 fn insert_a_key(p: &mut Previewing) {
-    let before = p.state.anim_edits.clone();
+    let before = p.state.animation.edits.clone();
     let (key, value) = a_key();
-    assert!(p.state.anim_edits.set(key, value));
+    assert!(p.state.animation.edits.set(key, value));
     p.state.push_anim_edit("insert key", before);
-    p.state.anim.invalidate();
+    p.state.animation.session.invalidate();
 }
 
 /// What the Edit clip fields section does when `edit` changes the clip's fields.
@@ -370,7 +374,7 @@ fn edit_the_clip_fields(
         other: before,
     };
     p.state.record(p.clips, "Edit clip fields", change);
-    p.state.anim.invalidate();
+    p.state.animation.session.invalidate();
 }
 
 fn rename_the_clip(p: &mut Previewing) {
@@ -387,25 +391,25 @@ fn the_rebuilds_that_choose_nothing() -> Vec<Action> {
         ("Insert key", insert_a_key),
         ("Clear key", |p| {
             insert_a_key(p);
-            let before = p.state.anim_edits.clone();
-            assert!(p.state.anim_edits.remove(&a_key().0));
+            let before = p.state.animation.edits.clone();
+            assert!(p.state.animation.edits.remove(&a_key().0));
             p.state.push_anim_edit("clear key", before);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("Discard edits", |p| {
             insert_a_key(p);
-            let before = p.state.anim_edits.clone();
-            p.state.anim_edits.clear();
+            let before = p.state.animation.edits.clone();
+            p.state.animation.edits.clear();
             p.state.push_anim_edit("discard edits", before);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("the root-motion toggle", |p| {
             p.state.preview_scene.apply_root_motion ^= true;
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("Allow mismatched skeleton", |p| {
             p.state.preview_scene.allow_mismatched_skeleton ^= true;
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("a mesh source added", |p| {
             let source = MeshSource {
@@ -413,7 +417,7 @@ fn the_rebuilds_that_choose_nothing() -> Vec<Action> {
                 entry: None,
             };
             p.state.preview_scene.add_mesh(source);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("a mesh source removed", |p| {
             let source = MeshSource {
@@ -422,7 +426,7 @@ fn the_rebuilds_that_choose_nothing() -> Vec<Action> {
             };
             p.state.preview_scene.add_mesh(source);
             p.state.preview_scene.remove_mesh(source);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("a clip field edit", rename_the_clip),
         ("the undo of a clip field edit", |p| {
@@ -442,11 +446,11 @@ fn the_rebuilds_that_choose_nothing() -> Vec<Action> {
         }),
         ("the clip chosen again", |p| {
             p.state.preview_scene.set_clip(p.clips, CLIP);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("Choose automatically landing on the same skeleton", |p| {
             p.state.preview_scene.unpin_skeleton();
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
     ]
 }
@@ -469,11 +473,11 @@ fn a_rebuild_that_chooses_nothing_new_keeps_the_transports_working_range_and_loo
             p.state.tick_animation();
             assert!(!p.needs_rebuild(), "{target}: {name} is built");
             assert_eq!(
-                p.state.anim_transport.range, trimmed,
+                p.state.animation.transport.range, trimmed,
                 "{target}: the working range after {name}"
             );
             assert!(
-                p.state.anim_transport.is_looping(),
+                p.state.animation.transport.is_looping(),
                 "{target}: Loop after {name}"
             );
         }
@@ -491,7 +495,7 @@ fn choose_another_rig(p: &mut Previewing) {
     let second = open(&mut p.state, &path);
     let source = SkeletonSource::Drawable(second);
     p.state.preview_scene.pin_skeleton(Some(source));
-    p.state.anim.invalidate();
+    p.state.animation.session.invalidate();
 }
 
 /// ⚠ What a rebuild keeps is for the clip and the skeleton source it plays: choosing either is a
@@ -501,7 +505,7 @@ fn choosing_another_clip_or_skeleton_source_hands_the_transport_back_to_the_clip
     let choices: [Action; 2] = [
         ("another clip", |p| {
             p.state.preview_scene.set_clip(p.clips, OTHER_CLIP);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
         }),
         ("another skeleton source", choose_another_rig),
     ];
@@ -509,26 +513,26 @@ fn choosing_another_clip_or_skeleton_source_hands_the_transport_back_to_the_clip
         for (target, game) in TARGETS {
             let mut p = previewing_a_rig(game);
             p.state.tick_animation();
-            let clips_own = p.state.anim_transport;
+            let clips_own = p.state.animation.transport;
             trimmed_and_looping(&mut p, target);
 
             choose(&mut p);
             p.state.tick_animation();
             assert_eq!(
-                p.state.anim_transport.range, clips_own.range,
+                p.state.animation.transport.range, clips_own.range,
                 "{target}: the working range after choosing {name}"
             );
             assert!(
-                !p.state.anim_transport.is_looping(),
+                !p.state.animation.transport.is_looping(),
                 "{target}: Loop after choosing {name}"
             );
 
             // The transport is the new choice's now, and a rebuild for it keeps what is set.
             let trimmed = trimmed_and_looping(&mut p, target);
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
             p.state.tick_animation();
             assert_eq!(
-                p.state.anim_transport.range, trimmed,
+                p.state.animation.transport.range, trimmed,
                 "{target}: the working range on {name}, rebuilt"
             );
         }
@@ -546,37 +550,40 @@ fn a_clip_field_edit_moves_the_transports_length_and_keeps_the_users_range_and_l
             let mut fields = (p.state.clip_field_snapshot(p.clips, CLIP)).expect("the clip");
             fields.end_time = end_time;
             assert!(p.state.apply_clip_fields(p.clips, CLIP, &fields));
-            p.state.anim.invalidate();
+            p.state.animation.session.invalidate();
             p.state.tick_animation();
         };
 
-        p.state.anim_transport.set_looping(true);
+        p.state.animation.transport.set_looping(true);
         set_the_end(&mut p, 0.5);
         assert_eq!(
-            p.state.anim_transport.range,
+            p.state.animation.transport.range,
             TimeRange::from_duration(0.5),
             "{target}: an untrimmed range after the clip is shortened"
         );
         set_the_end(&mut p, 1.0);
         assert_eq!(
-            p.state.anim_transport.range,
+            p.state.animation.transport.range,
             TimeRange::from_duration(1.0),
             "{target}: an untrimmed range after the clip is lengthened"
         );
 
-        p.state.anim_transport.set_range(TimeRange::new(0.25, 0.75));
+        p.state
+            .animation
+            .transport
+            .set_range(TimeRange::new(0.25, 0.75));
         set_the_end(&mut p, 0.5);
         assert_eq!(
-            p.state.anim_transport.bounds,
+            p.state.animation.transport.bounds,
             TimeRange::from_duration(0.5),
             "{target}: the length after the clip is shortened"
         );
         assert_eq!(
-            p.state.anim_transport.range,
+            p.state.animation.transport.range,
             TimeRange::new(0.25, 0.5),
             "{target}: a trimmed range after the clip is shortened"
         );
-        assert!(p.state.anim_transport.is_looping(), "{target}: Loop");
+        assert!(p.state.animation.transport.is_looping(), "{target}: Loop");
     }
 }
 
@@ -588,8 +595,8 @@ fn the_clips_looped_field_sets_the_transports_loop_when_it_changes_and_not_other
         let mut p = previewing_a_rig(game);
         p.state.tick_animation();
         let trimmed = trimmed_and_looping(&mut p, target);
-        p.state.anim_transport.set_looping(false);
-        let loops = |p: &Previewing| p.state.anim_transport.is_looping();
+        p.state.animation.transport.set_looping(false);
+        let loops = |p: &Previewing| p.state.animation.transport.is_looping();
 
         // ⚠ A frame seals the edits, or the three that follow fold into one step of the history.
         edit_the_clip_fields(&mut p, |fields| fields.looped = true);
@@ -597,19 +604,19 @@ fn the_clips_looped_field_sets_the_transports_loop_when_it_changes_and_not_other
         p.state.tick_animation();
         assert!(loops(&p), "{target}: Loop once the field is ticked");
         assert_eq!(
-            p.state.anim_transport.range, trimmed,
+            p.state.animation.transport.range, trimmed,
             "{target}: the working range once the field is ticked"
         );
 
         // The Loop button is the user's while the field stays as it is.
-        p.state.anim_transport.set_looping(false);
+        p.state.animation.transport.set_looping(false);
         rename_the_clip(&mut p);
         p.state.seal_edits();
         p.state.tick_animation();
         assert!(!loops(&p), "{target}: Loop after a rename, field ticked");
 
         // The field changed, so it wins over the button.
-        p.state.anim_transport.set_looping(true);
+        p.state.animation.transport.set_looping(true);
         edit_the_clip_fields(&mut p, |fields| fields.looped = false);
         p.state.seal_edits();
         p.state.tick_animation();
@@ -624,7 +631,7 @@ fn the_clips_looped_field_sets_the_transports_loop_when_it_changes_and_not_other
         assert!(!loops(&p), "{target}: Loop after the redo of the clear");
 
         assert_eq!(
-            p.state.anim_transport.range, trimmed,
+            p.state.animation.transport.range, trimmed,
             "{target}: the working range after the edits of the field"
         );
     }

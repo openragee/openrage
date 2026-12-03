@@ -242,7 +242,7 @@ mod tests {
         settle(&mut state);
         let doc = (state.active_document)
             .filter(|&d| d != archive)
-            .unwrap_or_else(|| panic!("the cell: {}", state.error_dialog_message));
+            .unwrap_or_else(|| panic!("the cell: {}", state.error_dialog.message));
         (state, doc)
     }
 

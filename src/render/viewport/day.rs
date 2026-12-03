@@ -201,7 +201,7 @@ impl RenderBridge {
         };
         self.refresh_sky_textures(state);
         let (hour, weather) = (session.hour(), session.weather());
-        let data = state.clip_regions.timecycle();
+        let data = state.install.clip_regions.timecycle();
         let key = (Arc::as_ptr(&data) as usize, hour.to_bits(), weather);
         if self.game_scene.world_day_key == Some(key) {
             return;
@@ -248,7 +248,7 @@ impl RenderBridge {
             return;
         }
         self.game_scene.world_day_key = None;
-        let data = state.clip_regions.timecycle();
+        let data = state.install.clip_regions.timecycle();
         let hour = state.drivers.time_of_day.hour;
         let weather = state.drivers.weather.state;
         let days = state.drivers.time_of_day.days;
@@ -294,7 +294,7 @@ impl RenderBridge {
                 let light = state.workbench.wardrobe.dressed.light;
                 let sun = light.sun.then(|| {
                     let time = &state.drivers.time_of_day;
-                    let data = state.clip_regions.timecycle();
+                    let data = state.install.clip_regions.timecycle();
                     sun_towards(&data, time.hour, time.days, state.drivers.weather.state)
                 });
                 (sun.flatten().unwrap_or_else(|| light.way()), light.strength)

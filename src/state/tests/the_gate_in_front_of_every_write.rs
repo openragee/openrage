@@ -184,7 +184,7 @@ fn the_gate_stands_in_front_of_every_write() {
             "writing GTA VI AWC Ogg Opus streams into a folder a picker chose",
         ),
         (
-            "../audio/opus_job.rs",
+            "media_playback.rs",
             "awc_opus_decode",
             "decoding an Opus stream to a WAV path a picker chose",
         ),
@@ -319,13 +319,14 @@ fn an_edit_outside_the_overlay_offers_the_copy() {
     std::fs::write(&shipped, b"shipped archive").expect("archive");
 
     let mut state = crate::state::AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = EditMode::Overlay;
     assert!(matches!(
         state.gate_permits(Some(&shipped)),
         crate::state::GateOutcome::Refused
     ));
     let offer = state
+        .bg
         .overlay_copy
         .offer
         .clone()
@@ -336,13 +337,13 @@ fn an_edit_outside_the_overlay_offers_the_copy() {
         install.join("mods").join("update").join("update.rpf")
     );
 
-    state.overlay_copy.offer = None;
+    state.bg.overlay_copy.offer = None;
     state.prefs.edit_mode = EditMode::ReadOnly;
     assert!(matches!(
         state.gate_permits(Some(&shipped)),
         crate::state::GateOutcome::Refused
     ));
-    assert_eq!(state.overlay_copy.offer, None);
+    assert_eq!(state.bg.overlay_copy.offer, None);
 }
 
 /// Saving or editing a shipped archive in the mounted install is refused and offers the copy.
@@ -359,7 +360,7 @@ fn a_refused_archive_in_the_mounted_install_is_not_written() {
     let dest = install.join("mods").join("update").join("update.rpf");
 
     let mut state = crate::state::AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = EditMode::Overlay;
     let bytes = crate::state::document_io::serialize_archive_records(
         vec![("a.txt".to_string(), b"entry".to_vec(), false)],
@@ -411,11 +412,11 @@ fn a_refused_archive_in_the_mounted_install_is_not_written() {
         std::fs::read(&shipped).expect("shipped") == bytes,
         "a save the gate refuses must leave the shipped archive alone"
     );
-    let offered = state.overlay_copy.offer.take().map(|o| o.dest);
+    let offered = state.bg.overlay_copy.offer.take().map(|o| o.dest);
     assert_eq!(offered.as_ref(), Some(&dest), "and offer the overlay copy");
 
     assert!(state.rpf_rename_node(doc_id, entry, "b.txt").is_err());
-    let offered = state.overlay_copy.offer.take().map(|o| o.dest);
+    let offered = state.bg.overlay_copy.offer.take().map(|o| o.dest);
     assert_eq!(
         offered.as_ref(),
         Some(&dest),
@@ -437,7 +438,7 @@ fn read_only_refuses_saving_an_archive_in_the_overlay() {
     let overlay = install.join("mods").join("update").join("update.rpf");
 
     let mut state = crate::state::AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = EditMode::ReadOnly;
     let bytes = crate::state::document_io::serialize_archive_records(
         vec![("a.txt".to_string(), b"entry".to_vec(), false)],
@@ -505,7 +506,7 @@ fn no_mode_writes_into_gta_vi_s_install() {
     let in_mods = tmp.path().join("mods").join("common.rpf");
 
     let mut state = crate::state::AppState::new();
-    state.retail_edit_session_allow = true;
+    state.prompts.retail_edit_session_allow = true;
     for mode in EditMode::ALL {
         state.prefs.edit_mode = mode;
         for target in [tmp.path(), shipped.as_path(), in_mods.as_path()] {
@@ -517,11 +518,11 @@ fn no_mode_writes_into_gta_vi_s_install() {
         }
     }
     assert_eq!(
-        state.refused_write, None,
+        state.prompts.refused_write, None,
         "no mode permits it, so none is offered"
     );
     assert_eq!(
-        state.overlay_copy.offer, None,
+        state.bg.overlay_copy.offer, None,
         "nor a copy the gate would refuse"
     );
 }

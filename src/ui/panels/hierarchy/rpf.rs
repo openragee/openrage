@@ -132,7 +132,7 @@ const SHOWN: usize = 1_000;
 /// the index and not in `RpfEditSession` until somebody expands its way down.
 fn draw_deep_find(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, pattern: &str) {
     state.deep_find_tick(doc_id, pattern);
-    let Some(found) = state.deep_find.found_for(doc_id, pattern) else {
+    let Some(found) = state.find.deep.found_for(doc_id, pattern) else {
         return;
     };
     let total = found.matches().len();
@@ -211,7 +211,7 @@ fn draw_deep_find(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId, p
         };
         let text = egui::RichText::new(path).color(color);
         ui.add_space(ui.spacing().indent);
-        let selection = &mut state.deep_find.selection;
+        let selection = &mut state.find.deep.selection;
         let resp = search::result_row(ui, selection, row, rows, text);
         search::hits_menu(&resp, state, list, row, &mut asked);
         if resp.double_clicked() {
@@ -373,7 +373,7 @@ pub(super) fn rpf_context_menu(
             } else if ui
                 .add_enabled(
                     state.prefs.edit_mode.permits_overlay()
-                        && state.overlay_copy.running().is_none(),
+                        && state.bg.overlay_copy.running().is_none(),
                     egui::Button::new(crate::ui::commands::behind_gutter(tr!(
                         "Copy to mods overlay…"
                     ))),
@@ -392,6 +392,7 @@ pub(super) fn rpf_context_menu(
             let copy = crate::state::retail::overlay_copy_target(archive, &state.prefs)
                 .unwrap_or_else(|| archive.to_path_buf());
             state
+                .bg
                 .overlay_copy
                 .stale_copy(&copy)
                 .map(|stale| stale.copy.clone())
@@ -400,7 +401,7 @@ pub(super) fn rpf_context_menu(
             if ui
                 .add_enabled(
                     state.prefs.edit_mode.permits_overlay()
-                        && state.overlay_copy.running().is_none(),
+                        && state.bg.overlay_copy.running().is_none(),
                     egui::Button::new(crate::ui::commands::behind_gutter(tr!(
                         "Refresh from the patched archive…"
                     ))),
@@ -422,7 +423,7 @@ pub(super) fn rpf_context_menu(
         if state.defrag_target(doc_id, node_id).is_some()
             && ui
                 .add_enabled(
-                    !state.defrag.is_running() && state.defrag.offer.is_none(),
+                    !state.bg.defrag.is_running() && state.bg.defrag.offer.is_none(),
                     egui::Button::new(crate::ui::commands::behind_gutter(tr!("Defragment…"))),
                 )
                 .on_hover_text(tr!(

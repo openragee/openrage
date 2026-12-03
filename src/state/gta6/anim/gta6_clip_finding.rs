@@ -152,7 +152,7 @@ fn dictionary_at(file: &File, offset: u64) -> Option<AnimResource> {
 impl AppState {
     /// The job list's row for the search, while it runs.
     pub(in crate::state) fn clip_finding_job(&self) -> Option<RunningJob> {
-        let finding = self.clip_finding.as_ref()?;
+        let finding = self.gta6_finders.clip_finding.as_ref()?;
         if finding.ended().is_some() {
             return None;
         }
@@ -167,7 +167,7 @@ impl AppState {
 
     /// Ask the search to stop; it says it stopped once its worker sees the stop.
     pub(in crate::state) fn stop_clip_finding(&self) {
-        if let Some(finding) = &self.clip_finding {
+        if let Some(finding) = &self.gta6_finders.clip_finding {
             finding.cancel.set();
         }
     }
@@ -220,7 +220,7 @@ impl AppState {
         if bodies.is_empty() {
             return Err(tr!("Open the scan of an archive to look for clips in.").to_string());
         }
-        self.clip_finding = Some(ClipFinding::start(bodies, wanted));
+        self.gta6_finders.clip_finding = Some(ClipFinding::start(bodies, wanted));
         Ok(())
     }
 
@@ -231,10 +231,15 @@ impl AppState {
 
     /// Say in the job list how the search ended, once it has, and drop it.
     pub(in crate::state) fn poll_clip_finding(&mut self) {
-        let Some(ended) = self.clip_finding.as_ref().and_then(ClipFinding::ended) else {
+        let Some(ended) = self
+            .gta6_finders
+            .clip_finding
+            .as_ref()
+            .and_then(ClipFinding::ended)
+        else {
             return;
         };
-        self.clip_finding = None;
+        self.gta6_finders.clip_finding = None;
         let (outcome, said) = match ended {
             FindEnded::Found(found, of) => (
                 Outcome::Done(Then::Nothing),

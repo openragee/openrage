@@ -100,7 +100,7 @@ fn a_self_checks_rebake_starts_nothing_and_writes_nothing() {
     let owners = owners_pack_manifest();
     let mut state = a_self_check();
     // ⚠ Asked before the rebake: until the bake has a stand-in, a rebake writes where the pack is.
-    let pack = state.game_pack.root().to_path_buf();
+    let pack = state.install.game_pack.root().to_path_buf();
     assert!(
         pack.starts_with(&own),
         "the game's shader pack is at {}, outside the run's own configuration {}",
@@ -112,7 +112,7 @@ fn a_self_checks_rebake_starts_nothing_and_writes_nothing() {
     keys_for(&mut state, install.path());
     let lines = crate::platform::tests::said(|| click(&mut state, Action::BakeShaders, None));
 
-    assert!(!state.game_pack.is_baking(), "a bake started");
+    assert!(!state.install.game_pack.is_baking(), "a bake started");
     assert!(!pack.exists(), "a pack was baked into {}", pack.display());
     assert_eq!(
         owners_pack_manifest(),
@@ -280,7 +280,7 @@ fn a_self_checks_first_launch_bake_asks_the_stand_in_once() {
         asks, 1,
         "the bake's stand-in was asked {asks} times: {lines:?}"
     );
-    assert!(!state.game_pack.is_baking(), "a bake started");
+    assert!(!state.install.game_pack.is_baking(), "a bake started");
     assert_eq!(
         owners_pack_manifest(),
         owners,

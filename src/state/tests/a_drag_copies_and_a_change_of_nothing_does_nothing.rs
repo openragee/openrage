@@ -236,7 +236,7 @@ fn a_move_or_a_rename_that_changes_nothing_asks_the_edit_gate_nothing_and_writes
         steps(&state, tree),
         std::fs::read(dir.path().join("a.rpf")).expect("the archive"),
     );
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
 
     for mode in [EditMode::ReadOnly, EditMode::Everything] {
         state.prefs.edit_mode = mode;
@@ -256,11 +256,11 @@ fn a_move_or_a_rename_that_changes_nothing_asks_the_edit_gate_nothing_and_writes
             "a rename of an archive on disk to its own name, in {mode:?}"
         );
         assert!(
-            state.pending_retail_edit.is_none(),
+            state.prompts.retail_edit.is_none(),
             "the gate was asked in {mode:?}"
         );
         assert!(
-            state.refused_write.is_none(),
+            state.prompts.refused_write.is_none(),
             "a write was refused in {mode:?}"
         );
     }
@@ -415,9 +415,9 @@ fn a_copys_staged_files_are_gone_once_its_gate_question_is_answered() {
     state.prefs.edit_mode = EditMode::Everything;
 
     for decision in [RetailEditDecision::No, RetailEditDecision::YesSession] {
-        state.retail_edit_session_allow = false;
+        state.prompts.retail_edit_session_allow = false;
         assert_eq!(state.rpf_copy_nodes(tree, &rows, b_row), Ok(()));
-        let staged = match state.pending_retail_edit.as_ref().map(|p| &p.action) {
+        let staged = match state.prompts.retail_edit.as_ref().map(|p| &p.action) {
             Some(crate::state::PendingRetailEdit::ImportPaths {
                 staged: Some(staged),
                 ..
@@ -470,7 +470,7 @@ fn a_copy_the_gate_refuses_leaves_no_staged_file() {
 
     assert_eq!(state.rpf_copy_nodes(tree, &rows, b_row), Ok(()));
     assert!(
-        state.pending_retail_edit.is_none(),
+        state.prompts.retail_edit.is_none(),
         "a refusal asks nothing"
     );
     assert_eq!(
@@ -499,7 +499,7 @@ fn a_copy_that_asks_while_another_question_waits_takes_the_staged_files_of_the_o
     let two = node_at(&mut state, tree, "a.rpf/asked_two.txt");
     let b_row = node_at(&mut state, tree, "b.rpf");
     state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     let staged = || {
         (
             staged_copies("asked_one.txt"),
@@ -509,7 +509,7 @@ fn a_copy_that_asks_while_another_question_waits_takes_the_staged_files_of_the_o
     let before = staged();
 
     assert_eq!(state.rpf_copy_nodes(tree, &[one], b_row), Ok(()));
-    assert!(state.pending_retail_edit.is_some(), "the gate did not ask");
+    assert!(state.prompts.retail_edit.is_some(), "the gate did not ask");
     assert_eq!(
         staged(),
         (before.0 + 1, before.1),

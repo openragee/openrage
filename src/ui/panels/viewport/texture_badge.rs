@@ -44,7 +44,7 @@ pub(super) fn draw_texture_badge(
     rect: egui::Rect,
     state: &AppState,
 ) -> Option<TextureBadgeAction> {
-    let report = &state.texture_report;
+    let report = &state.textures.report;
     if report.is_empty() || report.document != state.active_document {
         return None;
     }

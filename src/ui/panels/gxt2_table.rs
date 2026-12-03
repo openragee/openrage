@@ -103,7 +103,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                                     key == typed
                                         || hex_contains(key, hash_needle)
                                         || contains_ascii_lowercase(value, &needle)
-                                        || (state.name_index.name_of(key))
+                                        || (state.install.name_index.name_of(key))
                                             .is_some_and(|n| contains_ascii_lowercase(n, &needle))
                                 })
                             })
@@ -174,7 +174,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                             Some(DocPayload::Gta6Text(t)) => match t.row(entry_idx) {
                                 Some((hash, form, text)) => {
                                     let line = crate::state::gta6_dialogue::line_of(hash);
-                                    let name = match state.name_index.name_of(hash) {
+                                    let name = match state.install.name_index.name_of(hash) {
                                         Some(name) => name.to_string(),
                                         None if hash == typed => query.trim().to_string(),
                                         // A dialogue line names its label.

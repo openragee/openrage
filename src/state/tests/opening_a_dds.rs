@@ -53,7 +53,7 @@ fn eight_by_eight_dxt1() -> Dds {
 fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     state.load_file(path.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -61,7 +61,7 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
         matches!(state.loading, LoadingState::Idle),
         "{}: {}",
         path.display(),
-        state.error_dialog_message
+        state.error_dialog.message
     );
     state
         .active_document
@@ -71,7 +71,7 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
 fn saved_as(state: &mut AppState, path: &Path) -> Vec<u8> {
     assert!(state.save_active_document_as(path.to_path_buf()));
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -167,10 +167,11 @@ impl super::AppState {
     /// Called every repaint: only the files the index found since the last call are matched.
     pub fn deep_find_tick(&mut self, doc_id: DocumentId, pattern: &str) {
         self.tick_file_index();
-        let root = self.file_index.root_of(doc_id);
+        let root = self.find.file_index.root_of(doc_id);
         let generation = root.map_or(0, |root| root.generation);
         let found = self
-            .deep_find
+            .find
+            .deep
             .found
             .entry(doc_id)
             .or_insert_with(|| DeepFind::new(pattern, generation));
@@ -201,7 +202,7 @@ impl super::AppState {
         let Some(source) = self.document(doc_id).and_then(|doc| doc.path.clone()) else {
             return;
         };
-        let Some(found) = self.deep_find.found.get(&doc_id) else {
+        let Some(found) = self.find.deep.found.get(&doc_id) else {
             return;
         };
         let inners = rows

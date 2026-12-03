@@ -33,7 +33,7 @@ fn draw_edit_mode_section(ui: &mut egui::Ui, state: &mut AppState) {
         state.set_edit_mode(mode);
     }
 
-    if state.retail_edit_session_allow {
+    if state.prompts.retail_edit_session_allow {
         ui.add_space(theme::SPACING_TIGHT);
         if ui
             .button(tr!("Revoke this session's base-game permission"))
@@ -43,7 +43,7 @@ fn draw_edit_mode_section(ui: &mut egui::Ui, state: &mut AppState) {
             ))
             .clicked()
         {
-            state.retail_edit_session_allow = false;
+            state.prompts.retail_edit_session_allow = false;
             state.show_toast(tr!("Base-game writes will be confirmed again"));
         }
     }

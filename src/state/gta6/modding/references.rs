@@ -253,14 +253,14 @@ impl AppState {
 
     /// Drop the index of the GTA VI install, which the next list opened reads again.
     pub(crate) fn gta6_refs_read_again(&mut self) {
-        self.dependencies.gta6.forget();
+        self.bg.dependencies.gta6.forget();
     }
 
     fn gta6_answer(&mut self, doc: DocumentId, row: RpfNodeId, used_by: bool) -> Answer {
         let Some((root, path)) = self.gta6_place(doc, row) else {
             return Answer::Cannot(tr!("This file is in no GTA VI install folder").to_string());
         };
-        let refs = &mut self.dependencies.gta6;
+        let refs = &mut self.bg.dependencies.gta6;
         let index = match refs.index(&root) {
             Ok(index) => index,
             Err(answer) => return answer,
@@ -295,7 +295,7 @@ impl AppState {
         };
         let inner = rpf.session.path_of(row)?;
         let path = document.path.clone()?;
-        let roots = &mut self.dependencies.gta6.roots;
+        let roots = &mut self.bg.dependencies.gta6.roots;
         let root = roots
             .entry(path.clone())
             .or_insert_with(|| install_of(&path))
@@ -311,7 +311,7 @@ impl AppState {
 
     /// Where a finished read of the GTA VI install lands.
     pub(in crate::state) fn poll_gta6_refs(&mut self) {
-        if let Some((outcome, said)) = self.dependencies.gta6.poll() {
+        if let Some((outcome, said)) = self.bg.dependencies.gta6.poll() {
             self.jobs.record(JobKind::Dependencies, outcome, said);
         }
     }

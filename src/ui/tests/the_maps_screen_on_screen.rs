@@ -66,6 +66,7 @@ pub(super) fn a_maps_shell(dir: &Path) -> Shell {
     for name in ["prop_crate_a", "prop_crate_b"] {
         shell
             .state
+            .install
             .name_index
             .add(crate::state::name_index::NameIndexCategory::Model, name);
     }

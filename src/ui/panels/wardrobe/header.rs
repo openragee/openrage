@@ -8,14 +8,16 @@ use egui_phosphor::regular as icon;
 use or_wardrobe::Ped;
 
 use super::{action_button, WardrobeUi};
+use crate::state::workbench::WardrobeWork;
 use crate::state::AppState;
 use crate::ui::commands::{self, Action};
 use crate::ui::theme;
 
 /// What a clothing content is called on screen: its pack, which is the name people gave it, and not the id the project file keeps.
 pub(crate) fn pack_name(state: &AppState, module: &str) -> String {
-    (state.workbench.packs().iter())
-        .find(|p| p.module == module)
+    state
+        .workbench
+        .pack(module)
         .and_then(|p| p.read.as_ref().ok())
         .map_or_else(|| module.to_string(), |read| read.wardrobe.pack.clone())
 }
@@ -154,7 +156,7 @@ fn pack_chooser(ui: &mut egui::Ui, state: &mut AppState, module: &str) {
         .clothing_modules()
         .iter()
         .map(|m| {
-            let name = match (state.workbench.packs().iter()).find(|p| p.module == m.id) {
+            let name = match state.workbench.pack(&m.id) {
                 None => tr!("Reading…").to_string(),
                 Some(pack) if pack.read.is_err() => tr!("Could not be read").to_string(),
                 Some(_) => pack_name(state, &m.id),
@@ -181,26 +183,25 @@ fn pack_chooser(ui: &mut egui::Ui, state: &mut AppState, module: &str) {
         egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, tr!("Clothing pack shown"))
     });
     if chosen != module {
-        state.workbench.wardrobe.module = Some(chosen);
-        state.workbench.wardrobe.selected = None;
+        state.workbench.wardrobe_mut().select_module(chosen);
     }
 }
 
 /// The words of an edit that runs and the button that stops it, above the build; nothing is drawn while no edit runs.
-pub(super) fn progress(ui: &mut egui::Ui, state: &mut AppState) {
-    let Some(what) = state.workbench.wardrobe.progress_words() else {
+pub(super) fn progress(ui: &mut egui::Ui, wardrobe: &WardrobeWork) {
+    let Some(what) = wardrobe.progress_words() else {
         return;
     };
     ui.horizontal(|ui| {
         ui.spinner();
         ui.add(egui::Label::new(egui::RichText::new(what).color(theme::TEXT_SECONDARY)).truncate());
-        if state.workbench.wardrobe.stoppable()
+        if wardrobe.stoppable()
             && ui
                 .small_button(tr!("Stop"))
                 .on_hover_text(tr!("Stop: nothing is changed and the pack stays as it was"))
                 .clicked()
         {
-            state.workbench.wardrobe.stop();
+            wardrobe.stop();
         }
     });
 }
@@ -284,7 +285,7 @@ fn fix_menu(ui: &mut egui::Ui, state: &mut AppState) {
                     Err(_) => {}
                 }
                 if action == Action::FixAllSafe {
-                    levels_checkbox(ui, state);
+                    levels_checkbox(ui, state.workbench.wardrobe_mut());
                 }
             }
         }
@@ -316,14 +317,14 @@ fn fix_caption(action: Action) -> &'static str {
 }
 
 /// Whether Fix all safe also gives the models that lack them a medium and a low level, in its one step of Undo.
-fn levels_checkbox(ui: &mut egui::Ui, state: &mut AppState) {
+fn levels_checkbox(ui: &mut egui::Ui, wardrobe: &mut WardrobeWork) {
     // Indented: it is an option of Fix all safe, which stands above it.
     ui.horizontal(|ui| {
         ui.add_space(14.0);
         // ⚠ A menu draws a tick box with no frame, so an unticked one reads as greyed out.
         super::kit::framed(ui);
         ui.checkbox(
-            &mut state.workbench.wardrobe.mesh.fix_levels,
+            wardrobe.fix_levels_mut(),
             tr!("Also add missing levels of detail"),
         )
         .on_hover_text(
@@ -334,11 +335,11 @@ fn levels_checkbox(ui: &mut egui::Ui, state: &mut AppState) {
 
 /// The button that takes the last change back: an icon of one width, named for the change it would take back and saying what it would take back.
 fn undo_button(ui: &mut egui::Ui, state: &mut AppState) {
-    let name = state.workbench.wardrobe.undo_words();
+    let name = state.workbench.wardrobe().undo_words();
     let Some(mut command) = commands::of(state, Action::UndoClothes) else {
         return;
     };
-    if let Some(label) = state.workbench.wardrobe.undo_label() {
+    if let Some(label) = state.workbench.wardrobe().undo_label() {
         command.hover = Some(tr!("Takes back: {label}", label = label));
     }
     let button =
@@ -456,7 +457,7 @@ pub(super) fn build_chooser(ui: &mut egui::Ui, state: &mut AppState, module: &st
             )
         });
         if chosen != active {
-            state.workbench.selected_output = chosen;
+            state.workbench.select_output(chosen);
         }
         if let Some(output) = state.active_output_id() {
             let (words, colour) = super::strip::build_state(state, &output);

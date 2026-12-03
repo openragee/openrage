@@ -45,9 +45,9 @@ impl AppState {
             })
             .collect();
         let dressed = &mut self.workbench.wardrobe.dressed;
-        match &dressed.base {
+        match &dressed.install.base {
             Base::Failed(why) => notes.push(tr!("The ped's own drawables: {why}", why = why)),
-            Base::Idle if dressed.base_root.is_none() => {
+            Base::Idle if dressed.install.base_root.is_none() => {
                 notes.push(crate::i18n::tr(NO_GAME).to_string())
             }
             Base::Idle => notes.push(
@@ -79,7 +79,7 @@ impl AppState {
         let mut waiting = false;
         let mut fell_back = 0;
         for slot in &plan.slots {
-            let model = match dressed.loaded.get(&slot.model) {
+            let model = match dressed.cache.loaded.get(&slot.model) {
                 Some(Loaded::Model(model)) => Some(Arc::clone(model)),
                 Some(Loaded::Failed(why)) => {
                     notes.push(format!("{}: {why}", describe(&slot.model)));
@@ -90,20 +90,20 @@ impl AppState {
                     None
                 }
             };
-            let diffuse = slot
-                .texture
-                .as_ref()
-                .and_then(|need| match dressed.loaded.get(need) {
-                    Some(Loaded::Texture(diffuse)) => Some(Arc::clone(diffuse)),
-                    Some(Loaded::Failed(why)) => {
-                        notes.push(format!("{}: {why}", describe(need)));
-                        None
-                    }
-                    _ => {
-                        waiting = true;
-                        None
-                    }
-                });
+            let diffuse =
+                slot.texture
+                    .as_ref()
+                    .and_then(|need| match dressed.cache.loaded.get(need) {
+                        Some(Loaded::Texture(diffuse)) => Some(Arc::clone(diffuse)),
+                        Some(Loaded::Failed(why)) => {
+                            notes.push(format!("{}: {why}", describe(need)));
+                            None
+                        }
+                        _ => {
+                            waiting = true;
+                            None
+                        }
+                    });
             let Some(model) = model else {
                 continue;
             };
@@ -203,10 +203,10 @@ impl AppState {
             .with_skins(skins)
             .with_aux(aux)
             .with_shaded(shaded);
-        let to_frame = dressed.framed_for != Some(plan.ped) || dressed.needs_frame;
+        let to_frame = dressed.head.framed_for != Some(plan.ped) || dressed.needs_frame;
         if to_frame && !scene.parts.is_empty() {
             dressed.camera.frame_sphere(scene.centre, scene.radius);
-            dressed.framed_for = Some(plan.ped);
+            dressed.head.framed_for = Some(plan.ped);
             dressed.needs_frame = false;
         }
         dressed.scene = Some(Arc::new(scene));

@@ -102,12 +102,12 @@ fn questions() -> Vec<(&'static str, Ask)> {
         ),
         (
             "changed on disk",
-            Box::new(|state: &mut AppState| state.reload_conflicts.push("a.ypt".into())),
+            Box::new(|state: &mut AppState| state.prompts.reload_conflicts.push("a.ypt".into())),
         ),
         (
             "a delete",
             Box::new(|state: &mut AppState| {
-                state.pending_delete = Some(PendingDelete {
+                state.prompts.delete = Some(PendingDelete {
                     doc_id: crate::state::DocumentId(0),
                     node_id: crate::state::RpfNodeId(0),
                     name: "old.ydr".into(),
@@ -121,7 +121,7 @@ fn questions() -> Vec<(&'static str, Ask)> {
         (
             "an extraction's clash",
             Box::new(|state: &mut AppState| {
-                state.extract_jobs.clash = Some(ExtractClash {
+                state.bg.extract_jobs.clash = Some(ExtractClash {
                     doc_id: crate::state::DocumentId(0),
                     nodes: Vec::new(),
                     dest: "out".into(),
@@ -137,7 +137,7 @@ fn questions() -> Vec<(&'static str, Ask)> {
         (
             "a base-game write",
             Box::new(|state: &mut AppState| {
-                state.pending_retail_edit = Some(PendingRetailEditPrompt {
+                state.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::SaveLooseFile {
                         doc_id: crate::state::DocumentId(0),
                     },
@@ -149,13 +149,13 @@ fn questions() -> Vec<(&'static str, Ask)> {
         (
             "the export fixes",
             Box::new(|state: &mut AppState| {
-                state.pending_export_fixes = Some(PendingExportFixes::DragOut)
+                state.prompts.export_fixes = Some(PendingExportFixes::DragOut)
             }),
         ),
         (
             "an Enhanced file",
             Box::new(|state: &mut AppState| {
-                state.pending_enhanced_open = Some(PendingEnhancedOpen {
+                state.prompts.enhanced_open = Some(PendingEnhancedOpen {
                     path: "enhanced.ydr".into(),
                     game: Game::GtaVEnhanced,
                     version: 0,
@@ -169,7 +169,7 @@ fn questions() -> Vec<(&'static str, Ask)> {
         ),
         (
             "a refused write",
-            Box::new(|state: &mut AppState| state.refused_write = Some("x64a.rpf".into())),
+            Box::new(|state: &mut AppState| state.prompts.refused_write = Some("x64a.rpf".into())),
         ),
         (
             "an error",
@@ -257,7 +257,7 @@ fn clearing_the_active_games_folder_closes_its_install_once_its_unsaved_work_is_
         state.document(file).is_some_and(|d| d.dirty),
         "Clear dropped a file opened from the install before the user answered"
     );
-    assert!(state.pending_close.is_some(), "Clear asked nothing");
+    assert!(state.prompts.close.is_some(), "Clear asked nothing");
     state.answer_close(CloseAnswer::Cancel);
     assert!(state.document(install).is_some());
     assert!(

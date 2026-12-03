@@ -134,7 +134,7 @@ impl AppState {
             }
         }
         if let Some(target_path) = ask {
-            self.pending_retail_edit = Some(PendingRetailEditPrompt {
+            self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                 action: PendingRetailEdit::PasteRows {
                     doc_id: doc,
                     folder_id: folder,

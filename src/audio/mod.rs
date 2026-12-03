@@ -3,15 +3,12 @@
 
 use std::sync::Arc;
 
-use or_io::awc::wav;
-#[cfg(test)]
-use or_io::awc::wav::read_wav;
-use or_io::awc::{ogg, AwcFile, AwcKey};
+use or_io::awc::{AwcFile, AwcKey};
 use or_media::{Codec, Decoders, MediaError};
 
-use crate::state::{AppState, Change, DocPayload, DocumentId, Swap};
+use crate::state::{Change, DocPayload, DocumentId, Swap};
 
-mod opus_job;
+pub(crate) mod opus_job;
 
 /// An `.awc` as opened: its bytes, and its parse once the key it needs is known.
 #[derive(Clone)]
@@ -99,6 +96,23 @@ impl Swap for StreamReplaced {
     }
 }
 
+/// Builds an undo change for replacing `stream`, dropping untouched stream payloads from `before`.
+pub(crate) fn stream_replaced_change(stream: usize, mut before: AwcFile) -> Change {
+    for (_, held) in (before.streams.iter_mut().enumerate()).filter(|(i, _)| *i != stream) {
+        held.chunks
+            .iter_mut()
+            .for_each(|chunk| chunk.payload = Vec::new());
+    }
+    let replaced = StreamReplaced {
+        stream,
+        other: before,
+    };
+    Change::Part {
+        key: None,
+        parts: vec![Box::new(replaced)],
+    }
+}
+
 /// One playable stream: a single-channel stream, or a multi-channel file's interleaved source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AwcStreamRow {
@@ -172,7 +186,11 @@ pub fn refused_streams(file: &AwcFile, rows: &[AwcStreamRow]) -> Option<(usize, 
 }
 
 /// Interleaved samples for a stream, with its rate and channel count.
-fn stream_pcm(file: &AwcFile, stream: usize, key: AwcKey) -> Result<(Vec<i16>, u32, u16), String> {
+pub(crate) fn stream_pcm(
+    file: &AwcFile,
+    stream: usize,
+    key: AwcKey,
+) -> Result<(Vec<i16>, u32, u16), String> {
     let source = or_media::awc::open(file, key, stream).map_err(|e| e.to_string())?;
     let info = source
         .info()
@@ -336,226 +354,45 @@ impl AudioOut {
         }
     }
 
+    /// Plays `samples` as `doc`'s `stream`, replacing whatever plays.
+    pub(crate) fn play_stream(
+        &mut self,
+        doc: DocumentId,
+        stream: usize,
+        rate: u32,
+        channels: u16,
+        samples: Vec<i16>,
+    ) -> Result<(), String> {
+        self.stop();
+        self.sink.play(rate, channels, samples)?;
+        self.playing = Some((doc, stream));
+        Ok(())
+    }
+
+    /// Silences `doc`'s `stream`, if it is what plays.
+    pub(crate) fn stop_stream(&mut self, doc: DocumentId, stream: usize) {
+        if self.playing == Some((doc, stream)) {
+            self.stop();
+        }
+    }
+
+    pub(crate) fn opus(&self) -> Option<&opus_job::OpusJob> {
+        self.opus.as_ref()
+    }
+
+    pub(crate) fn set_opus(&mut self, job: opus_job::OpusJob) {
+        self.opus = Some(job);
+    }
+
+    pub(crate) fn take_opus(&mut self) -> Option<opus_job::OpusJob> {
+        self.opus.take()
+    }
+
     /// Whether what plays goes to the silent stand-in rather than an output device.
     #[cfg(test)]
     pub fn is_silent(&self) -> bool {
         let sink: &dyn std::any::Any = &*self.sink;
         sink.is::<NullSink>()
-    }
-}
-
-impl AppState {
-    fn awc_key(&self) -> AwcKey {
-        self.keys
-            .keys()
-            .map_or_else(AwcKey::default, |keys| AwcKey(keys.awc_key))
-    }
-
-    fn awc_file_mut(&mut self, doc: DocumentId) -> Result<&mut AwcFile, String> {
-        let key = self.awc_key();
-        match self.document_mut(doc).map(|d| &mut d.payload) {
-            Some(DocPayload::Awc(awc)) => awc.file(key),
-            _ => Err("not an .awc document".to_string()),
-        }
-    }
-
-    /// The container of `doc` as it was opened, before any edit.
-    fn awc_as_opened(&self, doc: DocumentId) -> Option<AwcFile> {
-        match self.document(doc).map(|d| &d.payload) {
-            Some(DocPayload::Awc(awc)) => awc.as_opened(),
-            _ => None,
-        }
-    }
-
-    /// The parsed container, once the AWC key, if it needs one, has unscrambled it.
-    pub fn awc_file(&mut self, doc: DocumentId) -> Result<&AwcFile, String> {
-        self.awc_file_mut(doc).map(|file| &*file)
-    }
-
-    pub fn awc_streams(&mut self, doc: DocumentId) -> Result<Vec<AwcStreamRow>, String> {
-        self.awc_file(doc).map(stream_rows)
-    }
-
-    /// Opens the GTA VI animation resource stream `stream` stores beside its audio, read on the loader.
-    pub fn awc_open_animation(&mut self, doc: DocumentId, stream: usize) -> Result<(), String> {
-        let path = self
-            .document(doc)
-            .and_then(|d| d.path.clone())
-            .unwrap_or_default();
-        let file = self.awc_file(doc)?;
-        let chunk = (file.streams.get(stream))
-            .and_then(|s| Some((s.id, s.chunk(or_io::awc::AwcChunkKind::Animation)?)))
-            .ok_or_else(|| tr!("This stream stores no animation.").to_string())?;
-        let (id, chunk) = chunk;
-        let path = path.join(format!("0x{id:08X}.anim"));
-        let bytes = chunk.payload.clone();
-        self.open_bytes(path, crate::state::DocumentKind::Gta6Anim, bytes);
-        Ok(())
-    }
-
-    /// Writes the edited animation opened from stream `stream` back as its chunk, a step of undo.
-    pub fn awc_put_animation(&mut self, doc: DocumentId, stream: usize) -> Result<(), String> {
-        if let Some(why) = self.document(doc).and_then(|d| d.read_only) {
-            return Err(crate::i18n::tr(why).to_string());
-        }
-        let path = self
-            .document(doc)
-            .and_then(|d| d.path.clone())
-            .unwrap_or_default();
-        let id = (self.awc_file(doc)?.streams.get(stream))
-            .filter(|s| s.chunk(or_io::awc::AwcChunkKind::Animation).is_some())
-            .map(|s| s.id)
-            .ok_or_else(|| tr!("This stream stores no animation.").to_string())?;
-        let opened = path.join(format!("0x{id:08X}.anim"));
-        let (animation, sections) = (self.documents.iter())
-            .find(|d| d.path.as_deref() == Some(opened.as_path()))
-            .and_then(|d| match &d.payload {
-                DocPayload::Gta6Anim(r) if r.edited => Some((d.id, r.sections.clone()?)),
-                _ => None,
-            })
-            .ok_or_else(|| {
-                tr!("Open this stream's animation and edit it first: no edited animation of it is open.")
-                    .to_string()
-            })?;
-        let bytes =
-            or_io::container::rpf::write_rpf9_resource(&sections).map_err(|e| e.to_string())?;
-        let file = self.awc_file_mut(doc)?;
-        let mut edited = file.clone();
-        (edited.set_chunk_payload(stream, or_io::awc::AwcChunkKind::Animation, bytes))
-            .map_err(|e| e.to_string())?;
-        let mut before = std::mem::replace(file, edited);
-        for (_, held) in (before.streams.iter_mut().enumerate()).filter(|(i, _)| *i != stream) {
-            held.chunks
-                .iter_mut()
-                .for_each(|chunk| chunk.payload = Vec::new());
-        }
-        let replaced = StreamReplaced {
-            stream,
-            other: before,
-        };
-        let change = Change::Part {
-            key: None,
-            parts: vec![Box::new(replaced)],
-        };
-        self.record(doc, tr!("Write the edited animation back"), change);
-        self.say_the_animation_hashes_are_kept(animation);
-        Ok(())
-    }
-
-    /// [`refused_streams`] of `doc`, whose streams listed are `rows`.
-    pub fn awc_refused(
-        &mut self,
-        doc: DocumentId,
-        rows: &[AwcStreamRow],
-    ) -> Option<(usize, String)> {
-        refused_streams(self.awc_file(doc).ok()?, rows)
-    }
-
-    /// A stream as a `.wav` file's bytes.
-    pub fn awc_wav(&mut self, doc: DocumentId, stream: usize) -> Result<Vec<u8>, String> {
-        let key = self.awc_key();
-        let (samples, rate, channels) = stream_pcm(self.awc_file(doc)?, stream, key)?;
-        let pcm: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-        Ok(wav::wav_from_pcm16(&pcm, rate, channels))
-    }
-
-    /// A GTA VI stream's Opus packets as `awc export` writes them: Ogg Opus files named for each stream's or channel's id.
-    pub fn awc_ogg_opus(
-        &mut self,
-        doc: DocumentId,
-        stream: usize,
-    ) -> Result<Vec<(String, Vec<u8>)>, String> {
-        let groups = (self.awc_file(doc)?.opus_streams(stream)).map_err(|e| e.to_string())?;
-        groups
-            .iter()
-            .map(|g| {
-                // A stream that speaks a dialogue line found carries the line as comments.
-                let comments = crate::state::gta6_dialogue::comments(g.id);
-                Ok((
-                    format!("{:08X}.opus", g.id),
-                    ogg::ogg_opus_tagged(g, &comments).map_err(|e| e.to_string())?,
-                ))
-            })
-            .collect()
-    }
-
-    pub fn awc_play(&mut self, doc: DocumentId, stream: usize) -> Result<(), String> {
-        let key = self.awc_key();
-        let (samples, rate, channels) = stream_pcm(self.awc_file(doc)?, stream, key)?;
-        self.audio.stop();
-        self.audio.sink.play(rate, channels, samples)?;
-        self.audio.playing = Some((doc, stream));
-        Ok(())
-    }
-
-    /// Replace a stream's samples from a `.wav` file's bytes, re-encoded to the stream's codec.
-    #[cfg(test)]
-    pub fn awc_replace(
-        &mut self,
-        doc: DocumentId,
-        stream: usize,
-        wav: &[u8],
-    ) -> Result<(), String> {
-        self.awc_writable(doc)?;
-        let (pcm, rate, channels) = read_wav(wav).map_err(|e| e.to_string())?;
-        let key = self.awc_key();
-        let file = self.awc_file_mut(doc)?;
-        let rows = or_media::awc::streams(file);
-        let opus = rows
-            .iter()
-            .any(|r| r.stream == stream && r.info.codec == Codec::Opus);
-        let spectra = (rows.iter()).any(|r| r.stream == stream && r.info.codec == Codec::Spectra);
-        let edited = if opus {
-            let edited = or_media::opus::replaced(file, stream, &pcm, rate, channels);
-            edited.map_err(|e| e.to_string())
-        } else if spectra {
-            let edited = or_media::spectra::replaced(file, stream, &pcm, rate, channels);
-            edited.map_err(|e| e.to_string())
-        } else {
-            let edited = file.with_stream_replaced(stream, &pcm, rate, channels, key);
-            edited.map_err(|e| e.to_string())
-        }?;
-        self.awc_replaced(doc, stream, edited)
-    }
-
-    /// `Err` saying why `doc` takes no replace: read-only for any reason but being a body a scan
-    /// found, whose Save As writes the replaced container.
-    fn awc_writable(&self, doc: DocumentId) -> Result<(), String> {
-        match self.document(doc).and_then(|d| d.read_only) {
-            Some(why) if why != crate::state::rpf9_scan::READ_ONLY_BODY => {
-                Err(crate::i18n::tr(why).to_string())
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// `edited`, stream `stream` of `doc` replaced in it, made the document's container as an edit.
-    fn awc_replaced(
-        &mut self,
-        doc: DocumentId,
-        stream: usize,
-        edited: AwcFile,
-    ) -> Result<(), String> {
-        let file = self.awc_file_mut(doc)?;
-        let mut before = std::mem::replace(file, edited);
-        if self.audio.playing == Some((doc, stream)) {
-            self.audio.stop();
-        }
-        for (_, held) in (before.streams.iter_mut().enumerate()).filter(|(i, _)| *i != stream) {
-            held.chunks
-                .iter_mut()
-                .for_each(|chunk| chunk.payload = Vec::new());
-        }
-        let replaced = StreamReplaced {
-            stream,
-            other: before,
-        };
-        let change = Change::Part {
-            key: None,
-            parts: vec![Box::new(replaced)],
-        };
-        self.record(doc, format!("Replace stream {stream}"), change);
-        Ok(())
     }
 }
 

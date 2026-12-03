@@ -295,8 +295,8 @@ impl AppState {
             }
         }
         for path in asked {
-            if !self.reload_conflicts.contains(&path) {
-                self.reload_conflicts.push(path);
+            if !self.prompts.reload_conflicts.contains(&path) {
+                self.prompts.reload_conflicts.push(path);
             }
         }
         for (folder, source) in read_again {

@@ -139,7 +139,7 @@ fn a_scanned_container_s_replaced_stream_is_saved_by_save_as_as_the_container_re
     let saved = dir.path().join("replaced.awc");
     assert!(state.save_active_document_as(saved.clone()));
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));

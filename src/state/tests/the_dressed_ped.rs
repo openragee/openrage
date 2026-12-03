@@ -450,14 +450,15 @@ fn the_ped_wears_its_own_drawables_from_the_install_in_every_slot_nothing_select
 fn a_cook_that_lands_lets_a_model_ask_the_project_for_its_textures_again() {
     let mut state = AppState::from_prefs(Prefs::default());
     state
-        .attempted_texture_project
+        .textures
+        .attempted_project
         .insert(crate::state::DocumentId(7));
     state.took_recook(Recook::Cooked {
         source: PathBuf::from("logo.textures.src"),
         output: PathBuf::from("vfs/id/logo.ytd"),
     });
     assert!(
-        state.attempted_texture_project.is_empty(),
+        state.textures.attempted_project.is_empty(),
         "a model opened before its textures were first cooked asks again"
     );
 }
@@ -482,7 +483,7 @@ fn a_file_a_recook_wrote_is_asked_about_as_refreshed_and_not_as_changed_by_someb
         output: cooked.clone(),
     });
     assert_eq!(
-        state.reload_conflicts,
+        state.prompts.reload_conflicts,
         std::slice::from_ref(&cooked),
         "a tab with edits asks first"
     );
@@ -490,11 +491,11 @@ fn a_file_a_recook_wrote_is_asked_about_as_refreshed_and_not_as_changed_by_someb
 
     // Somebody else changing a file is not a refresh.
     let other = dir.path().join("other.ytd");
-    state.reload_conflicts.push(other.clone());
+    state.prompts.reload_conflicts.push(other.clone());
     assert!(!state.workbench.refreshed.contains(&other));
 
     state.answer_reload_conflicts(false);
-    assert!(state.reload_conflicts.is_empty());
+    assert!(state.prompts.reload_conflicts.is_empty());
     assert!(
         state.workbench.refreshed.is_empty(),
         "the answer forgets what was asked"

@@ -1,5 +1,5 @@
 use crate::behaviour::{BehaviourImpl, DrawKind};
-use or_particle::behaviour::Behaviour;
+use or_particle_model::behaviour::Behaviour;
 use std::collections::HashSet;
 use std::sync::Mutex;
 mod acceleration;
@@ -58,8 +58,9 @@ pub use water::{ConstantWaterField, WaterField};
 pub use wind::Wind;
 pub use wind_field::{ConstantWindField, WindField};
 pub use zculling::{ZCullMode, ZCulling};
-const BEHAVIOUR_HASH_FIRE: u32 = or_particle::rage::hash::string_hash(b"ptxu_Fire");
-const BEHAVIOUR_HASH_DECAL_TRAIL: u32 = or_particle::rage::hash::string_hash(b"ptxu_DecalTrail");
+const BEHAVIOUR_HASH_FIRE: u32 = or_particle_model::rage::hash::string_hash(b"ptxu_Fire");
+const BEHAVIOUR_HASH_DECAL_TRAIL: u32 =
+    or_particle_model::rage::hash::string_hash(b"ptxu_DecalTrail");
 #[derive(Debug, Clone)]
 struct FireStub;
 impl BehaviourImpl for FireStub {

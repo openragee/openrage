@@ -8,9 +8,9 @@ use or_io::decl::Gen8;
 use or_io::gta5::particle::{
     PtxEffectRule, PtxEmitterRule, PtxEventEmitter, PtxFxList, PtxParticleRule,
 };
-use or_particle::behaviour::Behaviour;
-use or_particle::keyframe::constant;
-use or_particle::list;
+use or_particle_model::behaviour::Behaviour;
+use or_particle_model::keyframe::constant;
+use or_particle_model::list;
 
 pub const EFFECT: &str = "test_effect";
 pub const EMITTER: &str = "test_emitter";

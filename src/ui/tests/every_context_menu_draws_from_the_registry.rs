@@ -831,7 +831,7 @@ fn a_command_acts_on_the_row_clicked_in_a_menu_and_on_the_selection_from_the_pal
 
 /// A particle file with an effect, an emitter rule and a particle rule, in the Particle workspace.
 fn particles(state: &mut AppState) -> DocumentId {
-    use or_particle::list;
+    use or_particle_model::list;
     let id = state.new_empty_document(crate::state::DocumentKind::Ypt);
     let Some(DocPayload::Resource(or_io::Asset::Particles(fx))) =
         state.document_mut(id).map(|d| &mut d.payload)

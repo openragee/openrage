@@ -1,4 +1,4 @@
-use or_particle::rules::EvolutionList;
+use or_particle_model::rules::EvolutionList;
 
 pub const TOD_EVOLUTION_NAMES: &[&str] = &["timeofday", "tod", "time_of_day", "hour"];
 

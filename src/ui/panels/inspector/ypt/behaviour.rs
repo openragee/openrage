@@ -15,12 +15,13 @@ pub(super) fn draw_ypt_behaviour_mut<T: ParticleTarget>(
         let Some(asset) = T::list_mut(&mut doc.payload) else {
             return;
         };
-        let Some(rule) = or_particle::list::particle_rules_mut(asset).nth(particle_idx) else {
+        let Some(rule) = or_particle_model::list::particle_rules_mut(asset).nth(particle_idx)
+        else {
             empty(ui, tr!("Selection is no longer valid"));
             return;
         };
         let rule_name = rule.name.clone();
-        let mut behaviours = or_particle::list::behaviours(rule);
+        let mut behaviours = or_particle_model::list::behaviours(rule);
         let Some(behaviour) = behaviours.get_mut(behaviour_idx) else {
             empty(ui, tr!("Selection is no longer valid"));
             return;
@@ -37,7 +38,7 @@ pub(super) fn draw_ypt_behaviour_mut<T: ParticleTarget>(
         ui.add_space(crate::ui::theme::SPACING_TIGHT);
         if members(ui, behaviour, gta6) {
             before = Some(rule.clone());
-            or_particle::list::set_behaviours(rule, &behaviours);
+            or_particle_model::list::set_behaviours(rule, &behaviours);
         }
     }
     if let Some(before) = before {
@@ -46,8 +47,12 @@ pub(super) fn draw_ypt_behaviour_mut<T: ParticleTarget>(
 }
 
 /// The members a scanned GTA VI list writes back, drawn editable above the rest.
-fn written_members(ui: &mut egui::Ui, behaviour: &mut or_particle::Behaviour, dirty: &mut bool) {
-    use or_particle::Behaviour;
+fn written_members(
+    ui: &mut egui::Ui,
+    behaviour: &mut or_particle_model::Behaviour,
+    dirty: &mut bool,
+) {
+    use or_particle_model::Behaviour;
     match behaviour {
         Behaviour::Colour(d) => check_bool(ui, "rgba_max_enable", &mut d.rgba_max_enable, dirty),
         Behaviour::DrawSprite(d) => {
@@ -61,8 +66,8 @@ fn written_members(ui: &mut egui::Ui, behaviour: &mut or_particle::Behaviour, di
 
 /// The behaviour's members drawn, where `gta6` only those its list writes back editable; whether
 /// one was edited.
-fn members(ui: &mut egui::Ui, behaviour: &mut or_particle::Behaviour, gta6: bool) -> bool {
-    use or_particle::Behaviour;
+fn members(ui: &mut egui::Ui, behaviour: &mut or_particle_model::Behaviour, gta6: bool) -> bool {
+    use or_particle_model::Behaviour;
     let mut dirty = false;
     if gta6 {
         written_members(ui, behaviour, &mut dirty);
@@ -544,8 +549,8 @@ fn members(ui: &mut egui::Ui, behaviour: &mut or_particle::Behaviour, gta6: bool
     });
     dirty
 }
-fn behaviour_type_name(behaviour: &or_particle::Behaviour) -> &'static str {
-    use or_particle::Behaviour;
+fn behaviour_type_name(behaviour: &or_particle_model::Behaviour) -> &'static str {
+    use or_particle_model::Behaviour;
     match behaviour {
         Behaviour::Acceleration(_) => "Acceleration",
         Behaviour::Velocity(_) => "Velocity",
@@ -583,7 +588,7 @@ fn behaviour_type_name(behaviour: &or_particle::Behaviour) -> &'static str {
 mod tests {
     use super::*;
     use egui::epaint::ClippedShape;
-    use or_particle::Behaviour;
+    use or_particle_model::Behaviour;
 
     /// The members of a scanned GTA VI list's behaviour drawn frame by frame.
     #[derive(Default)]

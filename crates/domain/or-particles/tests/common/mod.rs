@@ -21,5 +21,5 @@ pub fn mount(root: &Path) -> Option<MountedGame> {
 
 /// A `.ypt` with the effect `effect`, firing one emitter rule and one particle rule, and no texture.
 pub fn a_ypt(name: &str, effect: &str) -> Vec<u8> {
-    or_particle::sample::list_of(name, &[effect])
+    or_particle_model::sample::list_of(name, &[effect])
 }

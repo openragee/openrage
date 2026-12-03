@@ -384,7 +384,7 @@ impl Held {
 /// The world the World screen shows under `prefs`: the active game's where a title opens a world of it and its folder stands, else the first GTA VI build's with a folder set.
 pub fn wanted(prefs: &Prefs, held: &Held) -> Option<WorldKey> {
     let active = prefs.active_game.and_then(|game| {
-        let opens = game.is_gta_vi() || or_worlds::of_game(game).is_some();
+        let opens = game.is_gta_vi() || or_world_registry::of_game(game).is_some();
         let install = prefs.game_paths.get(game)?;
         opens.then_some((game, install))
     });

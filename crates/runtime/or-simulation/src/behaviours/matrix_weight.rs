@@ -3,7 +3,7 @@ use crate::kfp::{bias_value_kpd, KfpClock};
 use crate::point::PointBuffer;
 use glam::{Vec3, Vec4};
 use or_io::gta5::particle::ReferenceSpace;
-use or_particle::behaviour::MatrixWeightBehaviour;
+use or_particle_model::behaviour::MatrixWeightBehaviour;
 #[derive(Debug, Clone)]
 pub struct MatrixWeight {
     pub data: MatrixWeightBehaviour,

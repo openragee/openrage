@@ -12,7 +12,9 @@ use or_io::gta6::headerless::{
     copy_particle_behaviour, duplicate_particle_emitter, duplicate_particle_event,
     duplicate_particle_rule, read_particle_effects, Event, ParticleEffects, ParticleRule,
 };
-use or_particle::list::{effect_rules, emitter_rules, events, particle_rules, particle_rules_mut};
+use or_particle_model::list::{
+    effect_rules, emitter_rules, events, particle_rules, particle_rules_mut,
+};
 
 use crate::state::gta6_particles::behaviour;
 

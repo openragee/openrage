@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
 use glam::Vec4;
 use or_io::gta5::particle::ReferenceSpace;
-use or_particle::behaviour::ZCullingBehaviour;
+use or_particle_model::behaviour::ZCullingBehaviour;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZCullMode {
     CullUnder,

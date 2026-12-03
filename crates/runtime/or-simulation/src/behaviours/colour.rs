@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::kfp::{bias_value_kpd, key_time_for_mode, KeyframeMode};
 use crate::point::PointBuffer;
 use glam::Vec4;
-use or_particle::behaviour::ColourBehaviour;
+use or_particle_model::behaviour::ColourBehaviour;
 #[derive(Debug, Clone)]
 pub struct Colour {
     pub data: ColourBehaviour,

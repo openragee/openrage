@@ -1,5 +1,5 @@
 [package]
-name = "or-worlds"
+name = "or-world-registry"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

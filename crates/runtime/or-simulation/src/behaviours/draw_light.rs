@@ -1,7 +1,7 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::PointBuffer;
 use glam::Vec4;
-use or_particle::behaviour::LightBehaviour;
+use or_particle_model::behaviour::LightBehaviour;
 #[derive(Debug, Clone)]
 pub struct DrawLight {
     pub data: LightBehaviour,
@@ -106,7 +106,7 @@ impl DrawLight {
 }
 
 fn sample_kfp_scalar(
-    kfp: &Option<or_particle::keyframe::KeyframePropData>,
+    kfp: &Option<or_particle_model::keyframe::KeyframePropData>,
     life_ratio: f32,
     default: f32,
 ) -> f32 {
@@ -114,7 +114,7 @@ fn sample_kfp_scalar(
 }
 
 fn sample_kfp_rgb(
-    kfp: &Option<or_particle::keyframe::KeyframePropData>,
+    kfp: &Option<or_particle_model::keyframe::KeyframePropData>,
     life_ratio: f32,
     default: [f32; 3],
 ) -> [f32; 3] {
@@ -130,8 +130,8 @@ fn sample_kfp_rgb(
 mod tests {
     use super::*;
     use or_io::gta5::particle::RawKeyframeEntry;
-    use or_particle::behaviour::LightBehaviour;
-    use or_particle::keyframe::KeyframePropData;
+    use or_particle_model::behaviour::LightBehaviour;
+    use or_particle_model::keyframe::KeyframePropData;
     fn make_curve(values: &[(f32, [f32; 4])]) -> KeyframePropData {
         let mut entries = Vec::with_capacity(values.len());
         for i in 0..values.len() {

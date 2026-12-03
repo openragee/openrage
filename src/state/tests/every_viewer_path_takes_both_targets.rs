@@ -284,7 +284,7 @@ fn the_gallery_lists_an_enhanced_files_models_as_a_legacy_ones() {
 
 /// The code of the first model in `list` whose first level of detail holds a geometry.
 fn a_model_with_geometry<T: DrawableTarget>(list: &PtxFxList<T>) -> Option<u32> {
-    or_particle::list::models(list).find_map(|(code, model)| {
+    or_particle_model::list::models(list).find_map(|(code, model)| {
         let lod = &model.lod_group.lods[0];
         lod.models
             .iter()

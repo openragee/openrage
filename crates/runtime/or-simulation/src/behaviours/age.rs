@@ -1,6 +1,6 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
-use or_particle::behaviour::AgeBehaviour;
+use or_particle_model::behaviour::AgeBehaviour;
 #[derive(Debug, Clone)]
 pub struct Age {
     pub data: AgeBehaviour,

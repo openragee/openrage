@@ -73,7 +73,7 @@ impl Gesture {
                 })
             }
             (Gesture::Effect, DocPayload::Resource(Asset::Particles(list))) => {
-                or_particle::list::effect_rules(list).next()?;
+                or_particle_model::list::effect_rules(list).next()?;
                 Some((SelectionKey::YptEffect(0), "duration_min".into()))
             }
             _ => None,

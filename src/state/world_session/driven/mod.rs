@@ -293,7 +293,7 @@ impl DrivenSession {
 
     /// The session of the install `key` names, opened by the title the registry lists for its game with the keys the app keeps for it.
     pub fn of_install(key: WorldKey, prefs: &Prefs) -> Self {
-        let Some((entry, game)) = or_worlds::of_game(key.game) else {
+        let Some((entry, game)) = or_world_registry::of_game(key.game) else {
             return Self::failed(
                 key,
                 sentence!("No world of this game is opened by this build of OpenRage"),

@@ -4,7 +4,7 @@
 
 use or_io::decl::{File, OwnedOrKeyed, Resource, View};
 use or_io::gta5::particle::PtxFxList;
-use or_particle::list;
+use or_particle_model::list;
 use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
 
 /// Every Legacy corpus `.ypt`, laid out as the editor edits it.

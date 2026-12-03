@@ -392,7 +392,7 @@ pub(super) fn edit_height(state: &mut AppState, doc: DocumentId) -> Result<(), S
 fn first_effect(p: &mut DocPayload) -> Option<&mut PtxEffectRule<or_io::decl::Gen8>> {
     match p {
         DocPayload::Resource(or_io::Asset::Particles(list)) => {
-            or_particle::list::effect_rules_mut(list).next()
+            or_particle_model::list::effect_rules_mut(list).next()
         }
         _ => None,
     }

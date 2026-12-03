@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::collision::Hit;
 use crate::point::{PointBuffer, PointFlags};
 use glam::{Vec3, Vec4};
-use or_particle::behaviour::CollisionBehaviour;
+use or_particle_model::behaviour::CollisionBehaviour;
 fn apply_bounce_variance(
     reflected: Vec3,
     coln_normal: Vec3,

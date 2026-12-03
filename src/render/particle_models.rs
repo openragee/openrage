@@ -45,10 +45,11 @@ impl ParticleModelMeshCache {
             return Some(g.clone());
         }
         // The box the engine divides a particle's dimensions by is the drawable's own, which every surface of it shares
-        let mut size = or_particle::list::model(asset, drawable_hash).map_or([0.0; 3], |model| {
-            let b = &model.lod_group.bounds_box;
-            [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]
-        });
+        let mut size =
+            or_particle_model::list::model(asset, drawable_hash).map_or([0.0; 3], |model| {
+                let b = &model.lod_group.bounds_box;
+                [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]
+            });
         let mut uploads = build_meshes_from_ypt_drawable(asset, drawable_hash);
         // A GTA VI list holds no drawable: the one its rule names is a search's find, if any.
         if uploads.is_empty() {
@@ -153,8 +154,8 @@ pub(crate) fn build_model_batches(
     out
 }
 
-fn find_camera_shrink(behaviours: &[or_particle::behaviour::Behaviour]) -> f32 {
-    use or_particle::behaviour::Behaviour;
+fn find_camera_shrink(behaviours: &[or_particle_model::behaviour::Behaviour]) -> f32 {
+    use or_particle_model::behaviour::Behaviour;
     for b in behaviours {
         if let Behaviour::DrawModel(d) = b {
             return d.camera_shrink.max(0.0);

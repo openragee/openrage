@@ -3,7 +3,7 @@ use crate::kfp::{bias_value_kpd, KfpClock};
 use crate::point::PointBuffer;
 use crate::reference_space;
 use glam::{Vec3, Vec4};
-use or_particle::behaviour::AccelerationBehaviour;
+use or_particle_model::behaviour::AccelerationBehaviour;
 #[derive(Debug, Clone)]
 pub struct Acceleration {
     pub data: AccelerationBehaviour,

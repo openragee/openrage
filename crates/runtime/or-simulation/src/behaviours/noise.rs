@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
 use glam::{Mat3, Vec3, Vec4};
 use or_io::gta5::particle::ReferenceSpace;
-use or_particle::behaviour::NoiseBehaviour;
+use or_particle_model::behaviour::NoiseBehaviour;
 #[derive(Debug, Clone)]
 pub struct Noise {
     pub data: NoiseBehaviour,

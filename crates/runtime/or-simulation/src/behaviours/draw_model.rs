@@ -1,6 +1,6 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
-use or_particle::behaviour::DrawModelBehaviour;
+use or_particle_model::behaviour::DrawModelBehaviour;
 #[derive(Debug, Clone)]
 pub struct DrawModel {
     pub data: DrawModelBehaviour,

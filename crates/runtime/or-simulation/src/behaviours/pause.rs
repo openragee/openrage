@@ -1,6 +1,6 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
-use or_particle::behaviour::PauseBehaviour;
+use or_particle_model::behaviour::PauseBehaviour;
 #[derive(Debug, Clone)]
 pub struct Pause {
     pub data: PauseBehaviour,

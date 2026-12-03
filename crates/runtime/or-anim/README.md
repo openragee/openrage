@@ -6,7 +6,7 @@ It takes a decoded `.ycd` to a moving figure with no GPU, so it is tested anywhe
 
 ⚠ Skinning is `world * inverse_bind`, in that order; the reverse explodes the mesh.
 
-- Layer: runtime. It does not depend on `or-particle`: the previews share the clock in `or-transport`.
+- Layer: runtime. It does not depend on `or-particle-model`: the previews share the clock in `or-transport`.
 - Start at [src/lib.rs](src/lib.rs).
 - Tests: `just test-crate or-anim`.
 - How the preview plays a clip: [Animation_Preview.md](../../../docs/features/Animation_Preview.md).

@@ -1,6 +1,6 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::PointBuffer;
-use or_particle::behaviour::VelocityBehaviour;
+use or_particle_model::behaviour::VelocityBehaviour;
 #[derive(Debug, Clone)]
 pub struct Velocity {
     pub data: VelocityBehaviour,

@@ -1,4 +1,4 @@
-use or_particle::rules::EvolutionList;
+use or_particle_model::rules::EvolutionList;
 use or_simulation::{behaviours::ConstantWaterField, PtfxManager};
 use std::sync::Arc;
 

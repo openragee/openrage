@@ -2,7 +2,7 @@
 
 use or_io::gta5::particle::{PtxEffectRule, PtxEmitterRule, PtxParticleRule};
 use or_io::gta5::PtxFxList;
-use or_particle::list;
+use or_particle_model::list;
 
 use crate::state::particle_target::ParticleTarget;
 use crate::state::{AppState, Change, DocPayload, DocumentId};

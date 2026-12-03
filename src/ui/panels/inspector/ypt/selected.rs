@@ -1,7 +1,7 @@
 //! The Inspector's body for a particle file: what the selection names, at either target.
 
 use super::*;
-use or_particle::list;
+use or_particle_model::list;
 
 pub(crate) fn draw_ypt(
     ui: &mut egui::Ui,

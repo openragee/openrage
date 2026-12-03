@@ -269,8 +269,8 @@ fn save_ypt(payload: &DocPayload, repair: Repair) -> Result<(Vec<u8>, Vec<String
 /// A `.ypt`'s canonical step, which keys an event rebound by name to its new emitter rule.
 fn canonical_particles(asset: &mut Asset) {
     match asset {
-        Asset::Particles(list) => or_particle::list::canonical(list),
-        Asset::ParticlesGen9(list) => or_particle::list::canonical(list),
+        Asset::Particles(list) => or_particle_model::list::canonical(list),
+        Asset::ParticlesGen9(list) => or_particle_model::list::canonical(list),
         _ => {}
     }
 }
@@ -419,11 +419,11 @@ mod tests {
             let DocPayload::Resource(Asset::Particles(list)) = &mut payload else {
                 return None;
             };
-            let names: Vec<String> = or_particle::list::emitter_rules(list)
+            let names: Vec<String> = or_particle_model::list::emitter_rules(list)
                 .map(|r| r.name.clone())
                 .collect();
-            let event = or_particle::list::effect_rules_mut(list)
-                .flat_map(or_particle::list::events_mut)
+            let event = or_particle_model::list::effect_rules_mut(list)
+                .flat_map(or_particle_model::list::events_mut)
                 .find(|e| names.iter().any(|n| *n != e.emitter_rule_name))?;
             event.emitter_rule_name = names.into_iter().find(|n| *n != event.emitter_rule_name)?;
             Some((path.clone(), payload))

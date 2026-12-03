@@ -1,7 +1,7 @@
 use glam::Vec4;
 use or_io::gta5::particle::RawKeyframeEntry;
-use or_particle::keyframe::KeyframePropData;
-use or_particle::rules::{EvolutionList, EvolvedKeyframe, EvolvedKeyframeProp};
+use or_particle_model::keyframe::KeyframePropData;
+use or_particle_model::rules::{EvolutionList, EvolvedKeyframe, EvolvedKeyframeProp};
 use or_simulation::kfp::{evo_blend, query_kpd_with_evo, MAX_EVOLUTIONS};
 fn entry(time: f32, inv_dt: f32, val: f32) -> RawKeyframeEntry {
     RawKeyframeEntry {

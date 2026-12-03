@@ -1,4 +1,4 @@
-use or_particle::rules::EvolutionList;
+use or_particle_model::rules::EvolutionList;
 
 pub const EXPOSURE_EVOLUTION_NAMES: &[&str] = &["exposure", "hdrexposure", "luminance"];
 

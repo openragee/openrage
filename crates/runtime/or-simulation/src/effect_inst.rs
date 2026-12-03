@@ -6,8 +6,8 @@ use crate::random_table::PtxRandomTable;
 use glam::{Mat4, Vec3};
 use or_io::decl::Gen8;
 use or_io::gta5::particle::PtxEffectRule;
-use or_particle::list;
-use or_particle::rules::EvolutionList;
+use or_particle_model::list;
+use or_particle_model::rules::EvolutionList;
 pub struct EffectInst {
     /// ⚠ Its timeline is dropped: the emitters hold what its events play.
     pub rule: PtxEffectRule<Gen8>,

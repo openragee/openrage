@@ -151,10 +151,10 @@ pub type NameBatch = Vec<(NameIndexCategory, String)>;
 pub fn names_in(payload: &DocPayload) -> NameBatch {
     match payload {
         DocPayload::Resource(or_io::Asset::Particles(list)) => {
-            effect_rule_names(or_particle::list::effect_rules(list).map(|e| &e.name))
+            effect_rule_names(or_particle_model::list::effect_rules(list).map(|e| &e.name))
         }
         DocPayload::Resource(or_io::Asset::ParticlesGen9(list)) => {
-            effect_rule_names(or_particle::list::effect_rules(list).map(|e| &e.name))
+            effect_rule_names(or_particle_model::list::effect_rules(list).map(|e| &e.name))
         }
         _ => NameBatch::new(),
     }

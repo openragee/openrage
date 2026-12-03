@@ -1,7 +1,7 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams, EmitSink};
 use crate::point::{PointBuffer, PointFlags};
 use glam::{Vec3, Vec4};
-use or_particle::behaviour::LiquidBehaviour;
+use or_particle_model::behaviour::LiquidBehaviour;
 use std::sync::Mutex;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LiquidEmit {

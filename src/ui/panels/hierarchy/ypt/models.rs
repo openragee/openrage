@@ -2,7 +2,7 @@ use super::*;
 use crate::state::particle_target::ParticleTarget;
 use or_io::gta5::drawable::RmcDrawable;
 use or_io::gta5::particle::{PtxDrawable, PtxFxList};
-use or_particle::list;
+use or_particle_model::list;
 
 pub(super) fn ypt_section_models<T: ParticleTarget>(
     ui: &mut egui::Ui,

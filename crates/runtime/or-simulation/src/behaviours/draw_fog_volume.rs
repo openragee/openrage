@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::PointBuffer;
 use crate::sinks::{FogLighting, FogVolumeInfo};
 use glam::{Vec3, Vec4};
-use or_particle::behaviour::FogVolumeBehaviour;
+use or_particle_model::behaviour::FogVolumeBehaviour;
 #[derive(Debug, Clone)]
 pub struct DrawFogVolume {
     pub data: FogVolumeBehaviour,

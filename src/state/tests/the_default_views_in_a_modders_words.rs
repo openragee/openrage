@@ -109,7 +109,7 @@ fn geometry_selections(state: &AppState, id: DocumentId) -> Vec<SelectionKey> {
             })
             .into_iter()
             .collect(),
-        Asset::Particles(list) => or_particle::list::models(list)
+        Asset::Particles(list) => or_particle_model::list::models(list)
             .find_map(|(code, model)| {
                 let at = first_geometry(model)?;
                 Some(SelectionKey::dict_part(code, lod(at)))

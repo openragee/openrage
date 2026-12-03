@@ -417,7 +417,7 @@ not (
   | binary_id(=or-maps::what_the_interior_rules_say_of_the_install)
   | binary_id(=or-maps::what_the_rules_say_of_the_install)
   | binary_id(=or-media::bink_audio_matches_ffmpeg)
-  | binary_id(=or-particle::a_particle_list_edit_saves_and_reopens)
+  | binary_id(=or-particle-model::a_particle_list_edit_saves_and_reopens)
   | (binary_id(=or-particles) & (
       test(/^import::tests::/)
     ))

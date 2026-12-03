@@ -20,7 +20,7 @@ use crate::ui::panels::registry::ids;
 
 /// A `.ypt` that holds the effects `effects`, each firing one emitter rule and one particle rule of its own.
 pub(super) fn a_ypt(name: &str, effects: &[&str]) -> Vec<u8> {
-    or_particle::sample::list_of(name, effects)
+    or_particle_model::sample::list_of(name, effects)
 }
 
 /// Draw frames, polling what the workers left and the loads and saves the window finishes between frames, until `done`.

@@ -395,8 +395,8 @@ fn event_mut<T: ParticleTarget>(
     effect_idx: usize,
     event_idx: usize,
 ) -> Option<&mut PtxEventEmitter<T>> {
-    let effect = or_particle::list::effect_rules_mut(asset).nth(effect_idx)?;
-    or_particle::list::events_mut(effect).nth(event_idx)
+    let effect = or_particle_model::list::effect_rules_mut(asset).nth(effect_idx)?;
+    or_particle_model::list::events_mut(effect).nth(event_idx)
 }
 
 fn next_unique_name<'a>(base: &str, existing: impl Iterator<Item = &'a str>) -> String {

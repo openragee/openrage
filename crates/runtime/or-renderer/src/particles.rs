@@ -41,8 +41,8 @@ impl ParticleBlendMode {
         Self::Screen,
     ];
 
-    pub fn from_core(mode: or_particle::rules::BlendMode) -> Self {
-        use or_particle::rules::BlendMode as B;
+    pub fn from_core(mode: or_particle_model::rules::BlendMode) -> Self {
+        use or_particle_model::rules::BlendMode as B;
         match mode {
             B::Alpha => Self::Alpha,
             B::Additive => Self::Additive,

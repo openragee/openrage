@@ -3,7 +3,7 @@ use crate::state::textures::Texture;
 use or_io::codec::mesh::VertexSource;
 use or_io::decl::{Gen8, Gen9};
 use or_io::gta5::PtxFxList;
-use or_particle::list;
+use or_particle_model::list;
 
 /// What the Inspector states of a model's shader, which each target lays out its own way.
 pub(super) trait ShaderRows: ParticleTarget {

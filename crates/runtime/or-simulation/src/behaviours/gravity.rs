@@ -1,7 +1,7 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
 use glam::Vec3;
-use or_particle::behaviour::GravityBehaviour;
+use or_particle_model::behaviour::GravityBehaviour;
 #[derive(Debug, Clone)]
 pub struct Gravity {
     pub data: GravityBehaviour,

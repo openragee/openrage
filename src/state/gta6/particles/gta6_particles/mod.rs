@@ -64,7 +64,7 @@ pub(in crate::state) fn opened(
     let (virtual_section, physical) = resource.sections(bytes);
     let list = read_particle_effects(virtual_section, Some(physical)).ok()?;
     let mut ypt = as_ypt(&list);
-    or_particle::list::canonical(&mut ypt);
+    or_particle_model::list::canonical(&mut ypt);
     scanned(particles).insert(path.to_path_buf(), Arc::new(lines(&list)));
     sprites::keep(particles, path, &list);
     spawners::keep(particles, path, &list);

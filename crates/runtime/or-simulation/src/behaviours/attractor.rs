@@ -2,7 +2,7 @@ use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::kfp::bias_value_kpd;
 use crate::point::{PointBuffer, PointFlags};
 use glam::{Vec3, Vec4};
-use or_particle::behaviour::AttractorBehaviour;
+use or_particle_model::behaviour::AttractorBehaviour;
 #[derive(Debug, Clone)]
 pub struct Attractor {
     pub data: AttractorBehaviour,

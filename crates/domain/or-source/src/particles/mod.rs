@@ -147,7 +147,7 @@ where
     if !refusals.is_empty() {
         return Err(refusals.into_iter().map(Problem::new).collect());
     }
-    or_particle::list::canonical(&mut list);
+    or_particle_model::list::canonical(&mut list);
 
     let origin = Origin {
         how: How::Extracted,
@@ -243,7 +243,7 @@ where
         ))]
     })?;
     let mut back = back;
-    or_particle::list::canonical(&mut back);
+    or_particle_model::list::canonical(&mut back);
     match first_difference(list, &back) {
         None => Ok(()),
         Some(what) => Err(vec![Problem::new(format!(
@@ -482,9 +482,9 @@ where
         .map_err(|e| vec![Problem::new(format!("the source does not compile: {e}"))])?;
     let mut after = PtxFxList::<T>::from_bytes(ypt)
         .map_err(|e| vec![Problem::new(format!("cannot read the list: {e}"))])?;
-    or_particle::list::canonical(&mut after);
+    or_particle_model::list::canonical(&mut after);
     let mut before = before;
-    or_particle::list::canonical(&mut before);
+    or_particle_model::list::canonical(&mut before);
     if first_difference(&before, &after).is_none() {
         return Ok(());
     }

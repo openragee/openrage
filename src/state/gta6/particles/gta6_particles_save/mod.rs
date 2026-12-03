@@ -16,7 +16,7 @@ use or_io::gta6::headerless::{
     remove_from_particle_effects, write_particle_effects, EffectRule, EmitterRule, Kfp, KfpEntry,
     ParticleEffects, SpawnedScalars,
 };
-use or_particle::list::{
+use or_particle_model::list::{
     canonical, effect_rules, effect_rules_mut, emitter_rules, events, events_mut, particle_rules,
 };
 

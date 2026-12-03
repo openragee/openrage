@@ -1,7 +1,7 @@
 use crate::behaviour::{order, BehaviourImpl, BehaviourParams};
 use crate::point::{PointBuffer, PointFlags};
 use or_io::gta5::particle::AlignmentMode;
-use or_particle::behaviour::DrawSpriteBehaviour;
+use or_particle_model::behaviour::DrawSpriteBehaviour;
 #[derive(Debug, Clone)]
 pub struct DrawSprite {
     pub data: DrawSpriteBehaviour,

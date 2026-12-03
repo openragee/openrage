@@ -59,7 +59,7 @@ use ytd::*;
 
 use or_io::codec::texture::GrcTextureFormat;
 use or_io::gta5::PhBoundAny;
-use or_particle::domain::PtxDomainShape;
+use or_particle_model::domain::PtxDomainShape;
 
 use crate::platform::file_dialogs;
 use crate::state::explorer::{self, SortKey, SortOrder};

@@ -3,7 +3,7 @@
 //! A record's text is an object of its members, and the members a document does not state are the ones the declaration holds only
 //! as runtime words, or that follow from the others: the lists naming a rule's behaviours (they follow from the classes), the map
 //! of an evolution list (it follows from the values it names), and the pointers an event or a spawner holds at a rule it names
-//! (they follow from the name, once the list is laid out with [`or_particle::list::canonical`]).
+//! (they follow from the name, once the list is laid out with [`or_particle_model::list::canonical`]).
 //!
 //! `mismatches` holds every record to the declaration: a member the declaration shows and neither list names is reported, and so is a
 //! name the declaration lacks.

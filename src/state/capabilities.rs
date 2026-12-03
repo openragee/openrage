@@ -624,7 +624,10 @@ use crate::ui::panels::inspector::rows as inspector;
 
 fn ypt_summary(payload: &DocPayload, _sel: SelectionKey) -> String {
     fn effects<T: or_io::gta5::DrawableTarget>(list: &or_io::gta5::PtxFxList<T>) -> String {
-        format!("{} effects", or_particle::list::effect_rules(list).count())
+        format!(
+            "{} effects",
+            or_particle_model::list::effect_rules(list).count()
+        )
     }
     match payload {
         DocPayload::Resource(or_io::Asset::Particles(list)) => effects(list),

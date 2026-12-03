@@ -66,7 +66,7 @@ pub fn fixture() -> Fixture {
         let guard = session.guard(&Address(OWN_SOURCE.to_owned()));
         store::add(OWN_SOURCE, "hd_a", pose, None, guard)
     };
-    let entry = or_worlds::by_id(or_world_gta5::TITLE).expect("GTA V is registered");
+    let entry = or_world_registry::by_id(or_world_gta5::TITLE).expect("GTA V is registered");
     assert!(entry.edits.is_some(), "the registry states GTA V's store");
     let op = |session: &dyn EditSession| {
         let at = child();

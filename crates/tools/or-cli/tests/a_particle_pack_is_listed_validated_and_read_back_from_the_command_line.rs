@@ -16,7 +16,7 @@ fn text(path: &Path) -> &str {
 
 /// A `.ypt` of one effect that fires one emitter rule and one particle rule.
 fn a_ypt(effect: &str) -> Vec<u8> {
-    or_particle::sample::list_of("fx_test", &[effect])
+    or_particle_model::sample::list_of("fx_test", &[effect])
 }
 
 /// A project with a particles content whose pack holds the file `fx_test`, which states the effect `effect`.

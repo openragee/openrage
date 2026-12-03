@@ -25,6 +25,6 @@ sha2.workspace = true
 tempfile.workspace = true
 or-test-support.workspace = true
 # The editor's calls that make the small lists the suites build sources from.
-or-particle.workspace = true
+or-particle-model.workspace = true
 # The mounted install the particle files are measured on.
 or-title.workspace = true

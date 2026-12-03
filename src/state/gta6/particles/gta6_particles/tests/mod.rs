@@ -164,7 +164,7 @@ fn list() -> ParticleEffects {
 fn an_unedited_gta_v_form_gives_the_gta_vi_list_back() {
     let stored = list();
     let mut ypt = as_ypt(&stored);
-    or_particle::list::canonical(&mut ypt);
+    or_particle_model::list::canonical(&mut ypt);
     let back = crate::state::gta6_particles_save::from_ypt(&stored, &ypt);
     assert_eq!(back, Ok(stored));
 }
@@ -172,10 +172,12 @@ fn an_unedited_gta_v_form_gives_the_gta_vi_list_back() {
 #[test]
 fn edits_of_the_shared_values_reach_the_gta_vi_list_and_any_other_is_refused() {
     use crate::state::gta6_particles_save::from_ypt;
-    use or_particle::list::{effect_rules_mut, emitter_rules_mut, events_mut, particle_rules_mut};
+    use or_particle_model::list::{
+        effect_rules_mut, emitter_rules_mut, events_mut, particle_rules_mut,
+    };
     let stored = list();
     let mut ypt = as_ypt(&stored);
-    or_particle::list::canonical(&mut ypt);
+    or_particle_model::list::canonical(&mut ypt);
     let effect = effect_rules_mut(&mut ypt).next().expect("an effect");
     effect.duration_max = 9.0;
     effect.sort_events_by_distance = Bool8::new(false);

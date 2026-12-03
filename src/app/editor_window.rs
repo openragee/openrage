@@ -91,6 +91,7 @@ impl App {
         let mut bridge =
             RenderBridge::new(gpu.device.clone(), gpu.queue.clone(), gpu.surface_format)
                 .with_instance(gpu.instance.clone())
+                .with_hardware_adapter(gpu.adapter.get_info().device_type != wgpu::DeviceType::Cpu)
                 .warm_thumbnails();
 
         bridge.set_game_pack_path(self.app_state.game_pack.root());
@@ -213,6 +214,7 @@ impl App {
         let mut bridge =
             RenderBridge::new(gpu.device.clone(), gpu.queue.clone(), gpu.surface_format)
                 .with_instance(gpu.instance.clone())
+                .with_hardware_adapter(gpu.adapter.get_info().device_type != wgpu::DeviceType::Cpu)
                 .warm_thumbnails();
         bridge.set_game_pack_path(self.app_state.game_pack.root());
         bridge.set_mode(or_renderer::ShadingMode::Material);

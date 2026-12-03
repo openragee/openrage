@@ -164,11 +164,11 @@ impl RenderBridge {
         &mut self,
         key: crate::render::thumbnails::ThumbKey,
     ) -> Option<&crate::render::thumbnails::Thumbnail> {
-        self.thumbnails.get(&key)
+        self.photo.thumbnails.get(&key)
     }
 
     pub fn request_thumbnail(&mut self, key: crate::render::thumbnails::ThumbKey) {
-        self.thumbnails.request(key);
+        self.photo.thumbnails.request(key);
     }
 
     /// Ask for a tile of geometry no open document holds, such as a model inside an archive.
@@ -177,11 +177,11 @@ impl RenderBridge {
         key: crate::render::thumbnails::ThumbKey,
         uploads: Vec<MeshUpload>,
     ) {
-        self.thumbnails.request_with(key, uploads);
+        self.photo.thumbnails.request_with(key, uploads);
     }
 
     pub fn thumbnail_pending(&self, key: crate::render::thumbnails::ThumbKey) -> bool {
-        self.thumbnails.is_pending(&key)
+        self.photo.thumbnails.is_pending(&key)
     }
 
     pub fn thumbnail_key(
@@ -190,7 +190,7 @@ impl RenderBridge {
         doc: &crate::state::Document,
         selection: crate::state::SelectionKey,
     ) -> crate::render::thumbnails::ThumbKey {
-        crate::render::thumbnails::ThumbKey::of(doc, selection).drawn_by(state, self.mode)
+        crate::render::thumbnails::ThumbKey::of(doc, selection).drawn_by(state, self.frame.mode)
     }
 
     pub fn forget_document_thumbnails(
@@ -198,13 +198,13 @@ impl RenderBridge {
         doc: DocumentId,
         egui_renderer: &mut egui_wgpu::Renderer,
     ) {
-        self.thumbnails.forget_document(doc, egui_renderer);
+        self.photo.thumbnails.forget_document(doc, egui_renderer);
     }
 
     /// Starts building the thumbnails' renderer on a worker, which the first model otherwise builds on its frame.
     pub fn warm_thumbnails(mut self) -> Self {
         let (device, queue) = (self.device.clone(), self.queue.clone());
-        self.thumbnails.warm(device, queue);
+        self.photo.thumbnails.warm(device, queue);
         self
     }
 
@@ -216,15 +216,15 @@ impl RenderBridge {
     ) {
         use crate::render::thumbnails::{camera_for, geometry_for, tile_mode, Thumbnail};
 
-        if !self.thumbnails.has_pending() {
+        if !self.photo.thumbnails.has_pending() {
             return;
         }
         let device = self.device.clone();
         let queue = self.queue.clone();
-        let mode = tile_mode(self.mode);
+        let mode = tile_mode(self.frame.mode);
 
         let (lod, channel) = (state.preview_scene.lod, state.preview_scene.debug_channel);
-        let next = self.thumbnails.next_to_draw(|key| {
+        let next = self.photo.thumbnails.next_to_draw(|key| {
             let payload = &state.document(key.doc)?.payload;
             crate::render::meshes::tile_job(payload, key.selection, lod, channel)
         });
@@ -241,19 +241,21 @@ impl RenderBridge {
             let triangles: usize = uploads.iter().map(|u| u.indices.len() / 3).sum();
 
             let Some(camera) = camera_for(&uploads) else {
-                self.thumbnails
+                self.photo
+                    .thumbnails
                     .insert(key, Thumbnail::empty(), egui_renderer);
                 return;
             };
 
             let draws = self.upload_meshes(&uploads, state, Some(key.selection));
             let texture = self
+                .photo
                 .thumbnails
                 .render_one(&device, &queue, encoder, draws, &camera, mode);
             let view = texture.create_view(&Default::default());
             let id =
                 egui_renderer.register_native_texture(&device, &view, wgpu::FilterMode::Linear);
-            self.thumbnails.insert(
+            self.photo.thumbnails.insert(
                 key,
                 Thumbnail::rendered(id, triangles, texture),
                 egui_renderer,
@@ -267,14 +269,14 @@ impl RenderBridge {
     pub fn prepare_gta6(&mut self, state: &mut AppState, px: u32) -> bool {
         self.set_desired_size(px, px);
         self.renderer.resize(&self.device, px, px);
-        self.mode = ShadingMode::Shaded;
+        self.frame.mode = ShadingMode::Shaded;
         self.refresh_game_scene(state);
-        let report = self.game_scene_report.as_ref();
+        let report = self.game_scene.report.as_ref();
         let translated = matches!(report.and_then(|r| r.gta6.as_ref()), Some((false, _)));
         translated
-            && self.gta6_building.is_none()
-            && !self.gta6_decoding
-            && self.gta6_fallback.is_empty()
+            && self.gta6.building.is_none()
+            && !self.gta6.decoding
+            && self.gta6.fallback.is_empty()
     }
 
     /// Render only the active GTA VI scene's deferred G-buffer targets (skipping shadow map,
@@ -282,14 +284,14 @@ impl RenderBridge {
     pub fn render_gta6_targets_only(&mut self, state: &mut AppState, px: u32) {
         self.begin_frame();
         self.set_desired_size(px, px);
-        self.mode = ShadingMode::Shaded;
-        self.camera = state.step_viewport_camera(self.inputs).clone();
+        self.frame.mode = ShadingMode::Shaded;
+        self.frame.camera = state.step_viewport_camera(self.frame.inputs).clone();
         self.renderer.resize(&self.device, px, px);
         self.refresh_day(state);
         self.refresh_key_light(state);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.renderer
-            .render_gta6_targets_only(&mut encoder, &self.queue, &self.camera);
+            .render_gta6_targets_only(&mut encoder, &self.queue, &self.frame.camera);
         self.queue.submit(std::iter::once(encoder.finish()));
     }
 
@@ -317,7 +319,7 @@ impl RenderBridge {
     }
 
     /// Whether the active GTA VI scene has fallback Material surfaces (or no meshlet scene) that
-    /// need textured `cached_mesh_draws`.
+    /// need textured `mesh_draws`.
     pub fn gta6_needs_material_meshes(&self) -> bool {
         self.renderer
             .gta6_scene()
@@ -326,17 +328,17 @@ impl RenderBridge {
 
     /// Whether Material fallback textures are still decoding in `material_maps`.
     pub fn material_maps_waiting(&self) -> bool {
-        !self.maps_waiting.is_empty()
+        !self.doc_cache.maps_waiting.is_empty()
     }
 
     fn ensure_photo_readback(&mut self, px: u32) -> &(u32, wgpu::Buffer, wgpu::Buffer) {
-        let needs = !matches!(self.photo_readback, Some((held, _, _)) if held == px);
+        let needs = !matches!(self.photo.readback, Some((held, _, _)) if held == px);
         if needs {
             let a = crate::render::read_back::staging_buffer(&self.device, px, px);
             let b = crate::render::read_back::staging_buffer(&self.device, px, px);
-            self.photo_readback = Some((px, a, b));
+            self.photo.readback = Some((px, a, b));
         }
-        self.photo_readback.as_ref().unwrap()
+        self.photo.readback.as_ref().unwrap()
     }
 
     /// Render the prepared GTA VI Shaded scene and read back `(picture, whole)` in the minimum
@@ -353,12 +355,12 @@ impl RenderBridge {
                 self.refresh_meshes(state);
                 self.refresh_skinning(state);
             } else if ground && !forward_pair {
-                // Only `ShadingMode::Solid` uses `cached_mesh_draws` here; skip Material texture decode.
+                // Only `ShadingMode::Solid` uses `mesh_draws` here; skip Material texture decode.
                 self.refresh_meshes_untextured(state);
                 self.refresh_skinning(state);
             } else {
-                self.cached_mesh_draws.clear();
-                self.cached_mesh_uploads.clear();
+                self.doc_cache.mesh_draws.clear();
+                self.doc_cache.mesh_uploads.clear();
             }
         });
 
@@ -369,13 +371,13 @@ impl RenderBridge {
             // Submission 1: lit scene with ground shadow -> buf_whole.
             self.begin_frame();
             self.set_desired_size(px, px);
-            self.mode = ShadingMode::Shaded;
+            self.frame.mode = ShadingMode::Shaded;
             let mut enc_whole = self.device.create_command_encoder(&Default::default());
             crate::photo::timing::time("12b cap: end_frame", || {
                 self.end_frame(&mut enc_whole, state);
             });
             {
-                let (_, buf_whole, _) = self.photo_readback.as_ref().unwrap();
+                let (_, buf_whole, _) = self.photo.readback.as_ref().unwrap();
                 crate::render::read_back::encode_copy(
                     &mut enc_whole,
                     self.renderer.colour_texture(),
@@ -393,14 +395,14 @@ impl RenderBridge {
             state.drivers.world_background.ground = false;
             self.begin_frame();
             self.set_desired_size(px, px);
-            self.mode = ShadingMode::Shaded;
+            self.frame.mode = ShadingMode::Shaded;
             let mut enc_pic = self.device.create_command_encoder(&Default::default());
             crate::photo::timing::time("12b cap: end_frame", || {
                 self.end_frame(&mut enc_pic, state);
             });
             state.drivers.world_background.ground = was;
             {
-                let (_, _, buf_pic) = self.photo_readback.as_ref().unwrap();
+                let (_, _, buf_pic) = self.photo.readback.as_ref().unwrap();
                 crate::render::read_back::encode_copy(
                     &mut enc_pic,
                     self.renderer.colour_texture(),
@@ -418,7 +420,7 @@ impl RenderBridge {
             }) {
                 return Err(format!("the readback was refused: {error}"));
             }
-            let (_, buf_whole, buf_pic) = self.photo_readback.as_ref().unwrap();
+            let (_, buf_whole, buf_pic) = self.photo.readback.as_ref().unwrap();
             let mut imgs = crate::photo::timing::time("12e cap: map_and_read", || {
                 crate::render::read_back::map_and_read(
                     &self.device,
@@ -438,13 +440,13 @@ impl RenderBridge {
         // Single submission: lit scene -> buf_whole, and optional Solid silhouette -> buf_solid.
         self.begin_frame();
         self.set_desired_size(px, px);
-        self.mode = ShadingMode::Shaded;
+        self.frame.mode = ShadingMode::Shaded;
         let mut encoder = self.device.create_command_encoder(&Default::default());
         crate::photo::timing::time("12b cap: end_frame", || {
             self.end_frame(&mut encoder, state);
         });
         {
-            let (_, buf_whole, _) = self.photo_readback.as_ref().unwrap();
+            let (_, buf_whole, _) = self.photo.readback.as_ref().unwrap();
             crate::render::read_back::encode_copy(
                 &mut encoder,
                 self.renderer.colour_texture(),
@@ -454,10 +456,10 @@ impl RenderBridge {
             );
         }
         if ground {
-            let camera = self.camera.clone();
+            let camera = self.frame.camera.clone();
             self.renderer
                 .render(&mut encoder, &self.queue, &camera, ShadingMode::Solid);
-            let (_, _, buf_solid) = self.photo_readback.as_ref().unwrap();
+            let (_, _, buf_solid) = self.photo.readback.as_ref().unwrap();
             crate::render::read_back::encode_copy(
                 &mut encoder,
                 self.renderer.colour_texture(),
@@ -474,7 +476,7 @@ impl RenderBridge {
         {
             return Err(format!("the readback was refused: {error}"));
         }
-        let (_, buf_whole, buf_solid) = self.photo_readback.as_ref().unwrap();
+        let (_, buf_whole, buf_solid) = self.photo.readback.as_ref().unwrap();
         let (mut whole, covered) =
             crate::photo::timing::time("12e cap: map_and_read", || -> Result<_, String> {
                 if ground {
@@ -547,13 +549,13 @@ impl RenderBridge {
         self.renderer.resize(&self.device, px, px);
         self.renderer.set_background([0.0; 4]);
         self.renderer.set_meshes(draws);
-        let colour = match (game, self.game_pack.clone()) {
+        let colour = match (game, self.game_scene.pack.clone()) {
             (Some(surfaces), Some(pack)) if !surfaces.is_empty() => {
                 // A pass the device refuses is reported by its error scope and not by a panic
                 let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
                 let scene = crate::photo::timing::time("30 prepare game scene", || {
                     MeshScene::prepare_with(
-                        &mut self.game_pipelines,
+                        &mut self.game_scene.pipelines,
                         &self.device,
                         &self.queue,
                         &pack,
@@ -562,7 +564,7 @@ impl RenderBridge {
                     )
                 });
                 if let Some(error) = pollster::block_on(validation.pop()) {
-                    self.game_pipelines = Default::default();
+                    self.game_scene.pipelines = Default::default();
                     return Err(format!("the game's passes did not prepare: {error}"));
                 }
                 self.renderer.set_game_scene(Some(scene));
@@ -685,7 +687,7 @@ impl RenderBridge {
                 let (group, _) = texture_upload::upload_rgba(
                     &self.device,
                     &self.queue,
-                    &self.material_bgl,
+                    &self.frame.material_bgl,
                     (image.width, image.height),
                     &rgba,
                     image.srgb,

@@ -103,7 +103,11 @@ pub(super) fn targets(
     let mut encoder = device.create_command_encoder(&Default::default());
     renderer.render(&mut encoder, queue, camera, ShadingMode::Shaded);
     queue.submit([encoder.finish()]);
-    let frame = renderer.deferred.as_ref().expect("the frame's passes");
+    let frame = renderer
+        .deferred
+        .frame
+        .as_ref()
+        .expect("the frame's passes");
     let read = |texture: &wgpu::Texture| {
         let format = crate::game_shaders::deferred::GBUFFER_FORMAT;
         crate::game_shaders::frame::read_back(device, queue, texture, format, SIDE).bytes

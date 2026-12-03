@@ -242,7 +242,7 @@ impl RenderBridge {
 
     /// Whether a frame of the world on screen can be drawn by the game's own programs: its panel offers it and a pack of them is read.
     pub fn world_shaded_drawable(&self) -> bool {
-        self.world.shaded_offered && self.game_pack.is_some()
+        self.world.shaded_offered && self.game_scene.pack.is_some()
     }
 
     /// Whether the world is drawn in Shaded this frame: a person chose it and it can be.
@@ -281,7 +281,7 @@ impl RenderBridge {
 
     /// Make the frame of the game's own programs ready for a world where `shaded`, with no drawable's surfaces in it, and give it back to a drawable's viewport where not.
     pub(super) fn frame_world_shaded(&mut self, shaded: bool) {
-        let pack = self.game_pack.clone().filter(|_| shaded);
+        let pack = self.game_scene.pack.clone().filter(|_| shaded);
         let Some(pack) = pack else {
             if self.world.shaded_for.take().is_some() {
                 self.renderer.set_world_pack(&self.device, None);
@@ -290,8 +290,8 @@ impl RenderBridge {
             return;
         };
         // ⚠ A drawable's viewport drawn in the same frame prepares its own surfaces into the one frame of the game's programs: they are no part of a world, and the frame is made empty again.
-        let of_a_drawable = self.game_scene_key.is_some() || self.held.game_key.is_some();
-        let made = self.world.shaded_for == Some(self.game_pack_epoch);
+        let of_a_drawable = self.game_scene.key.is_some() || self.dressed.held.game_key.is_some();
+        let made = self.world.shaded_for == Some(self.game_scene.pack_epoch);
         if made && self.renderer.has_deferred() && !of_a_drawable {
             return;
         }
@@ -303,7 +303,7 @@ impl RenderBridge {
         match made {
             Ok(_) => {
                 self.renderer.set_world_pack(&self.device, Some(pack));
-                self.world.shaded_for = Some(self.game_pack_epoch);
+                self.world.shaded_for = Some(self.game_scene.pack_epoch);
             }
             Err(error) => {
                 tracing::warn!(%error, "the frame of the game's programs did not prepare, so the world is drawn in Material");
@@ -367,7 +367,7 @@ impl RenderBridge {
         self.world.frame += 1;
         // No program of GTA VI draws its world yet.
         self.frame_world_shaded(false);
-        self.mode = self.world_plain_mode();
+        self.frame.mode = self.world_plain_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = self.world_budgets();
         let mut viewer = crate::state::gta6_world::worldview::viewer();
@@ -391,7 +391,7 @@ impl RenderBridge {
         self.world.release_whole(viewer.reads_textures());
         self.world.cost.taking = taking.elapsed();
 
-        let (width, height) = self.desired_size;
+        let (width, height) = self.frame.desired_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         viewer.aspect = aspect;
         let selected = viewer.selected(&mut self.world.told);

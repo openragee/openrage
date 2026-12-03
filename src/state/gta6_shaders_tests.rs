@@ -132,6 +132,7 @@ fn input(source: ShaderSource, wanted: Vec<u32>) -> Input {
         shading: HashMap::new(),
         stages: Stages::default(),
         install: None,
+        hardware: false,
     }
 }
 
@@ -410,7 +411,7 @@ fn holding(slots: &[u32]) -> u32 {
 /// A request for `worn` as a frame makes it: the job [`request`] starts for it, run to its end by
 /// `translate` and taken into `s` as [`poll`] takes it. Whether it started one.
 fn looked_for(s: &mut Shaders, translate: &Told, worn: &[Worn]) -> bool {
-    let Some((input, wanted)) = asked(s, worn, || None) else {
+    let Some((input, wanted)) = asked(s, worn, || None, false) else {
         return false;
     };
     let found = work_with(translate, input, &Cancel::new(), &Progress::new());
@@ -555,4 +556,27 @@ fn a_refused_pass_gives_way_to_the_one_drawn_were_every_pass_translated() {
     assert_eq!(handed(&s, none, 0), Some(Err(why)));
     // No mesh stage is linked to a pixel stage that was refused.
     assert_eq!(told.passes.load(SeqCst), 1);
+}
+
+#[test]
+fn switching_hardware_adapter_flag_rebinds_previously_tried_effects() {
+    let dir = tempfile::tempdir().unwrap();
+    let passes: Listed = &[(b"M\x01\x02", b"P")];
+    let mut s = Shaders::default();
+    keep(
+        &mut s,
+        vec![Arc::new(shaded(dir.path(), &[("switch_t", passes)]))],
+    );
+    let hash = name_hash32(b"switch_t");
+    let worn = [(hash, holding(&[1, 2]))];
+    let told = Told::default();
+    assert!(looked_for(&mut s, &told, &worn));
+    // Asking again with the same adapter kind does not rebind.
+    assert!(asked(&mut s, &worn, || None, false).is_none());
+    // Switching to a hardware adapter clears prior bindings and passes `hardware = true`.
+    let (input, wanted) = asked(&mut s, &worn, || None, true)
+        .expect("switching adapter kind triggers a fresh translation");
+    assert!(input.hardware);
+    assert_eq!(wanted, worn);
+    assert!(s.shading.is_empty());
 }

@@ -32,19 +32,19 @@ impl RenderBridge {
     /// were read, where nothing else it was prepared from moved; whether it did, which makes `key`
     /// the scene's.
     pub(super) fn take_on_gta6_maps(&mut self, state: &AppState, key: MeshCacheKey) -> bool {
-        let Some(was) = self.game_scene_key else {
+        let Some(was) = self.game_scene.key else {
             return false;
         };
         let now = crate::render::gta6_maps::arrived();
-        let drawn = matches!(self.gta6_own, Some(Ok(_)));
-        if !drawn || !came_in(was, key, self.gta6_decoding, self.gta6_maps.seen, now) {
+        let drawn = matches!(self.gta6.own, Some(Ok(_)));
+        if !drawn || !came_in(was, key, self.gta6.decoding, self.gta6.maps.seen, now) {
             return false;
         }
         let Some(mut scene) = self.renderer.take_gta6_scene() else {
             return false;
         };
         // A map decoded from here on is taken on by a later frame.
-        self.gta6_maps.seen = now;
+        self.gta6.maps.seen = now;
         let read = crate::render::gta6_meshlets::meshlets(state);
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let rebound = match &read {
@@ -55,19 +55,19 @@ impl RenderBridge {
         self.renderer.set_gta6_scene(Some(scene));
         let (Some(Ok(meshlets)), Ok(Some(groups)), None) = (read, rebound, refused) else {
             // Not the surfaces the scene draws, or not bound: this frame prepares it from nothing.
-            self.game_scene_key = None;
+            self.game_scene.key = None;
             return false;
         };
-        self.game_scene_key = Some(key);
-        self.gta6_decoding = meshlets.decoding;
+        self.game_scene.key = Some(key);
+        self.gta6.decoding = meshlets.decoding;
         let decoding = meshlets.decoding;
         // A pass a worker still builds is bound with the maps in now.
-        if let Some(building) = self.gta6_building.as_mut() {
+        if let Some(building) = self.gta6.building.as_mut() {
             *building = meshlets;
         }
         if groups > 0 {
-            self.gta6_maps.late += 1;
-            let elapsed = self.gta6_since.map(|(_, since, ..)| since.elapsed());
+            self.gta6.maps.late += 1;
+            let elapsed = self.gta6.since.map(|(_, since, ..)| since.elapsed());
             tracing::debug!(
                 groups,
                 ?elapsed,
@@ -80,14 +80,14 @@ impl RenderBridge {
 
     /// Say once, with the time since Shaded was asked, that the active GTA VI drawable's maps are all bound, unless one is `decoding`.
     pub(super) fn said_all_in(&mut self, decoding: bool) {
-        if decoding || std::mem::replace(&mut self.gta6_maps.all_in, true) {
+        if decoding || std::mem::replace(&mut self.gta6.maps.all_in, true) {
             return;
         }
-        let elapsed = self.gta6_since.map(|(_, since, ..)| since.elapsed());
+        let elapsed = self.gta6.since.map(|(_, since, ..)| since.elapsed());
         tracing::info!(
             ?elapsed,
-            late = self.gta6_maps.late,
-            prepares = self.gta6_maps.prepares,
+            late = self.gta6.maps.late,
+            prepares = self.gta6.maps.prepares,
             "a GTA VI drawable's last map was bound"
         );
     }

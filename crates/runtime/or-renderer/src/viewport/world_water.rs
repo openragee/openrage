@@ -33,7 +33,7 @@ impl ViewportRenderer {
         lighting: Option<&Lighting>,
     ) -> Option<BTreeMap<&'static str, Vec<f32>>> {
         let given = self.world.sea_given()?;
-        let day = self.day.as_ref();
+        let day = self.env.day.as_ref();
         let cycle = cycle_water(&|name, default| {
             day.map_or(default, |day| day.keyframe.get_or(name, default))
         });
@@ -43,7 +43,7 @@ impl ViewportRenderer {
             &cycle,
             lighting,
             (
-                self.game_seconds.unwrap_or(0.0),
+                self.env.game_seconds.unwrap_or(0.0),
                 day.map_or(12.0, |day| day.hours),
             ),
             (camera.near, camera.far),
@@ -53,7 +53,7 @@ impl ViewportRenderer {
 
     /// What the frame lends the water: how far the opaque surfaces lie, the map of the sky, and the map of the sun's shadow.
     fn lent_to_the_water(&self) -> Option<Lent> {
-        let frame = self.deferred.as_ref()?;
+        let frame = self.deferred.frame.as_ref()?;
         Some(Lent {
             depth: frame.passes.half_depth()?.clone(),
             reflection: frame.reflection.view().clone(),
@@ -69,7 +69,7 @@ impl ViewportRenderer {
     ) -> Vec<(u32, wgpu::TextureView)> {
         let lent = self.lent_to_the_water();
         let size = self.size();
-        let maps = &self.water_textures;
+        let maps = &self.env.water_textures;
         let Some(sea) = self.world.sea_made(device, queue, maps) else {
             return Vec::new();
         };
@@ -90,7 +90,7 @@ impl ViewportRenderer {
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         let seen = Frustum::of(camera.view_proj(aspect));
         let reach = camera.far.min(REACH);
-        let maps = &self.water_textures;
+        let maps = &self.env.water_textures;
         if let Some(sea) = self.world.sea_made(device, queue, maps) {
             let about = (&seen, camera.eye(), reach);
             sea.prepare(device, queue, view, size, lent, about);
@@ -135,7 +135,7 @@ impl ViewportRenderer {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth_view,
+                view: &self.targets.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: kept,
@@ -155,16 +155,16 @@ impl ViewportRenderer {
 
     /// Whether a frame lays the game's fog over the depth of a world: one drawn by the game's programs under a day, where the pack has the pass.
     pub fn world_fog_applied(&self) -> bool {
-        let passes = self.deferred.as_ref().map(|frame| &frame.passes);
+        let passes = self.deferred.frame.as_ref().map(|frame| &frame.passes);
         self.world.is_fed()
-            && self.day.is_some()
+            && self.env.day.is_some()
             && passes.is_some_and(|passes| passes.has_depth_fog())
     }
 
     /// Whether a frame of a world measures its exposure from its lit frame by the game's passes, and whether the game's composite pass maps it to the screen: both for a world drawn by the game's programs under a day, each where the pack has its passes.
     pub fn world_post_chain(&self) -> (bool, bool) {
-        let passes = self.deferred.as_ref().map(|frame| &frame.passes);
-        let of_a_world = self.world.is_fed() && self.day.is_some();
+        let passes = self.deferred.frame.as_ref().map(|frame| &frame.passes);
+        let of_a_world = self.world.is_fed() && self.env.day.is_some();
         (
             of_a_world && passes.is_some_and(|passes| passes.meters()),
             of_a_world && passes.is_some_and(|passes| passes.meters() && passes.composites()),
@@ -185,7 +185,7 @@ impl ViewportRenderer {
             FOG_PASS,
             &deferred.hdr,
             wgpu::LoadOp::Load,
-            &self.depth_view,
+            &self.targets.depth_view,
             None,
         );
         deferred.passes.record_depth_fog(&mut pass);

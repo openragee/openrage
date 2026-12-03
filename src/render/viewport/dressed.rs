@@ -98,12 +98,12 @@ impl RenderBridge {
         scene: Option<&DressedScene>,
         channel: Option<DebugChannel>,
     ) {
-        self.mesh_cache_key = None;
-        self.cached_mesh_uploads.clear();
+        self.doc_cache.mesh_key = None;
+        self.doc_cache.mesh_uploads.clear();
         let Some(scene) = scene else {
-            self.cached_mesh_draws.clear();
-            self.dressed_key = None;
-            self.held = Held::default();
+            self.doc_cache.mesh_draws.clear();
+            self.dressed.key = None;
+            self.dressed.held = Held::default();
             return;
         };
         // ⚠ The channel is part of what is drawn: its colours are packed into the vertices.
@@ -111,10 +111,10 @@ impl RenderBridge {
             ^ channel
                 .map_or(0, |c| 1 + c.channel() as u64)
                 .rotate_left(48);
-        if self.dressed_key == Some(key) {
+        if self.dressed.key == Some(key) {
             return;
         }
-        self.dressed_key = Some(key);
+        self.dressed.key = Some(key);
         let mut draws = Vec::new();
         let mut held = Held {
             channel,
@@ -135,20 +135,20 @@ impl RenderBridge {
             }
         }
         // A texture no part draws with any more is let go of, so reading one again does not grow the cache.
-        self.dressed_textures.retain(|id, _| kept.contains(id));
-        self.cached_mesh_draws = draws;
-        self.held = held;
-        self.skinned_revision = None;
+        self.dressed.textures.retain(|id, _| kept.contains(id));
+        self.doc_cache.mesh_draws = draws;
+        self.dressed.held = held;
+        self.doc_cache.skinned_revision = None;
     }
 
     /// Put the skinned meshes of `scene` in the pose `skin` stands for, named by `revision`, or at rest for none; a pose already held is not written again.
     pub fn pose_dressed(&mut self, scene: &DressedScene, pose: Option<(u64, &[Mat4])>) {
         let wanted = pose.map(|(revision, _)| revision);
-        if self.held.pose == wanted {
+        if self.dressed.held.pose == wanted {
             return;
         }
-        self.held.pose = wanted;
-        for (at, &(part, mesh)) in self.held.meshes.iter().enumerate() {
+        self.dressed.held.pose = wanted;
+        for (at, &(part, mesh)) in self.dressed.held.meshes.iter().enumerate() {
             if !scene.is_skinned_mesh(part, mesh) {
                 continue;
             }
@@ -160,21 +160,21 @@ impl RenderBridge {
             let vertices = styled(
                 source,
                 posed.as_deref().unwrap_or(rest),
-                self.held.channel,
+                self.dressed.held.channel,
                 scene.aux(part, mesh),
             );
-            if let Some(draw) = self.cached_mesh_draws.get(at) {
+            if let Some(draw) = self.doc_cache.mesh_draws.get(at) {
                 self.queue
                     .write_buffer(&draw.vertex_buffer, 0, bytemuck::cast_slice(&vertices));
             }
-            self.held.vertices[at] = vertices;
+            self.dressed.held.vertices[at] = vertices;
         }
     }
 
     /// The edges of the dressed ped where it stands now, for the wireframe view.
     pub(super) fn dressed_wire_lines(&self) -> Vec<LineVertex> {
-        let at = |draw: usize, end: u32| self.held.vertices[draw][end as usize].position;
-        (self.held.edges.iter().enumerate())
+        let at = |draw: usize, end: u32| self.dressed.held.vertices[draw][end as usize].position;
+        (self.dressed.held.edges.iter().enumerate())
             .flat_map(|(draw, edges)| {
                 edges.iter().flat_map(move |[a, b]| {
                     [
@@ -215,7 +215,7 @@ impl RenderBridge {
                 draws.push(self.dressed_draw(&vertices, &geometry.indices, bind_group.clone()));
             }
         }
-        self.dressed_textures.retain(|id, _| kept.contains(id));
+        self.dressed.textures.retain(|id, _| kept.contains(id));
         self.shoot(draws, camera, px, alpha, game)
     }
 
@@ -227,19 +227,19 @@ impl RenderBridge {
     ) -> Option<Arc<wgpu::BindGroup>> {
         let diffuse = part.diffuse.as_ref()?;
         kept.insert(diffuse.id);
-        if let Some(held) = self.dressed_textures.get(&diffuse.id) {
+        if let Some(held) = self.dressed.textures.get(&diffuse.id) {
             return Some(held.clone());
         }
         let (group, _) = upload_rgba(
             &self.device,
             &self.queue,
-            &self.material_bgl,
+            &self.frame.material_bgl,
             (diffuse.width, diffuse.height),
             &diffuse.rgba,
             diffuse.srgb,
         );
         let group = Arc::new(group);
-        self.dressed_textures.insert(diffuse.id, group.clone());
+        self.dressed.textures.insert(diffuse.id, group.clone());
         Some(group)
     }
 
@@ -298,7 +298,7 @@ mod tests {
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
         assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
-        bridge.mode = ShadingMode::Shaded;
+        bridge.frame.mode = ShadingMode::Shaded;
         bridge.renderer.resize(&device, PX, PX);
         Some((device, bridge))
     }

@@ -118,3 +118,33 @@ fn a_function_of_a_choice_between_bare_floats_compiles_for_direct3d_12() {
     let compiled = dxc.compile(&written.source, &arguments);
     assert!(compiled.is_ok(), "{compiled:?}\n{}", written.source);
 }
+
+#[test]
+fn late_keep_in_updates_the_cache_folder_and_refusal_mark() {
+    let first = tempfile::tempdir().expect("first scratch folder");
+    let second = tempfile::tempdir().expect("second scratch folder");
+    let slot = FolderSlot::new();
+
+    // Reading before configuration leaves the slot open to a later `keep_in`.
+    assert_eq!(slot.folder(), None);
+    assert_eq!(slot.mark(), None);
+
+    slot.set(first.path().to_path_buf());
+    assert_eq!(slot.folder().as_deref(), Some(first.path()));
+    let first_mark = slot.mark_for(first.path(), "adapter 1.0", "dxc 1.8");
+    assert_eq!(first_mark.parent(), Some(first.path()));
+    assert_eq!(slot.mark().as_deref(), Some(first_mark.as_path()));
+
+    // Setting the same folder again keeps the cached mark intact.
+    slot.set(first.path().to_path_buf());
+    assert_eq!(slot.mark().as_deref(), Some(first_mark.as_path()));
+
+    // A later `keep_in` with a new folder takes effect and invalidates the previous mark.
+    slot.set(second.path().to_path_buf());
+    assert_eq!(slot.folder().as_deref(), Some(second.path()));
+    assert_eq!(slot.mark(), None);
+    let second_mark = slot.mark_for(second.path(), "adapter 1.0", "dxc 1.8");
+    assert_eq!(second_mark.parent(), Some(second.path()));
+    assert_ne!(second_mark, first_mark);
+    assert_eq!(slot.mark().as_deref(), Some(second_mark.as_path()));
+}

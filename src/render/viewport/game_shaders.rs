@@ -69,10 +69,10 @@ impl RenderBridge {
                 tracing::info!(root = %root.display(), effects = pack.manifest().effects.len(), "loaded the game shader pack");
                 let pack = Arc::new(pack);
                 self.renderer.set_game_pack(Some(pack.clone()));
-                self.game_pack = Some(pack);
-                self.game_pack_epoch = self.game_pack_epoch.wrapping_add(1);
+                self.game_scene.pack = Some(pack);
+                self.game_scene.pack_epoch = self.game_scene.pack_epoch.wrapping_add(1);
                 // What was built is for the pack that was read before
-                self.game_pipelines = Default::default();
+                self.game_scene.pipelines = Default::default();
                 self.renderer.reset_deferred_pipelines();
                 self.drop_game_scene();
                 true
@@ -92,11 +92,11 @@ impl RenderBridge {
             surfaces: scene.drawn(),
             meshlets: scene.meshlets(),
             waiting: scene.waiting.len(),
-            passes: self.gta6_pipelines.len(),
+            passes: self.gta6.pipelines.len(),
             casts: !scene.casts_no_shadow(),
             size: self.renderer.size(),
             made: scene.uploads(),
-            maps: self.gta6_maps,
+            maps: self.gta6.maps,
             rays: scene.traced_rays(),
             capped: scene.traced_capped(),
         })
@@ -137,12 +137,12 @@ impl RenderBridge {
     /// Forget every pass built of a GTA VI drawable's own programs and the scene made of them: the next frames build them again, with its maps decoded already.
     // ⚠ For a script's step, which times what a model waits for once its maps are in.
     pub fn rebuild_model_passes(&mut self) {
-        self.gta6_pipelines = gta6_pipelines();
+        self.gta6.pipelines = gta6_pipelines();
         self.renderer.set_gta6_scene(None);
-        self.game_scene_key = None;
-        self.gta6_since = None;
-        self.gta6_own = None;
-        self.gta6_building = None;
+        self.game_scene.key = None;
+        self.gta6.since = None;
+        self.gta6.own = None;
+        self.gta6.building = None;
     }
 
     /// Have the next frame of the active GTA VI drawable's own passes draw every pass again, whatever moved.
@@ -169,34 +169,31 @@ impl RenderBridge {
 
     /// Whether there is a pack of the game's shaders to draw with.
     pub fn game_shaders_available(&self) -> bool {
-        self.game_pack.is_some()
+        self.game_scene.pack.is_some()
     }
 
     /// What the last scene of the game's passes came to; `None` where there is none.
     pub fn game_scene_report(&self) -> Option<&GameSceneReport> {
-        self.game_scene_report.as_ref()
+        self.game_scene.report.as_ref()
     }
 
     /// Give the game's passes the pose the animation holds, which is by bone of the skeleton the surfaces were bound to, when it has changed.
     fn refresh_skin(&mut self, state: &AppState) {
         let key = (state.anim.skin_revision(), state.anim.skin_matrices.len());
-        if self.skin_key == Some(key) {
+        if self.game_scene.skin_key == Some(key) {
             return;
         }
-        self.skin_key = Some(key);
-        self.held.skin_key = None;
+        self.game_scene.skin_key = Some(key);
+        self.dressed.held.skin_key = None;
         self.renderer.set_skin(state.anim.skin_matrices.clone());
     }
 
     pub(super) fn drop_game_scene(&mut self) {
-        self.game_scene_key = None;
-        self.held.game_key = None;
-        self.decoded = Default::default();
-        self.game_scene_report = None;
-        self.gta6_own = None;
-        self.gta6_building = None;
-        self.gta6_decoding = false;
-        self.gta6_fallback.clear();
+        self.game_scene.key = None;
+        self.dressed.held.game_key = None;
+        self.game_scene.decoded = Default::default();
+        self.game_scene.report = None;
+        self.gta6.clear_scene();
         self.renderer.set_game_scene(None);
         self.renderer.set_gta6_scene(None);
         self.renderer.clear_deferred();
@@ -205,8 +202,8 @@ impl RenderBridge {
     /// Hand the renderer the stars, the moon's face and the water's maps of the install, when they were read again.
     pub(super) fn refresh_sky_textures(&mut self, state: &AppState) {
         let revision = state.clip_regions.sky_revision();
-        if self.sky_textures_of != revision {
-            self.sky_textures_of = revision;
+        if self.game_scene.sky_textures_of != revision {
+            self.game_scene.sky_textures_of = revision;
             self.renderer
                 .set_sky_textures((*state.clip_regions.sky_textures()).clone());
             self.renderer
@@ -217,8 +214,8 @@ impl RenderBridge {
     /// Prepare the active drawable for the game's own passes when the mode draws them, and again when what it is made from changes.
     pub fn refresh_game_scene(&mut self, state: &AppState) {
         self.refresh_sky_textures(state);
-        if self.mode != ShadingMode::Shaded {
-            if self.game_scene_key.is_some() {
+        if self.frame.mode != ShadingMode::Shaded {
+            if self.game_scene.key.is_some() {
                 self.drop_game_scene();
             }
             return;
@@ -230,25 +227,26 @@ impl RenderBridge {
             self.refresh_gta6_scene(state, doc, &hashes);
             return;
         }
-        if self.game_pack.is_none() {
+        if self.game_scene.pack.is_none() {
             // What a GTA VI drawable's programs drew is not this document's
-            if self.game_scene_key.is_some() {
+            if self.game_scene.key.is_some() {
                 self.drop_game_scene();
             }
             return;
         }
         self.refresh_skin(state);
-        let key = MeshCacheKey::of(state, doc, self.game_pack_epoch);
-        if self.game_scene_key == Some(key) && !self.renderer.deferred_needs_prepare() {
+        let key = MeshCacheKey::of(state, doc, self.game_scene.pack_epoch);
+        if self.game_scene.key == Some(key) && !self.renderer.deferred_needs_prepare() {
             return;
         }
-        self.game_scene_key = Some(key);
-        self.held.game_key = None;
-        let Some(surfaces) = crate::render::game_scene::surfaces_shown(state, &mut self.decoded)
+        self.game_scene.key = Some(key);
+        self.dressed.held.game_key = None;
+        let Some(surfaces) =
+            crate::render::game_scene::surfaces_shown(state, &mut self.game_scene.decoded)
         else {
             self.renderer.set_game_scene(None);
             self.renderer.clear_deferred();
-            self.game_scene_report = None;
+            self.game_scene.report = None;
             return;
         };
         self.prepare_game_surfaces(surfaces);
@@ -256,8 +254,8 @@ impl RenderBridge {
 
     /// The dressed ped for the game's own passes when the mode draws them, and again when what is worn changes; the ped stands at rest.
     pub fn refresh_dressed_game(&mut self, scene: Option<&crate::render::dressed::DressedScene>) {
-        if self.mode != ShadingMode::Shaded {
-            if self.held.game_key.take().is_some() {
+        if self.frame.mode != ShadingMode::Shaded {
+            if self.dressed.held.game_key.take().is_some() {
                 self.drop_game_scene();
             }
             return;
@@ -265,20 +263,20 @@ impl RenderBridge {
         let Some(scene) = scene else {
             return;
         };
-        if self.game_pack.is_none() {
+        if self.game_scene.pack.is_none() {
             return;
         }
-        let key = (scene.key, self.game_pack_epoch);
-        if self.held.game_key == Some(key) && !self.renderer.deferred_needs_prepare() {
+        let key = (scene.key, self.game_scene.pack_epoch);
+        if self.dressed.held.game_key == Some(key) && !self.renderer.deferred_needs_prepare() {
             return;
         }
-        self.held.game_key = Some(key);
-        self.game_scene_key = None;
+        self.dressed.held.game_key = Some(key);
+        self.game_scene.key = None;
         let surfaces = scene.shaded_surfaces();
         if surfaces.is_empty() {
             self.renderer.set_game_scene(None);
             self.renderer.clear_deferred();
-            self.game_scene_report = None;
+            self.game_scene.report = None;
             return;
         }
         self.prepare_game_surfaces(surfaces);
@@ -287,10 +285,10 @@ impl RenderBridge {
     /// Put the game's passes' ped in the pose `pose` stands for, numbered by its revision, or at rest for none; a pose already held is not written again.
     pub fn pose_dressed_game(&mut self, pose: Option<(u64, &[glam::Mat4])>) {
         let key = pose.map_or((0, 0), |(revision, skin)| (revision, skin.len()));
-        if self.held.skin_key == Some(key) {
+        if self.dressed.held.skin_key == Some(key) {
             return;
         }
-        self.held.skin_key = Some(key);
+        self.dressed.held.skin_key = Some(key);
         self.renderer
             .set_skin(pose.map(|(_, skin)| skin.to_vec()).unwrap_or_default());
     }
@@ -298,10 +296,10 @@ impl RenderBridge {
     /// Prepare `surfaces` for the game's own passes, lit by its deferred passes where the pack has them and by each pass alone where a pass will not build.
     fn prepare_game_surfaces(&mut self, surfaces: Vec<(Surface, Material)>) {
         // What a GTA VI drawable's own programs drew is not this scene's
-        if self.gta6_own.take().is_some() {
+        if self.gta6.own.take().is_some() {
             self.renderer.set_gta6_scene(None);
         }
-        let Some(pack) = &self.game_pack else {
+        let Some(pack) = &self.game_scene.pack else {
             return;
         };
         // The game's deferred passes light it where the pack has them; a pass the device refuses is reported by its error scope and not by a panic
@@ -312,7 +310,7 @@ impl RenderBridge {
         match (pollster::block_on(validation.pop()), deferred) {
             (None, Ok((drawn, left_out))) => {
                 self.renderer.set_game_scene(None);
-                self.game_scene_report = Some(GameSceneReport {
+                self.game_scene.report = Some(GameSceneReport {
                     drawn,
                     left_out,
                     gta6: None,
@@ -328,7 +326,7 @@ impl RenderBridge {
         }
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let scene = MeshScene::prepare_with(
-            &mut self.game_pipelines,
+            &mut self.game_scene.pipelines,
             &self.device,
             &self.queue,
             pack,
@@ -338,12 +336,12 @@ impl RenderBridge {
         if let Some(error) = pollster::block_on(validation.pop()) {
             tracing::warn!(%error, "the game's passes did not prepare");
             // A pipeline the device refused is not one to build the next scene with
-            self.game_pipelines = Default::default();
+            self.game_scene.pipelines = Default::default();
             self.renderer.set_game_scene(None);
-            self.game_scene_report = None;
+            self.game_scene.report = None;
             return;
         }
-        self.game_scene_report = Some(GameSceneReport {
+        self.game_scene.report = Some(GameSceneReport {
             drawn: scene.drawn(),
             left_out: scene
                 .skipped()
@@ -376,11 +374,15 @@ impl RenderBridge {
                     .find(|archive| archive.is_file())
             })
         };
-        gta6_shaders::request(&crate::render::gta6_meshlets::worn(state), install);
-        if self.gta6_since.is_none_or(|(of, ..)| of != doc) {
+        gta6_shaders::request(
+            &crate::render::gta6_meshlets::worn(state),
+            install,
+            self.gta6.hardware_adapter,
+        );
+        if self.gta6.since.is_none_or(|(of, ..)| of != doc) {
             tracing::info!(%doc, "Shaded was asked for a GTA VI drawable");
-            self.gta6_since = Some((doc, std::time::Instant::now(), false, false));
-            self.gta6_maps = Default::default();
+            self.gta6.since = Some((doc, std::time::Instant::now(), false, false));
+            self.gta6.maps = Default::default();
             crate::render::gta6_meshlets::start_decoding(state);
         }
         let running = gta6_shaders::running();
@@ -389,19 +391,23 @@ impl RenderBridge {
         // A map learnt or decoded since the scene was bound is bound where it is read
         self.take_on_gta6_maps(state, key);
         // The pack's passes drew without maps a worker decoded: prepared again once all are in
-        let fallen = &mut self.gta6_fallback;
+        let fallen = &mut self.gta6.fallback;
         if !fallen.is_empty() && crate::render::gta6_meshlets::all_in(fallen) {
             fallen.clear();
-            self.game_scene_key = None;
+            self.game_scene.key = None;
         }
-        let fresh = self.game_scene_key != Some(key);
-        let report = self.game_scene_report.as_ref();
+        let fresh = self.game_scene.key != Some(key);
+        let report = self.game_scene.report.as_ref();
         let was = report.and_then(|r| r.gta6.as_ref()).map(|(was, _)| *was);
-        let building = self.gta6_building.is_some();
+        let building = self.gta6.building.is_some();
         let devices = (&*self.device, &*self.queue);
         let traced = crate::render::gta6_trace::refresh(devices, self.renderer.gta6_scene(), state);
-        let lighting =
-            crate::render::gta6_frame_light::refresh(devices, self.renderer.gta6_scene(), install);
+        let lighting = crate::render::gta6_frame_light::refresh(
+            devices,
+            self.renderer.gta6_scene(),
+            install,
+            self.gta6.hardware_adapter,
+        );
         if !fresh && was == Some(running) && !building && !traced && !lighting {
             return;
         }
@@ -415,14 +421,14 @@ impl RenderBridge {
             }
             Some(kept) => kept,
             None => {
-                self.gta6_building = None;
-                self.gta6_decoding = false;
-                self.game_scene_key = Some(key);
-                self.held.game_key = None;
+                self.gta6.building = None;
+                self.gta6.decoding = false;
+                self.game_scene.key = Some(key);
+                self.dressed.held.game_key = None;
                 self.renderer.clear_deferred();
-                self.gta6_own = self.prepare_gta6_meshlets(state);
-                self.gta6_fallback.clear();
-                let fallback = match (&self.gta6_own, &pack) {
+                self.gta6.own = self.prepare_gta6_meshlets(state);
+                self.gta6.fallback.clear();
+                let fallback = match (&self.gta6.own, &pack) {
                     // Drawn by its own programs, it needs no pass of the pack; with no pack yet,
                     // there is none to prepare for
                     (Some(Ok(_)), _) | (_, None) => None,
@@ -434,7 +440,7 @@ impl RenderBridge {
                 };
                 match (&pack, fallback) {
                     (Some((_, pack)), Some(fallback)) => {
-                        self.gta6_fallback = fallback.decoding;
+                        self.gta6.fallback = fallback.decoding;
                         let (drawn, mut left_out) =
                             self.prepare_gta6_surfaces(pack, &fallback.surfaces);
                         left_out.extend(fallback.left_out);
@@ -448,12 +454,12 @@ impl RenderBridge {
             }
         };
         if let (Some(Ok(_)), Some((_, since, first, every))) =
-            (&self.gta6_own, self.gta6_since.as_mut())
+            (&self.gta6.own, self.gta6.since.as_mut())
         {
             if !std::mem::replace(first, true) {
                 tracing::info!(elapsed = ?since.elapsed(), "a GTA VI drawable's first frame by its own programs");
             }
-            if self.gta6_building.is_none() && !std::mem::replace(every, true) {
+            if self.gta6.building.is_none() && !std::mem::replace(every, true) {
                 tracing::info!(elapsed = ?since.elapsed(), "a GTA VI drawable's last surface by its own programs");
             }
         }
@@ -464,6 +470,7 @@ impl RenderBridge {
                 (&*self.device, &*self.queue),
                 self.renderer.gta6_scene(),
                 install,
+                self.gta6.hardware_adapter,
             );
         }
         let said = crate::render::gta6_shaded::said(
@@ -473,10 +480,10 @@ impl RenderBridge {
         );
         let by_cycles = crate::state::gta6_shaders::timecycle::timecycle(state)
             .is_some_and(|tables| super::gta6_day::lights(&tables, state.drivers.weather.state));
-        let said = crate::render::gta6_shaded::said_of_own(said, self.gta6_own.as_ref(), by_cycles);
+        let said = crate::render::gta6_shaded::said_of_own(said, self.gta6.own.as_ref(), by_cycles);
         let said = crate::render::gta6_trace::said(said);
         let said = crate::render::gta6_frame_light::said(said);
-        self.game_scene_report = Some(GameSceneReport {
+        self.game_scene.report = Some(GameSceneReport {
             drawn,
             left_out,
             gta6: Some((running, said)),
@@ -490,9 +497,9 @@ impl RenderBridge {
         read: impl FnOnce() -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
         kept: (usize, Vec<(String, String)>),
     ) -> (usize, Vec<(String, String)>) {
-        let drew = matches!(self.gta6_own, Some(Ok(_)));
-        self.gta6_own = self.prepare_gta6_meshlets_of(read);
-        match self.gta6_own {
+        let drew = matches!(self.gta6.own, Some(Ok(_)));
+        self.gta6.own = self.prepare_gta6_meshlets_of(read);
+        match self.gta6.own {
             Some(Ok(_)) => {
                 self.renderer.set_game_scene(None);
                 (0, Vec::new())
@@ -500,7 +507,7 @@ impl RenderBridge {
             // What some of its passes drew and none does now is prepared from nothing by the
             // next frame, as a drawable they never drew is
             _ if drew => {
-                self.game_scene_key = None;
+                self.game_scene.key = None;
                 kept
             }
             _ => kept,
@@ -524,12 +531,12 @@ impl RenderBridge {
     ) -> Option<Result<crate::render::gta6_shaded::Own, String>> {
         use or_renderer::game_shaders::meshlets::MeshletScene;
         // The drawable a worker builds for is the one asked about again, as it was read then
-        let meshlets = match self.gta6_building.take() {
+        let meshlets = match self.gta6.building.take() {
             Some(meshlets) => meshlets,
             None => {
                 self.renderer.set_gta6_scene(None);
                 // A map decoded from here on is bound by a later frame
-                self.gta6_maps.seen = crate::render::gta6_maps::arrived();
+                self.gta6.maps.seen = crate::render::gta6_maps::arrived();
                 match read()? {
                     Ok(meshlets) => meshlets,
                     Err(why) => return Some(Err(why)),
@@ -538,11 +545,11 @@ impl RenderBridge {
         };
         // A surface draws by its pass once it is built, a map still decoded as its blank
         // texel; the map is bound into the scene as it comes in
-        self.gta6_decoding = meshlets.decoding;
+        self.gta6.decoding = meshlets.decoding;
         // What some of its passes draw takes on the surfaces a worker has built the pass of
         // since, each alone: a prepare makes every buffer and texture of every surface anew, on
         // this thread
-        let live = match self.gta6_own {
+        let live = match self.gta6.own {
             Some(Ok(_)) => self.renderer.take_gta6_scene(),
             _ => None,
         };
@@ -551,8 +558,8 @@ impl RenderBridge {
         let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let started = std::time::Instant::now();
-        let built = self.gta6_pipelines.len();
-        let (device, queue, pipelines) = (&self.device, &self.queue, &mut self.gta6_pipelines);
+        let built = self.gta6.pipelines.len();
+        let (device, queue, pipelines) = (&self.device, &self.queue, &mut self.gta6.pipelines);
         let mut more = true;
         let anew = live.is_none();
         let scene = match live {
@@ -573,27 +580,27 @@ impl RenderBridge {
         };
         let refused = pollster::block_on(validation.pop());
         let refused = refused.or(pollster::block_on(internal.pop()));
-        self.gta6_maps.prepares += u32::from(anew && matches!(scene, Ok(Some(_))));
+        self.gta6.maps.prepares += u32::from(anew && matches!(scene, Ok(Some(_))));
         if more && !matches!(scene, Ok(None)) {
             tracing::info!(
                 elapsed = ?started.elapsed(),
                 surfaces = meshlets.surfaces.len(),
                 decoding = meshlets.decoding,
                 drawn = scene.as_ref().map_or(0, |scene| scene.as_ref().map_or(0, MeshletScene::drawn)),
-                passes = self.gta6_pipelines.len(),
+                passes = self.gta6.pipelines.len(),
                 "a GTA VI drawable's own passes were prepared"
             );
         }
-        if self.gta6_pipelines.len() > built {
+        if self.gta6.pipelines.len() > built {
             tracing::info!(
-                passes = self.gta6_pipelines.len() - built,
+                passes = self.gta6.pipelines.len() - built,
                 "a worker builds a GTA VI drawable's own passes"
             );
         }
         let building = tr!("a worker is still building its passes for this device");
         let own = match (scene, refused) {
             (Ok(None), None) => {
-                self.gta6_building = Some(meshlets);
+                self.gta6.building = Some(meshlets);
                 return Some(Err(building.to_string()));
             }
             (Ok(Some(mut scene)), None) => {
@@ -631,7 +638,7 @@ impl RenderBridge {
                 self.said_all_in(meshlets.decoding);
                 // The drawable is asked about again until every pass of its surfaces is built
                 if !scene.waiting.is_empty() {
-                    self.gta6_building = Some(meshlets);
+                    self.gta6.building = Some(meshlets);
                 }
                 scene.rest = rest;
                 self.renderer.set_gta6_scene(Some(scene));
@@ -641,7 +648,7 @@ impl RenderBridge {
             (_, Some(error)) => {
                 tracing::warn!(%error, "a GTA VI drawable's own programs did not prepare");
                 // A pipeline the device refused is not one to draw the next model with
-                self.gta6_pipelines = gta6_pipelines();
+                self.gta6.pipelines = gta6_pipelines();
                 Err(error.to_string())
             }
         };
@@ -660,7 +667,7 @@ impl RenderBridge {
     ) -> (usize, Vec<(String, String)>) {
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let scene = MeshScene::prepare_with(
-            &mut self.game_pipelines,
+            &mut self.game_scene.pipelines,
             &self.device,
             &self.queue,
             pack,
@@ -670,7 +677,7 @@ impl RenderBridge {
         if let Some(error) = pollster::block_on(validation.pop()) {
             tracing::warn!(%error, "the GTA VI programs' passes did not prepare");
             // A pipeline the device refused is not one to build the next scene with
-            self.game_pipelines = Default::default();
+            self.game_scene.pipelines = Default::default();
             self.renderer.set_game_scene(None);
             return (0, Vec::new());
         }

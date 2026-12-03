@@ -78,7 +78,7 @@ pub enum LoadingState {
 #[allow(clippy::large_enum_variant)]
 mod meta;
 
-pub use meta::{meta_schema, read_the_mined_names, MetaDocument};
+pub use meta::{meta_schema, MetaDocument};
 
 mod gta6_meta_names;
 

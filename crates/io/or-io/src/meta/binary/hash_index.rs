@@ -176,10 +176,14 @@ static INSTALLED_INDEX: OnceLock<HashIndex> = OnceLock::new();
 static PUBLIC_INDEX: OnceLock<HashIndex> = OnceLock::new();
 static CLEAN_INDEX: OnceLock<HashIndex> = OnceLock::new();
 static TITLE_INDEX: OnceLock<HashIndex> = OnceLock::new();
+static TITLE_PUBLIC_INDEX: OnceLock<HashIndex> = OnceLock::new();
 
 /// Whether any default hash index has already been built for this process.
 pub(crate) fn has_default_index() -> bool {
-    INSTALLED_INDEX.get().is_some() || PUBLIC_INDEX.get().is_some() || TITLE_INDEX.get().is_some()
+    INSTALLED_INDEX.get().is_some()
+        || PUBLIC_INDEX.get().is_some()
+        || TITLE_INDEX.get().is_some()
+        || TITLE_PUBLIC_INDEX.get().is_some()
 }
 
 /// The names the default library and [`crate::meta::binary::public_names`] give.
@@ -199,11 +203,18 @@ pub fn default_hash_index() -> &'static HashIndex {
     let installed = crate::meta::snapshot::installed();
     let title = crate::meta::snapshot::names_library().filter(|_| TITLE_NAMES.with(Cell::get));
     if let Some(title) = title {
-        return TITLE_INDEX.get_or_init(|| {
-            let mut index = HashIndex::from_library(title);
-            installed.into_iter().for_each(|l| index.add_library(l));
-            index.with_public_names().with_parser_names()
-        });
+        return match installed {
+            Some(library) => TITLE_INDEX.get_or_init(|| {
+                let mut index = HashIndex::from_library(title);
+                index.add_library(library);
+                index.with_public_names().with_parser_names()
+            }),
+            None => TITLE_PUBLIC_INDEX.get_or_init(|| {
+                HashIndex::from_library(title)
+                    .with_public_names()
+                    .with_parser_names()
+            }),
+        };
     }
     match installed {
         Some(library) => INSTALLED_INDEX.get_or_init(|| {

@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use or_renderer::game_shaders::mesh::{Material as GameMaterial, MeshScene, Surface};
-use or_renderer::game_shaders::pack::GamePack;
-use or_renderer::{LineVertex, MeshDraw, OrbitCamera, ShadingMode, ViewportRenderer};
+use or_renderer::{MeshDraw, OrbitCamera, ShadingMode, ViewportRenderer};
 use wgpu::util::DeviceExt;
 
 use crate::render::lines::{build_axes, build_grid, document_lines};
@@ -24,6 +23,7 @@ mod pick_gta6_bound;
 mod pick_lines;
 mod posing;
 mod retarget;
+mod state;
 mod texture_upload;
 mod usage;
 mod world;
@@ -31,6 +31,10 @@ mod world_lights;
 mod world_sea;
 
 use retarget::{anim_scene_signature, retarget_uploads};
+use state::{
+    DocumentMeshCache, DressedPedGpu, FrameState, GameSceneCache, Gta6MeshletState,
+    ParticleGpuCache, PhotoCaptureState,
+};
 
 pub(crate) use day::light_as_a_studio;
 pub(crate) use framing::bound_rows;
@@ -188,113 +192,16 @@ impl LinesCacheKey {
 pub struct RenderBridge {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
-
     renderer: ViewportRenderer,
-
-    thumbnails: crate::render::thumbnails::ThumbnailRenderer,
-
-    /// The active document's camera as of the last `end_frame`; the state owns it.
-    camera: OrbitCamera,
-
-    texture_id: Option<egui::TextureId>,
-    /// The view of the frame egui was last handed.
-    shown: Option<wgpu::TextureView>,
-
-    desired_size: (u32, u32),
-
-    lines: Vec<LineVertex>,
-    /// How many of `lines`, at their end, are bones and what plugins draw, which draw in front of the meshes.
-    bone_lines: usize,
-
-    cached_doc_lines: Vec<LineVertex>,
-    doc_lines_cache_key: Option<LinesCacheKey>,
-
-    mode: ShadingMode,
-
-    cached_mesh_draws: Vec<MeshDraw>,
-    offered_channels: Vec<crate::render::debug_channel::DebugChannel>,
-    /// What the last mesh build's palette retarget did, for a panel to report.
-    palette_retarget: Option<or_anim::PaletteRetarget>,
-    mesh_cache_key: Option<MeshCacheKey>,
-    cached_mesh_uploads: Vec<MeshUpload>,
-    skin_positions: Vec<[f32; 3]>,
-    skin_normals: Vec<[f32; 3]>,
-    /// The `skin_revision` of the pose `cached_mesh_uploads` hold.
-    skinned_revision: Option<u64>,
-    /// The game's shaders as a SPIR-V pack, which `ShadingMode::Shaded` draws with.
-    game_pack: Option<Arc<GamePack>>,
-    game_pack_epoch: u64,
-    /// The revision of the sky maps the renderer holds, which the install load moves when it reads them.
-    sky_textures_of: u64,
-    /// What the scene the viewport holds was prepared from.
-    game_scene_key: Option<MeshCacheKey>,
-    /// The pose the game's passes hold: its number and how many bones it has.
-    skin_key: Option<(u64, usize)>,
-    /// The textures the last game scene was made from, as decoded for it.
-    decoded: crate::render::game_scene::DecodedTextures,
-    game_scene_report: Option<GameSceneReport>,
-    /// How the active GTA VI drawable's own mesh and pixel programs came out: the surfaces they
-    /// draw and the bindings left at nought, or why it draws without them; `None` where they
-    /// were not tried.
-    gta6_own: Option<Result<crate::render::gta6_shaded::Own, String>>,
-    /// The pipelines of the game's passes built for this pack and this viewport, kept across the scenes an edit makes again.
-    game_pipelines: or_renderer::game_shaders::mesh::PipelineCache,
-    /// The passes of GTA VI's own programs built so far, kept across the models opened.
-    gta6_pipelines: or_renderer::game_shaders::meshlets::MeshletPipelines,
-    /// The active GTA VI drawable while a worker still builds a pass of its own programs: asked
-    /// for again each frame, and the surfaces of that pass drawn as Material until then.
-    gta6_building: Option<crate::render::gta6_meshlets::Meshlets>,
-    /// Whether a worker still decodes a map of the active GTA VI drawable: its surfaces draw with
-    /// the blank texel there, and it is read again once a map comes in.
-    gta6_decoding: bool,
-    /// The maps a worker still decodes for the active GTA VI drawable's surfaces the pack's passes
-    /// draw: they are prepared again once all are in.
-    gta6_fallback: Vec<u64>,
-    /// The GTA VI drawable Shaded was last asked for, since when, and whether its own programs
-    /// have drawn a surface of it since, and every surface they draw: how long a model takes to
-    /// each is said once.
-    gta6_since: Option<(crate::state::DocumentId, std::time::Instant, bool, bool)>,
-    /// What came of the active GTA VI drawable's maps since Shaded was asked for it.
-    gta6_maps: gta6_late_maps::LateMaps,
-    /// What the day the renderer holds was worked out from: the install's timecycle, the hour and the weather.
-    day_key: Option<(usize, u32, u32, crate::state::drivers::WeatherState)>,
-    /// What the day of a world drawn by the game's own programs was worked out for: the install's timecycle, the session's hour and its weather.
-    world_day_key: Option<(usize, u32, u64)>,
-
-    gpu_textures: crate::render::gpu_budget::GpuTextures<Arc<wgpu::BindGroup>>,
-    /// The maps of open packs a worker still read when the meshes were last built without them.
-    maps_waiting: Vec<(u64, bool)>,
-    /// The bytes of those maps the build of the meshes uploaded so far.
-    maps_uploaded: usize,
-    /// What the draws are, when they are the dressed ped's and not a document's.
-    dressed_key: Option<u64>,
-    /// The bind group of each texture the dressed ped is drawn with, by the id its pixels were given.
-    dressed_textures: std::collections::HashMap<u64, Arc<wgpu::BindGroup>>,
-    /// What the dressed ped's draws are made of, which a pose rewrites and the wireframe view draws.
-    held: dressed::Held,
-    cache_doc: Option<DocumentId>,
-    cache_selected_entry: Option<u32>,
-    texture_report: crate::state::TextureResolutionReport,
-    material_bgl: Arc<wgpu::BindGroupLayout>,
-
-    particle_textures: crate::render::particles::ParticleTextureCache,
-    model_meshes: crate::render::particle_models::ParticleModelMeshCache,
-
-    inputs: CameraInputs,
-
-    visible: bool,
-
+    frame: FrameState,
+    doc_cache: DocumentMeshCache,
+    game_scene: GameSceneCache,
+    gta6: Gta6MeshletState,
+    dressed: DressedPedGpu,
+    particles: ParticleGpuCache,
+    photo: PhotoCaptureState,
     /// The GTA VI world viewer's models on the device.
     world: world::WorldGpu,
-
-    /// What the device came from, which `with_instance` gives for wgpu to count its objects through.
-    instance: Option<wgpu::Instance>,
-
-    /// Set once the device is lost: nothing drawn on it after that is seen.
-    lost: Arc<std::sync::atomic::AtomicBool>,
-
-    /// Reusable staging buffers for headless photo readbacks `(px, primary, secondary)`.
-    photo_readback: Option<(u32, wgpu::Buffer, wgpu::Buffer)>,
 }
 
 impl RenderBridge {
@@ -312,65 +219,35 @@ impl RenderBridge {
             told.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         Self {
-            lost,
             device,
             queue,
             renderer,
-            thumbnails: crate::render::thumbnails::ThumbnailRenderer::new(colour_format),
-            camera: OrbitCamera::default(),
-            texture_id: None,
-            shown: None,
-            desired_size: (1, 1),
-            lines: Vec::new(),
-            bone_lines: 0,
-            cached_doc_lines: Vec::new(),
-            doc_lines_cache_key: None,
-            mode: ShadingMode::default(),
-            cached_mesh_draws: Vec::new(),
-            offered_channels: Vec::new(),
-            palette_retarget: None,
-            mesh_cache_key: None,
-            cached_mesh_uploads: Vec::new(),
-            skin_positions: Vec::new(),
-            skin_normals: Vec::new(),
-            skinned_revision: None,
-            game_pack: None,
-            game_pack_epoch: 0,
-            sky_textures_of: 0,
-            game_scene_key: None,
-            skin_key: None,
-            decoded: Default::default(),
-            game_scene_report: None,
-            gta6_own: None,
-            game_pipelines: Default::default(),
-            gta6_pipelines: game_shaders::gta6_pipelines(),
-            gta6_building: None,
-            gta6_decoding: false,
-            gta6_fallback: Vec::new(),
-            gta6_since: None,
-            gta6_maps: Default::default(),
-            day_key: None,
-            world_day_key: None,
-            maps_waiting: Vec::new(),
-            maps_uploaded: 0,
-            gpu_textures: crate::render::gpu_budget::GpuTextures::new(
-                crate::state::DEFAULT_GPU_TEXTURE_MIB as usize * 1024 * 1024,
-            ),
-            dressed_key: None,
-            dressed_textures: Default::default(),
-            held: Default::default(),
-            cache_doc: None,
-            cache_selected_entry: None,
-            texture_report: Default::default(),
-            material_bgl,
-            inputs: CameraInputs::default(),
-            visible: false,
+            frame: FrameState {
+                camera: OrbitCamera::default(),
+                inputs: CameraInputs::default(),
+                mode: ShadingMode::default(),
+                desired_size: (1, 1),
+                visible: false,
+                texture_id: None,
+                shown: None,
+                material_bgl,
+                instance: None,
+                lost,
+            },
+            doc_cache: DocumentMeshCache::new(),
+            game_scene: GameSceneCache::default(),
+            gta6: Gta6MeshletState::new(),
+            dressed: DressedPedGpu::default(),
+            particles: ParticleGpuCache::new(),
+            photo: PhotoCaptureState::new(colour_format),
             world: Default::default(),
-            instance: None,
-            particle_textures: crate::render::particles::ParticleTextureCache::new(),
-            model_meshes: crate::render::particle_models::ParticleModelMeshCache::new(),
-            photo_readback: None,
         }
+    }
+
+    /// Record whether this bridge's device runs on a hardware adapter rather than a software fallback.
+    pub(crate) fn with_hardware_adapter(mut self, hardware: bool) -> Self {
+        self.gta6.hardware_adapter = hardware;
+        self
     }
 
     /// The colour of the sun and of the ambient light the game's passes are lit by.
@@ -379,8 +256,8 @@ impl RenderBridge {
     }
 
     pub fn refresh_particles(&mut self, state: &mut AppState) {
-        let cam_eye = self.camera.eye();
-        let cam_forward = (self.camera.target - cam_eye).normalize_or(glam::Vec3::Z);
+        let cam_eye = self.frame.camera.eye();
+        let cam_forward = (self.frame.camera.target - cam_eye).normalize_or(glam::Vec3::Z);
         let world_up = or_renderer::OrbitCamera::WORLD_UP;
         let cam_right = cam_forward.cross(world_up).normalize_or(glam::Vec3::X);
         let cam_up = cam_right.cross(cam_forward).normalize_or(world_up);
@@ -409,14 +286,14 @@ impl RenderBridge {
             crate::render::particle_air::clear(&mut self.renderer);
             return;
         };
-        self.particle_textures.invalidate_for_doc(doc_id);
-        crate::render::particles::gta6::prime(&mut self.particle_textures, state, doc_id);
-        self.model_meshes.invalidate_for_doc(doc_id);
+        self.particles.textures.invalidate_for_doc(doc_id);
+        crate::render::particles::gta6::prime(&mut self.particles.textures, state, doc_id);
+        self.particles.model_meshes.invalidate_for_doc(doc_id);
 
         let clip_regions = state.clip_regions.table();
-        let retail_parity = matches!(self.mode, ShadingMode::Shaded);
+        let retail_parity = matches!(self.frame.mode, ShadingMode::Shaded);
         let batches = crate::render::particles::build_batches(
-            &mut self.particle_textures,
+            &mut self.particles.textures,
             Some(asset),
             &state.sim.manager,
             &clip_regions,
@@ -424,10 +301,10 @@ impl RenderBridge {
         );
         self.renderer.set_particle_batches(batches);
 
-        let camera_dir = (self.camera.target - self.camera.eye()).normalize_or_zero();
-        let camera_pos = self.camera.eye();
+        let camera_dir = (self.frame.camera.target - self.frame.camera.eye()).normalize_or_zero();
+        let camera_pos = self.frame.camera.eye();
         let trail_batches = crate::render::trails::build_trail_batches(
-            &mut self.particle_textures,
+            &mut self.particles.textures,
             Some(asset),
             &state.sim.manager,
             camera_dir,
@@ -437,11 +314,11 @@ impl RenderBridge {
         self.renderer.set_trail_batches(trail_batches);
 
         let model_batches = crate::render::particle_models::build_model_batches(
-            &mut self.model_meshes,
-            &mut self.particle_textures,
+            &mut self.particles.model_meshes,
+            &mut self.particles.textures,
             Some(asset),
             &state.sim.manager,
-            self.camera.eye(),
+            self.frame.camera.eye(),
             retail_parity,
         );
         self.renderer.set_model_batches(model_batches);
@@ -450,30 +327,30 @@ impl RenderBridge {
     }
 
     pub fn texture_id(&self) -> Option<egui::TextureId> {
-        self.texture_id
+        self.frame.texture_id
     }
 
     pub fn camera(&self) -> &OrbitCamera {
-        &self.camera
+        &self.frame.camera
     }
 
     pub fn mode(&self) -> ShadingMode {
-        self.mode
+        self.frame.mode
     }
 
     /// Whether the device this draws on is lost. Its owner draws nothing more on it: a painter
     /// that cannot write a buffer panics.
     pub fn device_lost(&self) -> bool {
-        self.lost.load(std::sync::atomic::Ordering::Relaxed)
+        self.frame.lost.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Every channel the meshes now on screen carry, in menu order.
     pub fn debug_channels(&self) -> &[crate::render::debug_channel::DebugChannel] {
-        &self.offered_channels
+        &self.doc_cache.offered_channels
     }
 
     pub fn debug_channels_available(&self) -> bool {
-        !self.offered_channels.is_empty()
+        !self.doc_cache.offered_channels.is_empty()
     }
 
     /// What the last mesh build's palette retarget did.
@@ -481,87 +358,99 @@ impl RenderBridge {
     /// `None` where no mesh carried the skeleton its palette indexes, which is
     /// a different answer from "nothing resolved".
     pub fn palette_retarget(&self) -> Option<&or_anim::PaletteRetarget> {
-        self.palette_retarget.as_ref()
+        self.doc_cache.palette_retarget.as_ref()
     }
 
     pub fn set_mode(&mut self, mode: ShadingMode) {
-        self.mode = mode;
+        self.frame.mode = mode;
     }
 
     pub fn push_inputs(&mut self, inputs: CameraInputs) {
-        self.inputs.merge(inputs);
+        self.frame.inputs.merge(inputs);
     }
 
     pub fn set_desired_size(&mut self, width: u32, height: u32) {
-        self.desired_size = (width.max(1), height.max(1));
-        self.visible = true;
+        self.frame.desired_size = (width.max(1), height.max(1));
+        self.frame.visible = true;
     }
 
     /// How many line vertices the last `refresh_lines` assembled.
     pub fn drawn_lines(&self) -> usize {
-        self.lines.len()
+        self.doc_cache.lines.len()
     }
 
     /// The line vertices the last `refresh_lines` assembled, in the order they are drawn.
     #[cfg(test)]
-    pub(crate) fn line_vertices(&self) -> &[LineVertex] {
-        &self.lines
+    pub(crate) fn line_vertices(&self) -> &[or_renderer::LineVertex] {
+        &self.doc_cache.lines
     }
 
     /// The mesh draws and line vertices the active document last built.
     pub fn document_geometry(&self) -> (usize, usize) {
-        (self.cached_mesh_draws.len(), self.cached_doc_lines.len())
+        (
+            self.doc_cache.mesh_draws.len(),
+            self.doc_cache.cached_doc_lines.len(),
+        )
     }
 
     pub fn begin_frame(&mut self) {
-        self.lines.clear();
-        self.inputs = CameraInputs::default();
-        self.visible = false;
+        self.doc_cache.lines.clear();
+        self.frame.inputs = CameraInputs::default();
+        self.frame.visible = false;
         self.world.shown = false;
         self.world.plain.shown = false;
         self.world.shaded_offered = false;
     }
 
     pub fn refresh_lines(&mut self, state: &AppState) {
-        self.lines.clear();
+        self.doc_cache.lines.clear();
         const GRID_CELLS: i32 = 10;
         const GRID_STEP: f32 = 1.0;
         if state.prefs.viewport.show_grid && state.active_workspace != crate::state::Workspace::Map
         {
-            self.lines.extend(build_grid(GRID_CELLS, GRID_STEP));
+            self.doc_cache
+                .lines
+                .extend(build_grid(GRID_CELLS, GRID_STEP));
         }
         // The dressed ped is a clothing preview: the garment is the strongest thing in it, so the modelling axes are left out there.
         if state.prefs.viewport.show_axis
             && state.active_workspace != crate::state::Workspace::Wardrobe
         {
             let half_extent = GRID_CELLS as f32 * GRID_STEP;
-            self.lines.extend(build_axes(half_extent));
+            self.doc_cache.lines.extend(build_axes(half_extent));
         }
         self.refresh_doc_lines_cache(state);
-        if !self.cached_doc_lines.is_empty() {
-            self.lines.extend_from_slice(&self.cached_doc_lines);
+        if !self.doc_cache.cached_doc_lines.is_empty() {
+            self.doc_cache
+                .lines
+                .extend_from_slice(&self.doc_cache.cached_doc_lines);
         }
-        if self.mode == ShadingMode::Wireframe
+        if self.frame.mode == ShadingMode::Wireframe
             && matches!(
                 state.active_workspace,
                 crate::state::Workspace::Wardrobe | crate::state::Workspace::Weapons
             )
         {
-            self.lines.extend(self.dressed_wire_lines());
+            let wire = self.dressed_wire_lines();
+            self.doc_cache.lines.extend(wire);
         }
-        crate::render::particle_gizmos::append_gizmo_lines(&mut self.lines, &state.sim.manager);
-        let depth_tested = self.lines.len();
+        crate::render::particle_gizmos::append_gizmo_lines(
+            &mut self.doc_cache.lines,
+            &state.sim.manager,
+        );
+        let depth_tested = self.doc_cache.lines.len();
         self.append_skeleton_lines(state);
-        crate::render::plugin_overlay::append(&mut self.lines, state);
-        crate::render::map_overlay::append(&mut self.lines, state);
-        self.bone_lines = self.lines.len() - depth_tested;
+        crate::render::plugin_overlay::append(&mut self.doc_cache.lines, state);
+        crate::render::map_overlay::append(&mut self.doc_cache.lines, state);
+        self.doc_cache.bone_lines = self.doc_cache.lines.len() - depth_tested;
     }
 
     fn append_skeleton_lines(&mut self, state: &AppState) {
-        self.lines.extend(bones::lines(state));
+        self.doc_cache.lines.extend(bones::lines(state));
         if state.active_workspace == crate::state::Workspace::Wardrobe {
             let ped = state.dressed_ped();
-            self.lines
+            self.doc_cache
+                .lines
                 .extend(crate::render::skeleton_lines::dressed_bones(
                     &state.workbench.wardrobe.dressed,
                     ped,
@@ -572,8 +461,8 @@ impl RenderBridge {
     fn refresh_doc_lines_cache(&mut self, state: &AppState) {
         // The dressed ped has no document, and the one left active is not what the Wardrobe shows: its lines are the floor its heels stand on.
         if state.active_workspace == crate::state::Workspace::Wardrobe {
-            self.cached_doc_lines = crate::render::heel_floor::of(state);
-            self.doc_lines_cache_key = None;
+            self.doc_cache.cached_doc_lines = crate::render::heel_floor::of(state);
+            self.doc_cache.doc_lines_key = None;
             return;
         }
         // The assembled weapon has no document either, and draws no lines of its own; nor does the set of maps shown on the Map screen, whose lines are its overlay.
@@ -581,12 +470,12 @@ impl RenderBridge {
             state.active_workspace,
             crate::state::Workspace::Weapons | crate::state::Workspace::Map
         ) {
-            self.cached_doc_lines.clear();
-            self.doc_lines_cache_key = None;
+            self.doc_cache.cached_doc_lines.clear();
+            self.doc_cache.doc_lines_key = None;
             return;
         }
         // A navmesh's lines are its polygons' outlines and its sectors, not a wireframe of the fill, and a cloth record's strands, edges and boxes have no surface, so both draw in every mode.
-        let wireframe = matches!(self.mode, ShadingMode::Wireframe)
+        let wireframe = matches!(self.frame.mode, ShadingMode::Wireframe)
             || state
                 .active_document()
                 .is_some_and(|d| d.kind() == crate::state::DocumentKind::Ynv)
@@ -594,26 +483,26 @@ impl RenderBridge {
                 .active_document()
                 .is_some_and(|d| crate::render::gta6_cloth::is_cloth(&d.payload));
         let Some(doc_id) = state.active_document else {
-            self.cached_doc_lines.clear();
-            self.doc_lines_cache_key = None;
+            self.doc_cache.cached_doc_lines.clear();
+            self.doc_cache.doc_lines_key = None;
             return;
         };
         if !wireframe && !state.preview_scene.show_collision {
-            if !self.cached_doc_lines.is_empty() {
-                self.cached_doc_lines.clear();
+            if !self.doc_cache.cached_doc_lines.is_empty() {
+                self.doc_cache.cached_doc_lines.clear();
             }
-            self.doc_lines_cache_key = None;
+            self.doc_cache.doc_lines_key = None;
             return;
         }
         let key = LinesCacheKey {
             wireframe,
             ..LinesCacheKey::of(state, doc_id)
         };
-        if self.doc_lines_cache_key == Some(key) {
+        if self.doc_cache.doc_lines_key == Some(key) {
             return;
         }
-        self.cached_doc_lines = document_lines(state, wireframe);
-        self.doc_lines_cache_key = Some(key);
+        self.doc_cache.cached_doc_lines = document_lines(state, wireframe);
+        self.doc_cache.doc_lines_key = Some(key);
     }
 
     pub fn refresh_meshes(&mut self, state: &AppState) {
@@ -629,31 +518,34 @@ impl RenderBridge {
     fn refresh_meshes_inner(&mut self, state: &AppState, with_textures: bool) {
         let active = state.active_document;
         let active_entry = active.and_then(|id| selected_dictionary_entry(state, id));
-        if active != self.cache_doc || active_entry != self.cache_selected_entry {
-            if active != self.cache_doc {
-                self.gpu_textures.clear();
+        if active != self.doc_cache.cache_doc || active_entry != self.doc_cache.cache_selected_entry
+        {
+            if active != self.doc_cache.cache_doc {
+                self.doc_cache.gpu_textures.clear();
             } else {
-                self.gpu_textures.retain(|(entry, _)| entry.is_some());
+                self.doc_cache
+                    .gpu_textures
+                    .retain(|(entry, _)| entry.is_some());
             }
-            self.cache_doc = active;
-            self.cache_selected_entry = active_entry;
+            self.doc_cache.cache_doc = active;
+            self.doc_cache.cache_selected_entry = active_entry;
         }
 
         let Some(doc_id) = active else {
-            self.cached_mesh_draws.clear();
-            self.cached_mesh_uploads.clear();
-            self.mesh_cache_key = None;
+            self.doc_cache.mesh_draws.clear();
+            self.doc_cache.mesh_uploads.clear();
+            self.doc_cache.mesh_key = None;
             self.clear_texture_report();
             return;
         };
         let key = MeshCacheKey::of(state, doc_id, 0);
         let maps_in = with_textures
-            && !self.maps_waiting.is_empty()
-            && material_maps::all_in(&self.maps_waiting);
-        if with_textures && self.mesh_cache_key == Some(key) && !maps_in {
+            && !self.doc_cache.maps_waiting.is_empty()
+            && material_maps::all_in(&self.doc_cache.maps_waiting);
+        if with_textures && self.doc_cache.mesh_key == Some(key) && !maps_in {
             return;
         }
-        self.dressed_key = None;
+        self.dressed.key = None;
 
         let mut uploads = build_meshes_for_active_document(state);
         // ⚠ **Here and nowhere else.** A palette is an index into the
@@ -661,12 +553,12 @@ impl RenderBridge {
         // skeleton source — so this runs once per pairing, before any pose is
         // applied. Doing it in `refresh_skinning` would compose the mapping
         // with itself on every frame.
-        self.palette_retarget = retarget_uploads(&mut uploads, state);
+        self.doc_cache.palette_retarget = retarget_uploads(&mut uploads, state);
         let any_skinned = uploads.iter().any(|u| u.is_skinned());
         // ⚠ Taken before the uploads are dropped. They are retained only for
-        // a skinned asset, so reading the channels off `cached_mesh_uploads`
+        // a skinned asset, so reading the channels off `mesh_uploads`
         // would report none for every static drawable.
-        self.offered_channels = {
+        self.doc_cache.offered_channels = {
             let mut all: Vec<_> = uploads
                 .iter()
                 .flat_map(|upload| upload.channels.iter().copied())
@@ -675,38 +567,38 @@ impl RenderBridge {
             all.dedup();
             all
         };
-        self.cached_mesh_draws = if with_textures {
+        self.doc_cache.mesh_draws = if with_textures {
             self.upload_meshes(&uploads, state, None)
         } else {
             self.upload_meshes_untextured(&uploads)
         };
-        self.cached_mesh_uploads = if any_skinned { uploads } else { Vec::new() };
-        self.skinned_revision = None;
-        self.mesh_cache_key = with_textures.then_some(key);
+        self.doc_cache.mesh_uploads = if any_skinned { uploads } else { Vec::new() };
+        self.doc_cache.skinned_revision = None;
+        self.doc_cache.mesh_key = with_textures.then_some(key);
     }
 
     pub fn refresh_skinning(&mut self, state: &AppState) {
-        if self.cached_mesh_uploads.is_empty() {
+        if self.doc_cache.mesh_uploads.is_empty() {
             return;
         }
         if posing::skin_of(state).1.is_empty() {
-            if self.skinned_revision.take().is_some() {
+            if self.doc_cache.skinned_revision.take().is_some() {
                 self.write_bind_positions();
             }
             return;
         }
 
         let moved = pose_uploads(
-            &mut self.cached_mesh_uploads,
-            &mut self.skinned_revision,
+            &mut self.doc_cache.mesh_uploads,
+            &mut self.doc_cache.skinned_revision,
             state,
-            &mut self.skin_positions,
-            &mut self.skin_normals,
+            &mut self.doc_cache.skin_positions,
+            &mut self.doc_cache.skin_normals,
         );
         for index in moved {
             if let (Some(draw), Some(upload)) = (
-                self.cached_mesh_draws.get(index),
-                self.cached_mesh_uploads.get(index),
+                self.doc_cache.mesh_draws.get(index),
+                self.doc_cache.mesh_uploads.get(index),
             ) {
                 self.queue.write_buffer(
                     &draw.vertex_buffer,
@@ -718,7 +610,7 @@ impl RenderBridge {
     }
 
     fn write_bind_positions(&mut self) {
-        for (index, upload) in self.cached_mesh_uploads.iter_mut().enumerate() {
+        for (index, upload) in self.doc_cache.mesh_uploads.iter_mut().enumerate() {
             let Some(skinning) = upload.skinning.as_ref() else {
                 continue;
             };
@@ -731,7 +623,7 @@ impl RenderBridge {
                 vertex.position = *position;
                 vertex.normal = *normal;
             }
-            if let Some(draw) = self.cached_mesh_draws.get(index) {
+            if let Some(draw) = self.doc_cache.mesh_draws.get(index) {
                 self.queue.write_buffer(
                     &draw.vertex_buffer,
                     0,
@@ -742,23 +634,28 @@ impl RenderBridge {
     }
 
     pub fn end_frame(&mut self, encoder: &mut wgpu::CommandEncoder, state: &mut AppState) -> bool {
-        self.camera = state.step_viewport_camera(self.inputs).clone();
-        self.gpu_textures
+        self.frame.camera = state.step_viewport_camera(self.frame.inputs).clone();
+        self.doc_cache
+            .gpu_textures
             .set_budget(state.prefs.gpu_texture_budget());
         state.gpu_usage = self.gpu_usage();
         state.gpu_stages = self.renderer.gpu_stages();
 
-        if !self.visible {
+        if !self.frame.visible {
             return false;
         }
 
-        let (w, h) = self.desired_size;
+        let (w, h) = self.frame.desired_size;
         self.renderer.resize(&self.device, w, h);
-        self.renderer
-            .set_lines(&self.device, &self.queue, &self.lines, self.bone_lines);
+        self.renderer.set_lines(
+            &self.device,
+            &self.queue,
+            &self.doc_cache.lines,
+            self.doc_cache.bone_lines,
+        );
 
-        let mesh_draws = if draws_meshes(self.mode) {
-            self.cached_mesh_draws.clone()
+        let mesh_draws = if draws_meshes(self.frame.mode) {
+            self.doc_cache.mesh_draws.clone()
         } else {
             Vec::new()
         };
@@ -771,29 +668,33 @@ impl RenderBridge {
             .set_sky_background(
                 state.drivers.world_background.sky
                     || (self.world.shown && !self.world.plain.shown)
-                    || (self.world.plain.shown && self.mode == ShadingMode::Shaded),
+                    || (self.world.plain.shown && self.frame.mode == ShadingMode::Shaded),
             );
         self.refresh_day(state);
         // A world the game's own programs draw is fed the game's clock; a drawable alone keeps the timer it had.
-        let fed = self.world.plain.shown && self.mode == ShadingMode::Shaded;
+        let fed = self.world.plain.shown && self.frame.mode == ShadingMode::Shaded;
         (self.renderer).set_game_seconds(fed.then(|| or_transport::clock::game_seconds() as f32));
         self.refresh_key_light(state);
         // The sprites are laid out for the camera of this frame
         self.renderer
-            .prepare_game_particles(&self.device, &self.queue, &self.camera);
+            .prepare_game_particles(&self.device, &self.queue, &self.frame.camera);
         self.end_world();
         self.renderer.prepare_game_frame(&self.device, &self.queue);
         let started = std::time::Instant::now();
-        self.renderer
-            .prepare_world_fed(&self.device, &self.queue, &self.camera, self.mode);
+        self.renderer.prepare_world_fed(
+            &self.device,
+            &self.queue,
+            &self.frame.camera,
+            self.frame.mode,
+        );
         let prepared = started.elapsed();
         self.renderer
-            .render(encoder, &self.queue, &self.camera, self.mode);
+            .render(encoder, &self.queue, &self.frame.camera, self.frame.mode);
         self.world.cost.fed = (prepared, started.elapsed() - prepared);
         // A frame of a game's programs is shown through another view of the target than one of OpenRage's own: egui is handed it anew.
-        let shown = self.renderer.shown_view(self.mode).clone();
-        let another = self.shown.as_ref() != Some(&shown);
-        self.shown = Some(shown);
+        let shown = self.renderer.shown_view(self.frame.mode).clone();
+        let another = self.frame.shown.as_ref() != Some(&shown);
+        self.frame.shown = Some(shown);
         self.renderer.take_dirty() || another
     }
 
@@ -836,8 +737,8 @@ impl RenderBridge {
     ) -> Vec<MeshDraw> {
         if texture_entry.is_none() {
             self.rebuild_texture_report(uploads, state);
-            self.maps_waiting.clear();
-            self.maps_uploaded = 0;
+            self.doc_cache.maps_waiting.clear();
+            self.doc_cache.maps_uploaded = 0;
         }
         // ⚠ Each name once for each mesh source: binding a texture hashes every byte it stores.
         let mut bound = std::collections::HashMap::new();
@@ -906,54 +807,58 @@ impl RenderBridge {
             .flatten();
         if let Some(map) = in_pack {
             let stamp = map.stamp();
-            if let Some(bg) = self.gpu_textures.get(&key, stamp) {
+            if let Some(bg) = self.doc_cache.gpu_textures.get(&key, stamp) {
                 return Some(bg);
             }
             let read = map.read(bump);
             // Past the build's share of uploads a map waits for the next build, a frame later.
-            let spent = self.maps_uploaded > material_maps::UPLOAD_BYTES;
+            let spent = self.doc_cache.maps_uploaded > material_maps::UPLOAD_BYTES;
             let prepared = match material_maps::prepared(map, bump) {
                 Ok(prepared) if !spent => prepared?,
                 _ => {
-                    self.maps_waiting.push(read);
+                    self.doc_cache.maps_waiting.push(read);
                     return None;
                 }
             };
-            self.maps_uploaded += prepared.rgba.len();
+            self.doc_cache.maps_uploaded += prepared.rgba.len();
             let (bg, bytes) = texture_upload::upload_rgba(
                 &self.device,
                 &self.queue,
-                &self.material_bgl,
+                &self.frame.material_bgl,
                 prepared.size,
                 &prepared.rgba,
                 prepared.srgb,
             );
             let bg = Arc::new(bg);
-            self.gpu_textures.insert(key, bg.clone(), bytes, stamp);
+            self.doc_cache
+                .gpu_textures
+                .insert(key, bg.clone(), bytes, stamp);
             return Some(bg);
         }
         let found = bound_texture(state, from, entry, &name);
         let Some((texture, stamp)) = found else {
-            self.gpu_textures.remove(&key);
+            self.doc_cache.gpu_textures.remove(&key);
             return None;
         };
-        if let Some(bg) = self.gpu_textures.get(&key, stamp) {
+        if let Some(bg) = self.doc_cache.gpu_textures.get(&key, stamp) {
             return Some(bg);
         }
         let (bg, bytes) = upload_texture(
             &self.device,
             &self.queue,
-            &self.material_bgl,
+            &self.frame.material_bgl,
             &texture,
             bump,
         )?;
         let bg = Arc::new(bg);
-        self.gpu_textures.insert(key, bg.clone(), bytes, stamp);
+        self.doc_cache
+            .gpu_textures
+            .insert(key, bg.clone(), bytes, stamp);
         Some(bg)
     }
 
     pub fn texture_report(&self) -> &crate::state::TextureResolutionReport {
-        &self.texture_report
+        &self.doc_cache.texture_report
     }
 
     fn rebuild_texture_report(&mut self, uploads: &[MeshUpload], state: &AppState) {
@@ -963,32 +868,32 @@ impl RenderBridge {
         let wanted = uploads
             .iter()
             .filter_map(|u| Some((u.source, u.texture_name.clone()?)));
-        let epoch = self.texture_report.epoch.wrapping_add(1);
-        self.texture_report =
+        let epoch = self.doc_cache.texture_report.epoch.wrapping_add(1);
+        self.doc_cache.texture_report =
             crate::state::texture_resolution::report(state, selection, wanted, epoch);
     }
 
     fn clear_texture_report(&mut self) {
-        let epoch = self.texture_report.epoch.wrapping_add(1);
-        self.texture_report = crate::state::TextureResolutionReport {
+        let epoch = self.doc_cache.texture_report.epoch.wrapping_add(1);
+        self.doc_cache.texture_report = crate::state::TextureResolutionReport {
             epoch,
             ..Default::default()
         };
     }
 
     pub fn invalidate_texture_resolution(&mut self) {
-        self.gpu_textures.clear();
-        self.mesh_cache_key = None;
-        self.game_scene_key = None;
+        self.doc_cache.gpu_textures.clear();
+        self.doc_cache.mesh_key = None;
+        self.game_scene.key = None;
     }
 
     /// The view of the frame egui is handed: made again where [`Self::end_frame`] says so, which it does when another view shows the frame.
     pub fn colour_texture_view(&self) -> &wgpu::TextureView {
-        self.renderer.shown_view(self.mode)
+        self.renderer.shown_view(self.frame.mode)
     }
 
     pub fn set_texture_id(&mut self, id: egui::TextureId) {
-        self.texture_id = Some(id);
+        self.frame.texture_id = Some(id);
     }
 }
 
@@ -1027,7 +932,7 @@ mod tests {
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
         assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
-        bridge.mode = ShadingMode::Shaded;
+        bridge.frame.mode = ShadingMode::Shaded;
         bridge.renderer.resize(&device, PX, PX);
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
@@ -1114,10 +1019,11 @@ mod tests {
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
         assert!(bridge.set_game_pack_path(std::path::Path::new(&pack)));
-        bridge.mode = ShadingMode::Shaded;
+        bridge.frame.mode = ShadingMode::Shaded;
         bridge.renderer.resize(&device, PX, PX);
         let manifest = bridge
-            .game_pack
+            .game_scene
+            .pack
             .as_ref()
             .expect("a pack")
             .manifest()
@@ -1245,7 +1151,7 @@ mod tests {
             Arc::new(queue),
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
-        bridge.mode = ShadingMode::Shaded;
+        bridge.frame.mode = ShadingMode::Shaded;
         bridge.renderer.resize(&device, PX, PX);
 
         let mut state = AppState::new();

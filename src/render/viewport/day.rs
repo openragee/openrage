@@ -203,12 +203,12 @@ impl RenderBridge {
         let (hour, weather) = (session.hour(), session.weather());
         let data = state.clip_regions.timecycle();
         let key = (Arc::as_ptr(&data) as usize, hour.to_bits(), weather);
-        if self.world_day_key == Some(key) {
+        if self.game_scene.world_day_key == Some(key) {
             return;
         }
-        self.world_day_key = Some(key);
+        self.game_scene.world_day_key = Some(key);
         // The day a drawable's viewport set is not the world's, and is worked out again when that viewport is shown.
-        self.day_key = None;
+        self.game_scene.day_key = None;
         let named = session
             .weathers()
             .into_iter()
@@ -242,12 +242,12 @@ impl RenderBridge {
     /// Hand the renderer the day the drivers say, worked out again only when the hour, the weather or the install's timecycle changed; a world drawn by the game's own programs is lit by its session's hour and weather, and a world in a plain mode by no day.
     pub(super) fn refresh_day(&mut self, state: &AppState) {
         if self.world.shown {
-            if self.world.plain.shown && self.mode == or_renderer::ShadingMode::Shaded {
+            if self.world.plain.shown && self.frame.mode == or_renderer::ShadingMode::Shaded {
                 self.refresh_world_day(state);
             }
             return;
         }
-        self.world_day_key = None;
+        self.game_scene.world_day_key = None;
         let data = state.clip_regions.timecycle();
         let hour = state.drivers.time_of_day.hour;
         let weather = state.drivers.weather.state;
@@ -270,10 +270,10 @@ impl RenderBridge {
             days.to_bits(),
             weather,
         );
-        if self.day_key == Some(key) {
+        if self.game_scene.day_key == Some(key) {
             return;
         }
-        self.day_key = Some(key);
+        self.game_scene.day_key = Some(key);
         self.renderer.set_day(day_of(&data, hour, days, weather));
     }
 

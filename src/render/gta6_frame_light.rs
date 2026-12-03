@@ -93,6 +93,8 @@ struct Glue {
     given_up: Option<String>,
     /// The device the tables and the passes were built for: another's are built anew.
     device: Option<wgpu::Device>,
+    /// Whether the passes were bound for a hardware adapter rather than a software one.
+    hardware: Option<bool>,
     /// Where the last frame's scene stood, which the Shaded line says.
     stood: Option<Stood>,
 }
@@ -222,7 +224,7 @@ fn programs(archive: &Path) -> Result<Programs, String> {
 }
 
 /// The pass that lights the pixels of `kind`, translated, linked and guarded.
-fn stages_of(programs: &Programs, kind: u32) -> Result<FrameLightStages, String> {
+fn stages_of(programs: &Programs, kind: u32, hardware: bool) -> Result<FrameLightStages, String> {
     let (vertex, pixel) = (&programs.vertex, &programs.kinds[&kind]);
     let pass = or_cli::translate_gta6_frame_pass(
         &vertex.container,
@@ -230,6 +232,7 @@ fn stages_of(programs: &Programs, kind: u32) -> Result<FrameLightStages, String>
         [&vertex.table, &pixel.table],
         [&vertex.effect, &pixel.effect],
         &Gta6Lights::of(kind, &LIT_KINDS),
+        hardware,
     )?;
     let mut fed = BTreeMap::new();
     feeds(&pass.vertex, &mut fed);
@@ -243,9 +246,10 @@ fn stages_of(programs: &Programs, kind: u32) -> Result<FrameLightStages, String>
 }
 
 /// The steps that meter, expose and tone the lit frame, each translated.
-fn tone_stages(programs: &Programs) -> Result<FrameToneStages, String> {
+fn tone_stages(programs: &Programs, hardware: bool) -> Result<FrameToneStages, String> {
     let counts = |program: &Program| -> Result<FrameComputeStages, String> {
-        let stage = or_cli::translate_gta6_compute_step(&program.container, &program.table)?;
+        let stage =
+            or_cli::translate_gta6_compute_step(&program.container, &program.table, hardware)?;
         let mut fed = BTreeMap::new();
         feeds(&stage, &mut fed);
         Ok(FrameComputeStages {
@@ -259,6 +263,7 @@ fn tone_stages(programs: &Programs) -> Result<FrameToneStages, String> {
             &pixel.container,
             [&vertex.table, &pixel.table],
             [&vertex.effect, &pixel.effect],
+            hardware,
         )?;
         let mut fed = BTreeMap::new();
         feeds(&pass.vertex, &mut fed);
@@ -282,7 +287,7 @@ fn tone_stages(programs: &Programs) -> Result<FrameToneStages, String> {
 }
 
 /// The passes that bake the tables, each translated and linked to [`TABLE_VERTEX`].
-fn table_stages(programs: &Programs) -> Result<FrameTableStages, String> {
+fn table_stages(programs: &Programs, hardware: bool) -> Result<FrameTableStages, String> {
     let stages = |wanted: Gta6Table| -> Result<Option<TableStages>, String> {
         let Some((_, program)) = programs.tables.iter().find(|(table, _)| *table == wanted) else {
             return Ok(None);
@@ -294,6 +299,7 @@ fn table_stages(programs: &Programs) -> Result<FrameTableStages, String> {
             &program.container,
             &program.table,
             &program.effect,
+            hardware,
         )?;
         Ok(Some((Arc::new(producer), stage.module)))
     };
@@ -334,23 +340,26 @@ pub(crate) fn said(said: String) -> String {
 }
 
 /// Advance the passes for this frame of `scene`: whether where it stands with them moved, which
-/// the Shaded line says.
+/// the Shaded line says. `hardware` says whether the drawing adapter is hardware rather than
+/// software.
 pub(crate) fn refresh(
     devices: (&wgpu::Device, &wgpu::Queue),
     scene: Option<&MeshletScene>,
     archive: impl FnOnce() -> Option<PathBuf>,
+    hardware: bool,
 ) -> bool {
     let mut held = GLUE.lock().unwrap_or_else(PoisonError::into_inner);
     let glue = held.get_or_insert_with(Glue::default);
     // What was built for a device that went is of no use to this one; the programs read are.
-    if glue.device.as_ref() != Some(devices.0) {
+    if glue.device.as_ref() != Some(devices.0) || glue.hardware != Some(hardware) {
         *glue = Glue {
             programs: glue.programs.take(),
             device: Some(devices.0.clone()),
+            hardware: Some(hardware),
             ..Glue::default()
         };
     }
-    advance(glue, devices, scene, archive);
+    advance(glue, devices, scene, archive, hardware);
     let lit = scene.is_none_or(MeshletScene::lit_by_game);
     SETTLED.store(lit, Ordering::Relaxed);
     let stood = scene.map(|_| match (lit, &glue.given_up) {
@@ -368,6 +377,7 @@ fn advance(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     scene: Option<&MeshletScene>,
     archive: impl FnOnce() -> Option<PathBuf>,
+    hardware: bool,
 ) {
     let read = Arc::clone(glue.programs.get_or_insert_with(|| {
         let archive = archive();
@@ -379,14 +389,14 @@ fn advance(
     let tables = Arc::clone(glue.tables.get_or_insert_with(|| {
         let (read, device, queue) = (Arc::clone(&read), device.clone(), queue.clone());
         start(move || {
-            let stages = table_stages(&*made_before(&read)?)?;
+            let stages = table_stages(&*made_before(&read)?, hardware)?;
             FrameLightTables::bake(&device, &queue, &stages).map_err(|e| e.to_string())
         })
     }));
     let tone = Arc::clone(glue.tone.get_or_insert_with(|| {
         let (read, device) = (Arc::clone(&read), device.clone());
         start(move || {
-            FrameTone::build(&device, &tone_stages(&*made_before(&read)?)?)
+            FrameTone::build(&device, &tone_stages(&*made_before(&read)?, hardware)?)
                 .map_err(|e| e.to_string())
         })
     }));
@@ -425,7 +435,7 @@ fn advance(
         let slot = glue.passes.entry(kind).or_insert_with(|| {
             let (read, device) = (Arc::clone(&read), device.clone());
             start(move || {
-                let stages = stages_of(&*made_before(&read)?, kind)?;
+                let stages = stages_of(&*made_before(&read)?, kind, hardware)?;
                 FrameLightPass::build(&device, &stages).map_err(|e| e.to_string())
             })
         });

@@ -71,40 +71,6 @@ pub(crate) type Shading = Option<Result<Arc<Gta6ShadingPass>, String>>;
 /// ([`gta6_held_streams`]): what a pass is picked by.
 pub(crate) type Worn = (u32, u32);
 
-/// The stages of the session's passes by what they hold: two effects whose passes come to the
-/// same two modules hold the same two, and the device builds one pass for both.
-type Stages = Arc<Mutex<HashMap<[u64; 2], Arc<wgpu::naga::Module>>>>;
-
-/// Put the session's stage that holds what `module` holds in its place, or keep `module` as that
-/// stage; whether the session held one.
-fn share(stages: &Stages, module: &mut Arc<wgpu::naga::Module>) -> bool {
-    let held = digest(module);
-    let mut stages = stages.lock().unwrap_or_else(|p| p.into_inner());
-    let known = stages.contains_key(&held);
-    *module = Arc::clone(stages.entry(held).or_insert_with(|| Arc::clone(module)));
-    known
-}
-
-/// Two hashes of `module` as it prints, which is all it holds: a stage the binder or one of its
-/// options changed prints otherwise.
-fn digest(module: &wgpu::naga::Module) -> [u64; 2] {
-    use std::hash::Hasher;
-    struct Both([std::collections::hash_map::DefaultHasher; 2]);
-    impl std::fmt::Write for Both {
-        fn write_str(&mut self, text: &str) -> std::fmt::Result {
-            self.0
-                .iter_mut()
-                .for_each(|hash| hash.write(text.as_bytes()));
-            Ok(())
-        }
-    }
-    let mut both = Both(Default::default());
-    // The second starts from another state, so that the two do not meet together by chance.
-    both.0[1].write_u8(1);
-    let _ = std::fmt::Write::write_fmt(&mut both, format_args!("{module:?}"));
-    both.0.map(|hash| hash.finish())
-}
-
 /// A program translated or refused, with the stage its pass runs it at.
 struct Done {
     stage: ShaderStage,
@@ -128,6 +94,8 @@ struct Shaders {
     shading: HashMap<u32, Result<Passes, String>>,
     /// What a job has looked for since the containers last changed, found or not.
     tried: HashSet<Worn>,
+    /// Whether the current `shading` entries were bound for a hardware adapter.
+    hardware: Option<bool>,
     stages: Stages,
     running: Option<Running>,
     /// The pack of what is done, numbered so that a new one is told from the last.
@@ -158,6 +126,7 @@ struct Input {
     shading: HashMap<u32, Result<Passes, String>>,
     stages: Stages,
     install: Option<PathBuf>,
+    hardware: bool,
 }
 
 /// What a job found: the containers its search added and the archive it searched, the programs
@@ -230,10 +199,11 @@ fn keep(s: &mut Shaders, sources: Vec<Arc<ShaderSource>>) {
 /// Start translating, on a worker, the pass that draws each geometry of `worn` and the vertex
 /// and pixel passes of an effect with none, unless each was looked for already; a job running
 /// for others is stopped. `install` is the GTA VI install's `shaders.rpf`, asked for when a job
-/// starts and searched once a session where no container read holds one.
-pub(crate) fn request(worn: &[Worn], install: impl FnOnce() -> Option<PathBuf>) {
+/// starts and searched once a session where no container read holds one. `hardware` says whether
+/// the drawing adapter is hardware rather than software.
+pub(crate) fn request(worn: &[Worn], install: impl FnOnce() -> Option<PathBuf>, hardware: bool) {
     with(|s| {
-        if let Some((input, wanted)) = asked(s, worn, install) {
+        if let Some((input, wanted)) = asked(s, worn, install, hardware) {
             s.running = Some(Running::start(input, wanted));
         }
     });
@@ -244,10 +214,17 @@ pub(crate) fn request(worn: &[Worn], install: impl FnOnce() -> Option<PathBuf>) 
 // ⚠ Looked for is an effect with the streams of a geometry, never the effect alone: a second
 // geometry that wears it with other streams draws by another pass, which no job translated.
 fn asked(
-    s: &Shaders,
+    s: &mut Shaders,
     worn: &[Worn],
     install: impl FnOnce() -> Option<PathBuf>,
+    hardware: bool,
 ) -> Option<(Input, Vec<Worn>)> {
+    if s.hardware.is_some_and(|was| was != hardware) {
+        s.shading.clear();
+        s.tried.clear();
+        s.running = None;
+    }
+    s.hardware = Some(hardware);
     let mut wanted = worn.to_vec();
     wanted.sort_unstable();
     wanted.dedup();
@@ -255,11 +232,16 @@ fn asked(
     if running || wanted.iter().all(|h| s.tried.contains(h)) {
         return None;
     }
-    Some((input_of(s, &wanted, install), wanted))
+    Some((input_of(s, &wanted, install, hardware), wanted))
 }
 
 /// What a job for `wanted` is given of the session's translations.
-fn input_of(s: &Shaders, wanted: &[Worn], install: impl FnOnce() -> Option<PathBuf>) -> Input {
+fn input_of(
+    s: &Shaders,
+    wanted: &[Worn],
+    install: impl FnOnce() -> Option<PathBuf>,
+    hardware: bool,
+) -> Input {
     // What a job has looked for is not translated again beside what none has.
     let fresh: Vec<Worn> = (wanted.iter().copied())
         .filter(|worn| !s.tried.contains(worn))
@@ -275,6 +257,7 @@ fn input_of(s: &Shaders, wanted: &[Worn], install: impl FnOnce() -> Option<PathB
         shading,
         stages: Arc::clone(&s.stages),
         install: install().filter(|path| !s.searched.contains(path)),
+        hardware,
     }
 }
 
@@ -385,7 +368,10 @@ fn effect_of(source: &ShaderSource, hash: u32) -> Option<&Sgd5Effect> {
 /// Each program the wanted effects' vertex and pixel passes run, read and translated unless read
 /// before, and each effect built of the passes whose two programs read.
 fn work(input: Input, cancel: &Cancel, progress: &Progress) -> Result<Found, String> {
-    work_with(&Translator, input, cancel, progress)
+    let translator = Translator {
+        hardware: input.hardware,
+    };
+    work_with(&translator, input, cancel, progress)
 }
 
 /// [`work`], its shading passes read by `translate`.
@@ -403,6 +389,7 @@ fn work_with(
         mut shading,
         stages,
         install,
+        hardware: _,
     } = input;
     // Each effect wanted, with the streams the geometries that wear it hold.
     let mut worn: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -1081,7 +1068,7 @@ pub(crate) mod layer_index;
 
 #[path = "gta6_shader_translator.rs"]
 mod translator;
-use translator::{Translate, Translator, Workers};
+use translator::{share, Stages, Translate, Translator, Workers};
 
 #[path = "gta6_forward_passes.rs"]
 mod forward_passes;

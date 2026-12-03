@@ -95,7 +95,7 @@ fn bridged(what: &str) -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>, RenderBri
         wgpu::TextureFormat::Rgba8UnormSrgb,
     );
     // Nothing a driver compiled is read from, or kept in, the configuration's folder.
-    bridge.gta6_pipelines = Default::default();
+    bridge.gta6.pipelines = Default::default();
     bridge.renderer.resize(&device, PX, PX);
     Some((device, queue, bridge))
 }
@@ -163,11 +163,11 @@ fn a_drawable_some_passes_drew_and_none_can_once_all_are_built_ends_as_one_they_
         crate::state::DocumentId(7),
         0,
     );
-    bridge.game_scene_key = Some(key);
+    bridge.game_scene.key = Some(key);
 
-    bridge.gta6_pipelines.hold(&surfaces[0], true);
+    bridge.gta6.pipelines.hold(&surfaces[0], true);
     for _ in 0..4000 {
-        if matches!(bridge.gta6_own, Some(Ok(_))) {
+        if matches!(bridge.gta6.own, Some(Ok(_))) {
             break;
         }
         // Its own passes draw it: the pack's draw none of it.
@@ -175,33 +175,33 @@ fn a_drawable_some_passes_drew_and_none_can_once_all_are_built_ends_as_one_they_
         assert!(drawn == kept || drawn == (0, Vec::new()));
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let own = bridge.gta6_own.clone().expect("a drawable").expect("drawn");
+    let own = bridge.gta6.own.clone().expect("a drawable").expect("drawn");
     assert_eq!((own.drawn, own.rest), (1, 1));
-    assert_eq!(bridge.game_scene_key, Some(key));
+    assert_eq!(bridge.game_scene.key, Some(key));
 
     // Once the other pass is built the two cannot be one scene: the drawable is drawn by none
     // of its passes, and the next frame prepares it from nothing.
-    bridge.gta6_pipelines.hold(&surfaces[0], false);
+    bridge.gta6.pipelines.hold(&surfaces[0], false);
     let mut drawn = (0, Vec::new());
     for _ in 0..4000 {
-        if bridge.gta6_building.is_none() {
+        if bridge.gta6.building.is_none() {
             break;
         }
         drawn = bridge.ask_again(read, kept.clone());
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let shapes = "two pixel programs write targets of different shapes";
-    assert_eq!(bridge.gta6_own, Some(Err(shapes.to_string())));
+    assert_eq!(bridge.gta6.own, Some(Err(shapes.to_string())));
     assert_eq!(drawn, kept);
-    assert_eq!(bridge.game_scene_key, None);
-    assert!(bridge.renderer.gta6_scene().is_none() && bridge.gta6_building.is_none());
+    assert_eq!(bridge.game_scene.key, None);
+    assert!(bridge.renderer.gta6_scene().is_none() && bridge.gta6.building.is_none());
     // As that frame asks, it is the drawable every pass of which was built before it was
     // prepared: the same reason, and no scene of its own.
     assert_eq!(
         bridge.prepare_gta6_meshlets_of(read),
         Some(Err(shapes.to_string()))
     );
-    assert!(bridge.renderer.gta6_scene().is_none() && bridge.gta6_building.is_none());
+    assert!(bridge.renderer.gta6_scene().is_none() && bridge.gta6.building.is_none());
     let camera = OrbitCamera::default();
     let mut encoder = device.create_command_encoder(&Default::default());
     (bridge.renderer).render(&mut encoder, &queue, &camera, ShadingMode::Shaded);

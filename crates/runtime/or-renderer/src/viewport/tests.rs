@@ -128,7 +128,7 @@ fn lines_drawn_in_front_show_through_a_mesh_nearer_the_camera() {
         renderer.render(&mut encoder, &queue, &camera, ShadingMode::Solid);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &renderer.colour,
+                texture: &renderer.targets.colour,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x: 28, y: 32, z: 0 },
                 aspect: wgpu::TextureAspect::All,
@@ -173,7 +173,7 @@ fn image_after(
     camera: &OrbitCamera,
     mode: ShadingMode,
 ) -> Vec<[u8; 4]> {
-    let (width, height) = (renderer.width, renderer.height);
+    let (width, height) = renderer.size();
     let row = width * 4;
     assert_eq!(row % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT, 0);
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -185,7 +185,7 @@ fn image_after(
     let mut encoder = device.create_command_encoder(&Default::default());
     renderer.render(&mut encoder, queue, camera, mode);
     encoder.copy_texture_to_buffer(
-        renderer.colour.as_image_copy(),
+        renderer.targets.colour.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
             buffer: &readback,
             layout: wgpu::TexelCopyBufferLayout {
@@ -227,7 +227,8 @@ fn middle_pixel(
     mode: ShadingMode,
 ) -> [u8; 4] {
     let image = image_after(device, queue, renderer, camera, mode);
-    image[(renderer.height / 2 * renderer.width + renderer.width / 2) as usize]
+    let (width, height) = renderer.size();
+    image[(height / 2 * width + width / 2) as usize]
 }
 
 #[cfg_attr(
@@ -285,7 +286,7 @@ fn water_reads_the_frame_behind_it_and_how_far_that_lies_and_is_prepared_again_w
         middle_pixel(&device, &queue, renderer, &camera, ShadingMode::Shaded);
         let error = pollster::block_on(validation.pop());
         assert!(error.is_none(), "{error:?}");
-        let frame = renderer.deferred.as_ref().expect("the frame is made");
+        let frame = renderer.deferred.frame.as_ref().expect("the frame is made");
         let half = |bytes: &[u8], at: usize| {
             or_io::half::half_to_f32(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
         };
@@ -336,7 +337,7 @@ fn water_reads_the_frame_behind_it_and_how_far_that_lies_and_is_prepared_again_w
     // What it reflects is the map of the sky the frame is lit by, not a colour of its own
     let dressed = renderer.dress_water(&device, &queue, &behind);
     let reflected = dressed[0].1.views["ReflectionSampler"].texture();
-    let sky = renderer.deferred.as_ref().expect("the frame is made");
+    let sky = renderer.deferred.frame.as_ref().expect("the frame is made");
     assert_eq!(reflected, sky.reflection.view().texture());
     // How thick it lies is what the fog pass wrote beside the colour, and how much a ray reflects is the game's curve
     let thick = dressed[0].1.views["LightingSampler"].texture();
@@ -390,7 +391,7 @@ fn water_reads_the_frame_behind_it_and_how_far_that_lies_and_is_prepared_again_w
         .prepare_deferred(&device, &queue, &pack, &behind)
         .expect("the scene is prepared again");
     assert!(!renderer.deferred_needs_prepare());
-    let frame = renderer.deferred.as_ref().expect("the frame is made");
+    let frame = renderer.deferred.frame.as_ref().expect("the frame is made");
     let size = frame
         .refraction
         .as_ref()

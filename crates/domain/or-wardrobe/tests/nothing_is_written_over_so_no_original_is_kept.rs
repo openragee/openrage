@@ -21,11 +21,11 @@ fn the_engine_has_no_module_that_keeps_originals_or_files_written_over() {
 #[test]
 fn a_step_of_undo_carries_the_pack_and_its_copies_and_nothing_written_over() {
     for file in [
-        "edit.rs",
-        "redo.rs",
-        "duplicate.rs",
-        "replace.rs",
-        "variations.rs",
+        "ops/edit.rs",
+        "ops/redo.rs",
+        "ops/duplicate.rs",
+        "ops/replace.rs",
+        "ops/variations.rs",
     ] {
         let text = std::fs::read_to_string(src(file)).unwrap();
         assert!(

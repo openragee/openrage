@@ -392,7 +392,7 @@ The app takes `rodio` 0.22 (MIT OR Apache-2.0), which plays through `cpal`, with
 Windows-only dependency, because on Linux `cpal` needs the ALSA headers the hosted CI image lacks;
 a Linux build lists, exports and replaces streams and says it plays none. The output
 device opens at the first play, so drawing and tests open none, and playback sits behind the
-`AudioSink` trait in `src/audio.rs`, which the state tests fill with a sink that records what it
+`AudioSink` trait in `src/audio/mod.rs`, which the state tests fill with a sink that records what it
 was handed. Like every crate dependency it carries its own licence and is not listed in
 [LICENSE-third-party.md](../../LICENSE-third-party.md).
 

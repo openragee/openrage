@@ -10,7 +10,7 @@ Nothing is loaded from here at run time: the app loads installed plugins from
 the `plugins` folder of the configuration directory ([Installing a plugin](#installing-a-plugin)). The
 in-app plugin host is `crates/domain/or-plugin`, whose contract
 is [Plugin_ABI.md](../docs/reference/Plugin_ABI.md); the app embeds it in
-`src/state/plugins.rs`, and what a plugin adds to the editor beyond running on
+`src/state/plugins/mod.rs`, and what a plugin adds to the editor beyond running on
 the open document (panels, commands, settings and viewport overlays,
 [R45](../docs/direction/Roadmap.md#r45-the-plugin-sdk-and-registration-surface)) is in
 `src/state/plugins/surface.rs`, described in

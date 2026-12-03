@@ -14,48 +14,10 @@
 //!
 //! ⚠ A map is keyed by its row of the linked index behind the contract, and by its name in the world index and the forest.
 
-pub mod archetype_assets;
 pub mod archetypes;
-pub mod catalogue;
-pub mod collision;
-pub mod content_flags;
-pub mod contents;
-pub mod create;
-pub mod doors;
-pub mod execute;
-pub mod extension;
-pub mod extents;
-pub mod field;
-pub mod find;
-pub mod generate;
-pub mod group;
-pub mod keys;
-pub mod layers;
-pub mod lights;
-pub mod manifest;
-pub mod manifest_build;
-pub mod map_data;
-pub mod map_types;
-pub mod model_catalogue;
-pub mod partition;
-pub mod placement;
-pub mod plan;
-pub mod prefab;
-pub mod profile;
-pub mod scenario;
-pub mod script_text;
-pub mod sea;
-pub mod state;
-pub mod tables;
-pub mod transform;
-pub mod validate;
-pub mod vehicles;
-pub mod wind;
-pub mod world_collision;
-pub mod world_forest;
-pub mod world_index;
-pub mod write;
-pub mod xml;
+pub mod authoring;
+pub mod map;
+pub mod streaming;
 
 #[cfg(any(test, feature = "made-up"))]
 pub mod test_fixtures;
@@ -63,16 +25,22 @@ pub mod test_fixtures;
 #[cfg(test)]
 pub(crate) use test_fixtures::tests_support;
 
-mod beside;
-mod body;
-pub mod grass;
-mod index;
-mod install;
-mod models;
-mod named;
-mod source;
-mod textures;
-mod title;
+pub use archetypes::{
+    archetype_assets, catalogue, collision, contents, map_types, model_catalogue, tables, vehicles,
+    world_collision,
+};
+pub(crate) use archetypes::{models, textures};
+pub use authoring::{
+    create, execute, generate, manifest_build, partition, plan, prefab, script_text, validate,
+    write, xml,
+};
+pub(crate) use map::{beside, body, named};
+pub use map::{
+    content_flags, doors, extension, extents, field, grass, group, keys, lights, map_data, profile,
+    scenario, sea, transform, wind,
+};
+pub use streaming::{find, layers, manifest, placement, state, world_forest, world_index};
+pub(crate) use streaming::{index, install, source, title};
 
 pub use beside::Beside;
 pub use body::{Body, BOXED_UNDECLARED, BOXED_UNNAMED, WORDS};

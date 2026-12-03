@@ -693,7 +693,17 @@ fn owned_roots_or_io_declares() -> BTreeMap<String, String> {
         };
         let stem = path
             .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
+            .and_then(|s| s.to_str())
+            .map(|s| {
+                if s == "mod" {
+                    path.parent()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                } else {
+                    s.to_string()
+                }
+            })
             .unwrap_or_default();
         for line in text.lines().map(str::trim) {
             for trait_for in ["File for ", "Resource for "] {

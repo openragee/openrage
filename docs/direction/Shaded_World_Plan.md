@@ -38,7 +38,7 @@ One Shaded path draws a drawable in the viewport and a world: a store that holds
 
 ### One store, a model as its file lays it
 
-The core's `Mesh` already carries the game's vertex bytes with their layout. The store uploads those bytes and the indices into pages shared by every mesh of one layout, which `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` allocates, and gives a pipeline a vertex layout made by matching the file's elements to the program's inputs by semantic, each in the device's own format for what the file holds. An element the device has no format for is converted at upload, that element alone, and counted. No vertex is expanded to floats and no index is expanded to a vertex.
+The core's `Mesh` already carries the game's vertex bytes with their layout. The store uploads those bytes and the indices into pages shared by every mesh of one layout, which `crates/runtime/or-renderer/src/game_shaders/geometry/store/pages.rs` allocates, and gives a pipeline a vertex layout made by matching the file's elements to the program's inputs by semantic, each in the device's own format for what the file holds. An element the device has no format for is converted at upload, that element alone, and counted. No vertex is expanded to floats and no index is expanded to a vertex.
 
 This replaces the world's packed vertex of three attributes, which drops the vertex colours that carry ambient, tint, emissive and wind, and it is what the viewport's scene moves to from `surface_vertices`, which writes a vertex for every index, all in floats.
 
@@ -47,7 +47,7 @@ This replaces the world's packed vertex of three attributes, which drops the ver
 A stage of a game program has one set that holds its constant buffers, samplers and textures side by side, and one constant buffer mixes values of three kinds: the effect's defaults and the material's parameters, the engine's values of the frame, and the values the game sets for a draw. The plan follows that shape and does not pretend a simpler one.
 
 - A material keeps what the file states: every parameter and every sampler of its instance data, by name. The GTA V adapter hands it over in the model's title record, which the renderer's GTA V module reads, as GTA VI's is read today.
-- `Filler` in `crates/runtime/or-renderer/src/game_shaders/constants.rs` fills a buffer by name in its three layers, as it does for one drawable.
+- `Filler` in `crates/runtime/or-renderer/src/game_shaders/core/constants.rs` fills a buffer by name in its three layers, as it does for one drawable.
 - Each constant buffer of a program is of one class, by the most frequent thing written to it: per draw, per frame, or still. A buffer of a class is a run of one shared device buffer bound at an offset, so a material's group is made once and the offsets move.
 - Textures come from the streaming pool by sampler name, and a sampler's state from the effect, as `declared_states` already reads it.
 
@@ -104,17 +104,17 @@ One test replaces the lint that read one extension. It finds every shader module
 
 | What | Where | Row |
 |---|---|---|
-| The GTA V world's invented look: sun, ambient, exposure, the tint that stands for ambient, gradient sky, sun disc, far-light sprites, level water of one colour, glow by lists of names | `src/render/viewport/world_plain.rs`, the renderer's plain sky, the look of `crates/domain/or-world-gta5/src/install.rs`, the sky module of `or-world-gta5`, the glow lists of `crates/domain/or-world-gta5/src/models.rs`, the sky's and the frame's facts of `crates/domain/or-world/src/model.rs` | R74a |
+| The GTA V world's invented look: sun, ambient, exposure, the tint that stands for ambient, gradient sky, sun disc, far-light sprites, level water of one colour, glow by lists of names | `src/render/viewport/world_plain.rs`, the renderer's plain sky, the look of `crates/domain/or-world-gta5/src/streaming/install.rs`, the sky module of `or-world-gta5`, the glow lists of `crates/domain/or-world-gta5/src/archetypes/models.rs`, the sky's and the frame's facts of `crates/domain/or-world/src/model.rs` | R74a |
 | GTA VI's hand port: the families, G-buffer, cast, glow and blended stages of `WORLD_SHADER`, its water, far stand-ins and their bake, terrain shadow, sky table, stars and discs, temporal pass, meter, grade, bloom, sharpen, room masks, lamps, and the arithmetic that feeds only them | `crates/runtime/or-renderer/src/world/`; the viewport's post chain with its shaders and maths, and its meter; the sky table, the stars and discs, the grade and the room masks of `crates/runtime/or-renderer/src/game_shaders/`; the app's world material bridge; the feeders of `src/state/gta6_worldview/` nothing else reads | R74a |
 | GTA VI's day turned into GTA V's variables, and the GTA VI world's use of a GTA V pack | `frame_keyframe` of `crates/io/or-io/src/gta6/timecycle.rs`, the eight-shell fit of the light law of `or-world-gta6` | R74a |
 | The pick's multiplier inside surface shading | the instance record's picked flag and the tint the world's program multiplied by | R74a |
 | Code no frame reaches | the renderer's stencil module, the unused arithmetic of the world's light maths | R74a |
-| The world's packed vertex and the viewport's expanded buffers | the world's vertex of three attributes in `crates/runtime/or-renderer/src/world/pipelines.rs`, the buffers of `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs` | R74c |
+| The world's packed vertex and the viewport's expanded buffers | the world's vertex of three attributes in `crates/runtime/or-renderer/src/world/pipelines.rs`, the buffers of `crates/runtime/or-renderer/src/game_shaders/geometry/mesh/scene.rs` | R74c |
 | The viewport's two plain shaders as two | `crates/runtime/or-renderer/src/viewport.rs`, what R74a left of the world's | R74c |
 | The viewport's fallback of Shaded to the Material shader | `crates/runtime/or-renderer/src/viewport.rs` | R74e |
-| Render state set by hand where the pack states it | `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs` and its neighbours | R74b |
+| Render state set by hand where the pack states it | `crates/runtime/or-renderer/src/game_shaders/geometry/mesh/scene.rs` and its neighbours | R74b |
 | `render_deferred` as a function | `crates/runtime/or-renderer/src/viewport/game_frame.rs` | R74l |
-| The hand-written resolve of a GTA VI model, already deleted on `agent/gta6-frame-light` | `crates/runtime/or-renderer/src/game_shaders/meshlets/resolve.rs` | when that branch lands |
+| The hand-written resolve of a GTA VI model, already deleted on `agent/gta6-frame-light` | `crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/resolve.rs` | when that branch lands |
 
 After R74a no hand-written program shades a world, in any mode but the plain ones. What R74a deletes of GTA VI is a picture people use today; its reference shots are kept in the pull request as the record of what the game's programs must reach.
 
@@ -126,10 +126,10 @@ Pages and their allocator, the texture pool with its sizing and eviction, budget
 
 | Need | What already does it |
 |---|---|
-| Constants by name, in layers | `Filler`, `crates/runtime/or-renderer/src/game_shaders/constants.rs` |
-| Engine registers, the day's light, fog, tone | `crates/runtime/or-renderer/src/game_shaders/engine.rs`, `crates/runtime/or-renderer/src/game_shaders/lighting.rs`, `crates/runtime/or-renderer/src/game_shaders/tone.rs` |
-| A pipeline from a pass, its layouts and what each group holds | `PassPipeline` and `vertex_streams` in `crates/runtime/or-renderer/src/game_shaders/pipeline.rs` |
-| A sampler's declared state | `declared_states` in `crates/runtime/or-renderer/src/game_shaders/mesh/scene.rs` |
+| Constants by name, in layers | `Filler`, `crates/runtime/or-renderer/src/game_shaders/core/constants.rs` |
+| Engine registers, the day's light, fog, tone | `crates/runtime/or-renderer/src/game_shaders/core/engine.rs`, `crates/runtime/or-renderer/src/game_shaders/lighting.rs`, `crates/runtime/or-renderer/src/game_shaders/post/tone.rs` |
+| A pipeline from a pass, its layouts and what each group holds | `PassPipeline` and `vertex_streams` in `crates/runtime/or-renderer/src/game_shaders/core/pipeline.rs` |
+| A sampler's declared state | `declared_states` in `crates/runtime/or-renderer/src/game_shaders/geometry/mesh/scene.rs` |
 | Many records through a game program | the light volumes, distant lights and coronas of `game_shaders` |
 | Shadow receive, occlusion, deferred lighting, dome, fog volumes, bloom, resolve, antialiasing | the modules of `game_shaders` that run for one drawable |
 | The timecycle, visual settings, water quads, light attributes, LOD lights | `crates/io/or-io/src/gta5/data/`, `crates/io/or-io/src/gta5/drawable.rs`, `crates/title/or-title/src/install/timecycle.rs` |

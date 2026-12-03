@@ -1,5 +1,19 @@
 //! The light of one moment of the day as the shared constant buffer holds it: the sun or the moon, the ambient lights and the fog.
 
+pub mod ambient;
+pub mod capsule_lights;
+pub mod coronas;
+pub mod deferred;
+pub mod distant_lights;
+pub mod dome;
+pub mod fog_volumes;
+pub mod light_volumes;
+pub mod point_lights;
+pub mod shadow;
+pub mod sky;
+pub mod spot_lights;
+pub mod water;
+
 use std::f32::consts::PI;
 
 use glam::{Mat4, Vec3, Vec4};

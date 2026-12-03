@@ -587,8 +587,8 @@ with no program of its own is the standard program's), and until those passes ar
 built the model is drawn as Material; `lit=all` builds the pass of every kind that
 has one whatever the targets hold, and `light=FILE` draws the standard material's pass with a pixel
 stage of WGSL of one's own, such as one `openrage-cli rpf scan-frame-pass … --wgsl`
-wrote. `Aids` in `crates/runtime/or-renderer/src/game_shaders/meshlets.rs` reads it, and
-`crates/runtime/or-renderer/src/game_shaders/trace/mod.rs` reads the traced words.
+wrote. `Aids` in `crates/runtime/or-renderer/src/game_shaders/geometry/meshlets.rs` reads it, and
+`crates/runtime/or-renderer/src/game_shaders/trace.rs` reads the traced words.
 
 ⚠ A translated program that never ends resets the display driver of a hardware
 adapter. `OPENRAGE_SOFTWARE_ADAPTER=1` draws a script, a self-check and the

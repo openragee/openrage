@@ -46,20 +46,23 @@ const VIEWPORT: &str = "crates/runtime/or-renderer/src/viewport.rs";
 const BUILD: &str = "crates/runtime/or-renderer/src/viewport/build.rs";
 const WORLD_PIPELINES: &str = "crates/runtime/or-renderer/src/world/pipelines.rs";
 const PLAIN: &str = "crates/runtime/or-renderer/src/plain.rs";
-const MESHLETS: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets.rs";
-const AROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_around.rs";
-const CONES: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_cones.rs";
-const COVERED: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_covered.rs";
-const LIGHT: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_light.rs";
-const SHADOW: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/frame_shadow.rs";
-const GROUND: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/ground.rs";
+const MESHLETS: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets.rs";
+const AROUND: &str =
+    "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/frame_around.rs";
+const CONES: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/frame_cones.rs";
+const COVERED: &str =
+    "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/frame_covered.rs";
+const LIGHT: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/frame_light.rs";
+const SHADOW: &str =
+    "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/frame_shadow.rs";
+const GROUND: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/ground.rs";
 const APP_FRAME_LIGHT: &str = "src/render/gta6_frame_light.rs";
-const HAIR: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/hair.rs";
+const HAIR: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/hair.rs";
 /// The row that draws GTA VI's surfaces by its own programs.
 const SURFACES: &str = "R74o";
 /// The row that feeds a GTA VI world's light by the game's own programs.
 const WORLD_LIGHT: &str = "R74p";
-const FORWARD: &str = "crates/runtime/or-renderer/src/game_shaders/meshlets/forward.rs";
+const FORWARD: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/forward.rs";
 const TRACE: &str = "crates/runtime/or-renderer/src/game_shaders/trace/pass.rs";
 
 const FRAME_LIGHT: &str = "the frame-light branch";

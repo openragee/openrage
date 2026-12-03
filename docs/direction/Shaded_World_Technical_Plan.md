@@ -13,7 +13,7 @@ A game program is run as the bake wrote it. Nothing here rewrites a module after
 | Piece | Crate | Where | Stands on |
 |---|---|---|---|
 | The pack's states, the census, the recorder | `or-io`, `or-shader-tool`, `or-renderer` | fields of the manifest in `crates/io/or-io/src/gta5/shaders/spirv_pack.rs`; a verb beside `bake-pack`; a recorder in the renderer | `GrcEffectPass` |
-| The store | `or-renderer` | a module under `crates/runtime/or-renderer/src/game_shaders/` | the core's `Mesh`, the pages the app's bridge allocated, which are `crates/runtime/or-renderer/src/game_shaders/store/pages.rs` since R74c |
+| The store | `or-renderer` | a module under `crates/runtime/or-renderer/src/game_shaders/` | the core's `Mesh`, the pages the app's bridge allocated, which are `crates/runtime/or-renderer/src/game_shaders/geometry/store/pages.rs` since R74c |
 | The draw | `or-renderer` | the `World` of `crates/runtime/or-renderer/src/world.rs`, its key changed | `PassPipeline`, `Filler` |
 | The frame's steps | `or-renderer` | `crates/runtime/or-renderer/src/viewport/game_frame.rs` | `render_deferred` |
 | The feed and the profile | `or-world`, `or-world-gta5` | a profile module in each | `WorldLook`, `Feed` |
@@ -97,7 +97,7 @@ Off by default; a test or a shots script turns it on for a frame and reads it. E
 
 ### The cache
 
-The cache folder gains two levels: the game, and the fingerprint of the install's executable that `src/state/game_pack.rs` already takes.
+The cache folder gains two levels: the game, and the fingerprint of the install's executable that `src/state/game_pack/mod.rs` already takes.
 
 ## The store (R74c)
 
@@ -129,7 +129,7 @@ impl Store {
 }
 ```
 
-- A page holds meshes of one file layout. The allocator is the one the app's bridge had, moved into the renderer (`crates/runtime/or-renderer/src/game_shaders/store/pages.rs`) with its budget passed in as numbers. As built, a layout's first page is a whole one halved eight times and each after it twice the one before, since every layout has pages of its own and a page is device memory whether a mesh fills it or not.
+- A page holds meshes of one file layout. The allocator is the one the app's bridge had, moved into the renderer (`crates/runtime/or-renderer/src/game_shaders/geometry/store/pages.rs`) with its budget passed in as numbers. As built, a layout's first page is a whole one halved eight times and each after it twice the one before, since every layout has pages of its own and a page is device memory whether a mesh fills it or not.
 - A pipeline's vertex layout is built for a pair of file layout and program: for each input of the vertex program, the file element of that semantic and index, at the file's offset, in the device format that reads the file's encoding as the float or integer the program declares. `vertex_streams` gives the program's inputs; a new function gives the match.
 - An element in an encoding the device has no format for is rewritten in place at upload to the nearest one it has, and the count is kept by format.
 - A program input the file has no element for is fed from a one-vertex buffer of that semantic's default, stepped per instance, so the pipeline still builds; the mesh is listed as lacking the stream. As built, that buffer's stride is nought, which has the device read the one vertex for every vertex and every instance of a draw.
@@ -162,7 +162,7 @@ impl DrawBuffers { pub fn push(&mut self, queue, bytes: &[u8]) -> u32 /* aligned
 
 Still buffers live in one buffer written when a material is made; per-frame ones in one written once a frame for each material in view; per-draw ones in the arena above, one copy for each entity in each view. Every one is bound with a dynamic offset, which `Resource::layout_entry` takes as an argument, so a bind group is made once for a material in a pass and only offsets change between draws.
 
-As built (2026-12-01, `crates/runtime/or-renderer/src/game_shaders/fed.rs`), only the per-draw buffers are bound with a dynamic offset: a pair of the Legacy pack's world techniques binds 13 constant buffers at most, a device's layout takes 8 dynamic ones, and 5 at most of a pair are per draw. A still buffer and a per-frame one lie at an offset their bind group is made with, a per-frame one in a run of its own that is written again each frame a draw binds it. A bind group is made again when the arena it binds is made again, larger.
+As built (2026-12-01, `crates/runtime/or-renderer/src/game_shaders/geometry/fed.rs`), only the per-draw buffers are bound with a dynamic offset: a pair of the Legacy pack's world techniques binds 13 constant buffers at most, a device's layout takes 8 dynamic ones, and 5 at most of a pair are per draw. A still buffer and a per-frame one lie at an offset their bind group is made with, a per-frame one in a run of its own that is written again each frame a draw binds it. A bind group is made again when the arena it binds is made again, larger.
 
 ### Views
 
@@ -178,7 +178,7 @@ Draws sort by this key, so the pipeline, then the material's groups, then the pa
 
 ### Its tests
 
-- Default tier: the synthetic pack of `crates/runtime/or-renderer/src/game_shaders/synthetic.rs` gains an effect whose programs read their constants the way a translated program does, as an array of vectors at registers, with the world matrix in a per-draw buffer and a scalar read in the pixel stage. Entities of one mesh, in the camera's view and a second view at once, each land at their place with their own scalar. Seen failing with every draw given the first entity's offset, and with the second view given the first view's copies.
+- Default tier: the synthetic pack of `crates/runtime/or-renderer/src/game_shaders/core/synthetic.rs` gains an effect whose programs read their constants the way a translated program does, as an array of vectors at registers, with the world matrix in a per-draw buffer and a scalar read in the pixel stage. Entities of one mesh, in the camera's view and a second view at once, each land at their place with their own scalar. Seen failing with every draw given the first entity's offset, and with the second view given the first view's copies.
 - Slow tier, on the baked pack: a fixed city view is drawn; the draws, the bytes of the arena and the frame time are recorded.
 
 ## The world in the frame (R74e)
@@ -191,9 +191,9 @@ A function of the profile, tested without a device:
 fn technique(step: Step, bucket: u8, entity: EntityFlags, material: &MaterialFacts) -> Option<&'static str>
 ```
 
-It is new, not a lift: `select_pass_at` in `crates/runtime/or-renderer/src/game_shaders/mesh.rs` is a preference list keyed on route, skinning and coverage, with no tint, fade or entity input. The new rule covers what that list covers, and the viewport moves to it, so one rule serves both; the old list is deleted when the viewport's frames are unchanged under the new one.
+It is new, not a lift: `select_pass_at` in `crates/runtime/or-renderer/src/game_shaders/geometry/mesh.rs` is a preference list keyed on route, skinning and coverage, with no tint, fade or entity input. The new rule covers what that list covers, and the viewport moves to it, so one rule serves both; the old list is deleted when the viewport's frames are unchanged under the new one.
 
-As built (2026-12-01) the rule is `technique` in `crates/domain/or-world-gta5/src/profile.rs`, and a world alone draws by it. The viewport keeps `select_pass_at`: under the rule a cutout of one drawable would cast by its own technique that reads its map, where it casts whole by the shared caster effect today, so its frames would not stay as they are.
+As built (2026-12-01) the rule is `technique` in `crates/domain/or-world-gta5/src/map/profile.rs`, and a world alone draws by it. The viewport keeps `select_pass_at`: under the rule a cutout of one drawable would cast by its own technique that reads its map, where it casts whole by the shared caster effect today, so its frames would not stay as they are.
 
 For GTA V Legacy it returns the G-buffer group for an opaque row, the alpha-clip group for a cutout or a fading entity, the tint variants where the drawable has a palette, the material's own cascade caster in the cascade step (the textured one where coverage is cut), and the forward groups for blended rows. The viewport's use of one shared caster effect for every material goes with it.
 

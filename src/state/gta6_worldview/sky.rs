@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use or_title::gta6_day::{read_day, DayTables};
+use or_world_gta6::day::{read_day, DayTables};
 
 /// The archive of an install the tables of the day are in.
 const ARCHIVE: &str = "common.rpf";

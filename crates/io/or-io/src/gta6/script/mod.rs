@@ -505,13 +505,10 @@ fn reading(kind: ExprSugar) -> usize {
 }
 
 #[cfg(test)]
-#[path = "exec_tests.rs"]
 mod exec;
 
 #[cfg(test)]
-#[path = "sample_tests.rs"]
 mod sample;
 
 #[cfg(test)]
-#[path = "mod_tests.rs"]
 mod tests;

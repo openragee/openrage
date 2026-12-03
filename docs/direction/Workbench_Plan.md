@@ -167,7 +167,7 @@ Does not do: the clothing model (wave F), anything in the app.
 
 ### Wave C: the project container
 
-Read [Project_Model_Design.md](Project_Model_Design.md) in full, the project file code in `src/state/project/mod.rs` and the project cases in `src/state/the_front_door.rs`.
+Read [Project_Model_Design.md](Project_Model_Design.md) in full, the project file code in `src/state/project/mod.rs` and the project cases in `src/state/tests/the_front_door.rs`.
 
 Build, in a new domain crate (the working name is or-project), so that the app and the CLI share it:
 
@@ -225,7 +225,7 @@ Read [Workbench_UX_Design.md](Workbench_UX_Design.md) (the flows and the start p
 
 Build the start page's four buttons and its recent-project cards with their content badges and build state, the first-launch goal cards for the content that exists, the New project dialog with the templates that exist (Empty project, Files, and Adopt a folder, which is named Project from a folder on screen), reopening the last project at launch with a setting and a way to the start page, the recent-project menu in the status bar, the palette entries, the Not found handling with Locate and Remove, the Make this a project banner on Open folder, and Open in new window as a second process.
 
-Checks: a launch with a remembered project reopens it on its workspace; a launch without one opens the remembered install as the cases in `src/state/the_front_door.rs` require; closing a project shows the start page; a missing project shows Not found; before and after screens in the pull request.
+Checks: a launch with a remembered project reopens it on its workspace; a launch without one opens the remembered install as the cases in `src/state/tests/the_front_door.rs` require; closing a project shows the start page; a missing project shows Not found; before and after screens in the pull request.
 
 ### Wave F: the Wardrobe engine
 

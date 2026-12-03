@@ -622,5 +622,4 @@ pub fn read_day(archive: &Path, stop: &dyn Fn() -> bool) -> io::Result<DayTables
 }
 
 #[cfg(test)]
-#[path = "day_tests.rs"]
 mod tests;

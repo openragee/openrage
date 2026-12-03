@@ -22,7 +22,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "the editor's own staging folder, which a self-check and a test build keep out of",
     ),
     (
-        "src/state/prefs.rs",
+        "src/state/prefs/mod.rs",
         "the folder a self-check names for its scratch, which the run removes however it ends",
     ),
     (
@@ -46,15 +46,15 @@ const ALLOWED: &[(&str, &str)] = &[
         "the scratch folder of a photograph run, which its drop guard removes however the run ends",
     ),
     (
-        "src/state/test_scratch.rs",
+        "src/state/tests/test_scratch.rs",
         "the one scratch folder of a test process, removed as the process ends",
     ),
     (
-        "src/state/a_self_check_keeps_to_itself.rs",
+        "src/state/tests/a_self_check_keeps_to_itself.rs",
         "lists the editor's staging folder to see that a self-check added nothing to it",
     ),
     (
-        "src/state/a_plugin_asks_before_it_runs.rs",
+        "src/state/tests/a_plugin_asks_before_it_runs.rs",
         "names a document's path outside every install and writes nothing there",
     ),
     (

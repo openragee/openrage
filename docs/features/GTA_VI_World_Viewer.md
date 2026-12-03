@@ -91,8 +91,8 @@ hours it states.
 ## Streaming and level of detail
 
 `crates/domain/or-world/src/streaming.rs` holds the rules, with no file or device in them, and
-`crates/domain/or-world-gta6/src/stream.rs` streams the maps and selects what draws by them, on a
-thread of its own (`crates/domain/or-world-gta6/src/stream_world.rs`):
+`crates/domain/or-world-gta6/src/stream/mod.rs` streams the maps and selects what draws by them, on a
+thread of its own (`crates/domain/or-world-gta6/src/stream/world.rs`):
 
 - A map is wanted while the camera is within the sphere of the box it streams by: about the box's
   middle, of the box's smallest half extent and 50 m; a box under a metre of half extent on any
@@ -184,7 +184,7 @@ change): run the World screen with `just dev-fast`.
   them.
 - A fading instance is drawn through an ordered dither.
 - No far stand-in's card is drawn. Which species each stand-in names is still worked out at index
-  build (`crates/domain/or-world-gta6/src/stream_slod.rs`), and the reference digests count it.
+  build (`crates/domain/or-world-gta6/src/stream/slod.rs`), and the reference digests count it.
 
 Models are read on workers in the game's order: what waits for them in view first, then far
 levels, interiors and the rest, and the nearest first within each; textures as the models that draw ask for

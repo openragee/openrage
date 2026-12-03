@@ -196,7 +196,7 @@ the rest of that file. It splits the text on single backticks and skips a
 token that spans a line or holds a space, wildcard or bracket, so an inline
 triple backtick leaves every later citation unchecked while the gate passes.
 
-`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs`, `src/state/tests.rs` and
+`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs`, `src/state/tests/mod.rs` and
 `the_shell_is_flat_rather_than_deep` hold what [Crate_Reference.md](../reference/Crate_Reference.md)
 argues about the shell (a code-line budget per file in `src/`, a reason beside
 every suppression that hides unused code or covers a module, a flat `AppState`

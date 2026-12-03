@@ -975,12 +975,12 @@ which every bulk operation has to plan for.
 nested archive saves back through the outermost archive that is on disk.
 
 **Where it stands.** Done. Rebuilding an archive, whether an install's tree saves it or it is open
-as a document of its own, writes each archive nested in it as one entry (`src/state/rpf_records.rs`):
+as a document of its own, writes each archive nested in it as one entry (`src/state/rpf/rpf_records.rs`):
 the bytes its parent stores for it, or, once anything inside it was edited, a rebuild from its own
 records, recursively, under the encryption it was read with. An edit marks every archive around it
 unsaved, so the edit gate is asked about the archive on disk that holds it and that archive is the
 one saved; saving it marks the archives nested in it saved. The save destination chooser offers
-that archive on disk for an entry of a nested archive. `src/state/nested_archives_survive_a_save.rs`
+that archive on disk for an entry of a nested archive. `src/state/tests/nested_archives_survive_a_save.rs`
 holds both clauses: untouched nested archives, one browsed and one never opened, read back byte for
 byte and still open, and an edit two archives deep reads back from disk whether it was saved from
 its tab or with the install's tree. Two gaps found while closing it are
@@ -1012,7 +1012,7 @@ the save and names the entry. `Ctrl+S` on a folder opened with Open Folder saves
 in it, as an install's tree does. Renaming or moving an opened archive on disk, or a folder that
 holds one, carries every row below it and every archive opened there to the new path with their
 unsaved edits (`moved_on_disk`), since an opened archive reads and saves the path it holds.
-`src/state/saving_twice_and_into_an_archive_not_yet_opened.rs` holds the four
+`src/state/tests/saving_twice_and_into_an_archive_not_yet_opened.rs` holds the four
 clauses and the rename; each failed before its fix. A file moved between two archives, and an
 extraction running across a save, read the replaced file until
 [R20e](#r20e-two-readers-of-one-archive-across-a-save) closed both.
@@ -1055,7 +1055,7 @@ archive it left is refused, naming it, until the archive now holding it is saved
 one press saves both. A save of an archive an
 extraction reads is refused with a sentence naming the extraction, as a defragment's is, so the job
 reads the file it was planned from to its end.
-`src/state/two_readers_of_one_archive_across_a_save.rs` holds both clauses and the nested archive's
+`src/state/tests/two_readers_of_one_archive_across_a_save.rs` holds both clauses and the nested archive's
 refusal; each failed before its fix.
 
 **Done when.** A test moves a file between two archives, saves the one it left and then the other,
@@ -1086,7 +1086,7 @@ expansion begun before a save or a defragment replaced its file is listed again.
 opens an archive row first, as an add does, and since
 [R20g](#r20g-what-archive-rows-still-get-wrong) every archive nested in it as well. The session's
 unread unsaved flag is gone.
-`src/state/a_moved_or_deleted_archive_row_leaves_nothing_behind.rs` holds each clause, and each
+`src/state/tests/a_moved_or_deleted_archive_row_leaves_nothing_behind.rs` holds each clause, and each
 failed before its fix.
 
 **Done when.** A test moves a row with an open tab between archives and finds its save destination,
@@ -1115,7 +1115,7 @@ eight deep, on the UI thread ([R20h](#r20h-what-archive-rows-still-get-wrong-aft
 to the expansion workers). A folder dropped onto itself or a folder inside it is refused before
 the edit gate asks, by the check a paste made, now shared and comparing paths as the disk names
 them. Unloading an archive forgets its slots. Two archives that each hold a nested archive moved
-out of the other still never save. `src/state/what_archive_rows_still_get_wrong.rs` holds each
+out of the other still never save. `src/state/tests/what_archive_rows_still_get_wrong.rs` holds each
 clause, and each failed before its fix. What it left is
 [R20h](#r20h-what-archive-rows-still-get-wrong-after-r20g)'s.
 
@@ -1152,7 +1152,7 @@ says it is not read until it is opened. `reparent` gives a new handle to every n
 reads through the archive renamed, wherever its row now sits, so a nested archive moved out of one
 archive still reads and saves once that one is renamed on disk. `register_archive` refuses with an
 error once the ids are used, where it panicked.
-`src/state/a_rename_on_disk_waits_for_the_extraction_reading_it.rs` holds each clause, and each of its tests
+`src/state/tests/a_rename_on_disk_waits_for_the_extraction_reading_it.rs` holds each clause, and each of its tests
 failed before its fix, or with the fix taken out, except two: the guard that an archive which will
 not open ends the wait, which no earlier design failed, and the move half of the refused rename,
 which [R25j](#r25j-a-drag-carries-every-selected-row) already held. What is left: a renamed
@@ -1194,7 +1194,7 @@ move on disk, an undo or redo, a defragment and an overlay refresh still ask `no
 also holds the files its rows sit in or are, as
 [R20h](#r20h-what-archive-rows-still-get-wrong-after-r20g) left them: the last two unload the
 archive's row, so an archive already open under the rows is held as well.
-`src/state/an_extraction_holds_back_only_the_files_it_reads.rs` holds the drag, the save, the defragment
+`src/state/tests/an_extraction_holds_back_only_the_files_it_reads.rs` holds the drag, the save, the defragment
 and refresh, the count that reads nothing and the mended archive, and
 `src/ui/tests/the_counts_of_only_one_type_read_nothing_until_clicked.rs` drives the real menu; each failed
 before its fix, or with the fix taken out. What is left: a drag out of a very large selection, an
@@ -1335,7 +1335,7 @@ background jobs, and stops from there. A tree edit, a save, and each opening of 
 again, reopening only the archives on disk whose size or time changed. "Search every archive" reads
 the same index, per document, so two expanded archives' searches both arrive and an install's
 reaches inside its archives; it draws its first thousand matches, and is no longer a job of its
-own. A file already open focuses its tab, as R59l's opens do. `src/state/going_to_a_file.rs` holds
+own. A file already open focuses its tab, as R59l's opens do. `src/state/tests/going_to_a_file.rs` holds
 the three clauses on a temporary install opened cold, the adder two archives deep, with the fuzzy
 ranking, the scope, both searches and a file found once its save lands; each failed before its fix.
 An edit inside an archive reaches the index once it is saved. Seen on `just shots` screens, not in
@@ -1360,7 +1360,7 @@ opens it through the tree's own open (`open_rpf_entry`), or extracts it. A resul
 clicks as the tree does, and Extract… writes every selected result in its decoded form through the
 extraction job, which asks once whether to replace files already in the folder. Reveal in tree
 clears the tree's filter and brings the Hierarchy panel forward, so the row it selects is drawn. The
-cases in `src/state/search_results_that_open.rs` click the rows through real frames, each hit
+cases in `src/state/tests/search_results_that_open.rs` click the rows through real frames, each hit
 inside an archive the tree had not opened.
 
 **Done when.** Every result row offers Open, Reveal and Extract, and a test opens a result through
@@ -1414,7 +1414,7 @@ that `TextDocument::open` refuses, opens read-only as `DocumentKind::Hex`
 leading magic where that is known, and offset, hex and ASCII rows. A save is refused and the New
 menu never offers the kind. It opens so from disk, from a drop, from history and from an archive
 entry's double-click or Open (`a_binary_dat_with_no_reader_opens_as_hex_under_its_refusal`,
-`an_archive_entry_no_reader_opens_opens_as_hex` in `src/state/opening_an_unknown_file.rs`). A text
+`an_archive_entry_no_reader_opens_opens_as_hex` in `src/state/tests/opening_an_unknown_file.rs`). A text
 `.dat` opens as text (#421), and a file of any unknown extension whose bytes start with a UTF-16
 byte order mark, or are valid UTF-8 with no NUL in their first 8 KiB, opens as editable text and
 saves its bytes back (#445, `an_unknown_extension_holding_text_opens_as_editable_text`).
@@ -1446,7 +1446,7 @@ pane that draws a texture, a model and text as their views do, and hex for the r
 panel's keys do; `F2` and `Delete` run through R25e on the keys the user bound them to, the key
 dispatcher's, and the panel reads neither ([R59u](#r59u-small-faults-in-the-editor-and-the-previews)). A row's menu adds Reveal in Windows Explorer, Copy
 name, Copy hash, Export as… and Properties, and New folder edits its name in place
-(`src/state/the_files_view_in_the_centre/`). Nothing opens a row in another program or replaces an
+(`src/state/tests/the_files_view_in_the_centre/`). Nothing opens a row in another program or replaces an
 entry's bytes yet, so Open with and Replace are not offered; a model's render is untextured. Seen
 on `just shots` screens, not in a window.
 
@@ -1508,7 +1508,7 @@ offers Copy and Paste of its field, a vector or a colour whole, over a field of 
 refusing another with a sentence, as one step of the grid's own writes (`AppState::patch_scalars`).
 Ticked records copy from the form or Edit and paste after the last record ticked in another file,
 refusing a type the array does not hold, and Edit's Delete takes ticked records out.
-`src/state/copy_cut_and_paste/` holds the Done-when's three tests
+`src/state/tests/copy_cut_and_paste/` holds the Done-when's three tests
 (`a_file_copied_in_one_archive_pastes_into_another_and_into_explorer`,
 `a_vector_copied_from_one_field_pastes_into_another`,
 `a_metadata_record_copied_from_one_file_pastes_into_another`) and the cut, gate, nested archive,
@@ -1565,7 +1565,7 @@ either holds that name, the folder's unscanned files included. On an archive row
 [R20c](#r20c-saving-twice-and-into-an-archive-not-yet-opened) does, and what they add stays in the
 session, counted unsaved, until a save writes it. A rebuilt archive keeps an empty folder, which it
 dropped before because no file's path named it (`RpfBuilder::mkdir`).
-`src/state/every_add_lands_where_the_tree_shows_it.rs` runs the three commands on a folder on disk,
+`src/state/tests/every_add_lands_where_the_tree_shows_it.rs` runs the three commands on a folder on disk,
 an archive on disk and an archive nested in one; four of the nine failed before the fix: New file
 in the folder stayed in memory, New folder and Copy into archive on the archive on disk failed with OS
 errors 183 and 3, and the save dropped New folder in the nested archive. A move onto an archive row
@@ -1595,7 +1595,7 @@ afterwards act on that row: with two trees listed and the selection in the other
 renames it with F2 and finds Ctrl+Z undoing that rename and not the other tree's;
 `a_file_dropped_onto_files_gives_files_focus` and
 `the_start_of_a_drag_selects_its_row_and_gives_its_panel_focus` hold the rest
-(`src/state/a_right_click_or_a_drag_selects_its_row.rs`). Each of the three failed before the
+(`src/state/tests/a_right_click_or_a_drag_selects_its_row.rs`). Each of the three failed before the
 change. `promote_pending_rename` takes its rename without an `unwrap`. A document's own row in Files
 and the Files view's empty space still select nothing on a right click. Seen on `just shots`
 screens, not in a window.
@@ -1613,7 +1613,7 @@ Explorer already takes them all, and a drag never opens a rename.
 **Where it stands.** Done. A drop onto a folder row in Files or the Files view moves the rows the
 drag carries (`maybe_drop_into_folder`): the selection when it holds the row dragged, the rule the
 drag out to Explorer now shares (`Selection::dragged`); let go over one of those rows, the drag
-went nowhere. They move through `src/state/rpf_moves.rs`, which a single move (Move to, a cut's
+went nowhere. They move through `src/state/rpf/rpf_moves.rs`, which a single move (Move to, a cut's
 paste) now takes too: a row inside another goes with it; a drop into a folder inside a row it
 carries is refused, naming the row, before the edit gate asks; the gate is asked once for the
 folder and every archive or folder the rows leave, so one Yes moves them all and a refusal moves
@@ -1626,7 +1626,7 @@ it would land in (`no_job_reads`, since [R60i](#r60i-what-a-write-still-does-not
 stays where it was and is named with why ("Moved 2
 item(s); 1 failed: …"), and the rest move, as a paste's rows do. The start of a drag cancels the
 rename a slow click on its row scheduled (`start_drag`).
-`src/state/a_drag_carries_every_selected_row.rs` holds the Done-when's two tests,
+`src/state/tests/a_drag_carries_every_selected_row.rs` holds the Done-when's two tests,
 `three_rows_selected_and_one_dragged_onto_a_folder_all_move_and_undo_together`, in Files and in
 the Files view, and `a_row_slow_clicked_and_then_dragged_opens_no_name_editor`, and one each for
 the gate, a folder dropped into itself, a name taken and a job reading a row; each failed before
@@ -1658,7 +1658,7 @@ swallowed every row beside it, and a click on a row in the Files view takes the 
 of the selection (`leave_folder_shown`), where going into the folder had selected it and a drag or
 Copy carried it with everything in it. `rpf_rename_node` returns before the gate when the name is
 the row's own, as the editor's own commit of an unchanged name already did.
-`src/state/a_drag_copies_and_a_change_of_nothing_does_nothing.rs` holds the Done-when's tests,
+`src/state/tests/a_drag_copies_and_a_change_of_nothing_does_nothing.rs` holds the Done-when's tests,
 `a_row_dropped_onto_a_folder_with_ctrl_held_is_copied_and_one_ctrl_z_takes_the_copy_away` in Files
 and in the Files view,
 `a_selection_holding_the_folder_being_viewed_copies_and_drags_its_other_rows`,
@@ -1709,7 +1709,7 @@ mode refused a write" in the two [R26c](#r26c-uses-reaches-every-pack) runs is n
 rename that changes nothing already did not ask the gate. The test of a selection holding the viewed
 folder fails before the fix through `leave_folder_shown` and not `top_rows`, whose half a direct
 call to `copy_rows` holds; no test undoes a copy of several rows as one step; and `rpf_copy_nodes`
-is not among the writes `src/state/the_gate_in_front_of_every_write.rs` lists, so its gate stands
+is not among the writes `src/state/tests/the_gate_in_front_of_every_write.rs` lists, so its gate stands
 only because it calls `import_paths_into_folder`.
 
 **Done when.** A test pastes a cut into the folder its rows sit in and finds the cut still on the
@@ -1880,7 +1880,7 @@ Uses says so in words. The file index cannot stand in for the catalogue: it list
 order a folder walk meets them, not the mount's, where `update.rpf` and the DLC packs override the
 base game and the mods overlay comes first, so a name a later pack ships would resolve to a copy
 the game never loads; and the type files, manifests and model bodies are read through the mount
-anyway. `src/state/uses_and_used_by_in_the_app.rs` builds an install whose `.ytyp` and `.ymap` are
+anyway. `src/state/tests/uses_and_used_by_in_the_app.rs` builds an install whose `.ytyp` and `.ymap` are
 PSO written from a schema it declares, so it runs with no schema snapshot:
 `a_drawables_uses_lists_its_texture_dictionary_and_opens_it` finds the menu looking, then the
 texture dictionary listed among exactly the files `openrage-cli depends export` copies with the
@@ -1906,7 +1906,7 @@ its click said it no longer existed. A sub-pack's device now carries the contain
 nested in the title update, and a nested sub-pack's `MountRoot` names that whole chain where it
 named only the part inside its holder
 (`crates/title/or-title/tests/a_dlc_sub_packs_files_say_where_they_sit.rs`).
-`src/state/uses_reaches_every_pack.rs` builds an install whose `dlc1.rpf` holds a texture
+`src/state/tests/uses_reaches_every_pack.rs` builds an install whose `dlc1.rpf` holds a texture
 dictionary and a map: `a_file_a_dlc_sub_pack_holds_opens_from_uses` opens the dictionary from the
 drawable's Uses, beside the files `openrage-cli depends export` copies, and
 `a_map_a_dlc_sub_pack_holds_opens_from_placed_by` opens the map from Placed by. A map's Uses now
@@ -1964,7 +1964,7 @@ of a file where its device can, `ArchiveDevice` reads that much of a resource's 
 (`RpfArchive::read_prefix`), a file cut short opens to the front of its payload as
 `Rsc7::open` always kept what a cut stream inflated to, and `ModelContents::read_bound` takes the
 box from the first 4,096 bytes. `a_maps_first_uses_reads_each_of_its_bounds_for_its_header_alone`
-(`src/state/uses_over_a_retail_install.rs`) mounts a recording device over the install's archive,
+(`src/state/tests/uses_over_a_retail_install.rs`) mounts a recording device over the install's archive,
 asks `DependencyIndex::map_boxes_of` for a map whose two `.ybn` hold 100,000 bytes past their
 header, and finds each read once, for under a tenth of the file, with their inside and OUTSIDE
 verdicts unchanged; it failed first with `plain_map_0.ybn was read for 105801 bytes`. Over the retail
@@ -2101,7 +2101,7 @@ a drawable or a `.dds`; a stream's replace; a text table's entries; a movie's im
 session's added folders and files, imports, renames, moves and deletes while unsaved. ⚠ A write of
 an archive empties a history holding rows taken out of one, whose entries the write renumbers; a
 rename, move or delete on disk is done at once and is not undone, but for the delete a paste makes
-of a cut row, which since [R27m](#r27m-an-undo-finishes-or-says-why) is part of the paste's step. `src/state/every_edit_undoes.rs`
+of a cut row, which since [R27m](#r27m-an-undo-finishes-or-says-why) is part of the paste's step. `src/state/tests/every_edit_undoes.rs`
 and a test beside each editor's own edit, undo and find the document as it opened, and undoing in
 one document leaves another untouched; each failed with the recording, the folding or the saved
 mark taken out. A plugin's patch of the resource image is one step of Undo. Not undone: an entry
@@ -2131,7 +2131,7 @@ an unsaved edit writes the image, moving only the edited bytes. The grid and its
 document their rows were read from (`draw_editable_summary` in
 `src/ui/panels/inspector/structure.rs`), so a pinned inspector edits the pinned document. ⚠ An edit
 that leaves an image its reader refuses stays in the image alone, so only the next save writes it.
-`src/state/an_edit_stays_where_it_was_made.rs` saves and reopens a staged Legacy drawable after
+`src/state/tests/an_edit_stays_where_it_was_made.rs` saves and reopens a staged Legacy drawable after
 grid, material and step-less edits in each order and after an undo, drags and pastes in an
 inspector pinned to an Enhanced drawable, and finds a twelve-frame drag read back once. The two
 Done-when tests failed before the change, and each other fails with the read, merge, clearing or
@@ -2188,7 +2188,7 @@ new image with the contents decoded from it, as a live reload of a `.ypt` brings
 counts only once read back: a drag in the grid writes the image every frame and the contents once it
 ends, so a key on the edit count would build the unchanged contents every frame and then miss the
 read. `two_edits_before_a_save_each_draw_the_drawable_again`
-(`src/state/the_viewport_draws_every_edit.rs`) computes the three keys as the viewport compares them
+(`src/state/tests/the_viewport_draws_every_edit.rs`) computes the three keys as the viewport compares them
 for a staged Legacy drawable: unchanged by a frame of a grid drag, changed by its read at the
 gesture's end, by a material edit and by undoing it. With the keys on the unsaved mark it failed at
 the read, at the second edit and at the undo, and
@@ -2247,7 +2247,7 @@ adds and deletes, and their undos; a bake of pose keys empties the history
 ([R27c](#r27c-undo-for-every-edit)) and drops the image, so a clip dictionary's grid, drawn since
 [R31d](#r31d-undo-and-the-sliders-follow-the-pinned-inspector), asks for a fresh one. `a_grid_edit_and_the_material_edit_after_it_both_undo` and
 `the_declared_grid_is_drawn_and_editable_after_a_material_edit`
-(`src/state/the_grid_and_undo_survive_an_edit_of_the_contents.rs`) failed before the change; two
+(`src/state/tests/the_grid_and_undo_survive_an_edit_of_the_contents.rs`) failed before the change; two
 tests with no corpus fail with the swap, the keeping or the cap taken out. Seen on `just shots`
 screens, not in a window.
 
@@ -2271,7 +2271,7 @@ resolves. In the Animation workspace the mesh key also counts each mesh source's
 source's changes (`anim_scene_signature` in `src/render/viewport/retarget.rs`), since the active
 document is often none of them.
 `a_reencoded_or_imported_embedded_texture_is_uploaded_again_and_no_other`
-(`src/state/every_view_follows_every_edit.rs`) re-encodes the embedded texture a staged Legacy
+(`src/state/tests/every_view_follows_every_edit.rs`) re-encodes the embedded texture a staged Legacy
 drawable's meshes bind, imports two images of one size over it and undoes each, and finds that
 texture's copies for the viewport and a thumbnail uploaded again, its neighbour's kept and the
 count true; with the stamp ignored it failed at the re-encode, and with the stored bytes left out
@@ -2327,7 +2327,7 @@ where no mesh source is named ([R27o](#r27o-the-animation-preview-follows-its-so
 the badge and the status bar report the same resolution. ⚠ The viewport keeps one GPU copy for each name, so two sources that embed one name
 with other pixels are uploaded again on every build, and each draw still binds its own.
 `an_edit_to_a_bone_of_the_skeleton_source_poses_the_skeleton_again`
-(`src/state/the_animation_preview_draws_what_its_sources_hold.rs`) writes a rigged drawable of each
+(`src/state/tests/the_animation_preview_draws_what_its_sources_hold.rs`) writes a rigged drawable of each
 target, edits a bone in the grid while a clip dictionary is active, and finds the bone and its world
 matrix posed again once the edit is read back and again at its undo, and the session not built again
 for a frame of the drag; it failed at the bone's new place before the change, and at the drag with
@@ -2399,7 +2399,7 @@ with both other edits kept;
 `ctrl_z_in_files_undoes_a_rename_from_a_rows_menu` renames from the row's
 menu instead; `the_history_panel_opened_from_files_lists_and_undoes_the_rename_made_there` finds
 History opened from Files listing the rename and not the drawable's edit
-(`src/state/undo_from_files_acts_on_what_files_shows.rs`). A folder on disk opens as a document of
+(`src/state/tests/undo_from_files_acts_on_what_files_shows.rs`). A folder on disk opens as a document of
 its own, and an archive in it is part of that document, so a change inside the archive undoes
 there; a rename, move, delete or import of a file on disk is made at once and is no step, so Undo
 does not take it back and reaches no other document; since
@@ -2434,7 +2434,7 @@ the saved mark and mark an archive saved that still holds a dropped step's chang
 Undo would leave such a step above every other.
 `a_rename_move_or_delete_on_disk_beside_an_archive_leaves_the_steps_inside_it_to_undo` and
 `an_archive_renamed_and_moved_on_disk_undoes_and_redoes_the_rename_inside_it_where_it_now_is`
-(`src/state/a_change_on_disk_keeps_the_undo_steps_beside_it.rs`) failed before the change, the
+(`src/state/tests/a_change_on_disk_keeps_the_undo_steps_beside_it.rs`) failed before the change, the
 first fails again with the reach check taken out, and the second with any reach emptying the
 history;
 `a_delete_on_disk_of_a_folder_holding_an_opened_archive_leaves_no_step_that_cannot_undo` fails with
@@ -2466,7 +2466,7 @@ change cannot go; above it, it stays. Dropping the step without moving the mark 
 [R27l](#r27l-a-change-on-disk-keeps-the-undo-steps-beside-it) rejected, since the undos left could
 reach a saved mark the kept change made false. Any other document empties its history as before:
 its steps name places by path or index, which the kept change may have moved. A row on disk cut and
-pasted into an archive is part of the paste's step (`Cut` in `src/state/rpf_undo.rs`): undone, its
+pasted into an archive is part of the paste's step (`Cut` in `src/state/rpf/rpf_undo.rs`): undone, its
 files are written back where they were from the pasted copy and its rows go back into the tree;
 redone, it goes to the Recycle Bin again. Written back, not restored from the bin, which no call
 restores from and which outside Windows deletes for good; the copy holds the bytes, in memory until
@@ -2475,7 +2475,7 @@ first asks the jobs that read files and the edit gate, and a refusal leaves it i
 stand-in under a self-check leaves the file, so nothing is written back.
 `an_undo_whose_row_a_refresh_dropped_changes_nothing_says_why_and_the_older_steps_still_undo` and
 `undoing_a_cut_and_paste_into_an_archive_puts_the_cut_file_back_where_it_was`
-(`src/state/an_undo_finishes_or_says_why.rs`) failed before the change, the first half undoing the
+(`src/state/tests/an_undo_finishes_or_says_why.rs`) failed before the change, the first half undoing the
 paste, the second leaving the file in the bin; the first fails again with the flip back, the marks
 put back, the History panel's row, the step left alone or the saved mark's rule taken out. A cut
 folder, a cut into another document's archive, the edit gate, a job reading the folder and the
@@ -2510,7 +2510,7 @@ finds the row back in the archive and no file left on disk; a test cuts a file f
 tree into another's archive, undoes, and finds the first tree listing it without a Refresh; a test
 undoes a step the edit gate would ask about and finds the question asked; a test flips a
 spawner-name step and a new-entry step and finds false only where nothing changed; and a test
-recycles two folders of one name through the stand-in. The clauses hold in the tree, each seen failing first: the two swaps that could change something and say false now say it only where nothing changed (`a_new_entry_that_cannot_come_back_because_its_name_is_taken_changes_nothing`: `NewEntry` put its texture over the entry of that name and said false; `spawner_names_that_cannot_all_go_back_change_none_of_them`: `SpawnerNames` put the names back that it reached before the place that was gone); the Recycle Bin's stand-in numbers a second item of one name as a real bin does (`two_folders_of_one_name_are_both_taken_as_a_real_bin_takes_them`); and an undo or a redo the gate would ask about asks, holding the step, and the answer takes it through (`PendingRetailEdit::Step`, in `undoing_a_cut_asks_the_edit_gate_before_it_writes_the_file_back`); and a cut of an archive row pasted into a folder on disk is undone whole, since a file written into a folder on disk now records a step that takes it back (`Written` in `src/state/rpf_undo.rs`, held by `undoing_a_cut_of_an_archive_row_pasted_into_a_folder_on_disk_puts_it_back_whole`, which also redoes it and finds a file changed since not deleted); and a file cut from one document's tree into another's archive is listed again by the tree it left once the undo has written it back, since the step names that document and the undo has it read the folder again (`Swap::leaves_a_tree_stale`, held by `undoing_a_cut_between_two_trees_lists_the_file_in_the_tree_it_left_without_a_refresh`, which fails by timeout when the read is taken out). All five clauses hold.
+recycles two folders of one name through the stand-in. The clauses hold in the tree, each seen failing first: the two swaps that could change something and say false now say it only where nothing changed (`a_new_entry_that_cannot_come_back_because_its_name_is_taken_changes_nothing`: `NewEntry` put its texture over the entry of that name and said false; `spawner_names_that_cannot_all_go_back_change_none_of_them`: `SpawnerNames` put the names back that it reached before the place that was gone); the Recycle Bin's stand-in numbers a second item of one name as a real bin does (`two_folders_of_one_name_are_both_taken_as_a_real_bin_takes_them`); and an undo or a redo the gate would ask about asks, holding the step, and the answer takes it through (`PendingRetailEdit::Step`, in `undoing_a_cut_asks_the_edit_gate_before_it_writes_the_file_back`); and a cut of an archive row pasted into a folder on disk is undone whole, since a file written into a folder on disk now records a step that takes it back (`Written` in `src/state/rpf/rpf_undo.rs`, held by `undoing_a_cut_of_an_archive_row_pasted_into_a_folder_on_disk_puts_it_back_whole`, which also redoes it and finds a file changed since not deleted); and a file cut from one document's tree into another's archive is listed again by the tree it left once the undo has written it back, since the step names that document and the undo has it read the folder again (`Swap::leaves_a_tree_stale`, held by `undoing_a_cut_between_two_trees_lists_the_file_in_the_tree_it_left_without_a_refresh`, which fails by timeout when the read is taken out). All five clauses hold.
 
 ### R27o The Animation preview follows its sources fully
 
@@ -2637,7 +2637,7 @@ scaled and turned to that skeleton's forward kinematics, with a unit test worked
 (`a_scaled_bone_that_is_turned_stretches_its_own_axes`); they failed with the scale applied along
 the parent's axes and left out of the inverse, the first at 0.40 off. `signature_non_chiral` is kept
 by reading what it hashes, not checked against the files.
-**The tests** are in `src/state/a_bones_numbers_can_be_edited.rs`, over a four-bone drawable and
+**The tests** are in `src/state/tests/a_bones_numbers_can_be_edited.rs`, over a four-bone drawable and
 fragment of each target and the smallest staged `.ydr`, `.ydd` and `.yft` of each that holds a bone
 with bones under it (every Legacy kind and the Enhanced `.yft`; the Enhanced `.ydr` and `.ydd`
 staged have one bone or none). `a_bones_position_dragged_in_the_inspector_is_saved_with_its_rest_pose_derived_again`
@@ -2719,7 +2719,7 @@ skeleton and its bones. The mesh section says "None added — the skeleton file'
 hidden." while the box is unticked. The preview's other settings (Show bones, Bind-pose ghost,
 Apply root motion) are `PreviewScene` fields that start at their default each run, so this is the
 first the preferences keep, and keeping the others is
-the owner's to ask for. The tests are in `src/state/the_skeleton_files_own_model_can_be_hidden.rs`:
+the owner's to ask for. The tests are in `src/state/tests/the_skeleton_files_own_model_can_be_hidden.rs`:
 they draw Preview settings and click the box, on a Legacy fragment, drawable and dictionary entry
 holding one triangle skinned to the root bone of a two-bone rig, and on the two staged Legacy
 peds (`a_ped_chosen_alone_finds_the_box_ticked_and_the_plane_drawn_until_it_is_unticked`,
@@ -2875,7 +2875,7 @@ document's selection is drawn in `SELECTED` (`src/render/skeleton_lines.rs`), it
 joint, and a click picks the nearest line within 5 pixels before any bound or mesh, as that row: in
 the Model workspace it is selected and the Outline scrolls to it and shows the bone's fields in the
 Inspector, and in the Animation workspace it is held in `PreviewScene::picked`, as R42f says.
-The tests are in `src/state/a_skeleton_is_seen_without_an_animation.rs`, over a two-bone rig of each
+The tests are in `src/state/tests/a_skeleton_is_seen_without_an_animation.rs`, over a two-bone rig of each
 target held as a drawable, a dictionary's entry and a fragment, and the smallest staged `.ydr` and
 `.yft` of each target that ships a rest pose for its bones (Legacy's `.ydr` and `.yft` and
 Enhanced's `.yft`; no staged Enhanced `.ydr` holds a skeleton with a bone above another and a rest
@@ -2944,11 +2944,11 @@ clause is met: a decoded extraction or a drag out compares each file's canonical
 unedited writes, with its bytes, and where any differs asks
 "Do you want to apply OpenRage export fixes (this will alter the bytes)" first; declining writes the
 original bytes, and the answer can be remembered in Settings (`src/state/extract_job.rs`,
-`src/state/an_export_asks_before_it_alters_the_bytes.rs`). A raw or decrypted extraction is never
+`src/state/tests/an_export_asks_before_it_alters_the_bytes.rs`). A raw or decrypted extraction is never
 canonicalised. The save clause is met: saving a document opened from an archive asks where it goes,
 naming the archive on disk and the overlay copy, and writes only there
 (`src/state/save_destination.rs`, `src/ui/panels/save_destination.rs`,
-`src/state/a_save_names_its_destination.rs`). Back into the archive rebuilds the archive that holds
+`src/state/tests/a_save_names_its_destination.rs`). Back into the archive rebuilds the archive that holds
 the entry; a loose file leaves the archive's bytes alone and asks the export question where an
 unedited entry's canonical form differs from its bytes; the overlay writes its copy of the archive
 with the entry in it, landed under a `.rpf.part` name as R49b's copy is, and the open archive then
@@ -3100,7 +3100,7 @@ summary and declared structure at a file's root, each Legacy body's sections, th
 particle editors and the steps they record, and the read-only bodies of clips, pose databases,
 shader effects, archives and text. A particle effect's live evolution sliders draw only while its
 document is active: they drive the preview, which plays the active document.
-`src/state/a_pinned_inspector_shows_its_own_document.rs` pins the inspector to a staged Legacy
+`src/state/tests/a_pinned_inspector_shows_its_own_document.rs` pins the inspector to a staged Legacy
 `.ybn`, `.ycd`, `.ydd`, `.ydr`, `.yft`, `.yld`, `.ypt`, `.ytd`, `.fxc` and `.ypdb`, and to a scratch
 text file, while another of its kind is active: the inspector draws what the pinned file's body
 draws and nothing only the other's draws
@@ -3136,7 +3136,7 @@ document. `ctrl_z_undoes_an_edit_in_a_pinned_inspector_while_the_inspector_has_f
 inspector pinned to one particle file while another is active and undoes the edit with `Ctrl+Z`,
 and `the_history_panel_opened_from_a_focused_pinned_inspector_lists_and_undoes_its_files_edits`
 opens History from that inspector, finds the edit listed and undoes it with `Ctrl+Z` there
-(`src/state/undo_and_the_sliders_follow_the_pinned_inspector.rs`); the second also fails with the
+(`src/state/tests/undo_and_the_sliders_follow_the_pinned_inspector.rs`); the second also fails with the
 check for focus moved between frames taken out. The Live Evolutions sliders take their names from
 the effect whose values they move, the one the preview plays, and their heading names it
 (`the_live_evolution_sliders_are_named_for_the_effect_the_preview_plays`). A clip dictionary's
@@ -3608,7 +3608,7 @@ rather than by `or-io`'s writer, must each decode to their source, and a decoder
 0 and 1 in every block fails it. `crates/io/or-io/tests/awc_roundtrip.rs` records no multi-channel
 skip.
 
-The app opens an `.awc` as its own kind (`src/audio/mod.rs`, `src/state/opening_an_awc.rs`). The
+The app opens an `.awc` as its own kind (`src/audio/mod.rs`, `src/state/tests/opening_an_awc.rs`). The
 inspector lists each single-channel stream and a multi-channel container's interleaved source by
 name hash, codec, channel count, rate and length; plays one through `rodio` behind the `AudioSink`
 trait, on every platform; exports one to WAV; and replaces a stream from a 16-bit PCM WAV in the codec it has, through
@@ -3632,7 +3632,7 @@ for PCM16, RAGE ADPCM and MP3, whose decode stays in `or-io`, and one for XMA, d
 `openrage-cli awc export` decodes through the same table. A multi-channel stream's blocks stay `or-io`'s to
 de-interleave, so the table is asked only whether it decodes each channel's codec.
 `crates/io/or-media/tests/a_synthetic_awc_opens_through_the_media_interface.rs` holds it over
-hand-built containers, and the state tests of `src/state/opening_an_awc.rs` run through it. Sound
+hand-built containers, and the state tests of `src/state/tests/opening_an_awc.rs` run through it. Sound
 plays on every platform: `rodio` is a dependency of every target, and `ci.yml`'s Linux job installs
 ALSA's headers, `libasound2-dev`, which its `cpal` links.
 
@@ -3766,7 +3766,7 @@ which this decode reads exactly as the originals and FFmpeg within the same tole
 121 decode and 199 are refused. The channel transform of a pair is ported with the rest and checked by
 no shipped file, since all eight are one channel. Streams of silent frames built by hand run the same
 path with no install, in `crates/io/or-media/tests/a_synthetic_awc_opens_through_the_media_interface.rs`,
-`crates/tools/or-cli/src/awc.rs` and `src/state/opening_an_awc.rs`.
+`crates/tools/or-cli/src/awc.rs` and `src/state/tests/opening_an_awc.rs`.
 
 `openrage-cli awc replace` takes a WAV into a stream by the id `awc info` lists, and `awc export`
 writes a multi-channel container as one interleaved WAV named for its source stream, `00000000`.
@@ -3904,7 +3904,7 @@ The app opens a `.rel` and those `.datNN` extensions as `DocumentKind::Rel`
 the inspector groups the items by type, lists each by its key, and shows a selected item's typed
 fields read-only, with a `.dat54` item's three extra bytes beside them. A file whose items do not
 read typed still opens, says why, and lists its items by class id as bytes. A save writes the
-container as it was read and keeps the file's extension. `src/state/opening_a_rel.rs` holds a
+container as it was read and keeps the file's extension. `src/state/tests/opening_a_rel.rs` holds a
 synthetic file of each case to its types, its groups and an unchanged save, and `just self-check`
 draws the kind. Editing a typed field is not built there; in `or-io` the interiors of a game data
 file and their rooms are added, edited and removed
@@ -4013,7 +4013,7 @@ fuzz that loaded the DLL and called them by address, 700,000 random inputs, with
 fuzz is not committed, and the pictures below are the standing check.
 
 Install-gated and Windows-only, `every_shipped_bink2_matches_its_installs_dll_plane_for_plane`
-(`src/state/previewing_a_video.rs`) decodes every Bink 2 movie each install ships twice, with that
+(`src/state/tests/previewing_a_video.rs`) decodes every Bink 2 movie each install ships twice, with that
 install's `bink2w64.dll`, loaded at run time and never bundled, and with `or-media`, four movies at a
 time and in under five minutes: Legacy's 29 movies, 85,206 frames, with its 1.994a DLL, and Enhanced's
 33, 89,859, `KB2g` and `KB2j` alike, up to 3840×2160, with its 2020.07 DLL, and every one of the
@@ -4230,7 +4230,7 @@ everything else is schema-driven.
   keeps (`a_derived_type_manufactures_the_variant_it_came_from`).
 - **Validation is the save** (#133): `MetaDocument::refresh_validation` calls `to_bytes`, and a
   refusal is a disabled Save in the writer's own words
-  (`src/state/document/a_document_that_will_not_save.rs`) that names the element since #185
+  (`src/state/document/meta/a_document_that_will_not_save.rs`) that names the element since #185
   (`a_refusal_names_the_element_it_stopped_at`).
 - **What the editor opens** (#414, #439): `.ymap` and `.ytyp` open in it. A metadata XML whose
   root or pointer type no schema declares, such as `images.meta` and `weather.xml`, reads as the
@@ -4238,7 +4238,7 @@ everything else is schema-driven.
   XML the parser's dialect could not have written is refused by name. A binary `.srl` reads as its
   frames (`or_io::meta::srl`) and saves byte-identical, and an archive entry is routed by its bytes
   as a file from disk is (`crates/io/or-io/tests/metadata_without_a_schema.rs`,
-  `src/state/opening_metadata_without_a_schema.rs`). Of the 529 text `.meta` and `.xml` files in a
+  `src/state/tests/opening_metadata_without_a_schema.rs`). Of the 529 text `.meta` and `.xml` files in a
   Legacy `common.rpf`, measured for #439, 422 read that way and reach their own fixed point; the
   rest, maps keyed by `Item key=`, `content=` arrays, `ref=` and other XML outside the dialect,
   stay refused.
@@ -4387,7 +4387,7 @@ refusal in its words with nothing changed, beside the drawable it replaces and t
 into the document as one step of its history, and nothing is written until the model is saved. An import is refused wherever
 its save would be, with the save's reason, so the model it leaves always saves.
 `a_ydr_exports_and_imports_back_from_its_menus_and_saves_what_the_cli_writes`
-(`src/state/gltf_in_and_out_from_the_app.rs`) exports a staged Legacy and an Enhanced `.ydr` from
+(`src/state/tests/gltf_in_and_out_from_the_app.rs`) exports a staged Legacy and an Enhanced `.ydr` from
 its row's menu and finds the bytes written the command's; it then imports a copy of that export
 lifted 2 m over the model its tab's menu offers the import on, and finds the report the command's,
 the model unchanged until Replace and one step after it, the viewport building it again with the
@@ -4716,7 +4716,7 @@ channel selector fit a narrow viewport; and the box says what the viewport shows
 kind code or frame rate. A gallery tile's key holds the mode, the channel and the level of detail,
 and a particle model frames from the sphere its meshes fill rather than the smaller one it ships.
 `a_click_selects_the_geometry_under_the_cursor_in_the_outline_f_frames_it_and_a_restart_keeps_the_mode`
-and the tests beside it in `src/state/viewport_basics_for_inspecting_assets.rs` hold each clause,
+and the tests beside it in `src/state/tests/viewport_basics_for_inspecting_assets.rs` hold each clause,
 for both targets where one is staged, and each failed before its fix; the renderer's half of the
 bones is `lines_drawn_in_front_show_through_a_mesh_nearer_the_camera`, which needs a GPU. [R42f](#r42f-the-viewport-picks-what-it-draws) widened the click to a bone,
 a bound and, with Alt, a model, and in the Animation workspace to every mesh the preview draws, and
@@ -4849,7 +4849,7 @@ drawn, in place of the clip dictionary.
 entry or a fragment), `a_click_on_a_bound_selects_its_row_in_the_outline` (both targets, a drawable
 and a dictionary's entry), `a_click_reaches_a_mesh_source_drawn_beside_a_clip_dictionary`,
 `a_pick_in_the_animation_workspace_leaves_the_clip_selected_and_the_box_names_it` and the tests
-beside them in `src/state/the_viewport_picks_what_it_draws.rs` hold each clause, and each was seen
+beside them in `src/state/tests/the_viewport_picks_what_it_draws.rs` hold each clause, and each was seen
 failing with its part taken out. Not done, and taken up by
 [R42h](#r42h-what-a-pick-still-misses-after-r42f): ⚠ in the Animation workspace the Outline, the
 Inspector and the status bar follow the active document, so a pick there shows in the box alone
@@ -4930,10 +4930,10 @@ which switches to the workspace that shows its kind, selects the row, sends the 
 brings the Outline forward
 (`a_double_click_on_the_picked_mesh_opens_its_document_at_the_geometry` and
 `a_double_click_on_the_picked_bone_opens_its_rig_at_the_bone`, in
-`src/state/a_pick_in_the_preview_opens_its_document_at_its_row.rs`, which double click where the box
+`src/state/tests/a_pick_in_the_preview_opens_its_document_at_its_row.rs`, which double click where the box
 paints the line, and hold that one click leaves the clip list and that a double click on the line
 above it opens nothing). The viewport picks the lines it still missed, in
-`src/state/the_viewport_picks_every_line_it_draws.rs`: the bind-pose ghost, as the bone whose segment
+`src/state/tests/the_viewport_picks_every_line_it_draws.rs`: the bind-pose ghost, as the bone whose segment
 it is, named "in the bind pose", the one nearest the cursor in pixels and giving way to the posed
 bone only where the two are equally near, as at the bind pose
 (`a_click_on_the_bind_pose_ghost_picks_the_bone_it_draws` and
@@ -5044,7 +5044,7 @@ drawn as meshes in the shaded modes carries no line, since `build_bound_meshes` 
 `src/render/bound_meshes.rs` returns its meshes unkeyed, and a `.yld`'s cloth edges and collision
 composite, a `.ynv`'s outlines, a particle effect's gizmo lines and a plugin's overlay lines are
 drawn and not picked, though the row's What and its test module say every line is, and its Done-when
-names three kinds. `the_outline_selects` in `src/state/viewport_basics_for_inspecting_assets.rs`
+names three kinds. `the_outline_selects` in `src/state/tests/viewport_basics_for_inspecting_assets.rs`
 compares a painted colour with the process-wide palette without holding
 `crate::ui::theme::serial()`, so a theme test that flips the palette between the draw and the read
 fails it at random; no test fails with the `workspace_docks.reveal(workspace, OUTLINE)` line of
@@ -5057,7 +5057,7 @@ a fragment's physics bound with its section collapsed and finds the section open
 Outline row of a physics level the viewport does not draw; a test clicks a `.ybn` drawn as meshes in
 a shaded mode, and each kind of line above, and finds each picked or said not to be; a test takes
 the Outline send out of `open_picked` and finds a test fail; and a script clicks with Alt and a
-screen shows the model selected. Six hold in the tree, each seen failing first: Enter or Space on the focused Picked line opens the pick as a double click does, and its hint says so (`enter_on_the_focused_picked_line_opens_the_pick_as_a_double_click_does`; a screen reader's default action is still not one of them, since it arrives as a single click that the line must not act on); and a fragment's Outline lists a Bound row for the High physics level alone (`the_outline_lists_a_bound_row_for_the_physics_level_the_viewport_draws_and_no_other`, the Medium and Low summary lines staying). A click on a fragment's physics bound opens the Physics section that was closed over its row (`a_click_on_a_physics_bound_opens_the_section_that_holds_its_row`), and a double click on the Picked line queues the Outline's reveal, which `assert_opened_at` in `src/state/a_pick_in_the_preview_opens_its_document_at_its_row.rs` fails without; `the_outline_selects` now holds the theme serial, which only a run in threads (`just test-lite`) could have shown. A click on a `.ybn` drawn as meshes picks the node whose mesh it meets, in the row its Outline gives it (`a_click_on_a_ybns_bounds_picks_the_node_it_draws`, seen failing first), and a click past it leaves the selection where it was, as in Wireframe. A click on a `.ynv`'s polygon selects its row in the Outline, which opens its section and draws it highlighted, and a click on the row selects it as well (`a_click_on_a_navmesh_polygon_selects_its_row_which_the_outline_opens_and_the_viewport_highlights`, each of the four seen failing with its part taken out). The remaining lines say they are not picked, and why: a cloth's edges and its collision composite draw for the cloth that is already the selected row and have no Outline row of their own to select; a particle effect's gizmo lines are drawn for the live particles of the running simulation, which move and have no row; a plugin's overlay lines are the plugin's, which a click in the viewport reaches as an event (`a_click_in_the_viewport_reaches_a_guest_that_asked_for_clicks_and_not_one_that_did_not`). The script clause was run: `open` of `des_bridge_root.ydr`, `workspace Model`, `click 660 470` and `click 700 600 alt`, through `just shots`, and the screens show Geometry 4 selected by the plain click and Model 0 by the Alt click (2026-10-20); no test holds the step since it needs a GPU adapter.
+screen shows the model selected. Six hold in the tree, each seen failing first: Enter or Space on the focused Picked line opens the pick as a double click does, and its hint says so (`enter_on_the_focused_picked_line_opens_the_pick_as_a_double_click_does`; a screen reader's default action is still not one of them, since it arrives as a single click that the line must not act on); and a fragment's Outline lists a Bound row for the High physics level alone (`the_outline_lists_a_bound_row_for_the_physics_level_the_viewport_draws_and_no_other`, the Medium and Low summary lines staying). A click on a fragment's physics bound opens the Physics section that was closed over its row (`a_click_on_a_physics_bound_opens_the_section_that_holds_its_row`), and a double click on the Picked line queues the Outline's reveal, which `assert_opened_at` in `src/state/tests/a_pick_in_the_preview_opens_its_document_at_its_row.rs` fails without; `the_outline_selects` now holds the theme serial, which only a run in threads (`just test-lite`) could have shown. A click on a `.ybn` drawn as meshes picks the node whose mesh it meets, in the row its Outline gives it (`a_click_on_a_ybns_bounds_picks_the_node_it_draws`, seen failing first), and a click past it leaves the selection where it was, as in Wireframe. A click on a `.ynv`'s polygon selects its row in the Outline, which opens its section and draws it highlighted, and a click on the row selects it as well (`a_click_on_a_navmesh_polygon_selects_its_row_which_the_outline_opens_and_the_viewport_highlights`, each of the four seen failing with its part taken out). The remaining lines say they are not picked, and why: a cloth's edges and its collision composite draw for the cloth that is already the selected row and have no Outline row of their own to select; a particle effect's gizmo lines are drawn for the live particles of the running simulation, which move and have no row; a plugin's overlay lines are the plugin's, which a click in the viewport reaches as an event (`a_click_in_the_viewport_reaches_a_guest_that_asked_for_clicks_and_not_one_that_did_not`). The script clause was run: `open` of `des_bridge_root.ydr`, `workspace Model`, `click 660 470` and `click 700 600 alt`, through `just shots`, and the screens show Geometry 4 selected by the plain click and Model 0 by the Alt click (2026-10-20); no test holds the step since it needs a GPU adapter.
 
 ### R42k What drawing bones outside the Animation workspace leaves
 
@@ -5104,8 +5104,8 @@ controls (170, 84 and 70, and two gaps of 6), `draw` clamps the bar to the viewp
 points and narrows only the level-of-detail box, so by a read of it, and not on a screen, in a
 viewport narrower than 352 points the Collision and Bones boxes lie past the bar's background and
 the viewport's edge, and `the_overlays_leave_the_axis_gizmo_clear_and_fit_a_narrow_viewport` in
-`src/state/viewport_basics_for_inspecting_assets.rs` never draws the row; and `rigs` in
-`src/state/a_skeleton_is_seen_without_an_animation.rs` records a corpus skip for each target and
+`src/state/tests/viewport_basics_for_inspecting_assets.rs` never draws the row; and `rigs` in
+`src/state/tests/a_skeleton_is_seen_without_an_animation.rs` records a corpus skip for each target and
 extension with no staged file holding a rest pose, which `OPENRAGE_REQUIRE_FIXTURES` turns into a
 failure, and no staged Enhanced `.ydr` holds one, so by a read of `skip_corpus`, and not run, the two
 tests that call `rigs`,
@@ -5231,7 +5231,7 @@ manifest declares; the answer is kept in the preferences by plugin id and revoke
 Plugins, and a manifest that wants more is asked again. A patch passes the edit mode for the
 document's path and the format's read-back and canonical save, and each run's report carries the
 refusal's key, capability and sentence, also when the guest stopped after the refusal
-(`HostError::StoppedAfterRefusal`). `src/state/a_plugin_asks_before_it_runs.rs` holds it with the
+(`HostError::StoppedAfterRefusal`). `src/state/tests/a_plugin_asks_before_it_runs.rs` holds it with the
 sample guest, and `just self-check` draws the prompt and the page;
 [plugins/README.md](../../plugins/README.md#installing-a-plugin) says how to install one. Clicking
 Allow, Decline, Run plugin and Revoke in a live window is unchecked: the self-check draws, it does
@@ -5308,7 +5308,7 @@ command or setting without rebuilding the host — per-file-type actions, a prov
 guest-side library.
 
 **Where it stands.** Four registries share one shape (format, title, panel, capability), two with
-conformance tests (`src/state/adding_a_format.rs`, `crates/title/or-title/tests/adding_a_title.rs`),
+conformance tests (`src/state/tests/adding_a_format.rs`, `crates/title/or-title/tests/adding_a_title.rs`),
 and OD-AUDIT-KEEPS keeps them. The plugin manifest is `crates/domain/or-plugin/src/manifest.rs`.
 The guest-side library is `plugins/guest`, on the ABI [R44c](#r44c-the-guest-abi) fixed, and
 `plugins/sample`, built from it for wasm32, runs under the host in
@@ -5961,7 +5961,7 @@ progress in bytes and a Cancel that stops at its next write and removes the arch
 (`src/state/dlc_pack.rs`, `build_pack_with`); the app and the command share
 `dlc_pack_of_folder`, `dlc_refusals` and `create_dlc_pack`. A built pack's window shows the line,
 with Copy line and Open folder. `a_folder_packs_from_its_menu_into_the_pack_the_command_builds_of_it`
-(`src/state/building_a_dlc_pack_from_the_app.rs`) packs a staged folder from its row's menu and
+(`src/state/tests/building_a_dlc_pack_from_the_app.rs`) packs a staged folder from its row's menu and
 finds the archive byte-identical to the command's; it failed before the menu offered the command.
 Seen on `just shots` screens, not in a window.
 
@@ -6219,7 +6219,7 @@ Folder for several, each under its own name, and a folder that already holds som
 Replace, Skip or Keep both. The edit gate is asked at the write, and where it would ask about the
 game as shipped the write is refused instead, as Export as…'s is.
 `a_drawable_converts_from_its_menu_and_its_report_equals_the_clis`
-(`src/state/converting_from_the_app.rs`) converts a staged Legacy and an Enhanced `.ydr` from the
+(`src/state/tests/converting_from_the_app.rs`) converts a staged Legacy and an Enhanced `.ydr` from the
 row's menu and finds the question's lines the words of the values the command reports, and the
 bytes written equal to the command's, for the same database; it failed before the menus offered
 Convert, and fails when the app converts without its database. Seen on `just shots` screens, not in
@@ -6294,7 +6294,7 @@ fixed before its heading so that a window narrower than that narrows it (`questi
 `src/ui/panels/mod.rs`). The guess that a long texture name widened the question was wrong: the one
 label already wrapped at 760 points. What failed was that the rows after a wrap began under the
 file's line, and that a window narrower than 760 clipped the question at both edges.
-`src/state/converting_is_listed_and_asked_inside_its_panel.rs` holds each. Five tests failed before the
+`src/state/tests/converting_is_listed_and_asked_inside_its_panel.rs` holds each. Five tests failed before the
 fix: `a_gltf_exports_write_is_listed_as_an_export_and_cancel_export_reaches_it` and
 `an_export_as_write_is_listed_as_an_export_and_cancel_export_reaches_it` (both listed as
 "Extracting"), `the_palette_and_its_key_convert_the_open_document_with_no_row_selected` (the
@@ -6315,8 +6315,8 @@ still says a whole folder converts with `openrage-cli convert retarget`, which n
 not a flag, and R59t's test for flags in the app's words passes it; and `ConvertClash` still
 repeats four fields of `ExtractClash` and shares only the question's text, because one struct would
 change the struct literals of three other files (`src/self_check/mod.rs`,
-`src/state/settings_recents_and_small_editor_fixes.rs` and
-`src/state/search_results_that_open.rs`).
+`src/state/tests/settings_recents_and_small_editor_fixes.rs` and
+`src/state/tests/search_results_that_open.rs`).
 
 **Done when.** A test lists a glTF export and an Export as… write in the jobs list and finds each
 named for what it is, and its Cancel stopping it; a test converts the open document from the palette
@@ -6349,8 +6349,8 @@ assertion of `an_export_as_write_is_listed_as_an_export_and_cancel_export_reache
 `.filter(doing == doing).all(stopping)`, which passes on an empty set if the job leaves the list,
 though the find at its top shows the job was there; and `ConvertClash` repeats four fields of
 `ExtractClash` and shares only the question's text, one struct changing the struct literals of
-`src/self_check/mod.rs`, `src/state/settings_recents_and_small_editor_fixes.rs` and
-`src/state/search_results_that_open.rs`. The question's per-frame cost over a large selection is
+`src/self_check/mod.rs`, `src/state/tests/settings_recents_and_small_editor_fixes.rs` and
+`src/state/tests/search_results_that_open.rs`. The question's per-frame cost over a large selection is
 [R59f](#r59f-performance-and-cache-tuning)'s.
 
 **Done when.** A test starts a conversion's write while an export's runs and finds the toast naming
@@ -6785,7 +6785,7 @@ bar.
 [↑ checklist](#phase-10--the-application)
 
 Done in #182. Settings ▸ Appearance picks a dark or light theme, an accent, an interface scale from
-`SCALE_STEPS` and a font, and every window restyles at once. `src/state/prefs.rs`
+`SCALE_STEPS` and a font, and every window restyles at once. `src/state/prefs/mod.rs`
 reads `appearance` field by field, so an unreadable value costs only itself. How it looks has not
 been checked by a human.
 
@@ -6881,7 +6881,7 @@ textures; any other part at its own size), the simulation (the rules it runs fro
 particles, the snapshots a seek replays from, the pins), the HDRIs the sky loaded, and what Uses
 and Placed by read (the root archives' tables of the mount, the file catalogue and the placements).
 The session byte cache was counted already, in an archive document's `held_bytes`. A test in
-`src/state/the_panel_counts_the_apps_cpu_state.rs` grows each line's structure through the app's own
+`src/state/tests/the_panel_counts_the_apps_cpu_state.rs` grows each line's structure through the app's own
 API and holds its figure, down to the terms that dominate it: the name index's hash index, a nested
 archive and its parent's table, and the simulation's rules, particles and snapshots. Measured once,
 by a scratch test that is not kept, on the Legacy install with the game root open and a few heavy
@@ -7251,7 +7251,7 @@ waits for the switch it asked for and is not opened when that is cancelled; the 
 texture view's empty text name no extension; the install's heading reads "Game Install"; the
 catch-all error names a kind in words; the Search panel keeps room for its selected hit's path; and
 Copy path on a match inside archives copies its path in the archive. The recents, viewport,
-question and game-folder cases are in `src/state/settings_recents_and_small_editor_fixes.rs`, the
+question and game-folder cases are in `src/state/tests/settings_recents_and_small_editor_fixes.rs`, the
 rest beside their code, and each failed before its fix. Seen on `just shots` screens, not in a
 window. Found while closing it: the text editor's footer draws over its first line, its find bar
 sits at the window's corner over the menu bar, and in a narrow panel the texture view's header row
@@ -7407,7 +7407,7 @@ editor's lines, as Go to Line was, and its rows wrap. The texture view's header 
 their labels truncate rather than flow across rows, and each combo box gets a slot of its own size,
 since egui lays one out in what is left of a row; the view controls now follow the texture's details
 rather than the right edge. The viewport's overlay sizes its box from its text. Toasts stack left of
-the job list while it is open. `src/state/nothing_draws_over_what_it_belongs_to.rs` draws each where
+the job list while it is open. `src/state/tests/nothing_draws_over_what_it_belongs_to.rs` draws each where
 the default layout puts its panel on the default window and again as narrow as the Inspector's
 column at the smallest window, the toasts on both windows, and finds no two parts overlapping and
 none outside the panel; each test failed before its fix. Seen on `just shots` screens, not in a
@@ -7508,7 +7508,7 @@ list open when the active document changes is closed, and so is a menu of the do
 (`close_lists_over_another_document`, which the level-of-detail list needed; a menu of the shell or
 of another document stays open since [R59z](#r59z-small-faults-left-in-the-default-views-menus-and-keys)), each document's
 Outline keeps a scroll offset of its own, and Go to File's rows cut the place short so the name
-keeps one line. `src/state/small_faults_in_the_editor_and_the_previews.rs` holds
+keeps one line. `src/state/tests/small_faults_in_the_editor_and_the_previews.rs` holds
 `the_find_bar_says_nothing_until_it_has_searched`,
 `the_find_bar_says_no_results_only_once_a_search_found_nothing`,
 `go_to_lines_field_stays_within_a_narrow_editor`,
@@ -7593,7 +7593,7 @@ each toast saying what its stand-in did.
 self-check as a rebake does, and a script's `open` of a folder waits for its rows.
 
 **Where it stands.** Done. A test build's configuration is a folder `openrage-test-…` under the
-temporary folder, which `src/state/test_scratch.rs` removes as the process exits, a failed test's
+temporary folder, which `src/state/tests/test_scratch.rs` removes as the process exits, a failed test's
 included: a `TempDir` held in a static was never dropped, and nextest starts a process per test.
 `a_test_process_leaves_no_folder_in_the_temporary_folder_when_it_ends` runs two tests, one building
 the sample plugin guest, in a process whose temporary folder is its own and finds it empty after,
@@ -7911,7 +7911,7 @@ between effects, a save before its write begins, and an overlay copy between chu
 cancel, so its worker runs on unheard. The defragment's and the overlay copy's
 progress windows, the status bar's extraction bar, bake and loading labels, and the bake's veil are
 gone; an extraction's clash question and a defragment's answer stay where they were.
-`src/state/one_place_for_background_jobs.rs` starts one job of each kind, with a stand-in where a
+`src/state/tests/one_place_for_background_jobs.rs` starts one job of each kind, with a stand-in where a
 real run needs an install or the network, finds each in the list, cancels each from it and finds
 each stopped, and finds nothing drawn over the window while the bake runs; both failed before the
 list existed. Seen on `just shots` screens, not in a window.
@@ -7938,7 +7938,7 @@ it was opened from, so the export question offers those only for an entry never 
 goes through the close request, and so does replacing the install from Settings ▸ Games' folder
 pick or Set active, or the Enhanced-open prompt's Switch, by `request_game_switch`. Exiting, New
 session and opening a project offer to save a project whose members changed.
-`src/state/the_unsaved_marker_tells_the_truth.rs` makes each edit, detaches an edited dictionary and
+`src/state/tests/the_unsaved_marker_tells_the_truth.rs` makes each edit, detaches an edited dictionary and
 switches the game; before the fix every edit on disk and every archive save left the tree marked, a
 loose save closed nothing, exiting dropped the project's change, a patch bypassed `mark_edited`,
 detaching and Switch dropped unsaved work, and Set active opened nothing.
@@ -7971,7 +7971,7 @@ delete and a defragment ask `no_job_holds`, the same question, which
 extraction's rows sit in. A glTF export or import is not asked: its model is
 read before its worker starts, and an import reads the glTF it was handed once, whole; nor are a
 content search, the file index and the name scan, which read an install's archives for what they
-list. `src/state/no_save_replaces_a_file_a_job_reads.rs` saves an archive while a conversion and a
+list. `src/state/tests/no_save_replaces_a_file_a_job_reads.rs` saves an archive while a conversion and a
 comparison each read it, deletes and defragments one a conversion reads, and
 saves a file inside a folder a pack is built from by each of those routes; each is refused naming
 its job, and each failed before the fix.
@@ -7999,7 +7999,7 @@ the read had made and the read running, and the next menu to ask reads the insta
 bounds ([R26c](#r26c-uses-reaches-every-pack)) included. Holding back only what the read has not
 read yet was not built: it opens nearly every archive through the mount until its last step, and
 nothing reports which it has passed.
-`src/state/every_write_asks_the_jobs_reading_it.rs` holds each: the conversion, the export and the
+`src/state/tests/every_write_asks_the_jobs_reading_it.rs` holds each: the conversion, the export and the
 texture beside it, the overlay save, the map's bounds read again, and every route to `file_replaced`
 (a tree's archive save, a loose file saved in place, an entry saved as a loose file, into the overlay
 and into an archive open on its own, a defragment, a rename, a move, a delete, an undo and a redo).
@@ -8042,7 +8042,7 @@ through a `..`, or in another case where the disk ignores case, is the folder a 
 `starts_with` compared spellings. The read of the install for Uses takes its turn: a mount cannot
 stop, so a read a save drops runs on unheard, and the next waits for it, while a read dropped before
 its turn does not begin; the placements and bounds reads stop at their next map or bound and are not
-held. `src/state/every_write_into_a_folder_a_job_reads_is_refused.rs` holds each. Its one test that passed
+held. `src/state/tests/every_write_into_a_folder_a_job_reads_is_refused.rs` holds each. Its one test that passed
 before the fix is the cut file sent to the Recycle Bin, a guard on a call that was already there;
 R60h's glTF sidecar test was seen failing with the sidecars' names left out of the paths asked
 about. Left: the jobs are asked before an extraction's or a conversion's Replace, Skip or Keep both,
@@ -8073,7 +8073,7 @@ be seen waiting.
 **Where it stands.** Found while closing [R60i](#r60i-what-a-write-still-does-not-ask-after-r60h)
 (#572): a folder pasted, Ctrl dragged or dropped into a folder a job reads is refused file by file,
 but its directories are made first with no ask (`import_one` in `src/state/os_drop.rs`,
-`rpf_add_folder_inner` in `src/state/rpf_tree.rs`), leaving empty folders in the folder a pack is
+`rpf_add_folder_inner` in `src/state/rpf/rpf_tree.rs`), leaving empty folders in the folder a pack is
 built from and one message a file, and the test imports single files only; an extraction asks the
 jobs before its Replace, Skip or Keep both, so one into a folder where a job reads a file that
 already exists is refused though the user would answer Skip, as `write_conversion` does; the SWF,
@@ -8092,7 +8092,7 @@ in another case; the case-spelling test is the disk's to answer, so hosted Linux
 negative check and the `..` spelling only, and it starts a pack build with `building` and never
 calls `ended` for `JobKind::DlcPack`; the guard in `poll_extract_job` that spares Uses a read after
 an extraction that skipped every item has no test; and the header of
-`src/state/every_write_into_a_folder_a_job_reads_is_refused.rs` omits the drag and the cut paste it
+`src/state/tests/every_write_into_a_folder_a_job_reads_is_refused.rs` omits the drag and the cut paste it
 covers. The cost of `no_job_touches` on the UI thread is
 [R59f](#r59f-performance-and-cache-tuning)'s.
 
@@ -8662,7 +8662,7 @@ every documented CLI command reports the same values.
 **Where it stands.** Done (P39 to P60, #286 to #329), and both crates are deleted (R66f). The app
 holds one resource payload, `DocPayload::Resource(or_io::Asset)`, for every format `FORMATS` lists
 at every target it ships, and authors each blank from `Default` through its `PayloadHandler`;
-`every_declared_format_opens_with_no_pack` (`src/state/authoring.rs`) makes, opens, saves and
+`every_declared_format_opens_with_no_pack` (`src/state/tests/authoring.rs`) makes, opens, saves and
 reopens a blank and the smallest staged file for each, and
 `every_enhanced_row_opens_and_saves_with_no_pack` holds the Enhanced rows. The viewport walks the
 owned drawable (`drawable_meshes` in `src/render/meshes.rs`) and bound
@@ -9115,15 +9115,15 @@ says one (`FileDevice::open_head`, `read_prefix`, `levels`, `edit_bone`,
 `BoneAddress`, `rebuild_rest_pose`, `keep_prefs_in`, `reads_typed_text`, `named` and
 `MAX_ELEMENTS`), the ⚠ paragraphs among them stating real constraints; and comments narrate the next
 block, as in `src/ui/timeline/the_marks_of_the_timeline_read_at_3_to_1_on_their_rows.rs`,
-`src/state/the_skeleton_files_own_model_can_be_hidden.rs` and
-`src/state/a_skeleton_is_seen_without_an_animation.rs`, where three say what the assertion under
+`src/state/tests/the_skeleton_files_own_model_can_be_hidden.rs` and
+`src/state/tests/a_skeleton_is_seen_without_an_animation.rs`, where three say what the assertion under
 them checks.
 `every_rs_file_in_src_is_declared_by_a_module` reads a `mod` only at column 0 and rejects
 `pub(in path) mod x;`; its `#[path]` branch and the main, cli_main and mod rule for a module's
 directory are exercised by no test, it passed on its first run and was never seen failing, and the
 `#[path]` module that `src/render/meshes.rs` declared into `or-interchange`'s baseline
 (now `crates/foundation/or-test-support/src/baseline.rs`) left that directory unjudged;
-`src/repo_tests/doc_counts.rs` and `src/state/tests.rs` read `src/state/mod.rs` as text, so another move out of
+`src/repo_tests/doc_counts.rs` and `src/state/tests/mod.rs` read `src/state/mod.rs` as text, so another move out of
 it can break them as `every_confirmable_action_can_be_applied` was broken;
 `no_file_in_src_exceeds_the_code_line_gate` asserts only a count over the gate, so no test failed
 before the move that gave `src/state/mod.rs` its room, which the ignored
@@ -9854,7 +9854,7 @@ on both installs by `the_layers_of_a_real_install_at_three_places`.
 *The screen.* The Layers section switches each layer with its radius and its count at the
 camera, with three presets; the items are painted over the frame, coloured by category with a
 legend; with no layer on nothing is asked; a click on an item takes it before what stands behind
-(`src/state/the_world_screen_shows_layers.rs`). `openrage-cli world layers` asks the same.
+(`src/state/tests/the_world_screen_shows_layers.rs`). `openrage-cli world layers` asks the same.
 
 Left: the items tested against the depth of the world; scenario points, whose region no test here
 could build by hand; rooms and portals; the levels of detail; sound zones and emitters; collision
@@ -9935,7 +9935,7 @@ synthetic packs). A session holds the sources as typed roots and writes them onc
 inverse states the digest or the session token it applies to,
 or is refused (`a_session_of_map_edits_writes_once_what_each_edit_writes`). The Map screen holds
 a session for each pack it edits, written when the project is saved
-(`src/state/the_map_screen_holds_a_session.rs`;
+(`src/state/tests/the_map_screen_holds_a_session.rs`;
 [on screen](Workbench_UX_Design.md#what-the-map-screen-builds),
 [timings](../reference/Crate_Reference.md#domain-crates)). And a map, a
 built entity, a type file and a base archetype made
@@ -10788,7 +10788,7 @@ scan of every row, and an interior's refusal kept for the world's life.
 children are loaded; the kit fails by a rule's name on a fake built to break that rule; a key a fake
 adapter returns that no catalog holds fails the language gate; a line that names a game in a core
 module outside the ledger fails the architecture test; and the GTA V forest's suites and the tests
-of `crates/domain/or-world-gta6/src/stream_tests.rs` pass with no body changed.
+of `crates/domain/or-world-gta6/src/stream/tests.rs` pass with no body changed.
 
 ### R71b The GTA VI world behind the contract
 
@@ -11036,7 +11036,7 @@ none of: the driver streams it from the session alone
 (`a_sessions_own_map_streams_inside_its_box_alone_is_named_and_goes_when_let_go`, on the fake
 title and on GTA V, whose store adds an object to such a map).
 
-*GTA VI's placement and removal.* `crates/domain/or-world-gta6/src/edit.rs` stands, turns and
+*GTA VI's placement and removal.* `crates/domain/or-world-gta6/src/edit/mod.rs` stands, turns and
 scales an entity in the tree a map's body reads to and gives back what undoes it
 (`a_placement_stands_the_entity_grows_the_extents_and_its_undo_gives_the_tree_back`). Its
 `entities` copies, adds and removes over the sections of a body and of the maps that name it,
@@ -11082,7 +11082,7 @@ passing through what the world names none for.
 
 *The edits.* The Selection section moves, turns, scales and deletes what is picked through
 [R71i](#r71i-one-edit-stack-for-every-title)'s store, one step of the Map screen's Undo each
-(`src/state/the_world_screen_edits_a_project.rs`), and several fields typed before one Enter are
+(`src/state/tests/the_world_screen_edits_a_project.rs`), and several fields typed before one Enter are
 one step (`a_place_and_a_scale_typed_before_one_enter_are_one_step_of_undo_that_holds_both`).
 
 *The manipulator.* `or_world::gizmo`: a drag is one edit
@@ -11121,8 +11121,8 @@ rows in place of the Map screen's store, with the two files this row deletes.
 **Done when.** On the fake title a click returns the node under the pixel, a drag applies one
 operation to its edit session, the next selection draws the node moved, and Undo takes it back, in
 real frames with no window; a tool whose capability a title lacks is greyed and says why; the plan
-overlay of a GTA VI archive draws the same shots as before; and `src/state/gta6_world.rs` and
-`src/state/gta6_world_fill.rs` are gone.
+overlay of a GTA VI archive draws the same shots as before; and `src/state/gta6/world/gta6_world/mod.rs` and
+`src/state/gta6/world/gta6_world/fill.rs` are gone.
 
 ### R71k Red Dead Redemption 2
 

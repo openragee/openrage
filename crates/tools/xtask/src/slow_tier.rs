@@ -79,7 +79,7 @@ const ALWAYS_SLOW: &[&str] = &[
 
 /// Modules of the app that are slow whatever a run timed them at, for the same reason.
 const ALWAYS_SLOW_OF_THE_APP: &[&str] =
-    &["state::gta6_world::worldview::reference::of_the_install"];
+    &["state::gta6::world::gta6_world::worldview::reference::of_the_install"];
 
 const BEGIN: &str = "# slow-tier:begin";
 const END: &str = "# slow-tier:end";

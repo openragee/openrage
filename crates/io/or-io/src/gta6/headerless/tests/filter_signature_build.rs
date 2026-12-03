@@ -10,7 +10,7 @@ use or_test_support::skip_install;
 use crate::container::rpf::{
     read_rpf9_body, Gta6Mount, GtaViKeys, Rpf9Sections, GTA6_SNAPSHOT_ENV,
 };
-use crate::gta6::headerless::write_filter_tracks::filter_signatures;
+use crate::gta6::headerless::write::filter_tracks::filter_signatures;
 
 const BUILD_ENV: &str = "OPENRAGE_GTA6_BUILD";
 /// The resource type of a 20-byte row the game registers frame filter dictionaries for.

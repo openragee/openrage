@@ -1,0 +1,16 @@
+pub(crate) mod gta6_constant_types;
+pub(crate) mod gta6_edit;
+pub(crate) mod gta6_effect_facts;
+pub(crate) mod gta6_effects;
+pub(crate) mod gta6_export;
+pub(crate) mod gta6_fragment;
+pub(crate) mod gta6_fragment_records;
+pub(crate) mod gta6_gltf_import;
+pub(crate) mod gta6_head;
+pub(crate) mod gta6_material_declared;
+pub(crate) mod gta6_material_layout;
+pub(crate) mod gta6_morph;
+pub(crate) mod gta6_selected;
+pub(crate) mod gta6_shaders;
+pub(crate) mod gta6_summaries;
+pub(crate) mod gta6_weapon_parts;

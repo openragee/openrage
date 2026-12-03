@@ -12,7 +12,7 @@ Each subsection names in parentheses the row that builds it, and that row settle
 
 ### What the window is today
 
-- Today the rail at the left edge has Home, Game, World, Project and Automate (`src/ui/panels/rail.rs`). World is on it only while a GTA VI folder is set, and it opens a workspace, not a tab: the view with the World panel beside it and nothing docked under it (`world_layout` in `src/ui/dock.rs`). The app holds one viewer today (`src/state/gta6_worldview/mod.rs`).
+- Today the rail at the left edge has Home, Game, World, Project and Automate (`src/ui/panels/rail.rs`). World is on it only while a GTA VI folder is set, and it opens a workspace, not a tab: the view with the World panel beside it and nothing docked under it (`world_layout` in `src/ui/dock.rs`). The app holds one viewer today (`src/state/gta6/world/gta6_world/worldview/mod.rs`).
 - A project's screens are today tabs before the tabs of its files, Project first. A bar under the tabs offers a file's primary command, and a screen of the project has none ([Switch view](Workbench_UX_Design.md#switch-view)).
 - One panel, Details, shows today what is selected ([R69g](Roadmap.md#r69g-one-details-panel)), and the window has one Build control, at the right of the menu bar ([R69c](Roadmap.md#r69c-one-build-control-and-a-save-that-offers-what-can-happen)).
 - The Map screen draws today a box for each entity ([what the Map screen builds](Workbench_UX_Design.md#what-the-map-screen-builds)).

@@ -53,7 +53,7 @@ lists the edges.
   keys of its project file and for the plan, the build and the clean of the
   Project workspace, where the CLI reads it for `openrage-cli project`. The app
   and `openrage-cli` both depend on `or-source`: `src/state/workbench/cook.rs`
-  recooks a saved source with it, `src/state/workbench/scan.rs` finds the source
+  recooks a saved source with it, `src/state/workbench/scan/mod.rs` finds the source
   folders with it, `src/state/workbench/build_cooker.rs` and `openrage-cli project build`
   hand a build the cook (`or_source::cook::cook_source`) and what each folder cooks to
   (`or_source::cook::describe`), and `crates/tools/or-cli/src/import.rs` makes sources of game
@@ -1268,7 +1268,7 @@ the frame cap); grass and prop lists; a time archetype's hours; an interior's
 entity sets; whether an archetype's asset is a drawable or a fragment, which
 the index does not keep; and a request by name for `world select`. World is
 still a workspace shown while a GTA VI folder is set, with one viewer
-(`src/state/gta6_worldview/mod.rs`), and the Map screen draws boxes, a scanned
+(`src/state/gta6/world/gta6_world/worldview/mod.rs`), and the Map screen draws boxes, a scanned
 GTA VI map body too.
 
 ⚠ A declared `drawableDictionary` outranks a loose file of the same stem, and
@@ -1701,13 +1701,13 @@ behaviour ([R71b](../direction/Roadmap.md#r71b-the-gta-vi-world-behind-the-contr
 part): it states no title yet, and `or-worlds` lists none for it. `index` is the index of an install the
 World screen streams from (`WorldIndex`: the maps each pack registers with their boxes, each
 archetype by its word, where each model's body lies), with what the core's kept file holds of it
-(`crates/domain/or-world-gta6/src/index_install.rs`, `crates/domain/or-world-gta6/src/index_rows.rs`
-and `crates/domain/or-world-gta6/src/index_open.rs`), the mount binding that reads the registration
-documents (`crates/domain/or-world-gta6/src/index_mount.rs`), the scan of an archive
-(`crates/domain/or-world-gta6/src/index_scan.rs`) and the world states
-(`crates/domain/or-world-gta6/src/index_states.rs`). ⚠ `index::open` and `index::build` are handed the key snapshot,
+(`crates/domain/or-world-gta6/src/index/install.rs`, `crates/domain/or-world-gta6/src/index/rows.rs`
+and `crates/domain/or-world-gta6/src/index/open/mod.rs`), the mount binding that reads the registration
+documents (`crates/domain/or-world-gta6/src/index/mount/mod.rs`), the scan of an archive
+(`crates/domain/or-world-gta6/src/index/scan.rs`) and the world states
+(`crates/domain/or-world-gta6/src/index/states/mod.rs`). ⚠ `index::open` and `index::build` are handed the key snapshot,
 and `index::open` and `index::keys` the configuration folder: the crate takes neither from the app, and
-`src/state/gta6_worldview/index.rs` is where the app gives its own. `occluders` streams
+`src/state/gta6/world/gta6_world/worldview/index.rs` is where the app gives its own. `occluders` streams
 the occluders of the maps near a view through the core's `Pool`; `material` is a model's
 material record (`CpuMaterial`); and `ambient` holds the ambient scales of an interior, by which the
 streaming tells indoors from outdoors. The feature `made-up` builds
@@ -1719,7 +1719,7 @@ What [R71b](../direction/Roadmap.md#r71b-the-gta-vi-world-behind-the-contract)'s
 document. The move changed no behaviour: the tests of the moved files run in their new crates,
 changed in imports alone, and `the_world_reads_as_its_reference_says` held after it to the digests
 written before it, and failed with the key snapshot kept from `index::build`. The app keeps
-`src/state/gta6_worldview/index.rs` (the configuration folder and key snapshot it opens with,
+`src/state/gta6/world/gta6_world/worldview/index.rs` (the configuration folder and key snapshot it opens with,
 and `land_and_water`) and every file of the viewer that names the renderer or the app. ⚠ A line a
 moved file logs below an error no longer reaches the terminal, and one below `info` no longer
 reaches the Log panel: both are filtered by crate (`src/diagnostics/mod.rs`). Left: the rest of part 4 and part 5;
@@ -1746,7 +1746,7 @@ every archive and keeps nothing.
   was not read. An archive that changed is read again and no other is
   (`a_changed_archive_alone_is_read_again`).
 - **How an archive is read.** Where the key snapshot opens its tables of contents an archive is
-  read through them (`scan_by_table` of `crates/domain/or-world-gta6/src/index_scan_table.rs`):
+  read through them (`scan_by_table` of `crates/domain/or-world-gta6/src/index/scan_table/mod.rs`):
   the table of every nested archive is listed, a map, a map-types body and a dictionary are read
   where their rows place them, a run of rows a thread, and a drawable or a fragment is taken from
   its row's name, which is the word its body states, with no byte of it read. An archive with no
@@ -1808,18 +1808,18 @@ built afresh, on a machine other lanes were building on.
 [R71b](../direction/Roadmap.md#r71b-the-gta-vi-world-behind-the-contract) moved the selecting half
 of the viewer and rewrote none of it.
 
-- **What moved.** `stream` (`crates/domain/or-world-gta6/src/stream.rs`: `Streamer`, the maps
+- **What moved.** `stream` (`crates/domain/or-world-gta6/src/stream/mod.rs`: `Streamer`, the maps
   around a camera and the selection of what draws, `select_asking`) with its child modules: the
   read of a map body, the far stand-ins, the census, grass, and `World`, the world's own thread
-  (`crates/domain/or-world-gta6/src/stream_world.rs`); `interior` and `interior_rooms`, the
+  (`crates/domain/or-world-gta6/src/stream/world.rs`); `interior` and `interior_rooms`, the
   interiors a map places and the walk through their rooms; `ambient`, the two ambient scales an
   instance states, which `or-renderer` now takes from the adapter and names again as its own; and
   `streaming_rules`, the rules read from the build. The core keeps in
   `crates/domain/or-world/src/streaming_rules.rs` what its forest and its portal walk call
   (`map_streaming_sphere`, `distance_alpha` and the constants they and the walk read), and the
   adapter's module names those again beside its own.
-- **What the app keeps.** `src/state/gta6_worldview/stream_grass.rs` is the one method of the
-  app's `Viewer` that stood in the moved file, and `src/state/gta6_worldview/stream_viewer_tests.rs`
+- **What the app keeps.** `src/state/gta6/world/gta6_world/worldview/grass.rs` is the one method of the
+  app's `Viewer` that stood in the moved file, and `src/state/gta6/world/gta6_world/worldview/stream_viewer.rs`
   the two tests that build a `Viewer` to see a dead thread started again. The other tests of the
   moved files run under their names in the adapter. The feature `made-up` also builds what the
   app's tests drive a `Streamer` and a `World` by.
@@ -2896,7 +2896,7 @@ and `presets` the three sets.
   switched off, which leaves the picture at once and not with the next answer
   (`a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_again`);
   `src/ui/panels/world_viewer/layers.rs` is the section, the painting over the frame, the legend
-  and the pick in pixels (`src/state/the_world_screen_shows_layers.rs`).
+  and the pick in pixels (`src/state/tests/the_world_screen_shows_layers.rs`).
 - **The verb.** `openrage-cli world layers <install> --at <x,y,z> [--radius <m>] [--layers
   <word>,...] [--json]` answers through the registry for any title that states layers
   (`the_layers_a_world_states_are_said_within_a_radius_as_lines_and_as_json`), and reads the place
@@ -2916,12 +2916,12 @@ and opens the next.
 | Module | What it holds |
 |---|---|
 | `src/state/world_session/mod.rs` | `WorldSession`, what the screen and the panel ask (where it stands, its capabilities, its title's options, its camera and hour, what is waited for, what could not be read with its reason), and `WorldFeed`, what the bridge takes and tells back: the last selection, models and textures as plain data, the look's frame values, where a model stands on the device |
-| `src/state/world_session/driven.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
+| `src/state/world_session/driven/mod.rs` | `DrivenSession`: a title of `or_worlds` opens the install, the core's `Driver` streams and selects on the session's thread, and maps, models and textures are read in three of the core's `Pool`s; an interior is read on that thread. Nothing is read on the thread that draws |
 | `src/state/world_session/mesh.rs` | a core `Model`, the game's vertex bytes with their layout, handed on as they are with the maps each mesh's shader binds (`arrived`), its positions alone decoded on a reader to the `Shape` a pick tests |
 | `src/state/world_session/gta6.rs` | `Gta6Session`, a shell over GTA VI's viewer that hands the bridge no feed, answers a click on a thread of its own, draws a map as its document's tree places it (`lay_document`) and states `Capability::Pick` and `Capability::Edits` |
-| `src/state/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
-| `src/state/gta6_world_delete.rs` | an entity taken out from the World screen, a submodule of `gta6_map`: `delete_gta6_world_selection` asks the session which maps the removal renumbers (`WorldSession::renumbered_with`, from the index's parent names), reads those no document holds on a worker (`WorldRemoval`, a job the list shows and stops), and `poll_world_removal` makes `or_world_gta6::edit::entities`' removal a step of each document, kept as one group (`MapsWork::world_groups`) that `world_step_follows` steps together from `AppState::step` |
-| `src/state/gta6_world_fits.rs` | whether the map document the World screen last changed still fits its archive: `world_fit_is_asked` plans its save on a worker with `AppState::archive_copy_plan`, the plan File ▸ Save into a copy of the archive… makes, writing nothing; `world_fit` gives the `Fit` of the document's revision and asks again where it changed |
+| `src/state/gta6/world/gta6_world_edit.rs` | the World screen's edits of a GTA VI build: `edit_gta6_world_selection` stands, turns or scales the entity picked in the document of its map, opened behind the screen, as one step of that document; `world_follows_the_documents` lays each such map over the world by its document's revision; `world_edited_document` is the document the screen's Undo steps |
+| `src/state/gta6/world/gta6_map/world_delete.rs` | an entity taken out from the World screen, a submodule of `gta6_map`: `delete_gta6_world_selection` asks the session which maps the removal renumbers (`WorldSession::renumbered_with`, from the index's parent names), reads those no document holds on a worker (`WorldRemoval`, a job the list shows and stops), and `poll_world_removal` makes `or_world_gta6::edit::entities`' removal a step of each document, kept as one group (`MapsWork::world_groups`) that `world_step_follows` steps together from `AppState::step` |
+| `src/state/gta6/world/gta6_world_fits.rs` | whether the map document the World screen last changed still fits its archive: `world_fit_is_asked` plans its save on a worker with `AppState::archive_copy_plan`, the plan File ▸ Save into a copy of the archive… makes, writing nothing; `world_fit` gives the `Fit` of the document's revision and asks again where it changed |
 | `src/ui/panels/world_viewer/keys.rs` | the keys of a World view, shared by GTA V's and GTA VI's: `holds_keys` (a field that holds the keyboard takes its keys), `fly`, `world_command`, `edit_key` and `run`, which runs Undo, Redo and Delete for a view that holds the keyboard and the view's own command |
 | `src/render/viewport/world_plain.rs` | the bridge's path for a feed: each mesh in the renderer's store as its file lays it, one material a colour map and bucket, every other map a material binds brought to the device where the budgets say so, instances culled by their spheres and laid a run a model and level, drawn in the plain mode chosen for the world under the viewport's own lights and background |
 | `src/render/viewport/world_host.rs` | what that path and GTA VI's bridge both call ([the store](#what-the-store-holds-and-what-it-measured)): the budgets, a mesh of the store as the renderer draws it, a material made again, a frame's draws handed over, and the overlay's draws of what is picked (`marks`) |
@@ -2965,22 +2965,22 @@ and opens the next.
   (`selection_drawn` with `Edits`), `world_viewer::change::done` applies what either panel asked,
   and `world_viewer::gizmo` drives and paints the manipulator over GTA VI's view. What is
   GTA V's alone is behind `AppState::world_is_of_documents`: `world_edit_refused` asks for no
-  project, `edit_world_selection` hands the change to `src/state/gta6_world_edit.rs`, and the
+  project, `edit_world_selection` hands the change to `src/state/gta6/world/gta6_world_edit.rs`, and the
   tool's target takes GTA VI's address as it is.
-  - *Placement.* The adapter's pure placement, `crates/domain/or-world-gta6/src/edit.rs`
+  - *Placement.* The adapter's pure placement, `crates/domain/or-world-gta6/src/edit/mod.rs`
     (`placing`, `set`, `place`, `over`, with the extents of
-    `crates/domain/or-world-gta6/src/edit_extents.rs`), which the Map screen's move and retype call
+    `crates/domain/or-world-gta6/src/edit/extents.rs`), which the Map screen's move and retype call
     through `place_map_entity` and `set_map_entity`: the document's tree takes the values and the
     undo is the values it held.
-  - *Removal.* `crates/domain/or-world-gta6/src/edit_entities.rs` is the edit of a map's entities
+  - *Removal.* `crates/domain/or-world-gta6/src/edit/entities/mod.rs` is the edit of a map's entities
     over the sections of its body and of the maps that name it (`gta6_entity_edit`), moved from
     `or-cli`, which re-exports it for `rpf map-entity` and the Map screen; its hand-built bodies
     are `entities::made_up`, behind the `made-up` feature. The World screen finds the maps to
     renumber through the index (`MapRow`'s run of parent names, `WorldIndex::parents_of`):
     `Gta6Session::renumbered_with` gives the rows that state the entity's map and the row its
     parent names, as document paths. ⚠ The index states the build as indexed, so
-    `src/state/gta6_world_delete.rs` also reads the links of each open map document.
-  - *What the world draws.* `crates/domain/or-world-gta6/src/stream_laid.rs`: `World::lay` holds
+    `src/state/gta6/world/gta6_map/world_delete.rs` also reads the links of each open map document.
+  - *What the world draws.* `crates/domain/or-world-gta6/src/stream/laid.rs`: `World::lay` holds
     a map in `Laid`, which the streamer's readers and `Bodies::read` read before the archive, and
     `Streamer::relay` reads a loaded map again on the streamer's thread and swaps its nodes in the
     same turn, so the far model never stands in. `Gta6Session::lay_document` takes a `LaidTree`:
@@ -2999,7 +2999,7 @@ and opens the next.
     (`Layout::shifted`, `plain::shifted_rows`), and lays out again at each step. After the release
     the session stays `pick_pending` while the selection drawn still holds those rows, so the
     manipulator ends the shift only once the map was read again.
-  - *Whether it fits.* `src/state/gta6_world_fits.rs`, above.
+  - *Whether it fits.* `src/state/gta6/world/gta6_world_fits.rs`, above.
 
   ⚠ The body of a map is read and written back on the UI thread at each change. ⚠ An instance a
   drag moves is culled where it stood. Held by
@@ -3024,7 +3024,7 @@ and opens the next.
   (`CpuModel::shape`, `Viewer::hold_shape`, dropped when the bridge says the model left), and
   `Viewer::pick_standing` hands a click the last selection, those shapes, which models are ready
   and the maps' bodies. `Gta6Session::click` starts a thread on that and returns; the thread runs
-  `stream::pick::pick` of `crates/domain/or-world-gta6/src/stream_pick.rs`, which lays the
+  `stream::pick::pick` of `crates/domain/or-world-gta6/src/stream/pick/mod.rs`, which lays the
   selection out as the core's columns (`columns`: an instance of a chunk a swap gates is met on
   its side of the swap alone, and one that only casts a shadow never), calls the core's `pick`,
   and names what was met from its map's body read again (`Bodies`): the node's place is
@@ -3083,7 +3083,7 @@ and opens the next.
   taken at the start of a turn, with the bodies laid: taken later it would be answered from a
   selection made before the edit reached the forest, which the shots of a real install showed. A world opened over an open project draws that project's maps from its first
   frame (`world_follows_the_project`, over `store::held_bodies`), and what another project laid
-  is drawn as the install has it again. Held by `src/state/the_world_screen_edits_a_project.rs`.
+  is drawn as the install has it again. Held by `src/state/tests/the_world_screen_edits_a_project.rs`.
   ⚠ Every source of the maps content is read on the frame the world opens.
 - **A map of the store's own, an add and a copy.** `lay` takes a `LaidMap`: a body and, for a map
   the index has no row of, the `OwnMap` row the store states, which `Laid` answers the driver as
@@ -3096,7 +3096,7 @@ and opens the next.
   `world_add_settles`, run each frame by the view, applies it when the answer came. ⚠ The names
   the Add field searches are read from the index once a world, every archetype looked up by the
   model file called by it, on the thread that draws. Held by
-  `src/state/the_world_screen_adds_and_copies.rs`, each part seen failing: a probe that meets
+  `src/state/tests/the_world_screen_adds_and_copies.rs`, each part seen failing: a probe that meets
   nothing drawn, an added node not picked, a copy with no offset, extents not grown by the game's
   boxes, and a world opened over a project that lays none of its own maps. The probe's ground
   and point-ahead answers are held on the fake title
@@ -3127,9 +3127,9 @@ and opens the next.
   the session says its selection again: the changed map enters the forest afresh, and the object
   would be drawn where it stood for the turns between. The view's rectangle is kept in
   `WorldTool::view` for the shots step that pulls a handle. Held, through real frames of the
-  view with no window, by `src/state/the_world_screen_has_a_manipulator.rs`.
+  view with no window, by `src/state/tests/the_world_screen_has_a_manipulator.rs`.
 - **What is still GTA VI's own.** `Gta6Session` answers the seam from the viewer of
-  `src/state/gta6_worldview/mod.rs`, which is one static; GTA VI's screen, its panel and
+  `src/state/gta6/world/gta6_world/worldview/mod.rs`, which is one static; GTA VI's screen, its panel and
   `refresh_world` of the bridge reach that viewer themselves and name its types. The seam is where
   they are to meet the driven path, and nothing of GTA VI's frame goes through it yet.
 - **Reasons.** The core's `ModelReader` gained `models_or_why` and `textures_or_why`, which answer
@@ -3378,7 +3378,7 @@ RSC7 version, and saves through `Asset::to_bytes_repairing`; only `.ypt` (its
 canonical step) and `.ysc` (its decompiled listing) add to that. A `kinds` row is optional; without one
 the row is visibly provisional
 (`a_format_nobody_described_gets_an_obviously_provisional_row`).
-`src/state/adding_a_format.rs` declares a format inside itself and walks
+`src/state/tests/adding_a_format.rs` declares a format inside itself and walks
 detected → named → opens → described (`a_synthetic_format_is_fully_usable`); it
 lives in `src/` because the `openrage` package has no library target. The opens
 rung needs a payload of the requested kind, since counting a parse error as
@@ -3416,7 +3416,7 @@ another kind is opened from a path. One kind serves the headerless resources: a 
 bound and a dictionary are all `Gta6Drawable`, whose payload is whichever resource the reader read. A GTA VI
 metadata body is a `Meta` document, and its mission state tables, its anim scene's timeline and its
 map on the Map screen are views over that document and no kind of their own. A kind that saves its
-edits returns them from `edited_sections`, and `src/state/gta6_resource_save.rs` writes them as a
+edits returns them from `edited_sections`, and `src/state/gta6/bodies/gta6_resource_save/mod.rs` writes them as a
 loose resource.
 
 `src/state/capabilities.rs` is the table, builtins plus a process-global behind
@@ -3629,7 +3629,7 @@ A menu is as wide as its widest row in every language but English
 ## The src/ code-line gate
 
 What the app crate's own suites hold about its size and shape:
-`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs` and `src/state/tests.rs`, each a
+`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs` and `src/state/tests/mod.rs`, each a
 `#[cfg(test)]` module run by `cargo test --bin openrage`.
 
 ### No file in src/ is over 900 code lines

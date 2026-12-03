@@ -3,7 +3,6 @@
 //! exporting a row under a name of the user's.
 
 pub mod pictures;
-#[path = "../rpf9_tree_row_kind.rs"]
 mod rpf9_tree_row_kind;
 
 use std::collections::HashMap;

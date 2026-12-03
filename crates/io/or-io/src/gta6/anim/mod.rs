@@ -1571,5 +1571,4 @@ fn delta_ranges(
 }
 
 #[cfg(test)]
-#[path = "anim_tests.rs"]
 mod tests;

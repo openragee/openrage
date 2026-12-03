@@ -91,7 +91,7 @@ keep, then its origin.
 `crates/io/or-io/src/gta6/bcpack/mod.rs` is OpenRage's own, and so are
 `crates/io/or-io/src/gta6/bcpack/bc2.rs`, which rebuilds BC2 blocks from their fifteen lanes,
 `crates/io/or-io/src/gta6/bcpack/planes.rs`, which rebuilds BC1, BC3, BC4 and BC5 blocks through
-tables, and `crates/io/or-io/src/gta6/bcpack/calibrate.rs`, which fits those tables on the user's
+tables, and `crates/io/or-io/src/gta6/bcpack/calibrate/mod.rs`, which fits those tables on the user's
 machine from the user's own packs. The lane
 widths of the modes other than BC1 are facts stated in the documentation of
 [ItsNotRexed/Leonida](https://github.com/ItsNotRexed/Leonida)
@@ -102,7 +102,7 @@ holds the BC2 quadrant ranks and initial preset entries adapted from
 its MIT licence. Both MIT notices and Xbox2Windows's MIT notice are reproduced at the end of this
 file.
 
-`crates/io/or-io/src/gta6/bcpack/supplied.rs` reads a file of the coder's tables: one a user
+`crates/io/or-io/src/gta6/bcpack/supplied/mod.rs` reads a file of the coder's tables: one a user
 supplies, else `crates/io/or-io/data/bcpack-tables.bin`, which the tree holds by the owner's
 ruling of 2026-11-27. That file is the one VIctory publishes, byte for byte. No licence is stated
 for the tables, whose they are is not known, and OpenRage's licence does not cover them. Nothing
@@ -132,7 +132,7 @@ as generated source. What the reader takes from them is facts about the file's l
 
 The tree holds no measurement of these on a pack. What it shows of them is the reader and its
 tests, which read a made-up file in this layout
-(`crates/io/or-io/src/gta6/bcpack/supplied_tests.rs`), and
+(`crates/io/or-io/src/gta6/bcpack/supplied/tests.rs`), and
 `openrage-cli ttpf tables --check` measures a file against a user's own packs: a BC6H or BC7
 list read by another layout leaves blocks no encoder writes, and the other tables are held to
 the plain mips beside the coded ones. The reader is OpenRage's own code. Two reviews held it

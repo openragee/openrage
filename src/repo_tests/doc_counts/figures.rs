@@ -23,11 +23,6 @@ const ASSERTED: &[(&str, &str, &str)] = &[
         "units",
         "a_teleporting_emitter_jumps_the_distance_the_preview_document_states",
     ),
-    (
-        "docs/direction/Roadmap.md",
-        "tiles",
-        "the_thumbnail_cache_holds_the_tiles_the_roadmap_states",
-    ),
 ];
 
 /// Counts that name no measurement and no test, each with why that is right.

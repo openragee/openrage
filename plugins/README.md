@@ -119,7 +119,7 @@ from Tools → Run plugin; a plugin that wants to
   capability (`plugin.refused`, `cap.edit_open_document`) and the sentence the
   prompt used. A guest that stops after a refusal is reported with the refusal,
   and a failed run puts every byte back.
-- `src/state/a_plugin_asks_before_it_runs.rs` holds this with the sample guest,
+- `src/state/tests/a_plugin_asks_before_it_runs.rs` holds this with the sample guest,
   both builds.
 
 ## Adding to the editor
@@ -339,7 +339,7 @@ At run time a format is three registrations and no lines in `src/`: a
 its resource's own description with a neutral glyph. Its reader returns `DocPayload::Registered { format, data }`,
 where `data` is an `Arc<dyn Any + Send + Sync>` the app never looks inside: the
 generic panels read the document's own decompressed bytes, and `data` goes back
-only to your `serialize` and your panels. `src/state/adding_a_format.rs`
+only to your `serialize` and your panels. `src/state/tests/adding_a_format.rs`
 declares such a format inside itself and walks detected, named, opens and
 described (`a_synthetic_format_is_fully_usable`). What it gets is the generic
 editor over its bytes, not one written for its semantics.

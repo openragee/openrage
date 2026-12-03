@@ -9,9 +9,10 @@ pub mod accel;
 pub mod anim;
 #[cfg(feature = "meta")]
 pub mod anim_scene;
-pub mod audio_data;
-pub mod audio_links;
-pub mod audio_radio;
+pub mod audio;
+pub use audio::data as audio_data;
+pub use audio::links as audio_links;
+pub use audio::radio as audio_radio;
 pub mod bcpack;
 #[cfg(feature = "meta")]
 pub mod constellations;
@@ -36,10 +37,10 @@ pub mod ped_assets;
 pub mod ped_catalogue;
 pub mod platform;
 pub mod save;
-pub mod save_codec;
-pub mod save_crypto;
-pub mod save_stats;
-pub mod save_story;
+pub use save::codec as save_codec;
+pub use save::crypto as save_crypto;
+pub use save::stats as save_stats;
+pub use save::story as save_story;
 #[cfg(feature = "meta")]
 pub mod skin_tones;
 // Its natives list is GTA V's `NativeDb`, which `gta5` builds.

@@ -51,7 +51,7 @@ Seeing the map, moving through it and finding a thing in it. The world drawn is 
 
 | Capability | For | Against | Verdict | Row |
 |---|---|---|---|---|
-| The whole map in 3D with its models, textures, interiors and levels of detail | Every other row stands on it; the streaming rules and the world renderer exist today and draw a GTA VI install | The largest row; GTA V's mount, index and materials are not GTA VI's, and the viewer is one for the whole app today (`src/state/gta6_worldview/mod.rs`), where an install's tab and a project's tab need one each | Take | R70b, R70c |
+| The whole map in 3D with its models, textures, interiors and levels of detail | Every other row stands on it; the streaming rules and the world renderer exist today and draw a GTA VI install | The largest row; GTA V's mount, index and materials are not GTA VI's, and the viewer is one for the whole app today (`src/state/gta6/world/gta6_world/worldview/mod.rs`), where an install's tab and a project's tab need one each | Take | R70b, R70c |
 | Shadows, water, sky and an hour of the day | For GTA VI the World screen is lit today from the install's timecycle and weather, casts the sun's shadow in four cascades (`crates/runtime/or-renderer/src/world/shadow.rs`) and draws a sky and water; GTA V's timecycle is parsed today (`crates/io/or-io/src/gta5/data/timecycle/mod.rs`), which NodeRunner does not read | No reader of GTA V's `water.xml`; which parts of the day are GTA VI's alone is not written down; the cost of every material through the game's own shaders over a whole map is unmeasured | Adapt: GTA V's files feed what the World screen has | R70d |
 | The map as of a level of DLC | A server pins a build of the game; the mount takes a level to stop at today (`DlcCutoff` in `crates/title/or-title/src/vfs/game_mount.rs`), and `openrage-cli` takes it as `--dlc`, by pack or by build number | Every call of the app mounts every pack, and no index is keyed by the level | Have: the screen passes the level and the index is keyed by it | R70b |
 | The map as story mode or as multiplayer | The two load different maps, and a server runs the second | Nothing in the tree makes this choice for GTA V | Take | R70b |
@@ -430,7 +430,7 @@ What NodeRunner's settings hold, against what OpenRage keeps today. The World sc
 | The default form of a copy | None | Adapt: the last form used | R70e |
 | The ground grid's cell size and colour | A grid switch for a model's viewport | Take the cell size | R70v |
 | The radius of the collision, navmesh and object box layers | None | Take, in the Layers panel and on the page | R70f, R70v |
-| Interface size and accent colour | Preferences today (`ui_scale_percent` and `accent` in `src/state/prefs.rs`) | Have | |
+| Interface size and accent colour | Preferences today (`ui_scale_percent` and `accent` in `src/state/prefs/mod.rs`) | Have | |
 | The folders of the projects and of the library | A project is a folder the person chooses, and a library is a project the others link | Adapt: no folder is set once for all | |
 | The keys | A page of Settings | Have: with presets | R70v |
 | Restore defaults | For the keys | Take, for the mapper's page | R70v |

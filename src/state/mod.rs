@@ -1,84 +1,6 @@
-#[cfg(test)]
-mod a_b_compares_the_pack_with_its_previous_kept_version;
-#[cfg(test)]
-mod a_bones_numbers_can_be_edited;
-#[cfg(test)]
-mod a_change_on_disk_keeps_the_undo_steps_beside_it;
-#[cfg(test)]
-mod a_drag_carries_every_selected_row;
-#[cfg(test)]
-mod a_drag_copies_and_a_change_of_nothing_does_nothing;
-#[cfg(test)]
-mod a_field_that_shapes_the_data_is_not_edited_in_place;
-#[cfg(test)]
-mod a_garments_cloth_is_linked_and_its_shop_ids_are_kept;
-#[cfg(test)]
-mod a_gta_vi_archive_s_scan_is_kept;
-#[cfg(test)]
-mod a_model_is_drawn_with_its_own_textures;
-#[cfg(test)]
-mod a_moved_or_deleted_archive_row_leaves_nothing_behind;
-#[cfg(test)]
-mod a_new_project;
-#[cfg(test)]
-mod a_pick_in_the_preview_opens_its_document_at_its_row;
-#[cfg(test)]
-mod a_pinned_inspector_shows_its_own_document;
-#[cfg(test)]
-mod a_plugin_asks_before_it_runs;
-#[cfg(test)]
-mod a_project_holds_only_sources;
-#[cfg(test)]
-mod a_recook_reloads_what_is_open;
-#[cfg(test)]
-mod a_rename_on_disk_waits_for_the_extraction_reading_it;
-#[cfg(test)]
-mod a_right_click_or_a_drag_selects_its_row;
-#[cfg(test)]
-mod a_save_names_its_destination;
-#[cfg(test)]
-mod a_self_check_keeps_to_itself;
-#[cfg(test)]
-mod a_skeleton_is_seen_without_an_animation;
-#[cfg(test)]
-mod a_wardrobe_edit_is_recoverable;
-#[cfg(test)]
-mod adding_a_format;
-#[cfg(test)]
-mod adding_particle_files_is_an_import;
-#[cfg(test)]
-mod adding_weapons_is_an_import;
-#[cfg(test)]
-mod an_alt_click_in_the_viewport_picks_a_model;
-#[cfg(test)]
-mod an_awc_animation_is_written_back;
-#[cfg(test)]
-mod an_awc_stream_opens_its_animation;
-#[cfg(test)]
-mod an_edit_of_the_wardrobe_is_a_step_of_undo;
-#[cfg(test)]
-mod an_edit_stays_where_it_was_made;
-#[cfg(test)]
-mod an_error_names_what_failed;
-#[cfg(test)]
-mod an_export_asks_before_it_alters_the_bytes;
-#[cfg(test)]
-mod an_extraction_holds_back_only_the_files_it_reads;
-#[cfg(test)]
-mod an_import_ends_with_a_toast_that_says_what_was_done_and_takes_it_back;
-#[cfg(test)]
-mod an_undo_finishes_or_says_why;
 mod animation_session;
-#[cfg(test)]
-mod applying_a_preset;
-#[cfg(test)]
-mod authoring;
 pub mod batch;
 pub mod bone_numbers;
-#[cfg(test)]
-mod building_a_dlc_pack_from_the_app;
-#[cfg(test)]
-mod building_targets_from_the_app;
 pub mod capabilities;
 mod clip_regions;
 pub mod clipboard;
@@ -86,56 +8,18 @@ mod closing;
 pub(crate) mod cloth_helpers;
 mod clothing;
 pub mod compare;
-#[cfg(test)]
-mod comparing_every_resource_and_archive;
-#[cfg(test)]
-mod comparing_two_files;
 pub mod convert;
 mod convert_words;
-#[cfg(test)]
-mod converting_from_the_app;
-#[cfg(test)]
-mod converting_in_a_modders_words;
-#[cfg(test)]
-mod converting_is_listed_and_asked_inside_its_panel;
-#[cfg(test)]
-mod copy_cut_and_paste;
 pub mod dds_document;
 pub mod defrag_job;
-#[cfg(test)]
-mod defragmenting_an_archive;
 pub mod delete_prompt;
 pub mod dependencies;
-#[cfg(test)]
-mod destructive_file_operations_ask;
 pub mod dlc_pack;
 mod document;
 mod document_io;
 pub mod drivers;
-#[cfg(test)]
-mod dropped_files;
-#[cfg(test)]
-mod dropping_and_importing_folders;
 mod edit_history;
-#[cfg(test)]
-mod editing_a_clip;
-#[cfg(test)]
-mod enhanced_controls_say_so;
 pub mod entry_preview;
-#[cfg(test)]
-mod every_add_lands_where_the_tree_shows_it;
-#[cfg(test)]
-mod every_edit_undoes;
-#[cfg(test)]
-mod every_question_fits_a_narrow_window;
-#[cfg(test)]
-mod every_view_follows_every_edit;
-#[cfg(test)]
-mod every_viewer_path_takes_both_targets;
-#[cfg(test)]
-mod every_write_asks_the_jobs_reading_it;
-#[cfg(test)]
-mod every_write_into_a_folder_a_job_reads_is_refused;
 mod expander;
 pub mod explorer;
 pub mod extract_job;
@@ -144,100 +28,50 @@ pub mod file_index;
 pub(crate) mod file_io;
 pub mod file_watcher;
 pub mod files_view;
-#[cfg(test)]
-mod fix_all_safe_and_the_optimiser_in_the_app;
 pub mod format_handlers;
 pub mod frame_stats;
 pub mod front_door;
 pub mod game_discovery;
 mod game_pack;
 pub mod gltf;
-#[cfg(test)]
-mod gltf_in_and_out_from_the_app;
-#[cfg(test)]
-mod going_to_a_file;
-mod gta6_anim_edit;
-mod gta6_anim_in_audio_save;
-pub(crate) mod gta6_anim_keys;
-pub(crate) mod gta6_anim_play;
-pub(crate) mod gta6_audio_links;
-mod gta6_bone_edit;
-pub(crate) mod gta6_bound;
-mod gta6_bound_vertex;
-pub(crate) mod gta6_clip_finding;
-pub(crate) mod gta6_collision_edit;
-mod gta6_constant_types;
-pub(crate) mod gta6_dialogue;
-mod gta6_dictionary_index;
-mod gta6_dictionary_write;
-pub(crate) mod gta6_edit;
-mod gta6_effect_facts;
-mod gta6_effects;
-mod gta6_embedded_edit;
-pub(crate) mod gta6_entry_skeletons;
-mod gta6_export;
-pub(crate) mod gta6_expression_edit;
-pub(crate) mod gta6_face;
-pub(crate) mod gta6_filter_edit;
-mod gta6_filter_entries;
-mod gta6_first_entry;
-mod gta6_fragment;
-mod gta6_fragment_records;
-mod gta6_gltf_import;
-pub(crate) mod gta6_head;
-mod gta6_install_harvest;
-pub(crate) mod gta6_install_scan;
-pub(crate) mod gta6_key_words;
-pub(crate) mod gta6_learned_names;
-pub(crate) mod gta6_map;
-mod gta6_map_edit;
-pub(crate) mod gta6_world_edit;
-mod gta6_world_fits;
-pub use gta6_world_fits::{Fit as WorldFit, WorldFits};
-pub(crate) mod gta6_material_declared;
-pub(crate) mod gta6_material_layout;
-mod gta6_meta_save;
-pub(crate) mod gta6_modding;
-mod gta6_morph;
-mod gta6_name_pool;
-pub(crate) mod gta6_names;
-pub(crate) mod gta6_navmesh;
-mod gta6_navmesh_delete;
-mod gta6_navmesh_edit;
-mod gta6_object_trees;
-pub(crate) mod gta6_other_bodies;
-mod gta6_other_bodies_save;
-pub(crate) mod gta6_particle_models;
-pub(crate) mod gta6_particles;
-mod gta6_particles_save;
-pub(crate) mod gta6_physics_edit;
-pub(crate) mod gta6_resource;
-mod gta6_resource_save;
-pub(crate) mod gta6_save;
-pub(crate) mod gta6_selected;
-pub(crate) mod gta6_set_finding;
-pub(crate) mod gta6_shaders;
-mod gta6_small;
-mod gta6_summaries;
-pub(crate) mod gta6_text;
-mod gta6_texture_index;
-mod gta6_texture_names_file;
-mod gta6_texture_naming;
-mod gta6_textures;
-#[cfg(test)]
-mod gta6_textures_resolve_and_save;
-pub(crate) mod gta6_weapon_parts;
-pub(crate) mod gta6_world;
-pub(crate) mod gta_vi;
-#[cfg(test)]
-mod importing_game_files_from_the_app;
+pub(crate) mod gta6;
+pub(crate) use gta6::anim::{
+    gta6_anim_edit, gta6_anim_keys, gta6_anim_play, gta6_bone_edit, gta6_clip_finding,
+    gta6_entry_skeletons, gta6_expression_edit, gta6_face, gta6_filter_edit, gta6_filter_entries,
+    gta6_set_finding,
+};
+pub(crate) use gta6::audio::{gta6_audio_links, gta6_dialogue, gta6_text};
+pub(crate) use gta6::bodies::{
+    gta6_meta_save, gta6_other_bodies, gta6_other_bodies_save, gta6_resource, gta6_resource_save,
+    gta6_save,
+};
+pub(crate) use gta6::drawable::{
+    gta6_constant_types, gta6_edit, gta6_effect_facts, gta6_effects, gta6_export, gta6_fragment,
+    gta6_fragment_records, gta6_gltf_import, gta6_head, gta6_material_declared,
+    gta6_material_layout, gta6_morph, gta6_selected, gta6_shaders, gta6_summaries,
+    gta6_weapon_parts,
+};
+pub(crate) use gta6::install::{
+    gta6_first_entry, gta6_install_harvest, gta6_install_scan, gta6_key_words, gta6_learned_names,
+    gta6_name_pool, gta6_names, gta6_object_trees, gta6_small, gta_vi,
+};
+pub(crate) use gta6::modding as gta6_modding;
+pub(crate) use gta6::particles::{gta6_particle_models, gta6_particles, gta6_particles_save};
+pub(crate) use gta6::physics::{
+    gta6_bound, gta6_collision_edit, gta6_navmesh, gta6_navmesh_delete, gta6_navmesh_edit,
+    gta6_physics_edit,
+};
+pub(crate) use gta6::textures::{
+    gta6_dictionary_index, gta6_dictionary_write, gta6_embedded_edit, gta6_texture_index,
+    gta6_texture_naming, gta6_textures,
+};
+pub use gta6::world::gta6_world_fits::{Fit as WorldFit, WorldFits};
+pub(crate) use gta6::world::{gta6_map, gta6_map_edit, gta6_world, gta6_world_edit};
 mod install_lifecycle;
 pub mod jobs;
 mod keys;
 pub mod kinds;
 mod load_error;
-#[cfg(test)]
-mod maps_and_a_budget_in_the_app;
 mod materials_palette;
 pub mod memory;
 pub(crate) mod meta_edit;
@@ -247,42 +81,6 @@ mod move_network;
 pub mod name_index;
 pub mod navigation;
 mod navmesh_edit;
-#[cfg(test)]
-mod nested_archives_survive_a_save;
-#[cfg(test)]
-mod no_save_replaces_a_file_a_job_reads;
-#[cfg(test)]
-mod nothing_draws_over_what_it_belongs_to;
-#[cfg(test)]
-mod nothing_extracts_into_an_install;
-#[cfg(test)]
-mod one_place_for_background_jobs;
-#[cfg(test)]
-mod opening_a_dds;
-#[cfg(test)]
-mod opening_a_gta_vi_awc;
-#[cfg(test)]
-mod opening_a_gta_vi_body;
-#[cfg(test)]
-mod opening_a_nametable;
-#[cfg(test)]
-mod opening_a_rel;
-#[cfg(test)]
-mod opening_a_ttpf;
-#[cfg(test)]
-mod opening_a_ydd;
-#[cfg(test)]
-mod opening_an_awc;
-#[cfg(test)]
-mod opening_an_rpf9_archive;
-#[cfg(test)]
-mod opening_an_unknown_file;
-#[cfg(test)]
-mod opening_metadata_without_a_schema;
-#[cfg(test)]
-mod opening_world_dat;
-#[cfg(test)]
-mod opus_on_a_worker;
 pub mod os_drop;
 pub mod overlay_copy;
 pub mod overlay_loader;
@@ -300,175 +98,38 @@ pub mod plugins;
 pub mod prefs;
 pub mod presets;
 pub mod preview_scene;
-#[cfg(test)]
-mod previewing_a_video;
 mod project;
 mod project_io;
 mod project_shadow;
 pub mod reference_names;
 mod reload_open_file;
-#[cfg(test)]
-pub(crate) mod reopening_a_built_pack_from_the_app;
-#[cfg(test)]
-mod reordering_mods_from_the_app;
-#[cfg(test)]
-mod replacing_geometry_from_the_app;
 pub mod retail;
-mod rpf9_counted_names;
-mod rpf9_kept;
-mod rpf9_list;
-pub mod rpf9_scan;
-mod rpf_archive_open;
-mod rpf_expansion;
-mod rpf_moves;
-mod rpf_node;
-mod rpf_records;
-mod rpf_session;
-mod rpf_tree;
-mod rpf_undo;
+pub mod rpf;
+pub use rpf::rpf9_scan;
+pub(crate) use rpf::{
+    rpf9_counted_names, rpf9_kept, rpf9_list, rpf_archive_open, rpf_node, rpf_session, rpf_undo,
+};
 pub mod save_destination;
-#[cfg(test)]
-mod saving_twice_and_into_an_archive_not_yet_opened;
 mod scaleform;
-#[cfg(test)]
-mod search_results_that_open;
 pub mod search_session;
 mod selection;
 pub mod selection_lookup;
-#[cfg(test)]
-mod settings_recents_and_small_editor_fixes;
 mod shader_defs;
-#[cfg(test)]
-mod shards;
-#[cfg(test)]
-mod sharing_a_project;
 pub mod sim;
 pub mod sinks;
 mod sky_textures;
-#[cfg(test)]
-mod small_faults_in_the_default_views_menus_and_keys;
-#[cfg(test)]
-mod small_faults_in_the_editor_and_the_previews;
 mod source_textures;
 mod tabs;
-#[cfg(test)]
-mod tabs_that_behave_like_an_editors;
-#[cfg(test)]
-pub(crate) mod test_scratch;
 mod texture_cache;
 pub mod texture_edit;
 pub mod texture_resolution;
 mod texture_tiles;
 pub mod textures;
-#[cfg(test)]
-mod the_addon_ped_in_the_app;
-#[cfg(test)]
-mod the_animation_preview_draws_what_its_sources_hold;
-#[cfg(test)]
-mod the_animation_preview_follows_its_sources;
-#[cfg(test)]
-mod the_default_views_in_a_modders_words;
-#[cfg(test)]
-mod the_dressed_ped;
-#[cfg(test)]
-mod the_dressed_ped_shows_sets_the_first_person_view_and_the_floor_of_heels;
-#[cfg(test)]
-mod the_dressed_ped_wears_props;
-#[cfg(test)]
-mod the_edit_mode_is_visible_and_honest;
-#[cfg(test)]
-mod the_files_view_in_the_centre;
-#[cfg(test)]
-mod the_front_door;
-#[cfg(test)]
-mod the_front_door_opens_and_closes;
-#[cfg(test)]
-mod the_gate_in_front_of_every_write;
-#[cfg(test)]
-mod the_grid_and_undo_survive_an_edit_of_the_contents;
-#[cfg(test)]
-mod the_inspector_leads_with_a_summary;
-#[cfg(test)]
-mod the_lock_a_window_holds;
-#[cfg(test)]
-mod the_map_screen_holds_a_session;
-#[cfg(test)]
-mod the_map_screen_saves_with_the_project;
-#[cfg(test)]
-mod the_mesh_doctor_in_the_app;
-#[cfg(test)]
-mod the_panel_counts_the_apps_cpu_state;
-#[cfg(test)]
-mod the_panels_around_the_viewer_take_both_targets;
-#[cfg(test)]
-mod the_project_history;
-#[cfg(test)]
-mod the_project_history_across_imports_and_projects;
-#[cfg(test)]
-mod the_project_polish;
-#[cfg(test)]
-mod the_project_screens;
-#[cfg(test)]
-mod the_project_workspace;
-#[cfg(test)]
-mod the_rules_of_a_pack_are_set_and_its_problems_written_out_from_the_app;
-#[cfg(test)]
-mod the_shells_regions;
-#[cfg(test)]
-mod the_skeleton_files_own_model_can_be_hidden;
-#[cfg(test)]
-mod the_two_paths_of_the_workbench_end_to_end;
-#[cfg(test)]
-mod the_unsaved_marker_tells_the_truth;
-#[cfg(test)]
-mod the_viewport_draws_every_edit;
-#[cfg(test)]
-mod the_viewport_picks_every_line_it_draws;
-#[cfg(test)]
-mod the_viewport_picks_what_it_draws;
-#[cfg(test)]
-mod the_wardrobe_edit_operations;
-#[cfg(test)]
-mod the_wardrobe_import_breadth;
-#[cfg(test)]
-mod the_wardrobe_workspace;
-#[cfg(test)]
-mod the_world_screen_adds_and_copies;
-#[cfg(test)]
-mod the_world_screen_edits_a_project;
-#[cfg(test)]
-mod the_world_screen_has_a_manipulator;
-#[cfg(test)]
-mod the_world_screen_shows_layers;
-#[cfg(test)]
-mod the_world_screen_takes_its_keys_as_commands;
 pub mod toasts;
 pub mod ttpf_document;
-#[cfg(test)]
-mod two_readers_of_one_archive_across_a_save;
 mod undo;
-#[cfg(test)]
-mod undo_and_the_sliders_follow_the_pinned_inspector;
-#[cfg(test)]
-mod undo_from_files_acts_on_what_files_shows;
-#[cfg(test)]
-mod uses_and_used_by_in_the_app;
-#[cfg(test)]
-mod uses_over_a_retail_install;
-#[cfg(test)]
-mod uses_reaches_every_pack;
 pub mod vfs_session;
-#[cfg(test)]
-mod viewing_never_edits;
-#[cfg(test)]
-mod viewport_basics_for_inspecting_assets;
 mod viewport_camera;
-#[cfg(test)]
-mod what_a_comparison_still_missed;
-#[cfg(test)]
-mod what_archive_rows_still_get_wrong;
-#[cfg(test)]
-mod what_the_create_menu_offers;
 pub mod workbench;
 pub mod workspace;
 pub mod world_session;
@@ -492,8 +153,8 @@ pub use pending_prompts::*;
 pub use prefs::*;
 pub use preview_scene::{AnimSession, MeshSource, PreviewScene, SkeletonSource};
 pub use project::*;
-pub use rpf_node::*;
-pub use rpf_session::*;
+pub use rpf::rpf_node::*;
+pub use rpf::rpf_session::*;
 pub use selection::*;
 pub use shader_defs::*;
 pub use texture_cache::*;
@@ -1255,4 +916,11 @@ impl Default for AppState {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use tests::{
+    a_plugin_asks_before_it_runs, an_awc_stream_opens_its_animation,
+    importing_game_files_from_the_app, nested_archives_survive_a_save, opening_a_gta_vi_awc,
+    opening_a_gta_vi_body, opening_a_ttpf, opening_a_ydd, opening_an_awc, opening_an_rpf9_archive,
+    reopening_a_built_pack_from_the_app, test_scratch, the_world_screen_has_a_manipulator,
+};

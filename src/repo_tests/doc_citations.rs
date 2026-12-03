@@ -69,7 +69,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ),
     (
         "src/state/gta6_map_extents.rs",
-        "moved into GTA VI's adapter as crates/domain/or-world-gta6/src/edit_extents.rs; \
+        "moved into GTA VI's adapter as crates/domain/or-world-gta6/src/edit/extents.rs; \
          the unified world plan lists the old path among the files its row R71i deletes",
     ),
 ];

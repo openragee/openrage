@@ -65,13 +65,13 @@ Read at `6b1dda52`. Each is a fact of one build written as a fact of the game.
 - `Rpf9Header::broken_rule` in `crates/io/or-io/src/container/rpf/rpf9/mod.rs` holds one table of constants, the Xbox's, and every other rule there was measured on Xbox headers alone. `crates/io/or-io/src/container/rpf/rpf9/gta6_container_build.rs` writes the Xbox letter and byte into every archive it builds.
 - The platform letter is read and nothing in `or-io` decides by it; the app shows it in a row's extension, and falls back to the Xbox's where no table opened. The list of letters exists twice in `or-io` (`RAGE_PLATFORM_LETTERS` and a copy in the header's rules) and a third time as `Platform::extension_letter` in `or-title`.
 - RPF9 is no layout behind `RpfArchive`: it is a side state and a branch in each of `crates/io/or-io/src/container/rpf/reader.rs` and `crates/io/or-io/src/container/rpf/archive.rs` where the version is RPF9.
-- A table's keys come from process state. `Gta6Context` in `crates/io/or-io/src/container/rpf/rpf9/gta6_rpf.rs` is a global that reads environment variables once and keeps the result, errors included; the provider an archive is opened with is ignored for RPF9. The app keeps one key set for the process in `src/state/rpf9_table.rs` and gives it to that global, so two builds cannot be open at once, and the CLI loads keys through two functions that do the same.
+- A table's keys come from process state. `Gta6Context` in `crates/io/or-io/src/container/rpf/rpf9/gta6_rpf.rs` is a global that reads environment variables once and keeps the result, errors included; the provider an archive is opened with is ignored for RPF9. The app keeps one key set for the process in `src/state/rpf/rpf9_scan/rpf9_table/mod.rs` and gives it to that global, so two builds cannot be open at once, and the CLI loads keys through two functions that do the same.
 - The key code names one build. `crates/io/or-io/src/container/rpf/rpf9/gta6_extract.rs` lists a single build, reads it as a PE in one of two PE readers the tree holds, and keeps one cache file, `gtavi_keys_cache.dat`, for every install; `GtaViKeys` records no platform, and a snapshot is used without holding its recorded executable to the build it is used on.
 - `crates/io/or-io/src/container/rpf/rpf9/rpf9_scan/mod.rs` is built on zlib heads from end to end, and the readers of `crates/io/or-io/src/container/rpf/rpf9/gta6_mount.rs` and `crates/io/or-io/src/container/rpf/rpf9/gta6_chunk_table.rs` assume zlib where a chunk is not stored.
 
 **Textures.**
 
-- `crates/io/or-io/src/gta6/ttpf.rs` takes `RDS5` as the pack's magic and the directory as its row 0, so the envelope and the pack are one type.
+- `crates/io/or-io/src/gta6/ttpf/mod.rs` takes `RDS5` as the pack's magic and the directory as its row 0, so the envelope and the pack are one type.
 - `crates/io/or-io/src/gta6/tiling.rs` is the Xbox tile order with no name that says so, and `crates/io/or-io/src/gta6/headerless/texture.rs` refuses any tile mode but the one measured.
 
 **Titles and installs, in `or-title`.**
@@ -83,7 +83,7 @@ Read at `6b1dda52`. Each is a fact of one build written as a fact of the game.
 
 **Walking an install.**
 
-- Six functions list a GTA VI install's archives, each its own walk of the disk: `crates/domain/or-world-gta6/src/index_mount.rs`, `src/state/gta6_install_scan.rs`, `crates/tools/or-cli/src/rpf/rpf9/mod.rs`, `crates/tools/or-cli/src/gta6/install.rs`, `crates/tools/or-cli/src/gta6/hashes.rs` and `crates/tools/or-cli/src/gta6/names_mine/mod.rs`. Two more list its packs. None goes through `crates/title/or-title/src/install/crawl.rs`, and none knows a `_concat` file, so each would list every pair as two unrelated archives.
+- Six functions list a GTA VI install's archives, each its own walk of the disk: `crates/domain/or-world-gta6/src/index/mount/mod.rs`, `src/state/gta6/install/gta6_install_scan.rs`, `crates/tools/or-cli/src/rpf/rpf9/mod.rs`, `crates/tools/or-cli/src/gta6/install.rs`, `crates/tools/or-cli/src/gta6/hashes/mod.rs` and `crates/tools/or-cli/src/gta6/names_mine/mod.rs`. Two more list its packs. None goes through `crates/title/or-title/src/install/crawl.rs`, and none knows a `_concat` file, so each would list every pair as two unrelated archives.
 - The executable is looked for in four places, three of them by the `.exe` ending, and the app reads `common.rpf`, `levels.rpf`, `textures.rpf` and `shaders.rpf` by name, each as one file.
 
 **Shaders.**

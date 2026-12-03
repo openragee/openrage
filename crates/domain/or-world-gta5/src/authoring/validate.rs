@@ -163,6 +163,57 @@ pub fn check(map: &MapData<'_>) -> Vec<Problem> {
     problems
 }
 
+/// Check a typed [`or_io::meta::typed::CMapData`]'s LOD hierarchy, its light arrays and its occlude models.
+pub fn check_typed(map: &or_io::meta::typed::CMapData) -> Vec<Problem> {
+    let local_parents: Vec<Option<usize>> = map
+        .entities
+        .iter()
+        .map(|entity| {
+            (entity.flags & (1 << 3) == 0)
+                .then(|| usize::try_from(entity.parent_index).ok())
+                .flatten()
+        })
+        .collect();
+    let mut problems = check_hierarchy_parents(&local_parents);
+    let lights = &map.lod_lights_soa;
+    check_light_family(
+        &[
+            ("direction", lights.direction.len()),
+            ("falloff", lights.falloff.len()),
+            ("falloffExponent", lights.falloff_exponent.len()),
+            ("timeAndStateFlags", lights.time_and_state_flags.len()),
+            ("hash", lights.hash.len()),
+            ("coneInnerAngle", lights.cone_inner_angle.len()),
+            (
+                "coneOuterAngleOrCapExt",
+                lights.cone_outer_angle_or_cap_ext.len(),
+            ),
+            ("coronaIntensity", lights.corona_intensity.len()),
+        ],
+        &mut problems,
+    );
+    let distant = &map.distant_lod_lights_soa;
+    check_light_family(
+        &[
+            ("position", distant.position.len()),
+            ("RGBI", distant.rgbi.len()),
+        ],
+        &mut problems,
+    );
+    for (model, record) in map.occlude_models.iter().enumerate() {
+        let stated = record.data_size;
+        let held = record.verts.len();
+        if stated as usize != held {
+            problems.push(Problem::OccludeModelSizeDiffers {
+                model,
+                stated,
+                held,
+            });
+        }
+    }
+    problems
+}
+
 /// ⚠ `dataSize` counts the bytes behind `verts`, and the engine reads that many: a save of the typed map refuses a model
 /// whose two differ.
 fn check_occlude_models(map: &MapData<'_>) -> Vec<Problem> {
@@ -194,12 +245,17 @@ fn check_occlude_models(map: &MapData<'_>) -> Vec<Problem> {
 /// [`crate::group`]'s to check, and checking them here reports every shipped
 /// map as broken.
 fn check_hierarchy(map: &MapData<'_>) -> Vec<Problem> {
-    let entities: Vec<_> = map.entities().collect();
-    let len = entities.len();
+    let local_parents: Vec<Option<usize>> =
+        map.entities().map(|e| e.local_parent_index()).collect();
+    check_hierarchy_parents(&local_parents)
+}
+
+fn check_hierarchy_parents(local_parents: &[Option<usize>]) -> Vec<Problem> {
+    let len = local_parents.len();
     let mut problems = Vec::new();
 
-    for (i, entity) in entities.iter().enumerate() {
-        let Some(parent) = entity.local_parent_index() else {
+    for (i, &parent) in local_parents.iter().enumerate() {
+        let Some(parent) = parent else {
             continue;
         };
         if parent >= len {
@@ -214,18 +270,15 @@ fn check_hierarchy(map: &MapData<'_>) -> Vec<Problem> {
     }
 
     // A chain longer than the array has to revisit a node.
-    for (i, _) in entities.iter().enumerate() {
+    for i in 0..len {
         let mut at = i;
         for _ in 0..len {
-            match entities[at].local_parent_index() {
+            match local_parents[at] {
                 Some(p) if p < len && p != at => at = p,
                 _ => break,
             }
         }
-        if entities[at]
-            .local_parent_index()
-            .is_some_and(|p| p < len && p != at)
-        {
+        if local_parents[at].is_some_and(|p| p < len && p != at) {
             problems.push(Problem::ParentCycle { entity: i });
             break;
         }
@@ -262,27 +315,36 @@ fn check_light_arrays(map: &MapData<'_>) -> Vec<Problem> {
         let Some(soa) = field::struct_at(map.instance(), key) else {
             continue;
         };
-        let lengths: Vec<usize> = fields
+        let pairs: Vec<(&'static str, usize)> = fields
             .iter()
-            .map(|name| field::array_at(soa, literal_string_hash(name.as_bytes())).len())
+            .map(|&name| {
+                (
+                    name,
+                    field::array_at(soa, literal_string_hash(name.as_bytes())).len(),
+                )
+            })
             .collect();
-        let Some(&expected) = lengths.iter().max() else {
-            continue;
-        };
-        if expected == 0 {
-            continue;
-        }
-        for (name, len) in fields.iter().zip(&lengths) {
-            if *len != expected {
-                problems.push(Problem::LightArraysDiffer {
-                    field: name,
-                    len: *len,
-                    expected,
-                });
-            }
-        }
+        check_light_family(&pairs, &mut problems);
     }
     problems
+}
+
+fn check_light_family(fields: &[(&'static str, usize)], problems: &mut Vec<Problem>) {
+    let Some(expected) = fields.iter().map(|(_, len)| *len).max() else {
+        return;
+    };
+    if expected == 0 {
+        return;
+    }
+    for &(name, len) in fields {
+        if len != expected {
+            problems.push(Problem::LightArraysDiffer {
+                field: name,
+                len,
+                expected,
+            });
+        }
+    }
 }
 
 /// Check an interior's rooms, portals and entity sets against each other.

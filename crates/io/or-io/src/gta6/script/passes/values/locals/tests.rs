@@ -279,3 +279,142 @@ fn temporaries_not_inlined_by_made_in_place_are_named_by_kind() {
     assert_eq!(name_of(&f, tested), Some("obj_2"));
     assert_eq!(name_of(&f, intrinsic_arg), Some("obj_3"));
 }
+
+#[test]
+fn malformed_groups_refused_by_printer_are_named_by_kind() {
+    let ty = || ir::VmType {
+        name: "type_0000000000000001".to_owned(),
+        byte_size: 16,
+        id: 1,
+        flags: 0,
+    };
+    let (bad_arr, bad_del) = (temp(1), temp(2));
+    let arr_kind = Kind::Array(Box::new(Kind::I32));
+    let obj_kind = Kind::Object("type_0000000000000001".to_owned());
+
+    // `Group::Collection` whose declared array length (3) does not match its 1 element store:
+    // the printer refuses to fold it, so `bad_arr` must be named.
+    let mismatched_collection = Stmt::Sugar(Box::new(tree::Sugar::Group {
+        kind: Group::Collection,
+        parts: vec![
+            ir::Stmt::Assign {
+                target: bad_arr,
+                value: Expr::NewArray {
+                    ty: ty(),
+                    len: Box::new(Expr::Const(Const::i32(3))),
+                    wrapper: String::new(),
+                },
+            },
+            ir::Stmt::Eval(Expr::Call {
+                callee: Callee::Intrinsic {
+                    name: "array_set_u32".to_owned(),
+                    ty: None,
+                    wrapper: None,
+                },
+                args: vec![
+                    Expr::Var(bad_arr),
+                    Expr::Const(Const::i32(0)),
+                    Expr::Const(Const::i32(7)),
+                ],
+                returns: Some(0),
+            }),
+        ],
+    }));
+    // `Group::Delegate` whose bind call does not take 3 arguments:
+    // the printer refuses to fold it, so `bad_del` must be named.
+    let malformed_delegate = Stmt::Sugar(Box::new(tree::Sugar::Group {
+        kind: Group::Delegate,
+        parts: vec![
+            ir::Stmt::Assign {
+                target: bad_del,
+                value: Expr::NewObject(ty()),
+            },
+            ir::Stmt::Eval(Expr::Call {
+                callee: Callee::Local {
+                    at: 0x300,
+                    name: "Bind".to_owned(),
+                },
+                args: vec![Expr::Var(bad_del)],
+                returns: Some(0),
+            }),
+        ],
+    }));
+
+    let body = vec![
+        mismatched_collection,
+        used(vec![Expr::Var(bad_arr)]),
+        malformed_delegate,
+        used(vec![Expr::Var(bad_del)]),
+    ];
+    let mut f = function(
+        body,
+        &[
+            (bad_arr, arr_kind, Width::Cell),
+            (bad_del, obj_kind, Width::Cell),
+        ],
+    );
+    named(&mut f, &Names::default());
+    assert_eq!(name_of(&f, bad_arr), Some("array"));
+    assert_eq!(name_of(&f, bad_del), Some("obj"));
+}
+
+#[test]
+fn apart_in_place_names_temporaries_left_unnamed_after_async_step_inlining() {
+    use crate::gta6::script::class::{Class, ClassKind, Method, Unit};
+    use crate::gta6::script::ir::TypeKey;
+
+    let step_temp = Var::Value {
+        at: 0x000475,
+        index: 3,
+    };
+    let stack_temp = Var::Stack {
+        at: 0x02313C,
+        index: 1,
+    };
+    let free_temp = Var::Value {
+        at: 0x0584C7,
+        index: 1,
+    };
+    let async_fn = function(
+        vec![
+            set(step_temp, Expr::Var(Var::Param(0))),
+            set(stack_temp, Expr::Const(Const::i32(9))),
+            used(vec![Expr::Var(step_temp), Expr::Var(stack_temp)]),
+        ],
+        &[
+            (step_temp, Kind::Unknown, Width::Cell),
+            (stack_temp, Kind::I32, Width::Cell),
+        ],
+    );
+    let free_fn = function(
+        vec![
+            set(free_temp, Expr::Var(Var::Param(0))),
+            used(Vec::new()),
+            used(vec![Expr::Var(free_temp)]),
+        ],
+        &[(free_temp, Kind::Bool, Width::Cell)],
+    );
+    let mut unit = Unit {
+        program: 1,
+        imports: Vec::new(),
+        classes: vec![Class {
+            key: TypeKey(9),
+            kind: ClassKind::Class,
+            base: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![Method::free(async_fn)],
+            nested: Vec::new(),
+        }],
+        functions: vec![Method::free(free_fn)],
+        front: None,
+    };
+    apart_in_place(&mut unit);
+    let f = &unit.classes[0].methods[0].function;
+    assert_eq!(name_of(f, step_temp), Some("cell"));
+    assert_eq!(name_of(f, stack_temp), Some("num"));
+    assert_eq!(
+        name_of(&unit.functions[0].function, free_temp),
+        Some("flag")
+    );
+}

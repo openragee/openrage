@@ -201,7 +201,7 @@ fn a_switch_whose_labels_are_values_of_one_enum_reads_its_value_as_of_it_where_a
     let cx = Context::new(&names, &project, Options::default());
     let text = written_in(&f, &cx);
     assert!(
-        has(&text, "    switch ((type_00000000000000E2)p0)"),
+        has(&text, "    switch ((type_00000000000000E2)(uint)p0)"),
         "{text}"
     );
     assert!(
@@ -215,7 +215,10 @@ fn a_switch_whose_labels_are_values_of_one_enum_reads_its_value_as_of_it_where_a
     );
     reads_back(&f, &text, cx.options, &project, &names);
     // ⚠ The cast is held: the same text without it is another switch.
-    let uncast = ("switch ((type_00000000000000E2)p0)", "switch ((uint)p0)");
+    let uncast = (
+        "switch ((type_00000000000000E2)(uint)p0)",
+        "switch ((uint)p0)",
+    );
     edited_differs(&f, &text, uncast, &cx);
     // ⚠ A cast to an enum no list names, before labels none of which is a member, says nothing
     // the numbers do not: no reading.
@@ -227,7 +230,7 @@ fn a_switch_whose_labels_are_values_of_one_enum_reads_its_value_as_of_it_where_a
     let mut named = none.clone();
     named.types.insert(state.0, "ZqState".to_owned());
     let text = written_in(&f, &Context::new(&named, &project, Options::default()));
-    assert!(has(&text, "    switch ((ZqState)p0)"), "{text}");
+    assert!(has(&text, "    switch ((ZqState)(uint)p0)"), "{text}");
     assert!(has(&text, "        case (ZqState)0xC3D2E1F0:"), "{text}");
     reads_back(&f, &text, Options::default(), &project, &named);
     let numbers = |text: &str| has(text, "        case 0x2B3C4D5E:") && !text.contains("type_");
@@ -249,7 +252,7 @@ fn a_switch_whose_labels_are_values_of_one_enum_reads_its_value_as_of_it_where_a
     }
     let text = written_in(&f, &Context::new(&names, &twice, Options::default()));
     assert!(
-        has(&text, "    switch ((type_00000000000000E3)p0)"),
+        has(&text, "    switch ((type_00000000000000E3)(uint)p0)"),
         "{text}"
     );
     // A label the enum does not hold, small labels alone, or one label alone, read nothing.
@@ -317,11 +320,11 @@ fn a_switch_read_from_its_labels_casts_only_an_integer_whose_bits_the_cast_keeps
     let f = switch_on(field_read(owner), &labels);
     let text = written_in(&f, &Context::new(&names, &typed, options));
     assert!(!text.contains("type_"), "{text}");
-    // A field of four bytes no layout gives a kind is cast whole, whatever its read.
+    // A field of four bytes no layout gives a kind is cast through the enum's underlying integer.
     let (read, f, text) = reads(field_read(owner));
     assert!(read, "{text}");
     assert!(
-        has(&text, "    switch ((type_00000000000000E2)p0.f_10)"),
+        has(&text, "    switch ((type_00000000000000E2)(uint)p0.f_10)"),
         "{text}"
     );
     reads_back(&f, &text, options, &project, &names);
@@ -329,12 +332,16 @@ fn a_switch_read_from_its_labels_casts_only_an_integer_whose_bits_the_cast_keeps
     let inside = Expr::cast(Scalar::I32, load(Scalar::U32, param(0), 0x10));
     let read = Expr::sugar(ExprSugar::Field { owner }, inside);
     let (_, f, text) = reads(Expr::cast(Scalar::I32, read));
-    let line = "    switch ((type_00000000000000E2)p0.f_10)";
+    let line = "    switch ((type_00000000000000E2)(uint)p0.f_10)";
     assert!(has(&text, line), "{text}");
     reads_back(&f, &text, options, &project, &names);
     // So are four bytes no field names, read through a reference.
     let (read, f, text) = reads(Expr::cast(Scalar::I32, load(Scalar::I32, param(0), 0x10)));
     assert!(read, "{text}");
+    assert!(
+        has(&text, "    switch ((type_00000000000000E2)(uint)p0.f_10)"),
+        "{text}"
+    );
     assert!(!text.contains("(type_00000000000000E2)(int)"), "{text}");
     reads_back(&f, &text, options, &project, &names);
     // A native's result no list states the kind of is a number of no stated kind, as the local
@@ -515,4 +522,31 @@ fn a_case_that_runs_into_the_next_goes_on_to_its_label_as_a_value_of_the_enum_an
     let line = "            goto case type_00000000000000E2.zq_intro;";
     assert!(has(&text, line), "{text}");
     reads_back(&f, &text, Options::default(), &project, &names);
+}
+
+#[test]
+fn enum_switch_subject_casts_cell_via_underlying_int_and_keeps_primitive_int_single_cast() {
+    let signed_enum = TypeKey(0xE4);
+    let project = with_enum(signed_enum, &[SECOND, THIRD]);
+    let mut names = Names::default();
+    names.types.insert(signed_enum.0, "ZqSigned".to_owned());
+    let options = Options::default();
+    let cx = Context::new(&names, &project, options);
+
+    // Untyped `Cell` scrutinee uses two-step `(ZqSigned)(int)p0`.
+    let f_cell = switch_on(Expr::cast(Scalar::I32, param(0)), &[SECOND, THIRD]);
+    let text_cell = written_in(&f_cell, &cx);
+    assert!(
+        has(&text_cell, "    switch ((ZqSigned)(int)p0)"),
+        "{text_cell}"
+    );
+    reads_back(&f_cell, &text_cell, options, &project, &names);
+
+    // Typed `int` scrutinee keeps single-step `(ZqSigned)p0`.
+    let mut f_int = switch_on(Expr::cast(Scalar::I32, param(0)), &[SECOND, THIRD]);
+    f_int.head = kinds(&[(Var::Param(0), Kind::I32)]);
+    let text_int = written_in(&f_int, &cx);
+    assert!(has(&text_int, "    switch ((ZqSigned)p0)"), "{text_int}");
+    assert!(!text_int.contains("(ZqSigned)(int)"), "{text_int}");
+    reads_back(&f_int, &text_int, options, &project, &names);
 }

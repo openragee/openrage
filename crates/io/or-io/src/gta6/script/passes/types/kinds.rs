@@ -7,9 +7,17 @@ use crate::gta6::script::names::{NativeSignature, NativeType};
 /// The .NET root reference type for a managed heap reference of no concrete class.
 pub(super) const OBJECT: &str = "System.Object";
 
+/// The .NET non-generic enumerator interface.
+pub(super) const IENUMERATOR: &str = "System.Collections.IEnumerator";
+
 /// A managed heap reference of no concrete class (`object` in C#).
 pub(super) fn object_kind() -> Kind {
     Kind::Object(OBJECT.to_owned())
+}
+
+/// An enumerator reference (`IEnumerator` in C#).
+pub(super) fn enumerator_kind() -> Kind {
+    Kind::Object(IENUMERATOR.to_owned())
 }
 
 /// What the evidence so far says a one-cell value is.

@@ -206,3 +206,23 @@ fn an_argument_after_one_of_cells_not_said_is_matched_back_from_the_last_paramet
     let done = apply(&mut f, &project(vec![of(Kind::F32)], 0, Kind::Unknown));
     assert_eq!((passed(&f), done.consts), (was, 0));
 }
+
+#[test]
+fn slot_params_alone_type_passed_on_parameters() {
+    let body = "func_000020(p0); return;";
+    let mut f = lowered("void", body);
+    let mut project = Project::default();
+    project.slot_params.insert(
+        FunctionKey::new(1, 0x10),
+        vec![Param {
+            kind: Kind::F32,
+            cells: 1,
+        }],
+    );
+    let done = apply(&mut f, &project);
+    assert_eq!(done.kinds, 1);
+    assert_eq!(
+        f.head.vars.get(&Var::Param(0)).map(|info| &info.kind),
+        Some(&Kind::F32)
+    );
+}

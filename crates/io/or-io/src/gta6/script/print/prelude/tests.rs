@@ -157,7 +157,8 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
         // Mixed operators on Cell and BytesN, shifts, and pointer equality without object ambiguity.
         "    public static Cell operator +(Cell a, int b) => default;",
         "    public static Cell operator +(float a, Cell b) => default;",
-        "    public static Cell operator &(Cell a, bool b) => default;",
+        "    public static Cell operator &(Cell a, int b) => default;",
+        "    public static bool operator ==(Cell a, bool b) => default;",
         "    public static Cell operator <<(Cell a, uint b) => default;",
         "    public static Cell operator <<(Cell a, Cell b) => default;",
         "    public static bool operator ==(Cell a, void* b) => default;",
@@ -168,6 +169,8 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
         "    public static bool operator !=(Entity a, Ped b) => default;",
         // Enumerators for foreach on Cell and object.
         "public struct AnyEnumerator",
+        "    public object Current => default;",
+        "    public bool MoveNext() => default;",
         "    public AnyEnumerator GetEnumerator() => default;",
         "    public static AnyEnumerator GetEnumerator(this object self) => default;",
         // Pointer helpers: addr<T> returns Cell so it boxes to object AND converts to void*; stack/byte_offset return Cell*.
@@ -226,9 +229,12 @@ fn mixed_operators_enumerators_pointers_and_tuples_bind_cleanly() {
             "no line `{line}` in:\n{text}"
         );
     }
-    // No bitwise operators on floats, no Cell == object ambiguity, and no tuple on Cells1/Cells9.
+    // No bitwise operators on floats or bool (which triggers CS0217 on &&/||), no Cell == object ambiguity, and no tuple on Cells1/Cells9.
     assert!(!text.contains("operator &(Cell a, float b)"), "{text}");
     assert!(!text.contains("operator |(Cell a, double b)"), "{text}");
+    assert!(!text.contains("operator &(Cell a, bool b)"), "{text}");
+    assert!(!text.contains("operator |(bool a, Cell b)"), "{text}");
+    assert!(!text.contains("operator ^(Cell a, bool b)"), "{text}");
     assert!(!text.contains("operator ==(Cell a, object b)"), "{text}");
     assert!(!text.contains("operator Cells1((Cell)"), "{text}");
     assert!(!text.contains("operator Cells9(("), "{text}");
@@ -242,6 +248,25 @@ fn struct_body<'a>(prelude_text: &'a str, name: &str) -> &'a str {
     let rest = &prelude_text[start + header.len()..];
     let end = rest.find("\n}\n").unwrap_or(rest.len());
     &rest[..end]
+}
+
+fn split_top_level_params(params: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, b) in params.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                out.push(params[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(params[start..].trim());
+    out
 }
 
 #[test]
@@ -259,8 +284,8 @@ fn wide_struct_equality_operators_never_make_default_comparison_ambiguous() {
                 .strip_prefix("public static bool operator ==(")
                 .or_else(|| trimmed.strip_prefix("public static bool operator !=("))
             {
-                let params = rest.split(')').next().unwrap_or_default();
-                let parts: Vec<&str> = params.split(',').map(str::trim).collect();
+                let params = rest.split(") =>").next().unwrap_or_default();
+                let parts = split_top_level_params(params);
                 assert_eq!(parts.len(), 2, "unexpected operator line in {ty}: {line}");
                 let rhs_ty = parts[1].split_whitespace().next().unwrap_or_default();
                 assert_eq!(
@@ -270,7 +295,7 @@ fn wide_struct_equality_operators_never_make_default_comparison_ambiguous() {
             }
         }
     }
-    // Cross-type comparisons still have exact matches on the RHS type.
+    // Cross-type comparisons still have exact matches on the RHS type, including `Cell` and `(Cell, Cell)`.
     assert!(struct_body(&text, "Entity").contains("operator ==(Ped a, Entity b)"));
     assert!(struct_body(&text, "Ped").contains("operator ==(Entity a, Ped b)"));
     assert!(struct_body(&text, "Handle").contains("operator ==(Ped a, Handle b)"));
@@ -279,6 +304,27 @@ fn wide_struct_equality_operators_never_make_default_comparison_ambiguous() {
     assert!(struct_body(&text, "Ped").contains("operator ==(Cells2 a, Ped b)"));
     assert!(struct_body(&text, "Cells2").contains("operator ==(Vector3 a, Cells2 b)"));
     assert!(struct_body(&text, "Vector3").contains("operator ==(Cells2 a, Vector3 b)"));
+    for ty in ["Ped", "Vehicle", "Entity", "Handle", "Cells2"] {
+        let body = struct_body(&text, ty);
+        assert!(
+            body.contains(&format!("operator ==((Cell, Cell) a, {ty} b)")),
+            "missing tuple == on {ty}:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("operator !=((Cell, Cell) a, {ty} b)")),
+            "missing tuple != on {ty}:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("operator ==(Cell a, {ty} b)")),
+            "missing Cell == on {ty}:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("operator !=(Cell a, {ty} b)")),
+            "missing Cell != on {ty}:\n{body}"
+        );
+    }
+    assert!(struct_body(&text, "Vector3").contains("operator ==(Cell a, Vector3 b)"));
+    assert!(struct_body(&text, "Vector3").contains("operator !=(Cell a, Vector3 b)"));
 }
 
 #[test]
@@ -484,4 +530,131 @@ fn named_native_calls_emit_matching_pointer_and_ref_overloads_without_db_collisi
     );
     // Same-arity extra pointer does not downgrade non-pointer DB params to `object`.
     assert!(!text.contains("NON_PTR(object a0, Cell a1)"), "{text}");
+}
+
+#[test]
+fn cell_is_an_enumerator_and_any_enumerator_yields_object() {
+    let text = prelude(&Names::default(), &Used::default());
+    let any_enum = struct_body(&text, "AnyEnumerator");
+    assert!(
+        any_enum.contains("public object Current => default;"),
+        "{any_enum}"
+    );
+    assert!(
+        any_enum.contains("public bool MoveNext() => default;"),
+        "{any_enum}"
+    );
+
+    let cell_header = "public unsafe struct Cell\n{\n";
+    let start = text.find(cell_header).expect("Cell struct");
+    let rest = &text[start + cell_header.len()..];
+    let cell_body = &rest[..rest.find("\n}\n").unwrap_or(rest.len())];
+    assert!(
+        cell_body.contains("public AnyEnumerator GetEnumerator() => default;"),
+        "{cell_body}"
+    );
+    assert!(
+        cell_body.contains("public bool MoveNext() => default;"),
+        "{cell_body}"
+    );
+    assert!(
+        cell_body.contains("public object Current => default;"),
+        "{cell_body}"
+    );
+}
+
+#[test]
+fn vector3_omits_source_declared_xyz_fields_and_supports_indexing() {
+    // Without any source-declared `struct Vector3`, prelude declares all three fields and assigns them.
+    let plain = prelude(&Names::default(), &Used::default());
+    let plain_vec = struct_body(&plain, "Vector3");
+    assert!(plain_vec.contains("public float X, Y, Z;"), "{plain_vec}");
+    assert!(
+        plain_vec.contains("public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }"),
+        "{plain_vec}"
+    );
+    assert!(
+        plain_vec.contains("public Cell this[Cell i] { get => default; set { } }"),
+        "{plain_vec}"
+    );
+
+    // When a source declares `struct Vector3` with X, Y, Z (even via `Used::add`), prelude omits them.
+    let mut used = Used::default();
+    let mut other = Used::default();
+    other.read(
+        "unsafe struct Vector3 : IEquatable\n\
+         {\n\
+             internal float X; // offset 0\n\
+             internal float Y;\n\
+             internal float Z;\n\
+             internal float Length(float X) => X;\n\
+         }\n",
+    );
+    used.add(&other);
+    let merged = prelude(&Names::default(), &used);
+    let merged_vec = struct_body(&merged, "Vector3");
+    assert!(!merged_vec.contains("public float "), "{merged_vec}");
+    assert!(
+        merged_vec.contains("public Vector3(float x, float y, float z) { this = default; }"),
+        "{merged_vec}"
+    );
+    assert!(
+        merged_vec.contains("public Cell this[Cell i] { get => default; set { } }"),
+        "{merged_vec}"
+    );
+
+    // Partial declaration (only `X` declared in source) keeps only `Y, Z` in prelude.
+    let mut partial = Used::default();
+    partial.read(
+        "unsafe struct Vector3\n\
+         {\n\
+             float X;\n\
+             struct Inner\n\
+             {\n\
+                 float Y;\n\
+             }\n\
+             void Set(float Z) { }\n\
+         }\n",
+    );
+    let partial_text = prelude(&Names::default(), &partial);
+    let partial_vec = struct_body(&partial_text, "Vector3");
+    assert!(partial_vec.contains("public float Y, Z;"), "{partial_vec}");
+    assert!(!partial_vec.contains("public float X"), "{partial_vec}");
+}
+
+#[test]
+fn system_rage_compare_exchange_and_split_packed_vector_overloads_are_declared() {
+    let text = prelude(&Names::default(), &Used::default());
+    for line in [
+        "namespace System",
+        "    public static unsafe class Rage",
+        "        public static Cell CompareExchange(Cell location, Cell value, Cell comparand) => default;",
+        "        public static Cell CompareExchange(Cell location, object value, object comparand) => default;",
+        "        public static Cell CompareExchange(object location, object value, object comparand) => default;",
+        "        public static Cell CompareExchange<T>(ref T location, Cell value, Cell comparand) => default;",
+        "        public static Cell CompareExchange<T>(ref T location, object value, object comparand) => default;",
+        "        public static Cell CompareExchange(params object[] args) => default;",
+        "    public static Vector3 packed_vector_subtract(Vector3 a, Vector3 b) => default;",
+        "    public static Vector3 packed_vector_subtract(object a, object b, object c) => default;",
+        "    public static Vector3 packed_vector_subtract(object a, object b, object c, object d) => default;",
+        "    public static Vector3 packed_vector_add(object a, object b, object c) => default;",
+        "    public static Vector3 packed_vector_add(object a, object b, object c, object d) => default;",
+        "    public static Vector3 packed_vector_scale(object by, object v0, object v1) => default;",
+        "    public static Vector3 packed_vector_normalize3(object v0, object v1) => default;",
+        "    public static Vector3 packed_vector_normalize4(object v0, object v1) => default;",
+        "    public static Vector3 packed_vector_lerp(object a, object b, object c, object d) => default;",
+        "    public static Vector3 packed_vector_lerp(object a, object b, object c, object d, object e) => default;",
+        "    public static Vector3 packed_vector_lerp(object a, object b, object c, object d, object e, object f) => default;",
+        "    public static float packed_vector_dot3(object a, object b, object c) => default;",
+        "    public static float packed_vector_dot4(object a, object b, object c, object d) => default;",
+    ] {
+        assert!(
+            text.lines().any(|l| l == line),
+            "no line `{line}` in:\n{text}"
+        );
+    }
+    assert!(
+        !text.contains("CompareExchange(void*"),
+        "CompareExchange must not mix void* and object overloads:\n{text}"
+    );
 }

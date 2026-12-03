@@ -259,8 +259,9 @@ impl<'a> Around<'a> {
     }
 
     /// What two pieces of evidence say together.
-    // Where `kinds` is on, two named references are the one the other derives from, else some
-    // reference for good: `Lat::join` alone would let a third type take the place of two.
+    // Where `kinds` is on, two named references are the one the other derives from, else their
+    // nearest common script base class, else some reference for good: `Lat::join` alone would let
+    // a third type take the place of two.
     fn join(&self, a: &Lat, b: &Lat) -> Lat {
         match (a, b) {
             (Lat::Is(x), Lat::Is(y))
@@ -273,11 +274,45 @@ impl<'a> Around<'a> {
                 match (key(x), key(y)) {
                     (Some(from), Some(to)) if self.project.is_a(from, to) => Lat::Is(y.clone()),
                     (Some(to), Some(from)) if self.project.is_a(from, to) => Lat::Is(x.clone()),
+                    (Some(from), Some(other)) => match self.common_script_base(from, other) {
+                        Some(base) => Lat::Is(Kind::Object(base.to_string())),
+                        None => Lat::Refs,
+                    },
                     _ => Lat::Refs,
                 }
             }
             _ => a.join(b),
         }
+    }
+
+    /// Whether script class `ty` derives from `ancestor` along the single-inheritance class chain.
+    fn derives_class(&self, mut ty: TypeKey, ancestor: TypeKey) -> bool {
+        for _ in 0..64 {
+            if ty == ancestor {
+                return true;
+            }
+            let Some(base) = self.project.types.get(&ty).and_then(|facts| facts.base) else {
+                return false;
+            };
+            ty = base;
+        }
+        false
+    }
+
+    /// The nearest non-value script class that both `a` and `b` derive from, if any (never a builtin root).
+    fn common_script_base(&self, a: TypeKey, b: TypeKey) -> Option<TypeKey> {
+        let mut at = self.project.types.get(&a)?.base?;
+        for _ in 0..64 {
+            if at.builtin().is_some() {
+                return None;
+            }
+            let facts = self.project.types.get(&at)?;
+            if !facts.is_value() && self.derives_class(b, at) {
+                return Some(at);
+            }
+            at = facts.base?;
+        }
+        None
     }
 }
 
@@ -383,8 +418,12 @@ struct Facts {
     dereferenced: HashSet<Var>,
     /// Variables proved to hold a managed heap reference where `kinds` is on.
     managed: HashSet<Var>,
-    /// Variables used as a raw pointer base (`Load`/`Store`/`ByteOffset`, `bytes_equal_*`, `cast_mode_*`, native pointer params).
+    /// Variables used as a memory access base (`Load`/`Store`/`ByteOffset`).
     raw_base: HashSet<Var>,
+    /// Variables with definite raw pointer uses (`bytes_equal_*`, `cast_mode_*`, native pointer params).
+    hard_raw: HashSet<Var>,
+    /// Variables with `IEnumerator` calls (`MoveNext`, `get_Current`, or `System.Collections.IEnumerator` slots).
+    enumerators: HashSet<Var>,
     /// Variables indexed as an array (`array_get_*`, `array_set_*`, `array_element_address`).
     array_indexed: HashSet<Var>,
     /// Primitive element scalar inferred for each variable used as the array of `array_get_<scalar>` / `array_set_<scalar>`.
@@ -1343,6 +1382,7 @@ impl Scan<'_> {
                 }
                 if self.around.kinds {
                     self.note_intrinsic(callee, args);
+                    self.note_enumerator(callee, args);
                 }
                 let reads = self.around.arg_reads(callee, args, self.wide);
                 if self.around.kinds && matches!(callee, Callee::Native { .. }) {
@@ -1350,7 +1390,7 @@ impl Scan<'_> {
                         if matches!(read, Read::Hint(Lat::Is(Kind::Pointer))) {
                             if let Expr::Var(var) = peeled(arg, 8) {
                                 if !self.untyped(*var) {
-                                    self.facts.raw_base.insert(*var);
+                                    self.facts.hard_raw.insert(*var);
                                 }
                             }
                         }
@@ -1490,7 +1530,7 @@ impl Scan<'_> {
                         self.facts.array_indexed.insert(*var);
                     }
                     if name.starts_with("cast_mode_") || name.starts_with("bytes_equal_") {
-                        self.facts.raw_base.insert(*var);
+                        self.facts.hard_raw.insert(*var);
                     }
                 }
             }
@@ -1506,7 +1546,7 @@ impl Scan<'_> {
         if name.starts_with("bytes_equal_") {
             if let Some(Expr::Var(var)) = args.get(1).map(|arg| peeled(arg, 8)) {
                 if !self.untyped(*var) {
-                    self.facts.raw_base.insert(*var);
+                    self.facts.hard_raw.insert(*var);
                 }
             }
         }
@@ -1514,6 +1554,45 @@ impl Scan<'_> {
             if let Some(val) = args.get(2) {
                 self.note_managed_expr(val, true, 0);
             }
+        }
+    }
+
+    /// Notes when a call invokes `System.Collections.IEnumerator` (`MoveNext`, `get_Current`, `Reset`) on a variable.
+    fn note_enumerator(&mut self, callee: &Callee, args: &[Expr]) {
+        let Some(Expr::Var(var)) = args.first().map(|arg| peeled(arg, 8)) else {
+            return;
+        };
+        if self.untyped(*var) {
+            return;
+        }
+        let is_enum = match callee {
+            Callee::Virtual {
+                ty, method, slot, ..
+            } => {
+                let ty_name = self.around.names.listed_type(ty).unwrap_or(ty.as_str());
+                if ty_name == kinds::IENUMERATOR {
+                    true
+                } else if args.len() == 1 {
+                    let called = TypeKey::of_name(ty)
+                        .and_then(|key| self.around.names.method(key, *slot))
+                        .unwrap_or(method.as_str());
+                    matches!(called, "MoveNext" | "get_Current")
+                } else {
+                    false
+                }
+            }
+            Callee::Builtin { path, .. } => matches!(
+                path.as_str(),
+                "System.Collections.IEnumerator.MoveNext"
+                    | "System.Collections.IEnumerator.get_Current"
+                    | "System.Collections.IEnumerator.Reset"
+            ),
+            _ => false,
+        };
+        if is_enum {
+            self.facts.enumerators.insert(*var);
+            self.facts.managed.insert(*var);
+            self.facts.dereferenced.insert(*var);
         }
     }
 
@@ -1885,7 +1964,11 @@ impl Typing<'_> {
             let Some(scalar) = elem.scalar() else {
                 continue;
             };
-            if self.typed(var) && self.open(var) && !self.facts.raw_base.contains(&var) {
+            if self.typed(var)
+                && self.open(var)
+                && !self.facts.raw_base.contains(&var)
+                && !self.facts.hard_raw.contains(&var)
+            {
                 self.known
                     .insert(var, Lat::Is(Kind::Array(Box::new(scalar.kind()))));
                 changed = true;
@@ -3035,9 +3118,9 @@ impl Typing<'_> {
                 }
             }
         }
-        let (managed, raw) = match self.around.kinds {
+        let (managed, raw, alloc_managed) = match self.around.kinds {
             true => self.resolve_managed(&f.cfg),
-            false => (HashSet::new(), HashSet::new()),
+            false => (HashSet::new(), HashSet::new(), HashSet::new()),
         };
         for (var, lat) in &self.known {
             let mut kind = lat.kind();
@@ -3046,7 +3129,13 @@ impl Typing<'_> {
                 && managed.contains(var)
                 && !raw.contains(var)
             {
-                kind = kinds::object_kind();
+                kind = match *lat == Lat::Is(Kind::Pointer)
+                    && self.facts.enumerators.contains(var)
+                    && !alloc_managed.contains(var)
+                {
+                    true => kinds::enumerator_kind(),
+                    false => kinds::object_kind(),
+                };
             }
             found.insert(*var, kind);
         }
@@ -3074,20 +3163,16 @@ impl Typing<'_> {
         }
     }
 
-    /// Separates managed heap references (promoted to `System.Object` when no concrete class is
-    /// known) from raw pointers (which must stay `Kind::Pointer`).
-    fn resolve_managed(&self, cfg: &cfg::Cfg) -> (HashSet<Var>, HashSet<Var>) {
+    /// Separates managed heap references (promoted to `System.Object` or `IEnumerator` when no
+    /// concrete class is known) from raw pointers (which must stay `Kind::Pointer`).
+    fn resolve_managed(&self, cfg: &cfg::Cfg) -> (HashSet<Var>, HashSet<Var>, HashSet<Var>) {
         let mut managed = self.facts.managed.clone();
-        // A field load on a concrete class or an element read on a typed array is not a raw pointer dereference.
-        let untyped_ptr = |var: &&Var| !matches!(self.lat(**var), Lat::Is(k) if kinds::named(&k));
-        let mut raw: HashSet<Var> = self
-            .facts
-            .raw_base
-            .iter()
-            .filter(untyped_ptr)
-            .copied()
-            .collect();
-        raw.extend(self.facts.array_indexed.iter().filter(untyped_ptr).copied());
+        // Variables directly holding a newly allocated managed object/array/string. Soft field
+        // stores/loads on these (such as object initializers) do not make them `void*`.
+        let mut alloc_managed: HashSet<Var> = HashSet::new();
+        // Definite raw pointer sources and `void*` boundaries (fields, globals, returns).
+        let mut hard_raw: HashSet<Var> = self.facts.hard_raw.clone();
+
         for (&var, lat) in &self.known {
             if matches!(lat, Lat::Refs) || matches!(lat, Lat::Is(k) if kinds::named(k)) {
                 managed.insert(var);
@@ -3109,20 +3194,30 @@ impl Typing<'_> {
                         stack.push(els);
                     }
                     Expr::Var(from) if self.typed(*from) => copies.push((target, *from)),
+                    Expr::Var(global @ Var::Global { .. }) => {
+                        if self.lat(*global) == Lat::Is(Kind::Pointer) {
+                            hard_raw.insert(target);
+                        }
+                    }
                     Expr::AddrOf { .. } | Expr::ByteOffset { .. } => {
-                        raw.insert(target);
+                        hard_raw.insert(target);
                     }
                     Expr::NewObject(_) | Expr::NewArray { .. } | Expr::StringConstant { .. } => {
                         managed.insert(target);
+                        alloc_managed.insert(target);
+                    }
+                    Expr::Load { ty, addr, offset } => {
+                        if self.field(addr, *offset, ty.bytes(), 0) == Lat::Is(Kind::Pointer) {
+                            hard_raw.insert(target);
+                        }
                     }
                     Expr::Call {
                         callee, returns, ..
                     } => {
                         if kinds::raw_ptr_yield(callee)
-                            || (matches!(callee, Callee::Native { .. })
-                                && self.around.yields(callee, *returns).0 == Lat::Is(Kind::Pointer))
+                            || self.around.yields(callee, *returns).0 == Lat::Is(Kind::Pointer)
                         {
-                            raw.insert(target);
+                            hard_raw.insert(target);
                         } else if kinds::managed_yield(callee, *returns) {
                             managed.insert(target);
                         }
@@ -3136,6 +3231,27 @@ impl Typing<'_> {
                 seed_expr(target, value);
             }
         });
+        let mut note_raw_expr = |e: &Expr| {
+            let mut stack = vec![e];
+            let mut steps = 0u32;
+            while let Some(node) = stack.pop() {
+                if steps > MAX_DEPTH {
+                    break;
+                }
+                steps += 1;
+                match peeled(node, 8) {
+                    Expr::Sugar { e: inner, .. } => stack.push(inner),
+                    Expr::Select { then, els, .. } => {
+                        stack.push(then);
+                        stack.push(els);
+                    }
+                    Expr::Var(var) if self.typed(*var) => {
+                        hard_raw.insert(*var);
+                    }
+                    _ => {}
+                }
+            }
+        };
         let mut compared: Vec<(Var, Var)> = Vec::new();
         let mut note_eq = |top: &Expr| {
             top.walk(&mut |e| {
@@ -3156,12 +3272,65 @@ impl Typing<'_> {
         };
         for block in &cfg.blocks {
             for stmt in &block.stmts {
+                match stmt {
+                    Stmt::Store {
+                        kind,
+                        addr,
+                        offset,
+                        value,
+                    } if self.field(addr, *offset, kind.bytes(), 0) == Lat::Is(Kind::Pointer) => {
+                        note_raw_expr(value);
+                    }
+                    Stmt::Assign {
+                        target: target @ Var::Global { .. },
+                        value,
+                    } if self.lat(*target) == Lat::Is(Kind::Pointer) => {
+                        note_raw_expr(value);
+                    }
+                    _ => {}
+                }
                 stmt.each_expr(&mut note_eq);
+            }
+            if let Terminator::Return(Some(e)) = &block.term {
+                if self.around.returned == Lat::Is(Kind::Pointer) {
+                    note_raw_expr(e);
+                }
             }
             if let Some(e) = block.term.expr() {
                 note_eq(e);
             }
         }
+        // Propagate `alloc_managed` forward through copies that never hit a hard raw boundary.
+        for _ in 0..MAX_ROUNDS {
+            let before = alloc_managed.len();
+            for &(target, from) in &copies {
+                if alloc_managed.contains(&from) && !hard_raw.contains(&target) {
+                    alloc_managed.insert(target);
+                }
+            }
+            if alloc_managed.len() == before {
+                break;
+            }
+        }
+        // A field load on a concrete class or an element read on a typed array is not a raw pointer
+        // dereference; neither is a field access on a newly allocated managed object unless mixed
+        // with a hard raw pointer.
+        let untyped_ptr = |var: &&Var| !matches!(self.lat(**var), Lat::Is(k) if kinds::named(&k));
+        let mut raw: HashSet<Var> = hard_raw.iter().filter(untyped_ptr).copied().collect();
+        raw.extend(
+            self.facts
+                .raw_base
+                .iter()
+                .filter(|var| untyped_ptr(var) && !alloc_managed.contains(*var))
+                .copied(),
+        );
+        raw.extend(
+            self.facts
+                .array_indexed
+                .iter()
+                .filter(|var| untyped_ptr(var) && !alloc_managed.contains(*var))
+                .copied(),
+        );
         for _ in 0..MAX_ROUNDS {
             let before = (managed.len(), raw.len());
             for &(target, from) in &copies {
@@ -3191,7 +3360,7 @@ impl Typing<'_> {
                 break;
             }
         }
-        (managed, raw)
+        (managed, raw, alloc_managed)
     }
 
     /// What a value of several cells is, by the expression that makes it.

@@ -929,6 +929,26 @@ impl Writer<'_> {
                     }
                     _ => item,
                 },
+                (
+                    None,
+                    Expr::Call {
+                        callee: Callee::Intrinsic { name, .. },
+                        args,
+                        ..
+                    },
+                ) if self.sharp && name == "array_set_u32" => {
+                    match (ty_name.as_str(), args.as_slice()) {
+                        ("int", [_, _, elem_val]) => {
+                            self.store_rhs_target(StoreKind::I32, elem_val, StoreTarget::SignedI32)
+                        }
+                        ("uint", [_, _, elem_val]) => self.store_rhs_target(
+                            StoreKind::I32,
+                            elem_val,
+                            StoreTarget::UnsignedU32,
+                        ),
+                        _ => item,
+                    }
+                }
                 _ => item,
             };
             items.push(item);

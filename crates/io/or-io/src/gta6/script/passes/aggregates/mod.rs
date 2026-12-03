@@ -13,10 +13,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::gta6::script::cfg;
 use crate::gta6::script::ir::{
-    Callee, Expr, FunctionKey, Head, Kind, Scalar, Stmt, Var, VarInfo, Width,
+    Callee, Expr, FunctionKey, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, Var, VarInfo, Width,
 };
-use crate::gta6::script::project::{Project, Signature};
-use crate::gta6::script::{Context, Pass, Stats};
+use crate::gta6::script::project::signatures::settled;
+use crate::gta6::script::project::{Param, Project};
+use crate::gta6::script::{Context, Names, Pass, Stats};
 
 mod kinds;
 pub use kinds::copied_kinds;
@@ -241,24 +242,154 @@ fn spread<'a>(widths: &BTreeMap<Var, u32>, stmts: &'a [Stmt]) -> Option<(Run, &'
     Some((run, &**base))
 }
 
-/// Notes the function's own parameters of several cells, as the project's signature of it has them.
-// ⚠ A signature whose cells are not the function's own says nothing of this function.
-fn own_parameters(f: &cfg::Function, project: &Project, wanted: &mut Wanted) {
+/// The runtime's own comparisons of two 16-byte handles, each handle given as two cells.
+const HANDLE_TESTS: [&str; 2] = ["System.Guid.op_Equality", "System.Guid.op_Inequality"];
+/// The base types a walk up a line of types follows: no line is that deep, and a ring of bases must end.
+const MAX_BASES: usize = 64;
+
+/// Whether cell `first` of `params` is the receiver (`this`) of an instance method, which is always one cell.
+fn is_receiver(f: &cfg::Function, project: &Project, params: bool, first: u32) -> bool {
+    if !params || first != 0 {
+        return false;
+    }
     let key = FunctionKey::new(f.head.program, f.head.at);
-    let Some(signature) = project.signatures.get(&key) else {
-        return;
+    project.members.get(&key).is_some_and(|m| !m.is_static)
+}
+
+/// Whether the function's own settled signature types any cell of `first + 1 .. first + cells`
+/// as a one-cell parameter of a known kind, which `types` would later write back into `head.vars`.
+fn later_param_typed(f: &cfg::Function, project: &Project, first: u32, cells: u32) -> bool {
+    let key = FunctionKey::new(f.head.program, f.head.at);
+    let Some(sig) = project.signatures.get(&key).filter(|s| settled(s)) else {
+        return false;
     };
-    let total = signature
+    let total = sig
         .params
+        .iter()
+        .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
+    if total != Some(f.head.params) {
+        return false;
+    }
+    let end = u64::from(first) + u64::from(cells);
+    let mut at = 0u32;
+    for param in &sig.params {
+        if param.cells == 1 && param.kind != Kind::Unknown && at > first && u64::from(at) < end {
+            return true;
+        }
+        at = at.saturating_add(param.cells);
+    }
+    false
+}
+
+/// Whether the function's own settled signature already types any cell of `first .. first + cells`
+/// as a one-cell managed reference, pointer, bool, or 64-bit float incompatible with a native
+/// multi-cell handle or vector, or types any later cell at all.
+fn param_blocks_native(f: &cfg::Function, project: &Project, first: u32, cells: u32) -> bool {
+    let key = FunctionKey::new(f.head.program, f.head.at);
+    let Some(sig) = project.signatures.get(&key).filter(|s| settled(s)) else {
+        return false;
+    };
+    let total = sig
+        .params
+        .iter()
+        .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
+    if total != Some(f.head.params) {
+        return false;
+    }
+    let end = u64::from(first) + u64::from(cells);
+    let mut at = 0u32;
+    for param in &sig.params {
+        if param.cells == 1 && u64::from(at) >= u64::from(first) && u64::from(at) < end {
+            let incompatible = matches!(
+                param.kind,
+                Kind::Object(_)
+                    | Kind::Array(_)
+                    | Kind::String
+                    | Kind::Pointer
+                    | Kind::Bool
+                    | Kind::F64
+            );
+            if incompatible || (at > first && param.kind != Kind::Unknown) {
+                return true;
+            }
+        }
+        at = at.saturating_add(param.cells);
+    }
+    false
+}
+
+/// Whether `cells` parameter cells from `first` on may be coalesced from indirect or local evidence.
+fn param_ok(f: &cfg::Function, project: &Project, first: u32, cells: u32) -> bool {
+    cells >= 2
+        && !is_receiver(f, project, true, first)
+        && u64::from(first) + u64::from(cells) <= u64::from(f.head.params)
+        && !later_param_typed(f, project, first, cells)
+}
+
+/// Whether `cells` cells of frame space `params` from `first` on may be coalesced from indirect or local evidence.
+fn frame_ok(f: &cfg::Function, project: &Project, params: bool, first: u32, cells: u32) -> bool {
+    match params {
+        true => param_ok(f, project, first, cells),
+        false => cells >= 2 && u64::from(first) + u64::from(cells) <= u64::from(f.head.locals),
+    }
+}
+
+/// Notes each multi-cell parameter from `params` when their cells add up to `f.head.params`.
+fn want_params(
+    f: &cfg::Function,
+    project: &Project,
+    params: &[Param],
+    from_own_sig: bool,
+    wanted: &mut Wanted,
+) {
+    let total = params
         .iter()
         .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
     if total != Some(f.head.params) {
         return;
     }
     let mut first = 0u32;
-    for param in &signature.params {
-        wanted.want(true, first, param.cells, &param.kind);
+    for param in params {
+        if param.cells >= 2 && (from_own_sig || param_ok(f, project, first, param.cells)) {
+            wanted.want(true, first, param.cells, &param.kind);
+        }
         first = first.saturating_add(param.cells);
+    }
+}
+
+/// Notes the function's own parameters of several cells, as the project's signature, its virtual slot's parameters, or an ancestor's signature has them.
+// ⚠ A signature whose cells are not the function's own says nothing of this function.
+fn own_parameters(f: &cfg::Function, project: &Project, wanted: &mut Wanted) {
+    let key = FunctionKey::new(f.head.program, f.head.at);
+    if let Some(signature) = project.signatures.get(&key).filter(|sig| settled(sig)) {
+        want_params(f, project, &signature.params, true, wanted);
+    }
+    if let Some(params) = project.slot_params.get(&key) {
+        want_params(f, project, params, false, wanted);
+    }
+    // A virtual override inherits multi-cell parameters from its slot's ancestor signatures so overrides match their base.
+    if let Some(member) = project.members.get(&key) {
+        if let Some(slot) = member.slot {
+            let mut seen = BTreeSet::from([member.owner]);
+            let mut cur = project.types.get(&member.owner).and_then(|t| t.base);
+            for _ in 0..MAX_BASES {
+                let Some(base) = cur else {
+                    break;
+                };
+                if !seen.insert(base) {
+                    break;
+                }
+                if let Some(base_fn) = project.slot(base, slot).filter(|base_fn| *base_fn != key) {
+                    if let Some(sig) = project.signatures.get(&base_fn).filter(|sig| settled(sig)) {
+                        want_params(f, project, &sig.params, false, wanted);
+                    }
+                    if let Some(params) = project.slot_params.get(&base_fn) {
+                        want_params(f, project, params, false, wanted);
+                    }
+                }
+                cur = project.types.get(&base).and_then(|t| t.base);
+            }
+        }
     }
 }
 
@@ -288,13 +419,15 @@ fn written_whole(f: &cfg::Function, widths: &BTreeMap<Var, u32>, wanted: &mut Wa
     }
 }
 
-/// Notes each run of locals a call passes where the callee's signature takes one value of as many cells.
+/// Notes each run of locals or parameters a call passes where the callee's signature takes one value of as many cells.
 // ⚠ A call that does not pass the cells its callee's signature takes says nothing.
 fn passed(
-    head: &Head,
+    f: &cfg::Function,
+    project: &Project,
     widths: &BTreeMap<Var, u32>,
-    signature: &Signature,
+    params: &[Param],
     args: &[Expr],
+    native: bool,
     wanted: &mut Wanted,
 ) {
     // The cell each argument starts at.
@@ -302,100 +435,165 @@ fn passed(
     let mut cell = 0u32;
     for arg in args {
         starts.push(cell);
-        let next = cells_of(head, widths, arg, DEPTH).and_then(|cells| cell.checked_add(cells));
+        let next = cells_of(&f.head, widths, arg, DEPTH).and_then(|cells| cell.checked_add(cells));
         match next {
             Some(next) => cell = next,
             None => return,
         }
     }
-    let taken = signature
-        .params
+    let taken = params
         .iter()
         .try_fold(0u32, |sum, param| sum.checked_add(param.cells));
     if taken != Some(cell) {
         return;
     }
     let mut first = 0u32;
-    for param in &signature.params {
+    for param in params {
         let at = starts.partition_point(|start| *start < first);
-        if let (true, Some(Expr::Var(Var::Local(local)))) = (param.cells >= 2, args.get(at)) {
-            let run = args.get(at..at.saturating_add(param.cells as usize));
-            let in_order = run.is_some_and(|run| {
-                run.iter().zip(0u32..).all(|(arg, i)| {
-                    matches!(arg, Expr::Var(Var::Local(n)) if local.checked_add(i) == Some(*n))
-                })
-            });
-            if in_order && starts.get(at) == Some(&first) {
-                wanted.want(false, *local, param.cells, &param.kind);
+        if let (true, Some(Expr::Var(var))) = (param.cells >= 2, args.get(at)) {
+            if let Some((is_param, start_cell)) = frame_cell(*var) {
+                let run = args.get(at..at.saturating_add(param.cells as usize));
+                let in_order = run.is_some_and(|run| {
+                    run.iter().zip(0u32..).all(|(arg, i)| {
+                        matches!(
+                            arg,
+                            Expr::Var(v) if frame_cell(*v) == start_cell.checked_add(i).map(|n| (is_param, n))
+                        )
+                    })
+                });
+                let allowed = !is_param
+                    || (param_ok(f, project, start_cell, param.cells)
+                        && (!native || !param_blocks_native(f, project, start_cell, param.cells)));
+                if in_order && allowed && starts.get(at) == Some(&first) {
+                    wanted.want(is_param, start_cell, param.cells, &param.kind);
+                }
             }
         }
         first = first.saturating_add(param.cells);
     }
 }
 
-/// Notes the runs of locals passed to the functions the project has a signature of.
+/// Notes the runs of locals and parameters passed to functions, virtual slots, natives, or handle comparisons taking multi-cell values.
 fn passed_whole(
     f: &cfg::Function,
     project: &Project,
+    names: &Names,
+    use_natives: bool,
     widths: &BTreeMap<Var, u32>,
     wanted: &mut Wanted,
 ) {
-    if project.signatures.is_empty() {
-        return;
-    }
+    let handle_pair = [
+        Param {
+            kind: Kind::Handle,
+            cells: 2,
+        },
+        Param {
+            kind: Kind::Handle,
+            cells: 2,
+        },
+    ];
     each_top(&f.cfg, &mut |top| {
         top.walk(&mut |e| {
             let Expr::Call { callee, args, .. } = e else {
                 return;
             };
-            let key = match callee {
-                Callee::Local { at, .. } => FunctionKey::new(f.head.program, *at),
-                Callee::Import { program, at, .. } => FunctionKey::new(*program, *at),
-                _ => return,
-            };
-            if let Some(signature) = project.signatures.get(&key) {
-                passed(&f.head, widths, signature, args, wanted);
+            match callee {
+                Callee::Local { at, .. } => {
+                    let key = FunctionKey::new(f.head.program, *at);
+                    if let Some(sig) = project.signatures.get(&key).filter(|sig| settled(sig)) {
+                        passed(f, project, widths, &sig.params, args, false, wanted);
+                    }
+                }
+                Callee::Import { program, at, .. } => {
+                    let key = FunctionKey::new(*program, *at);
+                    if let Some(sig) = project.signatures.get(&key).filter(|sig| settled(sig)) {
+                        passed(f, project, widths, &sig.params, args, false, wanted);
+                    }
+                }
+                Callee::Virtual { ty, slot, .. } => {
+                    if let Some(params) =
+                        TypeKey::of_name(ty).and_then(|ty| project.slot_parameters(ty, *slot))
+                    {
+                        passed(f, project, widths, params, args, false, wanted);
+                    }
+                }
+                Callee::Native { hash, .. } if use_natives => {
+                    if let Some(params) = names
+                        .native_signature(*hash)
+                        .and_then(|sig| sig.params.as_ref())
+                    {
+                        if params.iter().any(|p| p.ty.cells >= 2) {
+                            let native_params: Vec<Param> = params
+                                .iter()
+                                .map(|p| {
+                                    let kind = if p.ty.cells >= 2
+                                        && matches!(p.ty.kind, Kind::Handle | Kind::Vector)
+                                    {
+                                        p.ty.kind.clone()
+                                    } else if p.ty.cells >= 2 {
+                                        Kind::Aggregate(p.ty.cells)
+                                    } else {
+                                        Kind::Unknown
+                                    };
+                                    Param {
+                                        kind,
+                                        cells: p.ty.cells,
+                                    }
+                                })
+                                .collect();
+                            passed(f, project, widths, &native_params, args, true, wanted);
+                        }
+                    }
+                }
+                Callee::Builtin { path, .. } if HANDLE_TESTS.contains(&path.as_str()) => {
+                    passed(f, project, widths, &handle_pair, args, false, wanted);
+                }
+                _ => {}
             }
         });
     });
 }
 
-/// A run of locals the code's own use of the cells suggests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A run of frame cells the code's own use of the cells suggests.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Hint {
     cells: u32,
-    /// Whether nothing but a copy of another run into it suggests it.
+    /// Whether nothing but a copy to or from another run suggests it.
     tied: bool,
+    /// Named kind known for the run, where one was proved by a copy or field layout.
+    kind: Option<Kind>,
 }
 
-/// The runs suggested, by first local; of two from one local the longer stays.
-type Hints = BTreeMap<u32, Hint>;
+/// The runs suggested, by `(params, first)`; of two from one start cell the longer stays.
+type Hints = BTreeMap<(bool, u32), Hint>;
 
-/// Notes that the code uses `cells` locals from `first` on as one value.
-fn hint(hints: &mut Hints, first: u32, cells: u32, tied: bool) {
+/// Notes that the code uses `cells` frame cells from `key` on as one value.
+fn hint(hints: &mut Hints, key: (bool, u32), cells: u32, tied: bool, kind: Option<Kind>) {
     if cells < 2 {
         return;
     }
-    let tied = match hints.get(&first) {
+    let kind = kind.filter(|k| kind_cells(k) == Some(cells));
+    let (tied, kind) = match hints.get(&key) {
         Some(held) if held.cells > cells => return,
-        Some(held) if held.cells == cells => held.tied && tied,
-        _ => tied,
+        Some(held) if held.cells == cells => (held.tied && tied, held.kind.clone().or(kind)),
+        _ => (tied, kind),
     };
-    hints.insert(first, Hint { cells, tied });
+    hints.insert(key, Hint { cells, tied, kind });
 }
 
-/// The locals a list of expressions is, where it is two or more of them in a row and nothing else: the first and how many.
-fn local_row(items: &[Expr]) -> Option<(u32, u32)> {
-    let Some(Expr::Var(Var::Local(first))) = items.first() else {
+/// The frame cells a list of expressions is, where it is two or more of them in a row in the same space and nothing else: `(params, first)` and how many.
+fn frame_row(items: &[Expr]) -> Option<((bool, u32), u32)> {
+    let Some(Expr::Var(first_var)) = items.first() else {
         return None;
     };
+    let (params, first) = frame_cell(*first_var)?;
     let cells = u32::try_from(items.len())
         .ok()
         .filter(|cells| *cells >= 2)?;
-    let in_order = (0..cells).zip(items).all(
-        |(at, item)| matches!(item, Expr::Var(Var::Local(n)) if first.checked_add(at) == Some(*n)),
-    );
-    in_order.then_some((*first, cells))
+    let in_order = (0..cells).zip(items).all(|(at, item)| {
+        matches!(item, Expr::Var(v) if frame_cell(*v) == first.checked_add(at).map(|n| (params, n)))
+    });
+    in_order.then_some(((params, first), cells))
 }
 
 /// The frame cell a statement assigns and the frame cell it copies there, where it is `x = y` over two of them.
@@ -432,23 +630,21 @@ fn apart(a: (bool, u32), b: (bool, u32), cells: u32) -> bool {
     a.0 != b.0 || a.1.abs_diff(b.1) >= cells
 }
 
-/// The locals a load of `bytes` bytes through the first one's own address takes every byte of, where they are two or more: the first and how many.
-fn loaded_whole(addr: &Expr, offset: u32, bytes: u32) -> Option<(u32, u32)> {
-    let Expr::AddrOf {
-        var: Var::Local(first),
-        cell: 0,
-    } = addr
-    else {
+/// The frame cells a load of `bytes` bytes through the first one's own address takes every byte of, where they are two or more: `(params, first)` and how many.
+fn loaded_whole(addr: &Expr, offset: u32, bytes: u32) -> Option<((bool, u32), u32)> {
+    let Expr::AddrOf { var, cell: 0 } = addr else {
         return None;
     };
+    let key = frame_cell(*var)?;
     let cells = bytes / 8;
-    (offset == 0 && bytes.is_multiple_of(8) && cells >= 2).then_some((*first, cells))
+    (offset == 0 && bytes.is_multiple_of(8) && cells >= 2).then_some((key, cells))
 }
 
-/// Records the span in cells of a local accessed past one cell through its address.
+/// Records the span in cells of a frame variable (local or parameter) accessed past one cell through its address.
 fn note_wide_span(
-    wide_end: &mut BTreeMap<u32, u32>,
-    locals: u32,
+    wide_end: &mut BTreeMap<(bool, u32), u32>,
+    f: &cfg::Function,
+    project: &Project,
     addr: &Expr,
     offset: u32,
     bytes: u32,
@@ -469,83 +665,125 @@ fn note_wide_span(
         }
         cur = &**inner;
     }
-    let Expr::AddrOf {
-        var: Var::Local(first),
-        cell: 0,
-    } = cur
-    else {
+    let Expr::AddrOf { var, cell: 0 } = cur else {
+        return;
+    };
+    let Some((params, first)) = frame_cell(*var) else {
         return;
     };
     let end = total.saturating_add(u64::from(bytes.max(1)));
     if end > 8 {
         if let Ok(cells) = u32::try_from(end.div_ceil(8)) {
-            if u64::from(*first) + u64::from(cells) <= u64::from(locals) {
-                let entry = wide_end.entry(*first).or_insert(0);
+            if frame_ok(f, project, params, first, cells) {
+                let entry = wide_end.entry((params, first)).or_insert(0);
                 *entry = (*entry).max(cells);
             }
         }
     }
 }
 
-/// The runs of locals the code uses as one value: gathered into a group whole, loaded whole through the first one's address, cleared through it, accessed past one cell through its address, or copied cell by cell to or from another row.
-// ⚠ A copy says no more of the row copied into than the row copied from holds: such a run is tied.
+/// A consecutive row of 8-byte stores of parameters `p{first}..p{first+cells}` into a single
+/// multi-cell field of `owner` on `this` (`Param(0)`): `(first, cells, kind)`.
+fn stored_field_row(
+    f: &cfg::Function,
+    project: &Project,
+    owner: TypeKey,
+    stmts: &[Stmt],
+) -> Option<(u32, u32, Option<Kind>)> {
+    let Stmt::Store {
+        kind: StoreKind::U64,
+        addr: Expr::Var(Var::Param(0)),
+        offset,
+        value: Expr::Var(Var::Param(first)),
+    } = stmts.first()?
+    else {
+        return None;
+    };
+    let field = project.field(owner, *offset)?;
+    if field.bytes < 16 || !field.bytes.is_multiple_of(8) {
+        return None;
+    }
+    let cells = field.bytes / 8;
+    if !param_ok(f, project, *first, cells) {
+        return None;
+    }
+    let row = stmts.get(..cells as usize)?;
+    let in_order = row.iter().zip(0u32..).all(|(stmt, i)| {
+        let wanted_off = i.checked_mul(8).and_then(|by| offset.checked_add(by));
+        let wanted_param = first.checked_add(i);
+        matches!(
+            stmt,
+            Stmt::Store {
+                kind: StoreKind::U64,
+                addr: Expr::Var(Var::Param(0)),
+                offset: off,
+                value: Expr::Var(Var::Param(n)),
+            } if wanted_off == Some(*off) && wanted_param == Some(*n)
+        )
+    });
+    if !in_order {
+        return None;
+    }
+    let kind = (kind_cells(&field.kind) == Some(cells)).then(|| field.kind.clone());
+    Some((*first, cells, kind))
+}
+
+/// The runs of locals and parameters the code uses as one value: gathered into a group whole, loaded whole through the first one's address, cleared through it, accessed past one cell through its address, stored cell by cell into a multi-cell field, or copied cell by cell to or from another row.
+// ⚠ A copy says no more of the row copied into (or a parameter row copied into a local row) than the other run holds: such a run is tied.
 fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
     let mut hints = Hints::new();
-    let mut wide_end: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut skip_wide: BTreeSet<u32> = BTreeSet::new();
-    let locals = f.head.locals;
+    let mut wide_end: BTreeMap<(bool, u32), u32> = BTreeMap::new();
+    let mut skip_wide: BTreeSet<(bool, u32)> = BTreeSet::new();
     each_top(&f.cfg, &mut |top| {
         top.walk(&mut |e| {
             let used = match e {
-                Expr::Cells(items) => local_row(items),
+                Expr::Cells(items) => frame_row(items),
                 Expr::LoadBytes {
                     addr,
                     offset,
                     bytes,
                 } => {
-                    note_wide_span(&mut wide_end, locals, addr, *offset, *bytes);
+                    note_wide_span(&mut wide_end, f, project, addr, *offset, *bytes);
                     loaded_whole(addr, *offset, *bytes)
                 }
                 Expr::Load { ty, addr, offset } => {
-                    note_wide_span(&mut wide_end, locals, addr, *offset, ty.bytes());
+                    note_wide_span(&mut wide_end, f, project, addr, *offset, ty.bytes());
                     None
                 }
                 Expr::ByteOffset { addr, offset } => {
                     if let Expr::Const(c) = &**offset {
                         if let Ok(off) = u32::try_from(c.bits) {
-                            note_wide_span(&mut wide_end, locals, addr, off, 1);
+                            note_wide_span(&mut wide_end, f, project, addr, off, 1);
                         }
                     }
                     None
                 }
                 Expr::Call { callee, args, .. } => {
                     // A value-type member call or a known callee whose reach exceeds one cell
-                    // reveals the span of a struct-wide local passed by address.
-                    if let Some(Expr::AddrOf {
-                        var: Var::Local(first),
-                        cell: 0,
-                    }) = args.first()
-                    {
-                        let owner = match callee {
-                            Callee::Virtual { ty, .. } => {
-                                crate::gta6::script::ir::TypeKey::of_name(ty)
-                            }
-                            _ => super::super::project::signatures::key_of(f.head.program, callee)
+                    // reveals the span of a struct-wide local or parameter passed by address.
+                    if let Some(Expr::AddrOf { var, cell: 0 }) = args.first() {
+                        if let Some((params, first)) = frame_cell(*var) {
+                            let owner = match callee {
+                                Callee::Virtual { ty, .. } => TypeKey::of_name(ty),
+                                _ => super::super::project::signatures::key_of(
+                                    f.head.program,
+                                    callee,
+                                )
                                 .and_then(|key| project.members.get(&key))
                                 .filter(|m| !m.is_static)
                                 .map(|m| m.owner),
-                        };
-                        if let Some(facts) = owner.and_then(|k| project.types.get(&k)) {
-                            // ⚠ Leave compiler-generated value types (async state machines) alone so kick-offs hide their machine cleanly.
-                            const GENERATED: u32 = 0x10_0000;
-                            if facts.is_value() && facts.flags & GENERATED != 0 {
-                                skip_wide.insert(*first);
-                            } else if facts.is_value() && facts.byte_size > 8 {
-                                let cells = facts.byte_size.div_ceil(8);
-                                if u64::from(*first) + u64::from(cells) <= u64::from(f.head.locals)
-                                {
-                                    let entry = wide_end.entry(*first).or_insert(0);
-                                    *entry = (*entry).max(cells);
+                            };
+                            if let Some(facts) = owner.and_then(|k| project.types.get(&k)) {
+                                // ⚠ Leave compiler-generated value types (async state machines) alone so kick-offs hide their machine cleanly.
+                                const GENERATED: u32 = 0x10_0000;
+                                if facts.is_value() && facts.flags & GENERATED != 0 {
+                                    skip_wide.insert((params, first));
+                                } else if facts.is_value() && facts.byte_size > 8 {
+                                    let cells = facts.byte_size.div_ceil(8);
+                                    if frame_ok(f, project, params, first, cells) {
+                                        let entry = wide_end.entry((params, first)).or_insert(0);
+                                        *entry = (*entry).max(cells);
+                                    }
                                 }
                             }
                         }
@@ -555,23 +793,20 @@ fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
                     {
                         let mut cell = 0u32;
                         for arg in args {
-                            if let Expr::AddrOf {
-                                var: Var::Local(first),
-                                cell: 0,
-                            } = arg
-                            {
-                                if let Some(reach) =
-                                    project.reach.get(&key).and_then(|m| m.get(&cell))
-                                {
-                                    if reach.bytes != super::super::project::reach::UNBOUNDED
-                                        && reach.bytes > 8
+                            if let Expr::AddrOf { var, cell: 0 } = arg {
+                                if let Some((params, first)) = frame_cell(*var) {
+                                    if let Some(reach) =
+                                        project.reach.get(&key).and_then(|m| m.get(&cell))
                                     {
-                                        let cells = reach.bytes.div_ceil(8);
-                                        if u64::from(*first) + u64::from(cells)
-                                            <= u64::from(f.head.locals)
+                                        if reach.bytes != super::super::project::reach::UNBOUNDED
+                                            && reach.bytes > 8
                                         {
-                                            let entry = wide_end.entry(*first).or_insert(0);
-                                            *entry = (*entry).max(cells);
+                                            let cells = reach.bytes.div_ceil(8);
+                                            if frame_ok(f, project, params, first, cells) {
+                                                let entry =
+                                                    wide_end.entry((params, first)).or_insert(0);
+                                                *entry = (*entry).max(cells);
+                                            }
                                         }
                                     }
                                 }
@@ -583,39 +818,55 @@ fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
                 }
                 _ => None,
             };
-            if let Some((first, cells)) = used {
-                hint(&mut hints, first, cells, false);
+            if let Some((key, cells)) = used {
+                if frame_ok(f, project, key.0, key.1, cells) {
+                    hint(&mut hints, key, cells, false, None);
+                }
             }
         });
     });
     for block in &f.cfg.blocks {
         for stmt in &block.stmts {
             if let Some((addr, offset, Some(bytes))) = stored(stmt) {
-                note_wide_span(&mut wide_end, locals, addr, offset, bytes);
+                note_wide_span(&mut wide_end, f, project, addr, offset, bytes);
             }
         }
     }
-    for (first, cells) in wide_end {
-        if !skip_wide.contains(&first) {
-            hint(&mut hints, first, cells, false);
+    for (key, cells) in wide_end {
+        if !skip_wide.contains(&key) && frame_ok(f, project, key.0, key.1, cells) {
+            hint(&mut hints, key, cells, false, None);
         }
     }
-    let known = |key: (bool, u32)| stated.runs.get(&key).map(|(cells, _)| *cells);
+    let owner = project
+        .members
+        .get(&FunctionKey::new(f.head.program, f.head.at))
+        .filter(|m| !m.is_static)
+        .map(|m| m.owner);
     for block in &f.cfg.blocks {
         let mut at = 0;
         while at < block.stmts.len() {
             if let Stmt::ZeroBytes {
-                addr:
-                    Expr::AddrOf {
-                        var: Var::Local(first),
-                        cell: 0,
-                    },
+                addr: Expr::AddrOf { var, cell: 0 },
                 bytes,
             } = &block.stmts[at]
             {
-                // Bytes that end inside a cell are a value's own size, and the value holds that cell whole.
-                if *bytes > 8 && !bytes.is_multiple_of(8) {
-                    hint(&mut hints, *first, bytes.div_ceil(8), false);
+                if let Some((params, first)) = frame_cell(*var) {
+                    // Bytes that end inside a cell are a value's own size, and the value holds that cell whole.
+                    // For parameters, `written_whole` only ran for locals, so whole-cell clears count here too.
+                    let whole_or_tail = *bytes > 8 && (params || !bytes.is_multiple_of(8));
+                    let cells = bytes.div_ceil(8);
+                    if whole_or_tail && frame_ok(f, project, params, first, cells) {
+                        hint(&mut hints, (params, first), cells, false, None);
+                    }
+                }
+            }
+            if let Some(owner) = owner {
+                if let Some((first, cells, kind)) =
+                    stored_field_row(f, project, owner, &block.stmts[at..])
+                {
+                    hint(&mut hints, (true, first), cells, false, kind);
+                    at += cells as usize;
+                    continue;
                 }
             }
             let Some((to, from, row)) = copy_row(&block.stmts[at..]) else {
@@ -627,7 +878,51 @@ fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
             while done < row {
                 let (to, from) = ((to.0, to.1 + done), (from.0, from.1 + done));
                 let left = row - done;
-                let said = known(to).or_else(|| known(from));
+                if !to.0 && from.0 {
+                    // Copying parameters into a local run: only suggest the parameter run when the
+                    // target local run is already known/suggested as a multi-cell value, and vice versa.
+                    let to_known = stated
+                        .runs
+                        .get(&to)
+                        .map(|(c, k)| (*c, Some(k.clone())))
+                        .or_else(|| {
+                            hints
+                                .get(&to)
+                                .filter(|h| !h.tied)
+                                .map(|h| (h.cells, h.kind.clone()))
+                        });
+                    let from_known = stated
+                        .runs
+                        .get(&from)
+                        .map(|(c, k)| (*c, Some(k.clone())))
+                        .or_else(|| {
+                            hints
+                                .get(&from)
+                                .filter(|h| !h.tied)
+                                .map(|h| (h.cells, h.kind.clone()))
+                        });
+                    if let Some((cells, kind)) = to_known {
+                        if cells >= 2
+                            && cells <= left
+                            && apart(to, from, cells)
+                            && param_ok(f, project, from.1, cells)
+                        {
+                            hint(&mut hints, from, cells, true, kind);
+                            done += cells;
+                            continue;
+                        }
+                    } else if let Some((cells, _)) = from_known {
+                        if cells >= 2 && cells <= left && apart(to, from, cells) {
+                            hint(&mut hints, to, cells, true, None);
+                            done += cells;
+                            continue;
+                        }
+                    }
+                    done += 1;
+                    continue;
+                }
+                let stated_cells = |key: (bool, u32)| stated.runs.get(&key).map(|(c, _)| *c);
+                let said = stated_cells(to).or_else(|| stated_cells(from));
                 let cells = said.unwrap_or(left);
                 if cells < 2 || cells > left || !apart(to, from, cells) {
                     // A row nothing states the cells of is one copy or none.
@@ -637,11 +932,11 @@ fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
                     };
                     continue;
                 }
-                if !to.0 && (!from.0 || known(from).is_some()) {
-                    hint(&mut hints, to.1, cells, true);
+                if !to.0 && (!from.0 || stated_cells(from).is_some()) {
+                    hint(&mut hints, to, cells, true, None);
                 }
                 if !from.0 {
-                    hint(&mut hints, from.1, cells, false);
+                    hint(&mut hints, from, cells, false, None);
                 }
                 done += cells;
             }
@@ -651,27 +946,40 @@ fn suggested(f: &cfg::Function, project: &Project, stated: &Wanted) -> Hints {
     hints
 }
 
-/// Takes into `wanted` each run suggested that shares no cell with a run something states.
+/// Takes into `wanted` each run suggested that shares no cell with a run something states in the same frame space.
 fn take_hints(wanted: &mut Wanted, hints: Hints) {
-    // The stated runs of locals by first cell, each with the furthest end of those up to it.
-    let mut reach = 0u64;
-    let locals = wanted.runs.range((false, 0u32)..(true, 0u32));
-    let stated: Vec<(u32, u64)> = locals
-        .map(|((_, first), (cells, _))| {
+    let mut stated_locals: Vec<(u32, u64)> = Vec::new();
+    let mut stated_params: Vec<(u32, u64)> = Vec::new();
+    for is_param in [false, true] {
+        let mut reach = 0u64;
+        let out = if is_param {
+            &mut stated_params
+        } else {
+            &mut stated_locals
+        };
+        for ((_, first), (cells, _)) in wanted.runs.range((is_param, 0u32)..=(is_param, u32::MAX)) {
             reach = reach.max(u64::from(*first) + u64::from(*cells));
-            (*first, reach)
-        })
-        .collect();
-    for (first, hint) in hints {
+            out.push((*first, reach));
+        }
+    }
+    for ((params, first), hint) in hints {
+        let stated = if params {
+            &stated_params
+        } else {
+            &stated_locals
+        };
         let end = u64::from(first) + u64::from(hint.cells);
         let before = stated.partition_point(|(start, _)| u64::from(*start) < end);
         let last = before.checked_sub(1).and_then(|at| stated.get(at));
         if last.is_some_and(|(_, far)| *far > u64::from(first)) {
             continue;
         }
-        let key = (false, first);
-        let held = (hint.cells, Kind::Aggregate(hint.cells));
-        wanted.runs.insert(key, held);
+        let key = (params, first);
+        let kind = hint
+            .kind
+            .filter(|k| kind_cells(k) == Some(hint.cells))
+            .unwrap_or(Kind::Aggregate(hint.cells));
+        wanted.runs.insert(key, (hint.cells, kind));
         wanted.weak.insert(key);
         if hint.tied {
             wanted.tied.insert(key);
@@ -879,8 +1187,9 @@ fn sound(
     }
 
     let cells: Runs = runs.iter().map(|(key, (n, _))| (*key, *n)).collect();
-    // The tied runs each run is copied whole into.
+    // The tied runs each run is copied whole into (or, for a tied parameter run, from).
     let mut copies: BTreeMap<(bool, u32), Vec<(bool, u32)>> = BTreeMap::new();
+    let mut param_tied_linked: BTreeSet<(bool, u32)> = BTreeSet::new();
     for block in &f.cfg.blocks {
         let mut at = 0;
         while at < block.stmts.len() {
@@ -895,8 +1204,14 @@ fn sound(
                 let from = from.filter(|from| cells.get(from) == Some(&run.cells));
                 let is_tied = tied.contains(&run.key());
                 if !is_tied || from.is_some() {
-                    if let (true, Some(from)) = (is_tied, from) {
-                        copies.entry(from).or_default().push(run.key());
+                    if let Some(from) = from {
+                        if is_tied {
+                            copies.entry(from).or_default().push(run.key());
+                        }
+                        if from.0 && tied.contains(&from) {
+                            copies.entry(run.key()).or_default().push(from);
+                            param_tied_linked.insert(from);
+                        }
                     }
                     at += run.cells as usize;
                     continue;
@@ -912,6 +1227,11 @@ fn sound(
                 crossed(&cells, &mut gone, span);
             }
             at += 1;
+        }
+    }
+    for key in &tied {
+        if key.0 && !param_tied_linked.contains(key) {
+            gone.insert(*key);
         }
     }
     each_top(&f.cfg, &mut |top| {
@@ -1518,7 +1838,7 @@ pub fn run(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
     if !cx.options.on(Pass::Aggregates) || f.head.incomplete.is_some() {
         return;
     }
-    let done = apply(f, cx.project);
+    let done = apply_in(f, cx.project, cx.names, cx.options.on(Pass::NativeTypes));
     tracing::trace!(
         function = %f.head.name,
         params = done.params,
@@ -1529,14 +1849,13 @@ pub fn run(f: &mut cfg::Function, cx: &Context<'_>, _stats: &mut Stats) {
     );
 }
 
-/// [`run`] whatever the options say, with the count of what it did.
-pub(crate) fn apply(f: &mut cfg::Function, project: &Project) -> Made {
+fn apply_in(f: &mut cfg::Function, project: &Project, names: &Names, use_natives: bool) -> Made {
     let mut done = Made::default();
     let widths = widths(f);
     let mut wanted = Wanted::default();
     own_parameters(f, project, &mut wanted);
     written_whole(f, &widths, &mut wanted);
-    passed_whole(f, project, &widths, &mut wanted);
+    passed_whole(f, project, names, use_natives, &widths, &mut wanted);
     let hints = suggested(f, project, &wanted);
     take_hints(&mut wanted, hints);
     let made = sound(f, &widths, wanted);

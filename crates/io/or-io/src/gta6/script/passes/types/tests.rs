@@ -1128,3 +1128,139 @@ fn primitive_scalar_arrays_are_inferred_from_array_intrinsics_without_clobbering
         Kind::Array(Box::new(object(THING)))
     );
 }
+
+#[test]
+fn new_objects_with_field_stores_do_not_become_void_ptr_and_share_common_script_base() {
+    use crate::gta6::script::project::TypeFacts;
+
+    const BASE: &str = "type_00000000000000CC";
+    let stmts = vec![
+        set(0, made(THING)),
+        store(StoreKind::I32, local(0), 0x10, int(1)),
+        set(0, made(OTHER)),
+        store(StoreKind::I32, local(0), 0x18, int(2)),
+        set(1, local(0)),
+        set(2, load(Scalar::I32, local(1), 0x10)),
+    ];
+
+    // Unrelated NewObjects with field stores/loads -> System.Object (never void*).
+    let unrelated = typed_in(stmts.clone(), Project::empty());
+    assert_eq!(kind_of(&unrelated, Var::Local(0)), object("System.Object"));
+    assert_eq!(kind_of(&unrelated, Var::Local(1)), object("System.Object"));
+
+    // Sibling subclasses sharing a common script base class -> common base class.
+    let mut project = Project::default();
+    project.types.insert(TypeKey(0xCC), TypeFacts::default());
+    project.types.insert(
+        TypeKey(0xAA),
+        TypeFacts {
+            base: Some(TypeKey(0xCC)),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        TypeKey(0xBB),
+        TypeFacts {
+            base: Some(TypeKey(0xCC)),
+            ..TypeFacts::default()
+        },
+    );
+    let shared = typed_in(stmts, &project);
+    assert_eq!(kind_of(&shared, Var::Local(0)), object(BASE));
+    assert_eq!(kind_of(&shared, Var::Local(1)), object(BASE));
+}
+
+#[test]
+fn variables_at_pointer_field_or_return_boundaries_stay_void_ptr() {
+    let mut project = Project::default();
+    project.fields.insert(
+        TypeKey(0xAA),
+        vec![
+            FieldFacts {
+                offset: 0x8,
+                bytes: 8,
+                kind: Kind::Pointer,
+            },
+            FieldFacts {
+                offset: 0x10,
+                bytes: 8,
+                kind: object("System.Object"),
+            },
+        ],
+    );
+    let own = FunctionKey::new(0x1122_3344, 0);
+    project.signatures.insert(
+        own,
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                };
+                4
+            ],
+            returns: 1,
+            result: Kind::Pointer,
+        },
+    );
+    let mut f = function(vec![
+        set(0, made(THING)),
+        // Stored into `void* f_8` -> stays Kind::Pointer.
+        store(StoreKind::Ref, local(0), 0x8, param(0)),
+        // Stored into `object f_10` -> promoted to System.Object.
+        store(StoreKind::Ref, local(0), 0x10, param(1)),
+        // Loaded from `void* f_8` and also stored via Ref -> stays Kind::Pointer.
+        set(1, load(Scalar::U64, local(0), 0x8)),
+        store(StoreKind::Ref, local(0), 0x10, local(1)),
+        // Stored via Ref and returned as `void*` -> stays Kind::Pointer.
+        store(StoreKind::Ref, local(0), 0x10, param(2)),
+    ]);
+    f.head.returns = Returns::Cell;
+    f.cfg.blocks[0].term = Terminator::Return(Some(param(2)));
+    let names = Names::default();
+    run_in(&mut f, &kinded(&names, &project), &mut Stats::default());
+
+    assert_eq!(kind_of(&f, Var::Param(0)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Param(1)), object("System.Object"));
+    assert_eq!(kind_of(&f, Var::Local(1)), Kind::Pointer);
+    assert_eq!(kind_of(&f, Var::Param(2)), Kind::Pointer);
+}
+
+#[test]
+fn enumerator_variables_with_movenext_or_current_become_ienumerator() {
+    let ienumerator = object("System.Collections.IEnumerator");
+    let vcall = |ty: &str, method: &str, slot: u32, recv: Expr| Expr::Call {
+        callee: Callee::Virtual {
+            class: ty.to_owned(),
+            method: method.to_owned(),
+            ty: ty.to_owned(),
+            slot,
+        },
+        args: vec![recv],
+        returns: Some(1),
+    };
+    let mut names = Names::default();
+    names
+        .types
+        .insert(0x8000_0053, "System.Collections.IEnumerator".to_owned());
+
+    let mut f = function(vec![
+        // Builtin IEnumerator slot (index 83, missing from BUILTIN_TYPES) -> IEnumerator.
+        set(3, vcall("type_80000053", "Method_0", 0, local(0))),
+        // Named MoveNext + unrelated Dispose -> IEnumerator instead of System.Object.
+        set(4, vcall("type_00000000000000DD", "MoveNext", 0, local(1))),
+        Stmt::Eval(vcall("type_00000000000000EE", "Dispose", 0, local(1))),
+        // Concrete NewObject class calling MoveNext keeps its concrete class.
+        set(2, made(THING)),
+        set(5, vcall("type_80000053", "Method_0", 0, local(2))),
+    ]);
+    run_in(
+        &mut f,
+        &kinded(&names, Project::empty()),
+        &mut Stats::default(),
+    );
+
+    assert_eq!(kind_of(&f, Var::Local(0)), ienumerator);
+    assert_eq!(kind_of(&f, Var::Local(1)), ienumerator);
+    assert_eq!(kind_of(&f, Var::Local(2)), object(THING));
+}

@@ -129,6 +129,7 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
         edits: Default::default(),
         text_names,
         strings,
+        install: state.gta6.install.clone(),
     };
 
     let Some(doc) = state.document_mut(doc_id) else {

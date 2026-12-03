@@ -22,13 +22,13 @@ fn shown_name(ctx: &EditorCtx, value: &Value) -> Option<String> {
                 .flatten();
             own.or_else(|| {
                 (ctx.text_names)
-                    .then(|| crate::state::meta_text_name(hash))
+                    .then(|| crate::state::meta_text_name(&ctx.install, hash))
                     .flatten()
             })
         }
         Value::UInt(wide) => (ctx.strings.name64(*wide).map(str::to_owned)).or_else(|| {
             (ctx.text_names)
-                .then(|| wide_text_name(&crate::state::gta6_names::vocabulary(), *wide))
+                .then(|| wide_text_name(&crate::state::gta6_names::vocabulary(&ctx.install), *wide))
                 .flatten()
         }),
         _ => None,

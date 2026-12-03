@@ -49,8 +49,8 @@ pub(super) const HARVEST_GTA6_NAMES: Spec = Spec {
             in the background. They are kept, and hashes, texture keys and scanned drawables are \
             shown by name from then on."
     ),
-    enabled: |_| {
-        let harvesting = crate::state::gta6_names::harvesting();
+    enabled: |state| {
+        let harvesting = crate::state::gta6_names::harvesting(&state.gta6.install);
         none_if(harvesting, tr!("A harvest is under way"))
     },
     run: |state, _| state.harvest_names_of_the_open_gta6_folder(),

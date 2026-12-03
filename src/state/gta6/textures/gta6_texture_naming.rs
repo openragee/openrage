@@ -44,7 +44,11 @@ pub(in crate::state) struct TextureNaming {
 
 impl TextureNaming {
     /// Learn the names the rules give from `stems` for any of `keys`, on a worker.
-    pub(in crate::state) fn start(stems: Vec<String>, keys: HashSet<u64>) -> Self {
+    pub(in crate::state) fn start(
+        ttpf: crate::state::ttpf_document::TtpfSession,
+        stems: Vec<String>,
+        keys: HashSet<u64>,
+    ) -> Self {
         let doing = tr!("Naming GTA VI textures from their drawables' names").to_string();
         Self::run(doing, move |cancel, progress| {
             let mut named = 0;
@@ -53,7 +57,7 @@ impl TextureNaming {
                     return NamingEnded::Stopped;
                 }
                 progress.reached(done as u64, stems.len() as u64);
-                named += crate::state::ttpf_document::learn_rule_names(stem, &keys);
+                named += crate::state::ttpf_document::learn_rule_names(&ttpf, stem, &keys);
             }
             NamingEnded::Named(named)
         })

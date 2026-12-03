@@ -16,6 +16,7 @@ use or_io::gta6::headerless::{
     NOWHERE,
 };
 
+use super::PhysicsSession;
 use crate::state::edit_history::{Change, Swap};
 use crate::state::{AppState, DocPayload, DocumentId};
 
@@ -32,19 +33,25 @@ pub(in crate::state) struct Deletion {
     disable: bool,
 }
 
-// ponytail: one entry per scanned cell a polygon was deleted from, never emptied, as the cells are.
-static DELETIONS: Mutex<BTreeMap<PathBuf, Vec<Deletion>>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(super) struct NavMeshDeleteCache {
+    deletions: Arc<Mutex<BTreeMap<PathBuf, Vec<Deletion>>>>,
+    relinks: links::RelinksCache,
+    looks: look::LooksCache,
+}
 
-fn deletions() -> MutexGuard<'static, BTreeMap<PathBuf, Vec<Deletion>>> {
-    DELETIONS
+fn deletions(physics: &PhysicsSession) -> MutexGuard<'_, BTreeMap<PathBuf, Vec<Deletion>>> {
+    physics
+        .navmesh_delete
+        .deletions
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Drop the deletions kept for `path`, whose body opens again as it is stored.
-pub(in crate::state) fn forget(path: &Path) {
-    deletions().remove(path);
-    links::forget(path);
+pub(in crate::state) fn forget(physics: &PhysicsSession, path: &Path) {
+    deletions(physics).remove(path);
+    links::forget(physics, path);
 }
 
 fn view_of(payload: &mut DocPayload) -> Option<&mut CNavMesh> {
@@ -56,6 +63,7 @@ fn view_of(payload: &mut DocPayload) -> Option<&mut CNavMesh> {
 
 /// The cell the inspector reads and the deletions a save makes, which an undo puts back.
 struct CellPart {
+    physics: PhysicsSession,
     path: PathBuf,
     cell: Arc<NavMesh>,
     deletions: Vec<Deletion>,
@@ -63,12 +71,13 @@ struct CellPart {
 
 impl Swap for CellPart {
     fn swap(&mut self, _: &mut DocPayload) -> bool {
-        let Some(now) = crate::state::gta6_navmesh::replace(&self.path, Arc::clone(&self.cell))
+        let Some(now) =
+            crate::state::gta6_navmesh::replace(&self.physics, &self.path, Arc::clone(&self.cell))
         else {
             return false;
         };
         self.cell = now;
-        let mut made = deletions();
+        let mut made = deletions(&self.physics);
         std::mem::swap(
             made.entry(self.path.clone()).or_default(),
             &mut self.deletions,
@@ -126,7 +135,7 @@ impl AppState {
         polygon: usize,
     ) -> Option<Result<String, String>> {
         let path = self.document(doc)?.path.clone()?;
-        let cell = crate::state::gta6_navmesh::scanned_cell(&path)?;
+        let cell = crate::state::gta6_navmesh::scanned_cell(&self.gta6.physics, &path)?;
         Some(self.delete_in_cell(doc, &path, &cell, polygon))
     }
 
@@ -137,7 +146,7 @@ impl AppState {
         cell: &NavMesh,
         polygon: usize,
     ) -> Result<String, String> {
-        let near = crate::state::gta6_navmesh::linked_cells(path, cell);
+        let near = crate::state::gta6_navmesh::linked_cells(&self.gta6.physics, path, cell);
         let closed = (self.unopened(path, &near)).map_err(|cells| looking(polygon, &cells))?;
         let open = others(&closed, cell, &near, polygon)?;
         let bodies: Vec<&NavMesh> = open.iter().map(|b| &**b).collect();
@@ -235,8 +244,9 @@ impl AppState {
         step: Deletion,
     ) -> Result<usize, String> {
         let closed = || tr!("its document is closed").to_string();
+        let physics = self.gta6.physics.clone();
         // ⚠ Each body is written by one save: this one's links are another cell's to write.
-        if links::renumbered_by(path).is_some() {
+        if links::renumbered_by(&physics, path).is_some() {
             return Err(tr!("This cell's special links were renumbered by an edit of a neighbouring cell, whose save writes them: save that cell or undo its edit first.").to_string());
         }
         let before = match self.document(doc).map(|d| &d.payload) {
@@ -245,24 +255,24 @@ impl AppState {
             None => return Err(closed()),
         };
         let edited = view_after(&before, &made)?;
-        let relinks = links::planned(path, cell, &made)?;
-        let own = |p: &Path| deletions().get(p).is_some_and(|d| !d.is_empty());
+        let relinks = links::planned(&physics, path, cell, &made)?;
+        let own = |p: &Path| deletions(&physics).get(p).is_some_and(|d| !d.is_empty());
         if let Some((_, body)) = relinks.iter().find(|(p, _)| own(p.as_path())) {
             return Err(tr!(
                 "The special links of the neighbouring cell {cell} would be renumbered, but its body holds deletions of its own, which its own save writes: undo them first.",
                 cell = body.cell
             ));
         }
-        let mut planned = deletions().get(path).cloned().unwrap_or_default();
+        let mut planned = deletions(&physics).get(path).cloned().unwrap_or_default();
         planned.push(step);
         tried(path, planned)?;
-        let held =
-            crate::state::gta6_navmesh::replace(path, Arc::new(made.mesh)).ok_or_else(closed)?;
+        let held = crate::state::gta6_navmesh::replace(&physics, path, Arc::new(made.mesh))
+            .ok_or_else(closed)?;
         if let Some(view) = self.document_mut(doc).and_then(|d| view_of(&mut d.payload)) {
             *view = edited;
         }
         let earlier = {
-            let mut made = deletions();
+            let mut made = deletions(&physics);
             let list = made.entry(path.to_path_buf()).or_default();
             let earlier = list.clone();
             list.push(step);
@@ -278,11 +288,12 @@ impl AppState {
                 tr!("Delete polygon {polygon}", polygon = step.polygon),
             ),
         };
-        let bodies = links::apply(path, relinks);
+        let bodies = links::apply(&physics, path, relinks);
         let renumbered = bodies.len();
         let mut change = Change::part(kind, before, view_of);
         if let Change::Part { parts, .. } = &mut change {
             parts.push(Box::new(CellPart {
+                physics,
                 path: path.to_path_buf(),
                 cell: held,
                 deletions: earlier,
@@ -330,11 +341,12 @@ fn view_after(before: &CNavMesh, made: &NavRebuild) -> Result<CNavMesh, String> 
 /// The deletions a save of the cell at `path` makes, and no neighbouring body: their links were
 /// made again at each step and are written beside the cell.
 pub(in crate::state) fn saved_with(
+    physics: &PhysicsSession,
     path: &Path,
     _cell: &NavMesh,
 ) -> (Vec<Deletion>, Vec<Arc<NavMesh>>) {
     (
-        deletions().get(path).cloned().unwrap_or_default(),
+        deletions(physics).get(path).cloned().unwrap_or_default(),
         Vec::new(),
     )
 }
@@ -505,9 +517,9 @@ mod tests {
         let refused = state.delete_navmesh_polygon(doc, 0).unwrap_err();
         assert!(refused.contains("table is searched for them"), "{refused}");
         assert!(!state.document(doc).expect("open").history.can_undo());
-        look::settled(&archive_of(&state, doc));
+        look::settled(&state.gta6.physics, &archive_of(&state, doc));
         let around = Border::around(cell().cell);
-        look::given_none_of(&archive_of(&state, doc), &around);
+        look::given_none_of(&state.gta6.physics, &archive_of(&state, doc), &around);
 
         let said = state.delete_navmesh_polygon(doc, 0).expect("deleted");
         assert!(said.contains("Polygons left: 1."), "{said}");

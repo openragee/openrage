@@ -480,7 +480,7 @@ impl AppState {
         let path = self.document(doc).and_then(|d| d.path.clone());
         if path
             .as_deref()
-            .and_then(crate::state::gta6_navmesh::scanned_cell)
+            .and_then(|p| crate::state::gta6_navmesh::scanned_cell(&self.gta6.physics, p))
             .is_none()
         {
             return Err(
@@ -502,8 +502,11 @@ impl AppState {
 
 /// The GTA VI drawable row's `edited_sections`: the materials' edit, then a bound's or a
 /// fragment's values written over the body read again; `None` where it holds no edit.
-pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
-    let save = crate::state::gta6_edit::edited_save(document)?;
+pub(in crate::state) fn edited_save(
+    document: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
+    let save = crate::state::gta6_edit::edited_save(document, gta6)?;
     let DocPayload::Gta6Drawable(resource) = &document.payload else {
         return Some(save);
     };
@@ -515,7 +518,7 @@ pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<Edited
     }
     // ⚠ The worker holds the body until the save ends, so an edit made meanwhile is refused.
     let resource = Arc::clone(resource);
-    let reshaped = match bound_reshape::saved(document) {
+    let reshaped = match bound_reshape::saved(&gta6.physics, document) {
         Ok(reshaped) => reshaped,
         Err(why) => return Some(Err(why)),
     };
@@ -554,12 +557,15 @@ pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<Edited
 /// The navigation mesh row's `edited_sections` where a scanned GTA VI cell holds an edit: its body
 /// read again on the worker, its deletions made and its polygons' flags written over it; `None`
 /// for any other.
-pub(in crate::state) fn edited_cell(document: &Document) -> Option<Result<EditedSave, String>> {
+pub(in crate::state) fn edited_cell(
+    document: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
     if !document.history.can_undo() {
         return None;
     }
     let path = document.path.as_deref()?;
-    let cell = crate::state::gta6_navmesh::scanned_cell(path)?;
+    let cell = crate::state::gta6_navmesh::scanned_cell(&gta6.physics, path)?;
     let (archive, offset) = crate::state::rpf9_scan::scanned_body(path)?;
     let DocPayload::Resource(or_io::Asset::NavMesh(mesh)) = &document.payload else {
         return None;
@@ -569,7 +575,7 @@ pub(in crate::state) fn edited_cell(document: &Document) -> Option<Result<Edited
     });
     let keep = !model_flag_bits();
     let open = crate::state::gta6_navmesh_edit::open_edges(mesh);
-    let (made, others) = crate::state::gta6_navmesh_delete::saved_with(path, &cell);
+    let (made, others) = crate::state::gta6_navmesh_delete::saved_with(&gta6.physics, path, &cell);
     let edit: Arc<EditSections> = Arc::new(move |_, sections| {
         crate::state::gta6_navmesh_delete::write_deletions(sections, &made, &others)?;
         write_polygon_flags(&mut sections.virtual_section, &flags, keep)

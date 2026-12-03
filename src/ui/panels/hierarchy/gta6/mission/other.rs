@@ -46,8 +46,13 @@ fn key_label(vocabulary: &Vocabulary, wide: bool, key: u64) -> String {
 
 /// `record`'s run decoded, from the cache where the form, the record and the vocabulary are the
 /// ones last decoded with.
-fn decoded(bytes: &[u8], body: &Body, record: &StateRecord) -> Decoded {
-    let vocabulary = gta6_names::vocabulary();
+fn decoded(
+    install: &crate::state::gta6::install::InstallSession,
+    bytes: &[u8],
+    body: &Body,
+    record: &StateRecord,
+) -> Decoded {
+    let vocabulary = gta6_names::vocabulary(install);
     let key = (
         bytes.as_ptr() as usize,
         bytes.len(),
@@ -81,11 +86,12 @@ fn decoded(bytes: &[u8], body: &Body, record: &StateRecord) -> Decoded {
 pub(super) fn rows(
     ui: &mut egui::Ui,
     id: egui::Id,
+    install: &crate::state::gta6::install::InstallSession,
     bytes: &[u8],
     body: &Body,
     record: &StateRecord,
 ) {
-    let decoded = decoded(bytes, body, record);
+    let decoded = decoded(install, bytes, body, record);
     let rows = match decoded.as_ref() {
         Ok(rows) => rows,
         Err(e) => {
@@ -110,7 +116,7 @@ pub(super) fn rows(
             },
             |ui| {
                 for (n, (name, value)) in element.value.fields.iter().enumerate() {
-                    value_row(ui, id.with(n), name, value);
+                    value_row(ui, id.with(n), install, name, value);
                 }
             },
         );
@@ -118,7 +124,13 @@ pub(super) fn rows(
 }
 
 /// A member's row: a leaf with its value, or a row that opens into what the value holds.
-fn value_row(ui: &mut egui::Ui, id: egui::Id, name: &str, value: &Value) {
+fn value_row(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    install: &crate::state::gta6::install::InstallSession,
+    name: &str,
+    value: &Value,
+) {
     let below: Vec<(String, &Value)> = match value {
         Value::Struct(inner) | Value::Pointer(Some(inner)) => {
             (inner.fields.iter()).map(|(n, v)| (n.clone(), v)).collect()
@@ -126,12 +138,14 @@ fn value_row(ui: &mut egui::Ui, id: egui::Id, name: &str, value: &Value) {
         Value::Array(items) => (items.iter().enumerate())
             .map(|(i, v)| (format!("[{i}]"), v))
             .collect(),
-        Value::Map(pairs) => (pairs.iter()).map(|(key, v)| (text(key), v)).collect(),
+        Value::Map(pairs) => (pairs.iter())
+            .map(|(key, v)| (text(install, key), v))
+            .collect(),
         _ => Vec::new(),
     };
     let header = |ui: &mut egui::Ui| {
         ui.label(name);
-        ui.add(detail_label(text(value)));
+        ui.add(detail_label(text(install, value)));
     };
     if below.is_empty() {
         leaf_row(ui, header);
@@ -144,7 +158,7 @@ fn value_row(ui: &mut egui::Ui, id: egui::Id, name: &str, value: &Value) {
         |ui, _| header(ui),
         |ui| {
             for (k, (name, value)) in below.iter().enumerate() {
-                value_row(ui, id.with(k), name, value);
+                value_row(ui, id.with(k), install, name, value);
             }
         },
     );
@@ -159,7 +173,7 @@ fn floats(lanes: &[f32]) -> String {
 }
 
 /// A value as one line: a structure by its type, an array or a map by its count.
-fn text(value: &Value) -> String {
+fn text(install: &crate::state::gta6::install::InstallSession, value: &Value) -> String {
     match value {
         Value::Null | Value::Pointer(None) => "null".into(),
         Value::Bool(b) => b.to_string(),
@@ -167,7 +181,7 @@ fn text(value: &Value) -> String {
         Value::UInt(n) => n.to_string(),
         Value::Float(f) => format!("{f:.3}"),
         Value::String(s) | Value::Raw(s) => s.clone(),
-        Value::Hash(h) if h.raw.is_empty() => gta6_names::said32(h.hash),
+        Value::Hash(h) if h.raw.is_empty() => gta6_names::said32(install, h.hash),
         Value::Hash(h) => h.raw.clone(),
         Value::Vec2(v) => floats(v),
         Value::Vec3(v) => floats(v),

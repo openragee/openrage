@@ -19,10 +19,14 @@ type Rows = Arc<Vec<Vec<Row>>>;
 type Row = (String, bool, Option<Vec<u32>>);
 
 /// `rows` of `shaders`, each given the default its effect sets, as a Reset sets it.
-fn with_defaults(shaders: &[Shader], rows: Vec<Vec<(String, bool)>>) -> Vec<Vec<Row>> {
+fn with_defaults(
+    bodies: &crate::state::gta6::bodies::BodiesSession,
+    shaders: &[Shader],
+    rows: Vec<Vec<(String, bool)>>,
+) -> Vec<Vec<Row>> {
     (shaders.iter().zip(rows))
         .map(|(s, rows)| {
-            let effect = effect_def(s.name_hash);
+            let effect = effect_def(bodies, s.name_hash);
             (s.parameters.iter().zip(rows))
                 .map(|(p, (name, floats))| {
                     let default = match (&p.value, &effect) {
@@ -66,8 +70,8 @@ pub(super) fn draw(
     let rows = match cached.filter(|(s, _)| *s == stamp) {
         Some((_, rows)) => rows,
         None => {
-            let named = parameter_rows(&drawable.shaders);
-            let rows: Rows = Arc::new(with_defaults(&drawable.shaders, named));
+            let named = parameter_rows(&state.gta6.bodies, &drawable.shaders);
+            let rows: Rows = Arc::new(with_defaults(&state.gta6.bodies, &drawable.shaders, named));
             ui.data_mut(|d| d.insert_temp(id, (stamp, rows.clone())));
             rows
         }
@@ -91,7 +95,9 @@ pub(super) fn draw(
                             ParameterValue::Texture { slot } => {
                                 let slot = usize::from(*slot);
                                 let held = s.texture_keys.get(slot).copied().flatten();
-                                if let Some(key) = key_field(ui, (doc_id, i, slot), held) {
+                                if let Some(key) =
+                                    key_field(ui, &state.gta6, (doc_id, i, slot), held)
+                                {
                                     edits.push((i, MaterialEdit::TextureKey { slot, key }));
                                 }
                             }
@@ -143,11 +149,16 @@ fn word_field(ui: &mut egui::Ui, word: u32, floats: bool) -> Option<u32> {
 
 /// A texture slot's key as the name it is known by, empty for a slot that binds none, typed until
 /// the field lets go; the key typed.
-fn key_field(ui: &mut egui::Ui, at: (DocumentId, usize, usize), key: Option<u64>) -> Option<u64> {
+fn key_field(
+    ui: &mut egui::Ui,
+    gta6: &crate::state::gta6::session::Gta6Session,
+    at: (DocumentId, usize, usize),
+    key: Option<u64>,
+) -> Option<u64> {
     let id = egui::Id::new(("gta6_texture_key", at));
     let mut text = ui
         .data(|d| d.get_temp::<String>(id))
-        .unwrap_or_else(|| key.map(texture_name).unwrap_or_default());
+        .unwrap_or_else(|| key.map(|k| texture_name(gta6, k)).unwrap_or_default());
     let field = egui::TextEdit::singleline(&mut text)
         .desired_width(220.0)
         .hint_text(tr!("unbound"));
@@ -159,6 +170,6 @@ fn key_field(ui: &mut egui::Ui, at: (DocumentId, usize, usize), key: Option<u64>
         return None;
     }
     ui.data_mut(|d| d.remove::<String>(id));
-    crate::state::gta6_key_words::typed(&text);
+    crate::state::gta6_key_words::typed(&gta6.install, &text);
     texture_key(&text).filter(|typed| Some(*typed) != key)
 }

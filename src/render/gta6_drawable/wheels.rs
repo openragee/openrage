@@ -156,7 +156,7 @@ pub(crate) fn wheels(
         let turn = (Vec3::new(*x, *y, *z).try_normalize())
             .map_or(Mat4::IDENTITY, |axis| Mat4::from_axis_angle(axis, *angle));
         let place = *bone_world * turn * Mat4::from_scale(Vec3::splat(*scale));
-        let mut meshes = placed_at(resource, place, lod, None, &|_| None);
+        let mut meshes = placed_at(&state.gta6, resource, place, lod, None, &|_| None);
         for mesh in &mut meshes {
             for vertex in &mut mesh.vertices {
                 vertex.colour = [linear(*r), linear(*g), linear(*b), 1.0];

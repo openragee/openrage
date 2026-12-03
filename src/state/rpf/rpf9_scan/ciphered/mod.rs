@@ -6,15 +6,19 @@ use super::*;
 /// The payload a decrypted, inflated body opens as: a PSO or RBF through the metadata reader, text
 /// as text, else its bytes under the reason none reads them. A headerless body (a compiled script, a
 /// texture) is kept as bytes, never decoded as Latin-1 text the way a `.bin` path otherwise would be.
-fn decrypted_payload(path: &Path, bytes: Vec<u8>) -> DocPayload {
+fn decrypted_payload(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    path: &Path,
+    bytes: Vec<u8>,
+) -> DocPayload {
     if bytes.starts_with(b"PSIN") || bytes.starts_with(b"RBF0") {
-        return DocPayload::Meta(MetaDocument::from_bytes(bytes));
+        return DocPayload::Meta(MetaDocument::from_bytes_with(bytes, gta6.install.clone()));
     }
     if crate::state::document_io::is_text(&bytes) {
         return super::gta6_data_xml::payload(path, bytes);
     }
     // A program the decompiler reads opens as its source; the listing takes one only it reads.
-    if let Some(script) = crate::state::document::gta6_script::sniffed(&bytes) {
+    if let Some(script) = crate::state::document::gta6_script::sniffed(&gta6.script, &bytes) {
         return script;
     }
     if let Some(listing) = gta6_script_view::script_payload(&bytes) {
@@ -83,6 +87,7 @@ pub(crate) fn decipher_entry(
 /// body takes, so it shows in the view a clear open of it shows; everything else inflates those
 /// same bytes (no second decipher) and opens by their head.
 pub(super) fn ciphered_payload(
+    gta6: &crate::state::gta6::session::Gta6Session,
     path: &Path,
     archive: &Path,
     req: CipheredRequest,
@@ -94,13 +99,13 @@ pub(super) fn ciphered_payload(
     let stored = mount
         .read_entry_deciphered_stored(&mut file, entry, &keys)
         .map_err(|e| e.to_string())?;
-    if let Some(payload) = ciphered_resource(path, archive, &stored) {
+    if let Some(payload) = ciphered_resource(gta6, path, archive, &stored) {
         return Ok(payload);
     }
     let bytes = mount
         .inflate_deciphered_stored(&stored, entry)
         .map_err(|e| e.to_string())?;
-    Ok(decrypted_payload(path, bytes))
+    Ok(decrypted_payload(gta6, path, bytes))
 }
 
 /// Load the GTA VI key snapshot and mount the archive whose header is at `base` in the file at
@@ -125,7 +130,12 @@ fn mount_ciphered(
 /// A content-ciphered entry's deciphered STORED bytes opened as a headerless RSC8 resource of
 /// `archive`, through [`body_payload`], the step a clear body takes. `None` when they are none — PSO,
 /// RBF and text, whose reader's head is not a block map — so the caller inflates and opens them.
-fn ciphered_resource(path: &Path, archive: &Path, stored: &[u8]) -> Option<DocPayload> {
+fn ciphered_resource(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    path: &Path,
+    archive: &Path,
+    stored: &[u8],
+) -> Option<DocPayload> {
     if !starts_stored_rpf9_resource(stored, or_io::gta6::anim::RSC8_VERSION) {
         return None;
     }
@@ -138,7 +148,7 @@ fn ciphered_resource(path: &Path, archive: &Path, stored: &[u8]) -> Option<DocPa
     };
     // No origin is recorded: the deciphered buffer's offset is 0, not the entry's place in the
     // archive, so the inspector would print a misleading `Offset 0x0`.
-    body_payload(path, archive, find, bytes).ok()
+    body_payload(gta6, path, archive, find, bytes).ok()
 }
 
 /// [`read_rpf9_body`] over deciphered stored bytes at offset 0, trimming the trailing pad a lone

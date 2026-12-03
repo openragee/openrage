@@ -82,6 +82,7 @@ pub struct MetaDocument {
     pub gta6_untyped: Option<String>,
     /// The elements of a GTA VI data XML its library does not type, counted when its text is read.
     pub gta6_untyped_elements: usize,
+    install: crate::state::gta6::install::InstallSession,
 }
 
 /// GTA VI's library where `gta6` and one is installed, else the default.
@@ -92,6 +93,13 @@ fn library_for(gta6: bool) -> &'static or_io::meta::SchemaLibrary {
 
 impl MetaDocument {
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self::from_bytes_with(bytes, Default::default())
+    }
+
+    pub(crate) fn from_bytes_with(
+        bytes: Vec<u8>,
+        install: crate::state::gta6::install::InstallSession,
+    ) -> Self {
         use or_io::meta::binary::ContainerLayout;
         let parse_result = or_io::meta::MetaDocument::parse(meta_schema(), bytes.clone());
         let layout = parse_result.as_ref().ok().and_then(|d| d.layout.as_ref());
@@ -101,7 +109,7 @@ impl MetaDocument {
             }
             _ => DocumentStrings::default(),
         };
-        Self::from_parse(bytes, parse_result, strings)
+        Self::from_parse(bytes, parse_result, strings, install)
     }
 
     /// GTA VI data XML `bytes` as `instance` read through GTA VI's library, which lacks `untyped`.
@@ -118,7 +126,12 @@ impl MetaDocument {
             source_format: or_io::meta::SourceFormat::Xml,
         };
         let elements = or_io::meta::instance::parser::member_counts(&parsed.instance).1;
-        let doc = Self::from_parse(bytes, Ok(parsed), DocumentStrings::default());
+        let doc = Self::from_parse(
+            bytes,
+            Ok(parsed),
+            DocumentStrings::default(),
+            Default::default(),
+        );
         Self {
             gta6_library: true,
             gta6_untyped: untyped,
@@ -133,7 +146,16 @@ impl MetaDocument {
     }
 
     /// A GTA VI headerless RBM resource, from its virtual and its physical section.
+    #[cfg(test)]
     pub fn from_gta_vi_headerless(virtual_section: &[u8], physical: &[u8]) -> Result<Self, String> {
+        Self::from_gta_vi_headerless_with(virtual_section, physical, Default::default())
+    }
+
+    pub(crate) fn from_gta_vi_headerless_with(
+        virtual_section: &[u8],
+        physical: &[u8],
+        install: crate::state::gta6::install::InstallSession,
+    ) -> Result<Self, String> {
         // The names of GTA VI's snapshot are installed by the first ask for the schema.
         meta_schema();
         let (instance, layout) = or_io::meta::binary::rbm::gta6::open(virtual_section, physical)
@@ -149,6 +171,7 @@ impl MetaDocument {
             virtual_section.to_vec(),
             Ok(parsed),
             DocumentStrings::default(),
+            install,
         ))
     }
 
@@ -156,6 +179,7 @@ impl MetaDocument {
         bytes: Vec<u8>,
         parse_result: or_io::meta::Result<or_io::meta::MetaDocument>,
         strings: DocumentStrings,
+        install: crate::state::gta6::install::InstallSession,
     ) -> Self {
         let (parsed, parse_error, source_format, layout) = match parse_result {
             Ok(parsed_doc) => (
@@ -179,7 +203,8 @@ impl MetaDocument {
         let text_bytes = match (&parsed, source_format) {
             (Some(p), fmt) if fmt.is_binary() => or_io::meta::write_meta(&p.instance)
                 .map(|s| {
-                    super::gta6_meta_names::shown_xml(s, layout.as_ref(), &strings).into_bytes()
+                    super::gta6_meta_names::shown_xml(&install, s, layout.as_ref(), &strings)
+                        .into_bytes()
                 })
                 .unwrap_or_else(|_| bytes.clone()),
             _ => bytes.clone(),
@@ -201,6 +226,7 @@ impl MetaDocument {
             gta6_library: false,
             gta6_untyped: None,
             gta6_untyped_elements: 0,
+            install,
         }
     }
 
@@ -224,6 +250,7 @@ impl MetaDocument {
             gta6_library: false,
             gta6_untyped: None,
             gta6_untyped_elements: 0,
+            install: Default::default(),
         }
     }
 
@@ -309,7 +336,12 @@ impl MetaDocument {
                 .as_ref()
                 .map(|p| or_io::meta::write_meta(&p.instance).unwrap_or_default())
                 .unwrap_or_default();
-            let shown = super::gta6_meta_names::shown_xml(xml, self.layout.as_ref(), &self.strings);
+            let shown = super::gta6_meta_names::shown_xml(
+                &self.install,
+                xml,
+                self.layout.as_ref(),
+                &self.strings,
+            );
             shown.into_bytes()
         });
         self.text = TextDocument::decode(&xml);

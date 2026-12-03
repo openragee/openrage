@@ -218,8 +218,8 @@ fn embedded<'a>(
 ) -> Option<(&'a Document, textures::Texture<'a>)> {
     let doc = subject(state, from)?;
     let texture = match from {
-        Some(source) => texture_embedded_in(&doc.payload, source.entry, name)?,
-        None => textures::texture_named(&doc.payload, selection, name)?,
+        Some(source) => texture_embedded_in(&state.gta6, &doc.payload, source.entry, name)?,
+        None => textures::texture_named(&state.gta6, &doc.payload, selection, name)?,
     };
     Some((doc, texture))
 }
@@ -420,7 +420,7 @@ fn rank_candidates(state: &AppState, from: Option<MeshSource>, name: &str) -> Ve
         .documents
         .iter()
         .enumerate()
-        .filter(|(_, doc)| holds(active, doc, name))
+        .filter(|(_, doc)| holds(&state.gta6.ttpf, active, doc, name))
         .filter_map(|(index, doc)| {
             let pin_index = pins.iter().position(|id| *id == doc.id);
             let attach_index = state
@@ -470,10 +470,16 @@ fn rank_candidates(state: &AppState, from: Option<MeshSource>, name: &str) -> Ve
     out
 }
 
-fn holds(asker: Option<&Document>, doc: &Document, name: &str) -> bool {
+fn holds(
+    ttpf: &super::ttpf_document::TtpfSession,
+    asker: Option<&Document>,
+    doc: &Document,
+    name: &str,
+) -> bool {
     // ⚠ A scanned GTA VI dictionary reads as a Legacy one, and serves only a GTA VI asker.
     let gta6 = super::ttpf_document::is_gta_vi;
-    if gta6(Some(doc)) && (!gta6(asker) || super::ttpf_document::refused(doc, name).is_some()) {
+    if gta6(Some(doc)) && (!gta6(asker) || super::ttpf_document::refused(ttpf, doc, name).is_some())
+    {
         return false;
     }
     match &doc.payload {

@@ -393,7 +393,8 @@ mod tests {
                         1 => {
                             leave(&path, &place, start, rpf9_table::keys, None);
                             assert!(read(&path, &disk, offset).is_none());
-                            if read_body(&path, &disk, offset).is_err() {
+                            let gta6 = crate::state::gta6::session::Gta6Session::default();
+                            if read_body(&gta6, &path, &disk, offset).is_err() {
                                 continue;
                             }
                             let stated = nested.map_or(0, |n| n.stored_size());
@@ -416,7 +417,8 @@ mod tests {
                     }
                     // The read works, so the open does.
                     leave(&path, &place, start, rpf9_table::keys, None);
-                    if let Err(e) = read_body(&path, &disk, offset) {
+                    let gta6 = crate::state::gta6::session::Gta6Session::default();
+                    if let Err(e) = read_body(&gta6, &path, &disk, offset) {
                         panic!("{}: row {} opens: {e}", disk.display(), entry.index);
                     }
                     left[shape] = false;

@@ -158,7 +158,11 @@ fn canonical_game_for_container(family: or_title::ContainerFamily) -> or_title::
 /// The stem a GTA VI drawable or fragment body stated for `node` on open, where `(archive, offset)`
 /// gave [`crate::state::gta6_learned_names::lookup`] one; `None` for a row of any other archive
 /// or a row whose body never opened.
-pub(super) fn learned_name_for(session: &RpfEditSession, node: &RpfSessionNode) -> Option<String> {
+pub(super) fn learned_name_for(
+    install: &crate::state::gta6::install::InstallSession,
+    session: &RpfEditSession,
+    node: &RpfSessionNode,
+) -> Option<String> {
     let (archive_id, entry_index) = match &node.backing {
         RpfNodeBacking::ArchiveFile {
             archive_id,
@@ -169,7 +173,7 @@ pub(super) fn learned_name_for(session: &RpfEditSession, node: &RpfSessionNode) 
     };
     let archive = &session.archive(archive_id)?.archive;
     let place = archive.rpf9_place(entry_index)?;
-    crate::state::gta6_learned_names::lookup(&place.file, place.offset)
+    crate::state::gta6_learned_names::lookup(install, &place.file, place.offset)
 }
 
 /// The dimmed words after a file row's name: its kind where its archive's table names one, then its size.
@@ -443,7 +447,7 @@ pub(super) fn draw_row(
                 // where its row's name was never resolved; `None` for any other row.
                 let learned = kind
                     .filter(|_| node.name.starts_with("hash_"))
-                    .and_then(|_| learned_name_for(&rpf.session, &node));
+                    .and_then(|_| learned_name_for(&state.gta6.install, &rpf.session, &node));
                 // The platform letter rows of this archive read under, so a Windows-form name
                 // the vocabulary ships (`n01.ybn`) renders as `.zbn` on an Xbox Series archive.
                 let letter = platform_letter_for(state, &rpf.session, &node);

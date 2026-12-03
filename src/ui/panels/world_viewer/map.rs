@@ -449,10 +449,14 @@ pub fn draw(ui: &mut egui::Ui, overview: &mut Overview, viewer: &mut Viewer) {
 }
 
 /// Where the camera stands, in words: the map under it where the vocabulary names one, how high over the ground and which way it looks.
-pub fn place_words(overview: &mut Overview, viewer: &Viewer) -> String {
+pub(crate) fn place_words(
+    install: &crate::state::gta6::install::InstallSession,
+    overview: &mut Overview,
+    viewer: &Viewer,
+) -> String {
     let camera = &viewer.camera;
     let point = camera.position.truncate();
-    let vocabulary = crate::state::gta6_names::vocabulary();
+    let vocabulary = crate::state::gta6_names::vocabulary(install);
     let named_with = Arc::as_ptr(&vocabulary) as usize;
     // ⚠ The name is a pass over every map at rest: it is looked for again only once the camera moved or the vocabulary changed.
     let fresh =

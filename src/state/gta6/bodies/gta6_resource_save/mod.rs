@@ -36,8 +36,9 @@ pub enum EditedSave {
 /// The audio container row's `edited_sections`: the container laid in its extents, else rewritten.
 pub(in crate::state) fn edited_awc(
     doc: &crate::state::Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
 ) -> Option<Result<EditedSave, String>> {
-    awc_in_extent::edited(doc)
+    awc_in_extent::edited(doc, gta6)
 }
 
 /// A row's `edited_sections` of the sections a payload holds edited.
@@ -62,7 +63,7 @@ impl AppState {
         doc: DocumentId,
     ) -> Option<Result<EditedSave, String>> {
         let doc = self.document(doc)?;
-        (crate::state::capabilities::for_payload(&doc.payload)?.edited_sections?)(doc)
+        (crate::state::capabilities::for_payload(&doc.payload)?.edited_sections?)(doc, &self.gta6)
     }
 
     /// `name` in `dest`, the edits of `doc` written as a loose resource on a worker; `None` while
@@ -76,8 +77,9 @@ impl AppState {
     ) -> Option<bool> {
         let edited = self.edited_sections(doc)?;
         // The neighbouring bodies whose links an edit of a scanned cell renumbered.
-        let beside = (self.document(doc))
-            .map_or(Vec::new(), crate::state::gta6_navmesh_delete::links::beside);
+        let beside = (self.document(doc)).map_or(Vec::new(), |doc| {
+            crate::state::gta6_navmesh_delete::links::beside(&self.gta6.physics, doc)
+        });
         Some(self.start_edited_save(edited, dest, name, reads, beside))
     }
 
@@ -156,7 +158,12 @@ impl AppState {
             crate::state::DocPayload::Gta6Text(text) if gxt2 => {
                 (text.to_gxt2()).map(|bytes| ExtractItem::bytes(name.clone(), bytes))
             }
-            _ => Ok(ExtractItem::scanned(name.clone(), archive.clone(), offset)),
+            _ => Ok(ExtractItem::scanned(
+                name.clone(),
+                archive.clone(),
+                offset,
+                self.gta6.install.clone(),
+            )),
         };
         let item = match item {
             Ok(item) => item,
@@ -286,12 +293,15 @@ pub(in crate::state) mod tests {
     }
 
     /// The sections a test holds, else the drawable's materials edited in place.
-    pub(in crate::state) fn held(doc: &Document) -> Option<Result<EditedSave, String>> {
+    pub(in crate::state) fn held(
+        doc: &Document,
+        gta6: &crate::state::gta6::session::Gta6Session,
+    ) -> Option<Result<EditedSave, String>> {
         let DocPayload::Gta6Drawable(_) = doc.payload else {
             return None;
         };
         let sections = HELD.with(|held| held.borrow().clone());
-        let edited = || crate::state::gta6_gltf_import::edited_save(doc);
+        let edited = || crate::state::gta6_gltf_import::edited_save(doc, gta6);
         super::held(sections.map(Ok)).or_else(edited)
     }
 

@@ -23,22 +23,32 @@ use super::edit_history::Change;
 use super::texture_edit::TextureEdit;
 use super::textures::{self, Texture, TextureSource};
 
-/// Names whose 64-bit hash may key a pack's texture: each texture dictionary's the app has read,
-/// each one the user typed that a pack's key matched, and each the naming rules gave for a key.
-// ponytail: one list for the whole app, which no view empties.
-static NAMES: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
+type RefusedTextures = BTreeMap<PathBuf, Vec<(String, String)>>;
 
-fn names() -> std::sync::MutexGuard<'static, BTreeMap<u64, String>> {
-    NAMES
+#[derive(Clone, Default)]
+pub(crate) struct TtpfSession {
+    names: Arc<Mutex<BTreeMap<u64, String>>>,
+    decodes: Arc<Mutex<BTreeMap<(PathBuf, usize), Decode>>>,
+    refused: Arc<Mutex<RefusedTextures>>,
+    shown: Arc<Mutex<BTreeMap<(PathBuf, String), u32>>>,
+    pub(crate) calibration: calibration::CalibrationState,
+}
+
+fn names(ttpf: &TtpfSession) -> std::sync::MutexGuard<'_, BTreeMap<u64, String>> {
+    ttpf.names
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The name the app has learned for a texture key, else the one the kept vocabulary holds for it.
 // ⚠ What a harvest learns lasts a session, and the vocabulary it keeps is what names a key after it.
-pub(crate) fn known_name(key: u64) -> Option<String> {
-    let learned = names().get(&key).cloned();
-    named_by(learned, &super::gta6_names::vocabulary(), key)
+pub(crate) fn known_name(
+    ttpf: &TtpfSession,
+    install: &crate::state::gta6::install::InstallSession,
+    key: u64,
+) -> Option<String> {
+    let learned = names(ttpf).get(&key).cloned();
+    named_by(learned, &super::gta6_names::vocabulary(install), key)
 }
 
 pub(super) fn named_by(
@@ -50,24 +60,19 @@ pub(super) fn named_by(
 }
 
 /// How many texture names the app has learned.
-pub(crate) fn names_known() -> usize {
-    names().len()
+pub(crate) fn names_known(ttpf: &TtpfSession) -> usize {
+    names(ttpf).len()
 }
 
-/// How each texture read was rebuilt from its bodies through the BCPack coder, by its pack's
-/// file and its index: a worker's copy of a document reads for the one that is shown.
-// ponytail: one map for the whole app, which a calibration that ends empties.
-static DECODES: Mutex<BTreeMap<(PathBuf, usize), Decode>> = Mutex::new(BTreeMap::new());
-
-fn decodes() -> std::sync::MutexGuard<'static, BTreeMap<(PathBuf, usize), Decode>> {
-    DECODES
+fn decodes(ttpf: &TtpfSession) -> std::sync::MutexGuard<'_, BTreeMap<(PathBuf, usize), Decode>> {
+    ttpf.decodes
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Forget how every texture was rebuilt, as a calibration that ended changes it.
-pub(super) fn forget_decodes() {
-    decodes().clear();
+pub(super) fn forget_decodes(ttpf: &TtpfSession) {
+    decodes(ttpf).clear();
 }
 
 /// Where the BCPack coder's tables fitted on this machine are kept.
@@ -93,6 +98,8 @@ pub struct TtpfDocument {
     /// The texture each key on disk keys.
     keys: HashMap<u64, usize>,
     read: Mutex<Read>,
+    ttpf: TtpfSession,
+    install: crate::state::gta6::install::InstallSession,
 }
 
 /// What reading has found, so a frame that asks again reads nothing from disk.
@@ -107,7 +114,16 @@ struct Read {
 
 impl TtpfDocument {
     /// Reads the pack's header, table and directory, and no body.
+    #[cfg(test)]
     pub fn open(path: &std::path::Path) -> Result<Self, String> {
+        Self::open_with(path, Default::default(), Default::default())
+    }
+
+    pub(crate) fn open_with(
+        path: &std::path::Path,
+        ttpf: TtpfSession,
+        install: crate::state::gta6::install::InstallSession,
+    ) -> Result<Self, String> {
         let mut pack = TexturePack::open(path).map_err(|e| e.to_string())?;
         // A body that does not decode exactly is drawn through a calibration that read the pack.
         calibrate(&mut pack);
@@ -119,6 +135,8 @@ impl TtpfDocument {
             pack,
             keys,
             read: Mutex::default(),
+            ttpf,
+            install,
         })
     }
 
@@ -127,17 +145,18 @@ impl TtpfDocument {
         let Some(entry) = (self.pack.entries.get(index)).filter(|e| e.on_disk && e.key != 0) else {
             return format!("#{index}");
         };
-        known_name(entry.key).unwrap_or_else(|| format!("hash_{:016X}", entry.key))
+        known_name(&self.ttpf, &self.install, entry.key)
+            .unwrap_or_else(|| format!("hash_{:016X}", entry.key))
     }
 
     /// What texture `index` is used by, where no name is known for it and a model of an archive
     /// harvested names its key: what its tile and its row say beside the hash.
     pub fn use_label(&self, index: usize) -> Option<String> {
         let entry = (self.pack.entries.get(index)).filter(|e| e.on_disk && e.key != 0)?;
-        if known_name(entry.key).is_some() {
+        if known_name(&self.ttpf, &self.install, entry.key).is_some() {
             return None;
         }
-        super::gta6_names::texture_use_label(entry.key)
+        super::gta6_names::texture_use_label(&self.install, entry.key)
     }
 
     /// The texture [`Self::name`] names, or whose key a name of the user's hashes to.
@@ -156,7 +175,7 @@ impl TtpfDocument {
     pub fn learn(&self, name: &str) -> Option<usize> {
         let key = name_hash64(name.as_bytes());
         let index = self.keys.get(&key).copied()?;
-        names().insert(key, name.to_string());
+        names(&self.ttpf).insert(key, name.to_string());
         Some(index)
     }
 
@@ -194,7 +213,7 @@ impl TtpfDocument {
             return Err(why.clone());
         }
         let noted = self.pack.texture_noted(index).map(|(texture, how)| {
-            decodes().insert((self.pack.path().to_path_buf(), index), how);
+            decodes(&self.ttpf).insert((self.pack.path().to_path_buf(), index), how);
             self.keep_against(&how);
             texture
         });
@@ -221,7 +240,7 @@ impl TtpfDocument {
         let path = self.pack.path().to_path_buf();
         let of_the_pack = (path.clone(), 0)..=(path, usize::MAX);
         let mut all = Decode::default();
-        for (_, how) in decodes().range(of_the_pack) {
+        for (_, how) in decodes(&self.ttpf).range(of_the_pack) {
             all.add(*how);
         }
         all
@@ -248,7 +267,7 @@ impl TtpfDocument {
 
     /// How texture `index` was rebuilt and what its read may be called, once it has been read.
     fn reading(&self, index: usize) -> Option<(Decode, Reading)> {
-        let read = decodes()
+        let read = decodes(&self.ttpf)
             .get(&(self.pack.path().to_path_buf(), index))
             .copied();
         read.map(|how| (how, how.reading(self.standing())))
@@ -446,6 +465,8 @@ impl Clone for TtpfDocument {
             pack: self.pack.clone(),
             keys: self.keys.clone(),
             read: Mutex::default(),
+            ttpf: self.ttpf.clone(),
+            install: self.install.clone(),
         }
     }
 }
@@ -637,14 +658,17 @@ pub(super) fn texture_naming_work(
 }
 
 /// Keep the name the texture naming rules give a key of `keys` from a drawable's `name`; how many it named.
-pub(super) fn learn_rule_names(name: &str, keys: &HashSet<u64>) -> usize {
+pub(super) fn learn_rule_names(ttpf: &TtpfSession, name: &str, keys: &HashSet<u64>) -> usize {
     let found = name_keys([name], keys);
-    learn_named(found.into_iter().map(|(key, (name, _))| (key, name)))
+    learn_named(ttpf, found.into_iter().map(|(key, (name, _))| (key, name)))
 }
 
 /// Keep each name of `found` for its key where no name is known for it; how many it named.
-pub(super) fn learn_named(found: impl IntoIterator<Item = (u64, String)>) -> usize {
-    let mut known = names();
+pub(super) fn learn_named(
+    ttpf: &TtpfSession,
+    found: impl IntoIterator<Item = (u64, String)>,
+) -> usize {
+    let mut known = names(ttpf);
     let mut named = 0;
     for (key, name) in found {
         if let std::collections::btree_map::Entry::Vacant(at) = known.entry(key) {
@@ -656,8 +680,8 @@ pub(super) fn learn_named(found: impl IntoIterator<Item = (u64, String)>) -> usi
 }
 
 /// Keep the name of each texture of `dict`, which a pack's or a drawable's 64-bit key may hash.
-pub(super) fn learn_names(dict: &Dictionary) {
-    let mut known = names();
+pub(super) fn learn_names(ttpf: &TtpfSession, dict: &Dictionary) {
+    let mut known = names(ttpf);
     for (_, entry) in &dict.entries {
         if let Ok(Entry::Texture(t)) = entry {
             known.insert(name_hash64(t.name.as_bytes()), t.name.clone());
@@ -665,19 +689,17 @@ pub(super) fn learn_names(dict: &Dictionary) {
     }
 }
 
-/// Why each texture of a scanned dictionary does not read, by the dictionary's path.
-// ponytail: one list for the whole app, which no close empties.
-static REFUSED: Mutex<BTreeMap<PathBuf, Vec<(String, String)>>> = Mutex::new(BTreeMap::new());
-
-fn refused_lists() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, Vec<(String, String)>>> {
-    REFUSED
+fn refused_lists(
+    ttpf: &TtpfSession,
+) -> std::sync::MutexGuard<'_, BTreeMap<PathBuf, Vec<(String, String)>>> {
+    ttpf.refused
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Why the texture `name` of the scanned dictionary `doc` is does not read; `None` for one that reads, or another document.
-pub(crate) fn refused(doc: &Document, name: &str) -> Option<String> {
-    let lists = refused_lists();
+pub(crate) fn refused(ttpf: &TtpfSession, doc: &Document, name: &str) -> Option<String> {
+    let lists = refused_lists(ttpf);
     let list = lists.get(doc.path.as_deref()?)?;
     (list.iter())
         .find(|(refused, _)| refused.eq_ignore_ascii_case(name))
@@ -691,9 +713,13 @@ pub(super) const VOLUME_IMAGE: u8 = 3;
 /// texture that reads, and each that does not as its name with no pixels, its reason kept for
 /// [`refused`]. `None` where an entry is no texture or none reads, which opens as the facts its
 /// reader reads.
-pub(super) fn scanned_textures(path: &Path, dict: Dictionary) -> Option<DocPayload> {
-    learn_names(&dict);
-    refused_lists().remove(path);
+pub(super) fn scanned_textures(
+    ttpf: &TtpfSession,
+    path: &Path,
+    dict: Dictionary,
+) -> Option<DocPayload> {
+    learn_names(ttpf, &dict);
+    refused_lists(ttpf).remove(path);
     let mut dictionary = PgDictionary::<GrcTexture>::default();
     let mut refused = Vec::new();
     for (code, entry) in dict.entries {
@@ -747,7 +773,7 @@ pub(super) fn scanned_textures(path: &Path, dict: Dictionary) -> Option<DocPaylo
         return None;
     }
     if !refused.is_empty() {
-        refused_lists().insert(path.to_path_buf(), refused);
+        refused_lists(ttpf).insert(path.to_path_buf(), refused);
     }
     Some(DocPayload::Resource(or_io::Asset::TextureDict(dictionary)))
 }
@@ -766,30 +792,26 @@ pub(crate) fn scanned_slices(doc: &Document, texture: &GrcTexture) -> u32 {
     }
 }
 
-/// The slice of each scanned dictionary's texture the preview shows, by the dictionary's path and the texture's name.
-// ponytail: one map for the whole app, which no close empties; an entry is a path and a name.
-static SHOWN: Mutex<BTreeMap<(PathBuf, String), u32>> = Mutex::new(BTreeMap::new());
-
-fn shown() -> std::sync::MutexGuard<'static, BTreeMap<(PathBuf, String), u32>> {
-    SHOWN
+fn shown(ttpf: &TtpfSession) -> std::sync::MutexGuard<'_, BTreeMap<(PathBuf, String), u32>> {
+    ttpf.shown
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Have slice `slice` of the texture `name` of the scanned dictionary `doc` be the one a replacement takes.
-pub(crate) fn show_scanned_slice(doc: &Document, name: &str, slice: u32) {
+pub(crate) fn show_scanned_slice(ttpf: &TtpfSession, doc: &Document, name: &str, slice: u32) {
     if let Some(path) = doc.path.clone() {
-        shown().insert((path, name.to_ascii_lowercase()), slice);
+        shown(ttpf).insert((path, name.to_ascii_lowercase()), slice);
     }
 }
 
 /// The slice of that texture the preview shows: 0 until it shows another.
-pub(crate) fn shown_scanned_slice(doc: &Document, name: &str) -> u32 {
+pub(crate) fn shown_scanned_slice(ttpf: &TtpfSession, doc: &Document, name: &str) -> u32 {
     let Some(path) = doc.path.clone() else {
         return 0;
     };
     let key = (path, name.to_ascii_lowercase());
-    shown().get(&key).copied().unwrap_or(0)
+    shown(ttpf).get(&key).copied().unwrap_or(0)
 }
 
 /// Slice `slice` of `slices` of such a texture, as a texture of one slice.

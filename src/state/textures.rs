@@ -165,6 +165,8 @@ pub fn textures_in(payload: &DocPayload, selection: Option<SelectionKey>) -> Tex
     }
 }
 
+pub(crate) use super::gta6_textures::textures_in_with;
+
 pub fn texture_for_selection(payload: &DocPayload, selection: SelectionKey) -> TextureResolution {
     match capabilities::for_payload(payload).and_then(|row| row.texture_for_selection) {
         Some(resolve) => resolve(payload, selection),
@@ -181,11 +183,12 @@ pub fn texture_at<'p>(
 }
 
 pub fn texture_named<'p>(
+    gta6: &super::gta6::session::Gta6Session,
     payload: &'p DocPayload,
     selection: Option<SelectionKey>,
     name: &str,
 ) -> Option<Texture<'p>> {
-    (capabilities::for_payload(payload)?.texture_named?)(payload, selection, name)
+    (capabilities::for_payload(payload)?.texture_named?)(gta6, payload, selection, name)
 }
 
 pub use super::gta6_textures::{open_pack_entry, resolved_for_gta6, sized_for_gta6};
@@ -888,13 +891,12 @@ pub(crate) mod rows {
                     .find(|t| T::texture_name(t) == name);
                 found.filter(|t| T::decodes(t)).map(|t| T::wrap(t))
             }
-            if source
-                != (TextureSource::Entry {
-                    hash: FRAGMENT_ENTRY_HASH,
-                })
-            {
+            let TextureSource::Entry {
+                hash: FRAGMENT_ENTRY_HASH,
+            } = source
+            else {
                 return None;
-            }
+            };
             match payload {
                 DocPayload::Resource(or_io::Asset::Fragment(frag)) => in_fragment(frag, name),
                 DocPayload::Resource(or_io::Asset::FragmentGen9(frag)) => in_fragment(frag, name),
@@ -924,11 +926,8 @@ pub(crate) mod rows {
             let (DocPayload::Ttpf(ttpf), TextureSource::Document) = (payload, source) else {
                 return None;
             };
-            let index = ttpf.index_of(name)?;
-            let texture = ttpf.texture(index).ok()?;
-            Some(Texture::Owned(Cow::Owned(gen8::GrcTexture::clone(
-                &texture,
-            ))))
+            let texture = ttpf.texture(ttpf.index_of(name)?).ok()?;
+            Some(Texture::Owned(Cow::Owned((*texture).clone())))
         }
     }
 
@@ -944,6 +943,7 @@ pub(crate) mod rows {
         }
 
         pub(crate) fn ydr<'p>(
+            _gta6: &crate::state::gta6::session::Gta6Session,
             payload: &'p DocPayload,
             _selection: Option<SelectionKey>,
             name: &str,
@@ -956,6 +956,7 @@ pub(crate) mod rows {
         }
 
         pub(crate) fn ydd<'p>(
+            _gta6: &crate::state::gta6::session::Gta6Session,
             payload: &'p DocPayload,
             selection: Option<SelectionKey>,
             name: &str,
@@ -973,6 +974,7 @@ pub(crate) mod rows {
         }
 
         pub(crate) fn yft<'p>(
+            _gta6: &crate::state::gta6::session::Gta6Session,
             payload: &'p DocPayload,
             _selection: Option<SelectionKey>,
             name: &str,
@@ -989,6 +991,7 @@ pub(crate) mod rows {
         }
 
         pub(crate) fn ypt<'p>(
+            _gta6: &crate::state::gta6::session::Gta6Session,
             payload: &'p DocPayload,
             selection: Option<SelectionKey>,
             name: &str,

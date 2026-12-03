@@ -257,7 +257,11 @@ fn label_done(label: &str, settled: &HashSet<Kind>) -> bool {
 }
 
 /// The kind the document `doc`, opened from a row labelled `label`, is; `None` for any other.
-fn kind_of(doc: &Document, label: &str) -> Option<Kind> {
+fn kind_of(
+    doc: &Document,
+    label: &str,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Kind> {
     let path = doc.path.as_deref()?;
     Some(match &doc.payload {
         DocPayload::Gta6Text(_) => "text table",
@@ -285,12 +289,12 @@ fn kind_of(doc: &Document, label: &str) -> Option<Kind> {
             "texture dictionary"
         }
         DocPayload::Resource(or_io::Asset::NavMesh(_))
-            if crate::state::gta6_navmesh::scanned_cell(path).is_some() =>
+            if crate::state::gta6_navmesh::scanned_cell(&gta6.physics, path).is_some() =>
         {
             "navigation mesh"
         }
         DocPayload::Resource(or_io::Asset::Particles(_))
-            if crate::state::gta6_particles::scanned_lines(path).is_some() =>
+            if crate::state::gta6_particles::scanned_lines(&gta6.particles, path).is_some() =>
         {
             "particles"
         }
@@ -629,7 +633,7 @@ fn attempt(
             .map(|r| r.entry_id)
             == Some(c.node)
     })?;
-    let (doc, kind) = (doc.id, kind_of(doc, &c.label)?);
+    let (doc, kind) = (doc.id, kind_of(doc, &c.label, &state.gta6)?);
     let (line, edit) = line_for(kind, settled)?;
     let failed = |why: String| Some((line, Ended::Failed(why)));
     state.toasts.clear();

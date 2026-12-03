@@ -15,7 +15,10 @@ pub type Write = dyn Fn() -> Result<Vec<u8>, String> + Send + Sync;
 
 /// The height map row's `edited_sections` where `document` is an edited height map a GTA VI scan
 /// found; `None` for any other.
-pub(in crate::state) fn edited(document: &Document) -> Option<Result<EditedSave, String>> {
+pub(in crate::state) fn edited(
+    document: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
     let DocPayload::HeightMap(grid) = &document.payload else {
         return None;
     };
@@ -24,8 +27,9 @@ pub(in crate::state) fn edited(document: &Document) -> Option<Result<EditedSave,
     }
     let (archive, offset) = crate::state::rpf9_scan::scanned_body(document.path.as_deref()?)?;
     let (archive, grid) = (archive.to_path_buf(), grid.clone());
+    let install = gta6.install.clone();
     let write: Arc<Write> = Arc::new(move || {
-        let stored = crate::state::rpf9_scan::extracted_body(&archive, offset)?;
+        let stored = crate::state::rpf9_scan::extracted_body(&install, &archive, offset)?;
         if OtherBody::of(&stored, stored.len() as u64) == Some(OtherBody::HeightGrid) {
             let mut body = Gta6HeightGrid::open(&stored).map_err(|e| e.to_string())?;
             body.set_height_map(&grid).map_err(|e| e.to_string())?;

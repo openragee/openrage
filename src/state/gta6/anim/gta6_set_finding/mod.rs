@@ -11,6 +11,7 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ZlibRun};
 use or_io::gta6::anim::{AnimResource, RootKind};
 use or_job::{Cancel, Progress};
 
+use super::AnimSession;
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf9_scan::{scanned_body, view_of, Row, View};
 use crate::state::{AppState, DocPayload, DocumentId};
@@ -18,17 +19,21 @@ use crate::state::{AppState, DocPayload, DocumentId};
 /// The bytes a body is read to: more than any lone set was measured to hold.
 const BODY_LIMIT: u64 = 256 << 20;
 
-/// The sets found so far, by the archive searched and their root key, for as long as the app runs.
+/// The sets found so far, by the archive searched and their root key, for this session.
 type Found = BTreeMap<PathBuf, BTreeMap<u32, Arc<AnimResource>>>;
 
-fn found() -> MutexGuard<'static, Found> {
-    static FOUND: Mutex<Found> = Mutex::new(BTreeMap::new());
-    FOUND.lock().unwrap_or_else(|p| p.into_inner())
+#[derive(Clone, Default)]
+pub(super) struct SetsCache(Arc<Mutex<Found>>);
+
+impl SetsCache {
+    fn lock(&self) -> MutexGuard<'_, Found> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
 /// The lone animation set of root key `key` a search of `archive` found, if one did.
-pub(crate) fn found_set(archive: &Path, key: u32) -> Option<Arc<AnimResource>> {
-    found().get(archive)?.get(&key).cloned()
+pub(crate) fn found_set(anim: &AnimSession, archive: &Path, key: u32) -> Option<Arc<AnimResource>> {
+    anim.sets.lock().get(archive)?.get(&key).cloned()
 }
 
 /// How a search ended.
@@ -48,7 +53,12 @@ pub(in crate::state) struct SetFinding {
 
 impl SetFinding {
     /// Read the bodies at `offsets` of `archive` until each set of `wanted` is found, on a worker.
-    fn start(archive: PathBuf, offsets: Vec<u64>, mut wanted: HashSet<u32>) -> Self {
+    fn start(
+        sets: SetsCache,
+        archive: PathBuf,
+        offsets: Vec<u64>,
+        mut wanted: HashSet<u32>,
+    ) -> Self {
         let finding = Self {
             cancel: Cancel::new(),
             progress: Progress::new(),
@@ -77,7 +87,7 @@ impl SetFinding {
                             progress.reached(done as u64, offsets.len() as u64);
                             if let Some(set) = set_at(&file, *offset, &wanted) {
                                 wanted.remove(&set.key);
-                                (found().entry(archive.clone()).or_default())
+                                (sets.lock().entry(archive.clone()).or_default())
                                     .insert(set.key, Arc::new(set));
                             }
                         }
@@ -155,7 +165,7 @@ impl AppState {
             .map(|(archive, _)| archive.to_path_buf())
             .ok_or_else(|| tr!("This animation is no body of a scanned archive, so no scan holds the sets it names.").to_string())?;
         let wanted: HashSet<u32> = (resource.external_sets.iter().copied())
-            .filter(|key| found_set(&archive, *key).is_none())
+            .filter(|key| found_set(&self.gta6.anim, &archive, *key).is_none())
             .collect();
         if wanted.is_empty() {
             return Ok(());
@@ -182,9 +192,12 @@ impl AppState {
                 archive = archive.display()
             ));
         }
-        self.gta6_finders
-            .set_finding
-            .push(SetFinding::start(archive, offsets, wanted));
+        self.gta6_finders.set_finding.push(SetFinding::start(
+            self.gta6.anim.sets.clone(),
+            archive,
+            offsets,
+            wanted,
+        ));
         Ok(())
     }
 

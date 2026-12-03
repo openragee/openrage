@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use or_io::container::rpf::{navigation_cells, Gta6Mount, GtaViKeys};
 use or_io::gta6::headerless::NavMesh;
 
+#[cfg(test)]
+use super::super::PhysicsSession;
 use crate::state::rpf9_scan::rpf9_table;
 use crate::state::AppState;
 
@@ -33,13 +35,15 @@ impl Looks {
     }
 }
 
-// ponytail: an entry per archive a deletion looked through, never emptied, as the cells are.
-static LOOKS: Mutex<BTreeMap<PathBuf, Looks>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(super) struct LooksCache(Arc<Mutex<BTreeMap<PathBuf, Looks>>>);
 
-fn looks() -> MutexGuard<'static, BTreeMap<PathBuf, Looks>> {
-    LOOKS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+impl LooksCache {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Looks>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 /// The cells of `near` whose body is not open, but those `found` says the archive holds no body of.
@@ -75,12 +79,12 @@ fn bodies_of(
 }
 
 /// Look through the table of `archive` on a worker for a navigation row of each of `wanted`.
-fn look_through(archive: PathBuf, wanted: Vec<u32>) {
+fn look_through(cache: LooksCache, archive: PathBuf, wanted: Vec<u32>) {
     std::thread::spawn(move || {
         let keys = rpf9_table::keys();
         let keyless = keys.is_err();
         let found = bodies_of(&archive, keys, &wanted);
-        let mut held = looks();
+        let mut held = cache.lock();
         let look = held.entry(archive).or_default();
         look.running = false;
         look.keyless |= keyless;
@@ -98,7 +102,8 @@ impl AppState {
         near: &[(u32, Option<Arc<NavMesh>>)],
     ) -> Result<Vec<String>, String> {
         let archive = path.parent().unwrap_or(path);
-        let mut held = looks();
+        let cache = &self.gta6.physics.navmesh_delete.looks;
+        let mut held = cache.lock();
         let look = held.entry(archive.to_path_buf()).or_default();
         if look.keyless {
             look.refresh(rpf9_table::keys().is_ok());
@@ -112,7 +117,7 @@ impl AppState {
         }
         if !look.running {
             look.running = true;
-            look_through(archive.to_path_buf(), unknown.clone());
+            look_through(cache.clone(), archive.to_path_buf(), unknown.clone());
         }
         let cells: Vec<String> = unknown.iter().map(u32::to_string).collect();
         Err(cells.join(", "))
@@ -121,17 +126,23 @@ impl AppState {
 
 /// Take the table of `archive` as holding no navigation row of `cells`, as a look through it finds.
 #[cfg(test)]
-pub(super) fn given_none_of(archive: &Path, cells: &[u32]) {
-    let mut held = looks();
+pub(super) fn given_none_of(physics: &PhysicsSession, archive: &Path, cells: &[u32]) {
+    let mut held = physics.navmesh_delete.looks.lock();
     let look = held.entry(archive.to_path_buf()).or_default();
     look.found.extend(cells.iter().map(|c| (*c, false)));
 }
 
 /// Wait for the look through the table of `archive` to end.
 #[cfg(test)]
-pub(super) fn settled(archive: &Path) {
+pub(super) fn settled(physics: &PhysicsSession, archive: &Path) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while looks().get(archive).is_some_and(|l| l.running) {
+    while physics
+        .navmesh_delete
+        .looks
+        .lock()
+        .get(archive)
+        .is_some_and(|l| l.running)
+    {
         assert!(std::time::Instant::now() < deadline, "the look never ended");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }

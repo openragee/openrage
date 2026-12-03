@@ -341,8 +341,9 @@ impl AppState {
             self.after_texture_edit(doc, step);
             return Ok(edit);
         }
+        let ttpf = self.gta6.ttpf.clone();
         let scanned = (self.document_mut(doc))
-            .and_then(|d| super::gta6_dictionary_write::reencode(d, name, format, options));
+            .and_then(|d| super::gta6_dictionary_write::reencode(&ttpf, d, name, format, options));
         if let Some(outcome) = scanned {
             let (before, edit) = outcome?;
             self.after_texture_edit(doc, replaced(source, name, before));
@@ -388,8 +389,10 @@ impl AppState {
             self.after_texture_edit(doc, step);
             return Ok(edit);
         }
-        let scanned = (self.document_mut(doc))
-            .and_then(|d| super::gta6_dictionary_write::import(d, name, image, format, options));
+        let ttpf = self.gta6.ttpf.clone();
+        let scanned = (self.document_mut(doc)).and_then(|d| {
+            super::gta6_dictionary_write::import(&ttpf, d, name, image, format, options)
+        });
         if let Some(outcome) = scanned {
             let (before, edit) = outcome?;
             self.after_texture_edit(doc, replaced(source, name, before));

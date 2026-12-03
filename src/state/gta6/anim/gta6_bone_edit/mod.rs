@@ -11,8 +11,10 @@ use or_io::gta6::headerless::{
     bone_name_holds, rebind_under, rename_bones, write_skeleton, Resource, Skeleton, SkeletonOwner,
 };
 
+use super::AnimSession;
 use crate::state::bone_numbers::BoneEdit;
 use crate::state::document::Document;
+use crate::state::gta6::session::Gta6Session;
 use crate::state::gta6_edit::EditSections;
 use crate::state::gta6_resource_save::EditedSave;
 use crate::state::{AppState, Change, DocPayload, DocumentId, Swap};
@@ -25,9 +27,9 @@ enum Whose {
 }
 
 /// `skeleton` swapped with the one held for the scanned body at `path`; `false` where none is.
-fn swap_held(path: &Path, whose: Whose, skeleton: &mut Skeleton) -> bool {
+fn swap_held(anim: &AnimSession, path: &Path, whose: Whose, skeleton: &mut Skeleton) -> bool {
     if let Whose::Entry(code) = whose {
-        return crate::state::gta6_entry_skeletons::swap(path, code, skeleton);
+        return crate::state::gta6_entry_skeletons::swap(anim, path, code, skeleton);
     }
     match crate::state::rpf9_scan::skeletons().get_mut(path) {
         Some(Ok(held)) => {
@@ -42,6 +44,7 @@ fn swap_held(path: &Path, whose: Whose, skeleton: &mut Skeleton) -> bool {
 // ⚠ The skeleton is not in the payload: the scan's map of skeletons by path is what the viewport,
 // the Outline and the export read.
 struct Bones {
+    anim: AnimSession,
     path: PathBuf,
     whose: Whose,
     other: Skeleton,
@@ -49,7 +52,7 @@ struct Bones {
 
 impl Swap for Bones {
     fn swap(&mut self, _: &mut DocPayload) -> bool {
-        swap_held(&self.path, self.whose, &mut self.other)
+        swap_held(&self.anim, &self.path, self.whose, &mut self.other)
     }
 }
 
@@ -144,10 +147,14 @@ impl AppState {
             .ok_or_else(|| tr!("This document has no file, so it holds no GTA VI skeleton."))?;
         let mut after = match whose {
             Whose::Own => crate::state::rpf9_scan::scanned_skeleton(&path)?,
-            Whose::Entry(code) => crate::state::gta6_entry_skeletons::of(&path, code).ok_or_else(|| {
-                tr!("This dictionary entry held no skeleton that read when it opened, so it has no bones to edit.")
-                    .to_string()
-            })?,
+            Whose::Entry(code) => {
+                crate::state::gta6_entry_skeletons::of(&self.gta6.anim, &path, code).ok_or_else(
+                    || {
+                        tr!("This dictionary entry held no skeleton that read when it opened, so it has no bones to edit.")
+                            .to_string()
+                    },
+                )?
+            }
         };
         apply(&mut after, bone, &edit)?;
         let name = after.bones[bone].name.clone();
@@ -157,7 +164,7 @@ impl AppState {
             BoneEdit::Scale(_) => (tr!("Scale bone {name}", name = name), "scale"),
             BoneEdit::Name(_) => (tr!("Rename bone {name}", name = name), "name"),
         };
-        if !swap_held(&path, whose, &mut after) {
+        if !swap_held(&self.gta6.anim, &path, whose, &mut after) {
             return Err(tr!("The skeleton this body opened with is no longer held.").to_string());
         }
         let key = match whose {
@@ -167,6 +174,7 @@ impl AppState {
         let change = Change::Part {
             key: Some(key),
             parts: vec![Box::new(Bones {
+                anim: self.gta6.anim.clone(),
                 path,
                 whose,
                 other: after,
@@ -179,8 +187,11 @@ impl AppState {
 
 /// The GTA VI drawable row's `edited_sections`: the materials' and physics' edits, then the bones
 /// the document shows, written over the body read again; `None` where it holds no edit.
-pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
-    let save = crate::state::gta6_physics_edit::edited_save(document)?;
+pub(in crate::state) fn edited_save(
+    document: &Document,
+    gta6: &Gta6Session,
+) -> Option<Result<EditedSave, String>> {
+    let save = crate::state::gta6_physics_edit::edited_save(document, gta6)?;
     let DocPayload::Gta6Drawable(resource) = &document.payload else {
         return Some(save);
     };
@@ -196,9 +207,10 @@ pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<Edited
             .map(|skeleton| (None, skeleton))
             .collect()
         }
-        Resource::Dictionary(_) => (crate::state::gta6_entry_skeletons::all(path).into_iter())
-            .map(|(code, skeleton)| (Some(code), skeleton))
-            .collect(),
+        Resource::Dictionary(_) => (crate::state::gta6_entry_skeletons::all(&gta6.anim, path)
+            .into_iter())
+        .map(|(code, skeleton)| (Some(code), skeleton))
+        .collect(),
         _ => Vec::new(),
     };
     if skeletons.is_empty() {

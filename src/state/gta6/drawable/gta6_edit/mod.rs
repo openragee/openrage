@@ -40,11 +40,11 @@ pub(crate) enum MaterialEdit {
 }
 
 /// The 32-bit name hash of the texture `key` names, where the app knows that name or a drawable or a typed name stated it.
-pub(crate) fn named_word(key: u64) -> Option<u32> {
-    let known = crate::state::ttpf_document::known_name(key)
+pub(crate) fn named_word(gta6: &crate::state::gta6::session::Gta6Session, key: u64) -> Option<u32> {
+    let known = crate::state::ttpf_document::known_name(&gta6.ttpf, &gta6.install, key)
         .filter(|name| name_hash64(name.as_bytes()) == key)
         .map(|name| name_hash32(name.as_bytes()));
-    known.or_else(|| crate::state::gta6_key_words::word(key))
+    known.or_else(|| crate::state::gta6_key_words::word(&gta6.install, key))
 }
 
 /// The drawable `selection` shows of `resource`, by the code a save finds it under: `None` for its
@@ -141,13 +141,14 @@ impl AppState {
             MaterialEdit::Constant { .. } => tr!("Set a material value").to_string(),
             MaterialEdit::TextureKey { key, .. } => tr!(
                 "Bind {name}",
-                name = crate::state::gta6_resource::texture_name(*key)
+                name = crate::state::gta6_resource::texture_name(&self.gta6, *key)
             ),
         };
+        let gta6 = self.gta6.clone();
         let document = (self.document_mut(doc)).ok_or_else(|| tr!("its document is closed"))?;
         let stated = match (&edit, &document.payload) {
             (MaterialEdit::TextureKey { key, .. }, DocPayload::Gta6Drawable(resource)) => {
-                named_word(*key).is_some()
+                named_word(&gta6, *key).is_some()
                     || (shaders_of(resource).iter())
                         .filter(|(c, _)| *c == code)
                         .flat_map(|(_, shaders)| shaders)
@@ -182,6 +183,7 @@ pub(crate) fn is_scanned_dictionary(doc: &Document) -> bool {
 /// Texture `name` of the scanned GTA VI dictionary `doc` replaced from `image` in its own size,
 /// format and mips: the texture it held and what changed; `None` for any other document.
 pub(in crate::state) fn replace_scanned_texture(
+    ttpf: &crate::state::ttpf_document::TtpfSession,
     doc: &mut Document,
     name: &str,
     image: &RgbaImage,
@@ -192,7 +194,7 @@ pub(in crate::state) fn replace_scanned_texture(
         return None;
     }
     // An array's or a cube's slice is replaced alone: the one the preview shows.
-    let shown = crate::state::ttpf_document::shown_scanned_slice(doc, name);
+    let shown = crate::state::ttpf_document::shown_scanned_slice(ttpf, doc, name);
     let slices = match &doc.payload {
         DocPayload::Resource(or_io::Asset::TextureDict(dict)) => dict.get(name),
         _ => None,
@@ -325,7 +327,10 @@ pub(in crate::state) fn replaced(
 /// The GTA VI drawable and texture dictionary rows' `edited_sections` where `document` holds a GTA
 /// VI edit: its body read again on the worker and written over with the values it shows; `None`
 /// where it holds none.
-pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
+pub(in crate::state) fn edited_save(
+    document: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
     if !document.history.can_undo() {
         return None;
     }
@@ -335,11 +340,14 @@ pub(in crate::state) fn edited_save(document: &Document) -> Option<Result<Edited
             let drawables = shaders_of(resource);
             let filters = crate::state::gta6_filter_edit::values_of(resource);
             let entries = crate::state::gta6_filter_entries::entries_of(resource);
+            let gta6 = gta6.clone();
             Arc::new(move |role, sections| {
                 let role = role.ok_or_else(|| tr!("The body's role is not known.").to_string())?;
                 for (code, shaders) in &drawables {
-                    write_materials_with(role, sections, *code, shaders, &named_word)
-                        .map_err(|e| e.to_string())?;
+                    write_materials_with(role, sections, *code, shaders, &|key| {
+                        named_word(&gta6, key)
+                    })
+                    .map_err(|e| e.to_string())?;
                 }
                 crate::state::gta6_filter_entries::add_and_remove(sections, &entries, &filters)?;
                 crate::state::gta6_filter_edit::write(sections, &filters)

@@ -594,7 +594,12 @@ impl AppState {
         for path in wanted {
             let open = (self.documents.iter()).any(|d| d.path.as_deref() == Some(path.as_path()));
             if self.gta6_finders.texture_packs.tried.insert(path.clone()) && !open {
-                open_on_a_worker(&mut self.gta6_finders.texture_packs.opening, path);
+                open_on_a_worker(
+                    &mut self.gta6_finders.texture_packs.opening,
+                    path,
+                    self.gta6.ttpf.clone(),
+                    self.gta6.install.clone(),
+                );
             }
         }
     }
@@ -683,13 +688,19 @@ impl AppState {
 }
 
 /// Read the header of the pack at `path` on a worker of the bounded pool, into `opening`.
-fn open_on_a_worker(opening: &mut Opening, path: PathBuf) {
+fn open_on_a_worker(
+    opening: &mut Opening,
+    path: PathBuf,
+    ttpf_session: crate::state::ttpf_document::TtpfSession,
+    install: crate::state::gta6::install::InstallSession,
+) {
     static POOL: std::sync::OnceLock<or_job::Pool> = std::sync::OnceLock::new();
     let pool = POOL.get_or_init(|| or_job::Pool::new(or_job::workers(), OPENING_STACK, || {}));
     let opened = Arc::clone(&opening.opened);
     opening.asked.push(path.clone());
     let open = move || {
-        let ttpf = crate::state::ttpf_document::TtpfDocument::open(&path);
+        let ttpf =
+            crate::state::ttpf_document::TtpfDocument::open_with(&path, ttpf_session, install);
         (opened.lock().unwrap_or_else(|p| p.into_inner())).push((path, ttpf));
     };
     let task = Arc::new(Mutex::new(Some(open)));
@@ -768,7 +779,7 @@ mod tests {
         };
         assert_eq!(
             base(&state),
-            Some(texture_name(normal)),
+            Some(texture_name(&state.gta6, normal)),
             "no pack states a format"
         );
 
@@ -782,6 +793,6 @@ mod tests {
         state.gta6_finders.texture_packs.built = Arc::new(Mutex::new(Some(index)));
         assert_eq!(state.indexed_texture_format(colour), Some(72 << 3));
         assert_eq!(state.indexed_texture_format(colour ^ 1), None);
-        assert_eq!(base(&state), Some(texture_name(colour)));
+        assert_eq!(base(&state), Some(texture_name(&state.gta6, colour)));
     }
 }

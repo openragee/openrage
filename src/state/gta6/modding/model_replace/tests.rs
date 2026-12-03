@@ -201,17 +201,17 @@ fn a_geometry_replaced_in_the_app_is_a_step_that_undoes_and_a_save_makes_again()
         std::thread::sleep(Duration::from_millis(5));
         state.poll_gta6_geometry_replaces();
     }
-    assert_eq!(held().get(&path).map(Vec::len), Some(1));
+    assert_eq!(held(&state.gta6.modding).get(&path).map(Vec::len), Some(1));
     state.active_document = Some(doc);
     assert!(state.undo().is_some());
     assert_eq!(shown(&state, doc), 3, "undone, it is as it opened");
-    assert_eq!(held().get(&path).map(Vec::len), Some(0));
+    assert_eq!(held(&state.gta6.modding).get(&path).map(Vec::len), Some(0));
     assert!(state.redo().is_some());
     assert_eq!(shown(&state, doc), 4);
 
     // The save's edit makes the replace again over the body read again.
     let document = state.document(doc).expect("open");
-    let Some(Ok(EditedSave::Body { edit, .. })) = edited_save(document) else {
+    let Some(Ok(EditedSave::Body { edit, .. })) = edited_save(document, &state.gta6) else {
         panic!("a save of the body read again");
     };
     let mut sections = body();
@@ -222,6 +222,6 @@ fn a_geometry_replaced_in_the_app_is_a_step_that_undoes_and_a_save_makes_again()
     assert_eq!(g.vertex_count, 4);
 
     // The body opened anew holds none of its replaces.
-    crate::state::rpf9_scan::read_body(&path, &path, 0).expect("it opens again");
-    assert!(!held().contains_key(&path));
+    crate::state::rpf9_scan::read_body(&state.gta6, &path, &path, 0).expect("it opens again");
+    assert!(!held(&state.gta6.modding).contains_key(&path));
 }

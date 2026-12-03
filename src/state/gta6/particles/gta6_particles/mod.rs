@@ -17,6 +17,7 @@ use or_io::gta6::headerless::{
     ParticleEffects, ParticleRule, SpawnedScalars, Spawner, DOMAIN_KFPS, EFFECT_KFPS, EMITTER_KFPS,
 };
 
+use super::ParticlesSession;
 use crate::state::DocPayload;
 
 pub(crate) mod sprites;
@@ -36,17 +37,22 @@ const GTA5_ZCULL_MODES: i32 = 3;
 /// The size of the behaviour that opens most rules' lists, which no keyframed value classes.
 const FIRST_BEHAVIOUR: u64 = 0x10;
 
-// ponytail: one entry per scanned list opened, never emptied, as the scanned cells are.
-static SCANNED: Mutex<BTreeMap<PathBuf, Arc<Vec<String>>>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::particles) struct ScannedParticlesCache(
+    Arc<Mutex<BTreeMap<PathBuf, Arc<Vec<String>>>>>,
+);
 
-fn scanned() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<Vec<String>>>> {
-    SCANNED
+fn scanned(particles: &ParticlesSession) -> MutexGuard<'_, BTreeMap<PathBuf, Arc<Vec<String>>>> {
+    particles
+        .scanned
+        .0
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// A scanned particle effects list as GTA V's, where it reads; its own lines are kept for `path`.
 pub(in crate::state) fn opened(
+    particles: &ParticlesSession,
     path: &Path,
     signature: Rpf9Signature,
     resource: &Rpf9Resource,
@@ -59,16 +65,16 @@ pub(in crate::state) fn opened(
     let list = read_particle_effects(virtual_section, Some(physical)).ok()?;
     let mut ypt = as_ypt(&list);
     or_particle::list::canonical(&mut ypt);
-    scanned().insert(path.to_path_buf(), Arc::new(lines(&list)));
-    sprites::keep(path, &list);
-    spawners::keep(path, &list);
-    crate::state::gta6_particle_models::keep(path, &list);
+    scanned(particles).insert(path.to_path_buf(), Arc::new(lines(&list)));
+    sprites::keep(particles, path, &list);
+    spawners::keep(particles, path, &list);
+    crate::state::gta6_particle_models::keep(particles, path, &list);
     Some(DocPayload::Resource(or_io::Asset::Particles(ypt)))
 }
 
 /// The lines of the GTA VI list the document at `path` opened from; `None` for any other.
-pub(crate) fn scanned_lines(path: &Path) -> Option<Arc<Vec<String>>> {
-    scanned().get(path).cloned()
+pub(crate) fn scanned_lines(particles: &ParticlesSession, path: &Path) -> Option<Arc<Vec<String>>> {
+    scanned(particles).get(path).cloned()
 }
 
 /// Whether `doc` is a scanned GTA VI list, saved in place, so no rule is made in it from nothing.
@@ -77,7 +83,7 @@ pub(crate) fn written_in_place(
     doc: crate::state::DocumentId,
 ) -> bool {
     let path = state.document(doc).and_then(|d| d.path.as_deref());
-    path.is_some_and(|p| scanned_lines(p).is_some())
+    path.is_some_and(|p| scanned_lines(&state.gta6.particles, p).is_some())
 }
 
 /// The list as GTA V's, its rules in their dictionaries and named by the events and spawners.

@@ -37,7 +37,10 @@ fn ended() -> MutexGuard<'static, Vec<Ended>> {
 
 /// What `doc`'s edits store in its row: a headerless resource's loose form, as the tree holds such a
 /// row, any other row's body, made on the worker; refused where the view writes none.
-fn row_body(doc: &Document) -> Result<Body, String> {
+fn row_body(
+    doc: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Result<Body, String> {
     if let DocPayload::Meta(meta) = &doc.payload {
         if meta.is_edited() && !meta.is_headerless() {
             // A metadata body's text is parsed and written on the worker, never on the UI thread;
@@ -50,11 +53,14 @@ fn row_body(doc: &Document) -> Result<Body, String> {
             }));
         }
     }
-    let item = row_item(doc)?;
+    let item = row_item(doc, gta6)?;
     Ok(Box::new(move || item.read(BodyForm::Decoded)))
 }
 
-fn row_item(doc: &Document) -> Result<ExtractItem, String> {
+fn row_item(
+    doc: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Result<ExtractItem, String> {
     let name = String::new();
     match &doc.payload {
         // An edited text body is stored in the encoding and line endings it was read with.
@@ -68,7 +74,7 @@ fn row_item(doc: &Document) -> Result<ExtractItem, String> {
     }
     let edited = crate::state::capabilities::for_payload(&doc.payload)
         .and_then(|row| row.edited_sections)
-        .and_then(|edited| edited(doc));
+        .and_then(|edited| edited(doc, gta6));
     match edited {
         Some(Ok(EditedSave::Sections(sections))) => Ok(ExtractItem::sections(name, sections)),
         Some(Ok(EditedSave::Body {
@@ -99,7 +105,7 @@ impl AppState {
         super::super::tree_verbs::refused_tree(&rpf.session)?;
         let doc = self.document(doc_id)?;
         let at = doc.history.at();
-        match row_body(doc) {
+        match row_body(doc, &self.gta6) {
             Ok(body) => {
                 self.say_the_checksum_is_kept(doc_id);
                 std::thread::spawn(move || {

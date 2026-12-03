@@ -95,7 +95,8 @@ mod particle_textures;
 pub mod payload_handlers;
 mod pending_prompts;
 mod photo_documents;
-pub use photo_documents::{gta6_models, gta6_models_and_kits, Gta6Model};
+pub use photo_documents::Gta6Model;
+pub(crate) use photo_documents::{gta6_models, gta6_models_and_kits};
 pub mod plugins;
 pub mod prefs;
 pub mod presets;
@@ -146,13 +147,14 @@ pub use clip_regions::ClipRegionsLoadResult;
 pub use closing::{AfterClose, CloseAnswer};
 pub use clothing::{Clothing, ClothingVariant};
 pub use document::{
-    drawable_mut, enhanced_drawable_mut, enhanced_drawables_of, gta6_script, hash_name_or_text,
-    hash_text_name, meta_names_from_the_text, meta_schema, meta_text_name, name_table_text,
-    natives_dir, ArchiveId, BaselineValue, DatTable, DocPayload, Document, DocumentId,
-    DocumentKind, DocumentStrings, FxcDocument, Gta6ScriptDocument, HexDocument, LoadingState,
-    MaterialAddress, MaterialBaseline, MetaDocument, RelDocument, ResourceImage, RpfNodeId,
-    ScriptDocument, Slot, TextDocument, STRING_NAMES_NEED_KEYS,
+    drawable_mut, enhanced_drawable_mut, enhanced_drawables_of, gta6_script,
+    meta_names_from_the_text, meta_schema, name_table_text, natives_dir, ArchiveId, BaselineValue,
+    DatTable, DocPayload, Document, DocumentId, DocumentKind, DocumentStrings, FxcDocument,
+    Gta6ScriptDocument, HexDocument, LoadingState, MaterialAddress, MaterialBaseline, MetaDocument,
+    RelDocument, ResourceImage, RpfNodeId, ScriptDocument, Slot, TextDocument,
+    STRING_NAMES_NEED_KEYS,
 };
+pub(crate) use document::{hash_name_or_text, hash_text_name, meta_text_name};
 pub use document_io::{described_root, never_written};
 use document_io::{empty_file_bytes_for_kind, empty_payload_for_kind, unique_child_name};
 pub use edit_history::{Change, ClipFieldSnapshot, EditDirection, EditHistory, Swap};
@@ -268,6 +270,7 @@ pub struct AppState {
     next_doc_id: AtomicU64,
     pub bg: BackgroundControllers,
     gta6_finders: Gta6Finders,
+    pub(crate) gta6: gta6::session::Gta6Session,
     pub jobs: jobs::JobLog,
     pub prompts: PendingPrompts,
     /// Set once an exit's close has gone ahead; the editor loop exits on it.
@@ -353,6 +356,7 @@ impl AppState {
             next_doc_id: AtomicU64::new(1),
             bg: BackgroundControllers::spawn(known_game_paths),
             gta6_finders: Gta6Finders::default(),
+            gta6: gta6::session::Gta6Session::default(),
             jobs: jobs::JobLog::default(),
             prompts: PendingPrompts::default(),
             should_exit: false,
@@ -683,8 +687,11 @@ impl AppState {
         if let Some((names, keys)) =
             ttpf_document::texture_naming_work(&self.documents, &doc.payload)
         {
-            (self.gta6_finders.texture_naming)
-                .push(gta6_texture_naming::TextureNaming::start(names, keys));
+            (self.gta6_finders.texture_naming).push(gta6_texture_naming::TextureNaming::start(
+                self.gta6.ttpf.clone(),
+                names,
+                keys,
+            ));
         }
         if matches!(kind, DocumentKind::Ypt) {
             self.io_queue.file_watcher.watch(path.clone());

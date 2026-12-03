@@ -245,11 +245,11 @@ impl AppState {
         .chain(self.set_finding_jobs())
         .chain(self.map_search_jobs())
         .chain(self.audio_linking_jobs())
-        .chain(super::gta6_dialogue::job())
+        .chain(super::gta6_dialogue::job(&self.gta6.audio))
         .chain(self.awc_opus_job())
-        .chain(super::gta6_install_scan::job())
-        .chain(super::gta6_modding::text_search::job())
-        .chain(super::ttpf_document::calibration::job())
+        .chain(super::gta6_install_scan::job(&self.gta6.install))
+        .chain(super::gta6_modding::text_search::job(&self.gta6.modding))
+        .chain(super::ttpf_document::calibration::job(&self.gta6.ttpf))
         .chain(super::rpf_archive_open::tree_verbs::plan_job::jobs())
         .collect()
     }
@@ -331,7 +331,7 @@ impl AppState {
             }
             JobKind::ArchiveScan => {
                 // ⚠ Its end is said once its worker sees the stop, by `poll_install_scan`.
-                super::gta6_install_scan::stop();
+                super::gta6_install_scan::stop(&self.gta6.install);
                 let running: Vec<_> = (self.archive_scans())
                     .filter(|scan| scan.job().is_some())
                     .collect();
@@ -373,7 +373,7 @@ impl AppState {
             // ⚠ Its end shows in the audio game data's view once its worker sees the stop.
             JobKind::AudioLinks => {
                 self.stop_audio_linking();
-                super::gta6_dialogue::stop();
+                super::gta6_dialogue::stop(&self.gta6.audio);
                 false
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_awc_opus`.
@@ -383,12 +383,12 @@ impl AppState {
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_texture_calibration`.
             JobKind::TextureCalibration => {
-                super::ttpf_document::calibration::stop();
+                super::ttpf_document::calibration::stop(&self.gta6.ttpf);
                 false
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_gta6_text_search`.
             JobKind::TextSearch => {
-                super::gta6_modding::text_search::stop();
+                super::gta6_modding::text_search::stop(&self.gta6.modding);
                 false
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_mod_packages`.

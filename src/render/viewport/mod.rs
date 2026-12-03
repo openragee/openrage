@@ -144,7 +144,7 @@ impl MeshCacheKey {
             garment_dictionary: state.garment_dictionary(doc),
             recooked: state.recooked,
             packs: crate::state::ttpf_document::packs_epoch(state),
-            texture_names: crate::state::ttpf_document::names_known(),
+            texture_names: crate::state::ttpf_document::names_known(&state.gta6.ttpf),
             ground: state.drivers.world_background.ground,
             gta6_posed_on: crate::state::gta6_anim_play::gta6_model_drawn(state).or_else(|| {
                 crate::state::gta6_anim_play::gta6_posed(state).map(|p| (p.model, true))
@@ -316,6 +316,7 @@ impl RenderBridge {
         self.renderer.set_trail_batches(trail_batches);
 
         let model_batches = crate::render::particle_models::build_model_batches(
+            &state.gta6,
             &mut self.particles.model_meshes,
             &mut self.particles.textures,
             Some(asset),

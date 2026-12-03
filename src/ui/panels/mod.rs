@@ -154,10 +154,10 @@ pub fn question_waits(ctx: &egui::Context) -> bool {
 
 /// A shader's effect name from its hash, GTA V's or a GTA VI effect the app has read, or the hash
 /// as `shader_XXXXXXXX` when no name is known.
-pub fn effect_name(hash: u32) -> String {
+pub(crate) fn effect_name(bodies: &crate::state::gta6::bodies::BodiesSession, hash: u32) -> String {
     match or_io::gta5::shaders::shader_names::lookup(hash) {
         Some(name) => name.to_string(),
-        None => crate::state::gta6_resource::known_effect(hash)
+        None => crate::state::gta6_resource::known_effect(bodies, hash)
             .unwrap_or_else(|| format!("shader_{hash:08X}")),
     }
 }

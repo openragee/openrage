@@ -173,7 +173,10 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                             },
                             Some(DocPayload::Gta6Text(t)) => match t.row(entry_idx) {
                                 Some((hash, form, text)) => {
-                                    let line = crate::state::gta6_dialogue::line_of(hash);
+                                    let line = crate::state::gta6_dialogue::line_of(
+                                        &state.gta6.audio,
+                                        hash,
+                                    );
                                     let name = match state.install.name_index.name_of(hash) {
                                         Some(name) => name.to_string(),
                                         None if hash == typed => query.trim().to_string(),

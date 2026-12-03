@@ -24,7 +24,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &AppState, doc_id: DocumentId) {
     let lines = match ui.data(|d| d.get_temp::<Cached>(id)) {
         Some((s, lines)) if s == stamp => lines,
         _ => {
-            let lines = Arc::new(head_lines(&head));
+            let lines = Arc::new(head_lines(&state.gta6, &head));
             ui.data_mut(|d| d.insert_temp(id, (stamp, lines.clone())));
             lines
         }

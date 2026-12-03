@@ -35,8 +35,9 @@ impl ParticleModelMeshCache {
         }
     }
 
-    pub fn get_or_build(
+    pub(crate) fn get_or_build(
         &mut self,
+        gta6: &crate::state::gta6::session::Gta6Session,
         asset: &PtxFxList,
         drawable_hash: u32,
     ) -> Option<Arc<Vec<CachedGeom>>> {
@@ -51,8 +52,8 @@ impl ParticleModelMeshCache {
         let mut uploads = build_meshes_from_ypt_drawable(asset, drawable_hash);
         // A GTA VI list holds no drawable: the one its rule names is a search's find, if any.
         if uploads.is_empty() {
-            if let Some(found) = found_drawable(drawable_hash) {
-                uploads = meshes_at(&found, 0, None, None, &|_: u64| None);
+            if let Some(found) = found_drawable(&gta6.particles, drawable_hash) {
+                uploads = meshes_at(gta6, &found, 0, None, None, &|_: u64| None);
                 size = std::array::from_fn(|i| found.box_max[i] - found.box_min[i]);
             }
         }
@@ -85,7 +86,8 @@ impl ParticleModelMeshCache {
     }
 }
 
-pub fn build_model_batches(
+pub(crate) fn build_model_batches(
+    gta6: &crate::state::gta6::session::Gta6Session,
     mesh_cache: &mut ParticleModelMeshCache,
     texture_cache: &mut ParticleTextureCache,
     asset: Option<&PtxFxList>,
@@ -127,7 +129,7 @@ pub fn build_model_batches(
                 continue;
             }
             let drawable_hash = rule.drawables[drawable_idx].hash_name.get();
-            let Some(geoms) = mesh_cache.get_or_build(asset, drawable_hash) else {
+            let Some(geoms) = mesh_cache.get_or_build(gta6, asset, drawable_hash) else {
                 continue;
             };
             let instances =
@@ -218,13 +220,18 @@ fn model_technique(lit: bool) -> String {
 mod tests {
     #[test]
     fn a_model_rule_draws_the_gta6_drawable_a_search_found_in_its_own_box() {
+        use crate::state::gta6::session::Gta6Session;
         use crate::state::gta6_particle_models::{found_for_tests, one_triangle};
         const HASH: u32 = 0x3A0D_E15F;
+        let gta6 = Gta6Session::default();
         let mut cache = super::ParticleModelMeshCache::new();
         let list = or_io::gta5::PtxFxList::default();
-        assert!(cache.get_or_build(&list, HASH).is_none(), "none found");
-        found_for_tests(HASH, one_triangle([1.0, 2.0, 3.0]));
-        let drawn = cache.get_or_build(&list, HASH);
+        assert!(
+            cache.get_or_build(&gta6, &list, HASH).is_none(),
+            "none found"
+        );
+        found_for_tests(&gta6.particles, HASH, one_triangle([1.0, 2.0, 3.0]));
+        let drawn = cache.get_or_build(&gta6, &list, HASH);
         let geoms = drawn.expect("the found drawable is drawn");
         assert_eq!(geoms.len(), 1);
         assert_eq!(geoms[0].geometry.indices.len(), 3);

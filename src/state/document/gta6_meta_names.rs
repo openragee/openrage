@@ -6,6 +6,8 @@ use or_io::meta::binary::hash_index::default_hash_index;
 use or_io::meta::binary::{ContainerLayout, MetaLayout};
 use or_io::meta::instance::HashedString;
 
+use crate::state::gta6::install::InstallSession;
+
 /// Whether `layout` is GTA VI's table form, P-form or headerless resource.
 pub fn meta_names_from_the_text(layout: Option<&MetaLayout>) -> bool {
     match layout.map(|l| &l.container) {
@@ -16,31 +18,32 @@ pub fn meta_names_from_the_text(layout: Option<&MetaLayout>) -> bool {
 }
 
 /// The name the vocabulary holds alone for `hash`, marked as from the text.
-pub fn hash_text_name(hash: u32) -> Option<String> {
-    let name = crate::state::gta6_names::name32(hash)?;
+pub(crate) fn hash_text_name(install: &InstallSession, hash: u32) -> Option<String> {
+    let name = crate::state::gta6_names::name32(install, hash)?;
     Some(tr!("{name} (from the text)", name = name))
 }
 
 /// The marked vocabulary name of a hash value no table names.
-pub fn meta_text_name(value: &HashedString) -> Option<String> {
+pub(crate) fn meta_text_name(install: &InstallSession, value: &HashedString) -> Option<String> {
     match value.raw.is_empty() && value.hash != 0 {
-        true => hash_text_name(value.hash),
+        true => hash_text_name(install, value.hash),
         false => None,
     }
 }
 
 /// `hash`'s name in the tables, else its marked vocabulary name, else `hash_XXXXXXXX`.
-pub fn hash_name_or_text(hash: u32) -> String {
+pub(crate) fn hash_name_or_text(install: &InstallSession, hash: u32) -> String {
     let index = default_hash_index();
     match index.lookup(hash) {
         Some(name) => name.to_string(),
-        None => hash_text_name(hash).unwrap_or_else(|| index.name_or_literal(hash)),
+        None => hash_text_name(install, hash).unwrap_or_else(|| index.name_or_literal(hash)),
     }
 }
 
 /// `xml` as the Text panel shows it: a GTA VI form's named hash values each take a comment, the
 /// document's own string first, and a 64-bit value one of its own strings hashes to takes one too.
 pub(super) fn shown_xml(
+    install: &InstallSession,
     xml: String,
     layout: Option<&MetaLayout>,
     strings: &super::gta6_meta_strings::DocumentStrings,
@@ -51,7 +54,7 @@ pub(super) fn shown_xml(
     }
     let named = with_text_names(&xml, |hash| {
         (strings.name(hash).map(str::to_owned))
-            .or_else(|| vocabulary.then(|| hash_text_name(hash)).flatten())
+            .or_else(|| vocabulary.then(|| hash_text_name(install, hash)).flatten())
     });
     with_wide_names(&named, |hash| strings.name64(hash).map(str::to_owned))
 }

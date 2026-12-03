@@ -18,7 +18,10 @@ use crate::state::{AppState, Change, DocPayload, DocumentId};
 
 /// The expression set row's `edited_sections` once an id is edited: its body read again on the
 /// worker and the ids written over it.
-pub(crate) fn edited_save(document: &Document) -> Option<Result<EditedSave, String>> {
+pub(crate) fn edited_save(
+    document: &Document,
+    _gta6: &crate::state::gta6::session::Gta6Session,
+) -> Option<Result<EditedSave, String>> {
     if !document.history.can_undo() {
         return None;
     }
@@ -207,7 +210,9 @@ mod tests {
         let mut state = AppState::default();
         let payload = DocPayload::Gta6Expressions(Arc::new(set()));
         let doc = state.insert_document(archive.join("0x10.yed"), payload, None, None);
-        let unedited = state.document(doc).and_then(edited_save);
+        let unedited = state
+            .document(doc)
+            .and_then(|d| edited_save(d, &state.gta6));
         assert!(
             unedited.is_none(),
             "nothing to write while nothing is edited"
@@ -216,7 +221,9 @@ mod tests {
 
         assert!(state.edit_gta6_expression_id(doc, ExpressionGroup::Inputs, 1, 0xB2));
         assert_eq!(ids(&state, doc), [0xA1, 0xB2]);
-        let saved = state.document(doc).and_then(edited_save);
+        let saved = state
+            .document(doc)
+            .and_then(|d| edited_save(d, &state.gta6));
         let Some(Ok(EditedSave::Body {
             archive: from,
             offset,

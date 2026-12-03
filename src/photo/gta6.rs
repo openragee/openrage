@@ -190,7 +190,13 @@ pub(super) fn photograph(
         None => None,
     };
     let (models, kits) = super::timing::time("04 gta6: models", || {
-        crate::state::gta6_models_and_kits(&root, under, only.as_ref(), ctx.kits.as_ref())
+        crate::state::gta6_models_and_kits(
+            &state.gta6.install,
+            &root,
+            under,
+            only.as_ref(),
+            ctx.kits.as_ref(),
+        )
     })?;
     println!(
         "{} models under {under} in {}",
@@ -198,7 +204,7 @@ pub(super) fn photograph(
         root.display()
     );
     if ctx.wheels.is_some() {
-        let found = crate::state::gta6_models(&root, WHEELS_UNDER, None)?;
+        let found = crate::state::gta6_models(&state.gta6.install, &root, WHEELS_UNDER, None)?;
         println!("{} wheel models", found.len());
         ctx.wheel_models = Some(found.into_iter().map(|m| (m.name.clone(), m)).collect());
     }

@@ -492,6 +492,7 @@ fn two_geometries_that_wear_one_effect_with_other_streams_are_each_drawn_by_the_
     let lost = BTreeSet::new();
     let sources = Sources {
         shading: &|hash, vertex_data| shading_in(&s, hash, vertex_data),
+        effect_name: &|hash| format!("hash_{hash:08X}"),
         map: &|_| Ok(None),
         layered: &|| None,
         lost: &lost,

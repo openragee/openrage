@@ -8,21 +8,28 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::container::rpf::{rpf9_first_entry_end, Rpf9BodyKind, Rpf9ScanError, Rpf9ScanFind};
 use or_job::{Cancel, Step};
 
+use super::InstallSession;
 use crate::state::document::HexDocument;
 use crate::state::rpf9_scan::{Ended, Found, Row};
 
 /// Where each first entry whose end is not stated, and each nested archive, ends, by archive and
 /// offset, as its list gave it.
-// ponytail: one map for the whole app, which no close empties; an install holds 15 such entries.
-static GIVEN: Mutex<BTreeMap<(PathBuf, u64), u64>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(crate) struct FirstEntryState {
+    given: Arc<Mutex<BTreeMap<(PathBuf, u64), u64>>>,
+}
 
-fn given() -> MutexGuard<'static, BTreeMap<(PathBuf, u64), u64>> {
-    (GIVEN.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
+fn given(install: &InstallSession) -> MutexGuard<'_, BTreeMap<(PathBuf, u64), u64>> {
+    install
+        .first_entry
+        .given
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Whether `find` is a first entry whose length the scan stated, so a read gives it an end.
@@ -42,7 +49,12 @@ pub(in crate::state) fn banner(find: &Rpf9ScanFind) -> String {
 /// end is not stated ends where the list's next row starts, or at the file's end where a whole
 /// scan of the file lists none after it, and a nested archive where its names row ends. `false`
 /// where no row gives it one.
-pub(in crate::state) fn note(archive: &Path, found: &Found, find: &Rpf9ScanFind) -> bool {
+pub(in crate::state) fn note(
+    install: &InstallSession,
+    archive: &Path,
+    found: &Found,
+    find: &Rpf9ScanFind,
+) -> bool {
     let rows = &found.rows;
     let end = match find.kind {
         Rpf9BodyKind::FirstEntry { .. } if !ends(find) => {
@@ -70,13 +82,19 @@ pub(in crate::state) fn note(archive: &Path, found: &Found, find: &Rpf9ScanFind)
     let Some(end) = end else {
         return false;
     };
-    given().insert((archive.to_path_buf(), find.offset), end);
+    given(install).insert((archive.to_path_buf(), find.offset), end);
     true
 }
 
 /// The end [`note`] gave the body at `offset` of `archive`, if it gave one.
-pub(in crate::state) fn noted_end(archive: &Path, offset: u64) -> Option<u64> {
-    given().get(&(archive.to_path_buf(), offset)).copied()
+pub(in crate::state) fn noted_end(
+    install: &InstallSession,
+    archive: &Path,
+    offset: u64,
+) -> Option<u64> {
+    given(install)
+        .get(&(archive.to_path_buf(), offset))
+        .copied()
 }
 
 /// The bytes copied at a time, between two looks for a stop.
@@ -85,13 +103,14 @@ const SLICE: usize = 8 << 20;
 /// The body at `offset` of `archive` copied to `target` as `rel_path` to the end [`note`] gave
 /// it; `None` where it gave none, and the body is read as any other.
 pub(in crate::state) fn copied(
+    install: &InstallSession,
     archive: &Path,
     offset: u64,
     target: &Path,
     rel_path: &str,
     cancel: &Cancel,
 ) -> Option<Step> {
-    let end = noted_end(archive, offset)?;
+    let end = noted_end(install, archive, offset)?;
     Some(match copy_span(archive, offset, end, target, cancel) {
         Ok(len) => Step::Done(len),
         // A stop leaves no file, and the run counts it as the item it did not reach.
@@ -157,13 +176,14 @@ fn copy(from: &mut impl Read, to: &Path, cancel: &Cancel) -> Result<u64, String>
 /// The bytes of the body at `offset` of `file`, the file at `archive`, that a read refused as
 /// `refused`, to the end [`note`] gave it, refused past `limit`; `None` where it gave none.
 pub(in crate::state) fn bytes(
+    install: &InstallSession,
     archive: &Path,
     file: &File,
     offset: u64,
     limit: u64,
     refused: &Rpf9ScanError,
 ) -> Option<Result<Vec<u8>, String>> {
-    let end = match (noted_end(archive, offset), refused) {
+    let end = match (noted_end(install, archive, offset), refused) {
         (Some(end), _) => end,
         // No list gave it an end: the scan from the file's start gives the one its list would.
         (None, Rpf9ScanError::NoBodyAt { .. }) => match rpf9_first_entry_end(file, offset) {
@@ -190,13 +210,14 @@ pub(in crate::state) fn bytes(
 /// The first entry at `offset` of `archive` read to the end [`note`] gave it: the find it is
 /// opened as and its bytes under why no view reads them; `None` where it gave none.
 pub(in crate::state) fn opened(
+    install: &InstallSession,
     archive: &Path,
     file: &File,
     offset: u64,
     limit: u64,
     refused: &Rpf9ScanError,
 ) -> Option<Result<(Rpf9ScanFind, HexDocument), String>> {
-    let bytes = match bytes(archive, file, offset, limit, refused)? {
+    let bytes = match bytes(install, archive, file, offset, limit, refused)? {
         Ok(bytes) => bytes,
         Err(e) => return Some(Err(e)),
     };
@@ -237,12 +258,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("a scratch directory");
         let archive = written(dir.path(), &bytes);
         let held = bytes[entry as usize..next as usize].to_vec();
+        let fresh = InstallSession::default();
         assert_eq!(
-            extracted_body(&archive, entry),
+            extracted_body(&fresh, &archive, entry),
             Ok(held.clone()),
             "with no list, a scan from the file's start gives it the end its list would"
         );
-        assert!(extracted_body(&archive, entry + 16).is_err());
+        assert!(extracted_body(&fresh, &archive, entry + 16).is_err());
         let mut state = AppState::new();
         let parent = scanned(&mut state, archive.clone());
         let listed = rows(&state, parent);
@@ -268,7 +290,10 @@ mod tests {
             "{}",
             hex.banner
         );
-        assert_eq!(extracted_body(&archive, entry), Ok(held));
+        assert_eq!(
+            extracted_body(&state.gta6.install, &archive, entry),
+            Ok(held)
+        );
         let path = body_path(&archive, entry, View::Bytes);
         let origin = scan_origin(&path).map(|(find, _)| find.offset);
         assert_eq!(origin, Some(entry), "its origin is kept for the inspector");
@@ -311,7 +336,10 @@ mod tests {
         let nested = std::fs::read(out.join("0x1000.rpf")).expect("the nested archive");
         assert_eq!(nested, bytes[NESTED as usize..names_end]);
         // Its end was noted, so the worker copied it as a range rather than reading it whole.
-        assert_eq!(noted_end(&archive, NESTED), Some(names_end as u64));
+        assert_eq!(
+            noted_end(&state.gta6.install, &archive, NESTED),
+            Some(names_end as u64)
+        );
         // The archive the list is of has no names row, so nothing is written of it.
         assert!(!out.join("0x0.rpf").exists());
     }

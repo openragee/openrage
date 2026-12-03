@@ -5,45 +5,52 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::container::rpf::{seal_rpf9_scan, unseal_rpf9_scan, Rpf9Signature};
 use or_io::gta6::hash::{name_hash32, name_hash64};
 use or_io::gta6::headerless::{stated_words, Entry, Resource};
+
+use super::InstallSession;
 
 /// The version of what the kept file holds: a change to it takes another.
 const VERSION: u64 = 1;
 /// The most a kept file inflates to, twelve bytes a key.
 const MOST_BYTES: usize = 1 << 28;
 
-// ponytail: one map for the whole app, which no view empties.
-static WORDS: Mutex<BTreeMap<u64, u32>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(crate) struct KeyWordsState {
+    words: Arc<Mutex<BTreeMap<u64, u32>>>,
+}
 
-fn words() -> MutexGuard<'static, BTreeMap<u64, u32>> {
-    WORDS
+fn words(install: &InstallSession) -> MutexGuard<'_, BTreeMap<u64, u32>> {
+    install
+        .key_words
+        .words
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The 32-bit name hash a drawable's key record or a typed name stated for texture `key`.
-pub(crate) fn word(key: u64) -> Option<u32> {
-    words().get(&key).copied()
+pub(crate) fn word(install: &InstallSession, key: u64) -> Option<u32> {
+    words(install).get(&key).copied()
 }
 
 /// Keep the hashes of the name `text`, where it is a name and not a `hash_` key.
-pub(crate) fn typed(text: &str) {
+pub(crate) fn typed(install: &InstallSession, text: &str) {
     let text = text.trim();
     let hashed = text
         .get(..5)
         .is_some_and(|p| p.eq_ignore_ascii_case("hash_"));
     if !text.is_empty() && !hashed {
-        words().insert(name_hash64(text.as_bytes()), name_hash32(text.as_bytes()));
+        words(install).insert(name_hash64(text.as_bytes()), name_hash32(text.as_bytes()));
     }
 }
 
 /// Keep each word the key records of the drawables of `resource` state, read from
 /// `virtual_section` under `signature`.
 pub(in crate::state) fn learn(
+    install: &InstallSession,
     signature: Rpf9Signature,
     virtual_section: &[u8],
     resource: &Resource,
@@ -62,7 +69,7 @@ pub(in crate::state) fn learn(
     let found: Vec<(u64, u32)> = (codes.into_iter())
         .flat_map(|code| stated_words(virtual_section, role, code))
         .collect();
-    words().extend(found);
+    words(install).extend(found);
 }
 
 fn kept_file() -> Option<PathBuf> {
@@ -99,13 +106,13 @@ fn decode(sealed: &[u8]) -> io::Result<Vec<(u64, u32)>> {
 }
 
 /// Keep every word learned in the configuration folder, with what was kept before.
-pub(in crate::state) fn keep() {
+pub(in crate::state) fn keep(install: &InstallSession) {
     let Some(file) = kept_file() else {
         return;
     };
     // The kept words may not have been read yet this session; a key's word is one value.
-    read_kept();
-    let plain = encode(&words());
+    read_kept(install);
+    let plain = encode(&words(install));
     let kept = seal_rpf9_scan(&plain).and_then(|sealed| {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
@@ -118,7 +125,7 @@ pub(in crate::state) fn keep() {
 }
 
 /// Learn the words kept in the configuration folder.
-pub(in crate::state) fn read_kept() {
+pub(in crate::state) fn read_kept(install: &InstallSession) {
     let Some(file) = kept_file() else {
         return;
     };
@@ -126,7 +133,7 @@ pub(in crate::state) fn read_kept() {
         return;
     };
     match decode(&sealed) {
-        Ok(found) => words().extend(found),
+        Ok(found) => words(install).extend(found),
         Err(error) => tracing::info!("{}: {error}", file.display()),
     }
 }

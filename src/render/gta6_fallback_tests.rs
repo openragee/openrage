@@ -83,7 +83,7 @@ fn a_geometry_the_pack_draws_nothing_of_is_left_out_before_its_material_is_made(
     };
     let left = shaded_surfaces(&state, &session, &refused).expect("a drawable is open");
     assert!(left.surfaces.is_empty() && left.decoding.is_empty());
-    let effect = effect_name(0x0BAD_F00D);
+    let effect = effect_name(&state.gta6.bodies, 0x0BAD_F00D);
     assert_eq!(left.left_out, [(effect, "draws nothing".to_string())]);
     assert_eq!(made.get(), 1, "asked once a shader");
 

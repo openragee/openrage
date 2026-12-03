@@ -38,12 +38,15 @@ struct Sealed {
     cipher: SaveCipher,
 }
 
+/// Cached story-save cipher for the GTA VI executable set, scoped to a session.
+#[derive(Clone, Default)]
+pub(super) struct SaveCipherCache(Arc<Mutex<Option<(PathBuf, SaveCipher)>>>);
+
 /// The story-save cipher of the GTA VI executable set, read once for each executable; `None`
 /// where none is set or the one set holds no cipher, as a PlayStation 5 dump's.
-pub(crate) fn story_cipher() -> Option<SaveCipher> {
-    static HELD: Mutex<Option<(PathBuf, SaveCipher)>> = Mutex::new(None);
+pub(crate) fn story_cipher(bodies: &super::BodiesSession) -> Option<SaveCipher> {
     let exe = crate::state::rpf9_scan::rpf9_table::gta6_keys_flow::executable()?;
-    let mut held = HELD.lock().ok()?;
+    let mut held = bodies.save.0.lock().ok()?;
     if let Some((_, cipher)) = held.as_ref().filter(|(path, _)| *path == exe) {
         return Some(cipher.clone());
     }
@@ -82,12 +85,12 @@ pub(crate) fn is_save(bytes: &[u8]) -> bool {
 }
 
 /// The save `bytes` hold as a document; a packed copy is refused by its title and slot.
-pub(crate) fn open(bytes: &[u8]) -> Result<DocPayload, String> {
+pub(crate) fn open(bodies: &super::BodiesSession, bytes: &[u8]) -> Result<DocPayload, String> {
     // A console story save opens as its story where the executable set deciphers it and its tag
     // holds; any other record of that kind opens as the record it is.
     let sealed = (save::AsavHeader::read(bytes).ok())
         .filter(|header| header.kind == save::AsavKind::StorySave)
-        .and_then(|_| story_cipher())
+        .and_then(|_| story_cipher(bodies))
         .and_then(|cipher| Some((StorySave::open(bytes, &cipher).ok()?, cipher)));
     if let Some((story, cipher)) = sealed {
         let doc = Gta6SaveDocument::sealed(story, cipher);
@@ -598,7 +601,8 @@ mod tests {
     }
 
     fn document(bytes: &[u8]) -> Arc<Gta6SaveDocument> {
-        match open(bytes) {
+        let bodies = super::super::BodiesSession::default();
+        match open(&bodies, bytes) {
             Ok(DocPayload::Gta6Save(doc)) => doc,
             Ok(other) => panic!("opened as {:?}", other.kind()),
             Err(e) => panic!("{e}"),
@@ -677,7 +681,10 @@ mod tests {
         // A packed copy wraps a real record; opening it is refused, naming the slot it packs.
         let packed = save::Slayer1::write("", &record("{\"$v\":1}")).expect("a packed copy writes");
         assert!(is_save(&packed));
-        let refused = open(&packed).err().expect("a packed copy is refused");
+        let bodies = super::super::BodiesSession::default();
+        let refused = open(&bodies, &packed)
+            .err()
+            .expect("a packed copy is refused");
         assert!(refused.contains("SAVE03"), "{refused}");
         // A record whose payload is not JSON opens but shows no row and takes no edit.
         let opaque = document(&record("not json at all"));
@@ -752,7 +759,7 @@ mod tests {
     fn an_edit_in_the_app_is_a_step_of_undo_and_marks_the_save_changed() {
         let bytes = story();
         let mut state = AppState::new();
-        let payload = open(&bytes).expect("a save");
+        let payload = open(&state.gta6.bodies, &bytes).expect("a save");
         let file = Some(PathBuf::from("SAVE01"));
         state
             .documents

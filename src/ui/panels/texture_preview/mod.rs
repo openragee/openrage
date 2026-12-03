@@ -183,7 +183,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         empty(ui, "No document");
         return;
     };
-    let refused = crate::state::ttpf_document::refused(doc, &texture_name);
+    let refused = crate::state::ttpf_document::refused(&state.gta6.ttpf, doc, &texture_name);
     let texture = textures::texture_at(&doc.payload, source, &texture_name)
         .map(textures::Texture::into_owned)
         .filter(|_| refused.is_none());
@@ -194,7 +194,12 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         {
             slices = crate::state::ttpf_document::scanned_slices(doc, &t);
             slice = slice.min(slices - 1);
-            crate::state::ttpf_document::show_scanned_slice(doc, &texture_name, slice);
+            crate::state::ttpf_document::show_scanned_slice(
+                &state.gta6.ttpf,
+                doc,
+                &texture_name,
+                slice,
+            );
             cube = t.image_type == 1;
             let t = crate::state::ttpf_document::scanned_slice(t.into_owned(), slice, slices);
             Some(textures::Texture::Owned(std::borrow::Cow::Owned(t)))

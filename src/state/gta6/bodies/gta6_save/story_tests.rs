@@ -86,7 +86,7 @@ fn sums(players: &Players) -> Vec<i64> {
 #[test]
 fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
     let mut state = AppState::new();
-    let payload = open(&players_story()).expect("a save");
+    let payload = open(&state.gta6.bodies, &players_story()).expect("a save");
     let file = Some(PathBuf::from("SAVE01"));
     state
         .documents
@@ -202,7 +202,7 @@ fn a_story_s_players_are_read_and_each_action_is_a_step_of_undo() {
         Some(DocPayload::Gta6Save(doc)) => doc.to_bytes().expect("writes"),
         _ => panic!("no save is open"),
     };
-    let Ok(DocPayload::Gta6Save(again)) = open(&written) else {
+    let Ok(DocPayload::Gta6Save(again)) = open(&state.gta6.bodies, &written) else {
         panic!("the written save does not open");
     };
     assert_eq!(again.players, edited);
@@ -283,7 +283,8 @@ fn a_console_story_save_opens_as_its_story_and_writes_back_a_file_its_cipher_ope
         return;
     };
     let file0 = std::fs::read(PathBuf::from(dir).join("0")).expect("file 0");
-    let Ok(payload @ DocPayload::Gta6Save(_)) = open(&file0) else {
+    let bodies = super::super::BodiesSession::default();
+    let Ok(payload @ DocPayload::Gta6Save(_)) = open(&bodies, &file0) else {
         panic!("the story save does not open");
     };
     assert!(is_sealed(&payload));

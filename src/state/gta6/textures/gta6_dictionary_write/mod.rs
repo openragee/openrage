@@ -52,6 +52,7 @@ pub(in crate::state) fn held(dict: &PgDictionary<GrcTexture>) -> Vec<Held> {
 
 /// The texture `name` of the scanned dictionary `doc`, where it reads and is no volume, the slices it holds one after another, and the one the preview shows.
 fn reshapeable<'a>(
+    ttpf: &crate::state::ttpf_document::TtpfSession,
     doc: &'a mut Document,
     name: &str,
 ) -> Result<(&'a mut GrcTexture, u32, u32), String> {
@@ -60,7 +61,7 @@ fn reshapeable<'a>(
         _ => None,
     };
     let slices = slices.map(|t| crate::state::ttpf_document::scanned_slices(doc, t));
-    let shown = crate::state::ttpf_document::shown_scanned_slice(doc, name);
+    let shown = crate::state::ttpf_document::shown_scanned_slice(ttpf, doc, name);
     let held = match &mut doc.payload {
         DocPayload::Resource(or_io::Asset::TextureDict(dict)) => dict.get_mut(name),
         _ => None,
@@ -150,6 +151,7 @@ fn reshaped(
 /// Texture `name` of the scanned dictionary `doc` re-encoded as `choice` with `options`' mips: the
 /// texture it was and what changed; `None` for any other document.
 pub(in crate::state) fn reencode(
+    ttpf: &crate::state::ttpf_document::TtpfSession,
     doc: &mut Document,
     name: &str,
     choice: FormatChoice,
@@ -158,20 +160,24 @@ pub(in crate::state) fn reencode(
     if !is_scanned_dictionary(doc) {
         return None;
     }
-    Some(reshapeable(doc, name).and_then(|(texture, slices, shown)| {
-        let sources = sources_of(texture, (slices, shown), None, options)?;
-        let format = (sources.first()).map_or(texture.pixel_format(), |rgba| choice.resolve(rgba));
-        let before = reshaped(texture, format, &sources, options)?;
-        let mips = u32::from(texture.mip_count);
-        let name = name.to_string();
-        Ok((before, TextureEdit::Reencoded { name, format, mips }))
-    }))
+    Some(
+        reshapeable(ttpf, doc, name).and_then(|(texture, slices, shown)| {
+            let sources = sources_of(texture, (slices, shown), None, options)?;
+            let format =
+                (sources.first()).map_or(texture.pixel_format(), |rgba| choice.resolve(rgba));
+            let before = reshaped(texture, format, &sources, options)?;
+            let mips = u32::from(texture.mip_count);
+            let name = name.to_string();
+            Ok((before, TextureEdit::Reencoded { name, format, mips }))
+        }),
+    )
 }
 
 /// Texture `name` of the scanned dictionary `doc` from `image`: in its own shape where the image
 /// has its size and `choice` and `options` keep its format and mips, else given the image's size,
 /// that format, or its own for an automatic one, and those mips; `None` for any other document.
 pub(in crate::state) fn import(
+    ttpf: &crate::state::ttpf_document::TtpfSession,
     doc: &mut Document,
     name: &str,
     image: &RgbaImage,
@@ -192,23 +198,27 @@ pub(in crate::state) fn import(
         size && !format && !mips
     });
     if same {
-        return crate::state::gta6_edit::replace_scanned_texture(doc, name, image, choice, options);
+        return crate::state::gta6_edit::replace_scanned_texture(
+            ttpf, doc, name, image, choice, options,
+        );
     }
-    Some(reshapeable(doc, name).and_then(|(texture, slices, shown)| {
-        let format = match choice {
-            FormatChoice::Fixed(format) => format,
-            FormatChoice::Automatic => texture.pixel_format(),
-        };
-        let sources = sources_of(texture, (slices, shown), Some(image), options)?;
-        let before = reshaped(texture, format, &sources, options)?;
-        let edit = TextureEdit::Imported {
-            name: name.to_string(),
-            format,
-            mips: u32::from(texture.mip_count),
-            replaced: true,
-        };
-        Ok((before, edit))
-    }))
+    Some(
+        reshapeable(ttpf, doc, name).and_then(|(texture, slices, shown)| {
+            let format = match choice {
+                FormatChoice::Fixed(format) => format,
+                FormatChoice::Automatic => texture.pixel_format(),
+            };
+            let sources = sources_of(texture, (slices, shown), Some(image), options)?;
+            let before = reshaped(texture, format, &sources, options)?;
+            let edit = TextureEdit::Imported {
+                name: name.to_string(),
+                format,
+                mips: u32::from(texture.mip_count),
+                replaced: true,
+            };
+            Ok((before, edit))
+        }),
+    )
 }
 
 /// Whether a scanned GTA VI dictionary takes `texture` as a new one: a name it stores in lower

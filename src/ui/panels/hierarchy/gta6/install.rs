@@ -38,7 +38,7 @@ fn fallback(ui: &mut egui::Ui, state: &mut AppState, root: &Path, keys: &Gta6Key
         }
         Gta6Keys::Held { .. } => return,
     };
-    let found = install::found_under(root);
+    let found = install::found_under(&state.gta6.install, root);
     let mut open = None;
     egui::Panel::top(ui.id().with("gta6_install_bar"))
         .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 4)))
@@ -51,7 +51,7 @@ fn fallback(ui: &mut egui::Ui, state: &mut AppState, root: &Path, keys: &Gta6Key
                 ),
             );
             names_row(ui, state, root);
-            open = bar(ui, root, found.as_deref());
+            open = bar(ui, &state.gta6.install, root, found.as_deref());
         });
     if let Some((archive, hit, preview)) = open {
         state.open_install_hit(&archive, hit, preview);
@@ -64,7 +64,7 @@ fn names_row(ui: &mut egui::Ui, state: &mut AppState, root: &Path) {
     use crate::state::gta6_names;
     ui.horizontal_wrapped(|ui| {
         ui.strong(tr!("Names"));
-        if gta6_names::harvesting() {
+        if gta6_names::harvesting(&state.gta6.install) {
             ui.spinner();
             if ui.button(tr!("Stop")).clicked() {
                 state.cancel_job(crate::state::jobs::JobKind::TextureNames);
@@ -81,7 +81,7 @@ fn names_row(ui: &mut egui::Ui, state: &mut AppState, root: &Path) {
         if button.clicked() {
             state.harvest_gta6_names(root);
         }
-        let held = gta6_names::vocabulary().len();
+        let held = gta6_names::vocabulary(&state.gta6.install).len();
         let said = match held {
             0 => tr!("No name is held yet").to_string(),
             _ => tr_n!("{count} name held", "{count} names held", held),
@@ -106,6 +106,7 @@ fn is_gta_vi(ui: &egui::Ui, root: &Path) -> bool {
 /// click opens, and whether in the preview tab.
 fn bar(
     ui: &mut egui::Ui,
+    session: &crate::state::gta6::install::InstallSession,
     root: &Path,
     found: Option<&Mutex<InstallFound>>,
 ) -> Option<(PathBuf, Hit, bool)> {
@@ -114,9 +115,9 @@ fn bar(
         ui.strong(tr!("Every archive of this folder"));
         if running {
             ui.spinner();
-            let stop = ui.add_enabled(!install::stopping(), egui::Button::new(tr!("Stop")));
+            let stop = ui.add_enabled(!install::stopping(session), egui::Button::new(tr!("Stop")));
             if stop.clicked() {
-                install::stop();
+                install::stop(session);
             }
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(200));
@@ -128,7 +129,7 @@ fn bar(
         };
         let button = ui.button(label).on_hover_text(tr!("Scans each GTA VI archive under this folder in turn, as a job of the job list: an archive scanned before is read from its kept scan. Its bodies are then tallied by kind, archive by archive, and the bodies of a kind are listed across them."));
         if button.clicked() {
-            install::start(root);
+            install::start(session, root);
         }
     });
     let found = found?;

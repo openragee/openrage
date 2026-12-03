@@ -8,5 +8,6 @@ pub(crate) mod install;
 pub(crate) mod modding;
 pub(crate) mod particles;
 pub(crate) mod physics;
+pub(crate) mod session;
 pub(crate) mod textures;
 pub(crate) mod world;

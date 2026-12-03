@@ -65,30 +65,45 @@ const NOT_A_HEAD: &[&str] = &[
 /// What a line that goes on with the head above it starts with past that head's indent.
 const CONTINUED: &str = "    ";
 
-/// The level the next script opens at, which the inspector's choice sets: the load worker sees no panel.
-static LEVEL: Mutex<Level> = Mutex::new(Level::Source);
+/// Session state for GTA VI script decompilation: the chosen level, whether guess labels are read,
+/// the last parsed project file, and the lock serialising atomic project writes.
+#[derive(Clone)]
+pub(crate) struct ScriptSession {
+    level: Arc<Mutex<Level>>,
+    labels: Arc<AtomicBool>,
+    lists: lists::ListsState,
+    pub(super) build: build::BuildState,
+}
+
+impl Default for ScriptSession {
+    fn default() -> Self {
+        Self {
+            level: Arc::new(Mutex::new(Level::Source)),
+            labels: Arc::new(AtomicBool::new(false)),
+            lists: Default::default(),
+            build: Default::default(),
+        }
+    }
+}
 
 /// The level a script opens at.
-pub fn level() -> Level {
-    *LEVEL.lock().unwrap_or_else(PoisonError::into_inner)
+pub(crate) fn level(script: &ScriptSession) -> Level {
+    *script.level.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Have scripts open at `level` from now on.
-pub fn set_level(level: Level) {
-    *LEVEL.lock().unwrap_or_else(PoisonError::into_inner) = level;
+pub(crate) fn set_level(script: &ScriptSession, level: Level) {
+    *script.level.lock().unwrap_or_else(PoisonError::into_inner) = level;
 }
 
-/// Whether the labels files of the names folder are read, which the inspector's choice sets: off at every start, since a label is a guess.
-static LABELS: AtomicBool = AtomicBool::new(false);
-
 /// Whether a script is decompiled with the labels files of the names folder.
-pub fn labels_on() -> bool {
-    LABELS.load(Ordering::Relaxed)
+pub(crate) fn labels_on(script: &ScriptSession) -> bool {
+    script.labels.load(Ordering::Relaxed)
 }
 
 /// Have scripts decompiled with the labels files of the names folder, or without them, from now on.
-pub fn set_labels(on: bool) {
-    LABELS.store(on, Ordering::Relaxed);
+pub(crate) fn set_labels(script: &ScriptSession, on: bool) {
+    script.labels.store(on, Ordering::Relaxed);
 }
 
 /// Where natives lists, names lists and a project for GTA VI scripts are read from, in the configuration directory.
@@ -271,9 +286,15 @@ impl Gta6ScriptDocument {
     }
 
     /// The decompile of the same bytes as `ask` asks, on the calling thread: a worker's work.
-    pub fn again(&self, ask: &Ask, progress: &Progress) -> Result<Gta6ScriptDocument, String> {
+    pub(crate) fn again(
+        &self,
+        script: &ScriptSession,
+        ask: &Ask,
+        progress: &Progress,
+    ) -> Result<Gta6ScriptDocument, String> {
         let held = (Arc::clone(&self.program), self.stamp.clone());
         written(
+            script,
             held,
             &self.bytes,
             ask,
@@ -563,6 +584,7 @@ fn first_ask(program: &Program, level: Level) -> Ask {
 // ⚠ A project starts functions the program read alone does not show, so the program is read
 // again whenever the project found is another than the one it was read with.
 fn written(
+    script: &ScriptSession,
     held: (Arc<Program>, Option<Stamp>),
     bytes: &Arc<[u8]>,
     ask: &Ask,
@@ -572,10 +594,10 @@ fn written(
     let folder = names_dir();
     let shipped = or_io::container::rpf::shipped_script_names_dir();
     let mut supplied = lists::supplied_over(shipped.as_deref(), folder.as_deref());
-    if labels_on() {
+    if labels_on(script) {
         lists::labelled(&mut supplied, folder.as_deref());
     }
-    let found = lists::project(&[beside, folder.as_deref()]);
+    let found = lists::project(&script.lists, &[beside, folder.as_deref()]);
     let project = found.project();
     let stamp = found.stamp().cloned();
     let program = match held {
@@ -654,11 +676,18 @@ fn read(bytes: &[u8]) -> Result<Program, String> {
 }
 
 /// The document of a program the reader took: its source at `level`, or its bytes under the reason it does not decompile.
-fn opened(program: Program, bytes: &[u8], level: Level) -> DocPayload {
+fn opened(script: &ScriptSession, program: Program, bytes: &[u8], level: Level) -> DocPayload {
     let ask = first_ask(&program, level);
     let held: Arc<[u8]> = Arc::from(bytes);
     let folder = beside();
-    match written((Arc::new(program), None), &held, &ask, folder.as_deref(), None) {
+    match written(
+        script,
+        (Arc::new(program), None),
+        &held,
+        &ask,
+        folder.as_deref(),
+        None,
+    ) {
         Ok(script) => DocPayload::Gta6Script(Arc::new(script)),
         Err(e) => DocPayload::Hex(HexDocument {
             bytes: bytes.to_vec(),
@@ -673,17 +702,17 @@ fn opened(program: Program, bytes: &[u8], level: Level) -> DocPayload {
 /// The script `bytes` are, where they start as a deciphered program does and its reader takes them.
 // ⚠ Eight zero bytes only say the reader is worth asking: a body that starts so and is no
 // program opens as it did before there was a reader.
-pub(crate) fn sniffed(bytes: &[u8]) -> Option<DocPayload> {
+pub(crate) fn sniffed(script: &ScriptSession, bytes: &[u8]) -> Option<DocPayload> {
     if !bytes.starts_with(&[0u8; 8]) {
         return None;
     }
     let program = read(bytes).ok()?;
-    Some(opened(program, bytes, level()))
+    Some(opened(script, program, bytes, level(script)))
 }
 
 /// The script `bytes` are, refused in the reader's own words.
-pub(crate) fn open(bytes: &[u8]) -> Result<DocPayload, String> {
-    Ok(opened(read(bytes)?, bytes, level()))
+pub(crate) fn open(script: &ScriptSession, bytes: &[u8]) -> Result<DocPayload, String> {
+    Ok(opened(script, read(bytes)?, bytes, level(script)))
 }
 
 impl AppState {

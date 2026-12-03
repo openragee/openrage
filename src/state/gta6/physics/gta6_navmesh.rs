@@ -10,40 +10,50 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9ScanFind, Rpf9Zlib
 use or_io::gta6::headerless::{joins, Border, NavMesh, SpecialLink};
 use or_job::{Cancel, Progress};
 
+use super::PhysicsSession;
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf9_scan::{body_path, view_of, Row};
 use crate::state::{AppState, DocPayload, DocumentId};
 
 const BORDERS: [Border; 4] = [Border::East, Border::West, Border::North, Border::South];
 
-// ponytail: one entry per scanned cell opened, never emptied, as the scanned skeletons are.
-static CELLS: Mutex<BTreeMap<PathBuf, Arc<NavMesh>>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(super) struct NavMeshCache {
+    cells: Arc<Mutex<BTreeMap<PathBuf, Arc<NavMesh>>>>,
+    chosen: Arc<Mutex<BTreeSet<PathBuf>>>,
+}
 
-fn cells() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<NavMesh>>> {
-    CELLS
+fn cells(physics: &PhysicsSession) -> MutexGuard<'_, BTreeMap<PathBuf, Arc<NavMesh>>> {
+    physics
+        .navmesh
+        .cells
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Keep `mesh`, the cell the body at `path` opened to, with none of an earlier session's deletions.
-pub(in crate::state) fn remember(path: &Path, mesh: NavMesh) {
-    crate::state::gta6_navmesh_delete::forget(path);
+pub(in crate::state) fn remember(physics: &PhysicsSession, path: &Path, mesh: NavMesh) {
+    crate::state::gta6_navmesh_delete::forget(physics, path);
     // A body whose links an edit of another cell renumbered keeps them while that edit holds.
-    if crate::state::gta6_navmesh_delete::links::renumbered_by(path).is_some() {
+    if crate::state::gta6_navmesh_delete::links::renumbered_by(physics, path).is_some() {
         return;
     }
-    cells().insert(path.to_path_buf(), Arc::new(mesh));
+    cells(physics).insert(path.to_path_buf(), Arc::new(mesh));
 }
 
 /// The GTA VI cell the document at `path` opened from; `None` for any other document.
-pub(crate) fn scanned_cell(path: &Path) -> Option<Arc<NavMesh>> {
-    cells().get(path).cloned()
+pub(crate) fn scanned_cell(physics: &PhysicsSession, path: &Path) -> Option<Arc<NavMesh>> {
+    cells(physics).get(path).cloned()
 }
 
 /// Keep `mesh` as the cell the document at `path` shows now, returning the one it held; `None`,
 /// changing nothing, where no cell is kept there.
-pub(in crate::state) fn replace(path: &Path, mesh: Arc<NavMesh>) -> Option<Arc<NavMesh>> {
-    cells()
+pub(in crate::state) fn replace(
+    physics: &PhysicsSession,
+    path: &Path,
+    mesh: Arc<NavMesh>,
+) -> Option<Arc<NavMesh>> {
+    cells(physics)
         .get_mut(path)
         .map(|held| std::mem::replace(held, mesh))
 }
@@ -248,24 +258,27 @@ fn body_at(path: &Path) -> Option<(&Path, u64)> {
     Some((path.parent()?, u64::from_str_radix(stem, 16).ok()?))
 }
 
-// ponytail: every body a search chose, never emptied, as the cells are.
-static CHOSEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-
-fn chosen() -> MutexGuard<'static, BTreeSet<PathBuf>> {
-    CHOSEN
+fn chosen(physics: &PhysicsSession) -> MutexGuard<'_, BTreeSet<PathBuf>> {
+    physics
+        .navmesh
+        .chosen
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Each border of the cell opened at `path`, the cell across it, and that cell's open body a
 /// search of the scan chose: only a read of every body of the archive knows which is the second.
-pub(crate) fn neighbours(path: &Path, m: &NavMesh) -> Vec<(Border, u32, Option<Arc<NavMesh>>)> {
+pub(crate) fn neighbours(
+    physics: &PhysicsSession,
+    path: &Path,
+    m: &NavMesh,
+) -> Vec<(Border, u32, Option<Arc<NavMesh>>)> {
     // A body of no cell has no border, and no other body's special link ends in it.
     if m.cell == 0 {
         return Vec::new();
     }
     let archive = body_at(path).map(|(archive, _)| archive);
-    let (open, chosen) = (cells(), chosen());
+    let (open, chosen) = (cells(physics), chosen(physics));
     BORDERS
         .into_iter()
         .filter_map(|border| {
@@ -292,24 +305,32 @@ fn chosen_body(
 
 /// Each cell across `m`'s borders or at its corners, where a link of either may end in the other,
 /// and that cell's open body a search of the scan chose.
-pub(crate) fn linked_cells(path: &Path, m: &NavMesh) -> Vec<(u32, Option<Arc<NavMesh>>)> {
+pub(crate) fn linked_cells(
+    physics: &PhysicsSession,
+    path: &Path,
+    m: &NavMesh,
+) -> Vec<(u32, Option<Arc<NavMesh>>)> {
     if m.cell == 0 {
         return Vec::new();
     }
     let archive = body_at(path).map(|(archive, _)| archive);
-    let (open, chosen) = (cells(), chosen());
+    let (open, chosen) = (cells(physics), chosen(physics));
     (Border::around(m.cell).into_iter())
         .map(|c| (c, chosen_body(&open, &chosen, archive, c).map(|(_, n)| n)))
         .collect()
 }
 
 /// The path and the open body of each cell of [`linked_cells`] that has one.
-pub(in crate::state) fn neighbour_paths(path: &Path, m: &NavMesh) -> Vec<(PathBuf, Arc<NavMesh>)> {
+pub(in crate::state) fn neighbour_paths(
+    physics: &PhysicsSession,
+    path: &Path,
+    m: &NavMesh,
+) -> Vec<(PathBuf, Arc<NavMesh>)> {
     if m.cell == 0 {
         return Vec::new();
     }
     let archive = body_at(path).map(|(archive, _)| archive);
-    let (open, chosen) = (cells(), chosen());
+    let (open, chosen) = (cells(physics), chosen(physics));
     (Border::around(m.cell).into_iter())
         .filter_map(|c| chosen_body(&open, &chosen, archive, c))
         .collect()
@@ -419,7 +440,9 @@ impl AppState {
         let Some(path) = self.document(doc).and_then(|d| d.path.clone()) else {
             return;
         };
-        let (Some(m), Some((archive, _))) = (scanned_cell(&path), body_at(&path)) else {
+        let (Some(m), Some((archive, _))) =
+            (scanned_cell(&self.gta6.physics, &path), body_at(&path))
+        else {
             return;
         };
         let finds: Vec<Rpf9ScanFind> = (self.documents.iter())
@@ -481,7 +504,7 @@ impl AppState {
                     "{count} neighbouring cells found in the scan; they open",
                     paths.len()
                 );
-                chosen().extend(paths.iter().cloned());
+                chosen(&self.gta6.physics).extend(paths.iter().cloned());
                 self.load_files(paths);
                 (Outcome::Done(Then::Nothing), said)
             }
@@ -639,25 +662,26 @@ mod tests {
 
     #[test]
     fn a_body_chosen_at_a_corner_is_one_an_edit_renumbers_though_no_border_names_it() {
+        let physics = PhysicsSession::default();
         let m = cell();
         let here = PathBuf::from("a_body_chosen_at_a_corner/0x1010.rsc");
         let corner = PathBuf::from("a_body_chosen_at_a_corner/0x2010.rsc");
         let mut at_corner = cell();
         at_corner.cell = m.cell + 512 + 1;
-        remember(&corner, at_corner);
-        chosen().insert(corner.clone());
-        let linked = linked_cells(&here, &m);
+        remember(&physics, &corner, at_corner);
+        chosen(&physics).insert(corner.clone());
+        let linked = linked_cells(&physics, &here, &m);
         assert_eq!(linked.len(), 8, "four borders and four corners");
         let open: Vec<u32> = (linked.iter())
             .filter(|(_, body)| body.is_some())
             .map(|(c, _)| *c)
             .collect();
         assert_eq!(open, [m.cell + 512 + 1]);
-        let paths: Vec<PathBuf> = (neighbour_paths(&here, &m).into_iter())
+        let paths: Vec<PathBuf> = (neighbour_paths(&physics, &here, &m).into_iter())
             .map(|(p, _)| p)
             .collect();
         assert_eq!(paths, [corner]);
-        assert!(neighbours(&here, &m)
+        assert!(neighbours(&physics, &here, &m)
             .iter()
             .all(|(_, _, body)| body.is_none()));
     }

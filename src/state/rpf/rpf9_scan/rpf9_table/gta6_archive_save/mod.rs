@@ -207,7 +207,7 @@ impl AppState {
             archive,
             offset,
             name,
-            body: archive_body(doc)?,
+            body: archive_body(doc, &self.gta6)?,
         })
     }
 
@@ -346,7 +346,10 @@ impl AppState {
 
 /// What the loose save writes of `doc`'s edits, made on the save's worker; refused where it
 /// writes none.
-fn archive_body(doc: &Document) -> Result<Body, String> {
+fn archive_body(
+    doc: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Result<Body, String> {
     if let DocPayload::Meta(meta) = &doc.payload {
         if meta.is_edited() && !meta.is_headerless() {
             // A metadata body's text is parsed and written on the worker, never on the UI thread;
@@ -359,13 +362,16 @@ fn archive_body(doc: &Document) -> Result<Body, String> {
             }));
         }
     }
-    let item = archive_item(doc)?;
+    let item = archive_item(doc, gta6)?;
     Ok(Box::new(move || item.read(BodyForm::Decoded)))
 }
 
 /// The item the loose save writes of `doc`'s edits other than a metadata body's, refused where it
 /// writes none.
-fn archive_item(doc: &Document) -> Result<ExtractItem, String> {
+fn archive_item(
+    doc: &Document,
+    gta6: &crate::state::gta6::session::Gta6Session,
+) -> Result<ExtractItem, String> {
     let name = String::new();
     match &doc.payload {
         // An edited text body is written in the encoding and line endings it was read with.
@@ -379,7 +385,7 @@ fn archive_item(doc: &Document) -> Result<ExtractItem, String> {
     }
     let edited = crate::state::capabilities::for_payload(&doc.payload)
         .and_then(|row| row.edited_sections)
-        .and_then(|edited| edited(doc));
+        .and_then(|edited| edited(doc, gta6));
     match edited {
         Some(Ok(EditedSave::Sections(sections))) => Ok(ExtractItem::sections(name, sections)),
         Some(Ok(EditedSave::Body {

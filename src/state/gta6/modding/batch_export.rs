@@ -11,6 +11,7 @@ use or_io::container::rpf::gta6_kinds::Gta6Kind;
 use or_io::container::rpf::{RpfVersion, RPF9_MAGIC};
 use or_job::{Cancel, Progress, Report, Snapshot};
 
+use super::ModdingSession;
 use crate::state::batch::Batch;
 use crate::state::jobs::JobKind;
 use crate::state::rpf_session::RpfEditSession;
@@ -44,15 +45,25 @@ impl Gta6ExportChoice {
 
 /// What an export of `rows` of `session` walks: each GTA VI archive whole, each folder of one as
 /// its archive under the folder's path, each file of one as its row, labelled by its path in Files.
-pub(crate) fn roots(session: &RpfEditSession, rows: &[RpfNodeId]) -> Vec<Gta6BulkRoot> {
-    rows.iter().filter_map(|&row| root(session, row)).collect()
+pub(crate) fn roots(
+    modding: &ModdingSession,
+    session: &RpfEditSession,
+    rows: &[RpfNodeId],
+) -> Vec<Gta6BulkRoot> {
+    rows.iter()
+        .filter_map(|&row| root(modding, session, row))
+        .collect()
 }
 
-fn root(session: &RpfEditSession, row: RpfNodeId) -> Option<Gta6BulkRoot> {
+fn root(
+    modding: &ModdingSession,
+    session: &RpfEditSession,
+    row: RpfNodeId,
+) -> Option<Gta6BulkRoot> {
     let node = session.node(row)?;
     match &node.backing {
         RpfNodeBacking::Archive { .. } => {
-            let (file, base) = mount_of(session, node)?;
+            let (file, base) = mount_of(modding, session, node)?;
             Some(Gta6BulkRoot {
                 label: label_of(session, node, &file)?,
                 file,
@@ -63,7 +74,7 @@ fn root(session: &RpfEditSession, row: RpfNodeId) -> Option<Gta6BulkRoot> {
         }
         RpfNodeBacking::ArchiveDir { archive_id } => {
             let archive = holder(session, node, *archive_id)?;
-            let (file, base) = mount_of(session, archive)?;
+            let (file, base) = mount_of(modding, session, archive)?;
             let label = label_of(session, archive, &file)?;
             let (at, folder) = (session.path_of(archive.id)?, session.path_of(row)?);
             let inside = folder.strip_prefix(at.as_str())?.trim_start_matches('/');
@@ -129,7 +140,11 @@ fn holder<'a>(
 
 /// The file the GTA VI archive `node` is read from and where its header is in it; `None` for an
 /// archive of any other generation or held only in memory.
-fn mount_of(session: &RpfEditSession, node: &RpfSessionNode) -> Option<(PathBuf, u64)> {
+fn mount_of(
+    modding: &ModdingSession,
+    session: &RpfEditSession,
+    node: &RpfSessionNode,
+) -> Option<(PathBuf, u64)> {
     let RpfNodeBacking::Archive {
         archive_id, source, ..
     } = &node.backing
@@ -140,7 +155,7 @@ fn mount_of(session: &RpfEditSession, node: &RpfSessionNode) -> Option<(PathBuf,
         ArchiveSource::Disk(Some(path)) => {
             let rpf9 = match archive_id.and_then(|id| session.archive(id)) {
                 Some(slot) => slot.archive.version == RpfVersion::Rpf9,
-                None => begins_rpf9(path),
+                None => begins_rpf9(modding, path),
             };
             rpf9.then(|| (path.clone(), 0))
         }
@@ -150,7 +165,7 @@ fn mount_of(session: &RpfEditSession, node: &RpfSessionNode) -> Option<(PathBuf,
             ..
         } => {
             let parent = holder(session, node, *parent_archive_id)?;
-            let (file, base) = mount_of(session, parent)?;
+            let (file, base) = mount_of(modding, session, parent)?;
             let slot = session.archive(*parent_archive_id)?;
             let at = slot.archive.binary_entry(*parent_entry_index)?.file_offset;
             Some((file, base + at))
@@ -159,10 +174,16 @@ fn mount_of(session: &RpfEditSession, node: &RpfSessionNode) -> Option<(PathBuf,
     }
 }
 
+#[derive(Clone, Default)]
+pub(super) struct SeenRpf9Cache(std::sync::Arc<std::sync::Mutex<BTreeMap<PathBuf, bool>>>);
+
 /// Whether the file at `path` begins with an RPF9 header, read once per path: the menu asks every frame.
-fn begins_rpf9(path: &Path) -> bool {
-    static SEEN: std::sync::Mutex<BTreeMap<PathBuf, bool>> = std::sync::Mutex::new(BTreeMap::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+fn begins_rpf9(modding: &ModdingSession, path: &Path) -> bool {
+    let mut seen = modding
+        .batch_export
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     *seen.entry(path.to_path_buf()).or_insert_with(|| {
         let mut head = [0u8; 4];
         std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut head).is_ok())
@@ -178,7 +199,7 @@ impl AppState {
 
     fn gta6_export_roots(&self, doc: DocumentId, rows: &[RpfNodeId]) -> Vec<Gta6BulkRoot> {
         match self.document(doc).map(|d| &d.payload) {
-            Some(DocPayload::Rpf(rpf)) => roots(&rpf.session, rows),
+            Some(DocPayload::Rpf(rpf)) => roots(&self.gta6.modding, &rpf.session, rows),
             _ => Vec::new(),
         }
     }

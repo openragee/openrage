@@ -17,6 +17,7 @@ use or_io::gta6::hash::name_hash64;
 use or_io::gta6::headerless::{Entry, Resource};
 use or_io::gta6::texture_names::name_keys;
 
+use super::InstallSession;
 use crate::state::gta6_dictionary_index::Built;
 use crate::state::gta6_install_scan::{lock, Hit, InstallFound};
 use crate::state::gta6_texture_index::{put, stat, stated};
@@ -65,7 +66,7 @@ fn read_for_textures(hit: &Hit) -> bool {
 }
 
 /// The resource the body at `offset` of `file` reads to; `None` where it does not read.
-fn body(file: &File, offset: u64) -> Option<Resource> {
+fn body(install: &InstallSession, file: &File, offset: u64) -> Option<Resource> {
     let (find, bytes) = read_rpf9_body(file, offset, BODY_LIMIT).ok()?;
     let Rpf9BodyKind::Zlib(Rpf9ZlibRun {
         resource: Some(resource),
@@ -77,7 +78,7 @@ fn body(file: &File, offset: u64) -> Option<Resource> {
     };
     let (virtual_section, physical) = resource.sections(&bytes);
     let read = or_io::gta6::headerless::read(signature, virtual_section, Some(physical)).ok()?;
-    crate::state::gta6_key_words::learn(signature, virtual_section, &read);
+    crate::state::gta6_key_words::learn(install, signature, virtual_section, &read);
     Some(read)
 }
 
@@ -129,6 +130,7 @@ fn gathered(
 /// for these `keys`, its bodies of the hits beside it read and gathered for `keys`, and how many
 /// bodies read; with whether `cancel` stopped it, the archives read before the stop given.
 fn harvest(
+    install: &InstallSession,
     archives: Vec<(PathBuf, Vec<Hit>)>,
     kept: &HashMap<PathBuf, Harvested>,
     keys: &HashSet<u64>,
@@ -163,7 +165,7 @@ fn harvest(
             }
             progress.reached(done, total);
             done += 1;
-            let (Some(view), Some(resource)) = (hit.view, body(&file, hit.offset)) else {
+            let (Some(view), Some(resource)) = (hit.view, body(install, &file, hit.offset)) else {
                 continue;
             };
             read += 1;
@@ -182,13 +184,17 @@ fn harvest(
 
 /// Serve through `built` the dictionaries of each archive of `kept` whose size and time stand,
 /// and learn the names their bodies gave; how many keys were named.
-fn serve(kept: &HashMap<PathBuf, Harvested>, built: &Mutex<Option<Built>>) -> usize {
+fn serve(
+    ttpf: &crate::state::ttpf_document::TtpfSession,
+    kept: &HashMap<PathBuf, Harvested>,
+    built: &Mutex<Option<Built>>,
+) -> usize {
     let standing: Vec<&Harvested> = (kept.iter())
         .filter(|(path, harvested)| stat(path) == Some(harvested.stat))
         .map(|(_, harvested)| harvested)
         .collect();
     let names = standing.iter().flat_map(|h| h.names.clone());
-    let named = crate::state::ttpf_document::learn_named(names);
+    let named = crate::state::ttpf_document::learn_named(ttpf, names);
     let dictionaries = standing.iter().flat_map(|h| h.dictionaries.clone());
     *built.lock().unwrap_or_else(|p| p.into_inner()) = Some(Built::of(dictionaries));
     named
@@ -301,9 +307,11 @@ impl AppState {
             return;
         };
         let built = Arc::clone(&harvest.built);
+        let install = self.gta6.install.clone();
+        let ttpf = self.gta6.ttpf.clone();
         std::thread::spawn(move || {
-            crate::state::gta6_key_words::read_kept();
-            serve(&read_kept(&file), &built)
+            crate::state::gta6_key_words::read_kept(&install);
+            serve(&ttpf, &read_kept(&file), &built)
         });
     }
 
@@ -328,6 +336,8 @@ impl AppState {
         };
         let packs = crate::state::gta6_texture_index::pack_keys(root);
         let built = Arc::clone(&self.gta6_finders.texture_packs.dictionaries.harvest.built);
+        let install = self.gta6.install.clone();
+        let ttpf = self.gta6.ttpf.clone();
         let doing = tr!(
             "Reading the drawables and texture dictionaries of every GTA VI archive under {folder}",
             folder = root.display()
@@ -337,16 +347,17 @@ impl AppState {
                 return NamingEnded::Stopped;
             };
             let mut kept = read_kept(&file);
-            let (harvested, read, stopped) = harvest(archives, &kept, &keys, cancel, progress);
+            let (harvested, read, stopped) =
+                harvest(&install, archives, &kept, &keys, cancel, progress);
             let changed = !harvested.is_empty();
             kept.extend(harvested);
             if let Some(Err(error)) = changed.then(|| keep(&file, &kept)) {
                 tracing::warn!(%error, "the harvest of the install's archives was not kept");
             }
             if changed {
-                crate::state::gta6_key_words::keep();
+                crate::state::gta6_key_words::keep(&install);
             }
-            let named = serve(&kept, &built);
+            let named = serve(&ttpf, &kept, &built);
             match stopped {
                 true => NamingEnded::Stopped,
                 false => NamingEnded::Harvested(read, named),

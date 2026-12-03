@@ -102,12 +102,13 @@ static partial class demo
 
 #[test]
 fn bytes_that_are_no_program_are_no_script() {
+    let script = ScriptSession::default();
     // Eight zero bytes are where a program starts and are not a program.
-    assert!(sniffed(&[0u8; 64]).is_none());
-    assert!(sniffed(b"RSC7\0\0\0\0\0\0\0\0").is_none());
-    assert!(sniffed(&[]).is_none());
-    assert!(open(&[0u8; 64]).is_err());
-    assert!(open(&[]).is_err());
+    assert!(sniffed(&script, &[0u8; 64]).is_none());
+    assert!(sniffed(&script, b"RSC7\0\0\0\0\0\0\0\0").is_none());
+    assert!(sniffed(&script, &[]).is_none());
+    assert!(open(&script, &[0u8; 64]).is_err());
+    assert!(open(&script, &[]).is_err());
 }
 
 fn document(source: &str) -> Gta6ScriptDocument {

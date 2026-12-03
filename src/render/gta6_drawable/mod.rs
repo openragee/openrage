@@ -42,7 +42,7 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
     let posed = crate::state::gta6_anim_play::gta6_posed(req.state);
     let own = posed
         .as_ref()
-        .and_then(|_| own_skeleton(req.doc, req.selection));
+        .and_then(|_| own_skeleton(&req.state.gta6.anim, req.doc, req.selection));
     let posing = (posed.as_ref()).map(|p| (p.skeleton, own.as_ref()));
     let (lod, channel) = (
         req.state.preview_scene.lod,
@@ -55,12 +55,16 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
             let parts = parts_drawn(req.state, req.doc).filter(|_| posing.is_none());
             let mut out = match &parts {
                 Some(parts) => (parts.iter())
-                    .flat_map(|part| part_meshes(part, lod, channel, &srgb))
+                    .flat_map(|part| part_meshes(&req.state.gta6, part, lod, channel, &srgb))
                     .collect(),
                 None => {
-                    let mut own = meshes_at(drawable, lod, posing, channel, &srgb);
+                    let mut own = meshes_at(&req.state.gta6, drawable, lod, posing, channel, &srgb);
                     let beside = req.beside.into_iter().flatten();
-                    own.extend(beside.flat_map(|part| part_meshes(part, lod, channel, &srgb)));
+                    own.extend(
+                        beside.flat_map(|part| {
+                            part_meshes(&req.state.gta6, part, lod, channel, &srgb)
+                        }),
+                    );
                     own
                 }
             };
@@ -81,8 +85,16 @@ pub(crate) fn own_tone(state: &AppState, doc: &crate::state::Document) -> Option
     };
     let drawable = drawable_of(resource, None)?;
     let srgb = |key: u64| srgb_key(state, doc.id, key);
-    (meshes_at(drawable, state.preview_scene.lod, None, None, &srgb).into_iter())
-        .find_map(|mesh| mesh.texture_name.filter(|_| !mesh.bump))
+    (meshes_at(
+        &state.gta6,
+        drawable,
+        state.preview_scene.lod,
+        None,
+        None,
+        &srgb,
+    )
+    .into_iter())
+    .find_map(|mesh| mesh.texture_name.filter(|_| !mesh.bump))
 }
 
 /// The name of `doc`'s own GTA VI model as the game's documents state it.
@@ -106,7 +118,7 @@ pub(crate) fn surfaced(
     let drawable = drawable_of(resource, None)?;
     let lod = state.preview_scene.lod;
     let srgb = |key: u64| srgb_key(state, doc.id, key);
-    let mut meshes = meshes_at(drawable, lod, None, None, &srgb);
+    let mut meshes = meshes_at(&state.gta6, drawable, lod, None, None, &srgb);
     for (mesh, ids) in meshes.iter_mut().zip(layer_colours(drawable, lod)) {
         let Some(ids) = ids else {
             continue;
@@ -182,9 +194,9 @@ pub(crate) fn layered_parts(
         let drawable = drawable_of(&part.resource, None);
         let stated = drawable.and_then(|d| layers(model_name(&d.name)));
         let (Some(drawable), Some(stated)) = (drawable, stated) else {
-            return part_meshes(part, lod, None, &srgb);
+            return part_meshes(&state.gta6, part, lod, None, &srgb);
         };
-        let mut meshes = part_meshes(part, lod, None, &srgb);
+        let mut meshes = part_meshes(&state.gta6, part, lod, None, &srgb);
         let stated_layers = layer_colours(drawable, lod);
         for (mesh, colours) in meshes.iter_mut().zip(stated_layers) {
             let named = colours.filter(|_| stated.per_vertex);
@@ -215,16 +227,18 @@ pub(crate) fn parts_drawn(
 
 /// A part's meshes at `lod`, in the weapon's frame.
 fn part_meshes(
+    gta6: &crate::state::gta6::session::Gta6Session,
     part: &Part,
     lod: usize,
     channel: Option<DebugChannel>,
     srgb: &dyn Fn(u64) -> Option<bool>,
 ) -> Vec<MeshUpload> {
-    placed_at(&part.resource, part.place, lod, channel, srgb)
+    placed_at(gta6, &part.resource, part.place, lod, channel, srgb)
 }
 
 /// The meshes of `resource` at `lod`, each vertex taken through `place`.
 fn placed_at(
+    gta6: &crate::state::gta6::session::Gta6Session,
     resource: &Resource,
     place: Mat4,
     lod: usize,
@@ -235,7 +249,7 @@ fn placed_at(
         return Vec::new();
     };
     let normals = Mat3::from_mat4(place).inverse().transpose();
-    let mut meshes = meshes_at(drawable, lod, None, channel, srgb);
+    let mut meshes = meshes_at(gta6, drawable, lod, None, channel, srgb);
     for v in meshes.iter_mut().flat_map(|mesh| &mut mesh.vertices) {
         v.position = (place.transform_point3(Vec3::from(v.position))).to_array();
         v.normal = (normals * Vec3::from(v.normal))
@@ -356,7 +370,11 @@ pub(crate) fn drawn_geometries(
     let mut out = Vec::new();
     for (m, model) in drawable.levels[lod].iter().flatten().enumerate() {
         for (g, geometry) in model.geometries.iter().enumerate() {
-            if let Some(mesh) = geometry.as_ref().ok().and_then(|g| upload(&bases, g, None)) {
+            if let Some(mesh) = geometry
+                .as_ref()
+                .ok()
+                .and_then(|g| upload(&state.gta6, &bases, g, None))
+            {
                 out.push((m, g, mesh));
             }
         }
@@ -367,10 +385,11 @@ pub(crate) fn drawn_geometries(
 /// The skeleton of a scanned drawable or fragment, or of the dictionary entry `selection` is in,
 /// read when it opened.
 fn own_skeleton(
+    anim: &crate::state::gta6::anim::AnimSession,
     doc: &crate::state::Document,
     selection: Option<crate::state::SelectionKey>,
 ) -> Option<Skeleton> {
-    crate::state::gta6_entry_skeletons::shown(doc, selection)
+    crate::state::gta6_entry_skeletons::shown(anim, doc, selection)
 }
 
 /// The level of detail `lod`, or the first where that one has no models.
@@ -392,6 +411,7 @@ fn drawn_level(drawable: &Drawable, lod: usize) -> impl Iterator<Item = &Model> 
 }
 
 pub(crate) fn meshes_at(
+    gta6: &crate::state::gta6::session::Gta6Session,
     drawable: &Drawable,
     lod: usize,
     posing: Option<Posing<'_>>,
@@ -402,7 +422,7 @@ pub(crate) fn meshes_at(
     let mut out = Vec::new();
     for model in drawn_level(drawable, lod) {
         for g in model.geometries.iter().flatten() {
-            let Some(mut mesh) = upload(&bases, g, channel) else {
+            let Some(mut mesh) = upload(gta6, &bases, g, channel) else {
                 continue;
             };
             if let Some((skeleton, own)) = posing {
@@ -429,6 +449,7 @@ pub(crate) fn meshes_at(
 
 /// Each geometry of the drawn level of `doc` that does not join `skeleton`: its model, its index and why.
 pub(crate) fn unjoined(
+    anim: &crate::state::gta6::anim::AnimSession,
     doc: &crate::state::Document,
     selection: Option<crate::state::SelectionKey>,
     lod: usize,
@@ -440,7 +461,7 @@ pub(crate) fn unjoined(
     let Some(drawable) = drawable_of(resource, selection) else {
         return Vec::new();
     };
-    let own = own_skeleton(doc, selection);
+    let own = own_skeleton(anim, doc, selection);
     let mut out = Vec::new();
     for (m, model) in drawn_level(drawable, lod).enumerate() {
         for (g, geometry) in model.geometries.iter().enumerate() {
@@ -472,7 +493,7 @@ const DIFFUSE_TEX: u32 = or_io::gta6::hash::name_hash32(b"DiffuseTex");
 /// index, states an sRGB format for it, as colour data has: `false` too for a key no pack of its
 /// install holds, and `None` for one a pack not indexed or opened yet may hold.
 pub(crate) fn srgb_key(state: &AppState, doc: DocumentId, key: u64) -> Option<bool> {
-    let name = texture_name(key);
+    let name = texture_name(&state.gta6, key);
     let entry = crate::state::textures::open_pack_entry(state, &name);
     let code = (entry.map(|e| e.format_code)).or_else(|| state.indexed_texture_format(key));
     let srgb =
@@ -545,6 +566,7 @@ fn over_extent(reference: &[Option<[f32; 3]>]) -> Vec<[f32; 4]> {
 }
 
 fn upload(
+    gta6: &crate::state::gta6::session::Gta6Session,
     bases: &[DrawnTexture],
     geometry: &Geometry,
     channel: Option<DebugChannel>,
@@ -587,7 +609,7 @@ fn upload(
     Some(MeshUpload {
         vertices,
         indices: corners.into_iter().map(u32::from).collect(),
-        texture_name: texture.map(|(key, _)| texture_name(key)),
+        texture_name: texture.map(|(key, _)| texture_name(gta6, key)),
         bump: texture.is_some_and(|(_, bump)| bump),
         skinning: None,
         palette_bones: Vec::new(),
@@ -1077,7 +1099,9 @@ mod tests {
             d
         };
 
+        let gta6 = crate::state::gta6::session::Gta6Session::default();
         let mut meshes = meshes_at(
+            &gta6,
             &with_palette(b"SKEL_Head"),
             0,
             Some((&skeleton, None)),
@@ -1099,9 +1123,10 @@ mod tests {
             "{moved}"
         );
 
-        let unposed = meshes_at(&with_palette(b"SKEL_Head"), 0, None, None, &|_| None);
+        let unposed = meshes_at(&gta6, &with_palette(b"SKEL_Head"), 0, None, None, &|_| None);
         assert!(unposed[0].skinning.is_none(), "no clip poses a skeleton");
         let missing = meshes_at(
+            &gta6,
             &with_palette(b"SKEL_Missing"),
             0,
             Some((&skeleton, None)),
@@ -1114,10 +1139,11 @@ mod tests {
 
     #[test]
     fn a_geometry_whose_positions_were_refused_draws_nothing() {
+        let gta6 = crate::state::gta6::session::Gta6Session::default();
         let mut refused = geometry(vec![[0.0; 3]; 3], Vertices::default());
         refused.positions = Err(or_io::gta6::headerless::HeaderlessError::Positions {
             why: "the decoded vertices do not reach the geometry's box",
         });
-        assert!(meshes_at(&drawable(vec![refused]), 0, None, None, &|_| None).is_empty());
+        assert!(meshes_at(&gta6, &drawable(vec![refused]), 0, None, None, &|_| None).is_empty());
     }
 }

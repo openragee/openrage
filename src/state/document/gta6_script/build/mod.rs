@@ -7,7 +7,7 @@ use std::io::Read as _;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use or_io::container::rpf::{Gta6Mount, GtaViKeys, RPF9_MAGIC};
 use or_io::gta6::script::lift::Progress;
@@ -25,7 +25,10 @@ const MAX_DEPTH: usize = 8;
 const PART_FILE: &str = ".project.json.part";
 
 /// Held while a project is written: two builds at once would write one part file.
-static WRITING: Mutex<()> = Mutex::new(());
+#[derive(Clone, Default)]
+pub(in super::super) struct BuildState {
+    writing: Arc<Mutex<()>>,
+}
 
 /// How far a build has come, as the thread doing it says.
 #[derive(Debug, Default)]
@@ -68,6 +71,7 @@ pub(super) fn is_archive(path: &Path) -> bool {
 /// Builds the project of every program of the archive at `archive` and writes it into `folder` as `project.json`, in place of the one there; the file written.
 // ⚠ A worker's call, never the UI thread's: every enciphered entry is deciphered to tell.
 pub(super) fn build(
+    state: &BuildState,
     archive: &Path,
     folder: &Path,
     building: &Building,
@@ -104,10 +108,11 @@ pub(super) fn build(
     if progress.stopped() {
         return Err(stopped());
     }
-    let written = put(folder, &bytes)?;
+    let written = put(state, folder, &bytes)?;
     if derived.named > 0 || !names.methods.is_empty() {
         let slots = or_io::gta6::script::names::slots::table(&names);
         let _ = put_file(
+            state,
             folder,
             "slot-names.tsv",
             ".slot-names.tsv.part",
@@ -319,13 +324,19 @@ fn each<T: Send>(
 }
 
 /// Writes `bytes` into `folder` as `project.json` in place of the one there, through a file the folder's reader passes over, so that no reader sees half of it.
-fn put(folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
-    put_file(folder, PROJECT_FILE, PART_FILE, bytes)
+fn put(state: &BuildState, folder: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    put_file(state, folder, PROJECT_FILE, PART_FILE, bytes)
 }
 
 /// Writes `bytes` into `folder` as `name` atomically via `part`.
-fn put_file(folder: &Path, name: &str, part_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+fn put_file(
+    state: &BuildState,
+    folder: &Path,
+    name: &str,
+    part_name: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let _writing = state.writing.lock().unwrap_or_else(PoisonError::into_inner);
     let failed = |at: &Path, e: std::io::Error| format!("{}: {e}", at.display());
     std::fs::create_dir_all(folder).map_err(|e| failed(folder, e))?;
     let (part, file) = (folder.join(part_name), folder.join(name));

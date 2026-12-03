@@ -39,11 +39,18 @@ struct Calibration {
     ended: Arc<Mutex<Option<Ended>>>,
 }
 
-// ponytail: one calibration at a time for the whole app, as one game's packs are fitted together.
-static RUN: Mutex<Option<Calibration>> = Mutex::new(None);
+use super::TtpfSession;
 
-fn run() -> MutexGuard<'static, Option<Calibration>> {
-    RUN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+#[derive(Clone, Default)]
+pub(crate) struct CalibrationState {
+    run: Arc<Mutex<Option<Calibration>>>,
+}
+
+fn run(ttpf: &TtpfSession) -> MutexGuard<'_, Option<Calibration>> {
+    ttpf.calibration
+        .run
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn ended(calibration: &Calibration) -> Option<Ended> {
@@ -98,8 +105,8 @@ pub(crate) fn decline(pack: &TexturePack) {
 }
 
 /// Whether a calibration is running.
-pub(crate) fn running() -> bool {
-    job().is_some()
+pub(crate) fn running(ttpf: &TtpfSession) -> bool {
+    job(ttpf).is_some()
 }
 
 fn work(folder: &Path, cancel: &Cancel, progress: &Progress) -> Ended {
@@ -145,8 +152,8 @@ fn work(folder: &Path, cancel: &Cancel, progress: &Progress) -> Ended {
 }
 
 /// The calibration running, as the job list draws it.
-pub(in crate::state) fn job() -> Option<RunningJob> {
-    let held = run();
+pub(in crate::state) fn job(ttpf: &TtpfSession) -> Option<RunningJob> {
+    let held = run(ttpf);
     let calibration = held.as_ref().filter(|running| ended(running).is_none())?;
     Some(RunningJob {
         kind: JobKind::TextureCalibration,
@@ -161,8 +168,8 @@ pub(in crate::state) fn job() -> Option<RunningJob> {
 }
 
 /// Ask the calibration to stop; it says it stopped once its worker sees the stop.
-pub(in crate::state) fn stop() {
-    if let Some(calibration) = run().as_ref() {
+pub(in crate::state) fn stop(ttpf: &TtpfSession) {
+    if let Some(calibration) = run(ttpf).as_ref() {
         calibration.cancel.set();
     }
 }
@@ -170,7 +177,7 @@ pub(in crate::state) fn stop() {
 impl AppState {
     /// Fit the BCPack coder's tables from every texture pack under `folder`, on a worker.
     pub fn calibrate_texture_decoding(&mut self, folder: &Path) {
-        let mut held = run();
+        let mut held = run(&self.gta6.ttpf);
         if (held.as_ref()).is_some_and(|running| ended(running).is_none()) {
             drop(held);
             self.show_info_toast(tr!(
@@ -204,7 +211,7 @@ impl AppState {
     /// what it kept.
     pub(in crate::state) fn poll_texture_calibration(&mut self) {
         let how = {
-            let mut held = run();
+            let mut held = run(&self.gta6.ttpf);
             let Some(how) = held.as_ref().and_then(ended) else {
                 return;
             };
@@ -217,7 +224,7 @@ impl AppState {
                 bodies,
                 unknown,
             } => {
-                crate::state::ttpf_document::forget_decodes();
+                crate::state::ttpf_document::forget_decodes(&self.gta6.ttpf);
                 for doc in &mut self.documents {
                     crate::state::ttpf_document::recalibrate(&mut doc.payload);
                 }
@@ -256,7 +263,7 @@ mod tests {
     /// Waits out the calibration, then polls the jobs once, which says how it ended.
     fn worked(state: &mut AppState) {
         let deadline = Instant::now() + Duration::from_secs(120);
-        while job().is_some() {
+        while job(&state.gta6.ttpf).is_some() {
             assert!(Instant::now() < deadline, "the calibration never ended");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -272,8 +279,6 @@ mod tests {
         cancel.set();
         assert_eq!(work(dir.path(), &cancel, &progress), Ended::NoPack);
 
-        // ⚠ The calibration is one for the whole app, so a test that polls another state's jobs
-        // at the same time may be the one that logs its end.
         let mut state = AppState::new();
         state.calibrate_texture_decoding(dir.path());
         state.cancel_job(JobKind::TextureCalibration);
@@ -283,6 +288,6 @@ mod tests {
         if let Some(logged) = logged {
             assert_eq!(logged.outcome, Outcome::Failed, "{}", logged.said);
         }
-        assert!(job().is_none());
+        assert!(job(&state.gta6.ttpf).is_none());
     }
 }

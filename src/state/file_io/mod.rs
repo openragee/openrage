@@ -1,5 +1,5 @@
 use super::document_io::{
-    atomic_write_with_backup, parse_payload, parse_payload_from_path, read_file_generation,
+    atomic_write_with_backup, parse_payload_from_path, parse_payload_with, read_file_generation,
     resource_image_for, serialize_archive_records,
 };
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
@@ -202,18 +202,18 @@ impl AppState {
         self.io_queue.load_receiver = Some((path.clone(), rx));
 
         let provider = self.keys.provider();
+        let gta6 = self.gta6.clone();
         let path_clone = path.clone();
         thread::spawn(move || {
             let _reading = gta6_script::reading(&path_clone);
-            let result =
-                parse_payload_from_path(&path_clone, kind, provider).map(|(payload, resource)| {
-                    LoadResult::Success {
-                        path: path_clone.clone(),
-                        payload: validated(&path_clone, payload),
-                        binding: None,
-                        resource,
-                    }
-                });
+            let result = parse_payload_from_path(&gta6, &path_clone, kind, provider).map(
+                |(payload, resource)| LoadResult::Success {
+                    path: path_clone.clone(),
+                    payload: validated(&path_clone, payload),
+                    binding: None,
+                    resource,
+                },
+            );
 
             let msg = match result {
                 Ok(ok) => ok,
@@ -328,6 +328,7 @@ impl AppState {
             return self.wait_for_the_loader((path, kind, data, binding));
         }
         let provider = self.keys.provider();
+        let gta6 = self.gta6.clone();
         self.loading = LoadingState::Loading;
         let (tx, rx): (Sender<LoadResult>, Receiver<LoadResult>) = channel();
         self.io_queue.load_receiver = Some((path.clone(), rx));
@@ -335,14 +336,15 @@ impl AppState {
         let path_clone = path.clone();
         thread::spawn(move || {
             let _reading = gta6_script::reading(&path_clone);
-            let result = parse_payload(&path_clone, kind, &data, provider).map(|payload| {
-                LoadResult::Success {
-                    path: path_clone.clone(),
-                    payload: validated(&path_clone, payload),
-                    binding,
-                    resource: resource_image_for(kind, &data),
-                }
-            });
+            let result =
+                parse_payload_with(&gta6, &path_clone, kind, &data, provider).map(|payload| {
+                    LoadResult::Success {
+                        path: path_clone.clone(),
+                        payload: validated(&path_clone, payload),
+                        binding,
+                        resource: resource_image_for(kind, &data),
+                    }
+                });
             let msg = match result {
                 Ok(ok) => ok,
                 Err(message) => LoadResult::Error {

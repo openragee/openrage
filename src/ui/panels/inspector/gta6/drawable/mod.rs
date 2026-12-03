@@ -32,7 +32,7 @@ pub(crate) fn draw_gta6_cell(
     let Some(path) = state.document(doc_id).and_then(|d| d.path.clone()) else {
         return false;
     };
-    let Some(cell) = scanned_cell(&path) else {
+    let Some(cell) = scanned_cell(&state.gta6.physics, &path) else {
         return false;
     };
     ui.heading(tr!("GTA VI Navigation Cell"));
@@ -48,7 +48,7 @@ pub(crate) fn draw_gta6_cell(
     }
     physics_edit::draw_cell(ui, state, doc_id, polygon);
     // Built again only when a neighbouring cell opens or closes.
-    let near = neighbours(&path, &cell);
+    let near = neighbours(&state.gta6.physics, &path, &cell);
     let key: Vec<usize> = (near.iter())
         .map(|(_, _, n)| n.as_ref().map_or(0, |n| std::sync::Arc::as_ptr(n) as usize))
         .collect();
@@ -66,7 +66,9 @@ pub(crate) fn draw_gta6_cell(
         ui.add(egui::Label::new(line.as_str()).extend());
     }
     // A deletion also asks for the cells at the corners, which no join line names.
-    if linked_cells(&path, &cell).iter().any(|(_, n)| n.is_none())
+    if linked_cells(&state.gta6.physics, &path, &cell)
+        .iter()
+        .any(|(_, n)| n.is_none())
         && ui
             .button(tr!("Find the neighbouring cells in the scan"))
             .clicked()
@@ -208,7 +210,10 @@ pub(crate) fn draw_gta6_drawable(
             let materials = drawable_of(&resource, selection)
                 .map(|d| material_rows(state, doc_id, d))
                 .unwrap_or_default();
-            let shown = std::sync::Arc::new((body_lines(&resource, selection), materials));
+            let shown = std::sync::Arc::new((
+                body_lines(&state.gta6.install, &resource, selection),
+                materials,
+            ));
             ui.data_mut(|d| d.insert_temp(id, (stamp.0, stamp.1, stamp.2, shown.clone())));
             shown
         }

@@ -61,6 +61,7 @@ fn bone_names(ui: &egui::Ui, doc: &Document) -> Option<Arc<Vec<String>>> {
 /// while its payload is the same.
 fn entry_bone_names(
     ui: &egui::Ui,
+    anim: &crate::state::gta6::anim::AnimSession,
     doc: &Document,
     resource: &Resource,
 ) -> Arc<BTreeMap<u32, Vec<String>>> {
@@ -75,7 +76,7 @@ fn entry_bone_names(
     let path = doc.path.as_deref();
     let names: BTreeMap<u32, Vec<String>> = dictionary_drawables(resource)
         .filter_map(|(code, _)| {
-            let skeleton = crate::state::gta6_entry_skeletons::of(path?, code)?;
+            let skeleton = crate::state::gta6_entry_skeletons::of(anim, path?, code)?;
             Some((code, skeleton.bones.into_iter().map(|b| b.name).collect()))
         })
         .collect();
@@ -90,7 +91,8 @@ fn texture_rows(state: &AppState, doc_id: DocumentId) -> Vec<TextureRow> {
     let Some(doc) = state.document(doc_id) else {
         return Vec::new();
     };
-    let listed = textures::textures_in(&doc.payload, state.selection.selected(doc_id));
+    let listed =
+        textures::textures_in_with(&state.gta6, &doc.payload, state.selection.selected(doc_id));
     let TextureListing::Textures { textures, .. } = textures::sized_for_gta6(state, doc_id, listed)
     else {
         return Vec::new();
@@ -120,7 +122,7 @@ pub(crate) fn draw_gta6_drawable(ui: &mut egui::Ui, state: &mut AppState, doc_id
         Resource::DrawableWithBound(r) => &r.drawable,
         Resource::Dictionary(_) => {
             // Each entry lists the bones of the skeleton it holds, as a `.ydd`'s entries do.
-            let names = entry_bone_names(ui, doc, &resource);
+            let names = entry_bone_names(ui, &state.gta6.anim, doc, &resource);
             let bones_of = |code: u32| {
                 (names.get(&code)).map(|n| n.iter().map(String::as_str).collect::<Vec<_>>())
             };

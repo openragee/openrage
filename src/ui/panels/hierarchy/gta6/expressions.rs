@@ -33,7 +33,11 @@ fn row_of(sel: SelectionKey) -> Option<(ExpressionGroup, Option<usize>)> {
 }
 
 /// What the row `sel` picks states: a group's count of tracks, or a track's id, word and detail.
-fn picked(set: &Expressions, sel: SelectionKey) -> Option<String> {
+fn picked(
+    install: &crate::state::gta6::install::InstallSession,
+    set: &Expressions,
+    sel: SelectionKey,
+) -> Option<String> {
     let (group, track) = row_of(sel)?;
     let tracks = &group.of(set)?.tracks;
     let label = group_label(group);
@@ -48,7 +52,7 @@ fn picked(set: &Expressions, sel: SelectionKey) -> Option<String> {
     Some(tr!(
         "{group}: {id} {word} ({at} of {total}), {detail}",
         group = label,
-        id = crate::state::gta6_names::said32(id),
+        id = crate::state::gta6_names::said32(install, id),
         word = track_label(word),
         at = k + 1,
         total = tracks.len(),
@@ -57,7 +61,7 @@ fn picked(set: &Expressions, sel: SelectionKey) -> Option<String> {
 }
 
 /// The set's key, and how many tracks it reads and writes.
-fn whole(set: &Expressions) -> String {
+fn whole(install: &crate::state::gta6::install::InstallSession, set: &Expressions) -> String {
     let count = |reads: bool| -> usize {
         (ExpressionGroup::ALL.iter())
             .filter(|g| g.reads() == reads)
@@ -67,10 +71,18 @@ fn whole(set: &Expressions) -> String {
     };
     tr!(
         "Expression set {key}, tracks read: {reads}, tracks written: {writes}",
-        key = crate::state::gta6_names::said32(set.key),
+        key = crate::state::gta6_names::said32(install, set.key),
         reads = count(true),
         writes = count(false)
     )
+}
+
+pub(crate) fn summary_with(
+    install: &crate::state::gta6::install::InstallSession,
+    set: &Expressions,
+    sel: SelectionKey,
+) -> String {
+    picked(install, set, sel).unwrap_or_else(|| whole(install, set))
 }
 
 /// The status line of the row picked, else the set's key and counts.
@@ -78,7 +90,7 @@ fn summary(payload: &DocPayload, sel: SelectionKey) -> String {
     let DocPayload::Gta6Expressions(set) = payload else {
         return String::new();
     };
-    picked(set, sel).unwrap_or_else(|| whole(set))
+    summary_with(&Default::default(), set, sel)
 }
 
 /// Whether the set holds a track, which is a row.
@@ -142,7 +154,9 @@ fn draw_facts(
         return;
     };
     let set = std::sync::Arc::clone(set);
-    if let Some((sel, said)) = selection.and_then(|sel| Some((sel, picked(&set, sel)?))) {
+    if let Some((sel, said)) =
+        selection.and_then(|sel| Some((sel, picked(&state.gta6.install, &set, sel)?)))
+    {
         ui.strong(said);
         if let Some((group, Some(track))) = row_of(sel) {
             draw_id(ui, state, (doc_id, sel), &set, group, track);
@@ -153,7 +167,7 @@ fn draw_facts(
         }
         ui.separator();
     }
-    for line in facts(&set).lines() {
+    for line in facts(&state.gta6.install, &set).lines() {
         ui.label(line);
     }
 }

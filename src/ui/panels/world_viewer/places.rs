@@ -126,18 +126,21 @@ pub fn places(
 }
 
 /// The places of `index`, by the maps that stream at rest and the names the vocabulary gives them.
-pub fn of_index(index: &WorldIndex) -> Vec<Place> {
+pub(crate) fn of_index(
+    install: &crate::state::gta6::install::InstallSession,
+    index: &WorldIndex,
+) -> Vec<Place> {
     let at_rest = Enabled::default();
     let maps = (index.maps.iter()).filter(|m| at_rest.allows(m)).map(|m| {
         let (low, high) = m.boxes().entities;
         Counted {
-            head: crate::state::gta6_names::name32(m.name).and_then(|name| head_of(&name)),
+            head: crate::state::gta6_names::name32(install, m.name).and_then(|name| head_of(&name)),
             middle: (low + high) / 2.0,
             top: high.z,
             side: (high.x - low.x).max(high.y - low.y),
         }
     });
-    let vocabulary = crate::state::gta6_names::vocabulary();
+    let vocabulary = crate::state::gta6_names::vocabulary(install);
     places(maps, MOST, &|at| {
         super::map::place_at(index, &vocabulary, at)
     })

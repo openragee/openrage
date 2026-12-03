@@ -23,6 +23,25 @@ const PICK_A_TEXTURE: &str = "Select one of its textures, under Textures";
 /// The textures the drawable's shaders bind, by the names their keys are known by; the size and
 /// format only of one its own dictionary holds.
 pub(crate) fn list(payload: &DocPayload, selection: Option<SelectionKey>) -> TextureListing {
+    list_with(&Default::default(), payload, selection)
+}
+
+pub(crate) fn textures_in_with(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    payload: &DocPayload,
+    selection: Option<SelectionKey>,
+) -> TextureListing {
+    if matches!(payload, DocPayload::Gta6Drawable(_)) {
+        return list_with(gta6, payload, selection);
+    }
+    crate::state::textures::textures_in(payload, selection)
+}
+
+pub(crate) fn list_with(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    payload: &DocPayload,
+    selection: Option<SelectionKey>,
+) -> TextureListing {
     use or_io::gta6::headerless::{Entry, Resource};
     let DocPayload::Gta6Drawable(resource) = payload else {
         return TextureListing::Nothing("Active document has no texture dictionary");
@@ -43,7 +62,7 @@ pub(crate) fn list(payload: &DocPayload, selection: Option<SelectionKey>) -> Tex
     let entry = selection.and_then(SelectionKey::dict_hash);
     let mut names: Vec<String> = Vec::new();
     for key in (drawable.shaders.iter()).flat_map(|s| s.texture_keys.iter().flatten()) {
-        let name = texture_name(*key);
+        let name = texture_name(gta6, *key);
         if !names.contains(&name) {
             names.push(name);
         }
@@ -98,7 +117,13 @@ pub fn sized_for_gta6(
         .iter()
         .for_each(|t| (&t.name, t.width).hash(&mut hasher));
     let asked = hasher.finish();
-    let mut kept = SIZED.lock().unwrap_or_else(|p| p.into_inner());
+    let mut kept = state
+        .gta6
+        .textures
+        .sized
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if let Some((_, sizes)) = kept.as_ref().filter(|(at, _)| *at == asked) {
         for (t, (width, height, format)) in textures.iter_mut().zip(sizes) {
             (t.width, t.height, t.format) = (*width, *height, *format);
@@ -130,7 +155,9 @@ pub fn sized_for_gta6(
 
 /// What [`sized_for_gta6`] last found, by what it was asked: each texture's size and format.
 type Sized = Option<(u64, Vec<(u32, u32, GrcTextureFormat)>)>;
-static SIZED: std::sync::Mutex<Sized> = std::sync::Mutex::new(None);
+
+#[derive(Clone, Default)]
+pub(super) struct SizedCache(std::sync::Arc<std::sync::Mutex<Sized>>);
 
 /// The directory entry an open pack holds for texture `name`, a GTA VI drawable's key by the name it is known by.
 pub fn open_pack_entry(state: &crate::state::AppState, name: &str) -> Option<or_io::gta6::Entry> {

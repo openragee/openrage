@@ -19,6 +19,7 @@ pub(in crate::state) struct Gta6Export {
     skeleton: Option<Skeleton>,
     /// Each texture a key of the drawable resolves to, by the name the key is known by.
     textures: Vec<(String, Texture<'static>)>,
+    gta6: crate::state::gta6::session::Gta6Session,
 }
 
 impl Gta6Export {
@@ -37,7 +38,9 @@ impl Gta6Export {
             // A dictionary's entry is skinned to the skeleton it holds itself, where it holds one.
             Resource::Dictionary(_) => {
                 let code = chosen.and_then(crate::state::SelectionKey::dict_hash);
-                code.and_then(|code| crate::state::gta6_entry_skeletons::of(path?, code))
+                code.and_then(|code| {
+                    crate::state::gta6_entry_skeletons::of(&state.gta6.anim, path?, code)
+                })
             }
             _ => None,
         };
@@ -48,7 +51,7 @@ impl Gta6Export {
                 .iter()
                 .flat_map(|s| s.texture_keys.iter().flatten())
             {
-                let name = texture_name(*key);
+                let name = texture_name(&state.gta6, *key);
                 if textures.iter().any(|(n, _)| *n == name) {
                     continue;
                 }
@@ -63,15 +66,18 @@ impl Gta6Export {
             chosen,
             skeleton,
             textures,
+            gta6: state.gta6.clone(),
         })
     }
 
     /// The scene of the drawable chosen, named `stem`; `None` where none is chosen.
     pub(in crate::state) fn scene(&self, stem: &str, every_lod: bool) -> Option<Scene> {
         let drawable = drawable_of(&self.body, self.chosen)?;
+        let effect = |hash| effect_name(&self.gta6.bodies, hash);
+        let texture = |key| texture_name(&self.gta6, key);
         let names = or_cli::Gta6Names {
-            effect: &effect_name,
-            texture: &texture_name,
+            effect: &effect,
+            texture: &texture,
         };
         let mut scene =
             or_cli::gta6_scene(drawable, self.skeleton.as_ref(), stem, every_lod, &names);

@@ -31,7 +31,7 @@ fn show_focused_key(ui: &egui::Ui, state: &AppState, doc_id: DocumentId) {
     let Some(path) = state.document(doc_id).and_then(|d| d.path.as_deref()) else {
         return;
     };
-    if let Some(key) = text_search::take_focus(path) {
+    if let Some(key) = text_search::take_focus(&state.gta6.modding, path) {
         let filter = egui::Id::new(("gxt2_search", doc_id));
         ui.ctx()
             .data_mut(|d| d.insert_temp(filter, format!("{key:08x}")));
@@ -123,7 +123,7 @@ fn search(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
     ui.strong(tr!("Search every language of the install"));
     let query_id = egui::Id::new("gta6_text_search_every_language");
     let mut query: String = ui.data_mut(|d| d.get_temp(query_id)).unwrap_or_default();
-    let running = text_search::running();
+    let running = text_search::running(&state.gta6.modding);
     let mut start = false;
     ui.horizontal_wrapped(|ui| {
         let typed = ui.add(
@@ -173,7 +173,7 @@ fn search(ui: &mut egui::Ui, state: &mut AppState, doc_id: DocumentId) {
 
 /// The keys the last search found, a line per language, each line's text edited in place.
 fn results(ui: &mut egui::Ui, state: &AppState, running: bool) -> Option<Asked> {
-    let mut found = text_search::found();
+    let mut found = text_search::found(&state.gta6.modding);
     let searched = found.as_mut()?;
     match &searched.ended {
         None => {

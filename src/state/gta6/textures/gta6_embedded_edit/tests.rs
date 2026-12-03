@@ -110,7 +110,7 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     settle(&mut state);
     let doc =
         (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
-    let name = texture_name(key);
+    let name = texture_name(&state.gta6, key);
     assert!(embeds(&state, doc, &name));
     assert!(!embeds(&state, doc, "hash_0000000000000001"));
     assert_eq!(state.bound_texture_pack(doc, &name), Ok(doc));
@@ -127,7 +127,7 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     let (auto, options) = (FormatChoice::Automatic, TextureBuildOptions::default());
     let edit = state.replace_embedded_texture(doc, &name, &png, auto, &options);
     edit.expect("it embeds that texture").expect("replaced");
-    let new = replaced(&path, key).expect("the pixels the document holds");
+    let new = replaced(&state.gta6.textures, &path, key).expect("the pixels the document holds");
     assert_eq!(new.len(), PIXELS);
     assert!(new.chunks(8).all(|block| block == &new[..8]), "one block");
     assert!(new != vec![0x5A; PIXELS]);
@@ -135,7 +135,7 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     // The view draws the pixels the document holds.
     let drawn = |state: &AppState| {
         let payload = &state.document(doc).expect("open").payload;
-        match crate::state::gta6_head::texture_named(payload, None, &name) {
+        match crate::state::gta6_head::texture_named(&state.gta6, payload, None, &name) {
             Some(Texture::Owned(t)) => t.backing_store.clone(),
             _ => panic!("the embedded texture is drawn"),
         }
@@ -144,7 +144,7 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     state.active_document = Some(doc);
     assert!(state.undo().is_some());
     assert_eq!(
-        replaced(&path, key),
+        replaced(&state.gta6.textures, &path, key),
         None,
         "undone, the body's pixels are drawn"
     );
@@ -168,7 +168,8 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     let edit = state.replace_embedded_texture(doc, &name, &small, auto, &options);
     edit.expect("it embeds that texture")
         .expect("replaced in another size");
-    let smaller = replaced(&path, key).expect("the pixels the document holds");
+    let smaller =
+        replaced(&state.gta6.textures, &path, key).expect("the pixels the document holds");
     // 16 × 16 blocks of 8 bytes, then 8 × 8: the two levels the texture held.
     assert_eq!(smaller.len(), (16 * 16 + 8 * 8) * 8);
     let saved = |state: &mut AppState| {
@@ -195,7 +196,7 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     edit.expect("a GTA VI drawable").expect("unembedded");
     assert!(!embeds(&state, doc, &name));
     let payload = &state.document(doc).expect("open").payload;
-    assert!(crate::state::gta6_head::texture_named(payload, None, &name).is_none());
+    assert!(crate::state::gta6_head::texture_named(&state.gta6, payload, None, &name).is_none());
     let unembedded = saved(&mut state);
     let head = read_drawable_head(
         &unembedded.virtual_section,
@@ -207,9 +208,9 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     // Undone, the document holds the smaller texture again.
     state.active_document = Some(doc);
     assert!(state.undo().is_some());
-    assert_eq!(replaced(&path, key), Some(smaller));
+    assert_eq!(replaced(&state.gta6.textures, &path, key), Some(smaller));
 
     // The body opened anew, as after a close that did not save, holds none of them.
-    crate::state::rpf9_scan::read_body(&path, &path, 0).expect("it opens again");
-    assert_eq!(replaced(&path, key), None);
+    crate::state::rpf9_scan::read_body(&state.gta6, &path, &path, 0).expect("it opens again");
+    assert_eq!(replaced(&state.gta6.textures, &path, key), None);
 }

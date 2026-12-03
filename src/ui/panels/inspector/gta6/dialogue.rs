@@ -15,7 +15,7 @@ const LIST_ROWS: f32 = 16.0;
 
 /// How the index of the open scans stands, and the button that starts it.
 fn draw_index(ui: &mut egui::Ui, state: &mut AppState) {
-    if store::running() {
+    if store::running(&state.gta6.audio) {
         // Drawn again until the index ends, so what it kept shows without a click.
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(250));
@@ -26,7 +26,7 @@ fn draw_index(ui: &mut egui::Ui, state: &mut AppState) {
         return;
     }
     let (said, language) = {
-        let lines = lines();
+        let lines = lines(&state.gta6.audio);
         (lines.said.clone(), lines.filter.language.clone())
     };
     match said {
@@ -50,8 +50,8 @@ fn draw_index(ui: &mut egui::Ui, state: &mut AppState) {
 }
 
 /// The language of the texts shown, picked among those registered or found.
-fn draw_language(ui: &mut egui::Ui) {
-    let mut guard = lines();
+fn draw_language(ui: &mut egui::Ui, audio: &crate::state::gta6::audio::AudioSession) {
+    let mut guard = lines(audio);
     let lines: &mut Lines = &mut guard;
     let offered = lines.languages();
     if offered.is_empty() {
@@ -223,7 +223,7 @@ pub(super) fn draw_radio(ui: &mut egui::Ui, state: &mut AppState, doc_id: Docume
     if audio.data.kind != AudioDataKind::Music {
         return;
     }
-    let read = store::radio_of(path, &audio.data);
+    let read = store::radio_of(&state.gta6, path, &audio.data);
     let radio = match &*read {
         Ok(radio) if radio.stations.is_empty() => return,
         Ok(radio) => radio,
@@ -243,14 +243,14 @@ pub(super) fn draw_radio(ui: &mut egui::Ui, state: &mut AppState, doc_id: Docume
             .color(theme::TEXT_SECONDARY),
     );
     draw_index(ui, state);
-    draw_language(ui);
+    draw_language(ui, &state.gta6.audio);
 
     // A station's band orders the stations a text names.
     let mut order: Vec<&Station> = radio.stations.iter().collect();
     order.sort_by_key(|station| station.band);
     let mut play = None;
     {
-        let lines = lines();
+        let lines = lines(&state.gta6.audio);
         let language = match lines.filter.language.is_empty() {
             true => lines.first_language(),
             false => lines.filter.language.clone(),
@@ -296,16 +296,16 @@ pub(crate) fn draw_dialogue(ui: &mut egui::Ui, state: &mut AppState) {
                     .color(theme::TEXT_SECONDARY),
             );
             draw_index(ui, state);
-            draw_language(ui);
-            if let Some(stream) = draw_lines(ui) {
+            draw_language(ui, &state.gta6.audio);
+            if let Some(stream) = draw_lines(ui, &state.gta6.audio) {
                 state.play_gta6_stream(stream);
             }
         });
 }
 
 /// The filter and the lines it keeps; returns the stream of the line whose button was clicked.
-fn draw_lines(ui: &mut egui::Ui) -> Option<u32> {
-    let mut guard = lines();
+fn draw_lines(ui: &mut egui::Ui, audio: &crate::state::gta6::audio::AudioSession) -> Option<u32> {
+    let mut guard = lines(audio);
     let lines: &mut Lines = &mut guard;
     if lines.count() == 0 {
         return None;

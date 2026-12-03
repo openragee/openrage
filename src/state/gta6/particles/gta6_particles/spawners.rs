@@ -8,11 +8,19 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use or_io::gta6::headerless::ParticleEffects;
 use or_simulation::zcull_spawner::ZCullSpawners;
 
-// ponytail: one entry per scanned list opened, never emptied, as its lines are.
-static KEPT: Mutex<BTreeMap<PathBuf, Arc<ZCullSpawners>>> = Mutex::new(BTreeMap::new());
+use super::super::ParticlesSession;
 
-fn kept() -> MutexGuard<'static, BTreeMap<PathBuf, Arc<ZCullSpawners>>> {
-    KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::particles) struct SpawnersCache(
+    Arc<Mutex<BTreeMap<PathBuf, Arc<ZCullSpawners>>>>,
+);
+
+fn kept(particles: &ParticlesSession) -> MutexGuard<'_, BTreeMap<PathBuf, Arc<ZCullSpawners>>> {
+    particles
+        .spawners
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Each rule's third spawner that starts an effect, as a GTA V spawner naming the effect.
@@ -29,11 +37,11 @@ pub(crate) fn of_list(list: &ParticleEffects) -> ZCullSpawners {
 }
 
 /// Keep the third spawners of `list`, opened from `path`.
-pub(super) fn keep(path: &Path, list: &ParticleEffects) {
-    kept().insert(path.to_path_buf(), Arc::new(of_list(list)));
+pub(super) fn keep(particles: &ParticlesSession, path: &Path, list: &ParticleEffects) {
+    kept(particles).insert(path.to_path_buf(), Arc::new(of_list(list)));
 }
 
 /// The third spawners of the GTA VI list the document at `path` opened from; `None` for any other.
-pub(crate) fn of(path: &Path) -> Option<Arc<ZCullSpawners>> {
-    kept().get(path).cloned()
+pub(crate) fn of(particles: &ParticlesSession, path: &Path) -> Option<Arc<ZCullSpawners>> {
+    kept(particles).get(path).cloned()
 }

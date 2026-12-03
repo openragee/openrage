@@ -65,8 +65,8 @@ impl crate::ui::panel_state::PanelState for GroupFilter {
 }
 
 /// The name the vocabulary gives `hash`, else the hash itself.
-fn name_of(hash: u32) -> String {
-    crate::state::gta6_names::name32(hash).unwrap_or_else(|| format!("{hash:08X}"))
+fn name_of(install: &crate::state::gta6::install::InstallSession, hash: u32) -> String {
+    crate::state::gta6_names::name32(install, hash).unwrap_or_else(|| format!("{hash:08X}"))
 }
 
 /// The name the vocabulary gives `group`, by its word or its hash, else its hash.
@@ -82,11 +82,14 @@ fn group_name(
 }
 
 /// Which interior and room the camera stands in, where it stands in one.
-fn where_inside(inside: gta6_worldview::Inside) -> String {
+fn where_inside(
+    install: &crate::state::gta6::install::InstallSession,
+    inside: gta6_worldview::Inside,
+) -> String {
     tr!(
         "In the interior {interior}, room {room}",
-        interior = name_of(inside.interior),
-        room = name_of(inside.room),
+        interior = name_of(install, inside.interior),
+        room = name_of(install, inside.room),
     )
 }
 
@@ -333,16 +336,17 @@ fn go_to(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
     let Some(index) = viewer.index.clone() else {
         return;
     };
+    let install = state.gta6.install.clone();
     let held = state.panels.get_or_default_mut::<Places>();
     // ⚠ The vocabulary is read on a worker after the first ask: the places are named again once it is served.
-    let vocabulary = crate::state::gta6_names::vocabulary();
+    let vocabulary = crate::state::gta6_names::vocabulary(&install);
     let of = (
         std::sync::Arc::as_ptr(&index) as usize,
         std::sync::Arc::as_ptr(&vocabulary) as usize,
     );
     if held.of != of {
         // A pass over every map at rest, once an index and a vocabulary.
-        (held.of, held.found) = (of, places::of_index(&index));
+        (held.of, held.found) = (of, places::of_index(&install, &index));
     }
     if held.found.is_empty() {
         return;
@@ -377,13 +381,14 @@ fn go_to(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
 fn camera(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
     ui.strong(tr!("Camera"));
     go_to(ui, state, viewer);
+    let install = state.gta6.install.clone();
     let overview = state.panels.get_or_default_mut::<map::Overview>();
     map::draw(ui, overview, viewer);
     // Inside, the interior and its room say where the camera is; outside, the map under it and the ground.
     match viewer.inside() {
-        Some(inside) => said(ui, &where_inside(inside)),
+        Some(inside) => said(ui, &where_inside(&install, inside)),
         None if viewer.index.is_some() => {
-            let words = map::place_words(overview, viewer);
+            let words = map::place_words(&install, overview, viewer);
             if let Some(place) = overview.place.clone() {
                 said(ui, &tr!("In {place}", place = place));
             }
@@ -494,13 +499,14 @@ fn streams(ui: &mut egui::Ui, state: &mut AppState, viewer: &mut Viewer) {
                     viewer.groups_chosen = false;
                 }
             }
+            let install = state.gta6.install.clone();
             let filter = &mut state.panels.get_or_default_mut::<GroupFilter>().0;
             let field = egui::TextEdit::singleline(filter)
                 .hint_text(tr!("Filter groups by name"))
                 .desired_width(f32::INFINITY);
             named(ui.add(field), tr!("Filter groups by name"));
             let needle = filter.to_lowercase();
-            let vocabulary = crate::state::gta6_names::vocabulary();
+            let vocabulary = crate::state::gta6_names::vocabulary(&install);
             let mut rows: Vec<(&or_world_gta6::index::Group, String)> = (groups.iter())
                 .map(|group| (group, group_name(&vocabulary, group)))
                 .filter(|(_, name)| needle.is_empty() || name.to_lowercase().contains(&needle))

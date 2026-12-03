@@ -175,7 +175,7 @@ pub(super) fn draw_scan_rows(ui: &mut egui::Ui, state: &mut AppState, doc_id: Do
     list.seek(&found.rows);
     let filtering = list.filtering(found.rows.len());
     let (jumped, scroll) = (list.jumped, std::mem::take(&mut list.scroll));
-    let names = crate::state::gta6_names::labels(&scan.path);
+    let names = crate::state::gta6_names::labels(&state.gta6.install, &scan.path);
     let name_of = |row: &Row| match row {
         Row::Body(find) => names.get(&find.offset).map(String::as_str),
         Row::Missing { .. } => None,
@@ -516,7 +516,7 @@ pub(super) fn draw_scan_origin(ui: &mut egui::Ui, state: &AppState, doc_id: Docu
         if let Some(DocPayload::Hex(hex)) = state.document(doc_id).map(|d| &d.payload) {
             row(ui, tr!("Shown as bytes"), &hex.banner);
         }
-        if let Some(note) = crate::state::gta6_dialogue::strict_note(path) {
+        if let Some(note) = crate::state::gta6_dialogue::strict_note(&state.gta6.audio, path) {
             row(ui, tr!("Strict tree"), &note);
         }
     });

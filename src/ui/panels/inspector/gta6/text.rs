@@ -218,12 +218,15 @@ fn draw_audio_items(ui: &mut egui::Ui, state: &AppState, doc_id: DocumentId) -> 
     if linkable && draw_links(ui, linked, doc.linking.is_some() && linked.is_none()) {
         asked = Some(Asked::Link);
     }
-    let pool = pool_names();
+    let pool = pool_names(&state.gta6.audio);
     let name = |key: u32| {
         let pooled = pool.get(&key).map(String::as_str);
         match pooled.or_else(|| state.install.name_index.name_of(key)) {
             Some(known) => hash_text(key, Some(known)),
-            None => hash_text(key, crate::state::hash_text_name(key).as_deref()),
+            None => hash_text(
+                key,
+                crate::state::hash_text_name(&state.gta6.install, key).as_deref(),
+            ),
         }
     };
     let row_height = ui.spacing().interact_size.y;

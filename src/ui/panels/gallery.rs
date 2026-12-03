@@ -104,7 +104,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, mut bridge: Option<&mut Ren
         return;
     };
     let selection = state.selection.selected(doc_id);
-    let textures = textures::textures_in(&doc.payload, selection);
+    let textures = textures::textures_in_with(&state.gta6, &doc.payload, selection);
     let textures = textures::sized_for_gta6(state, doc_id, textures);
     let models = models::models_in(&doc.payload);
     // A GTA VI drawable's textures lie in other documents, where a tile's menu acts.

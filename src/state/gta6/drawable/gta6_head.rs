@@ -91,6 +91,7 @@ pub(crate) fn head_of(path: &Path) -> Option<Head> {
 /// The texture `name` that the drawable `selection` shows binds by the key of a texture its own
 /// shader group embeds.
 pub(in crate::state) fn texture_named<'p>(
+    gta6: &crate::state::gta6::session::Gta6Session,
     payload: &'p DocPayload,
     selection: Option<crate::state::SelectionKey>,
     name: &str,
@@ -102,7 +103,7 @@ pub(in crate::state) fn texture_named<'p>(
     let key = (drawable.shaders.iter())
         .flat_map(|s| s.texture_keys.iter().flatten())
         .copied()
-        .find(|key| texture_name(*key).eq_ignore_ascii_case(name))?;
+        .find(|key| texture_name(gta6, *key).eq_ignore_ascii_case(name))?;
     let heads = heads();
     // Only the head read with this very body: another of the same name may embed other pixels.
     let (path, head) = (heads.iter())
@@ -111,7 +112,7 @@ pub(in crate::state) fn texture_named<'p>(
         .find(|(_, head)| head.name == drawable.name)?;
     // What the document holds, a texture in any shape or none, is drawn in place of the body's.
     use crate::state::gta6_embedded_edit::Held;
-    let pixels = match crate::state::gta6_embedded_edit::edited(path, key) {
+    let pixels = match crate::state::gta6_embedded_edit::edited(&gta6.textures, path, key) {
         Some(Held::Texture(texture)) => texture,
         Some(Held::Removed) => return None,
         None => {
@@ -141,7 +142,10 @@ pub(in crate::state) fn texture_named<'p>(
 
 /// What the inspector says of a head: the object the physical section starts with, each texture
 /// the shader group embeds, each tint palette, and the vertex buffers no model lists.
-pub(crate) fn head_lines(head: &Result<DrawableHead, String>) -> Vec<String> {
+pub(crate) fn head_lines(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    head: &Result<DrawableHead, String>,
+) -> Vec<String> {
     let head = match head {
         Ok(head) => head,
         Err(e) => return vec![e.clone()],
@@ -177,7 +181,7 @@ pub(crate) fn head_lines(head: &Result<DrawableHead, String>) -> Vec<String> {
         let d = &t.texture;
         lines.push(tr!(
             "Its shader group embeds the texture {name} (hash_{hash} in its dictionary), {what}, of {mips} mips at p+{at}: a shader slot that binds its key draws it before any pack.",
-            name = texture_name(t.key),
+            name = texture_name(gta6, t.key),
             hash = format!("{:08X}", t.hash),
             what = format!("{}\u{00d7}{}, DXGI {}", d.width, d.height, d.format),
             mips = d.mip_levels,
@@ -342,7 +346,8 @@ mod tests {
                 unlisted_vertex_buffers: 0,
             }),
         );
-        let found = texture_named(&opened, None, &texture_name(PAL_KEY))
+        let gta6 = crate::state::gta6::session::Gta6Session::default();
+        let found = texture_named(&gta6, &opened, None, &texture_name(&gta6, PAL_KEY))
             .expect("palette key resolves to a 1D RGBA8 texture");
         let Texture::Owned(grc) = found else {
             panic!("expected an owned GrcTexture");

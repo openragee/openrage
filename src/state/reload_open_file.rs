@@ -44,7 +44,8 @@ impl AppState {
                 }
                 continue;
             }
-            let (payload, resource) = parse_payload_from_path(path, kind, self.keys.provider())?;
+            let (payload, resource) =
+                parse_payload_from_path(&self.gta6, path, kind, self.keys.provider())?;
             if let Some(doc) = self.document_mut(id) {
                 doc.reloaded(payload, resource);
             }

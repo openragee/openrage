@@ -55,11 +55,15 @@ pub struct Gta6Session {
     bases: HashMap<u32, LaidBody>,
     /// The laid maps of the world the documents were last laid over: a world started in its place, after its thread died or its index was built again, holds none of them.
     laid_on: Option<Laid>,
+    install: crate::state::gta6::install::InstallSession,
 }
 
 impl Gta6Session {
-    pub fn new(key: WorldKey) -> Self {
-        Self::over(key, viewer)
+    pub(crate) fn new(key: WorldKey, install: crate::state::gta6::install::InstallSession) -> Self {
+        Self {
+            install,
+            ..Self::over(key, viewer)
+        }
     }
 
     /// The session of `key` as a shell over the viewer `viewer` gives.
@@ -79,6 +83,7 @@ impl Gta6Session {
             laid: Vec::new(),
             bases: HashMap::new(),
             laid_on: None,
+            install: Default::default(),
         }
     }
 
@@ -242,7 +247,7 @@ impl WorldSession for Gta6Session {
         };
         self.open = true;
         let (asked, answer) = (self.asked, Arc::clone(&self.answer));
-        let names = crate::state::gta6_names::vocabulary();
+        let names = crate::state::gta6_names::vocabulary(&self.install);
         std::thread::spawn(move || {
             let named = |word: u64| names.name64(word).map(str::to_string);
             let met = || standing.pick(&ray, &named);

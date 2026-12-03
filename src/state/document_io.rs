@@ -199,16 +199,20 @@ pub(super) fn described_for(
 }
 
 pub(super) fn parse_payload_from_path(
+    gta6: &super::gta6::session::Gta6Session,
     path: &std::path::Path,
     kind: DocumentKind,
     crypto: std::sync::Arc<dyn or_io::container::RpfCryptoProvider>,
 ) -> std::result::Result<(DocPayload, Option<Arc<document::ResourceImage>>), String> {
     if let Some((archive, offset)) = super::rpf9_scan::scanned_body(path) {
-        return Ok((super::rpf9_scan::read_body(path, archive, offset)?, None));
+        return Ok((
+            super::rpf9_scan::read_body(gta6, path, archive, offset)?,
+            None,
+        ));
     }
     if matches!(kind, DocumentKind::Text) {
         let data = std::fs::read(path).map_err(|e| format!("Read error: {e}"))?;
-        return Ok((text_payload(path, data), None));
+        return Ok((text_payload_with(gta6, path, data), None));
     }
     // ⚠ Before the whole read: a GTA VI archive can be tens of gigabytes, and is scanned instead, as is the tab of one read again.
     if matches!(kind, DocumentKind::Rpf | DocumentKind::Rpf9) {
@@ -224,12 +228,16 @@ pub(super) fn parse_payload_from_path(
     }
     // ⚠ Never read whole: a pack can be gigabytes, and a texture is read only when it is shown.
     if matches!(kind, DocumentKind::Ttpf) {
-        let ttpf = super::ttpf_document::TtpfDocument::open(path)
-            .map_err(|e| format!("Parse error: {e}"))?;
+        let ttpf = super::ttpf_document::TtpfDocument::open_with(
+            path,
+            gta6.ttpf.clone(),
+            gta6.install.clone(),
+        )
+        .map_err(|e| format!("Parse error: {e}"))?;
         return Ok((DocPayload::Ttpf(Arc::new(ttpf)), None));
     }
     let data = std::fs::read(path).map_err(|e| format!("Read error: {e}"))?;
-    let payload = parse_payload(path, kind, &data, crypto)?;
+    let payload = parse_payload_with(gta6, path, kind, &data, crypto)?;
     Ok((payload, resource_image_for(kind, &data)))
 }
 
@@ -261,19 +269,30 @@ pub(super) fn parse_payload(
     data: &[u8],
     crypto: std::sync::Arc<dyn or_io::container::RpfCryptoProvider>,
 ) -> std::result::Result<DocPayload, String> {
+    parse_payload_with(&Default::default(), path, kind, data, crypto)
+}
+
+pub(super) fn parse_payload_with(
+    gta6: &super::gta6::session::Gta6Session,
+    path: &std::path::Path,
+    kind: DocumentKind,
+    data: &[u8],
+    crypto: std::sync::Arc<dyn or_io::container::RpfCryptoProvider>,
+) -> std::result::Result<DocPayload, String> {
     use or_io::container::rpf::RpfArchive;
 
-    if let Some(save) = sniffed_save(data) {
+    if let Some(save) = sniffed_save(&gta6.bodies, data) {
         return Ok(save);
     }
     // A deciphered GTA VI script has no extension, so it arrives as a file no name claims.
     if matches!(kind, DocumentKind::Hex) {
-        if let Some(script) = document::gta6_script::sniffed(data) {
+        if let Some(script) = document::gta6_script::sniffed(&gta6.script, data) {
             return Ok(script);
         }
         if or_io::meta::binary::classify(data).is_meta() {
-            return Ok(DocPayload::Meta(document::MetaDocument::from_bytes(
+            return Ok(DocPayload::Meta(document::MetaDocument::from_bytes_with(
                 data.to_vec(),
+                gta6.install.clone(),
             )));
         }
     }
@@ -354,11 +373,12 @@ pub(super) fn parse_payload(
             .map(DocPayload::Dds)
             .map_err(|e| format!("Parse error: {e}")),
         DocumentKind::Text => Ok(text_or_hex(path, data.to_vec())),
-        DocumentKind::Meta => Ok(DocPayload::Meta(document::MetaDocument::from_bytes(
+        DocumentKind::Meta => Ok(DocPayload::Meta(document::MetaDocument::from_bytes_with(
             data.to_vec(),
+            gta6.install.clone(),
         ))),
         DocumentKind::Hex | DocumentKind::Gta6Save if gta6_save::is_save(data) => {
-            gta6_save::open(data)
+            gta6_save::open(&gta6.bodies, data)
         }
         DocumentKind::Hex if is_text(data) => {
             Ok(DocPayload::Text(document::TextDocument::decode(data)))
@@ -376,25 +396,36 @@ pub(super) fn parse_payload(
         DocumentKind::Gta6AudioData => Err(crate::i18n::tr(READ_ONLY_GTA6_AUDIO_DATA).to_string()),
         DocumentKind::Gta6Expressions => Err(crate::i18n::tr(EXPRESSIONS_FROM_SCAN).to_string()),
         DocumentKind::Gta6Save => Err(crate::i18n::tr(GTA6_SAVE_FROM_FILE).to_string()),
-        DocumentKind::Gta6Script => document::gta6_script::open(data),
+        DocumentKind::Gta6Script => document::gta6_script::open(&gta6.script, data),
         other => Err(unhandled(other, "reader")),
     }
 }
 
 /// The GTA VI save `data` start as and read as, under whatever name they came: a save has no
 /// extension of its own, and one that does not read is left to the reader its name picks.
-fn sniffed_save(data: &[u8]) -> Option<DocPayload> {
-    (gta6_save::is_save(data).then(|| gta6_save::open(data).ok())).flatten()
+fn sniffed_save(bodies: &super::gta6::bodies::BodiesSession, data: &[u8]) -> Option<DocPayload> {
+    (gta6_save::is_save(data).then(|| gta6_save::open(bodies, data).ok())).flatten()
 }
 
 /// The text `bytes` decode to, or their hex view under the reason they are not text.
 /// Bytes a text extension names: a metadata document where they read as one, else text or bytes.
 pub(super) fn text_payload(path: &std::path::Path, data: Vec<u8>) -> DocPayload {
-    if let Some(save) = sniffed_save(&data) {
+    text_payload_with(&Default::default(), path, data)
+}
+
+pub(super) fn text_payload_with(
+    gta6: &super::gta6::session::Gta6Session,
+    path: &std::path::Path,
+    data: Vec<u8>,
+) -> DocPayload {
+    if let Some(save) = sniffed_save(&gta6.bodies, &data) {
         return save;
     }
     match DocumentKind::Text.refine_with_bytes(&data) {
-        DocumentKind::Meta => DocPayload::Meta(document::MetaDocument::from_bytes(data)),
+        DocumentKind::Meta => DocPayload::Meta(document::MetaDocument::from_bytes_with(
+            data,
+            gta6.install.clone(),
+        )),
         _ => text_or_hex(path, data),
     }
 }

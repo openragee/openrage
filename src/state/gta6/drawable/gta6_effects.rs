@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use or_io::container::rpf::{read_rpf9_body, Rpf9ScanFind};
 use or_job::{Cancel, Progress};
 
+use crate::state::gta6::bodies::BodiesSession;
 use crate::state::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
 use crate::state::{AppState, DocPayload};
 
@@ -30,7 +31,12 @@ pub struct EffectsRead {
 
 impl EffectsRead {
     /// Read the container `find` of `archive`, at most `limit` bytes, on a worker.
-    pub(in crate::state) fn start(archive: &Path, find: Rpf9ScanFind, limit: u64) -> Self {
+    pub(in crate::state) fn start(
+        bodies: BodiesSession,
+        archive: &Path,
+        find: Rpf9ScanFind,
+        limit: u64,
+    ) -> Self {
         let doing = tr!(
             "Reading the effects at {offset} of {archive}",
             offset = format!("{:#X}", find.offset),
@@ -38,19 +44,23 @@ impl EffectsRead {
         );
         let archive = archive.to_path_buf();
         Self::run(doing, move |cancel, progress| {
-            effects(&archive, find, limit, cancel, progress)
+            effects(&bodies, &archive, find, limit, cancel, progress)
         })
     }
 
     /// Read every `SGD5` container a scan of `archive` finds, at most `limit` bytes each, on a worker.
-    pub(in crate::state) fn every_container(archive: &Path, limit: u64) -> Self {
+    pub(in crate::state) fn every_container(
+        bodies: BodiesSession,
+        archive: &Path,
+        limit: u64,
+    ) -> Self {
         let doing = tr!(
             "Reading the effects of {archive}",
             archive = file_name(archive)
         );
         let archive = archive.to_path_buf();
         Self::run(doing, move |cancel, progress| {
-            every_container(&archive, limit, cancel, progress)
+            every_container(&bodies, &archive, limit, cancel, progress)
         })
     }
 
@@ -116,6 +126,7 @@ impl Drop for EffectsRead {
 
 /// The container's bytes read through a file that reports how far it has got and stops when asked.
 fn effects(
+    bodies: &BodiesSession,
     archive: &Path,
     find: Rpf9ScanFind,
     limit: u64,
@@ -137,13 +148,14 @@ fn effects(
     }
     let platform =
         or_io::container::rpf::rpf9_platform_of(archive).unwrap_or(or_io::Platform::XboxSeries);
-    let count = crate::state::gta6_resource::learn_effects(&bytes, platform)?;
+    let count = crate::state::gta6_resource::learn_effects(bodies, &bytes, platform)?;
     crate::state::gta6_shaders::add_source(archive, find.offset, &bytes, platform);
     Ok(count)
 }
 
 /// The effects of each `SGD5` container a scan of `archive` finds, the scan's place its progress.
 fn every_container(
+    bodies: &BodiesSession,
     archive: &Path,
     limit: u64,
     cancel: &Cancel,
@@ -164,7 +176,7 @@ fn every_container(
         if matches!(find.kind, Rpf9BodyKind::Sgd5 { .. }) {
             let (_, bytes) =
                 read_rpf9_body(&file, find.offset, limit).map_err(|e| e.to_string())?;
-            learned += crate::state::gta6_resource::learn_effects(&bytes, platform)?;
+            learned += crate::state::gta6_resource::learn_effects(bodies, &bytes, platform)?;
             crate::state::gta6_shaders::add_source(archive, find.offset, &bytes, platform);
         }
     }
@@ -229,7 +241,7 @@ impl AppState {
         let Some((_, root)) = crate::state::gta_vi::install(&self.prefs) else {
             return;
         };
-        if !crate::state::gta6_resource::kept_effects_ready() {
+        if !crate::state::gta6_resource::kept_effects_ready(&self.gta6.bodies) {
             return;
         }
         let mut read = install_read();
@@ -237,8 +249,10 @@ impl AppState {
             return;
         }
         let archive = root.join("shaders.rpf");
-        let start = !crate::state::gta6_resource::effects_known() && archive.is_file();
-        let started = start.then(|| EffectsRead::every_container(&archive, 1 << 30));
+        let start =
+            !crate::state::gta6_resource::effects_known(&self.gta6.bodies) && archive.is_file();
+        let started = start
+            .then(|| EffectsRead::every_container(self.gta6.bodies.clone(), &archive, 1 << 30));
         *read = Some((root.clone(), started));
     }
 

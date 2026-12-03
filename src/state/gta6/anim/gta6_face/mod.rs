@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::container::rpf::{Rpf9Role, Rpf9Signature};
 use or_io::gta6::anim::{
@@ -14,6 +14,7 @@ use or_io::gta6::headerless::{
     read_dictionary_skeletons, Drawable, Entry, Palette, Resource, Skeleton,
 };
 
+use super::AnimSession;
 use crate::state::{AppState, DocPayload, DocumentId};
 
 /// The first bone of every face skeleton.
@@ -21,13 +22,16 @@ const FACIAL_ROOT: u32 = name_hash32(b"FACIAL_C_FacialRoot");
 /// How far a face skeleton's bind rotation may be from unit length.
 const UNIT_SLACK: f32 = 2e-3;
 
-/// The face skeletons of each dictionary opened from a scan, by entry code.
-// ponytail: one map for the whole app, which no close empties; a face skeleton is a few kilobytes.
-static FACES: Mutex<BTreeMap<PathBuf, Vec<(u32, Skeleton)>>> = Mutex::new(BTreeMap::new());
-/// Each expression set opened from a scan, by the path it opened under.
-static EXPRESSIONS: Mutex<BTreeMap<PathBuf, Expressions>> = Mutex::new(BTreeMap::new());
+type FaceSkeletons = BTreeMap<PathBuf, Vec<(u32, Skeleton)>>;
 
-fn lock<T>(map: &'static Mutex<T>) -> MutexGuard<'static, T> {
+/// Per-session face skeletons and expression sets learned from scanned bodies.
+#[derive(Clone, Default)]
+pub(super) struct FaceCache {
+    faces: Arc<Mutex<FaceSkeletons>>,
+    expressions: Arc<Mutex<BTreeMap<PathBuf, Expressions>>>,
+}
+
+fn lock<T>(map: &Mutex<T>) -> MutexGuard<'_, T> {
     map.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -43,6 +47,7 @@ pub(in crate::state) enum Learned {
 
 /// Keep the face skeletons or the expression set of the body of `signature` opened at `path`.
 pub(in crate::state) fn learn(
+    anim: &AnimSession,
     path: &Path,
     signature: Rpf9Signature,
     virtual_section: &[u8],
@@ -50,7 +55,7 @@ pub(in crate::state) fn learn(
     if signature.to_string() == EXPRESSIONS_SIGNATURE {
         let learned = match read_expressions(virtual_section) {
             Ok(set) => {
-                lock(&EXPRESSIONS).insert(path.to_path_buf(), set.clone());
+                lock(&anim.face.expressions).insert(path.to_path_buf(), set.clone());
                 Learned::Expressions(Box::new(set))
             }
             Err(e) => {
@@ -72,7 +77,7 @@ pub(in crate::state) fn learn(
         _ => None,
     };
     if !faces.is_empty() {
-        lock(&FACES).insert(path.to_path_buf(), faces);
+        lock(&anim.face.faces).insert(path.to_path_buf(), faces);
     }
     lone
 }
@@ -88,10 +93,13 @@ pub(crate) fn is_face(skeleton: &Skeleton) -> bool {
 }
 
 /// An expression set's key and its tracks, as its body opens.
-pub(crate) fn facts(set: &Expressions) -> String {
+pub(crate) fn facts(
+    install: &crate::state::gta6::install::InstallSession,
+    set: &Expressions,
+) -> String {
     let mut lines = vec![tr!(
         "A GTA VI expression set of key {key}.",
-        key = crate::state::gta6_names::said32(set.key)
+        key = crate::state::gta6_names::said32(install, set.key)
     )];
     lines.push(tr_n!(
         "It reads {count} track: the facial controls, or bones, a clip carries.",
@@ -113,12 +121,12 @@ pub(crate) fn facts(set: &Expressions) -> String {
         facial = set.facial_outputs.tracks.len()
     ));
     lines.push(tr!("It holds no program, so how what it reads becomes what it drives is not known. Pick it under Expression set where a clip plays in the Animation workspace to see the controls of the clip it reads.").to_string());
-    lines.extend(tables(set));
+    lines.extend(tables(install, set));
     lines.join("\n")
 }
 
 /// The tracks a set reads and those it writes, each group under its name, a line a track.
-fn tables(set: &Expressions) -> Vec<String> {
+fn tables(install: &crate::state::gta6::install::InstallSession, set: &Expressions) -> Vec<String> {
     let mut lines = Vec::new();
     for reads in [true, false] {
         let slots: usize = (ExpressionGroup::ALL.iter())
@@ -150,7 +158,7 @@ fn tables(set: &Expressions) -> Vec<String> {
             lines.push(format!("{} ({})", group_label(group), tracks.tracks.len()));
             for (k, (id, word)) in tracks.tracks.iter().enumerate() {
                 let detail = track_detail(set, group, k);
-                let id = crate::state::gta6_names::said32(*id);
+                let id = crate::state::gta6_names::said32(install, *id);
                 lines.push(format!("  {id} {}: {detail}", track_label(*word)));
             }
         }
@@ -209,13 +217,13 @@ pub(crate) fn track_detail(set: &Expressions, group: ExpressionGroup, track: usi
 }
 
 /// The expression set opened at `path`, if one did.
-pub(crate) fn expression_set(path: &Path) -> Option<Expressions> {
-    lock(&EXPRESSIONS).get(path).cloned()
+pub(crate) fn expression_set(anim: &AnimSession, path: &Path) -> Option<Expressions> {
+    lock(&anim.face.expressions).get(path).cloned()
 }
 
 /// Whether an expression set opened at `path`.
-pub(crate) fn is_expression_set(path: &Path) -> bool {
-    lock(&EXPRESSIONS).contains_key(path)
+pub(crate) fn is_expression_set(anim: &AnimSession, path: &Path) -> bool {
+    lock(&anim.face.expressions).contains_key(path)
 }
 
 /// The face skeleton the head named `head` is posed by, else the entry names looked for.
@@ -261,7 +269,7 @@ pub(crate) fn palette_bones(drawable: &Drawable) -> Vec<u32> {
 
 /// The face skeleton of an open dictionary's entry of code `code`, read whole.
 fn open_face(state: &AppState, code: u32) -> Option<Skeleton> {
-    let faces = lock(&FACES);
+    let faces = lock(&state.gta6.anim.face.faces);
     state.documents.iter().find_map(|d| {
         let DocPayload::Gta6Drawable(resource) = &d.payload else {
             return None;
@@ -297,8 +305,9 @@ pub(crate) fn model_skeleton(
             // A dictionary's drawable is posed by the skeleton the entry selected holds.
             Resource::Dictionary(_) => {
                 let selected = state.selection.selected(doc);
-                let entry = (state.document(doc))
-                    .and_then(|d| crate::state::gta6_entry_skeletons::shown(d, selected));
+                let entry = (state.document(doc)).and_then(|d| {
+                    crate::state::gta6_entry_skeletons::shown(&state.gta6.anim, d, selected)
+                });
                 return entry.ok_or_else(|| {
                     tr!("Select a drawable of this dictionary that holds a skeleton, then pick the model again.")
                         .to_string()
@@ -321,7 +330,7 @@ pub(crate) fn model_skeleton(
             return why;
         }
         let bones: Vec<String> = (bones.iter())
-            .map(|h| crate::state::gta6_names::said32(*h))
+            .map(|h| crate::state::gta6_names::said32(&state.gta6.install, *h))
             .collect();
         tr!(
             "No open dictionary holds {entries}, the face skeleton this head's name names, and the head has no skeleton of its own, so no skeleton holds the bones its palette names: {bones}. Open that dictionary from a scan of its archive, then pick the head again.",

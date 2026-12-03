@@ -9,19 +9,22 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use or_io::container::rpf::{debug_name_from_virtual, Rpf9Kind};
 
+use super::InstallSession;
+
 /// The learned-names store, keyed by `(archive file, body offset)`.
-fn store() -> &'static Mutex<HashMap<(PathBuf, u64), String>> {
-    static STORE: OnceLock<Mutex<HashMap<(PathBuf, u64), String>>> = OnceLock::new();
-    STORE.get_or_init(Default::default)
+#[derive(Clone, Default)]
+pub(crate) struct LearnedNamesState {
+    store: Arc<Mutex<HashMap<(PathBuf, u64), String>>>,
 }
 
 /// Keep the stated name of a body `virtual_section` is the virtual section of, where that kind
 /// carries one; `None` for a kind that does not state a name. Returns the stem that was kept.
 pub fn learn(
+    install: &InstallSession,
     archive: &Path,
     offset: u64,
     kind: Rpf9Kind,
@@ -32,7 +35,9 @@ pub fn learn(
     if stem.is_empty() {
         return None;
     }
-    let mut store = store()
+    let mut store = install
+        .learned_names
+        .store
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     store
@@ -42,8 +47,10 @@ pub fn learn(
 }
 
 /// The stem learned for the body at `offset` of `archive`, where one was kept; `None` otherwise.
-pub fn lookup(archive: &Path, offset: u64) -> Option<String> {
-    let store = store()
+pub fn lookup(install: &InstallSession, archive: &Path, offset: u64) -> Option<String> {
+    let store = install
+        .learned_names
+        .store
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     store.get(&(archive.to_path_buf(), offset)).cloned()

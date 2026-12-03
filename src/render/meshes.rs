@@ -93,7 +93,15 @@ impl MeshUpload {
     }
 }
 
+#[cfg(test)]
 pub fn build_meshes_for_active_document(state: &AppState) -> Vec<MeshUpload> {
+    build_meshes_for_active_document_with(state, None)
+}
+
+pub(crate) fn build_meshes_for_active_document_with(
+    state: &AppState,
+    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+) -> Vec<MeshUpload> {
     if state.active_workspace == crate::state::Workspace::Animation {
         // A GTA VI animation draws the drawable picked for it, posed where it binds.
         if state.active_document().map(|d| d.kind()) == Some(crate::state::DocumentKind::Gta6Anim) {
@@ -106,6 +114,7 @@ pub fn build_meshes_for_active_document(state: &AppState) -> Vec<MeshUpload> {
                 doc,
                 selection: state.selection.selected(doc.id),
                 entry: None,
+                beside,
             };
             return crate::render::gta6_drawable::meshes(&request);
         }
@@ -119,6 +128,7 @@ pub fn build_meshes_for_active_document(state: &AppState) -> Vec<MeshUpload> {
         doc,
         selection: state.selection.selected(doc.id),
         entry: None,
+        beside,
     };
     capabilities::for_payload(&doc.payload)
         .and_then(|row| row.meshes)
@@ -451,6 +461,7 @@ fn extend_from_mesh_source(
         doc,
         selection: None,
         entry,
+        beside: None,
     };
     if let Some(build) = capabilities::for_payload(&doc.payload).and_then(|row| row.scene_meshes) {
         let source = Some(MeshSource {

@@ -36,6 +36,7 @@ pub(crate) struct Fallback {
 // of: a building's maps decoded here held its first own frame for tens of seconds.
 pub(crate) fn shaded_surfaces(
     state: &AppState,
+    session: &super::gta6_meshlets::MeshletSession,
     draws: &dyn Fn(&str) -> Result<(), String>,
 ) -> Option<Fallback> {
     let doc = state.active_document()?;
@@ -48,8 +49,16 @@ pub(crate) fn shaded_surfaces(
     let materials: Vec<(String, Result<Material, String>)> = (drawable.shaders.iter())
         .map(|shader| {
             let effect = effect_name(shader.name_hash);
-            let made = draws(&effect)
-                .map(|()| material(state, selection, shader, effect.clone(), &mut decoding));
+            let made = draws(&effect).map(|()| {
+                material(
+                    state,
+                    session,
+                    selection,
+                    shader,
+                    effect.clone(),
+                    &mut decoding,
+                )
+            });
             (effect, made)
         })
         .collect();
@@ -91,21 +100,45 @@ pub(crate) fn pack_draws(
     }
 }
 
-/// The box the geometries of the active GTA VI drawable's drawn level fill, from its least
-/// corner to its greatest; `None` where the document shows none, or none of them reads.
-pub(crate) fn bounds(state: &AppState) -> Option<(glam::Vec3, glam::Vec3)> {
-    let doc = state.active_document()?;
-    let DocPayload::Gta6Drawable(resource) = &doc.payload else {
-        return None;
-    };
-    let selection = state.selection.selected(doc.id);
-    let drawable = drawable_of(resource, selection)?;
-    let lod = state.preview_scene.lod;
-    kept_box((doc.id, doc.payload_epoch(), selection, lod), || {
-        let geometries = drawn_level(drawable, lod).flat_map(|model| model.geometries.iter());
-        let read = (geometries.flatten()).filter_map(|geometry| geometry.positions.as_ref().ok());
-        bounds_of(read.flatten())
-    })
+/// Cached bounding box of the last measured GTA VI drawable, owned by [`super::RenderBridge`].
+#[derive(Default)]
+pub(crate) struct ShadedCache {
+    kept: Option<(Measured, Option<(glam::Vec3, glam::Vec3)>)>,
+}
+
+impl ShadedCache {
+    /// The box the geometries of the active GTA VI drawable's drawn level fill, from its least
+    /// corner to its greatest; `None` where the document shows none, or none of them reads.
+    pub(crate) fn bounds(&mut self, state: &AppState) -> Option<(glam::Vec3, glam::Vec3)> {
+        let doc = state.active_document()?;
+        let DocPayload::Gta6Drawable(resource) = &doc.payload else {
+            return None;
+        };
+        let selection = state.selection.selected(doc.id);
+        let drawable = drawable_of(resource, selection)?;
+        let lod = state.preview_scene.lod;
+        self.kept_box((doc.id, doc.payload_epoch(), selection, lod), || {
+            let geometries = drawn_level(drawable, lod).flat_map(|model| model.geometries.iter());
+            let read =
+                (geometries.flatten()).filter_map(|geometry| geometry.positions.as_ref().ok());
+            bounds_of(read.flatten())
+        })
+    }
+
+    /// The box kept for `of`, else the one `measure` gives, kept in its place: a frame asks again
+    /// with the same.
+    fn kept_box(
+        &mut self,
+        of: Measured,
+        measure: impl FnOnce() -> Option<(glam::Vec3, glam::Vec3)>,
+    ) -> Option<(glam::Vec3, glam::Vec3)> {
+        if let Some((_, held)) = self.kept.as_ref().filter(|(held, _)| *held == of) {
+            return *held;
+        }
+        let measured = measure();
+        self.kept = Some((of, measured));
+        measured
+    }
 }
 
 /// What a box was measured of: the document, what it held when it was read, the drawable picked
@@ -117,23 +150,6 @@ type Measured = (
     Option<crate::state::SelectionKey>,
     usize,
 );
-
-/// The box kept for `of`, else the one `measure` gives, kept in its place: a frame asks again
-/// with the same.
-fn kept_box(
-    of: Measured,
-    measure: impl FnOnce() -> Option<(glam::Vec3, glam::Vec3)>,
-) -> Option<(glam::Vec3, glam::Vec3)> {
-    type Kept = (Measured, Option<(glam::Vec3, glam::Vec3)>);
-    static KEPT: std::sync::Mutex<Option<Kept>> = std::sync::Mutex::new(None);
-    let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((_, held)) = kept.as_ref().filter(|(held, _)| *held == of) {
-        return *held;
-    }
-    let measured = measure();
-    *kept = Some((of, measured));
-    measured
-}
 
 /// The box `positions` fill; `None` where there is none.
 pub(super) fn bounds_of<'a>(
@@ -201,6 +217,7 @@ fn surface(geometry: &Geometry) -> Option<Surface> {
 /// parameter's +0x14 hash; the key of one a worker still decodes is added to `decoding`.
 fn material(
     state: &AppState,
+    session: &super::gta6_meshlets::MeshletSession,
     selection: Option<crate::state::SelectionKey>,
     shader: &Shader,
     effect: String,
@@ -236,7 +253,7 @@ fn material(
                     continue;
                 };
                 let stored = || super::gta6_maps::stored(state, selection, key);
-                match super::gta6_meshlets::decoded(key, stored) {
+                match session.decoded(key, stored) {
                     Ok(Some(image)) => {
                         material.textures.insert(name, Image::clone(&image));
                     }
@@ -419,29 +436,29 @@ mod tests {
 
     #[test]
     fn a_box_measured_of_one_document_is_not_handed_to_the_next() {
+        let mut cache = ShadedCache::default();
         let (first, second) = (
             Some((glam::Vec3::ZERO, glam::Vec3::ONE)),
             Some((glam::Vec3::NEG_ONE, glam::Vec3::splat(4.0))),
         );
-        // Documents no other test opens: the box is kept for the whole process.
         let (one, next) = (
             crate::state::DocumentId(u64::MAX - 7),
             crate::state::DocumentId(u64::MAX - 6),
         );
-        assert_eq!(kept_box((one, 0, None, 0), || first), first);
+        assert_eq!(cache.kept_box((one, 0, None, 0), || first), first);
         // Another document, though it may lie where the first did, is measured itself.
-        assert_eq!(kept_box((next, 0, None, 0), || second), second);
+        assert_eq!(cache.kept_box((next, 0, None, 0), || second), second);
         // And so is the same document read again, another drawable of it, and another level.
-        assert_eq!(kept_box((next, 1, None, 0), || first), first);
+        assert_eq!(cache.kept_box((next, 1, None, 0), || first), first);
         assert_eq!(
-            kept_box(
+            cache.kept_box(
                 (next, 1, Some(crate::state::SelectionKey::Row(3)), 0),
                 || second
             ),
             second
         );
         assert_eq!(
-            kept_box(
+            cache.kept_box(
                 (next, 1, Some(crate::state::SelectionKey::Row(3)), 2),
                 || { None }
             ),

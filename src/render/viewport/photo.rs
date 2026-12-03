@@ -285,7 +285,9 @@ impl RenderBridge {
         self.begin_frame();
         self.set_desired_size(px, px);
         self.frame.mode = ShadingMode::Shaded;
-        self.frame.camera = state.step_viewport_camera(self.frame.inputs).clone();
+        self.frame.camera = state
+            .step_viewport_camera_with(self.frame.inputs, self.gta6.overrides.framed_beside())
+            .clone();
         self.renderer.resize(&self.device, px, px);
         self.refresh_day(state);
         self.refresh_key_light(state);

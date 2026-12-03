@@ -46,6 +46,8 @@ pub(super) struct DocumentMeshCache {
     /// The `skin_revision` of the pose `mesh_uploads` hold.
     pub skinned_revision: Option<u64>,
     pub gpu_textures: crate::render::gpu_budget::GpuTextures<Arc<wgpu::BindGroup>>,
+    /// Decoded Material-view texture-pack maps cached for this bridge.
+    pub material_maps: super::material_maps::MaterialMapsCache,
     /// The maps of open packs a worker still read when the meshes were last built without them.
     pub maps_waiting: Vec<(u64, bool)>,
     /// The bytes of those maps the build of the meshes uploaded so far.
@@ -73,6 +75,7 @@ impl DocumentMeshCache {
             gpu_textures: crate::render::gpu_budget::GpuTextures::new(
                 crate::state::DEFAULT_GPU_TEXTURE_MIB as usize * 1024 * 1024,
             ),
+            material_maps: super::material_maps::MaterialMapsCache::default(),
             maps_waiting: Vec::new(),
             maps_uploaded: 0,
             cache_doc: None,
@@ -103,9 +106,11 @@ pub(super) struct GameSceneCache {
     pub day_key: Option<(usize, u32, u32, crate::state::drivers::WeatherState)>,
     /// What the day of a world drawn by the game's own programs was worked out for: the install's timecycle, the session's hour and its weather.
     pub world_day_key: Option<(usize, u32, u64)>,
+    /// Last GTA VI sky computed from the install's timecycle tables.
+    pub gta6_sky_cache: super::day::Gta6SkyCache,
 }
 
-/// GTA VI meshlet async pipeline build, late-map binding, and fallback decode state.
+/// GTA VI meshlet async pipeline build, late-map binding, session caches, and per-draw overrides.
 pub(crate) struct Gta6MeshletState {
     /// How the active GTA VI drawable's own mesh and pixel programs came out: the surfaces they
     /// draw and the bindings left at nought, or why it draws without them; `None` where they
@@ -130,6 +135,18 @@ pub(crate) struct Gta6MeshletState {
     pub(super) maps: super::gta6_late_maps::LateMaps,
     /// Whether the graphics device sits on a hardware adapter rather than a software fallback.
     pub(crate) hardware_adapter: bool,
+    /// Explicit per-draw overrides (paint, finish, beside parts, ped pose, hair, skin preset, studio).
+    pub(crate) overrides: crate::render::gta6_overrides::Gta6DrawOverrides,
+    /// Per-bridge meshlet session state (awaited programs, device-lost effects, decoded textures).
+    pub(crate) session: crate::render::gta6_meshlets::MeshletSession,
+    /// Per-bridge GTA VI deferred lighting and tone-mapping pass state.
+    pub(crate) frame_light: crate::render::gta6_frame_light::FrameLightState,
+    /// Per-bridge GTA VI traced sun-mask state.
+    pub(crate) trace: crate::render::gta6_trace::TraceState,
+    /// Cached bounding box of the last measured GTA VI drawable.
+    pub(super) shaded_cache: crate::render::gta6_shaded::ShadedCache,
+    /// Cached 512×512 terrain layer slices keyed by source image address.
+    pub(super) terrain_cache: crate::render::gta6_terrain::TerrainCache,
 }
 
 impl Gta6MeshletState {
@@ -143,6 +160,12 @@ impl Gta6MeshletState {
             since: None,
             maps: Default::default(),
             hardware_adapter: false,
+            overrides: Default::default(),
+            session: Default::default(),
+            frame_light: Default::default(),
+            trace: Default::default(),
+            shaded_cache: Default::default(),
+            terrain_cache: Default::default(),
         }
     }
 

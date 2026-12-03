@@ -38,7 +38,10 @@ fn settle_shaded(
 ) {
     // Frame the active model's camera on CPU right away so `--look` takes effect before any GPU
     // pass runs.
-    let _ = state.step_viewport_camera(crate::render::viewport::CameraInputs::default());
+    let _ = state.step_viewport_camera_with(
+        crate::render::viewport::CameraInputs::default(),
+        bridge.gta6_overrides().framed_beside(),
+    );
     if let (Some(look), false) = (look, *aimed) {
         let [yaw, pitch, lens] = look.map(|degrees| (degrees as f32).to_radians());
         state.look_active_camera(yaw, pitch, lens);
@@ -51,10 +54,11 @@ fn settle_shaded(
     let mut settled = false;
     while Instant::now() < until {
         state.poll_jobs();
-        let opened = state.try_open_texture_pack();
+        let beside = bridge.gta6_overrides().beside();
+        let opened = state.try_open_texture_pack_with(beside);
         let packs = !opened
             && !state.texture_packs_opening()
-            && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs());
+            && (state.texture_packs_indexed() > 0 || !state.wants_texture_packs(beside));
         if !packs {
             std::thread::sleep(Duration::from_millis(1));
             continue;
@@ -62,7 +66,7 @@ fn settle_shaded(
         // Kick off worker decoding of every texture key before preparing `MeshletScene`, so the
         // scene binds real textures on its first prepare without a redundant rebind.
         if !decoding_started {
-            crate::render::gta6_meshlets::start_decoding(state);
+            bridge.start_decoding_gta6(state);
             decoding_started = true;
         }
         if crate::render::gta6_maps::pending() > 0 {
@@ -70,14 +74,14 @@ fn settle_shaded(
             continue;
         }
         let drawn = bridge.prepare_gta6(state, px);
-        let opened_after = state.try_open_texture_pack();
+        let opened_after = state.try_open_texture_pack_with(bridge.gta6_overrides().beside());
         if opened_after {
             decoding_started = false;
             continue;
         }
         let maps = crate::render::gta6_maps::pending() == 0;
-        let programs_ready = !crate::render::gta6_meshlets::awaits_programs();
-        let light_ready = !crate::render::gta6_frame_light::awaits();
+        let programs_ready = !bridge.awaits_gta6_programs();
+        let light_ready = !bridge.awaits_gta6_light();
         if drawn && maps && programs_ready && light_ready {
             // If any surface fell back to Material, ensure its fallback textures finish decoding
             // via `material_maps` before capture.
@@ -110,8 +114,8 @@ fn settle_shaded(
         tracing::warn!(
             packs_opening = state.texture_packs_opening(),
             maps_pending = crate::render::gta6_maps::pending(),
-            awaits_programs = crate::render::gta6_meshlets::awaits_programs(),
-            awaits_light = crate::render::gta6_frame_light::awaits(),
+            awaits_programs = bridge.awaits_gta6_programs(),
+            awaits_light = bridge.awaits_gta6_light(),
             "Shaded photo did not settle before the time limit"
         );
     }
@@ -126,7 +130,7 @@ pub(super) fn capture_shaded(
     limit: Duration,
     look: Option<[i32; 3]>,
     shadow: bool,
-    mut before_gpu_capture: impl FnMut(&mut AppState),
+    mut before_gpu_capture: impl FnMut(&mut AppState, &mut RenderBridge),
 ) -> Result<(image::RgbaImage, image::RgbaImage), String> {
     let px = size * SUPERSAMPLE;
     // The model alone on a clear frame: no sky is drawn behind it.
@@ -134,12 +138,12 @@ pub(super) fn capture_shaded(
     state.drivers.world_background.sky = false;
     // A ground is laid only for the shadow the model casts on it, and is no part of the picture.
     state.drivers.world_background.ground = shadow;
-    crate::render::viewport::light_as_a_studio();
+    let mut bridge = bridge.scoped_gta6_studio();
     let mut aimed = false;
     super::timing::time("11 gta6: settle", || {
-        settle_shaded(state, bridge, px, limit, look, &mut aimed);
+        settle_shaded(state, &mut bridge, px, limit, look, &mut aimed);
     });
-    before_gpu_capture(state);
+    before_gpu_capture(state, &mut bridge);
     let capture = |state: &mut AppState,
                    bridge: &mut RenderBridge|
      -> Result<(image::RgbaImage, image::RgbaImage), String> {
@@ -147,7 +151,7 @@ pub(super) fn capture_shaded(
             bridge.capture_gta6_frame(state, px, shadow)
         })
     };
-    let (mut large, mut whole) = capture(state, bridge)?;
+    let (mut large, mut whole) = capture(state, &mut bridge)?;
     let (empty, brightness) = super::timing::time("13 gta6: brightness", || {
         let b = mean_brightness(&large);
         let e = large.as_raw().as_chunks::<4>().0.iter().all(|p| p[3] == 0);
@@ -162,8 +166,8 @@ pub(super) fn capture_shaded(
             "Shaded picture mean brightness is near zero; retrying once"
         );
         bridge.recheck_gta6_lighting();
-        settle_shaded(state, bridge, px, LATER_SETTLE, look, &mut aimed);
-        (large, whole) = capture(state, bridge)?;
+        settle_shaded(state, &mut bridge, px, LATER_SETTLE, look, &mut aimed);
+        (large, whole) = capture(state, &mut bridge)?;
         let retry = mean_brightness(&large);
         if retry < NEAR_BLACK {
             tracing::warn!(
@@ -199,6 +203,6 @@ pub(super) fn draw_shaded(
     look: Option<[i32; 3]>,
     shadow: bool,
 ) -> Result<image::RgbaImage, String> {
-    let (large, whole) = capture_shaded(state, bridge, size, limit, look, shadow, |_| {})?;
+    let (large, whole) = capture_shaded(state, bridge, size, limit, look, shadow, |_, _| {})?;
     Ok(finalize_shaded(large, whole, size, shadow))
 }

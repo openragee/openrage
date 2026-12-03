@@ -5,7 +5,7 @@ use or_renderer::{MeshDraw, OrbitCamera, ShadingMode, ViewportRenderer};
 use wgpu::util::DeviceExt;
 
 use crate::render::lines::{build_axes, build_grid, document_lines};
-use crate::render::meshes::{build_meshes_for_active_document, MeshUpload};
+use crate::render::meshes::{build_meshes_for_active_document_with, MeshUpload};
 use crate::state::{AppState, DocPayload, DocumentId, MeshSource};
 
 pub(crate) mod bones;
@@ -36,9 +36,11 @@ use state::{
     ParticleGpuCache, PhotoCaptureState,
 };
 
-pub(crate) use day::light_as_a_studio;
-pub(crate) use framing::bound_rows;
-pub use framing::{compute_active_doc_bounds, compute_selection_bounds};
+#[cfg(test)]
+pub use framing::compute_active_doc_bounds;
+pub(crate) use framing::{
+    bound_rows, compute_active_doc_bounds_with, compute_selection_bounds_with,
+};
 pub use game_shaders::GameSceneReport;
 pub(crate) use photo::lay_shadow;
 pub(crate) use posing::pose_uploads;
@@ -541,13 +543,17 @@ impl RenderBridge {
         let key = MeshCacheKey::of(state, doc_id, 0);
         let maps_in = with_textures
             && !self.doc_cache.maps_waiting.is_empty()
-            && material_maps::all_in(&self.doc_cache.maps_waiting);
+            && self
+                .doc_cache
+                .material_maps
+                .all_in(&self.doc_cache.maps_waiting);
         if with_textures && self.doc_cache.mesh_key == Some(key) && !maps_in {
             return;
         }
         self.dressed.key = None;
 
-        let mut uploads = build_meshes_for_active_document(state);
+        let mut uploads =
+            build_meshes_for_active_document_with(state, self.gta6.overrides.beside());
         // ⚠ **Here and nowhere else.** A palette is an index into the
         // skeleton it was authored against, and the cache key hashes the
         // skeleton source — so this runs once per pairing, before any pose is
@@ -634,7 +640,9 @@ impl RenderBridge {
     }
 
     pub fn end_frame(&mut self, encoder: &mut wgpu::CommandEncoder, state: &mut AppState) -> bool {
-        self.frame.camera = state.step_viewport_camera(self.frame.inputs).clone();
+        self.frame.camera = state
+            .step_viewport_camera_with(self.frame.inputs, self.gta6.overrides.framed_beside())
+            .clone();
         self.doc_cache
             .gpu_textures
             .set_budget(state.prefs.gpu_texture_budget());
@@ -813,7 +821,7 @@ impl RenderBridge {
             let read = map.read(bump);
             // Past the build's share of uploads a map waits for the next build, a frame later.
             let spent = self.doc_cache.maps_uploaded > material_maps::UPLOAD_BYTES;
-            let prepared = match material_maps::prepared(map, bump) {
+            let prepared = match self.doc_cache.material_maps.prepared(map, bump) {
                 Ok(prepared) if !spent => prepared?,
                 _ => {
                     self.doc_cache.maps_waiting.push(read);
@@ -910,6 +918,7 @@ pub(crate) fn selected_dictionary_entry(state: &AppState, doc_id: DocumentId) ->
 mod tests {
     use super::*;
     use crate::render::lines::build_lines_for_active_document;
+    use crate::render::meshes::build_meshes_for_active_document;
     use crate::state::{Document, SelectionKey};
 
     #[test]

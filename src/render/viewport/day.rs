@@ -113,14 +113,6 @@ fn gta6_sky(
     sky
 }
 
-/// Whether a model is lit as in a studio from now on: a run that photographs models alone.
-static STUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Light every GTA VI model drawn from now on as in a studio, [`studio`].
-pub(crate) fn light_as_a_studio() {
-    STUDIO.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// The share of the open sky's light a studio leaves all around a model.
 const STUDIO_AROUND: f32 = 0.4;
 /// The least and the most stops a studio's frame is exposed by. The game's meter counts the lit
@@ -161,29 +153,31 @@ fn exposure_times(exposure: f32) -> f32 {
 
 /// The sky an install's cycles gave last, and the tables, the hour and the weather it was
 /// worked out for: a frame asks again with the same, and the air is not marched through again.
-type Kept = (
-    usize,
-    u32,
-    WeatherState,
-    Option<or_renderer::game_shaders::meshlets::Sky>,
-);
-static KEPT: std::sync::Mutex<Option<Kept>> = std::sync::Mutex::new(None);
+#[derive(Default)]
+pub(super) struct Gta6SkyCache {
+    kept: Option<(
+        usize,
+        u32,
+        WeatherState,
+        Option<or_renderer::game_shaders::meshlets::Sky>,
+    )>,
+}
 
 /// The sky the install's cycles state at `hour` in `weather`, exposed as the drivers say.
 fn sky_by_cycles(
+    cache: &mut Gta6SkyCache,
     tables: &Arc<or_title::TimecycleData>,
     hour: f32,
     weather: WeatherState,
     exposure: f32,
 ) -> Option<or_renderer::game_shaders::meshlets::Sky> {
     let key = (Arc::as_ptr(tables) as usize, hour.to_bits(), weather);
-    let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
-    let held = (kept.as_ref())
+    let held = (cache.kept.as_ref())
         .filter(|(of, at, in_weather, _)| (*of, *at, *in_weather) == key)
         .map(|(.., sky)| *sky);
     let sky = held.unwrap_or_else(|| {
         let sky = super::gta6_day::sky(tables, hour, weather);
-        *kept = Some((key.0, key.1, key.2, sky));
+        cache.kept = Some((key.0, key.1, key.2, sky));
         sky
     });
     sky.map(|sky| or_renderer::game_shaders::meshlets::Sky {
@@ -254,13 +248,20 @@ impl RenderBridge {
         let days = state.drivers.time_of_day.days;
         let exposure = state.drivers.exposure.value;
         let tables = crate::state::gta6_shaders::timecycle::timecycle(state);
-        let by_cycles =
-            (tables.as_ref()).and_then(|tables| sky_by_cycles(tables, hour, weather, exposure));
+        let by_cycles = (tables.as_ref()).and_then(|tables| {
+            sky_by_cycles(
+                &mut self.game_scene.gta6_sky_cache,
+                tables,
+                hour,
+                weather,
+                exposure,
+            )
+        });
         let mut sky = by_cycles.unwrap_or_else(|| gta6_sky(hour, weather, exposure));
-        sky.scene.bounds = crate::render::gta6_shaded::bounds(state);
+        sky.scene.bounds = self.gta6.shaded_cache.bounds(state);
         sky.scene.laid = (state.drivers.world_background.ground)
             .then_some(glam::Vec3::splat(super::gta6_day::GROUND));
-        if STUDIO.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.gta6.overrides.studio {
             studio(&mut sky);
         }
         self.renderer.set_gta6_sky(sky);

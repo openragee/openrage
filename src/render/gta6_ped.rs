@@ -2,7 +2,6 @@
 //! whether the pixel program samples the textures it picks, and those textures, by the join.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use or_cli::gta6_ped_layers::{
@@ -160,19 +159,13 @@ pub(crate) fn fill(
     }
 }
 
-static ACTIVE_SKIN_PRESET: AtomicU32 = AtomicU32::new(0);
-
-/// Set the skin tone preset hash worn by the active ped kit (0 to use the engine fallback preset).
-pub(crate) fn set_active_skin_preset(preset: u32) {
-    ACTIVE_SKIN_PRESET.store(preset, Ordering::Relaxed);
-}
-
 /// Feed the skin tone table and the object record of a pass that reads the table with `tones`
-/// as the game builds them for the active ped's preset, or the fallback preset when none is set.
+/// as the game builds them for `preset`, or the fallback preset when `preset` is 0.
 /// `None` where no skin tones are loaded leaves the records at rest.
 pub(crate) fn fill_skin(
     pass: &Gta6ShadingPass,
     tones: Option<&SkinTones>,
+    preset: u32,
     feeds: &mut BTreeMap<(u32, u32), Feed>,
 ) {
     let stages = || pass.mesh.feeds.iter().chain(&pass.pixel.feeds);
@@ -204,7 +197,6 @@ pub(crate) fn fill_skin(
         tones: &loaded_tones,
         presets: &presets,
     };
-    let preset = ACTIVE_SKIN_PRESET.load(Ordering::Relaxed);
     let slot = loaded.slot(preset);
     let record = ObjectData {
         skin_tone: slot,
@@ -396,10 +388,8 @@ mod tests {
             ],
         };
         let pass = pass(vec![fed(0, Filled::SkinTones), fed(1, Filled::ObjectData)]);
-        set_active_skin_preset(0x31D7_BC23);
         let mut feeds = BTreeMap::new();
-        fill_skin(&pass, Some(&tones), &mut feeds);
-        set_active_skin_preset(0);
+        fill_skin(&pass, Some(&tones), 0x31D7_BC23, &mut feeds);
         let Some(Feed::Bytes(bytes)) = feeds.get(&(1, 1)) else {
             panic!("object data was not fed");
         };

@@ -75,18 +75,19 @@ fn opened() -> AppState {
 #[test]
 fn a_geometry_the_pack_draws_nothing_of_is_left_out_before_its_material_is_made() {
     let state = opened();
+    let session = crate::render::gta6_meshlets::MeshletSession::default();
     let made = std::cell::Cell::new(0);
     let refused = |_: &str| {
         made.set(made.get() + 1);
         Err("draws nothing".to_string())
     };
-    let left = shaded_surfaces(&state, &refused).expect("a drawable is open");
+    let left = shaded_surfaces(&state, &session, &refused).expect("a drawable is open");
     assert!(left.surfaces.is_empty() && left.decoding.is_empty());
     let effect = effect_name(0x0BAD_F00D);
     assert_eq!(left.left_out, [(effect, "draws nothing".to_string())]);
     assert_eq!(made.get(), 1, "asked once a shader");
 
-    let drawn = shaded_surfaces(&state, &|_| Ok(())).expect("a drawable is open");
+    let drawn = shaded_surfaces(&state, &session, &|_| Ok(())).expect("a drawable is open");
     assert!(drawn.left_out.is_empty());
     let [(_, material)] = drawn.surfaces.as_slice() else {
         panic!("one surface");
@@ -94,9 +95,7 @@ fn a_geometry_the_pack_draws_nothing_of_is_left_out_before_its_material_is_made(
     assert_eq!(material.vectors.len(), 1, "its constant");
     // No pack the app has read holds the map: nothing decodes it, and nothing waits for it.
     assert!(material.textures.is_empty() && drawn.decoding.is_empty());
-    assert!(crate::render::gta6_meshlets::all_in(&[
-        0x5EED_0000_0000_0001
-    ]));
+    assert!(session.all_in(&[0x5EED_0000_0000_0001]));
 }
 
 #[test]

@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use glam::Vec3;
 use or_io::container::rpf::{read_rpf9_body, Gta6Mount, GtaViKeys, Rpf9Sections, RPF9_SLOT};
@@ -46,18 +45,6 @@ const DEFAULT_GRADIENT: [[f32; 3]; 4] = [
 
 /// Maximum interpolated child strands generated across all hair parts of one ped.
 const MAX_CHILD_STRANDS: usize = 36_000;
-
-static ACTIVE: Mutex<Option<Arc<Vec<HairVertex>>>> = Mutex::new(None);
-
-/// Set the active strand hair ribbon vertices for the ped currently being rendered.
-pub(crate) fn set_active(vertices: Option<Arc<Vec<HairVertex>>>) {
-    *ACTIVE.lock().unwrap_or_else(|p| p.into_inner()) = vertices;
-}
-
-/// The active ped's strand hair ribbon vertices, if any.
-pub(crate) fn active() -> Option<Arc<Vec<HairVertex>>> {
-    ACTIVE.lock().unwrap_or_else(|p| p.into_inner()).clone()
-}
 
 /// Indexed secondary-motion hair asset map, cloth body offsets, and colour database from `packs.rpf`.
 pub(crate) struct HairLibrary {

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use or_io::container::rpf::{read_rpf9_body, Gta6Mount, GtaViKeys, Rpf9Sections, RPF9_SLOT};
@@ -123,18 +123,6 @@ pub(crate) struct PedPose {
 pub(crate) struct HumanPoses {
     pub male: Option<Arc<PedPose>>,
     pub female: Option<Arc<PedPose>>,
-}
-
-static ACTIVE: Mutex<Option<Arc<PedPose>>> = Mutex::new(None);
-
-/// Set the active ped pose applied to skinned GTA VI meshlet surfaces, or `None` for bind pose.
-pub(crate) fn set_active(pose: Option<Arc<PedPose>>) {
-    *ACTIVE.lock().unwrap_or_else(|p| p.into_inner()) = pose;
-}
-
-/// The active ped pose, where a kit photo run posed one.
-pub(crate) fn active() -> Option<Arc<PedPose>> {
-    ACTIVE.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
 /// Load the canonical male and female standing neutral idle poses from `root`.

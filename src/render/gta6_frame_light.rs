@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use or_cli::{Gta6Feed as Filled, Gta6Lights, Gta6Stage as Stage, Gta6Table};
@@ -80,9 +79,10 @@ const METER: [&str; 2] = [
     "ComputeAverageLuminanceFromHistogramCS",
 ];
 
-/// Where the passes stand, across frames.
+/// Where the GTA VI deferred lighting and tone-mapping passes stand across frames, owned by
+/// [`super::RenderBridge`].
 #[derive(Default)]
-struct Glue {
+pub(crate) struct FrameLightState {
     programs: Option<Slot<Programs>>,
     tables: Option<Slot<FrameLightTables>>,
     tone: Option<Slot<FrameTone>>,
@@ -97,6 +97,8 @@ struct Glue {
     hardware: Option<bool>,
     /// Where the last frame's scene stood, which the Shaded line says.
     stood: Option<Stood>,
+    /// Whether the last frame left nothing to wait for: no scene, or one the passes light.
+    settled: bool,
 }
 
 /// Where a scene stands with the lighting passes.
@@ -106,10 +108,6 @@ enum Stood {
     Lit,
     Refused,
 }
-
-static GLUE: Mutex<Option<Glue>> = Mutex::new(None);
-/// Whether the last frame left nothing to wait for: no scene, or one the passes light.
-static SETTLED: AtomicBool = AtomicBool::new(false);
 
 /// `work` run on the trace's worker, off the frame, one task after another.
 fn start<T: Send + Sync + 'static>(
@@ -309,173 +307,170 @@ fn table_stages(programs: &Programs, hardware: bool) -> Result<FrameTableStages,
     })
 }
 
-/// Whether the scene last drawn is not lit by the passes, still built or refused: a picture
-/// taken then shows it as Material.
-pub(crate) fn awaits() -> bool {
-    !SETTLED.load(Ordering::Relaxed)
-}
-
-/// `said`, warned once, as why no scene is handed a pass from here on.
-fn give_up(glue: &mut Glue, said: String) {
-    tracing::warn!(why = %said, "GTA VI's lighting passes did not prepare: the model is drawn as Material");
-    glue.given_up = Some(said);
-}
-
-/// `said` with where the scene last drawn stands with the lighting passes.
-pub(crate) fn said(said: String) -> String {
-    let held = GLUE.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(glue) = held.as_ref() else {
-        return said;
-    };
-    let line = match (glue.stood, &glue.given_up) {
-        (Some(Stood::Lit), _) => tr!("Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind").to_owned(),
-        (Some(Stood::Refused), Some(why)) => tr!(
-            "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}",
-            why = why.as_str(),
-        ),
-        (Some(_), _) => tr!("GTA VI's lighting programs are being prepared: the model is drawn as Material until they are").to_owned(),
-        (None, _) => return said,
-    };
-    format!("{said}\n{line}")
-}
-
-/// Advance the passes for this frame of `scene`: whether where it stands with them moved, which
-/// the Shaded line says. `hardware` says whether the drawing adapter is hardware rather than
-/// software.
-pub(crate) fn refresh(
-    devices: (&wgpu::Device, &wgpu::Queue),
-    scene: Option<&MeshletScene>,
-    archive: impl FnOnce() -> Option<PathBuf>,
-    hardware: bool,
-) -> bool {
-    let mut held = GLUE.lock().unwrap_or_else(PoisonError::into_inner);
-    let glue = held.get_or_insert_with(Glue::default);
-    // What was built for a device that went is of no use to this one; the programs read are.
-    if glue.device.as_ref() != Some(devices.0) || glue.hardware != Some(hardware) {
-        *glue = Glue {
-            programs: glue.programs.take(),
-            device: Some(devices.0.clone()),
-            hardware: Some(hardware),
-            ..Glue::default()
-        };
+impl FrameLightState {
+    /// Whether the scene last drawn is not lit by the passes, still built or refused: a picture
+    /// taken then shows it as Material.
+    pub(crate) fn awaits(&self) -> bool {
+        !self.settled
     }
-    advance(glue, devices, scene, archive, hardware);
-    let lit = scene.is_none_or(MeshletScene::lit_by_game);
-    SETTLED.store(lit, Ordering::Relaxed);
-    let stood = scene.map(|_| match (lit, &glue.given_up) {
-        (true, _) => Stood::Lit,
-        (false, Some(_)) => Stood::Refused,
-        (false, None) => Stood::Preparing,
-    });
-    std::mem::replace(&mut glue.stood, stood) != stood
-}
 
-/// Read the programs from the install's `archive` the first time, and hand a `scene` the
-/// passes do not light yet the pass of each kind its targets hold, once a worker has built them.
-fn advance(
-    glue: &mut Glue,
-    (device, queue): (&wgpu::Device, &wgpu::Queue),
-    scene: Option<&MeshletScene>,
-    archive: impl FnOnce() -> Option<PathBuf>,
-    hardware: bool,
-) {
-    let read = Arc::clone(glue.programs.get_or_insert_with(|| {
-        let archive = archive();
-        start(move || {
-            let archive = archive.ok_or("no GTA VI install holds the effect container")?;
-            programs(&archive)
-        })
-    }));
-    let tables = Arc::clone(glue.tables.get_or_insert_with(|| {
-        let (read, device, queue) = (Arc::clone(&read), device.clone(), queue.clone());
-        start(move || {
-            let stages = table_stages(&*made_before(&read)?, hardware)?;
-            FrameLightTables::bake(&device, &queue, &stages).map_err(|e| e.to_string())
-        })
-    }));
-    let tone = Arc::clone(glue.tone.get_or_insert_with(|| {
-        let (read, device) = (Arc::clone(&read), device.clone());
-        start(move || {
-            FrameTone::build(&device, &tone_stages(&*made_before(&read)?, hardware)?)
-                .map_err(|e| e.to_string())
-        })
-    }));
-    let Some(scene) = scene.filter(|s| !s.lit_by_game() && glue.given_up.is_none()) else {
-        return;
-    };
-    // The standard program always: it lights every kind that has no program of its own.
-    // When binding every kind (`lit=all`), skip `kinds_held`; otherwise reduce kinds on the GPU.
-    let every = meshlets::lit_every_kind_aid();
-    let kinds = if every {
-        None
-    } else {
-        match glue.held {
-            Some((number, kinds)) if number == scene.number() => Some(kinds),
-            _ => {
-                let Some(kinds) = scene.kinds_held(device, queue) else {
-                    return;
-                };
-                let said: Vec<String> = (kinds.iter().enumerate())
-                    .filter(|(_, pixels)| **pixels > 0)
-                    .map(|(kind, pixels)| format!("{kind}: {pixels}"))
-                    .collect();
-                tracing::info!(kinds = %said.join(", "), "the pixels of each kind of material a GTA VI frame holds, the background among kind 0's");
-                glue.held = Some((scene.number(), kinds));
-                Some(kinds)
-            }
+    /// `said`, warned once, as why no scene is handed a pass from here on.
+    fn give_up(&mut self, said: String) {
+        tracing::warn!(why = %said, "GTA VI's lighting passes did not prepare: the model is drawn as Material");
+        self.given_up = Some(said);
+    }
+
+    /// `said` with where the scene last drawn stands with the lighting passes.
+    pub(crate) fn said(&self, said: String) -> String {
+        let line = match (self.stood, &self.given_up) {
+            (Some(Stood::Lit), _) => tr!("Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind").to_owned(),
+            (Some(Stood::Refused), Some(why)) => tr!(
+                "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}",
+                why = why.as_str(),
+            ),
+            (Some(_), _) => tr!("GTA VI's lighting programs are being prepared: the model is drawn as Material until they are").to_owned(),
+            (None, _) => return said,
+        };
+        format!("{said}\n{line}")
+    }
+
+    /// Advance the passes for this frame of `scene`: whether where it stands with them moved, which
+    /// the Shaded line says. `hardware` says whether the drawing adapter is hardware rather than
+    /// software.
+    pub(crate) fn refresh(
+        &mut self,
+        devices: (&wgpu::Device, &wgpu::Queue),
+        scene: Option<&MeshletScene>,
+        archive: impl FnOnce() -> Option<PathBuf>,
+        hardware: bool,
+    ) -> bool {
+        // What was built for a device that went is of no use to this one; the programs read are.
+        if self.device.as_ref() != Some(devices.0) || self.hardware != Some(hardware) {
+            *self = Self {
+                programs: self.programs.take(),
+                device: Some(devices.0.clone()),
+                hardware: Some(hardware),
+                ..Self::default()
+            };
         }
-    };
-    let wanted = (LIT_KINDS.iter().copied())
-        .filter(|kind| every || *kind == 0 || kinds.is_some_and(|k| k[*kind as usize] > 0));
-    let mut built = Vec::new();
-    let mut waiting = peek(&tables).is_none() || peek(&tone).is_none();
-    // A kind whose pass is not built has nothing to light its pixels: no pass is then handed.
-    let mut refused = None;
-    for kind in wanted {
-        let slot = glue.passes.entry(kind).or_insert_with(|| {
+        self.advance(devices, scene, archive, hardware);
+        let lit = scene.is_none_or(MeshletScene::lit_by_game);
+        self.settled = lit;
+        let stood = scene.map(|_| match (lit, &self.given_up) {
+            (true, _) => Stood::Lit,
+            (false, Some(_)) => Stood::Refused,
+            (false, None) => Stood::Preparing,
+        });
+        std::mem::replace(&mut self.stood, stood) != stood
+    }
+
+    /// Read the programs from the install's `archive` the first time, and hand a `scene` the
+    /// passes do not light yet the pass of each kind its targets hold, once a worker has built them.
+    fn advance(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        scene: Option<&MeshletScene>,
+        archive: impl FnOnce() -> Option<PathBuf>,
+        hardware: bool,
+    ) {
+        let read = Arc::clone(self.programs.get_or_insert_with(|| {
+            let archive = archive();
+            start(move || {
+                let archive = archive.ok_or("no GTA VI install holds the effect container")?;
+                programs(&archive)
+            })
+        }));
+        let tables = Arc::clone(self.tables.get_or_insert_with(|| {
+            let (read, device, queue) = (Arc::clone(&read), device.clone(), queue.clone());
+            start(move || {
+                let stages = table_stages(&*made_before(&read)?, hardware)?;
+                FrameLightTables::bake(&device, &queue, &stages).map_err(|e| e.to_string())
+            })
+        }));
+        let tone = Arc::clone(self.tone.get_or_insert_with(|| {
             let (read, device) = (Arc::clone(&read), device.clone());
             start(move || {
-                let stages = stages_of(&*made_before(&read)?, kind, hardware)?;
-                FrameLightPass::build(&device, &stages).map_err(|e| e.to_string())
+                FrameTone::build(&device, &tone_stages(&*made_before(&read)?, hardware)?)
+                    .map_err(|e| e.to_string())
             })
-        });
-        match peek(slot) {
-            Some(Ok(pass)) => built.push(pass),
-            Some(Err(why)) => refused = Some(format!("the pass of kind {kind}: {why}")),
-            None => waiting = true,
+        }));
+        let Some(scene) = scene.filter(|s| !s.lit_by_game() && self.given_up.is_none()) else {
+            return;
+        };
+        // The standard program always: it lights every kind that has no program of its own.
+        // When binding every kind (`lit=all`), skip `kinds_held`; otherwise reduce kinds on the GPU.
+        let every = meshlets::lit_every_kind_aid();
+        let kinds = if every {
+            None
+        } else {
+            match self.held {
+                Some((number, kinds)) if number == scene.number() => Some(kinds),
+                _ => {
+                    let Some(kinds) = scene.kinds_held(device, queue) else {
+                        return;
+                    };
+                    let said: Vec<String> = (kinds.iter().enumerate())
+                        .filter(|(_, pixels)| **pixels > 0)
+                        .map(|(kind, pixels)| format!("{kind}: {pixels}"))
+                        .collect();
+                    tracing::info!(kinds = %said.join(", "), "the pixels of each kind of material a GTA VI frame holds, the background among kind 0's");
+                    self.held = Some((scene.number(), kinds));
+                    Some(kinds)
+                }
+            }
+        };
+        let wanted = (LIT_KINDS.iter().copied())
+            .filter(|kind| every || *kind == 0 || kinds.is_some_and(|k| k[*kind as usize] > 0));
+        let mut built = Vec::new();
+        let mut waiting = peek(&tables).is_none() || peek(&tone).is_none();
+        // A kind whose pass is not built has nothing to light its pixels: no pass is then handed.
+        let mut refused = None;
+        for kind in wanted {
+            let slot = self.passes.entry(kind).or_insert_with(|| {
+                let (read, device) = (Arc::clone(&read), device.clone());
+                start(move || {
+                    let stages = stages_of(&*made_before(&read)?, kind, hardware)?;
+                    FrameLightPass::build(&device, &stages).map_err(|e| e.to_string())
+                })
+            });
+            match peek(slot) {
+                Some(Ok(pass)) => built.push(pass),
+                Some(Err(why)) => refused = Some(format!("the pass of kind {kind}: {why}")),
+                None => waiting = true,
+            }
         }
-    }
-    if waiting {
-        return;
-    }
-    if let Some(why) = refused {
-        return give_up(glue, why);
-    }
-    let tables = match peek(&tables) {
-        Some(Ok(tables)) => tables,
-        Some(Err(why)) => return give_up(glue, why),
-        None => return,
-    };
-    let tone = match peek(&tone) {
-        Some(Ok(tone)) => tone,
-        Some(Err(why)) => return give_up(glue, format!("the steps that tone the frame: {why}")),
-        None => return,
-    };
-    // What the device refuses of the groups is the passes' refusal, and no panic.
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let bound = scene
-        .light_with(device, queue, &built, &tables, &tone)
-        .map_err(|e| e.to_string());
-    let refused = pollster::block_on(validation.pop()).map(|error| error.to_string());
-    match bound.and(refused.map_or(Ok(()), Err)) {
-        Ok(()) => {
-            let lit: Vec<String> = built.iter().map(|pass| pass.kind().to_string()).collect();
-            tracing::info!(kinds = %lit.join(", "), "a GTA VI frame is lit by the game's own lighting program of each of these kinds");
+        if waiting {
+            return;
         }
-        // ponytail: one scene's refusal ends the passes for the device; no scene is asked again.
-        Err(why) => {
-            let _ = scene.light_with(device, queue, &[], &tables, &tone);
-            give_up(glue, why);
+        if let Some(why) = refused {
+            return self.give_up(why);
+        }
+        let tables = match peek(&tables) {
+            Some(Ok(tables)) => tables,
+            Some(Err(why)) => return self.give_up(why),
+            None => return,
+        };
+        let tone = match peek(&tone) {
+            Some(Ok(tone)) => tone,
+            Some(Err(why)) => return self.give_up(format!("the steps that tone the frame: {why}")),
+            None => return,
+        };
+        // What the device refuses of the groups is the passes' refusal, and no panic.
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let bound = scene
+            .light_with(device, queue, &built, &tables, &tone)
+            .map_err(|e| e.to_string());
+        let refused = pollster::block_on(validation.pop()).map(|error| error.to_string());
+        match bound.and(refused.map_or(Ok(()), Err)) {
+            Ok(()) => {
+                let lit: Vec<String> = built.iter().map(|pass| pass.kind().to_string()).collect();
+                tracing::info!(kinds = %lit.join(", "), "a GTA VI frame is lit by the game's own lighting program of each of these kinds");
+            }
+            // ponytail: one scene's refusal ends the passes for the device; no scene is asked again.
+            Err(why) => {
+                let _ = scene.light_with(device, queue, &[], &tables, &tone);
+                self.give_up(why);
+            }
         }
     }
 }

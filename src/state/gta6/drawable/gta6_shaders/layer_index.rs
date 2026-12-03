@@ -398,10 +398,13 @@ pub(crate) fn worn_as(
 
 /// The keys of the textures the layers of the active GTA VI drawable's material name, once the
 /// index that serves it is read; none for a drawable that wears no layered material.
-pub(in crate::state) fn tile_keys(state: &crate::state::AppState) -> Vec<u64> {
+pub(in crate::state) fn tile_keys(
+    state: &crate::state::AppState,
+    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+) -> Vec<u64> {
     // Each drawable the view draws wears its own: a weapon's parts in place of the weapon.
     let mut keys = Vec::new();
-    crate::render::gta6_meshlets::each_shown(state, &mut |drawable, _, _| {
+    crate::render::gta6_meshlets::each_shown(state, beside, &mut |drawable, _, _| {
         let Some((index, material)) = worn_as(state, &drawable.name, false) else {
             return;
         };

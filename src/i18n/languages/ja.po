@@ -19509,3 +19509,12 @@ msgstr "水について明示された制限：ゲームは水の高さとさざ
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "水に与えられていないもの：ゲームのシミュレーションが置く泡と濡れ、さざ波への風、霧を通る太陽の光線"
+
+msgid "Named place"
+msgstr "名前付き場所"
+
+msgid "Placed object"
+msgstr "配置されたオブジェクト"
+
+msgid "What was typed reads as no place and no hash"
+msgstr "入力された内容は場所としてもハッシュとしても解釈できません"

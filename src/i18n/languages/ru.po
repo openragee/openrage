@@ -19695,3 +19695,12 @@ msgstr "Заявленные ограничения воды: она споко�
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "Не подаётся воде: пена и мокрота, которые кладёт симуляция игры, ветер на её ряби и лучи солнца сквозь туман"
+
+msgid "Named place"
+msgstr "Именованное место"
+
+msgid "Placed object"
+msgstr "Размещённый объект"
+
+msgid "What was typed reads as no place and no hash"
+msgstr "Введённый текст не распознаётся ни как место, ни как хеш"

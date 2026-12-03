@@ -19509,3 +19509,12 @@ msgstr "물의 명시된 한계: 게임이 물의 높이와 잔물결을 셰이�
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "물에 주어지지 않는 것: 게임의 시뮬레이션이 까는 거품과 젖음, 잔물결에 부는 바람, 안개를 지나는 햇살"
+
+msgid "Named place"
+msgstr "이름이 지정된 장소"
+
+msgid "Placed object"
+msgstr "배치된 오브젝트"
+
+msgid "What was typed reads as no place and no hash"
+msgstr "입력한 내용은 장소나 해시로 해석할 수 없습니다"

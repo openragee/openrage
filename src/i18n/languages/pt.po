@@ -19509,3 +19509,12 @@ msgstr "Limites declarados da água: ela fica calma, pois o jogo move sua altura
 
 msgid "Not fed to the water: the foam and the wet the game's simulation lays, the wind on its ripples, and the rays of the sun through the fog"
 msgstr "Não alimentado à água: a espuma e o molhado que a simulação do jogo deposita, o vento sobre suas ondulações e os raios do sol através da névoa"
+
+msgid "Named place"
+msgstr "Local nomeado"
+
+msgid "Placed object"
+msgstr "Objeto posicionado"
+
+msgid "What was typed reads as no place and no hash"
+msgstr "O que foi digitado não corresponde a nenhum local nem hash"

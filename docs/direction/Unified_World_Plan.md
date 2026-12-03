@@ -466,7 +466,7 @@ Read [Shader_Definition_Database.md](../features/Shader_Definition_Database.md) 
 
 ### The programs of GTA VI over a world (R71h)
 
-Read [what a build's programs come to](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to), [what the graphics library cannot run](#what-the-graphics-library-cannot-run), `crates/runtime/or-renderer/src/game_shaders/geometry/meshlets.rs`, `src/render/gta6_meshlets.rs` and `src/state/gta6/drawable/gta6_shaders/mod.rs`.
+Read [what a build's programs come to](../features/GTA_VI_Builds.md#what-a-builds-programs-come-to), [what the graphics library cannot run](#what-the-graphics-library-cannot-run), `crates/runtime/or-renderer/src/game_shaders/geometry/meshlets.rs`, `src/render/gta6_meshlets/mod.rs` and `src/state/gta6/drawable/gta6_shaders/mod.rs`.
 
 - **Builds.** GTA VI's profile: its targets and steps; its surface pass over the host's pages as storage buffers; a transform for each instance, which nothing feeds today; the bindings only the game fills, named; the buffer fitting Metal needs, applied where the app builds a pass; and an encoder its fallback surfaces write its targets with, where today such a surface is drawn after the resolve. Then its lighting: by its own programs if the bindings the game fills can be named, and by named passes if not, which the measure makes the likelier.
 - **Deletes.** A family of the fallback's shader once every supported backend draws every material that used it; the renderer's mapping of a material onto a family with the last of them.

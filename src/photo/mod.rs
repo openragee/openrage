@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use std::sync::Arc;
 
 use crate::render::dressed::{Diffuse, DressedScene, Geometry, ScenePart};
-use crate::render::thumbnails::{camera_for, geometry_for, TILE_YAW};
+use crate::render::thumbnails::{camera_for, geometry_for_with, TILE_YAW};
 use crate::render::RenderBridge;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::models::{models_in, ModelListing};
@@ -419,7 +419,12 @@ fn draw(
         return Err("holds no model".into());
     };
     let first = listed.first().ok_or("holds no model")?;
-    let mut uploads = geometry_for(state, doc, first.selection_id);
+    let mut uploads = geometry_for_with(
+        state,
+        doc,
+        first.selection_id,
+        bridge.gta6_overrides().beside(),
+    );
     let turn = if let Some(ctx) = gta6_ctx {
         gta6::dress(state, doc, ctx, &mut uploads);
         ctx.turn_radians()

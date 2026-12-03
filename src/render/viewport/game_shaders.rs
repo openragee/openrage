@@ -6,7 +6,9 @@ use or_renderer::game_shaders::mesh::{Material, MeshScene, Surface};
 use or_renderer::game_shaders::pack::GamePack;
 use or_renderer::ShadingMode;
 
+use super::state::Gta6MeshletState;
 use super::{MeshCacheKey, RenderBridge};
+use crate::render::gta6_overrides::{Gta6DrawOverrides, Gta6OverridesGuard, Gta6StudioGuard};
 use crate::state::AppState;
 
 /// What the surfaces of the open drawable came to when prepared for the game's own passes.
@@ -82,6 +84,73 @@ impl RenderBridge {
                 false
             }
         }
+    }
+
+    /// Explicit per-draw GTA VI rendering overrides (paint, finishes, beside parts, pose, hair,
+    /// skin preset, studio lighting).
+    pub(crate) fn gta6_overrides(&self) -> &Gta6DrawOverrides {
+        &self.gta6.overrides
+    }
+
+    /// Mutable access to per-draw GTA VI rendering overrides.
+    pub(crate) fn gta6_overrides_mut(&mut self) -> &mut Gta6DrawOverrides {
+        &mut self.gta6.overrides
+    }
+
+    /// Reset all per-draw GTA VI rendering overrides back to their defaults.
+    pub(crate) fn reset_gta6_overrides(&mut self) {
+        self.gta6.overrides.clear();
+    }
+
+    /// Acquire a scoped guard that resets all per-draw GTA VI overrides on drop.
+    pub(crate) fn scoped_gta6_overrides(&mut self) -> Gta6OverridesGuard<'_> {
+        Gta6OverridesGuard::new(self)
+    }
+
+    /// Acquire a scoped guard that enables studio lighting and restores its prior value on drop.
+    pub(crate) fn scoped_gta6_studio(&mut self) -> Gta6StudioGuard<'_> {
+        Gta6StudioGuard::new(self)
+    }
+
+    /// Whether the active GTA VI drawable still awaits translation of any shader program.
+    pub(crate) fn awaits_gta6_programs(&self) -> bool {
+        self.gta6.session.awaits_programs()
+    }
+
+    /// Whether the active GTA VI scene still awaits deferred lighting/tone-mapping passes.
+    pub(crate) fn awaits_gta6_light(&self) -> bool {
+        self.gta6.frame_light.awaits()
+    }
+
+    /// Start background texture decoding for the active GTA VI drawable and its current `beside`
+    /// override parts.
+    pub(crate) fn start_decoding_gta6(&self, state: &AppState) {
+        crate::render::gta6_meshlets::start_decoding(
+            state,
+            &self.gta6.session,
+            self.gta6.overrides.beside(),
+        );
+    }
+
+    /// Start background texture decoding for the active GTA VI drawable alone (without any current
+    /// `beside` override parts), used when prefetching upcoming documents.
+    pub(crate) fn start_decoding_gta6_alone(&self, state: &AppState) {
+        crate::render::gta6_meshlets::start_decoding(state, &self.gta6.session, None);
+    }
+
+    /// Record that the graphics device was lost while GTA VI's own passes were drawing.
+    pub(crate) fn gta6_device_lost(&mut self) {
+        self.gta6.session.device_lost();
+    }
+
+    /// Take the set of GTA VI effects that suffered a device loss on this bridge.
+    pub(crate) fn take_gta6_lost_effects(&mut self) -> std::collections::BTreeSet<u32> {
+        self.gta6.session.take_lost_effects()
+    }
+
+    /// Seed this bridge with GTA VI effects that suffered a device loss on an earlier bridge.
+    pub(crate) fn carry_gta6_lost_effects(&mut self, lost: std::collections::BTreeSet<u32>) {
+        self.gta6.session.carry_lost_effects(lost);
     }
 
     /// What the last frame of the active GTA VI drawable's own passes asked of the device; none where they draw nothing.
@@ -379,7 +448,7 @@ impl RenderBridge {
             })
         };
         gta6_shaders::request(
-            &crate::render::gta6_meshlets::worn(state),
+            &crate::render::gta6_meshlets::worn(state, self.gta6.overrides.beside()),
             install,
             self.gta6.hardware_adapter,
         );
@@ -387,7 +456,7 @@ impl RenderBridge {
             tracing::info!(%doc, "Shaded was asked for a GTA VI drawable");
             self.gta6.since = Some((doc, std::time::Instant::now(), false, false));
             self.gta6.maps = Default::default();
-            crate::render::gta6_meshlets::start_decoding(state);
+            self.start_decoding_gta6(state);
         }
         let running = gta6_shaders::running();
         let pack = gta6_shaders::pack();
@@ -395,9 +464,8 @@ impl RenderBridge {
         // A map learnt or decoded since the scene was bound is bound where it is read
         self.take_on_gta6_maps(state, key);
         // The pack's passes drew without maps a worker decoded: prepared again once all are in
-        let fallen = &mut self.gta6.fallback;
-        if !fallen.is_empty() && crate::render::gta6_meshlets::all_in(fallen) {
-            fallen.clear();
+        if !self.gta6.fallback.is_empty() && self.gta6.session.all_in(&self.gta6.fallback) {
+            self.gta6.fallback.clear();
             self.game_scene.key = None;
         }
         let fresh = self.game_scene.key != Some(key);
@@ -405,8 +473,11 @@ impl RenderBridge {
         let was = report.and_then(|r| r.gta6.as_ref()).map(|(was, _)| *was);
         let building = self.gta6.building.is_some();
         let devices = (&*self.device, &*self.queue);
-        let traced = crate::render::gta6_trace::refresh(devices, self.renderer.gta6_scene(), state);
-        let lighting = crate::render::gta6_frame_light::refresh(
+        let traced = self
+            .gta6
+            .trace
+            .refresh(devices, self.renderer.gta6_scene(), state);
+        let lighting = self.gta6.frame_light.refresh(
             devices,
             self.renderer.gta6_scene(),
             install,
@@ -420,9 +491,17 @@ impl RenderBridge {
             .map(|r| (r.drawn, r.left_out.clone()));
         let (drawn, left_out) = match kept {
             // A worker was building a pass of its own programs: once it has, they draw it
-            Some(kept) if building => {
-                self.ask_again(|| crate::render::gta6_meshlets::meshlets(state), kept)
-            }
+            Some(kept) if building => self.ask_again(
+                |gta6| {
+                    crate::render::gta6_meshlets::meshlets(
+                        state,
+                        &mut gta6.session,
+                        &gta6.overrides,
+                        &mut gta6.terrain_cache,
+                    )
+                },
+                kept,
+            ),
             Some(kept) => kept,
             None => {
                 self.gta6.building = None;
@@ -439,7 +518,11 @@ impl RenderBridge {
                     (_, Some((_, pack))) => {
                         let draws =
                             |effect: &str| crate::render::gta6_shaded::pack_draws(pack, effect);
-                        crate::render::gta6_shaded::shaded_surfaces(state, &draws)
+                        crate::render::gta6_shaded::shaded_surfaces(
+                            state,
+                            &self.gta6.session,
+                            &draws,
+                        )
                     }
                 };
                 match (&pack, fallback) {
@@ -470,7 +553,7 @@ impl RenderBridge {
         // When a brand-new scene was just prepared and `light_every_kind` is on, bind the cached
         // lighting passes immediately on the same tick without waiting for another frame.
         if self.renderer.gta6_scene().is_some_and(|s| !s.lit_by_game()) {
-            let _ = crate::render::gta6_frame_light::refresh(
+            let _ = self.gta6.frame_light.refresh(
                 (&*self.device, &*self.queue),
                 self.renderer.gta6_scene(),
                 install,
@@ -485,8 +568,8 @@ impl RenderBridge {
         let by_cycles = crate::state::gta6_shaders::timecycle::timecycle(state)
             .is_some_and(|tables| super::gta6_day::lights(&tables, state.drivers.weather.state));
         let said = crate::render::gta6_shaded::said_of_own(said, self.gta6.own.as_ref(), by_cycles);
-        let said = crate::render::gta6_trace::said(said);
-        let said = crate::render::gta6_frame_light::said(said);
+        let said = self.gta6.trace.said(said);
+        let said = self.gta6.frame_light.said(said);
         self.game_scene.report = Some(GameSceneReport {
             drawn,
             left_out,
@@ -498,7 +581,9 @@ impl RenderBridge {
     /// builds for one any more: what the pack's passes draw of it, `kept` where its own draw none.
     fn ask_again(
         &mut self,
-        read: impl FnOnce() -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
+        read: impl FnOnce(
+            &mut Gta6MeshletState,
+        ) -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
         kept: (usize, Vec<(String, String)>),
     ) -> (usize, Vec<(String, String)>) {
         let drew = matches!(self.gta6.own, Some(Ok(_)));
@@ -525,13 +610,22 @@ impl RenderBridge {
         &mut self,
         state: &AppState,
     ) -> Option<Result<crate::render::gta6_shaded::Own, String>> {
-        self.prepare_gta6_meshlets_of(|| crate::render::gta6_meshlets::meshlets(state))
+        self.prepare_gta6_meshlets_of(|gta6| {
+            crate::render::gta6_meshlets::meshlets(
+                state,
+                &mut gta6.session,
+                &gta6.overrides,
+                &mut gta6.terrain_cache,
+            )
+        })
     }
 
     /// [`Self::prepare_gta6_meshlets`] of the drawable `read` gives where no worker builds for one.
     pub(super) fn prepare_gta6_meshlets_of(
         &mut self,
-        read: impl FnOnce() -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
+        read: impl FnOnce(
+            &mut Gta6MeshletState,
+        ) -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
     ) -> Option<Result<crate::render::gta6_shaded::Own, String>> {
         use or_renderer::game_shaders::meshlets::MeshletScene;
         // The drawable a worker builds for is the one asked about again, as it was read then
@@ -541,7 +635,7 @@ impl RenderBridge {
                 self.renderer.set_gta6_scene(None);
                 // A map decoded from here on is bound by a later frame
                 self.gta6.maps.seen = crate::render::gta6_maps::arrived();
-                match read()? {
+                match read(&mut self.gta6)? {
                     Ok(meshlets) => meshlets,
                     Err(why) => return Some(Err(why)),
                 }
@@ -608,8 +702,8 @@ impl RenderBridge {
                 return Some(Err(building.to_string()));
             }
             (Ok(Some(mut scene)), None) => {
-                if let Some(hair) = crate::render::gta6_hair::active() {
-                    scene.set_hair(&self.device, &hair);
+                if let Some(hair) = self.gta6.overrides.hair.as_deref() {
+                    scene.set_hair(&self.device, hair);
                 }
                 // A surface the device has no pass for, or none yet, is drawn as Material beside
                 // the others

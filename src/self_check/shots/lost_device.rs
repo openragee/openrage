@@ -46,7 +46,9 @@ impl Shell {
         if !self.bridge.device_lost() {
             return Ok(());
         }
-        state.graphics_device_lost(self.bridge.mode());
+        if state.graphics_device_lost(self.bridge.mode()) {
+            self.bridge.gta6_device_lost();
+        }
         self.bridge.set_mode(ShadingMode::Material);
         Err(DEVICE_LOST.to_owned())
     }

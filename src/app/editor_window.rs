@@ -190,11 +190,12 @@ impl App {
         if self.device_retry.is_some_and(|at| now < at) {
             return Ok(());
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.editor.as_mut() else {
             return Ok(());
         };
-        if self.device_retry.is_none() {
-            self.app_state.graphics_device_lost(editor.bridge.mode());
+        if self.device_retry.is_none() && self.app_state.graphics_device_lost(editor.bridge.mode())
+        {
+            editor.bridge.gta6_device_lost();
         }
         self.device_retry = Some(now + std::time::Duration::from_secs(2));
         let window = editor.surface.window.clone();
@@ -218,6 +219,7 @@ impl App {
                 .warm_thumbnails();
         bridge.set_game_pack_path(self.app_state.install.game_pack.root());
         bridge.set_mode(or_renderer::ShadingMode::Material);
+        bridge.carry_gta6_lost_effects(editor.bridge.take_gta6_lost_effects());
         editor.bridge = bridge;
         self.device_retry = None;
         Ok(())

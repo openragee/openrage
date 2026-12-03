@@ -299,6 +299,7 @@ pub(in crate::state) fn drawn(
         doc: state.document(doc).expect("open"),
         selection: None,
         entry: None,
+        beside: None,
     };
     (doc, crate::render::gta6_drawable::meshes(&request))
 }

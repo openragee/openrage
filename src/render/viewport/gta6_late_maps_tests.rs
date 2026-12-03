@@ -69,7 +69,7 @@ fn a_surface_whose_pass_is_built_draws_by_it_while_its_map_is_still_decoded() {
         two_sided: false,
         forward: None,
     };
-    let read = || {
+    let read = |_: &mut super::super::state::Gta6MeshletState| {
         Some(Ok(Meshlets {
             surfaces: vec![surface.clone()],
             of: vec![(0, "decoding".to_string())],

@@ -97,16 +97,19 @@ fn cell_layers(indices: Option<&Image>, weights: Option<&Image>, cell: u32) -> O
     Some(used.into_iter().map(|(layer, _)| layer).collect())
 }
 
+/// Cached 512×512 terrain layer slices keyed by the source image's address, owned by
+/// [`super::RenderBridge`].
+#[derive(Default)]
+pub(crate) struct TerrainCache {
+    kept: std::collections::HashMap<usize, (Arc<Image>, Arc<Image>)>,
+}
+
 /// `image` at [`LAYER_SIDE`] texels a side: its level of that size where it has one, else its
-/// texels taken nearest. Kept by the image's place in memory, so a surface prepared again binds
-/// the same.
-fn layer_slice(image: &Arc<Image>) -> Arc<Image> {
-    type Kept = std::collections::HashMap<usize, (Arc<Image>, Arc<Image>)>;
-    static KEPT: std::sync::Mutex<Option<Kept>> = std::sync::Mutex::new(None);
+/// texels taken nearest. Kept in `cache` by the image's place in memory, so a surface prepared
+/// again binds the same.
+fn layer_slice(cache: &mut TerrainCache, image: &Arc<Image>) -> Arc<Image> {
     let place = Arc::as_ptr(image) as usize;
-    let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
-    let kept = kept.get_or_insert_with(Default::default);
-    if let Some((_, slice)) = kept.get(&place) {
+    if let Some((_, slice)) = cache.kept.get(&place) {
         return Arc::clone(slice);
     }
     let side = LAYER_SIDE;
@@ -139,7 +142,9 @@ fn layer_slice(image: &Arc<Image>) -> Arc<Image> {
         srgb: image.srgb,
     });
     // The source is kept with its slice: no other image comes to lie where it does meanwhile.
-    kept.insert(place, (Arc::clone(image), Arc::clone(&slice)));
+    cache
+        .kept
+        .insert(place, (Arc::clone(image), Arc::clone(&slice)));
     slice
 }
 
@@ -149,6 +154,7 @@ type Slices = Vec<Option<Arc<Image>>>;
 /// The drawn cell's layers' textures, an array a kind, and each layer's three numbers: a slice's
 /// where its texture is held, else the default's, as the game numbers a layer not streamed in.
 fn layer_arrays(
+    cache: &mut TerrainCache,
     tile: &Tile,
     used: &[usize],
     found: &mut dyn FnMut(u64) -> Option<Arc<Image>>,
@@ -166,7 +172,7 @@ fn layer_arrays(
             let Some(image) = found(textures.keys[kind]).filter(|_| !full) else {
                 continue;
             };
-            let slice = layer_slice(&image);
+            let slice = layer_slice(cache, &image);
             // An array has one colour space, the first slice's: another stays at the default.
             if let Some(Some(first)) = array.first() {
                 if first.srgb != slice.srgb {
@@ -199,6 +205,7 @@ pub(super) fn reads_a_tile(pass: &Gta6ShadingPass) -> bool {
 // slices their records number; every other layer keeps the defaults, as the game numbers a layer
 // that has not streamed in.
 pub(super) fn fill(
+    cache: &mut TerrainCache,
     pass: &Gta6ShadingPass,
     tile: Option<&Tile>,
     map: &mut dyn FnMut(u64) -> Option<Arc<Image>>,
@@ -244,7 +251,7 @@ pub(super) fn fill(
     // The layers the cell's pixels select; the masks' where the maps are not in yet.
     let used = cell_layers(slots[4].as_deref(), slots[3].as_deref(), tile.cell)
         .unwrap_or_else(|| tile.masked_layers());
-    let (arrays, numbers) = layer_arrays(tile, &used, &mut found);
+    let (arrays, numbers) = layer_arrays(cache, tile, &used, &mut found);
     let layers: Vec<u32> = (tile.material.layers.iter().zip(&numbers))
         .flat_map(|(params, numbers)| terrain::tile_layer(*params, *numbers).words())
         .collect();
@@ -358,15 +365,16 @@ mod tests {
     #[test]
     fn a_stage_that_reads_the_cells_of_a_model_with_no_tile_is_refused_and_another_keeps_the_defaults(
     ) {
+        let mut cache = TerrainCache::default();
         let mut map = |_: u64| -> Option<Arc<Image>> { None };
         let mut out = BTreeMap::new();
         let cells = pass(vec![fed(2, Terrain::Cells, Some(4))]);
         assert_eq!(
-            fill(&cells, None, &mut map, &mut out),
+            fill(&mut cache, &cells, None, &mut map, &mut out),
             Err(terrain::no_tile())
         );
         let record = pass(vec![fed(0, Terrain::Record, Some(372))]);
-        assert_eq!(fill(&record, None, &mut map, &mut out), Ok(()));
+        assert_eq!(fill(&mut cache, &record, None, &mut map, &mut out), Ok(()));
         assert!(
             out.is_empty(),
             "the defaults are what the binder's feeds give"

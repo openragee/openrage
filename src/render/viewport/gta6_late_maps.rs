@@ -45,7 +45,12 @@ impl RenderBridge {
         };
         // A map decoded from here on is taken on by a later frame.
         self.gta6.maps.seen = now;
-        let read = crate::render::gta6_meshlets::meshlets(state);
+        let read = crate::render::gta6_meshlets::meshlets(
+            state,
+            &mut self.gta6.session,
+            &self.gta6.overrides,
+            &mut self.gta6.terrain_cache,
+        );
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let rebound = match &read {
             Some(Ok(meshlets)) => scene.rebind(&self.device, &self.queue, &meshlets.surfaces),

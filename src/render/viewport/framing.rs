@@ -6,21 +6,33 @@ use crate::state::selection_lookup::{
 };
 use crate::state::{AppState, DictPart, DocPayload, SelectionKey};
 
+#[cfg(test)]
 pub fn compute_active_doc_bounds(state: &AppState) -> Option<(Vec3, f32)> {
+    compute_active_doc_bounds_with(state, None)
+}
+
+pub(crate) fn compute_active_doc_bounds_with(
+    state: &AppState,
+    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+) -> Option<(Vec3, f32)> {
     let doc = state.active_document()?;
     let request = crate::state::capabilities::GeometryRequest {
         state,
         doc,
         selection: state.selection.selected(doc.id),
         entry: None,
+        beside,
     };
     let row = crate::state::capabilities::for_payload(&doc.payload)?;
     (row.bounds?)(&request)
 }
 
 /// What Frame selection frames: the selected model or geometry, else what Frame all frames.
-pub fn compute_selection_bounds(state: &AppState) -> Option<(Vec3, f32)> {
-    selected_part_sphere(state).or_else(|| compute_active_doc_bounds(state))
+pub(crate) fn compute_selection_bounds_with(
+    state: &AppState,
+    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+) -> Option<(Vec3, f32)> {
+    selected_part_sphere(state).or_else(|| compute_active_doc_bounds_with(state, beside))
 }
 
 /// The model or geometry the active selection names, by the box its model ships for it.

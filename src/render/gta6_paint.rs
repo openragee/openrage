@@ -2,7 +2,7 @@
 //! surface id into a record's number, a record a surface, and three paint records a surface.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use or_cli::{Gta6Feed as Filled, Gta6ShadingPass};
 use or_renderer::game_shaders::meshlets::Feed;
@@ -55,8 +55,7 @@ const ROUGH: u8 = 0x8C;
 const CHROME: ([u8; 3], u8) = ([190, 190, 195], 0x18);
 
 /// The colour of each surface id of each model drawn, by the model's name, where a run gave them.
-type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
-static PAINTED: Mutex<Option<Painted>> = Mutex::new(None);
+pub(crate) type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
 
 /// The finish of a surface as its paint record holds it: its metal at the two ends a map of
 /// the drawable mixes, then its roughness at the two, then its clear coat's strength and
@@ -64,23 +63,7 @@ static PAINTED: Mutex<Option<Painted>> = Mutex::new(None);
 pub(crate) type Finish = [u8; 9];
 
 /// The finish of each surface id of each model drawn, where the build's tables state one.
-type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
-static FINISHED: Mutex<Option<Finished>> = Mutex::new(None);
-
-/// Have the models drawn from now on finished as `finishes` state, a surface id each, by the
-/// model's name; an id with none keeps the finish the editor gives its kind of model.
-pub(crate) fn finish_with(finishes: HashMap<String, Vec<Option<Finish>>>) {
-    let finishes = finishes
-        .into_iter()
-        .map(|(name, ids)| (name, Arc::new(ids)));
-    *FINISHED.lock().unwrap_or_else(|p| p.into_inner()) = Some(finishes.collect());
-}
-
-/// Have the models drawn from now on painted with `colours`: one a surface id, by the model's name.
-pub(crate) fn paint_with(colours: HashMap<String, Vec<[u8; 3]>>) {
-    let colours = colours.into_iter().map(|(name, ids)| (name, Arc::new(ids)));
-    *PAINTED.lock().unwrap_or_else(|p| p.into_inner()) = Some(colours.collect());
-}
+pub(crate) type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
 
 /// The table of surface ids: each id names the record of its own number, from a base of nought.
 fn ids() -> Vec<u8> {
@@ -157,24 +140,28 @@ fn paints(colours: &[[u8; 3]], finishes: &[Option<Finish>], plain: (u8, u8)) -> 
     bytes
 }
 
-/// Fill what `pass` reads of a vehicle's paint from the colours [`paint_with`] kept for the model
+/// Fill what `pass` reads of a vehicle's paint from the colours `overrides` holds for the model
 /// named `name`; nothing where none is kept, which leaves each buffer as the editor leaves what
 /// only the game fills.
-pub(crate) fn fill(pass: &Gta6ShadingPass, name: &str, feeds: &mut BTreeMap<(u32, u32), Feed>) {
+pub(crate) fn fill(
+    pass: &Gta6ShadingPass,
+    name: &str,
+    overrides: &super::gta6_overrides::Gta6DrawOverrides,
+    feeds: &mut BTreeMap<(u32, u32), Feed>,
+) {
     let model = super::gta6_drawable::model_name(name).to_ascii_lowercase();
-    let painted = PAINTED.lock().unwrap_or_else(|p| p.into_inner());
-    let Some(colours) = painted.as_ref().and_then(|all| all.get(&model)).cloned() else {
+    let Some(colours) = overrides.paint.as_ref().and_then(|all| all.get(&model)) else {
         return;
     };
-    drop(painted);
-    let finished = FINISHED.lock().unwrap_or_else(|p| p.into_inner());
-    let finishes = finished.as_ref().and_then(|all| all.get(&model)).cloned();
-    drop(finished);
-    let finishes = finishes.as_deref().map_or(&[][..], Vec::as_slice);
+    let finishes = overrides
+        .finish
+        .as_ref()
+        .and_then(|all| all.get(&model))
+        .map_or(&[][..], |v| v.as_slice());
     for fed in pass.mesh.feeds.iter().chain(&pass.pixel.feeds) {
         let bytes = match fed.feed {
             Filled::Zero(Some(IDS)) => ids(),
-            Filled::Zero(Some(PAINTS)) => paints(&colours, finishes, finish_of(&model)),
+            Filled::Zero(Some(PAINTS)) => paints(colours, finishes, finish_of(&model)),
             Filled::Zero(Some(SECONDS)) => seconds(),
             Filled::Zero(Some(TYRES)) => tyres(),
             Filled::Zero(Some(VEHICLE)) => vehicle(),

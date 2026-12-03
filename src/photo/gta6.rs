@@ -275,6 +275,7 @@ pub(super) fn photograph(
         let fitted = (ctx.wheels.as_ref().zip(ctx.wheel_models.as_ref()))
             .and_then(|(table, models)| Some((table.get(&model.name)?, models)))
             .filter(|_| ctx.shaded);
+        let mut bridge = bridge.scoped_gta6_overrides();
         // Each model's surfaces in its own colours: the vehicle's, and each wheel model's one tone.
         let mut painted = std::collections::HashMap::new();
         if let Some(ids) = ctx
@@ -287,13 +288,15 @@ pub(super) fn photograph(
         for (wheel, .., tone) in fitted.iter().flat_map(|(wheels, _)| wheels.iter()) {
             painted.insert(wheel.to_ascii_lowercase(), vec![*tone; 256]);
         }
-        crate::render::gta6_paint::paint_with(painted);
+        bridge.gta6_overrides_mut().set_paint(painted);
         let finished = (ctx
             .finishes
             .as_ref()
             .and_then(|table| table.get(&model.name)))
         .map(|ids| (model.name.to_ascii_lowercase(), ids.clone()));
-        crate::render::gta6_paint::finish_with(finished.into_iter().collect());
+        bridge
+            .gta6_overrides_mut()
+            .set_finish(finished.into_iter().collect());
         let held = match prefetched.remove(&idx) {
             Some(held) => held,
             None => super::timing::time("10 gta6: hold_model", || {
@@ -312,16 +315,16 @@ pub(super) fn photograph(
                     };
                     crate::render::gta6_drawable::wheel_parts(doc, wheels, &read)
                 });
-                crate::render::gta6_meshlets::show_beside(beside);
+                bridge.gta6_overrides_mut().set_beside(beside);
                 if ctx.shaded {
                     let captured = capture_shaded(
                         state,
-                        bridge,
+                        &mut bridge,
                         options.size,
                         settle,
                         ctx.look,
                         ctx.shadow,
-                        |state| {
+                        |state, bridge| {
                             // Kick off pack opening and worker texture decoding for upcoming
                             // models so they overlap with this model's GPU render + readback.
                             next_prefetch = next_prefetch.max(idx + 1);
@@ -339,7 +342,7 @@ pub(super) fn photograph(
                                 if let Ok(next_id) = held_next {
                                     state.active_document = Some(next_id);
                                     let _ = state.try_open_texture_pack();
-                                    crate::render::gta6_meshlets::start_decoding(state);
+                                    bridge.start_decoding_gta6_alone(state);
                                     state.active_document = Some(id);
                                 }
                                 prefetched.insert(upcoming_idx, held_next);
@@ -362,7 +365,8 @@ pub(super) fn photograph(
                         Err(err) => tally.record(&model.name, Err(err)),
                     }
                 } else {
-                    let drawn = draw_gta6(state, bridge, ctx, id, options.size, settle, ctx.look);
+                    let drawn =
+                        draw_gta6(state, &mut bridge, ctx, id, options.size, settle, ctx.look);
                     settle = LATER_SETTLE;
                     state.let_go(&[id]);
                     tally.record(&model.name, drawn.and_then(|image| save(&image, &target)));
@@ -599,7 +603,6 @@ fn photograph_kits(
     println!("the build's ped asset lists are read");
     let poses = crate::render::gta6_ped_pose::load_human_poses(root);
     let hair_lib = crate::render::gta6_hair::HairLibrary::load(root);
-    crate::render::gta6_meshlets::frame_beside(true);
     let mut settle = FIRST_SETTLE;
     for (name, kit) in kits {
         let target = options
@@ -704,31 +707,31 @@ fn photograph_kits(
             skin_preset = format!("0x{skin_preset:08X}"),
             "selected ped skin tone preset"
         );
-        crate::render::gta6_ped::set_active_skin_preset(skin_preset);
-        crate::render::gta6_hair::set_active(hair_verts);
-        crate::render::gta6_ped_pose::set_active(pose);
+        let mut bridge = bridge.scoped_gta6_overrides();
+        {
+            let overrides = bridge.gta6_overrides_mut();
+            overrides.framed_whole = true;
+            overrides.skin_preset = skin_preset;
+            overrides.hair = hair_verts;
+            overrides.ped_pose = pose;
+            overrides.set_beside(Some(beside));
+        }
         index::dress(Some(
             (parts.iter())
                 .map(|(model, textures)| (drawable_word(&model.name), textures.clone()))
                 .collect(),
         ));
-        crate::render::gta6_meshlets::show_beside(Some(beside));
         let look = Some(kit_look(dressing.kind));
         let made = state.hold_gta6_model(parts[0].0, root).and_then(|id| {
             state.active_document = Some(id);
-            let drawn = draw_gta6(state, bridge, ctx, id, options.size, settle, look);
+            let drawn = draw_gta6(state, &mut bridge, ctx, id, options.size, settle, look);
             settle = LATER_SETTLE;
             state.let_go(&[id]);
             drawn.and_then(|image| save(&image, &target))
         });
+        index::dress(None);
         tally.record(name, made);
     }
-    crate::render::gta6_ped::set_active_skin_preset(0);
-    crate::render::gta6_hair::set_active(None);
-    crate::render::gta6_ped_pose::set_active(None);
-    crate::render::gta6_meshlets::show_beside(None);
-    crate::render::gta6_meshlets::frame_beside(false);
-    index::dress(None);
     Ok(())
 }
 
@@ -805,9 +808,12 @@ fn draw_gta6(
     }
     let until = Instant::now() + limit;
     let mut quiet = 0;
-    while quiet < 2 && state.wants_texture_packs() && Instant::now() < until {
+    while quiet < 2
+        && state.wants_texture_packs(bridge.gta6_overrides().beside())
+        && Instant::now() < until
+    {
         state.poll_jobs();
-        state.try_open_texture_pack();
+        state.try_open_texture_pack_with(bridge.gta6_overrides().beside());
         if state.texture_packs_indexed() > 0 && !state.texture_packs_opening() {
             quiet += 1;
         } else {

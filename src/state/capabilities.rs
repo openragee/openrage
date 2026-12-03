@@ -18,6 +18,8 @@ pub struct GeometryRequest<'a> {
     pub selection: Option<SelectionKey>,
 
     pub entry: Option<usize>,
+
+    pub beside: Option<&'a [crate::state::gta6_weapon_parts::Part]>,
 }
 
 pub type InspectorFn = fn(&mut egui::Ui, &mut AppState, DocumentId, Option<SelectionKey>);
@@ -1620,6 +1622,7 @@ mod tests {
             doc: &doc,
             selection: None,
             entry: None,
+            beside: None,
         };
 
         let row = builtins().get(DocumentKind::Ybn).expect("a row");
@@ -1650,6 +1653,7 @@ mod tests {
             doc: &doc,
             selection: None,
             entry: None,
+            beside: None,
         };
 
         let row = builtins().get(DocumentKind::Gxt2).expect("a row");

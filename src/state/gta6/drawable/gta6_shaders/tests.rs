@@ -500,13 +500,20 @@ fn two_geometries_that_wear_one_effect_with_other_streams_are_each_drawn_by_the_
         skin_tones: &|| Ok(None),
         game_texture: &|_| Ok(None),
     };
+    let overrides = crate::render::gta6_overrides::Gta6DrawOverrides::default();
+    let mut terrain = crate::render::gta6_terrain::TerrainCache::default();
+    let mut awaited = false;
     let (meshlets, effects) = meshlets_of(
         &drawable,
         models,
         &sources,
         crate::render::gta6_instances::IN_PLACE[0],
+        &overrides,
+        &mut terrain,
+        &mut awaited,
     )
     .expect("its shader");
+    assert!(!awaited);
     assert_eq!((meshlets.rest.as_slice(), &meshlets.why), (&[][..], &None));
     assert_eq!(effects, [hash, hash]);
     // The stand-in names the one type of a mesh stage by the streams its pass reads.

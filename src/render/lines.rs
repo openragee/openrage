@@ -138,6 +138,7 @@ pub fn build_lines_for_active_document(state: &AppState) -> Vec<LineVertex> {
         doc,
         selection: state.selection.selected(doc.id),
         entry: None,
+        beside: None,
     };
     capabilities::for_payload(&doc.payload)
         .and_then(|row| row.lines)

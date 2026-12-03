@@ -59,8 +59,7 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
                     .collect(),
                 None => {
                     let mut own = meshes_at(drawable, lod, posing, channel, &srgb);
-                    let beside = super::gta6_meshlets::beside();
-                    let beside = beside.iter().flat_map(|parts| parts.iter());
+                    let beside = req.beside.into_iter().flatten();
                     own.extend(beside.flat_map(|part| part_meshes(part, lod, channel, &srgb)));
                     own
                 }
@@ -955,8 +954,7 @@ pub(crate) fn bounds(req: &GeometryRequest<'_>) -> Option<(Vec3, f32)> {
     };
     let (mut min, mut max) = (Vec3::from(min), Vec3::from(max));
     // The parts a run draws beside the document's drawable as one figure are framed with it.
-    let beside = super::gta6_meshlets::framed_beside();
-    for part in beside.iter().flat_map(|parts| parts.iter()) {
+    for part in req.beside.into_iter().flatten() {
         let Some(d) = drawable_of(&part.resource, None) else {
             continue;
         };

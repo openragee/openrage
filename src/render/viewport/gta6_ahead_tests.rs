@@ -146,7 +146,7 @@ fn a_drawable_some_passes_drew_and_none_can_once_all_are_built_ends_as_one_they_
     bridge
         .renderer
         .set_meshes(vec![mesh(&device, held), mesh(&device, ahead)]);
-    let read = || {
+    let read = |_: &mut Gta6MeshletState| {
         Some(Ok(Meshlets {
             surfaces: surfaces.to_vec(),
             of: vec![(0, "held".to_string()), (1, "ahead".to_string())],

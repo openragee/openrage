@@ -433,7 +433,11 @@ fn dictionary_textures(
 
 /// Every key a shader of `doc`'s GTA VI drawable binds that no open document holds: a material's
 /// maps beyond its base colour, which Shaded samples and the model view's report never asks for.
-fn unheld_material_keys(state: &AppState, doc: &Document) -> Vec<u64> {
+fn unheld_material_keys(
+    state: &AppState,
+    doc: &Document,
+    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+) -> Vec<u64> {
     let DocPayload::Gta6Drawable(resource) = &doc.payload else {
         return Vec::new();
     };
@@ -447,8 +451,7 @@ fn unheld_material_keys(state: &AppState, doc: &Document) -> Vec<u64> {
     };
     // The parts a run draws beside the drawable bind maps too, and so do the states a ped's
     // parts are worn in.
-    let beside = crate::render::gta6_meshlets::beside();
-    let beside = beside.iter().flat_map(|parts| parts.iter());
+    let beside = beside.into_iter().flatten();
     let beside =
         beside.filter_map(|part| crate::state::gta6_resource::drawable_of(&part.resource, None));
     let shaders = drawables
@@ -463,8 +466,17 @@ impl AppState {
     /// Open every pack that holds a key the active GTA VI drawable binds and nothing open holds,
     /// indexing the packs of its install or folder first, as a job; whether one opened.
     pub fn try_open_texture_pack(&mut self) -> bool {
+        self.try_open_texture_pack_with(None)
+    }
+
+    /// [`Self::try_open_texture_pack`] also checking any `beside` parts drawn alongside the active
+    /// drawable.
+    pub(crate) fn try_open_texture_pack_with(
+        &mut self,
+        beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    ) -> bool {
         let opened = self.take_opened_texture_packs();
-        self.ask_for_texture_packs();
+        self.ask_for_texture_packs(beside);
         opened
     }
 
@@ -475,9 +487,14 @@ impl AppState {
         self.gta6_finders.texture_packs.kept_across_documents = true;
     }
 
-    /// Whether the active GTA VI drawable binds a key nothing open holds.
-    pub(crate) fn wants_texture_packs(&self) -> bool {
-        (self.active_document()).is_some_and(|doc| !unheld_material_keys(self, doc).is_empty())
+    /// Whether the active GTA VI drawable (or any `beside` parts drawn alongside it) binds a key
+    /// nothing open holds.
+    pub(crate) fn wants_texture_packs(
+        &self,
+        beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    ) -> bool {
+        (self.active_document())
+            .is_some_and(|doc| !unheld_material_keys(self, doc, beside).is_empty())
     }
 
     /// Whether a worker still opens a pack [`Self::try_open_texture_pack`] asked for.
@@ -521,7 +538,7 @@ impl AppState {
     }
 
     /// Have workers open the packs the active drawable's missing maps are in, each once.
-    fn ask_for_texture_packs(&mut self) {
+    fn ask_for_texture_packs(&mut self, beside: Option<&[crate::state::gta6_weapon_parts::Part]>) {
         // A drawable that asked and closed reopens under another id, so its folder is walked again.
         let (documents, asked) = (&self.documents, self.gta6_finders.texture_packs.asked.len());
         (self.gta6_finders.texture_packs.asked)
@@ -542,9 +559,11 @@ impl AppState {
                 .collect(),
             false => Vec::new(),
         };
-        missing.extend(crate::state::gta6_shaders::layer_index::tile_keys(self));
+        missing.extend(crate::state::gta6_shaders::layer_index::tile_keys(
+            self, beside,
+        ));
         missing.extend(crate::state::gta6_shaders::terrain_tile::texture_keys(self));
-        missing.extend(unheld_material_keys(self, doc));
+        missing.extend(unheld_material_keys(self, doc, beside));
         if missing.is_empty() || !matches!(doc.payload, DocPayload::Gta6Drawable(_)) {
             return;
         }

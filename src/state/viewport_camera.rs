@@ -7,7 +7,8 @@ use or_renderer::OrbitCamera;
 
 use super::{AppState, DocumentId};
 use crate::render::viewport::{
-    compute_active_doc_bounds, compute_selection_bounds, selected_dictionary_entry, CameraInputs,
+    compute_active_doc_bounds_with, compute_selection_bounds_with, selected_dictionary_entry,
+    CameraInputs,
 };
 
 // ⚠ Keyed by document and never by workspace. A workspace is a layout preset
@@ -39,7 +40,16 @@ impl AppState {
     /// A document seen for the first time is framed on its own bounds; after
     /// that its camera moves only by input, by a frame key, or by choosing
     /// another dictionary entry inside it.
+    #[cfg(test)]
     pub fn step_viewport_camera(&mut self, inputs: CameraInputs) -> &OrbitCamera {
+        self.step_viewport_camera_with(inputs, None)
+    }
+
+    pub(crate) fn step_viewport_camera_with(
+        &mut self,
+        inputs: CameraInputs,
+        framed_beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    ) -> &OrbitCamera {
         // The Wardrobe dresses a ped that is no document, with a camera of its own.
         if self.active_workspace == crate::state::Workspace::Wardrobe {
             return self.step_dressed_camera(inputs);
@@ -81,9 +91,9 @@ impl AppState {
                 .get(&active)
                 .is_none_or(|view| view.framed_entry != entry);
         let bounds = if inputs.frame_selection {
-            compute_selection_bounds(self)
+            compute_selection_bounds_with(self, framed_beside)
         } else if reframe {
-            compute_active_doc_bounds(self)
+            compute_active_doc_bounds_with(self, framed_beside)
         } else {
             None
         };

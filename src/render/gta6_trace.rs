@@ -17,9 +17,9 @@ type Slot<T> = Arc<Mutex<Option<Result<Arc<T>, String>>>>;
 /// and the level drawn.
 type Of = (DocumentId, u64, Option<crate::state::SelectionKey>, usize);
 
-/// What the traced writer is made of so far, across frames.
+/// What the traced writer is made of so far, across frames, owned by [`super::RenderBridge`].
 #[derive(Default)]
-struct Glue {
+pub(crate) struct TraceState {
     /// The walk file the aid names, empty for those `OPENRAGE_RDNA_WALKS` lists, whether its test
     /// of a node asks the device's query, and its walk.
     asked: Option<(String, bool)>,
@@ -33,8 +33,6 @@ struct Glue {
     refused: Option<(u64, String)>,
     line: Option<String>,
 }
-
-static GLUE: Mutex<Option<Glue>> = Mutex::new(None);
 
 /// `work` run on the trace's worker, off the frame.
 fn start<T: Send + Sync + 'static>(
@@ -145,7 +143,7 @@ fn body(queried: bool) -> String {
     }
 }
 
-impl Glue {
+impl TraceState {
     /// Where the traced writer stands this frame, with what it lacks started on the worker.
     fn advance(
         &mut self,
@@ -256,35 +254,32 @@ impl Glue {
             | or_renderer::game_shaders::meshlets::TracedState::Building => building(),
         }
     }
-}
-
-/// Advance the traced writer of the sun's mask for this frame of `scene`, where the aid asks for
-/// it: whether what the Shaded line says of it changed.
-pub(crate) fn refresh(
-    (device, queue): (&wgpu::Device, &wgpu::Queue),
-    scene: Option<&MeshletScene>,
-    state: &AppState,
-) -> bool {
-    let mut held = GLUE.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(asked) = trace::traced_aid() else {
-        return false;
-    };
-    let glue = held.get_or_insert_with(Glue::default);
-    let line = glue.advance((device, queue), scene, state, asked);
-    if glue.line.as_ref() == Some(&line) {
-        return false;
+    /// Advance the traced writer of the sun's mask for this frame of `scene`, where the aid asks for
+    /// it: whether what the Shaded line says of it changed.
+    pub(crate) fn refresh(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        scene: Option<&MeshletScene>,
+        state: &AppState,
+    ) -> bool {
+        let Some(asked) = trace::traced_aid() else {
+            return false;
+        };
+        let line = self.advance((device, queue), scene, state, asked);
+        if self.line.as_ref() == Some(&line) {
+            return false;
+        }
+        tracing::info!(said = %line, "the sun's mask of a GTA VI model");
+        self.line = Some(line);
+        true
     }
-    tracing::info!(said = %line, "the sun's mask of a GTA VI model");
-    glue.line = Some(line);
-    true
-}
 
-/// `said` with what the traced writer says of the sun's mask, where the aid asks for one.
-pub(crate) fn said(said: String) -> String {
-    let held = GLUE.lock().unwrap_or_else(PoisonError::into_inner);
-    match held.as_ref().and_then(|glue| glue.line.as_ref()) {
-        Some(line) => format!("{said}\n{line}"),
-        None => said,
+    /// `said` with what the traced writer says of the sun's mask, where the aid asks for one.
+    pub(crate) fn said(&self, said: String) -> String {
+        match self.line.as_ref() {
+            Some(line) => format!("{said}\n{line}"),
+            None => said,
+        }
     }
 }
 

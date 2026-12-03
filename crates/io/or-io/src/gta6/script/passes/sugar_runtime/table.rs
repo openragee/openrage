@@ -85,6 +85,8 @@ impl Answer {
 pub(super) enum Reading {
     /// `receiver.Name(args)`, of the argument handed first.
     Method,
+    /// `place.Name(args)` of a value type's method, handed the address of a variable (`&var`).
+    ValueMethod,
     /// `receiver.Name(args)` of a method a type a script declares may override: only where the receiver holds an object of exactly the type that declares it.
     Virtual,
     /// `Type.Name`.
@@ -150,9 +152,10 @@ pub(super) fn reading(path: &str, args: usize) -> Option<Reading> {
         // does not say which it is.
         (true, true, _) => None,
         // ⚠ An accessor of an object is the `properties` reading's.
-        (true, false, false) if !fits.accessor && !ty.value => match fits.open {
-            true => Some(Reading::Virtual),
-            false => Some(Reading::Method),
+        (true, false, false) if !fits.accessor => match (ty.value, fits.open) {
+            (true, _) => Some(Reading::ValueMethod),
+            (false, true) => Some(Reading::Virtual),
+            (false, false) => Some(Reading::Method),
         },
         (false, true, false) if !fits.statics => Some(Reading::StaticGetter),
         // ⚠ A value type is constructed in place, through its address.

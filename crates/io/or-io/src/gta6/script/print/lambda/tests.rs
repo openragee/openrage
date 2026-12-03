@@ -1029,7 +1029,8 @@ fn a_field_whose_address_a_call_bounded_to_its_cell_is_handed_reads_as_a_variabl
     assert!(hidden(&bounded));
     let text = written(&unit, &bounded, 0x40, None, true);
     assert!(text.contains("local_4 = p2;"), "{text}");
-    assert!(text.contains("func_000095(&local_4);"), "{text}");
+    // A local captured by a lambda cannot have its address taken with `&` in C# (CS1686).
+    assert!(text.contains("func_000095(addr(ref local_4));"), "{text}");
     assert!(text.contains("=> func_000080(local_4, p1));"), "{text}");
     assert!(!text.contains("type_00000000000000CD"), "{text}");
     // ⚠ A callee that may touch past the cell, one that keeps the address, and one no table bounds.

@@ -281,10 +281,91 @@ fn unnamed(written: Written) -> Written {
     }
 }
 
+/// The cells a parameter declared at `Var::Param(n)` spans, where `head.vars` states a multi-cell value.
+fn param_cells(head: &Head, n: u32) -> Option<u32> {
+    let info = head.vars.get(&Var::Param(n))?;
+    if info.width != Width::Cells {
+        return None;
+    }
+    match info.kind {
+        Kind::Vector | Kind::Handle => Some(2),
+        Kind::Aggregate(cells) | Kind::Value { cells, .. } if cells >= 2 => Some(cells),
+        _ => None,
+    }
+}
+
+/// The parameter cell indices named anywhere in `body`.
+fn body_named_params(body: &[Stmt]) -> BTreeSet<u32> {
+    let mut named = BTreeSet::new();
+    tree::each_simple(body, &mut |stmt| {
+        for var in stmt.targets() {
+            if let Var::Param(n) = var {
+                named.insert(*n);
+            }
+        }
+    });
+    tree::each_expr(body, &mut |top| {
+        top.walk(&mut |e| match e {
+            Expr::Var(Var::Param(n))
+            | Expr::AddrOf {
+                var: Var::Param(n), ..
+            } => {
+                named.insert(*n);
+            }
+            _ => {}
+        });
+    });
+    named
+}
+
+/// The starting cell indices of the logical parameters of `head` from cell `start` onward,
+/// collapsing multi-cell aggregate/value parameters the way the printer does.
+fn logical_param_starts(head: &Head, body: &[Stmt], project: &Project, start: u32) -> Vec<u32> {
+    let mut starts = Vec::new();
+    let mut named: Option<BTreeSet<u32>> = None;
+    let mut n = start;
+    while n < head.params {
+        starts.push(n);
+        let cells = param_cells(head, n).or_else(|| {
+            let key = FunctionKey::new(head.program, head.at);
+            let sig = project.signatures.get(&key)?;
+            let total: Option<u32> = sig
+                .params
+                .iter()
+                .try_fold(0u32, |sum, p| sum.checked_add(p.cells));
+            if total != Some(head.params) {
+                return None;
+            }
+            let mut at = 0u32;
+            for p in &sig.params {
+                if at == n {
+                    return (p.cells >= 2).then_some(p.cells);
+                }
+                at = at.saturating_add(p.cells);
+            }
+            None
+        });
+        n += 1;
+        let Some(cells) = cells else {
+            continue;
+        };
+        let named = named.get_or_insert_with(|| body_named_params(body));
+        let end = (n - 1).saturating_add(cells).min(head.params);
+        while n < end && !head.vars.contains_key(&Var::Param(n)) && !named.contains(&n) {
+            n += 1;
+        }
+    }
+    starts
+}
+
 /// The index and the value an indexer's accessor is written with: a getter's index and what it returns, a setter's index and the value it is given.
 // ⚠ One head declares the index of both accessors, so the two must write it alike.
 fn indexed(method: &Method, project: &Project) -> Option<(Accessor, Index, Written)> {
     let head = &method.function.head;
+    if head.params < 2 {
+        return None;
+    }
+    let starts = logical_param_starts(head, &method.function.body, project, 1);
     let index = || {
         let name = head
             .vars
@@ -292,9 +373,11 @@ fn indexed(method: &Method, project: &Project) -> Option<(Accessor, Index, Writt
             .and_then(|info| info.name.clone());
         (written_param(head, 1), name)
     };
-    match (method.role, head.params) {
-        (Role::Getter, 2) => Some((Accessor::Get, index(), written_return(head, project))),
-        (Role::Setter, 3) => Some((Accessor::Set, index(), written_param(head, 2))),
+    match (method.role, starts.as_slice()) {
+        (Role::Getter, [1]) => Some((Accessor::Get, index(), written_return(head, project))),
+        (Role::Setter, [1, value_param]) => {
+            Some((Accessor::Set, index(), written_param(head, *value_param)))
+        }
         _ => None,
     }
 }
@@ -421,7 +504,12 @@ pub(super) fn declared(class: &mut Class, cx: &Context<'_>) {
         let alone = indexer || same_prop.len() == 1 || all_getters_distinct_explicit;
         let head = &method.function.head;
         let received = u32::from(!method.is_static && head.params > 0);
-        let passed = head.params - received;
+        let passed = match indexer {
+            true => {
+                logical_param_starts(head, &method.function.body, cx.project, received).len() as u32
+            }
+            false => head.params - received,
+        };
         let void = head.returns == Returns::Void;
         let index = u32::from(indexer);
         let shaped = match accessor {
@@ -466,15 +554,50 @@ pub(crate) fn indexer_pairs(methods: &[Method], project: &Project) -> Vec<(usize
             Some((n, accessor, index, ty))
         })
         .collect();
+    let iface_of = |idx: usize| -> Option<TypeKey> {
+        let method = &methods[idx];
+        let slot = method.slot?;
+        let head = &method.function.head;
+        let owner = project
+            .members
+            .get(&FunctionKey::new(head.program, head.at))?
+            .owner;
+        project.interface_of(owner, slot)
+    };
     let of = |accessor: Accessor| found.iter().filter(move |(_, a, ..)| *a == accessor);
-    let alone = |index: &Written| {
-        of(Accessor::Get)
+    // When multiple getters share an index type because the class implements both a primary
+    // indexer and an explicit interface indexer (e.g. `IList<T>` + `IList`, or `IDictionary<K,V>`
+    // + `IDictionary`), keep the primary (non-interface, or first interface slot) getter as
+    // `this[...]` and let the duplicate interface getter stay an explicit interface method.
+    // Two non-interface getters of the same index type still reject both.
+    let primary_for = |index: &Written| -> Option<usize> {
+        let group: Vec<usize> = of(Accessor::Get)
             .filter(|(_, _, i, _)| i.0 == *index)
-            .count()
-            == 1
+            .map(|(n, ..)| *n)
+            .collect();
+        if group.len() == 1 {
+            return Some(group[0]);
+        }
+        let plain: Vec<usize> = group
+            .iter()
+            .copied()
+            .filter(|n| iface_of(*n).is_none())
+            .collect();
+        if plain.len() == 1 {
+            return Some(plain[0]);
+        }
+        if plain.is_empty() {
+            return group.into_iter().min_by_key(|&n| {
+                (
+                    methods[n].slot.unwrap_or(u32::MAX),
+                    methods[n].function.head.at,
+                )
+            });
+        }
+        None
     };
     let getters: Vec<&(usize, Accessor, Index, Written)> = of(Accessor::Get)
-        .filter(|(_, _, index, _)| alone(&index.0))
+        .filter(|(n, _, index, _)| primary_for(&index.0) == Some(*n))
         .collect();
     // A setter fits a getter written with its index, its index's name and its type, or, loosely,
     // with them but for a pointer for a cell of no proved kind.
@@ -499,9 +622,20 @@ pub(crate) fn indexer_pairs(methods: &[Method], project: &Project) -> Vec<(usize
             .filter(|setter| !taken.contains(&setter.0))
             .collect();
         for getter in open_getters.iter().copied() {
-            let fitting: Vec<&Entry> = (open_setters.iter().copied())
+            let mut fitting: Vec<&Entry> = (open_setters.iter().copied())
                 .filter(|setter| fits(getter, setter, loose))
                 .collect();
+            if fitting.len() > 1 {
+                let g_iface = iface_of(getter.0);
+                let same_iface: Vec<&Entry> = fitting
+                    .iter()
+                    .copied()
+                    .filter(|setter| iface_of(setter.0) == g_iface)
+                    .collect();
+                if same_iface.len() == 1 {
+                    fitting = same_iface;
+                }
+            }
             let [setter] = fitting.as_slice() else {
                 continue;
             };

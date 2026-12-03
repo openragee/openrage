@@ -64,28 +64,53 @@ fn addressed(e: &Expr, var: Var) -> bool {
     found
 }
 
+/// Whether `Var::Param(0)` is neither assigned nor has its address taken anywhere in `f`.
+fn untouched_this(f: &cfg::Function) -> bool {
+    let this = Var::Param(0);
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            if stmt.targets().contains(&this) {
+                return false;
+            }
+            let mut found = false;
+            stmt.each_expr(&mut |top| found |= addressed(top, this));
+            if found {
+                return false;
+            }
+        }
+        if let Some(e) = block.term.expr() {
+            if addressed(e, this) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// What the receiver of a function the project proves an instance member of an object type is.
 // ⚠ Only while the function leaves its receiver as it was passed: one it assigns, or whose
 // address it takes, may hold something else by the time it is read.
 pub(super) fn receiver(f: &cfg::Function, project: &Project) -> Option<Kind> {
-    let this = Var::Param(0);
     let own = FunctionKey::new(f.head.program, f.head.at);
     let member = project.members.get(&own)?;
     if member.is_static || f.head.params == 0 {
         return None;
     }
     let kind = object_of(project, member.owner)?;
-    let mut touched = false;
-    for block in &f.cfg.blocks {
-        for stmt in &block.stmts {
-            touched |= stmt.targets().contains(&this);
-            stmt.each_expr(&mut |top| touched |= addressed(top, this));
-        }
-        if let Some(e) = block.term.expr() {
-            touched |= addressed(e, this);
-        }
+    untouched_this(f).then_some(kind)
+}
+
+/// The value type the receiver (`Var::Param(0)`) of an untouched value-type instance method points at.
+/// Does not type `Param(0)` as a `Kind::Object`; lets field lookups through `Param(0)` (such as an
+/// `async` state machine's `MoveNext`) consult `project.fields`.
+pub(super) fn value_receiver(f: &cfg::Function, project: &Project) -> Option<TypeKey> {
+    let own = FunctionKey::new(f.head.program, f.head.at);
+    let member = project.members.get(&own)?;
+    if member.is_static || f.head.params == 0 || member.owner.builtin().is_some() {
+        return None;
     }
-    (!touched).then_some(kind)
+    let facts = project.types.get(&member.owner)?;
+    (facts.is_value() && untouched_this(f)).then_some(member.owner)
 }
 
 /// Whether a call reads one element of an array whole.

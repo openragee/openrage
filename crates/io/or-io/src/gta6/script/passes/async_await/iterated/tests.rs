@@ -279,7 +279,8 @@ fn an_iterator_method_holds_its_enumerators_body_and_the_class_goes() {
     print::function_in(&mut text, method, &cx);
     // The receiver read where `MoveNext` starts is `this`; the count, the parameter; the index, a local stepped.
     assert!(
-        text.contains("= p0;") && text.contains("yield return DEMO.GET("),
+        (text.contains("= p0;") || text.contains("= (Cell)p0;"))
+            && text.contains("yield return DEMO.GET("),
         "{text}"
     );
     assert!(

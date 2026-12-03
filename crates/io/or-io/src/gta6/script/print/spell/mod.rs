@@ -467,8 +467,8 @@ impl Writer<'_> {
         }
     }
 
-    /// The kind each argument of a call is taken as, where what takes it states one: the project's signature of the function or of the slot, or a natives list's parameters where each answers one argument; up to the first argument that fills other cells than its parameter takes.
-    pub(super) fn taken_kinds(&self, callee: &Callee, args: &[Expr]) -> Vec<Kind> {
+    /// The kind each argument of a call is taken as, where what takes it states one: the project's signature of the function or of the slot, or a natives list's parameters where each answers one argument; aligned by cumulative cell offset so a width mismatch does not drop trailing parameters.
+    pub(super) fn taken_kinds(&self, callee: &Callee, args: &[Expr]) -> Vec<Option<Kind>> {
         let signed = |key: FunctionKey| -> Vec<(Kind, u32)> {
             let params = self
                 .project
@@ -513,16 +513,34 @@ impl Writer<'_> {
             _ => return Vec::new(),
         };
         let mut kinds = Vec::with_capacity(args.len());
-        for (arg, (kind, cells)) in args.iter().zip(params) {
-            if cells_of(arg, self.head) != Some(cells) {
+        let mut arg_cell = 0u32;
+        let mut param_idx = 0usize;
+        let mut param_cell = 0u32;
+        for arg in args {
+            let Some(ac) = cells_of(arg, self.head) else {
                 break;
+            };
+            while param_idx < params.len() && param_cell < arg_cell {
+                let pc = params[param_idx].1;
+                if pc == 0 {
+                    break;
+                }
+                param_cell = param_cell.saturating_add(pc);
+                param_idx += 1;
             }
-            kinds.push(kind);
+            if param_idx < params.len() && param_cell == arg_cell && params[param_idx].1 == ac {
+                kinds.push(Some(params[param_idx].0.clone()));
+                param_cell = param_cell.saturating_add(ac);
+                param_idx += 1;
+            } else {
+                kinds.push(None);
+            }
+            arg_cell = arg_cell.saturating_add(ac);
         }
         kinds
     }
 
-    /// `arg` as what takes it as `kind` is given it, where that kind says more than its form: zero cells as the default of a handle, a vector or a value type, and a constant's bits as the float a float parameter reads; `None` elsewhere.
+    /// `arg` as what takes it as `kind` is given it, where that kind says more than its form: zero cells as the default of a handle, a vector or a value type, a constant's bits as the float a float parameter reads, and `0`/`1` as `false`/`true` for a `bool` parameter; `None` elsewhere.
     // ⚠ The kind is that of the parameter, never one read off the bits: the bits are written
     // unchanged, as the literal of the kind that takes them.
     pub(super) fn given(&self, kind: &Kind, arg: &Expr) -> Option<String> {
@@ -540,6 +558,11 @@ impl Writer<'_> {
                 fits.then(|| format!("default({})", self.kind_text(kind)))
             }
             (Kind::F32, _) => taken_float(&folded(arg)?),
+            (Kind::Bool, _) => {
+                let c = folded(arg)?;
+                let plain = c.kind.is_integer() || matches!(c.kind, Kind::Bool | Kind::Unknown);
+                (plain && c.bits <= 1).then(|| (c.bits == 1).to_string())
+            }
             _ => None,
         }
     }

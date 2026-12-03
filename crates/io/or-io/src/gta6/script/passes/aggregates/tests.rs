@@ -517,3 +517,69 @@ fn virtual_override_inherits_base_multi_cell_param_unless_later_cell_is_typed() 
     let skipped = grouped(f, &blocked, on());
     assert_eq!(shape(&skipped, Var::Param(1)), None);
 }
+
+#[test]
+fn virtual_override_and_overridden_base_do_not_diverge_on_local_multi_cell_params() {
+    let base_ty = TypeKey(0x2001);
+    let derived_ty = TypeKey(0x2002);
+    let base_fn = FunctionKey::new(PROGRAM, 0x200);
+    let derived_fn = FunctionKey::new(PROGRAM, AT);
+
+    let mut project = Project::default();
+    let mut base_facts = TypeFacts::default();
+    base_facts.slots.insert(6, base_fn);
+    let mut derived_facts = TypeFacts {
+        base: Some(base_ty),
+        ..TypeFacts::default()
+    };
+    derived_facts.slots.insert(6, derived_fn);
+    project.types.insert(base_ty, base_facts);
+    project.types.insert(derived_ty, derived_facts);
+    project.members.insert(
+        base_fn,
+        Member {
+            owner: base_ty,
+            role: Role::Method,
+            is_static: false,
+            slot: Some(6),
+        },
+    );
+    project.members.insert(
+        derived_fn,
+        Member {
+            owner: derived_ty,
+            role: Role::Method,
+            is_static: false,
+            slot: Some(6),
+        },
+    );
+    // Base has a settled signature with 3 separate 1-cell parameters (after `this`).
+    project.signatures.insert(
+        base_fn,
+        takes(&[
+            (1, Kind::Unknown),
+            (1, Kind::Unknown),
+            (1, Kind::Unknown),
+            (1, Kind::Unknown),
+        ]),
+    );
+    // Even if derived's own signature or body groups `(p1, p2, p3)` into `Cells(3)`, it must
+    // stay `(Cell, Cell, Cell)` so `override` matches `base` (`CS0115`).
+    project.signatures.insert(
+        derived_fn,
+        takes(&[(1, Kind::Unknown), (3, Kind::Aggregate(3))]),
+    );
+
+    let derived_body = vec![used(
+        0x300,
+        vec![Expr::Cells(vec![param(1), param(2), param(3)])],
+    )];
+    let derived_done = grouped(function(4, derived_body.clone(), leaves()), &project, on());
+    assert_eq!(shape(&derived_done, Var::Param(1)), None);
+
+    // Likewise, the overridden base must not coalesce `(p1, p2, p3)` from local body evidence alone.
+    let mut base_f = function(4, derived_body, leaves());
+    base_f.head.at = 0x200;
+    let base_done = grouped(base_f, &project, on());
+    assert_eq!(shape(&base_done, Var::Param(1)), None);
+}

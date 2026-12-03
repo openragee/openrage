@@ -773,6 +773,9 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public static bool operator !=(void* a, Cell b) => default;\n}}\n\n",
         numeric("Cell")
     );
+    if !own("ScriptDelegate") {
+        out.push_str("public delegate Cell ScriptDelegate(params object[] args);\n\n");
+    }
     for n in &used.cells {
         cells_struct(&mut out, *n, &own);
     }
@@ -814,6 +817,8 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     }
     if !own("Handle") {
         let _ = write!(out, "public struct Handle\n{{\n{}", whole("Handle"));
+        out.push_str("    public static implicit operator Handle(Cells2 v) => default;\n");
+        out.push_str("    public static implicit operator Cells2(Handle v) => default;\n");
         out.push_str("    public static implicit operator Handle((Cell, Cell) v) => default;\n");
         for handle in HANDLES.iter().filter(|handle| !own(handle)) {
             let _ = writeln!(
@@ -884,6 +889,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
             let _ = writeln!(
                 out,
                 "    public static implicit operator Entity({handle} v) => default;"
+            );
+            let _ = writeln!(
+                out,
+                "    public static implicit operator {handle}(Entity v) => default;"
             );
             for op in ["==", "!="] {
                 let _ = writeln!(

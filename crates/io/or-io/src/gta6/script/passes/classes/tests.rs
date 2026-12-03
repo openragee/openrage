@@ -1277,3 +1277,244 @@ fn interface_slot_on_property_wrapped_virtual_call_reads_as_method() {
     );
     assert_eq!(done, [eval(Expr::sugar(ExprSugar::Method, expected))]);
 }
+
+#[test]
+fn primary_indexer_survives_duplicate_explicit_interface_indexer_and_multi_cell_indexers() {
+    use crate::gta6::script::ir::{VarInfo, Width};
+    use crate::gta6::script::project::{Param, Signature};
+    use crate::gta6::script::Names;
+
+    let iface_generic = TypeKey(0x9001);
+    let iface_nongeneric = TypeKey(0x9002);
+    let mut project = Project::default();
+    let mut names = Names::default();
+
+    // 1. Class implementing both a primary `get_Item`/`set_Item` (IList<T>, slots 10/11) and a
+    //    duplicate explicit interface `get_Item`/`set_Item` (IList, slots 20/21) with the same
+    //    `int` index type: the primary pair becomes `this[int]`, while the duplicate stays methods.
+    project.types.insert(OBJECT, TypeFacts::default());
+    project.types.insert(iface_generic, facts(None, &[]));
+    project.types.insert(iface_nongeneric, facts(None, &[]));
+    project.types.insert(
+        T1,
+        sized(
+            OBJECT,
+            24,
+            &[(10, 0x100), (11, 0x200), (20, 0x300), (21, 0x400)],
+        ),
+    );
+    project
+        .interface_slots
+        .insert(T1, vec![(10, iface_generic), (20, iface_nongeneric)]);
+    for (slot, at, name, returns, params) in [
+        (10, 0x100, "get_Item", Returns::Cell, 2u32),
+        (11, 0x200, "set_Item", Returns::Void, 3u32),
+        (20, 0x300, "get_Item", Returns::Cell, 2u32),
+        (21, 0x400, "set_Item", Returns::Void, 3u32),
+    ] {
+        project.members.insert(key(at), method(T1, Some(slot)));
+        names.methods.insert((T1, slot), name.to_owned());
+        let mut sig_params = vec![
+            Param {
+                kind: Kind::Unknown,
+                cells: 1
+            };
+            params as usize
+        ];
+        sig_params[1].kind = Kind::I32;
+        project.signatures.insert(
+            key(at),
+            Signature {
+                params: sig_params,
+                returns: u32::from(returns != Returns::Void),
+                result: Kind::Unknown,
+            },
+        );
+    }
+    let make_fn = |at: u32, params: u32, returns: Returns, vars: Vec<(Var, VarInfo)>| {
+        let mut f = tree::Function {
+            head: Head {
+                value_types: BTreeMap::new(),
+                program: PROGRAM,
+                at,
+                name: format!("func_{at:06X}"),
+                returns,
+                params,
+                locals: 0,
+                vars: vars.into_iter().collect(),
+                incomplete: None,
+            },
+            body: Vec::new(),
+        };
+        if returns != Returns::Void {
+            f.body.push(tree::Stmt::Return(Some(Expr::Const(
+                crate::gta6::script::ir::Const::i32(0),
+            ))));
+        }
+        f
+    };
+    let i32_info = VarInfo {
+        kind: Kind::I32,
+        ..VarInfo::new(Width::Cell)
+    };
+    let fns = vec![
+        make_fn(
+            0x100,
+            2,
+            Returns::Cell,
+            vec![(Var::Param(1), i32_info.clone())],
+        ),
+        make_fn(
+            0x200,
+            3,
+            Returns::Void,
+            vec![(Var::Param(1), i32_info.clone())],
+        ),
+        make_fn(
+            0x300,
+            2,
+            Returns::Cell,
+            vec![(Var::Param(1), i32_info.clone())],
+        ),
+        make_fn(
+            0x400,
+            3,
+            Returns::Void,
+            vec![(Var::Param(1), i32_info.clone())],
+        ),
+    ];
+    let cx = Context::new(
+        &names,
+        &project,
+        Options::at(crate::gta6::script::Level::Source),
+    );
+    let built = unit(PROGRAM, Vec::new(), fns, &cx);
+    let class = built
+        .classes
+        .iter()
+        .find(|c| c.key == T1)
+        .expect("class T1");
+    let roles: Vec<Role> = class.methods.iter().map(|m| m.role).collect();
+    assert_eq!(
+        roles,
+        [Role::Getter, Role::Setter, Role::Method, Role::Method]
+    );
+    assert_eq!(indexer_pairs(&class.methods, &project), vec![(0, Some(1))]);
+
+    // 2. Multi-cell index/value types: `List<Vector3>` (`set_Item` has 4 cells) and
+    //    `Dictionary<Handle, int>` (`get_Item` has 3 cells, `set_Item` has 4 cells).
+    let mut multi_project = Project::default();
+    let mut multi_names = Names::default();
+    multi_project.types.insert(OBJECT, TypeFacts::default());
+    multi_project.types.insert(
+        T2,
+        sized(
+            OBJECT,
+            24,
+            &[(1, 0x500), (2, 0x600), (3, 0x700), (4, 0x800)],
+        ),
+    );
+    for (slot, at, name) in [
+        (1, 0x500, "get_Item"),
+        (2, 0x600, "set_Item"),
+        (3, 0x700, "get_Item"),
+        (4, 0x800, "set_Item"),
+    ] {
+        multi_project
+            .members
+            .insert(key(at), method(T2, Some(slot)));
+        multi_names.methods.insert((T2, slot), name.to_owned());
+    }
+    multi_project.signatures.insert(
+        key(0x500),
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::I32,
+                    cells: 1,
+                },
+            ],
+            returns: 2,
+            result: Kind::Vector,
+        },
+    );
+    multi_project.signatures.insert(
+        key(0x700),
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Handle,
+                    cells: 2,
+                },
+            ],
+            returns: 1,
+            result: Kind::I32,
+        },
+    );
+    let vec_info = VarInfo {
+        kind: Kind::Vector,
+        ..VarInfo::new(Width::Cells)
+    };
+    let handle_info = VarInfo {
+        kind: Kind::Handle,
+        ..VarInfo::new(Width::Cells)
+    };
+    let multi_fns = vec![
+        // List<Vector3>.get_Item(this, int) -> Vector3
+        make_fn(
+            0x500,
+            2,
+            Returns::Cells,
+            vec![(Var::Param(1), i32_info.clone())],
+        ),
+        // List<Vector3>.set_Item(this, int, Vector3) -> void (4 param cells)
+        make_fn(
+            0x600,
+            4,
+            Returns::Void,
+            vec![(Var::Param(1), i32_info.clone()), (Var::Param(2), vec_info)],
+        ),
+        // Dictionary<Handle, int>.get_Item(this, Handle) -> int (3 param cells)
+        make_fn(
+            0x700,
+            3,
+            Returns::Cell,
+            vec![(Var::Param(1), handle_info.clone())],
+        ),
+        // Dictionary<Handle, int>.set_Item(this, Handle, int) -> void (4 param cells)
+        make_fn(
+            0x800,
+            4,
+            Returns::Void,
+            vec![(Var::Param(1), handle_info), (Var::Param(3), i32_info)],
+        ),
+    ];
+    let cx2 = Context::new(
+        &multi_names,
+        &multi_project,
+        Options::at(crate::gta6::script::Level::Source),
+    );
+    let built2 = unit(PROGRAM, Vec::new(), multi_fns, &cx2);
+    let class2 = built2
+        .classes
+        .iter()
+        .find(|c| c.key == T2)
+        .expect("class T2");
+    let roles2: Vec<Role> = class2.methods.iter().map(|m| m.role).collect();
+    assert_eq!(
+        roles2,
+        [Role::Getter, Role::Setter, Role::Getter, Role::Setter]
+    );
+    assert_eq!(
+        indexer_pairs(&class2.methods, &multi_project),
+        vec![(0, Some(1)), (2, Some(3))]
+    );
+}

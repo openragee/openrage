@@ -598,6 +598,8 @@ fn reach(function: u32, insns: &[Insn], sizes: &Sizes) -> Result<Reached, Halt> 
 struct Mark {
     /// Which cell of an array element's value this is: 0 for its first, and for a cell of nothing such.
     part: u32,
+    /// Which value pushed this cell: cells produced by one step (or one multi-cell push) share an id.
+    value: u32,
     /// The array the cell holds, where it is one the walk follows.
     leaf: Option<u32>,
 }
@@ -633,10 +635,12 @@ pub(super) enum Elements {
     Open(usize),
 }
 
-/// Walks the instructions from the first with a mark for each cell, holding a choice of cells to the compiler's two rules for an array's elements.
+/// Walks the instructions from the first with a mark for each cell, holding a choice of cells to the compiler's rules for multi-cell values and array elements.
 // No instruction takes, copies or moves a part of one element's value, and every element read
 // from or stored to one array is as many cells. An array is told by what it is read from: a
-// variable, or a field loaded through one. An operation of two packed vectors takes each whole.
+// variable, or a field loaded through one. An operation of two packed vectors takes each whole,
+// a store keeps its stored value apart from its address, and a multi-cell variable store takes
+// cells of one value.
 // `strict` is the walk of a choice not made whole yet: it stops at the first call with no count
 // (`Open`) and says where the cells cannot balance (`Short`); without it both are `Hold`.
 // ⚠ The walk takes the instructions in one order whatever is chosen, so all it found before an
@@ -667,6 +671,7 @@ pub(super) fn elements(insns: &[Insn], sizes: &Sizes, strict: bool, spent: &mut 
     }
     // The cells of the stacks queued so far, held to `MARKS`.
     let mut kept = 0usize;
+    let mut next_value = 0u32;
     let mut work: Vec<(usize, Vec<Mark>)> = vec![(0, Vec::new())];
     while let Some((i, mut stack)) = work.pop() {
         let Some(insn) = insns.get(i) else {
@@ -679,11 +684,42 @@ pub(super) fn elements(insns: &[Insn], sizes: &Sizes, strict: bool, spent: &mut 
         let mut falls = true;
         // The raises left of a run whose ends were held already.
         let mut raised = 0usize;
+        // A multi-cell push instruction (`push_locals_short`, `push_local2`, `push_params_short`,
+        // `push_imms`) pushes one multi-cell value as a sequence of single-cell pushes.
+        let grouped_push = insn.ops.len() >= 2
+            && insn
+                .ops
+                .iter()
+                .all(|op| matches!(op, Op::Push { cells: 1, .. }));
+        let grouped_id = if grouped_push {
+            next_value = next_value.wrapping_add(1);
+            next_value
+        } else {
+            0
+        };
         for (k, op) in insn.ops.iter().enumerate() {
             let len = stack.len();
             let whole =
                 |at: Option<usize>| at.and_then(|at| stack.get(at)).is_none_or(|m| m.part == 0);
             let under = |cells: u32| len.checked_sub(cells as usize);
+            // A multi-cell variable store (`store_locals`, `store_local2`, `store_params`,
+            // `tee_local2`) stores cells of one value, never cells pushed by separate instructions.
+            if matches!(op, Op::Set(_))
+                && (k == 0 || !matches!(insn.ops.get(k - 1), Some(Op::Set(_))))
+            {
+                let run = insn.ops[k..]
+                    .iter()
+                    .take_while(|same| matches!(same, Op::Set(_)))
+                    .count();
+                if run >= 2 {
+                    if let Some(base) = len.checked_sub(run) {
+                        let first = stack[base].value;
+                        if stack[base + 1..len].iter().any(|m| m.value != first) {
+                            return Elements::Broken;
+                        }
+                    }
+                }
+            }
             match op {
                 Op::Copy { depth, cells } => {
                     let end = under(*depth);
@@ -767,7 +803,21 @@ pub(super) fn elements(insns: &[Insn], sizes: &Sizes, strict: bool, spent: &mut 
             if let (true, Some(mark)) = (floor < lowest.0, stack.get(floor)) {
                 lowest = (floor, *mark);
             }
-            let mut made = vec![Mark::default(); pushes as usize];
+            let value = if grouped_push {
+                grouped_id
+            } else if pushes > 0 {
+                next_value = next_value.wrapping_add(1);
+                next_value
+            } else {
+                0
+            };
+            let mut made = vec![
+                Mark {
+                    value,
+                    ..Mark::default()
+                };
+                pushes as usize
+            ];
             match op {
                 Op::Unsized { callee, .. } => {
                     if matches!(

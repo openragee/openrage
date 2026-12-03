@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use super::kind_cells;
 use crate::gta6::script::cfg;
-use crate::gta6::script::ir::{Callee, Expr, Head, Kind, Stmt, Var, Width};
+use crate::gta6::script::ir::{Callee, Expr, Head, Kind, Stmt, TypeKey, Var, Width};
 use crate::gta6::script::names::{Names, NativeType};
 use crate::gta6::script::project::{signatures, Param, Project};
 use crate::gta6::script::{Context, Pass, Stats};
@@ -95,6 +95,16 @@ fn of_call(head: &Head, project: &Project, names: &Names, callee: &Callee, cells
             }
         }
         Callee::Intrinsic { .. } => Says::Refuse,
+        Callee::Virtual { ty, slot, .. } => {
+            let result = TypeKey::of_name(ty)
+                .and_then(|ty| project.slot_result(ty, *slot))
+                .filter(|kind| named(kind));
+            match result {
+                Some(kind) if kind_cells(kind) == Some(cells) => Says::Kind(kind.clone()),
+                Some(_) => Says::Refuse,
+                None => Says::Nothing,
+            }
+        }
         _ => {
             let key = signatures::key_of(head.program, callee);
             let held = key.and_then(|key| project.signatures.get(&key));
@@ -224,6 +234,12 @@ fn handed(
                 Some(params) => (params.iter())
                     .map(|param| (param.ty.cells, wide_kind(&param.ty)))
                     .collect(),
+                None => return none(),
+            }
+        }
+        Callee::Virtual { ty, slot, .. } => {
+            match TypeKey::of_name(ty).and_then(|ty| project.slot_parameters(ty, *slot)) {
+                Some(params) => stated(params),
                 None => return none(),
             }
         }

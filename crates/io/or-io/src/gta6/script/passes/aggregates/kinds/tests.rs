@@ -243,3 +243,48 @@ fn a_value_handed_whole_to_a_native_a_list_says_takes_a_handle_or_a_vector_is_of
     let f = function(&[(0, TWO)], both);
     assert_eq!(kinded_with(f.clone(), &names, on()), f);
 }
+
+#[test]
+fn virtual_slot_results_and_parameters_type_copied_aggregates() {
+    use crate::gta6::script::ir::{FunctionKey, TypeKey};
+    use crate::gta6::script::project::{Param, TypeFacts};
+
+    let owner = TypeKey(0xAA);
+    let slot_fn = FunctionKey::new(7, 0x500);
+    let mut project = Project::default();
+    let mut facts = TypeFacts::default();
+    facts.slots.insert(3, slot_fn);
+    project.types.insert(owner, facts);
+    project.slot_results.insert(slot_fn, Kind::Handle);
+    project.slot_params.insert(
+        slot_fn,
+        vec![
+            Param {
+                kind: Kind::Unknown,
+                cells: 1,
+            },
+            Param {
+                kind: Kind::Vector,
+                cells: 2,
+            },
+        ],
+    );
+
+    let vcall = Expr::Call {
+        callee: Callee::Virtual {
+            class: owner.to_string(),
+            method: "Method_3".to_owned(),
+            ty: owner.to_string(),
+            slot: 3,
+        },
+        args: vec![Expr::Var(Var::Param(0)), local(2)],
+        returns: Some(2),
+    };
+    let mut f = function(&[(0, TWO), (2, TWO)], vec![set(0, vcall)]);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, on());
+    copied_kinds(&mut f, &cx, &mut Stats::default());
+
+    assert_eq!(kind_of(&f, Var::Local(0)), Some(Kind::Handle));
+    assert_eq!(kind_of(&f, Var::Local(2)), Some(Kind::Vector));
+}

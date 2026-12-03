@@ -18,8 +18,9 @@ use crate::gta6::script::{Context, Pass};
 
 use super::{
     assigned_receiver, bits, bound_lambda, cast_wrap, cells_of, enum_underlying_keyword, falls,
-    field_store_addr, is_zero, receiver, reread, spell, switch_scalar, takes, underneath, unread,
-    wrap, Labels, StoreTarget, Work, Writer, POSTFIX, UNARY,
+    field_store_addr, is_delegate_kind, is_zero, receiver, reference, reread, spell, switch_scalar,
+    takes, underneath, unread, unsigned_complement_literal, wrap, Labels, StoreTarget, Work,
+    Writer, POSTFIX, UNARY,
 };
 
 /// How often a body assigns and reads each variable, and which have their address taken.
@@ -367,14 +368,28 @@ fn assigned<'t>(text: &'t str, base: &str, offset: u32) -> Option<&'t str> {
 }
 
 /// Whether `call` hands `var` to what it calls as an `out`.
-fn fills(call: &Stmt, var: Var) -> bool {
+fn fills(call: &Stmt, var: Var, native_only: bool) -> bool {
+    let handed = Expr::AddrOf { var, cell: 0 };
     let mut found = false;
     call.each_expr(&mut |top| {
         top.walk(&mut |node| {
-            found |= matches!(
-                node,
-                Expr::Sugar { kind: ExprSugar::Out, e: held } if **held == Expr::AddrOf { var, cell: 0 }
-            );
+            if native_only {
+                if let Expr::Call {
+                    callee: Callee::Native { .. },
+                    args,
+                    ..
+                } = node
+                {
+                    found |= args.iter().any(|arg| {
+                        matches!(arg, Expr::Sugar { kind: ExprSugar::Out, e } if **e == handed)
+                    });
+                }
+            } else {
+                found |= matches!(
+                    node,
+                    Expr::Sugar { kind: ExprSugar::Out, e: held } if **held == handed
+                );
+            }
         });
     });
     found
@@ -599,7 +614,34 @@ impl Writer<'_> {
         let Some(read) = closures::subscription(seed, round, again) else {
             return false;
         };
-        let (place, handler) = (self.value(read.place), self.value(read.handler));
+        let place = self.value(read.place);
+        let handler = if self.sharp
+            && is_delegate_kind(&self.kind_of(bits(read.place)))
+            && !is_delegate_kind(&self.kind_of(bits(read.handler)))
+        {
+            let h_kind = self.kind_of(bits(read.handler));
+            let (operand, binds) = self.spelled(bits(read.handler));
+            if operand == "null" {
+                operand
+            } else if h_kind == Kind::Pointer {
+                format!(
+                    "(ScriptDelegate)(object)(Cell){}",
+                    cast_wrap("Cell", operand, binds)
+                )
+            } else if reference(&h_kind) {
+                format!(
+                    "(ScriptDelegate){}",
+                    cast_wrap("ScriptDelegate", operand, binds)
+                )
+            } else {
+                format!(
+                    "(ScriptDelegate)(object){}",
+                    cast_wrap("object", operand, binds)
+                )
+            }
+        } else {
+            self.value(read.handler)
+        };
         let op = if read.remove { "-=" } else { "+=" };
         self.line(indent, &format!("{place} {op} {handler};"));
         true
@@ -851,6 +893,21 @@ impl Writer<'_> {
         let value = match target_32 == StoreTarget::SignedI32 {
             true => spell::unchecked_int(value),
             false => value,
+        };
+        let value = match store {
+            Stmt::Store {
+                kind: StoreKind::Ref | StoreKind::U64,
+                offset,
+                value: rhs,
+                ..
+            } if self.sharp => {
+                let target_ty = owner
+                    .and_then(|owner| self.project.field(owner, *offset))
+                    .filter(|field| field.bytes == 8)
+                    .map(|field| self.kind_text(&field.kind));
+                self.cast_from_object(rhs, target_ty.as_deref().unwrap_or("Cell"), value)
+            }
+            _ => value,
         };
         Some(format!("{} = {value}", self.field_name(owner, *offset)))
     }
@@ -1141,11 +1198,7 @@ impl Writer<'_> {
                     e,
                 },
             ) => match &**e {
-                Expr::Const(c)
-                    if c.kind.is_integer() && (c.bits as i64) >= 0 && c.bits < 1 << 31 =>
-                {
-                    Some(format!("~{}{suffix}", c.bits))
-                }
+                Expr::Const(c) if c.kind.is_integer() => unsigned_complement_literal(c, suffix),
                 _ => None,
             },
             _ => None,
@@ -1256,9 +1309,19 @@ impl Writer<'_> {
                         }
                     }
                 };
-                match target_32 == StoreTarget::SignedI32 {
+                let rhs = match target_32 == StoreTarget::SignedI32 {
                     true => spell::unchecked_int(rhs),
                     false => rhs,
+                };
+                if self.sharp && matches!(kind, StoreKind::Ref | StoreKind::U64) {
+                    let target_ty = self
+                        .project
+                        .field(owner, offset)
+                        .filter(|field| field.bytes == 8)
+                        .map(|field| self.kind_text(&field.kind));
+                    self.cast_from_object(value, target_ty.as_deref().unwrap_or("Cell"), rhs)
+                } else {
+                    rhs
                 }
             }
             Stmt::StoreBytes { value, .. } => match bits(value) {
@@ -1346,7 +1409,7 @@ impl Writer<'_> {
                 return None;
             };
             let empty = is_zero(value) || matches!(bits(value), Expr::ZeroSlots(_));
-            if !empty || !fills(call, *target) {
+            if !empty || !fills(call, *target, self.sharp) {
                 return None;
             }
             if self.sites.contains(&std::ptr::from_ref(zero)) {
@@ -1440,7 +1503,7 @@ impl Writer<'_> {
             self.simples(shown, indent);
             let head = format!(
                 "foreach ({} {} in {})",
-                self.declared_type(*target),
+                self.foreach_item_type(*target, source, body),
                 self.var(*target),
                 self.value(source)
             );

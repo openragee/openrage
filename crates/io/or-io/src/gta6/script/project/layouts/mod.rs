@@ -109,7 +109,7 @@ pub struct Rows {
     pub array_elems: BTreeMap<(TypeKey, u32), ArrayElem>,
     /// 8-byte fields with positive managed heap reference evidence (`StoreKind::Ref` of non-raw values, managed casts, `System.Object` uses), by `(base_type, offset)`.
     pub managed_refs: BTreeSet<(TypeKey, u32)>,
-    /// 8-byte fields whose loaded values are raw-dereferenced (`Load`/`Store`/`ByteOffset`/array/delegate/raw-ptr intrinsics) or that interact with `void*` (`Kind::Pointer`), by `(base_type, offset)`.
+    /// 8-byte fields whose loaded values are raw-dereferenced (`Load`/`Store`/`ByteOffset`/array/raw-ptr intrinsics) or that interact with `void*` (`Kind::Pointer`), by `(base_type, offset)`.
     pub raw_derefed: BTreeSet<(TypeKey, u32)>,
 }
 
@@ -1011,6 +1011,8 @@ fn peel_ref(mut e: &Expr) -> &Expr {
 /// One reading of a function for the fields its accesses show.
 struct Seen<'a> {
     bases: &'a BTreeMap<Var, TypeKey>,
+    /// The variables that hold a script value type in place on the stack (reached via `AddrOf`), in a second reading; their types are among `values`.
+    value_locals: &'a BTreeMap<Var, TypeKey>,
     /// The variables that hold an array of values of a script value type, in a second reading, with that type; its type is among `values`.
     elements: &'a BTreeMap<Var, TypeKey>,
     /// The settled project of a second reading, whose fields of object types a base's loads go through; `None` in the first.
@@ -1211,7 +1213,17 @@ impl Seen<'_> {
     fn reference_store(&mut self, addr: &Expr, offset: u32, value: &Expr) {
         if self.project.is_some() {
             let put = self.origins(value, 0);
-            self.flow(addr, offset, Does::Store(put));
+            if let Some((key, at)) = self.value_local_place(addr, offset, 8) {
+                let function = FunctionKey::new(self.head.program, self.head.at);
+                self.flows.push(Flow {
+                    function,
+                    base: Origin::Typed(key),
+                    offset: at,
+                    does: Does::Store(put),
+                });
+            } else {
+                self.flow(addr, offset, Does::Store(put));
+            }
         }
     }
 
@@ -1222,7 +1234,38 @@ impl Seen<'_> {
         }
     }
 
-    /// The type and the offset in it that an access of `bytes` bytes at `offset` from `addr` reaches, the fields loaded on the way, and whether it is a part of an array's element, where `addr` is a base of known type moved by constants, a reference loaded through fields the settled project types, or the address of such an element.
+    /// The script value type and byte offset reached directly through `AddrOf` of a stack value local (under constant `ByteOffset`s), where the access lies within that value's bytes and is not a whole-value copy.
+    fn value_local_place(&self, addr: &Expr, offset: u32, bytes: u32) -> Option<(TypeKey, u32)> {
+        let (mut addr, mut offset) = (addr, offset);
+        for _ in 0..NESTED {
+            let Expr::ByteOffset {
+                addr: inner,
+                offset: by,
+            } = addr
+            else {
+                break;
+            };
+            let Expr::Const(c) = &**by else {
+                return None;
+            };
+            let by = u32::try_from(c.bits).ok()?;
+            offset = offset.checked_add(by)?;
+            addr = &**inner;
+        }
+        let Expr::AddrOf { var, cell } = addr else {
+            return None;
+        };
+        let key = *self.value_locals.get(var)?;
+        let at = cell.checked_mul(8)?.checked_add(offset)?;
+        let facts = self.project?.types.get(&key)?;
+        let end = u64::from(at) + u64::from(bytes);
+        let fits = bytes > 0
+            && end <= u64::from(facts.byte_size)
+            && (bytes < facts.byte_size || (bytes == 8 && at == 0));
+        fits.then_some((key, at))
+    }
+
+    /// The type and the offset in it that an access of `bytes` bytes at `offset` from `addr` reaches, the fields loaded on the way, and whether it is a part of an array's element or a stack value local, where `addr` is a base of known type moved by constants, a reference loaded through fields the settled project types, or the address of such an element or value local.
     fn place(
         &self,
         addr: &Expr,
@@ -1252,9 +1295,37 @@ impl Seen<'_> {
         }
         // The offsets `addr` is loaded through, the last load first.
         let mut through: Vec<u32> = Vec::new();
-        let var = loop {
+        let mut key = loop {
             match addr {
-                Expr::Var(var) => break var,
+                Expr::Var(var) => {
+                    // ⚠ A copy of a field read through a base of known type, assigned once, is that field.
+                    break match (self.bases.get(var), self.copies.get(var)) {
+                        (Some(key), _) => *key,
+                        (None, Some((base, at))) if through.len() < CHAIN => {
+                            through.push(*at);
+                            *self.bases.get(base)?
+                        }
+                        _ => return None,
+                    };
+                }
+                Expr::AddrOf { var, cell } => {
+                    let key = *self.value_locals.get(var)?;
+                    let facts = self.project?.types.get(&key)?;
+                    if through.is_empty() {
+                        let at = cell.checked_mul(8)?.checked_add(offset)?;
+                        let end = u64::from(at) + u64::from(bytes);
+                        let fits = bytes > 0
+                            && end <= u64::from(facts.byte_size)
+                            && (bytes < facts.byte_size || (bytes == 8 && at == 0));
+                        return fits.then_some((key, at, Vec::new(), true));
+                    }
+                    let first = through.last_mut()?;
+                    *first = cell.checked_mul(8)?.checked_add(*first)?;
+                    if u64::from(*first) + 8 > u64::from(facts.byte_size) {
+                        return None;
+                    }
+                    break key;
+                }
                 Expr::Load {
                     ty: Scalar::U64,
                     addr: under,
@@ -1265,15 +1336,6 @@ impl Seen<'_> {
                 }
                 _ => return None,
             }
-        };
-        // ⚠ A copy of a field read through a base of known type, assigned once, is that field.
-        let mut key = match (self.bases.get(var), self.copies.get(var)) {
-            (Some(key), _) => *key,
-            (None, Some((base, at))) if through.len() < CHAIN => {
-                through.push(*at);
-                *self.bases.get(base)?
-            }
-            _ => return None,
         };
         let mut links = Vec::with_capacity(through.len());
         for (n, at) in through.iter().rev().enumerate() {
@@ -2197,7 +2259,7 @@ impl Seen<'_> {
                         if let Some(first) = args.first() {
                             if name == "invoke_delegate" || name.starts_with("invoke_delegate<") {
                                 self.note_delegate_field(first);
-                                self.mark_raw_deref(first);
+                                self.mark_managed_ref(first);
                             } else if let Some((scalar, is_set)) = array_scalar(name) {
                                 self.mark_raw_deref(first);
                                 if let Some(place) = self.single_field_place(first) {
@@ -2364,6 +2426,7 @@ pub fn of_function(project: &mut Project, f: &cfg::Function) {
         f,
         &bases,
         &BTreeMap::new(),
+        &BTreeMap::new(),
         &BTreeSet::new(),
         &sets.frame,
         None,
@@ -2406,6 +2469,23 @@ fn of_typed_function_with(
             bases.entry(*var).or_insert(key);
         }
     }
+    // Stack locals (and value parameters) the kinds pass types as a script value type in place:
+    // their fields lie from byte 0 via `AddrOf`; their address is taken to initialize or pass them,
+    // so `sets.frame.reaches` is not checked.
+    let mut value_locals = BTreeMap::new();
+    for (var, info) in &f.head.vars {
+        let Kind::Value { ty, .. } = &info.kind else {
+            continue;
+        };
+        let Some(key) = TypeKey::of_name(ty).filter(|key| key.builtin().is_none() && !waits(*key))
+        else {
+            continue;
+        };
+        if project.types.get(&key).is_some_and(TypeFacts::is_value) {
+            value_locals.insert(*var, key);
+            values.insert(key);
+        }
+    }
     // An array the kinds pass types as one of values of a script value type: each element's
     // fields lie from its first byte.
     let mut elements = BTreeMap::new();
@@ -2419,6 +2499,7 @@ fn of_typed_function_with(
         part,
         f,
         &bases,
+        &value_locals,
         &elements,
         &values,
         &sets.frame,
@@ -3142,12 +3223,13 @@ fn prescan_vars(f: &cfg::Function, seen: &mut Seen<'_>, frame: &Frame) {
     }
 }
 
-/// Adds the rows, the truths and the objects stored the accesses of `f` through `bases` and the elements of the arrays `elements` holds show; a base of a type in `values` points at a value held in place, and `settled`, where given, types the fields loaded below a base.
+/// Adds the rows, the truths and the objects stored the accesses of `f` through `bases`, stack `value_locals` and the elements of the arrays `elements` holds show; a base of a type in `values` points at a value held in place, and `settled`, where given, types the fields loaded below a base.
 #[allow(clippy::too_many_arguments)]
 fn seen_through(
     project: &mut Project,
     f: &cfg::Function,
     bases: &BTreeMap<Var, TypeKey>,
+    value_locals: &BTreeMap<Var, TypeKey>,
     elements: &BTreeMap<Var, TypeKey>,
     values: &BTreeSet<TypeKey>,
     frame: &Frame,
@@ -3155,11 +3237,12 @@ fn seen_through(
     names: Option<&crate::gta6::script::Names>,
 ) {
     // ⚠ A second reading notes every reference store, through a base of no known type too.
-    if bases.is_empty() && elements.is_empty() && settled.is_none() {
+    if bases.is_empty() && value_locals.is_empty() && elements.is_empty() && settled.is_none() {
         return;
     }
     let mut seen = Seen {
         bases,
+        value_locals,
         elements,
         project: settled,
         names,
@@ -3357,6 +3440,7 @@ fn unread_truths(part: &mut Project, f: &cfg::Function, project: &Project) {
         &mut tmp,
         f,
         &bases,
+        &BTreeMap::new(),
         &BTreeMap::new(),
         &values,
         &sets.frame,
@@ -3902,7 +3986,10 @@ fn settle_core(
             note_array_elem(&mut elems_by_owner, (owner, *offset), *elem);
         }
     }
-    let solved = flows::solve(known, flows, unread, &called, &open);
+    let (solved, value_held) = flows::solve(known, flows, unread, &called, &open);
+    for (place, types) in value_held {
+        held.entry(place).or_default().extend(types);
+    }
     for (owner, fields) in &mut settled {
         for field in fields.iter_mut() {
             let place = (*owner, field.offset);

@@ -46,8 +46,17 @@ pub(super) struct Shown {
 impl Shown {
     /// Pick the entity of the fill nearest `at`, a click on the plan where a metre is
     /// `pixels_per_metre` pixels; none where the click took an entity of the map shown.
-    pub(super) fn pick(&mut self, at: [f32; 2], pixels_per_metre: f32, taken: bool) {
-        self.picked = match (taken || !self.others, gta6_world::world().area.as_ref()) {
+    pub(super) fn pick(
+        &mut self,
+        world: &crate::state::gta6::world::WorldSession,
+        at: [f32; 2],
+        pixels_per_metre: f32,
+        taken: bool,
+    ) {
+        self.picked = match (
+            taken || !self.others,
+            gta6_world::world(world).area.as_ref(),
+        ) {
             (false, Some(area)) => area.pick(at, PICK_PIXELS / pixels_per_metre),
             _ => None,
         };
@@ -95,8 +104,9 @@ pub(super) fn tools(ui: &mut egui::Ui, state: &mut AppState, shown: &mut Shown) 
     let Some(scanned) = state.scanned_map() else {
         return;
     };
-    let area = (gta6_world::world().area.clone()).filter(|a| a.holds(&scanned.path));
-    let running = gta6_world::fill::running();
+    let area =
+        (gta6_world::world(&state.gta6.world).area.clone()).filter(|a| a.holds(&scanned.path));
+    let running = gta6_world::fill::running(&state.gta6.world);
     let mut asked = None;
     let mut hints: Vec<String> = Vec::new();
     ui.horizontal_wrapped(|ui| {
@@ -153,7 +163,7 @@ pub(super) fn tools(ui: &mut egui::Ui, state: &mut AppState, shown: &mut Shown) 
             ));
         }
         None => {
-            let mut world = gta6_world::world();
+            let mut world = gta6_world::world(&state.gta6.world);
             if shown.lights && world.lights_of(scanned).is_empty() {
                 hints
                     .push(tr!("This map and the archetypes read so far hold no light").to_string());
@@ -203,7 +213,7 @@ pub(super) fn tools(ui: &mut egui::Ui, state: &mut AppState, shown: &mut Shown) 
                 state.show_info_toast(why);
             }
         }
-        Some(Asked::Stop) => gta6_world::fill::stop(),
+        Some(Asked::Stop) => gta6_world::fill::stop(&state.gta6.world),
         Some(Asked::Open(archive, offset)) => state.open_gta6_map_body(&archive, offset),
         None => {}
     }
@@ -377,13 +387,13 @@ pub(super) fn draw_on_plan(
     // The pixels a metre is, from two points a metre apart.
     let per_metre = (at([lo[0] + 1.0, lo[1]]).x - at(lo).x).abs();
     let area: Option<Arc<Area>> =
-        (gta6_world::world().area.clone()).filter(|a| a.holds(&scanned.path));
+        (gta6_world::world(&state.gta6.world).area.clone()).filter(|a| a.holds(&scanned.path));
     if let Some(area) = area {
         let show_lod = state.workbench.maps.show_lod;
         draw_area(painter, &area, *shown, show_lod, (lo, hi), per_metre, &at);
         return;
     }
-    let mut world = gta6_world::world();
+    let mut world = gta6_world::world(&state.gta6.world);
     if shown.others {
         let dot = theme::TEXT_SECONDARY.get();
         let except = Some(scanned.path.as_path());

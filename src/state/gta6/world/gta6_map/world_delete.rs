@@ -227,7 +227,7 @@ impl AppState {
             let Some(p) = d.path.as_deref().filter(|p| *p != path.as_path()) else {
                 continue;
             };
-            if !matches!(super::opened_map(p), Some(Ok(_))) {
+            if !matches!(super::opened_map(&self.gta6.world, p), Some(Ok(_))) {
                 continue;
             }
             let DocPayload::Meta(meta) = &d.payload else {

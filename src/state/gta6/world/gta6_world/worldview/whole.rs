@@ -7,7 +7,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use glam::{Vec2, Vec3};
@@ -43,10 +43,11 @@ const EYE: Vec3 = Vec3::new(0.5, 0.0, -3.0);
 /// The size of the view the manipulator is drawn in, in points.
 const SIZE: Vec2 = Vec2::new(1600.0, 900.0);
 
-/// The viewer the sessions of these tests are a shell over, in place of the one of the process.
-fn made_up_viewer() -> MutexGuard<'static, Viewer> {
-    static VIEWER: LazyLock<Mutex<Viewer>> = LazyLock::new(Mutex::default);
-    VIEWER.lock().unwrap_or_else(|p| p.into_inner())
+use crate::state::gta6::world::WorldSession;
+
+/// The viewer the sessions of these tests are a shell over.
+fn made_up_viewer(world: &WorldSession) -> MutexGuard<'_, Viewer> {
+    super::viewer(world)
 }
 
 /// Where a hand-built entity of seed `seed` stands.
@@ -62,6 +63,7 @@ fn word(seed: u32) -> u64 {
 /// A world of three maps in one archive, and the app that shows it.
 struct Fixture {
     state: AppState,
+    world: WorldSession,
     /// The document path of each map's body: the map, the map that names it, and its first entity's parent map.
     map: PathBuf,
     child: PathBuf,
@@ -159,7 +161,8 @@ fn fixture_of(install: PathBuf) -> Fixture {
     ));
     let mut camera = super::pick::camera();
     camera.position = EYE;
-    *made_up_viewer() = Viewer {
+    let world = WorldSession::default();
+    *made_up_viewer(&world) = Viewer {
         root: Some(install.clone()),
         world: Some(World::of_maps(Arc::clone(&index), EYE, 1.0, maps)),
         index: Some(index),
@@ -174,13 +177,14 @@ fn fixture_of(install: PathBuf) -> Fixture {
     let mut state = AppState::new();
     state
         .world
-        .hold(Box::new(Gta6Session::over(key, made_up_viewer)));
+        .hold(Box::new(Gta6Session::over(key, world.clone())));
     state.active_workspace = Workspace::World;
     let [map, child, parent] = <[PathBuf; 3]>::try_from(paths).expect("three maps");
     // Every plan of a save finds the synthetic keys.
     state.world_fit_is_asked_with(&map, synthetic_keys);
     Fixture {
         state,
+        world,
         map,
         child,
         parent,
@@ -190,8 +194,8 @@ fn fixture_of(install: PathBuf) -> Fixture {
 
 /// Where the selection the viewer holds draws the node `place` of the map named `map`: `None` where it draws it nowhere, or at two places.
 // ⚠ A node is listed once for each chunk that may draw it, so the same place twice is one place.
-fn drawn_at(map: u32, place: u32) -> Option<[f32; 3]> {
-    let selected = made_up_viewer().selected(&mut Vec::new());
+fn drawn_at(world: &WorldSession, map: u32, place: u32) -> Option<[f32; 3]> {
+    let selected = made_up_viewer(world).selected(&mut Vec::new());
     let instances = selected.iter().flat_map(|s| s.instances.iter());
     let mut places = instances
         .filter(|i| i.node == (map, place))
@@ -201,16 +205,21 @@ fn drawn_at(map: u32, place: u32) -> Option<[f32; 3]> {
 }
 
 /// Poll the session, the removal and the manipulator, giving the device each model the world waits for, until `done` says so.
-fn until(state: &mut AppState, what: &str, done: impl Fn(&mut AppState) -> bool) {
+fn until(
+    state: &mut AppState,
+    world: &WorldSession,
+    what: &str,
+    done: impl Fn(&mut AppState) -> bool,
+) {
     let limit = Instant::now() + Duration::from_secs(25);
     loop {
         state.world.session().expect("a session").poll();
         state.poll_world_removal();
         state.world_follows_the_documents();
         state.world_tool_settles();
-        let wanted = made_up_viewer().selected(&mut Vec::new());
+        let wanted = made_up_viewer(world).selected(&mut Vec::new());
         for (_, model) in wanted.iter().flat_map(|s| s.wanted.iter()) {
-            let mut viewer = made_up_viewer();
+            let mut viewer = made_up_viewer(world);
             viewer.hold_shape(*model, cube());
             viewer.selected(&mut vec![(*model, Some(true))]);
         }
@@ -230,20 +239,23 @@ fn until(state: &mut AppState, what: &str, done: impl Fn(&mut AppState) -> bool)
 }
 
 /// Click the view at the place `at` is drawn, and what the click came to once it is answered.
-fn click(state: &mut AppState, at: [f32; 3]) -> Picking {
+fn click(state: &mut AppState, world: &WorldSession, at: [f32; 3]) -> Picking {
     let session = state.world.session().expect("a session");
     let (across, down) = pixel_of(&session.camera(), at);
     let ray = ray_through(&session.camera(), ASPECT, across, down).expect("a ray");
     session.click(ray);
-    until(state, "the answer of a click", |state| {
+    until(state, world, "the answer of a click", |state| {
         !state.world.session().expect("a session").pick_pending()
     });
     state.world.session().expect("a session").picking()
 }
 
 /// The map the body of the document at `path` reads to, as the document holds it now.
-fn held(path: &Path) -> MapData {
-    match opened_map(path).expect("the map is open").as_deref() {
+fn held(state: &AppState, path: &Path) -> MapData {
+    match opened_map(&state.gta6.world, path)
+        .expect("the map is open")
+        .as_deref()
+    {
         Ok(MapBody::Data(map)) => map.clone(),
         _ => panic!("no map data at {}", path.display()),
     }
@@ -290,16 +302,17 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         child,
         parent,
         _dir,
     } = fixture();
     let stored = [&map, &child, &parent].map(|path| stored(path));
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(picked) = click(&mut state, at(1)) else {
+    let Picking::Picked(picked) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     assert_eq!((picked.name.place, picked.position), (0, Vec3::from(at(1))));
@@ -309,7 +322,7 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
     state.delete_world_selection();
     assert_eq!(errors(&state), Vec::<String>::new());
     assert!(state.world_removal_runs() || state.documents.len() == 3);
-    until(&mut state, "the removal", |state| {
+    until(&mut state, &world, "the removal", |state| {
         !state.world_removal_runs() && state.workbench.maps.gta6.world_removal.is_none()
     });
     assert_eq!(errors(&state), Vec::<String>::new());
@@ -326,24 +339,29 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
         );
     }
     // The map lost its first entity, the child names the same entity one place lower, and the parent counts one child fewer.
-    assert_eq!(held(&map).entities.len(), 3);
-    assert_eq!(held(&map).entities[0].position, at(2));
-    assert_eq!(held(&child).entities[0].parent_index, 2);
-    assert_eq!(held(&parent).entities[0].num_children, 1);
+    assert_eq!(held(&state, &map).entities.len(), 3);
+    assert_eq!(held(&state, &map).entities[0].position, at(2));
+    assert_eq!(held(&state, &child).entities[0].parent_index, 2);
+    assert_eq!(held(&state, &parent).entities[0].num_children, 1);
     // One group of three steps, nothing selected, and the world draws each of the three from its document.
     assert_eq!(state.workbench.maps.gta6.world_groups.len(), 1);
     assert_eq!(state.workbench.maps.gta6.world_groups[0].len(), 3);
     let session = state.world.session().expect("a session");
     assert!(matches!(session.picking(), Picking::Nothing));
     assert_eq!(session.laid_documents().len(), 3);
-    let bodies = made_up_viewer().world().expect("a world").bodies();
+    let bodies = made_up_viewer(&world).world().expect("a world").bodies();
     assert_eq!(bodies.read(MAP).expect("the map").entities.len(), 3);
     let named = bodies.read(CHILD).expect("the child").entities[0].parent;
     assert_eq!(named.map(|parent| parent.index), Some(2), "{named:?}");
-    until(&mut state, "the world drawn without the entity", |_| {
-        let gone = (0..4).all(|place| drawn_at(MAP, place) != Some(at(1)));
-        gone && drawn_at(MAP, 1) == Some(at(3))
-    });
+    until(
+        &mut state,
+        &world,
+        "the world drawn without the entity",
+        |_| {
+            let gone = (0..4).all(|place| drawn_at(&world, MAP, place) != Some(at(1)));
+            gone && drawn_at(&world, MAP, 1) == Some(at(3))
+        },
+    );
     // Said when it is made: the body shrank, so only a rebuilt archive holds it.
     let WorldFit::Rebuilt(why) = fit(&mut state) else {
         panic!("a map that lost an entity fits its place");
@@ -365,20 +383,20 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
         );
         assert_eq!(now.physical, was.physical, "{}", path.display());
     }
-    assert_eq!(held(&map).entities.len(), 4);
-    assert_eq!(held(&child).entities[0].parent_index, 3);
-    assert_eq!(held(&parent).entities[0].num_children, 2);
-    until(&mut state, "the entity drawn again", |_| {
-        drawn_at(MAP, 0) == Some(at(1)) && drawn_at(MAP, 2) == Some(at(3))
+    assert_eq!(held(&state, &map).entities.len(), 4);
+    assert_eq!(held(&state, &child).entities[0].parent_index, 3);
+    assert_eq!(held(&state, &parent).entities[0].num_children, 2);
+    until(&mut state, &world, "the entity drawn again", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1)) && drawn_at(&world, MAP, 2) == Some(at(3))
     });
     // Nothing is left to save, so nothing is said of a fit.
     assert_eq!(fit(&mut state), WorldFit::Unedited);
 
     // One Redo takes it out of all three again; an Undo asked of the child's document alone takes the others with it.
     assert_eq!(state.redo(), removed);
-    assert_eq!(held(&map).entities.len(), 3);
-    assert_eq!(held(&child).entities[0].parent_index, 2);
-    assert_eq!(held(&parent).entities[0].num_children, 1);
+    assert_eq!(held(&state, &map).entities.len(), 3);
+    assert_eq!(held(&state, &child).entities[0].parent_index, 2);
+    assert_eq!(held(&state, &parent).entities[0].num_children, 1);
     let other = state
         .meta_document_at(&child)
         .expect("the child's document");
@@ -386,25 +404,28 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
         state.step(other, crate::state::EditDirection::Undo),
         removed
     );
-    assert_eq!(held(&map).entities.len(), 4);
-    assert_eq!(held(&parent).entities[0].num_children, 2);
+    assert_eq!(held(&state, &map).entities.len(), 4);
+    assert_eq!(held(&state, &parent).entities[0].num_children, 2);
     assert_eq!(errors(&state), Vec::<String>::new());
 
     // A move keeps the body's length: it fits, and a patched copy holds it.
-    until(&mut state, "the entity drawn once more", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the entity drawn once more", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the entity put back picked nothing");
     };
     let up = Vec3::from(at(1)) + Vec3::Z;
     state.move_world_selection(up);
     assert_eq!(errors(&state), Vec::<String>::new());
-    assert_eq!(held(&map).entities.len(), 4);
+    assert_eq!(held(&state, &map).entities.len(), 4);
     assert_eq!(fit(&mut state), WorldFit::Patched);
-    until(&mut state, "the entity drawn where it was moved", |_| {
-        drawn_at(MAP, 0) == Some(up.to_array())
-    });
+    until(
+        &mut state,
+        &world,
+        "the entity drawn where it was moved",
+        |_| drawn_at(&world, MAP, 0) == Some(up.to_array()),
+    );
 }
 
 #[test]
@@ -413,14 +434,15 @@ fn a_drag_of_a_handle_draws_the_picked_entity_under_the_pointer_and_is_one_step_
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         _dir,
         ..
     } = fixture();
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     let camera = state.world.session().expect("a session").camera();
@@ -441,13 +463,15 @@ fn a_drag_of_a_handle_draws_the_picked_entity_under_the_pointer_and_is_one_step_
     state.world_drag_moves(&screen, to);
     let dragged = (state.workbench.maps.world_tool.dragged_to()).expect("a drag under way");
     assert!(dragged.position.z > stood.z + 0.1, "{dragged:?}");
-    let (_, shift) = made_up_viewer().picked_shift.expect("the drag is drawn");
+    let (_, shift) = made_up_viewer(&world)
+        .picked_shift
+        .expect("the drag is drawn");
     assert!(shift.transform_point3(stood).distance(dragged.position) < 1e-3);
     assert_eq!(state.documents.len(), 0);
 
     // Escape gives it up: the shift ends, and nothing was changed.
     assert!(state.world_drag_given_up());
-    assert_eq!(made_up_viewer().picked_shift, None);
+    assert_eq!(made_up_viewer(&world).picked_shift, None);
     assert_eq!(state.documents.len(), 0);
 
     // Dragged again and let go: one step of the map's document, and the shift stands until the selection draws it there itself.
@@ -457,19 +481,24 @@ fn a_drag_of_a_handle_draws_the_picked_entity_under_the_pointer_and_is_one_step_
     assert_eq!(errors(&state), Vec::<String>::new());
     let (_, undo) = written(&state, &map);
     assert_eq!(undo, Some(format!("Moved 0x{:016X}", word(1))));
-    assert_eq!(held(&map).entities.len(), 4);
+    assert_eq!(held(&state, &map).entities.len(), 4);
     let doc = state.meta_document_at(&map).expect("the map's document");
     assert_eq!(state.document(doc).expect("it").history.done().len(), 1);
     assert!(
-        made_up_viewer().picked_shift.is_some(),
+        made_up_viewer(&world).picked_shift.is_some(),
         "the entity would be drawn where it stood until the map is read again"
     );
-    until(&mut state, "the entity drawn where it was dragged", |_| {
-        let drawn = drawn_at(MAP, 0);
-        drawn.is_some_and(|at| Vec3::from(at).distance(dragged.position) < 1e-3)
-    });
-    until(&mut state, "the shift of the drag ended", |_| {
-        made_up_viewer().picked_shift.is_none()
+    until(
+        &mut state,
+        &world,
+        "the entity drawn where it was dragged",
+        |_| {
+            let drawn = drawn_at(&world, MAP, 0);
+            drawn.is_some_and(|at| Vec3::from(at).distance(dragged.position) < 1e-3)
+        },
+    );
+    until(&mut state, &world, "the shift of the drag ended", |_| {
+        made_up_viewer(&world).picked_shift.is_none()
     });
     assert_eq!(state.undo(), undo);
 }
@@ -480,12 +509,12 @@ fn the_key_of_delete_pressed_while_gta_vis_view_holds_the_keyboard_takes_out_wha
     use crate::state::the_world_screen_has_a_manipulator::{button, key, moved};
 
     let _serial = crate::ui::theme::serial();
-    let _rest = super::keys::AtRest;
     let _english = crate::i18n::pin("en");
     // The build's folder stands, so the view keeps the session of it that this test made.
     let build = tempfile::tempdir().expect("a scratch folder");
     let Fixture {
         state: mut made,
+        world,
         map,
         _dir,
         ..
@@ -493,10 +522,10 @@ fn the_key_of_delete_pressed_while_gta_vis_view_holds_the_keyboard_takes_out_wha
     let mut state = showing(build.path());
     state.world = std::mem::take(&mut made.world);
     state.world_fit_is_asked_with(&map, synthetic_keys);
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     let (ctx, mut text) = (egui::Context::default(), String::new());
@@ -529,12 +558,12 @@ fn the_key_of_delete_pressed_while_gta_vis_view_holds_the_keyboard_takes_out_wha
     assert!(picked(&mut state));
     frame(&ctx, &mut state, &mut text, vec![key(egui::Key::Delete)]);
     assert_eq!(errors(&state), Vec::<String>::new());
-    until(&mut state, "the removal", |state| {
+    until(&mut state, &world, "the removal", |state| {
         !state.world_removal_runs() && state.workbench.maps.gta6.world_removal.is_none()
     });
     assert_eq!(errors(&state), Vec::<String>::new());
     assert_eq!(
-        held(&map).entities.len(),
+        held(&state, &map).entities.len(),
         3,
         "Delete's key took nothing out"
     );
@@ -550,14 +579,15 @@ fn a_change_of_a_map_whose_document_writes_back_as_no_body_is_refused_when_it_is
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         _dir,
         ..
     } = fixture();
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     let up = Vec3::from(at(1)) + Vec3::Z;
@@ -605,20 +635,23 @@ fn a_removal_one_of_its_maps_cannot_take_is_made_in_none_of_them() {
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         child,
         parent,
         _dir,
     } = fixture();
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     // Both maps the removal renumbers are open, the parent's first: it is the first to take its step.
-    (state.open_linked_map(&parent, &stored(&parent))).expect("the parent's document");
-    let lost = (state.open_linked_map(&child, &stored(&child))).expect("the child's document");
+    let parent_sections = stored(&parent);
+    (state.open_linked_map(&parent, &parent_sections)).expect("the parent's document");
+    let child_sections = stored(&child);
+    let lost = (state.open_linked_map(&child, &child_sections)).expect("the child's document");
     state.delete_world_selection();
     assert_eq!(errors(&state), Vec::<String>::new());
     read_ends(&state);
@@ -634,8 +667,8 @@ fn a_removal_one_of_its_maps_cannot_take_is_made_in_none_of_them() {
         assert_eq!(undo, None, "a step was left in {}", path.display());
     }
     assert!(state.workbench.maps.gta6.world_groups.is_empty());
-    assert_eq!(held(&map).entities.len(), 4);
-    assert_eq!(held(&parent).entities[0].num_children, 2);
+    assert_eq!(held(&state, &map).entities.len(), 4);
+    assert_eq!(held(&state, &parent).entities[0].num_children, 2);
 }
 
 #[test]
@@ -644,15 +677,16 @@ fn a_map_opened_as_another_body_while_a_removal_read_it_keeps_what_its_document_
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         child,
         _dir,
         ..
     } = fixture();
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     state.delete_world_selection();
@@ -671,7 +705,7 @@ fn a_map_opened_as_another_body_while_a_removal_read_it_keeps_what_its_document_
     assert_eq!(undo, None);
     assert_eq!(now.virtual_section, other.virtual_section);
     assert_eq!(written(&state, &map).1, None);
-    assert_eq!(held(&map).entities.len(), 4);
+    assert_eq!(held(&state, &map).entities.len(), 4);
 }
 
 #[test]
@@ -683,14 +717,15 @@ fn a_changed_map_whose_save_cannot_be_planned_says_so_and_not_that_nothing_is_to
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         _dir,
         ..
     } = fixture();
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     state.move_world_selection(Vec3::from(at(1)) + Vec3::Z);
@@ -717,14 +752,15 @@ fn what_is_selected_is_changed_and_taken_out_only_where_its_maps_document_holds_
     let _english = crate::i18n::pin("en");
     let Fixture {
         mut state,
+        world,
         map,
         _dir,
         ..
     } = fixture();
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     // The map's document, as another screen left it and the world does not draw it: another entity stands first.
@@ -766,11 +802,11 @@ fn a_handle_dragged_with_the_pointer_over_gta_vis_view_draws_the_entity_under_it
     use crate::state::the_world_screen_has_a_manipulator::{button, moved};
 
     let _serial = crate::ui::theme::serial();
-    let _rest = super::keys::AtRest;
     let _english = crate::i18n::pin("en");
     let build = tempfile::tempdir().expect("a scratch folder");
     let Fixture {
         state: mut made,
+        world,
         map,
         _dir,
         ..
@@ -778,17 +814,17 @@ fn a_handle_dragged_with_the_pointer_over_gta_vis_view_draws_the_entity_under_it
     let mut state = showing(build.path());
     state.world = std::mem::take(&mut made.world);
     state.world_fit_is_asked_with(&map, synthetic_keys);
-    until(&mut state, "the first entity drawn", |_| {
-        drawn_at(MAP, 0) == Some(at(1))
+    until(&mut state, &world, "the first entity drawn", |_| {
+        drawn_at(&world, MAP, 0) == Some(at(1))
     });
-    let Picking::Picked(_) = click(&mut state, at(1)) else {
+    let Picking::Picked(_) = click(&mut state, &world, at(1)) else {
         panic!("the click on the first entity picked nothing");
     };
     let (ctx, mut text) = (egui::Context::default(), String::new());
     frame(&ctx, &mut state, &mut text, Vec::new());
-    // ⚠ The view draws its handles through the camera of the process's viewer: it is stood where the session's looks from.
+    // ⚠ The view draws its handles through the camera of the state's viewer: it is stood where the session's looks from.
     let camera = state.world.session().expect("a session").camera();
-    super::viewer().camera = camera.clone();
+    super::viewer(&state.gta6.world).camera = camera.clone();
     frame(&ctx, &mut state, &mut text, Vec::new());
     let [left, top, width, height] =
         (state.workbench.maps.world_tool.view).expect("the view was drawn");
@@ -815,11 +851,13 @@ fn a_handle_dragged_with_the_pointer_over_gta_vis_view_draws_the_entity_under_it
     }
     assert!(state.workbench.maps.world_tool.dragging());
     let stood = Vec3::from(at(1));
-    let (_, shift) = made_up_viewer().picked_shift.expect("the drag is drawn");
+    let (_, shift) = made_up_viewer(&world)
+        .picked_shift
+        .expect("the drag is drawn");
     let (stands, wanted) = (shift.transform_point3(stood), stood + up * dragged);
     assert!(stands.distance(wanted) < 0.02, "{stands} is not {wanted}");
     assert_eq!(state.documents.len(), 0);
-    let looks = super::viewer().camera.clone();
+    let looks = super::viewer(&state.gta6.world).camera.clone();
     assert_eq!(
         (looks.yaw, looks.pitch),
         (camera.yaw, camera.pitch),
@@ -834,11 +872,16 @@ fn a_handle_dragged_with_the_pointer_over_gta_vis_view_draws_the_entity_under_it
     assert_eq!(undo, Some(format!("Moved 0x{:016X}", word(1))));
     let doc = state.meta_document_at(&map).expect("the map's document");
     assert_eq!(state.document(doc).expect("it").history.done().len(), 1);
-    until(&mut state, "the entity drawn where it was dragged", |_| {
-        let drawn = drawn_at(MAP, 0);
-        drawn.is_some_and(|at| Vec3::from(at).distance(wanted) < 0.02)
-    });
-    until(&mut state, "the shift of the drag ended", |_| {
-        made_up_viewer().picked_shift.is_none()
+    until(
+        &mut state,
+        &world,
+        "the entity drawn where it was dragged",
+        |_| {
+            let drawn = drawn_at(&world, MAP, 0);
+            drawn.is_some_and(|at| Vec3::from(at).distance(wanted) < 0.02)
+        },
+    );
+    until(&mut state, &world, "the shift of the drag ended", |_| {
+        made_up_viewer(&world).picked_shift.is_none()
     });
 }

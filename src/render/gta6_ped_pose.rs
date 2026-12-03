@@ -126,8 +126,8 @@ pub(crate) struct HumanPoses {
 }
 
 /// Load the canonical male and female standing neutral idle poses from `root`.
-pub(crate) fn load_human_poses(root: &Path) -> HumanPoses {
-    let Ok(keys) = crate::state::rpf9_scan::rpf9_table::keys() else {
+pub(crate) fn load_human_poses(rpf9: &crate::state::rpf::Rpf9Session, root: &Path) -> HumanPoses {
+    let Ok(keys) = crate::state::rpf9_scan::rpf9_table::keys(rpf9) else {
         tracing::warn!("could not load GTA VI keys to build human standing poses");
         return HumanPoses::default();
     };

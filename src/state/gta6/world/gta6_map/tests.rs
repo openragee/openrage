@@ -150,7 +150,7 @@ fn an_archetype_a_map_names_is_found_among_the_bodies_of_its_scan_as_a_job() {
     let mut state = AppState::new();
     let scan = scanned(&mut state, archive.clone());
     let map_path = body_path(&archive, 0x8000, View::Headerless);
-    keep_read(&map_path, map());
+    keep_read(&state.gta6.world, &map_path, map());
     let doc = open(&mut state, map_path);
     state.active_document = Some(doc);
     state.refresh_scanned_map();
@@ -224,8 +224,8 @@ fn what_another_screen_asked_for_is_selected_once_its_map_is_shown_and_let_go_wh
     let _serial = crate::ui::theme::serial();
     let dir = tempfile::tempdir().expect("a scratch directory");
     let (map_path, lost) = (dir.path().join("0x10.rbm"), dir.path().join("0x30.rbm"));
-    keep_read(&map_path, map());
     let mut state = AppState::new();
+    keep_read(&state.gta6.world, &map_path, map());
     let before = state.active_workspace;
     assert_ne!(before, Workspace::Map);
 

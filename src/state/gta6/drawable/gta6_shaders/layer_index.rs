@@ -384,12 +384,12 @@ pub(crate) fn worn_as(
     let doc = state.active_document()?;
     let root = crate::state::gta6_texture_index::root_of(state, doc)?;
     let index = match start {
-        true => under(&root)?,
-        false => held(&root)?,
+        true => under(&state.gta6.drawable, &root)?,
+        false => held(&state.gta6.drawable, &root)?,
     };
     // A ped's part wears the material its kit names, which no weapon definition states.
     let kit = || {
-        let worn = crate::state::gta6_shaders::ped_assets::dressed(name)?;
+        let worn = crate::state::gta6_shaders::ped_assets::dressed(&state.gta6.drawable, name)?;
         index.layered.materials.get(&worn.layered)
     };
     let material = index.material_of(name).or_else(kit)?.clone();
@@ -415,12 +415,21 @@ pub(in crate::state) fn tile_keys(
 }
 
 type Slot = Arc<Mutex<Option<Arc<Index>>>>;
+type LayerIndexMap = BTreeMap<PathBuf, Slot>;
 
-static BUILT: Mutex<BTreeMap<PathBuf, Slot>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct LayerIndexCache(Arc<Mutex<LayerIndexMap>>);
 
 /// The index of the install or folder at `root` where one is read.
-fn held(root: &Path) -> Option<Arc<Index>> {
-    let built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
+fn held(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    root: &Path,
+) -> Option<Arc<Index>> {
+    let built = drawable
+        .layer_index
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     let slot = Arc::clone(built.get(root)?);
     let index = slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
     index
@@ -430,8 +439,15 @@ fn held(root: &Path) -> Option<Arc<Index>> {
 /// ask starts.
 // ⚠ Where the index is kept is found here, on the caller's thread: a test's configuration folder
 // is its own thread's.
-pub(crate) fn under(root: &Path) -> Option<Arc<Index>> {
-    let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
+pub(crate) fn under(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    root: &Path,
+) -> Option<Arc<Index>> {
+    let mut built = drawable
+        .layer_index
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if let Some(slot) = built.get(root) {
         return slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
     }

@@ -297,7 +297,7 @@ pub(crate) fn model_skeleton(
     doc: DocumentId,
     path: &Path,
 ) -> Result<Skeleton, String> {
-    let own = crate::state::rpf9_scan::scanned_skeleton(path);
+    let own = crate::state::rpf9_scan::scanned_skeleton(&state.gta6.rpf9, path);
     let drawable = match state.document(doc).map(|d| &d.payload) {
         Some(DocPayload::Gta6Drawable(resource)) => match &**resource {
             Resource::Drawable(d) => d,
@@ -306,7 +306,7 @@ pub(crate) fn model_skeleton(
             Resource::Dictionary(_) => {
                 let selected = state.selection.selected(doc);
                 let entry = (state.document(doc)).and_then(|d| {
-                    crate::state::gta6_entry_skeletons::shown(&state.gta6.anim, d, selected)
+                    crate::state::gta6_entry_skeletons::shown(&state.gta6, d, selected)
                 });
                 return entry.ok_or_else(|| {
                     tr!("Select a drawable of this dictionary that holds a skeleton, then pick the model again.")

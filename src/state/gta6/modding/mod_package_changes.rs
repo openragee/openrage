@@ -48,8 +48,9 @@ impl AppState {
             install = install.display()
         ));
         self.panels.get_or_default_mut::<Gta6Mods>().running = Some(Arc::clone(&job));
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
-            let compared = rpf9_table::keys().and_then(|keys| {
+            let compared = rpf9_table::keys(&rpf9).and_then(|keys| {
                 let resolver = rpf9_table::resolver();
                 or_cli::gta6_mod_changes(
                     &install,

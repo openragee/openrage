@@ -131,7 +131,7 @@ fn opened(state: &mut AppState, node: RpfNodeId) -> DocumentId {
         (place, start)
     };
     let path = body_path(&place.file, place.offset, View::Bytes);
-    leave(&path, &place, start, synthetic_keys, None);
+    leave(&state.gta6.rpf9, &path, &place, start, synthetic_keys, None);
     name(state, &path, DOC, node);
     state.load_file(path.clone());
     settle(state);
@@ -251,7 +251,8 @@ fn a_text_row_of_the_build_saved_from_its_document_reads_back_from_a_patched_cop
     const ARCHIVES: usize = 8;
     const OPENS: usize = 48;
     let build = (std::env::var_os(BUILD_ENV).map(PathBuf::from)).filter(|p| p.is_dir());
-    let keys = (build.as_ref()).and_then(|_| crate::state::rpf9_scan::rpf9_table::keys().ok());
+    let rpf9 = crate::state::rpf::Rpf9Session::default();
+    let keys = (build.as_ref()).and_then(|_| crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok());
     let (Some(build), Some(keys)) = (build, keys) else {
         or_test_support::skip_install(WHAT, format_args!("set OPENRAGE_GTA6_KEYS and {BUILD_ENV}"));
         return;
@@ -321,7 +322,7 @@ fn a_text_row_of_the_build_saved_from_its_document_reads_back_from_a_patched_cop
             };
             let text = match state.document(doc).map(|d| (&d.payload, d.path.as_deref())) {
                 Some((DocPayload::Text(text), Some(path)))
-                    if crate::state::rpf9_scan::opened_as_text(path) =>
+                    if crate::state::rpf9_scan::opened_as_text(&state.gta6.rpf9, path) =>
                 {
                     text.text.to_string()
                 }

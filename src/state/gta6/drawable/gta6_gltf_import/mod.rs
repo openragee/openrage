@@ -39,16 +39,22 @@ pub(in crate::state) struct Choice {
 }
 
 /// The imports made to each scanned body, by its document's path, oldest first.
-// ponytail: one map for the whole app, as the scan's skeletons are; an undo swaps a path's list.
-static IMPORTS: Mutex<BTreeMap<PathBuf, Vec<Held>>> = Mutex::new(BTreeMap::new());
+type ImportsMap = BTreeMap<PathBuf, Vec<Held>>;
 
-fn imports() -> MutexGuard<'static, BTreeMap<PathBuf, Vec<Held>>> {
-    IMPORTS.lock().unwrap_or_else(|p| p.into_inner())
+#[derive(Clone, Default)]
+pub(super) struct GltfImportsCache(Arc<Mutex<ImportsMap>>);
+
+fn imports(drawable: &super::DrawableSession) -> MutexGuard<'_, ImportsMap> {
+    drawable
+        .gltf_imports
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 /// Forget the imports of the body at `path`, which opens anew with none.
-pub(in crate::state) fn forget(path: &Path) {
-    imports().remove(path);
+pub(in crate::state) fn forget(drawable: &super::DrawableSession, path: &Path) {
+    imports(drawable).remove(path);
 }
 
 /// What a worker needs to replace a scanned body's geometry from a glTF, and the mesh it read.
@@ -81,7 +87,7 @@ impl Gta6Import {
             );
             return Some(Err(why.to_string()));
         };
-        let earlier = path.and_then(|p| imports().get(p).cloned());
+        let earlier = path.and_then(|p| imports(&state.gta6.drawable).get(p).cloned());
         let earlier = earlier.unwrap_or_default();
         Some(Ok(Self {
             archive: archive.to_path_buf(),
@@ -225,13 +231,14 @@ pub(in crate::state) fn drawable_mut(
 
 /// A step's list of imports of the body at `path`: the one the map does not hold now.
 struct Imports {
+    cache: GltfImportsCache,
     path: PathBuf,
     other: Vec<Held>,
 }
 
 impl Swap for Imports {
     fn swap(&mut self, _: &mut DocPayload) -> bool {
-        let mut held = imports();
+        let mut held = self.cache.0.lock().unwrap_or_else(|p| p.into_inner());
         let now = held.entry(self.path.clone()).or_default();
         std::mem::swap(now, &mut self.other);
         true
@@ -280,16 +287,22 @@ impl AppState {
         let before = std::mem::replace(&mut held.levels, levels);
         let min = std::mem::replace(&mut held.box_min, box_min);
         let max = std::mem::replace(&mut held.box_max, box_max);
-        let mut list = imports().get(&path).cloned().unwrap_or_default();
+        let cache = self.gta6.drawable.gltf_imports.clone();
+        let mut list = imports(&self.gta6.drawable)
+            .get(&path)
+            .cloned()
+            .unwrap_or_default();
         list.push((code, scene, choice));
-        let other = imports().insert(path.clone(), list).unwrap_or_default();
+        let other = imports(&self.gta6.drawable)
+            .insert(path.clone(), list)
+            .unwrap_or_default();
         let mut change = Change::part("gta6 gltf import", before, move |p| {
             drawable_mut(p, code).map(|d| &mut d.levels)
         })
         .and_part(min, move |p| drawable_mut(p, code).map(|d| &mut d.box_min))
         .and_part(max, move |p| drawable_mut(p, code).map(|d| &mut d.box_max));
         if let Change::Part { parts, .. } = &mut change {
-            parts.push(Box::new(Imports { path, other }));
+            parts.push(Box::new(Imports { cache, path, other }));
         }
         let name = crate::state::jobs::file_name(mesh);
         self.record(doc, tr!("Replace from {mesh}", mesh = name), change);
@@ -311,7 +324,7 @@ pub(in crate::state) fn edited_save(
     gta6: &crate::state::gta6::session::Gta6Session,
 ) -> Option<Result<EditedSave, String>> {
     let save = crate::state::gta6_embedded_edit::edited_save(document, gta6)?;
-    let held = (document.path.as_deref()).and_then(|p| imports().get(p).cloned());
+    let held = (document.path.as_deref()).and_then(|p| imports(&gta6.drawable).get(p).cloned());
     let Some(held) = held.filter(|h| !h.is_empty()) else {
         return Some(save);
     };

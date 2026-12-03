@@ -191,11 +191,13 @@ pub(crate) fn read_by_scan(game: Game) -> bool {
 
 /// What opening the folder at `root` says when it holds a title that is not opened as an install,
 /// and whether that is a warning: a title read by scan is browsed as it is meant to be.
-pub(in crate::state) fn plain_folder_note(root: &Path) -> Option<(String, bool)> {
-    folder_note(
-        root,
-        crate::state::rpf9_scan::rpf9_table::gta6_keys_held::gta6_keys,
-    )
+pub(in crate::state) fn plain_folder_note(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    root: &Path,
+) -> Option<(String, bool)> {
+    folder_note(root, || {
+        crate::state::rpf9_scan::rpf9_table::gta6_keys_held::gta6_keys(rpf9)
+    })
 }
 
 /// [`plain_folder_note`] with GTA VI's keys as `keys` says they stand.

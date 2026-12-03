@@ -2,6 +2,7 @@
 //! the decipher on the load worker, and the view the deciphered body opens in.
 
 use super::*;
+use crate::state::rpf::Rpf9Session;
 
 /// The payload a decrypted, inflated body opens as: a PSO or RBF through the metadata reader, text
 /// as text, else its bytes under the reason none reads them. A headerless body (a compiled script, a
@@ -12,7 +13,11 @@ fn decrypted_payload(
     bytes: Vec<u8>,
 ) -> DocPayload {
     if bytes.starts_with(b"PSIN") || bytes.starts_with(b"RBF0") {
-        return DocPayload::Meta(MetaDocument::from_bytes_with(bytes, gta6.install.clone()));
+        return DocPayload::Meta(MetaDocument::from_bytes_with(
+            bytes,
+            gta6.install.clone(),
+            gta6.rpf9.clone(),
+        ));
     }
     if crate::state::document_io::is_text(&bytes) {
         return super::gta6_data_xml::payload(path, bytes);
@@ -39,25 +44,26 @@ pub(super) struct CipheredRequest {
 /// Requests the GTA VI archive explorer left for its content-ciphered opens, keyed by the synthetic
 /// body path [`body_path`] made, taken by [`read_body`] when it opens that path. A request is a few
 /// words, not the plaintext, and the decipher runs on the load worker, not the UI thread.
-static CIPHERED: Mutex<BTreeMap<PathBuf, CipheredRequest>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct CipheredCache(Arc<Mutex<BTreeMap<PathBuf, CipheredRequest>>>);
 
 /// Keep a request to decipher the leaf `entry` of the archive at `base`, for the next open of `path`.
-pub(crate) fn remember_ciphered(path: &Path, base: u64, entry: u32) {
-    (CIPHERED.lock())
+pub(crate) fn remember_ciphered(rpf9: &Rpf9Session, path: &Path, base: u64, entry: u32) {
+    (rpf9.ciphered.0.lock())
         .unwrap_or_else(|p| p.into_inner())
         .insert(path.to_path_buf(), CipheredRequest { base, entry });
 }
 
 /// Drop any pending decrypt request remembered for `path`.
-pub(crate) fn forget_ciphered(path: &Path) {
-    (CIPHERED.lock())
+pub(crate) fn forget_ciphered(rpf9: &Rpf9Session, path: &Path) {
+    (rpf9.ciphered.0.lock())
         .unwrap_or_else(|p| p.into_inner())
         .remove(path);
 }
 
 /// Take the decrypt request remembered for `path`, if any; a body opens from it once.
-pub(super) fn take_ciphered(path: &Path) -> Option<CipheredRequest> {
-    (CIPHERED.lock())
+pub(super) fn take_ciphered(rpf9: &Rpf9Session, path: &Path) -> Option<CipheredRequest> {
+    (rpf9.ciphered.0.lock())
         .unwrap_or_else(|p| p.into_inner())
         .remove(path)
 }
@@ -69,11 +75,12 @@ pub(super) mod gta6_script_view;
 
 #[cfg(test)]
 pub(crate) fn decipher_entry(
+    rpf9: &Rpf9Session,
     archive: &Path,
     base: u64,
     entry_index: u32,
 ) -> Result<Vec<u8>, String> {
-    let (keys, mut file, mount) = mount_ciphered(archive, base)?;
+    let (keys, mut file, mount) = mount_ciphered(rpf9, archive, base)?;
     let entry = (mount.archive.entries.iter())
         .find(|e| e.index == entry_index)
         .ok_or_else(|| format!("entry {entry_index} is not in this table"))?;
@@ -92,7 +99,7 @@ pub(super) fn ciphered_payload(
     archive: &Path,
     req: CipheredRequest,
 ) -> Result<DocPayload, String> {
-    let (keys, mut file, mount) = mount_ciphered(archive, req.base)?;
+    let (keys, mut file, mount) = mount_ciphered(&gta6.rpf9, archive, req.base)?;
     let entry = (mount.archive.entries.iter())
         .find(|e| e.index == req.entry)
         .ok_or_else(|| format!("entry {} is not in this table", req.entry))?;
@@ -111,10 +118,11 @@ pub(super) fn ciphered_payload(
 /// Load the GTA VI key snapshot and mount the archive whose header is at `base` in the file at
 /// `archive`, returning the keys, the open file and the mount so one open deciphers one entry.
 fn mount_ciphered(
+    rpf9: &Rpf9Session,
     archive: &Path,
     base: u64,
 ) -> Result<(std::sync::Arc<GtaViKeys>, File, Gta6Mount), String> {
-    let keys = super::rpf9_table::keys()?;
+    let keys = super::rpf9_table::keys(rpf9)?;
     let mut file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let mounted = open_at(&mut file, base, &keys).map_err(|e| e.to_string())?;
     Ok((

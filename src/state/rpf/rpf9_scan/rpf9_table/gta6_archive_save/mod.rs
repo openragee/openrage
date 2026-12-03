@@ -15,6 +15,7 @@ use crate::state::extract_job::ExtractItem;
 use crate::state::gta6_modding::mod_package::in_game_folder;
 use crate::state::gta6_resource_save::EditedSave;
 use crate::state::jobs::{JobKind, Outcome, Then};
+use crate::state::rpf::Rpf9Session;
 use crate::state::rpf_archive_open::tree_verbs::plan_job::{
     plan_save_with, save_tracked, Tick, Unplanned, SAVE_OPTIMAL_CAP,
 };
@@ -40,18 +41,15 @@ struct Pending {
     body: Body,
 }
 
-// ponytail: one list for the process; a poll takes the saves of the documents its app holds, so a
-// save of a document closed before it ended stays in the list unsaid.
-static ENDED: Mutex<Vec<Ended>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct ArchiveSaveCache(Arc<Mutex<Vec<Ended>>>);
 
-fn ended() -> MutexGuard<'static, Vec<Ended>> {
-    ENDED
+fn ended(rpf9: &Rpf9Session) -> MutexGuard<'_, Vec<Ended>> {
+    rpf9.archive_save
+        .0
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
-
-/// Where a save finds the keys the archive's tables open with.
-type Keys = fn() -> Result<Arc<GtaViKeys>, String>;
 
 /// Which copy a planned save would write, and why each row named keeps it from being patched in place.
 pub(crate) type CopyPlanned = (Writes, Vec<String>);
@@ -90,7 +88,7 @@ impl AppState {
             .rpf9_place(*entry_index)?;
         // The row's path inside the file on disk: the tree's path is from its root, which may be a
         // folder holding the archive.
-        let shown = crate::state::rpf_archive_open::tree_open::shown(path);
+        let shown = crate::state::rpf_archive_open::tree_open::shown(&self.gta6.rpf9, path);
         let inner = (shown
             .as_deref()
             .and_then(|s| s.strip_prefix(&place.file).ok()))
@@ -139,10 +137,14 @@ impl AppState {
     /// Ask where the copy of the active document's archive goes, then write its edits there on a
     /// worker; the toast after says which copy it is.
     pub(crate) fn ask_and_save_into_archive_copy(&mut self) -> bool {
-        self.ask_and_save_with(super::keys)
+        let rpf9 = self.gta6.rpf9.clone();
+        self.ask_and_save_with(move || super::keys(&rpf9))
     }
 
-    fn ask_and_save_with(&mut self, keys: Keys) -> bool {
+    fn ask_and_save_with(
+        &mut self,
+        keys: impl FnOnce() -> Result<Arc<GtaViKeys>, String> + Send + 'static,
+    ) -> bool {
         let Some(name) = self.archive_copy_name() else {
             return false;
         };
@@ -162,7 +164,7 @@ impl AppState {
     pub(in crate::state) fn save_into_archive_copy_with(
         &mut self,
         out: PathBuf,
-        keys: Keys,
+        keys: impl FnOnce() -> Result<Arc<GtaViKeys>, String> + Send + 'static,
     ) -> bool {
         match self.pending_copy() {
             Ok(pending) => self.write_copy_on_worker(pending, out, keys),
@@ -200,7 +202,7 @@ impl AppState {
             .ok_or_else(|| refused().to_string())?;
         // The row's name as the tree shows it, where the document was opened from a tree's row.
         let name = (doc.path.as_deref())
-            .and_then(crate::state::rpf_archive_open::tree_open::shown)
+            .and_then(|p| crate::state::rpf_archive_open::tree_open::shown(&self.gta6.rpf9, p))
             .and_then(|shown| Some(shown.file_name()?.to_string_lossy().into_owned()));
         Ok(Pending {
             id,
@@ -211,7 +213,12 @@ impl AppState {
         })
     }
 
-    fn write_copy_on_worker(&mut self, pending: Pending, out: PathBuf, keys: Keys) -> bool {
+    fn write_copy_on_worker(
+        &mut self,
+        pending: Pending,
+        out: PathBuf,
+        keys: impl FnOnce() -> Result<Arc<GtaViKeys>, String> + Send + 'static,
+    ) -> bool {
         match self.gate_permits(Some(&out)) {
             GateOutcome::Proceed => {}
             GateOutcome::Refused => return false,
@@ -228,12 +235,13 @@ impl AppState {
             body,
         } = pending;
         self.say_the_checksum_is_kept(id);
+        let rpf9 = self.gta6.rpf9.clone();
         std::thread::spawn(move || {
             let said = (keys().map_err(Unplanned::Refused)).and_then(|keys| {
                 let body = body()?;
-                write_copy(&archive, offset, name, body, &out, &keys)
+                write_copy(&rpf9, &archive, offset, name, body, &out, &keys)
             });
-            ended().push((id, out, said));
+            ended(&rpf9).push((id, out, said));
         });
         true
     }
@@ -254,12 +262,12 @@ impl AppState {
         if let Some((place, inner)) = self.tree_row_place(path) {
             return Some((place.file, inner));
         }
-        let shown = crate::state::rpf_archive_open::tree_open::shown(path)?;
+        let shown = crate::state::rpf_archive_open::tree_open::shown(&self.gta6.rpf9, path)?;
         let (source, _) = crate::state::rpf9_scan::scanned_body(path)?;
         // A tree saved as a copy shows its rows under the copy, the file on disk its path starts with.
         let archive = match shown.starts_with(source) {
             true => source.to_path_buf(),
-            false => crate::state::rpf_archive_open::tree_open::copy_of(path)?,
+            false => crate::state::rpf_archive_open::tree_open::copy_of(&self.gta6.rpf9, path)?,
         };
         let inner = shown.strip_prefix(&archive).ok()?;
         let inner = (inner.iter().map(|p| p.to_string_lossy()))
@@ -272,7 +280,7 @@ impl AppState {
     pub(in crate::state) fn poll_archive_saves(&mut self) {
         self.poll_tree_saves();
         let done: Vec<Ended> = {
-            let mut list = ended();
+            let mut list = ended(&self.gta6.rpf9);
             let (mine, rest) = std::mem::take(&mut *list)
                 .into_iter()
                 .partition(|(id, ..)| self.document(*id).is_some());
@@ -355,9 +363,10 @@ fn archive_body(
             // A metadata body's text is parsed and written on the worker, never on the UI thread;
             // a form edit reaches the text there too.
             let mut meta = meta.clone();
+            let rpf9 = gta6.rpf9.clone();
             return Ok(Box::new(move || {
                 meta.ensure_text_current();
-                let keys = || crate::state::rpf9_scan::rpf9_table::keys().ok();
+                let keys = || crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok();
                 crate::state::gta6_meta_save::meta_bytes(&meta, keys)
             }));
         }
@@ -377,7 +386,8 @@ fn archive_item(
         // An edited text body is written in the encoding and line endings it was read with.
         DocPayload::Text(text)
             if doc.dirty
-                && (doc.path.as_deref()).is_some_and(crate::state::rpf9_scan::opened_as_text) =>
+                && (doc.path.as_deref())
+                    .is_some_and(|p| crate::state::rpf9_scan::opened_as_text(&gta6.rpf9, p)) =>
         {
             return Ok(ExtractItem::bytes(name, text.encode()));
         }
@@ -409,6 +419,7 @@ fn archive_item(
 /// by its offset. A headerless resource's entry takes `body` as its loose form, any other its bytes,
 /// and the writer refuses what it would not read back.
 fn write_copy(
+    rpf9: &Rpf9Session,
     archive: &Path,
     offset: u64,
     name: Option<String>,
@@ -417,7 +428,7 @@ fn write_copy(
     keys: &GtaViKeys,
 ) -> Result<Saved, Unplanned> {
     let (row, writer) = replaced(archive, offset, name, body, keys)?;
-    save_tracked(archive, out, keys, &[row], writer)
+    save_tracked(rpf9, archive, out, keys, &[row], writer)
 }
 
 /// `body` as the row a save writes in place of the entry whose body is at `offset` of the archive

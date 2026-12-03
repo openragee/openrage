@@ -140,7 +140,8 @@ impl AppState {
         // A body shown as the lines its reader reads is never written as those lines.
         let edited_text = doc.dirty
             && matches!(doc.payload, crate::state::DocPayload::Text(_))
-            && (doc.path.as_deref()).is_some_and(crate::state::rpf9_scan::opened_as_text);
+            && (doc.path.as_deref())
+                .is_some_and(|p| crate::state::rpf9_scan::opened_as_text(&self.gta6.rpf9, p));
         let item = match &doc.payload {
             crate::state::DocPayload::Meta(meta) if xml => {
                 // A GTA VI form's name comments are display-only; the file is the comment-free XML.

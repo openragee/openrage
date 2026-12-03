@@ -355,14 +355,14 @@ impl RenderBridge {
 
     /// Draw the GTA VI world this frame in the plain pass: put the models and textures that
     /// arrived on the device, and lay out the instances of the last selection the camera sees.
-    pub fn refresh_world(&mut self) {
+    pub fn refresh_world(&mut self, world_session: &crate::state::gta6::world::WorldSession) {
         let started = Instant::now();
         (self.world.cost.laid, self.world.cost.uploaded) = (false, (0, 0));
-        self.lay_world();
+        self.lay_world(world_session);
         self.world.cost.refresh = started.elapsed();
     }
 
-    fn lay_world(&mut self) {
+    fn lay_world(&mut self, world_session: &crate::state::gta6::world::WorldSession) {
         self.world.shown = true;
         self.world.frame += 1;
         // No program of GTA VI draws its world yet.
@@ -370,7 +370,7 @@ impl RenderBridge {
         self.frame.mode = self.world_plain_mode();
         let bc = (self.device.features()).contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
         let budgets = self.world_budgets();
-        let mut viewer = crate::state::gta6_world::worldview::viewer();
+        let mut viewer = crate::state::gta6_world::worldview::viewer(world_session);
         let eye = viewer.camera.position;
         let now = Instant::now();
         let lead = self.world.was.map_or(eye, |(then, was)| {
@@ -451,6 +451,7 @@ impl RenderBridge {
             (per_metre, budgets.most_side),
         );
         self.schedule_world_textures(
+            world_session,
             &selected,
             touched,
             (view_proj, eye, lod_scale),
@@ -531,6 +532,7 @@ impl RenderBridge {
     /// Rebuild touched materials with their current colour maps and report wanted models and textures to the viewer.
     fn schedule_world_textures(
         &mut self,
+        world_session: &crate::state::gta6::world::WorldSession,
         selected: &Selected,
         touched: Vec<u32>,
         (view_proj, eye, lod_scale): (glam::Mat4, Vec3, f32),
@@ -605,7 +607,7 @@ impl RenderBridge {
             .collect();
         let mut wanted = merged(wanted);
         world.textures.hold(&mut wanted);
-        let mut viewer = crate::state::gta6_world::worldview::viewer();
+        let mut viewer = crate::state::gta6_world::worldview::viewer(world_session);
         viewer.see_models(in_view);
         viewer.want_textures(wanted);
     }

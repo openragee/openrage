@@ -448,6 +448,7 @@ impl RenderBridge {
             })
         };
         gta6_shaders::request(
+            &state.gta6.drawable,
             &crate::render::gta6_meshlets::worn(state, self.gta6.overrides.beside()),
             install,
             self.gta6.hardware_adapter,
@@ -458,8 +459,8 @@ impl RenderBridge {
             self.gta6.maps = Default::default();
             self.start_decoding_gta6(state);
         }
-        let running = gta6_shaders::running();
-        let pack = gta6_shaders::pack();
+        let running = gta6_shaders::running(&state.gta6.drawable);
+        let pack = gta6_shaders::pack(&state.gta6.drawable);
         let key = MeshCacheKey::of(state, doc, pack.as_ref().map_or(0, |(number, _)| *number));
         // A map learnt or decoded since the scene was bound is bound where it is read
         self.take_on_gta6_maps(state, key);
@@ -561,7 +562,7 @@ impl RenderBridge {
             );
         }
         let said = crate::render::gta6_shaded::said(
-            &gta6_shaders::status(hashes),
+            &gta6_shaders::status(&state.gta6.drawable, hashes),
             drawn,
             drawn + left_out.len(),
         );

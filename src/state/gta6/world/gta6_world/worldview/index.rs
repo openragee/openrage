@@ -53,6 +53,9 @@ impl super::Viewer {
         let Some(root) = self.root.as_deref() else {
             return (None, None);
         };
-        (super::water::ground(root), super::water::water(root))
+        (
+            super::water::ground(&self.ground, root),
+            super::water::water(&self.water, root),
+        )
     }
 }

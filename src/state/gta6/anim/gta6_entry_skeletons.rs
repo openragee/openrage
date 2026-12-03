@@ -99,16 +99,16 @@ pub(crate) fn entry_bone_of(selection: SelectionKey) -> Option<(u32, usize)> {
 /// The skeleton `doc` shows for `selection`: its own, the selected dictionary entry's, or for an
 /// unselected dictionary its first entry's skeleton.
 pub(crate) fn shown(
-    anim: &AnimSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     doc: &Document,
     selection: Option<SelectionKey>,
 ) -> Option<Skeleton> {
     let path = doc.path.as_deref()?;
     match entry_of(doc, selection) {
-        Some(code) => of(anim, path, code),
-        None => crate::state::rpf9_scan::scanned_skeleton(path)
+        Some(code) => of(&gta6.anim, path, code),
+        None => crate::state::rpf9_scan::scanned_skeleton(&gta6.rpf9, path)
             .ok()
-            .or_else(|| all(anim, path).into_iter().next().map(|(_, s)| s)),
+            .or_else(|| all(&gta6.anim, path).into_iter().next().map(|(_, s)| s)),
     }
 }
 

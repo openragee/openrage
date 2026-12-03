@@ -13,7 +13,7 @@ use or_io::gta6::water::WaterData;
 
 mod ground;
 
-pub use ground::ground;
+pub(super) use ground::{ground, GroundCache};
 
 /// The archive of an install the water document is in, and the document's path in it.
 const ARCHIVE: &str = "levels.rpf";
@@ -22,8 +22,10 @@ const ENTRY: &str = "levels/americas/water";
 const BODY_LIMIT: u64 = 16 << 20;
 
 type Read = Arc<OnceLock<Option<Arc<WaterData>>>>;
+type WaterSlots = Vec<(PathBuf, Read)>;
 
-static HELD: Mutex<Vec<(PathBuf, Read)>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(super) struct WaterCache(Arc<Mutex<WaterSlots>>);
 
 /// The water document at `offset` of the GTA VI archive at `archive`.
 pub fn read(archive: &Path, offset: u64) -> Result<WaterData, String> {
@@ -33,9 +35,9 @@ pub fn read(archive: &Path, offset: u64) -> Result<WaterData, String> {
 }
 
 /// The water of the install at `root`, read once on a worker and held: `None` until it is read, and where the install's table gives no such document or it does not read.
-pub fn water(root: &Path) -> Option<Arc<WaterData>> {
+pub(super) fn water(cache: &WaterCache, root: &Path) -> Option<Arc<WaterData>> {
     let archive = root.join(ARCHIVE);
-    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+    let mut held = cache.0.lock().unwrap_or_else(|p| p.into_inner());
     let slot = match held.iter().find(|(path, _)| *path == archive) {
         Some((_, slot)) => Arc::clone(slot),
         None => {
@@ -73,7 +75,8 @@ impl super::Viewer {
     /// Whether a part of the install's water that was asked for is still being read: its quads or the ground under them.
     pub fn water_reading(&self) -> bool {
         self.root.as_deref().is_some_and(|root| {
-            ground::reading(&HELD, &root.join(ARCHIVE)) || ground::ground_reading(root)
+            ground::reading(&self.water.0, &root.join(ARCHIVE))
+                || ground::ground_reading(&self.ground, root)
         })
     }
 }

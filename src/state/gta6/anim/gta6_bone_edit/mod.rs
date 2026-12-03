@@ -27,11 +27,17 @@ enum Whose {
 }
 
 /// `skeleton` swapped with the one held for the scanned body at `path`; `false` where none is.
-fn swap_held(anim: &AnimSession, path: &Path, whose: Whose, skeleton: &mut Skeleton) -> bool {
+fn swap_held(
+    anim: &AnimSession,
+    rpf9: &crate::state::rpf::Rpf9Session,
+    path: &Path,
+    whose: Whose,
+    skeleton: &mut Skeleton,
+) -> bool {
     if let Whose::Entry(code) = whose {
         return crate::state::gta6_entry_skeletons::swap(anim, path, code, skeleton);
     }
-    match crate::state::rpf9_scan::skeletons().get_mut(path) {
+    match crate::state::rpf9_scan::skeletons(rpf9).get_mut(path) {
         Some(Ok(held)) => {
             std::mem::swap(held, skeleton);
             true
@@ -45,6 +51,7 @@ fn swap_held(anim: &AnimSession, path: &Path, whose: Whose, skeleton: &mut Skele
 // the Outline and the export read.
 struct Bones {
     anim: AnimSession,
+    rpf9: crate::state::rpf::Rpf9Session,
     path: PathBuf,
     whose: Whose,
     other: Skeleton,
@@ -52,7 +59,13 @@ struct Bones {
 
 impl Swap for Bones {
     fn swap(&mut self, _: &mut DocPayload) -> bool {
-        swap_held(&self.anim, &self.path, self.whose, &mut self.other)
+        swap_held(
+            &self.anim,
+            &self.rpf9,
+            &self.path,
+            self.whose,
+            &mut self.other,
+        )
     }
 }
 
@@ -146,7 +159,7 @@ impl AppState {
         let path = (document.path.clone())
             .ok_or_else(|| tr!("This document has no file, so it holds no GTA VI skeleton."))?;
         let mut after = match whose {
-            Whose::Own => crate::state::rpf9_scan::scanned_skeleton(&path)?,
+            Whose::Own => crate::state::rpf9_scan::scanned_skeleton(&self.gta6.rpf9, &path)?,
             Whose::Entry(code) => {
                 crate::state::gta6_entry_skeletons::of(&self.gta6.anim, &path, code).ok_or_else(
                     || {
@@ -164,7 +177,7 @@ impl AppState {
             BoneEdit::Scale(_) => (tr!("Scale bone {name}", name = name), "scale"),
             BoneEdit::Name(_) => (tr!("Rename bone {name}", name = name), "name"),
         };
-        if !swap_held(&self.gta6.anim, &path, whose, &mut after) {
+        if !swap_held(&self.gta6.anim, &self.gta6.rpf9, &path, whose, &mut after) {
             return Err(tr!("The skeleton this body opened with is no longer held.").to_string());
         }
         let key = match whose {
@@ -175,6 +188,7 @@ impl AppState {
             key: Some(key),
             parts: vec![Box::new(Bones {
                 anim: self.gta6.anim.clone(),
+                rpf9: self.gta6.rpf9.clone(),
                 path,
                 whose,
                 other: after,
@@ -201,7 +215,7 @@ pub(in crate::state) fn edited_save(
     // Each skeleton held, `None` the body's own, else the dictionary entry's code.
     let skeletons: Vec<(Option<u32>, Skeleton)> = match **resource {
         Resource::Drawable(_) | Resource::DrawableWithBound(_) => {
-            (crate::state::rpf9_scan::scanned_skeleton(path)
+            (crate::state::rpf9_scan::scanned_skeleton(&gta6.rpf9, path)
                 .ok()
                 .into_iter())
             .map(|skeleton| (None, skeleton))

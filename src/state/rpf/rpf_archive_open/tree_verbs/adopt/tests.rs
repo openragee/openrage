@@ -106,7 +106,7 @@ fn opened(state: &mut AppState, node: RpfNodeId) -> DocumentId {
         (place, start)
     };
     let path = body_path(&place.file, place.offset, View::Bytes);
-    leave(&path, &place, start, synthetic_keys, None);
+    leave(&state.gta6.rpf9, &path, &place, start, synthetic_keys, None);
     name(state, &path, DOC, node);
     state.load_file(path.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -150,9 +150,10 @@ fn a_row_s_document_follows_its_tree_into_the_copy_and_its_next_save_lands_in_th
     std::fs::copy(&disk, &out).expect("the copy is written");
     let chains = listed(session(&state));
     let written = reopened(&out, gta6_session::crypto(), &chains).expect("the copy reopens");
+    let rpf9 = state.gta6.rpf9.clone();
     let tree = state.document_mut(DOC).expect("the tree");
     assert!(
-        become_copy(tree, written, &out),
+        become_copy(&rpf9, tree, written, &out),
         "the tree becomes the copy"
     );
 

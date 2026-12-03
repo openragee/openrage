@@ -74,8 +74,8 @@ impl DocumentStrings {
 }
 
 /// GTA VI's keys as every app path loads them, where they are found.
-pub fn install_keys() -> Option<Arc<GtaViKeys>> {
-    match crate::state::rpf9_scan::rpf9_table::keys() {
+pub(crate) fn install_keys(rpf9: &crate::state::rpf::Rpf9Session) -> Option<Arc<GtaViKeys>> {
+    match crate::state::rpf9_scan::rpf9_table::keys(rpf9) {
         Ok(keys) => Some(keys),
         Err(e) => {
             tracing::debug!(error = %e, "no GTA VI keys");

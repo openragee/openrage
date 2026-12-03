@@ -689,8 +689,9 @@ mod tests {
             const ARCHIVES: usize = 16;
             let _serial = crate::ui::theme::serial();
             let build_root = std::env::var_os("OPENRAGE_GTA6_BUILD").map(PathBuf::from);
+            let rpf9 = crate::state::rpf::Rpf9Session::default();
             let (Some(build_root), Ok(keys)) =
-                (build_root, crate::state::rpf9_scan::rpf9_table::keys())
+                (build_root, crate::state::rpf9_scan::rpf9_table::keys(&rpf9))
             else {
                 or_test_support::skip_install(
                     WHAT,
@@ -764,8 +765,9 @@ mod tests {
             const WHAT: &str = "a GTA VI root's total counts a nested archive past 4 GiB whole";
             let _serial = crate::ui::theme::serial();
             let build_root = std::env::var_os("OPENRAGE_GTA6_BUILD").map(PathBuf::from);
+            let rpf9 = crate::state::rpf::Rpf9Session::default();
             let (Some(build_root), Ok(keys)) =
-                (build_root, crate::state::rpf9_scan::rpf9_table::keys())
+                (build_root, crate::state::rpf9_scan::rpf9_table::keys(&rpf9))
             else {
                 or_test_support::skip_install(
                     WHAT,

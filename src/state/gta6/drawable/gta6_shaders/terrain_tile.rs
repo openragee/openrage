@@ -41,23 +41,21 @@ impl Tile {
 type Tiles = Arc<Vec<(TileBounds, TileMaterial)>>;
 
 type Slot = Arc<Mutex<Option<Tiles>>>;
+type TerrainTilesMap = BTreeMap<String, Slot>;
 
-/// The tiles of each archive of images asked for, by where it was asked from: `None` in a slot
-/// while a worker reads it.
-static READ: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
-
-/// How many reads of an archive of images have ended, which a drawable drawn without its tile is
-/// prepared again by.
-static ENDED: AtomicU64 = AtomicU64::new(0);
-
-/// The tiles said found, so each is logged once.
-static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Per-instance terrain tile caches, read completion counter, and logged-tiles set.
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct TerrainTileCache {
+    read: Arc<Mutex<TerrainTilesMap>>,
+    ended: Arc<AtomicU64>,
+    said: Arc<Mutex<BTreeSet<String>>>,
+}
 
 const STACK: usize = 8 << 20;
 
 /// How many reads of a tile's archive of images have ended.
-pub(crate) fn reads_ended() -> u64 {
-    ENDED.load(Ordering::Acquire)
+pub(crate) fn reads_ended(drawable: &crate::state::gta6::drawable::DrawableSession) -> u64 {
+    drawable.terrain_tile.ended.load(Ordering::Acquire)
 }
 
 /// Where a tile's bodies are read from.
@@ -81,9 +79,16 @@ pub(crate) fn worn(state: &AppState) -> Option<Arc<Tile>> {
         crate::state::gta6_resource::drawable_of(resource, state.selection.selected(doc.id))?;
     let (tile, cell) = terrain_tile::cell_of(&drawable.name)?;
     let (key, source) = source_of(state, doc, tile)?;
-    let tiles = tiles_of(key, source)?;
+    let tiles = tiles_of(&state.gta6, key, source)?;
     let (bounds, material) = tiles.iter().find(|(b, _)| b.name == tile)?;
-    let said = (SAID.lock().unwrap_or_else(|p| p.into_inner())).insert(tile.to_owned());
+    let said = (state
+        .gta6
+        .drawable
+        .terrain_tile
+        .said
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()))
+    .insert(tile.to_owned());
     if said {
         tracing::info!(
             tile,
@@ -174,20 +179,31 @@ fn nested_around(
 
 /// The tiles `source` holds, kept by `key`: `None` while a worker reads them, which the first
 /// ask starts.
-fn tiles_of(key: String, source: Source) -> Option<Tiles> {
-    let mut read = READ.lock().unwrap_or_else(|p| p.into_inner());
+fn tiles_of(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    key: String,
+    source: Source,
+) -> Option<Tiles> {
+    let mut read = gta6
+        .drawable
+        .terrain_tile
+        .read
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if let Some(slot) = read.get(&key) {
         return slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
     }
     let slot = Slot::default();
     read.insert(key.clone(), Arc::clone(&slot));
     drop(read);
+    let ended = Arc::clone(&gta6.drawable.terrain_tile.ended);
+    let rpf9 = gta6.rpf9.clone();
     static POOL: OnceLock<or_job::Pool> = OnceLock::new();
     let pool = POOL.get_or_init(|| or_job::Pool::new(2, STACK, || {}));
     let started = pool.run(move || {
         let tiles = Arc::new(match source {
             Source::Tree(outer, beside) => read_tiles(&outer, &beside),
-            Source::Scanned(archive) => scanned_tiles(&archive, &key),
+            Source::Scanned(archive) => scanned_tiles(&rpf9, &archive, &key),
         });
         tracing::info!(
             key,
@@ -195,7 +211,7 @@ fn tiles_of(key: String, source: Source) -> Option<Tiles> {
             "read the terrain tiles of an archive of images"
         );
         *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(tiles);
-        ENDED.fetch_add(1, Ordering::Release);
+        ended.fetch_add(1, Ordering::Release);
     });
     if let Err(why) = started {
         tracing::warn!(%why, "no worker reads a terrain tile's bodies");
@@ -205,10 +221,14 @@ fn tiles_of(key: String, source: Source) -> Option<Tiles> {
 
 /// The tiles beside the tile named in `key` (after its `|`) of the archive file `archive`, whose
 /// table the app's keys open and whose rows the app's names name.
-fn scanned_tiles(archive: &Path, key: &str) -> Vec<(TileBounds, TileMaterial)> {
+fn scanned_tiles(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    archive: &Path,
+    key: &str,
+) -> Vec<(TileBounds, TileMaterial)> {
     let tile = key.rsplit('|').next().unwrap_or_default();
     let read = || -> Result<Vec<(TileBounds, TileMaterial)>, String> {
-        let keys = crate::state::rpf9_scan::rpf9_table::keys()?;
+        let keys = crate::state::rpf9_scan::rpf9_table::keys(rpf9)?;
         let mut file = File::open(archive).map_err(|e| e.to_string())?;
         let top = Gta6Mount::open_root(&mut file, &keys).map_err(|e| e.to_string())?;
         let names = crate::state::rpf9_scan::rpf9_table::resolver();

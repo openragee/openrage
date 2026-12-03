@@ -13,7 +13,7 @@ const SWATCH: f32 = 6.0;
 pub(super) fn draw(ui: &mut egui::Ui, state: &AppState, doc_id: DocumentId) {
     let Some(head) = (state.document(doc_id))
         .and_then(|d| d.path.as_deref())
-        .and_then(head_of)
+        .and_then(|p| head_of(&state.gta6.drawable, p))
     else {
         return;
     };

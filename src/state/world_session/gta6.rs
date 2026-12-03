@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
@@ -31,8 +31,8 @@ type Answer = Result<Option<Found>, PickError>;
 /// The session of a GTA VI build's folder.
 pub struct Gta6Session {
     key: WorldKey,
-    /// The viewer it is a shell over: the one of the process.
-    viewer: fn() -> MutexGuard<'static, Viewer>,
+    /// The viewer it is a shell over: the owning `AppState`'s world session.
+    world: crate::state::gta6::world::WorldSession,
     picking: Picking,
     /// What the bridge tints, as the viewer is told at each poll.
     tinted: Option<Tinted>,
@@ -59,18 +59,22 @@ pub struct Gta6Session {
 }
 
 impl Gta6Session {
-    pub(crate) fn new(key: WorldKey, install: crate::state::gta6::install::InstallSession) -> Self {
+    pub(crate) fn new(
+        key: WorldKey,
+        install: crate::state::gta6::install::InstallSession,
+        world: crate::state::gta6::world::WorldSession,
+    ) -> Self {
         Self {
             install,
-            ..Self::over(key, viewer)
+            ..Self::over(key, world)
         }
     }
 
-    /// The session of `key` as a shell over the viewer `viewer` gives.
-    pub(crate) fn over(key: WorldKey, viewer: fn() -> MutexGuard<'static, Viewer>) -> Self {
+    /// The session of `key` as a shell over the viewer of `world`.
+    pub(crate) fn over(key: WorldKey, world: crate::state::gta6::world::WorldSession) -> Self {
         Self {
             key,
-            viewer,
+            world,
             picking: Picking::Nothing,
             tinted: None,
             kind: None,
@@ -162,7 +166,7 @@ impl WorldSession for Gta6Session {
 
     fn poll(&mut self) {
         self.take_answer();
-        let mut viewer = (self.viewer)();
+        let mut viewer = viewer(&self.world);
         viewer.open(&self.key.install);
         viewer.poll();
         // ⚠ After the open: a viewer opened on another install is made anew, with nothing picked.
@@ -187,7 +191,7 @@ impl WorldSession for Gta6Session {
     }
 
     fn standing(&self) -> Standing {
-        let viewer = (self.viewer)();
+        let viewer = viewer(&self.world);
         match (viewer.building(), &viewer.failed) {
             (Some(done), _) => Standing::Opening(done),
             (None, Some(why)) => Standing::Failed(why.clone()),
@@ -205,23 +209,23 @@ impl WorldSession for Gta6Session {
     }
 
     fn camera(&self) -> FlyCamera {
-        (self.viewer)().camera.clone()
+        viewer(&self.world).camera.clone()
     }
 
     fn set_camera(&mut self, camera: FlyCamera) {
-        (self.viewer)().camera = camera;
+        viewer(&self.world).camera = camera;
     }
 
     fn hour(&self) -> f32 {
-        (self.viewer)().hour
+        viewer(&self.world).hour
     }
 
     fn set_hour(&mut self, hour: f32) {
-        (self.viewer)().hour = hour;
+        viewer(&self.world).hour = hour;
     }
 
     fn waiting(&self) -> Waiting {
-        let viewer = (self.viewer)();
+        let viewer = viewer(&self.world);
         Waiting {
             maps: viewer.streaming().maps_waiting,
             models: viewer.models_waiting,
@@ -241,7 +245,7 @@ impl WorldSession for Gta6Session {
     fn click(&mut self, ray: Ray) {
         self.asked += 1;
         // With no world selected yet there is nothing to click.
-        let Some(standing) = (self.viewer)().pick_standing() else {
+        let Some(standing) = viewer(&self.world).pick_standing() else {
             self.open = false;
             return;
         };
@@ -261,7 +265,7 @@ impl WorldSession for Gta6Session {
         self.asked += 1;
         (self.picking, self.tinted, self.body, self.open) = (Picking::Nothing, None, None, false);
         (self.kind, self.shift, self.settling) = (None, None, false);
-        let mut viewer = (self.viewer)();
+        let mut viewer = viewer(&self.world);
         (viewer.picked, viewer.picked_shift) = (None, None);
     }
 
@@ -290,11 +294,11 @@ impl WorldSession for Gta6Session {
         if self.shift.is_none() {
             self.settling = false;
         }
-        (self.viewer)().picked_shift = self.shift;
+        viewer(&self.world).picked_shift = self.shift;
     }
 
     fn renumbered_with(&self, path: &Path, parent: Option<u32>) -> Option<Vec<PathBuf>> {
-        let viewer = (self.viewer)();
+        let viewer = viewer(&self.world);
         let index = viewer.index.as_ref()?;
         let (archive, offset) = body_of(path)?;
         let at = index.archives.iter().position(|a| a == archive)?;
@@ -320,7 +324,7 @@ impl WorldSession for Gta6Session {
 
     fn lay_document(&mut self, path: &Path, tree: Option<LaidTree<'_>>) -> Result<(), String> {
         let no_map = || tr!("The world holds no map of this document").to_string();
-        let mut viewer = (self.viewer)();
+        let mut viewer = viewer(&self.world);
         // ⚠ With no world yet, as while its index is built, nothing is laid and nothing forgotten: the world that comes is laid afresh.
         let Some(world) = viewer.world() else {
             return Ok(());
@@ -437,7 +441,7 @@ mod tests {
             install: PathBuf::from("a-build"),
             options: Vec::new(),
         };
-        let mut session = Gta6Session::over(key, viewer);
+        let mut session = Gta6Session::over(key, Default::default());
         // Two clicks, the second still open; its thread ends first, then the first's.
         (session.asked, session.open) = (2, true);
         answered(&session.answer, 2, Ok(None));

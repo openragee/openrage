@@ -90,8 +90,8 @@ fn read_back(path: &Path) -> Vec<u8> {
         .virtual_section
 }
 
-fn held(path: &Path) -> or_io::gta6::headerless::Skeleton {
-    crate::state::rpf9_scan::scanned_skeleton(path).expect("the skeleton it opened with")
+fn held(rpf9: &crate::state::rpf::Rpf9Session, path: &Path) -> or_io::gta6::headerless::Skeleton {
+    crate::state::rpf9_scan::scanned_skeleton(rpf9, path).expect("the skeleton it opened with")
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn a_bone_edit_undoes_and_saves_over_its_loose_resource_with_the_inverse_binds_u
     settle(&mut state);
     let doc =
         (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
-    let opened_as = held(&path);
+    let opened_as = held(&state.gta6.rpf9, &path);
     assert_eq!(opened_as.bones.len(), 2);
 
     // Refused, and nothing changes: an empty name, a scale of 0, a bone past the count.
@@ -127,14 +127,14 @@ fn a_bone_edit_undoes_and_saves_over_its_loose_resource_with_the_inverse_binds_u
             "{edit:?}"
         );
     }
-    assert_eq!(held(&path), opened_as);
+    assert_eq!(held(&state.gta6.rpf9, &path), opened_as);
     assert!(state.document(doc).is_some_and(|d| !d.dirty));
 
     // The head moves a quarter metre along x: its inverse bind undoes the root's metre and its own.
     state
         .edit_gta6_bone(doc, 1, BoneEdit::Position([0.25, 0.0, 0.5]))
         .expect("a finite position");
-    let edited = held(&path);
+    let edited = held(&state.gta6.rpf9, &path);
     assert_eq!(edited.bones[1].translation, [0.25, 0.0, 0.5]);
     let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let [x, y, z] = identity;
@@ -147,9 +147,17 @@ fn a_bone_edit_undoes_and_saves_over_its_loose_resource_with_the_inverse_binds_u
 
     state.active_document = Some(doc);
     assert!(state.undo().is_some());
-    assert_eq!(held(&path), opened_as, "undone, it is as it opened");
+    assert_eq!(
+        held(&state.gta6.rpf9, &path),
+        opened_as,
+        "undone, it is as it opened"
+    );
     assert!(state.redo().is_some());
-    assert_eq!(held(&path), edited, "redone, the edit is back");
+    assert_eq!(
+        held(&state.gta6.rpf9, &path),
+        edited,
+        "redone, the edit is back"
+    );
 
     // Saved over its own file: the skeleton reads back as edited, the shaders as they were.
     assert!(state.save_active_document());

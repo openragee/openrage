@@ -216,7 +216,7 @@ impl AppState {
         {
             held.push(archive);
         }
-        crate::state::gta6_map::links::interior_in(&held, word)
+        crate::state::gta6_map::links::interior_in(&self.gta6.world, &held, word)
     }
 
     /// The archetypes entity `index` of the scanned map shown may take, as (word, name).
@@ -509,10 +509,14 @@ mod tests {
             entity(false, OTHER, 0xBBBB_0002),
             entity(true, 0x55, 0xCCCC_0003),
         ];
-        crate::state::gta6_map::keep_read(&path, MapBody::Data(map(entities.clone())));
+        let mut state = AppState::new();
+        crate::state::gta6_map::keep_read(
+            &state.gta6.world,
+            &path,
+            MapBody::Data(map(entities.clone())),
+        );
         let mut meta = MetaDocument::empty();
         meta.parsed.as_mut().expect("a tree").instance = tree(&entities);
-        let mut state = AppState::new();
         let doc = state.insert_document(path.clone(), DocPayload::Meta(meta), None, None);
         state.active_document = Some(doc);
         state.refresh_scanned_map();
@@ -582,7 +586,8 @@ mod tests {
         let mut e = entity(false, WORD, 0xAAAA_0001);
         e.lod_dist = 40.0;
         let read = map(vec![e.clone()]);
-        crate::state::gta6_map::keep_read(&path, MapBody::Data(read.clone()));
+        let mut state = AppState::new();
+        crate::state::gta6_map::keep_read(&state.gta6.world, &path, MapBody::Data(read.clone()));
         let mut root = tree(std::slice::from_ref(&e));
         let extents = [
             ("entitiesExtentsMin", read.entities_extents.min),
@@ -595,7 +600,6 @@ mod tests {
         }
         let mut meta = MetaDocument::empty();
         meta.parsed.as_mut().expect("a tree").instance = root;
-        let mut state = AppState::new();
         let doc = state.insert_document(path.clone(), DocPayload::Meta(meta), None, None);
         state.active_document = Some(doc);
         state.refresh_scanned_map();

@@ -62,7 +62,7 @@ pub(crate) fn summary(name: &str, selection: SelectionKey) -> Option<String> {
 /// What `doc`, a scanned GTA VI body, states of the part `selection` names; `None` where it names
 /// none, or one the body does not hold.
 pub(crate) fn selected_rows(
-    anim: &crate::state::gta6::anim::AnimSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     doc: &Document,
     selection: SelectionKey,
 ) -> Option<Rows> {
@@ -70,11 +70,12 @@ pub(crate) fn selected_rows(
         return None;
     };
     if let Some(bone) = bone_of(selection) {
-        let skeleton = crate::state::rpf9_scan::scanned_skeleton(doc.path.as_deref()?).ok()?;
+        let skeleton =
+            crate::state::rpf9_scan::scanned_skeleton(&gta6.rpf9, doc.path.as_deref()?).ok()?;
         return bone_rows(&skeleton, bone);
     }
     if let Some((_, bone)) = crate::state::gta6_entry_skeletons::entry_bone_of(selection) {
-        let skeleton = crate::state::gta6_entry_skeletons::shown(anim, doc, Some(selection))?;
+        let skeleton = crate::state::gta6_entry_skeletons::shown(gta6, doc, Some(selection))?;
         return bone_rows(&skeleton, bone);
     }
     let part = part_of(selection)?;

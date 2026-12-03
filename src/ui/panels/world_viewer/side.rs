@@ -141,7 +141,8 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let removing = state.world_removal_runs();
     let mut typed = std::mem::take(&mut state.panels.get_or_default_mut::<SelectionTyped>().typed);
     let mut selection = None;
-    let mut viewer = gta6_worldview::viewer();
+    let world = state.gta6.world.clone();
+    let mut viewer = gta6_worldview::viewer(&world);
     egui::ScrollArea::vertical().show(ui, |ui| {
         if blocked(ui, state, &mut viewer) {
             ui.separator();

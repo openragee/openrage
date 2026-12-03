@@ -556,12 +556,17 @@ fn digests(root: &Path) -> Digests {
     said("the textures");
 
     // The day's tables and the water, each read once on a worker.
-    let tables = wait_for("the day's tables", || sky::tables(root));
     let reading = Viewer {
         root: Some(root.to_path_buf()),
         ..Viewer::default()
     };
-    let seen = || (water::water(root), water::ground(root));
+    let tables = wait_for("the day's tables", || sky::tables(&reading.sky, root));
+    let seen = || {
+        (
+            water::water(&reading.water, root),
+            water::ground(&reading.ground, root),
+        )
+    };
     let mut quiet = 0;
     wait_for("the water", || {
         let _ = seen();

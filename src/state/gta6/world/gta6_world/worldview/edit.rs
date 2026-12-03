@@ -2,7 +2,7 @@
 //! map, the next selection draws it where it was moved, and Undo of that document puts it back.
 
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
@@ -31,10 +31,9 @@ use crate::ui::commands::{self, Action};
 /// Where the one lamp of the map's list of props stands, left of the tree.
 const LIST_AT: [f32; 3] = [-6.0, 20.0, 0.0];
 
-/// The viewer the session of this test is a shell over, in place of the one of the process.
-fn made_up_viewer() -> MutexGuard<'static, Viewer> {
-    static VIEWER: LazyLock<Mutex<Viewer>> = LazyLock::new(Mutex::default);
-    VIEWER.lock().unwrap_or_else(|p| p.into_inner())
+/// The viewer the session of this test is a shell over.
+fn made_up_viewer(state: &AppState) -> MutexGuard<'_, Viewer> {
+    super::viewer(&state.gta6.world)
 }
 
 /// The record the map's body holds of the entity the streamer reads as `e`.
@@ -102,22 +101,22 @@ fn click(state: &mut AppState, at: [f32; 3]) -> Picking {
 
 /// Give the device the two models the world waits for, as the bridge does.
 fn models_come(state: &mut AppState) {
-    until(state, "the models waited for", |_| {
-        let mut viewer = made_up_viewer();
+    until(state, "the models waited for", |state| {
+        let mut viewer = made_up_viewer(state);
         let selected = viewer.selected(&mut Vec::new());
         selected.is_some_and(|s| s.wanted.len() == 2)
     });
-    let wanted = (made_up_viewer().selected(&mut Vec::new())).expect("a selection");
+    let wanted = (made_up_viewer(state).selected(&mut Vec::new())).expect("a selection");
     for (_, model) in &wanted.wanted {
-        let mut viewer = made_up_viewer();
+        let mut viewer = made_up_viewer(state);
         viewer.hold_shape(*model, cube());
         viewer.selected(&mut vec![(*model, Some(true))]);
     }
 }
 
 /// Where the selection the viewer holds draws the instances of the map's first entity.
-fn tree_drawn_at() -> Vec<[f32; 3]> {
-    let selected = made_up_viewer().selected(&mut Vec::new());
+fn tree_drawn_at(state: &AppState) -> Vec<[f32; 3]> {
+    let selected = made_up_viewer(state).selected(&mut Vec::new());
     let instances = selected.iter().flat_map(|s| s.instances.iter());
     instances
         .filter(|i| i.node == (MAP, 0))
@@ -126,8 +125,8 @@ fn tree_drawn_at() -> Vec<[f32; 3]> {
 }
 
 /// The rows the selection the viewer holds draws the map's first entity by, where it draws it once.
-fn tree_rows() -> Option<[[f32; 4]; 3]> {
-    let selected = made_up_viewer().selected(&mut Vec::new());
+fn tree_rows(state: &AppState) -> Option<[[f32; 4]; 3]> {
+    let selected = made_up_viewer(state).selected(&mut Vec::new());
     let instances = selected.iter().flat_map(|s| s.instances.iter());
     let mut drawn = instances.filter(|i| i.node == (MAP, 0)).map(|i| i.rows);
     drawn.next().filter(|_| drawn.next().is_none())
@@ -194,8 +193,14 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
             [0.0, 0.0, 1.0, LIST_AT[2]],
         ]],
     });
-    *made_up_viewer() = Viewer {
-        root: Some(install.clone()),
+    let key = WorldKey {
+        game: Game::GtaVI,
+        install: install.clone(),
+        options: Vec::new(),
+    };
+    let mut state = AppState::new();
+    *made_up_viewer(&state) = Viewer {
+        root: Some(install),
         world: Some(World::of_maps(
             Arc::clone(&index),
             Vec3::ZERO,
@@ -206,22 +211,15 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
         camera: camera(),
         ..Viewer::default()
     };
-    let key = WorldKey {
-        game: Game::GtaVI,
-        install,
-        options: Vec::new(),
-    };
-    let mut state = AppState::new();
-    state
-        .world
-        .hold(Box::new(Gta6Session::over(key, made_up_viewer)));
+    let world = state.gta6.world.clone();
+    state.world.hold(Box::new(Gta6Session::over(key, world)));
     assert!(state.world_is_of_documents());
     assert_eq!(state.world_edit_refused(), None, "no project is asked for");
 
     // The two models come to the device, and the tree is selected by a click.
     models_come(&mut state);
-    until(&mut state, "the two entities drawn", |_| {
-        tree_drawn_at() == [TREE_AT]
+    until(&mut state, "the two entities drawn", |state| {
+        tree_drawn_at(state) == [TREE_AT]
     });
     // A lamp of a list of props has no record of its own: its move is refused with that reason before any document is opened for it.
     let Picking::Picked(lamp) = click(&mut state, LIST_AT) else {
@@ -292,7 +290,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
         prop_lists: Vec::new(),
         grass_lists: Vec::new(),
     };
-    crate::state::gta6_map::keep_read(&path, MapBody::Data(read));
+    crate::state::gta6_map::keep_read(&state.gta6.world, &path, MapBody::Data(read));
     let mut meta = MetaDocument::empty();
     let mut read_tree = tree(&records);
     // ⚠ A height scale the tree states to more places than what is drawn holds: a move that wrote the drawn scale back would change it.
@@ -363,8 +361,8 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     );
 
     // The next selection draws it there and nowhere else, with nothing read again and nothing written.
-    until(&mut state, "the tree drawn where it was moved", |_| {
-        tree_drawn_at() == [up]
+    until(&mut state, "the tree drawn where it was moved", |state| {
+        tree_drawn_at(state) == [up]
     });
     assert!(matches!(click(&mut state, TREE_AT), Picking::Missed(_)));
     let Picking::Picked(moved) = click(&mut state, up) else {
@@ -373,7 +371,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     assert_eq!((moved.name.place, moved.position), (0, Vec3::from(up)));
 
     // The world gone, as while its index is built again, and the document changed meanwhile: it stays the one drawn, and nothing is said of it.
-    made_up_viewer().world = None;
+    made_up_viewer(&state).world = None;
     assert_eq!(state.undo(), Some(label.clone()));
     let said = state.toasts.iter().count();
     for _ in 0..2 {
@@ -387,7 +385,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     state.redo();
     // Another world in its place, the viewer counting no restart, as an index built again leaves it: the map is laid over that one.
     {
-        let mut viewer = made_up_viewer();
+        let mut viewer = made_up_viewer(&state);
         let maps = vec![made_up.clone()];
         viewer.world = Some(World::of_maps(Arc::clone(&index), Vec3::ZERO, 1.0, maps));
         (viewer.world_restarts, viewer.sent) = (0, None);
@@ -398,7 +396,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     until(
         &mut state,
         "the tree drawn where it was moved, in the new world",
-        |_| tree_drawn_at() == [up],
+        |state| tree_drawn_at(state) == [up],
     );
     let Picking::Picked(_) = click(&mut state, up) else {
         panic!("the click in the new world picked nothing");
@@ -435,8 +433,8 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
         back.picked().expect("still selected").position,
         Vec3::from(TREE_AT)
     );
-    until(&mut state, "the tree drawn where it stood", |_| {
-        tree_drawn_at() == [TREE_AT]
+    until(&mut state, "the tree drawn where it stood", |state| {
+        tree_drawn_at(state) == [TREE_AT]
     });
 
     // Its document closed, the map is drawn as the build has it and no document is followed.
@@ -445,7 +443,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     until(
         &mut state,
         "the tree drawn where it was moved again",
-        |_| tree_drawn_at() == [up],
+        |state| tree_drawn_at(state) == [up],
     );
     let revision = match state.document(doc).map(|d| &d.payload) {
         Some(DocPayload::Meta(meta)) => meta.revision(),
@@ -460,8 +458,8 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     assert_eq!(tree_position(&state, doc), Value::Vec3(up));
     assert_eq!(tree_member(&state, doc, SCALE_Z), stated);
     let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
-    until(&mut state, "the tree drawn turned", |_| {
-        tree_rows().is_some_and(|rows| near(rows[1][0], 1.0) && near(rows[0][1], -1.0))
+    until(&mut state, "the tree drawn turned", |state| {
+        tree_rows(state).is_some_and(|rows| near(rows[1][0], 1.0) && near(rows[0][1], -1.0))
     });
 
     // Scaled twice across and three times up: the two scales alone change, and it is drawn so along its turned axes.
@@ -470,8 +468,8 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     assert_eq!(tree_member(&state, doc, SCALE_Z), Value::Float(3.0));
     assert_eq!(tree_member(&state, doc, ROTATION), stored);
     assert_eq!(history(&state), Some(format!("Scaled 0x{TREE:016X}")));
-    until(&mut state, "the tree drawn scaled", |_| {
-        tree_rows().is_some_and(|rows| {
+    until(&mut state, "the tree drawn scaled", |state| {
+        tree_rows(state).is_some_and(|rows| {
             near(rows[1][0], 2.0) && near(rows[0][1], -2.0) && near(rows[2][2], 3.0)
         })
     });
@@ -512,7 +510,7 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     until(
         &mut state,
         "the tree drawn as the other document has it",
-        |_| tree_drawn_at() == [aside],
+        |state| tree_drawn_at(state) == [aside],
     );
 
     state.close_document(again);

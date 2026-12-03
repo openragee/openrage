@@ -480,7 +480,7 @@ pub(super) fn draw_scan_origin(ui: &mut egui::Ui, state: &AppState, doc_id: Docu
     let Some(path) = state.document(doc_id).and_then(|d| d.path.as_deref()) else {
         return;
     };
-    let Some((find, loose)) = crate::state::rpf9_scan::scan_origin(path) else {
+    let Some((find, loose)) = crate::state::rpf9_scan::scan_origin(&state.gta6.rpf9, path) else {
         return;
     };
     // A body opened from a tree's row names the row; only one a scan with no key found says scan.

@@ -17,6 +17,7 @@ use or_job::{Cancel, Progress};
 use crate::state::document::{DocPayload, HexDocument, MetaDocument};
 use crate::state::extract_job::{run_extraction, ExtractItem, OnClash};
 use crate::state::jobs::{file_name, JobKind, RunningJob};
+use crate::state::rpf::Rpf9Session;
 use crate::state::rpf9_counted_names::counted_scan;
 use crate::state::rpf9_kept::Kept;
 
@@ -110,6 +111,7 @@ pub struct Rpf9ScanDocument {
     list: Mutex<ListFilter>,
     /// Where the scan is kept once it has read the whole archive; `None` for a nested archive's.
     kept: Option<Kept>,
+    rpf9: Rpf9Session,
 }
 
 impl Rpf9ScanDocument {
@@ -128,19 +130,39 @@ impl Rpf9ScanDocument {
             return Ok(None);
         };
         let kept = Kept::of(path, &meta);
-        Ok(Some(Self::scanned(path, header, meta.len(), 0, kept)))
+        Ok(Some(Self::scanned(
+            Rpf9Session::default(),
+            path,
+            header,
+            meta.len(),
+            0,
+            kept,
+        )))
     }
 
     /// The archive nested at `offset` of the file at `path`, with `header`, its scan started from
     /// its header and ending at the names the scan places after its last entry.
-    pub fn open_nested(path: &Path, offset: u64, header: Rpf9Header) -> Result<Self, String> {
+    pub(crate) fn open_nested(
+        rpf9: Rpf9Session,
+        path: &Path,
+        offset: u64,
+        header: Rpf9Header,
+    ) -> Result<Self, String> {
         let file_len = std::fs::metadata(path)
             .map_err(|e| format!("{}: {e}", path.display()))?
             .len();
-        Ok(Self::scanned(path, Some(header), file_len, offset, None))
+        Ok(Self::scanned(
+            rpf9,
+            path,
+            Some(header),
+            file_len,
+            offset,
+            None,
+        ))
     }
 
     fn scanned(
+        rpf9: Rpf9Session,
         path: &Path,
         header: Option<Rpf9Header>,
         file_len: u64,
@@ -163,6 +185,7 @@ impl Rpf9ScanDocument {
             effects: Mutex::default(),
             list: Mutex::default(),
             kept,
+            rpf9,
         };
         doc.work();
         doc
@@ -178,6 +201,7 @@ impl Rpf9ScanDocument {
         );
         let (path, start, file_len) = (self.path.clone(), self.start, self.file_len);
         let kept = self.kept.clone();
+        let rpf9 = self.rpf9.clone();
         std::thread::spawn(move || {
             let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let reading_kept = lock(&found).reading_kept;
@@ -188,7 +212,7 @@ impl Rpf9ScanDocument {
                     }
                     lock(&found).reading_kept = false;
                 }
-                let ended = counted_scan(&path, start, file_len, &found, &cancel, &progress)
+                let ended = counted_scan(&rpf9, &path, start, file_len, &found, &cancel, &progress)
                     .unwrap_or_else(Ended::Failed);
                 if let (Ended::Whole, Some(kept)) = (&ended, &kept) {
                     if let Err(error) = kept.keep(&found) {
@@ -393,7 +417,7 @@ pub use view::{view_of, View};
 
 pub(crate) mod rpf9_table;
 
-mod ciphered;
+pub(crate) mod ciphered;
 #[cfg(test)]
 pub(crate) use ciphered::decipher_entry;
 use ciphered::{ciphered_payload, take_ciphered};
@@ -462,21 +486,23 @@ pub(in crate::state) fn read_body(
     offset: u64,
 ) -> Result<DocPayload, String> {
     // A body opened anew holds none of the edits a closed document of it kept, through either door.
-    crate::state::gta6_gltf_import::forget(path);
+    crate::state::gta6_gltf_import::forget(&gta6.drawable, path);
     crate::state::gta6_embedded_edit::forget(&gta6.textures, path);
     crate::state::gta6_modding::model_replace::forget(&gta6.modding, path);
     // A content-ciphered entry the archive explorer opened left a decrypt request here, keyed by
     // this synthetic path; the decipher runs on this worker, not the UI thread. The clear reader
     // below reads only bytes stored in the clear.
-    if let Some(req) = take_ciphered(path) {
+    if let Some(req) = take_ciphered(&gta6.rpf9, path) {
         return ciphered_payload(gta6, path, archive, req);
     }
     // A clear row the archive's tree opened is read by its table, under the kind its start names.
-    if let Some(read) = crate::state::rpf_archive_open::tree_open::read(path, archive, offset) {
+    if let Some(read) =
+        crate::state::rpf_archive_open::tree_open::read(&gta6.rpf9, path, archive, offset)
+    {
         use crate::state::rpf_archive_open::tree_open::TableRead;
         return match read? {
             TableRead::Body(find, bytes) => {
-                origins().insert(path.to_path_buf(), (find, false));
+                origins(&gta6.rpf9).insert(path.to_path_buf(), (find, false));
                 body_payload(gta6, path, archive, find, bytes)
             }
             TableRead::Plain(payload) => Ok(payload),
@@ -485,7 +511,7 @@ pub(in crate::state) fn read_body(
     let file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let (find, bytes) = match read_rpf9_body(&file, offset, BODY_LIMIT) {
         Err(Rpf9ScanError::ExtentNotKnown { .. }) if offset > 0 => {
-            return nested(archive, &file, offset)
+            return nested(&gta6.rpf9, archive, &file, offset)
         }
         // A first entry whose end is not stated ends where its list's next row starts.
         Err(e) => {
@@ -499,7 +525,7 @@ pub(in crate::state) fn read_body(
             ) {
                 Some(opened) => {
                     let (find, hex) = opened?;
-                    origins().insert(path.to_path_buf(), (find, false));
+                    origins(&gta6.rpf9).insert(path.to_path_buf(), (find, false));
                     return Ok(DocPayload::Hex(hex));
                 }
                 None => return Err(e.to_string()),
@@ -507,12 +533,17 @@ pub(in crate::state) fn read_body(
         }
         Ok(read) => read,
     };
-    origins().insert(path.to_path_buf(), (find, path == archive));
+    origins(&gta6.rpf9).insert(path.to_path_buf(), (find, path == archive));
     body_payload(gta6, path, archive, find, bytes)
 }
 
 /// The archive nested at `offset` of `file`, the file at `archive`, as a scan of its own.
-fn nested(archive: &Path, mut file: &File, offset: u64) -> Result<DocPayload, String> {
+fn nested(
+    rpf9: &Rpf9Session,
+    archive: &Path,
+    mut file: &File,
+    offset: u64,
+) -> Result<DocPayload, String> {
     let at = |e: std::io::Error| format!("{}: {e}", archive.display());
     file.seek(SeekFrom::Start(offset)).map_err(at)?;
     let mut head = Vec::with_capacity(RPF9_HEADER_SIZE);
@@ -520,43 +551,46 @@ fn nested(archive: &Path, mut file: &File, offset: u64) -> Result<DocPayload, St
         .read_to_end(&mut head)
         .map_err(at)?;
     let header = Rpf9Header::parse(&head).map_err(|e| e.to_string())?;
-    let scan = Rpf9ScanDocument::open_nested(archive, offset, header)?;
+    let scan = Rpf9ScanDocument::open_nested(rpf9.clone(), archive, offset, header)?;
     Ok(DocPayload::Rpf9(Arc::new(scan)))
 }
 
+type OriginsMap = BTreeMap<PathBuf, (Rpf9ScanFind, bool)>;
+
 /// What the scan found of each body opened from its list, by the path [`body_path`] made, read
 /// when it opened, and whether the body is a file of its own.
-// ponytail: one map for the whole app, which no close empties; a find is a few dozen bytes.
-static ORIGINS: Mutex<BTreeMap<PathBuf, (Rpf9ScanFind, bool)>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct OriginsCache(Arc<Mutex<OriginsMap>>);
 
-fn origins() -> MutexGuard<'static, BTreeMap<PathBuf, (Rpf9ScanFind, bool)>> {
-    (ORIGINS.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
+fn origins(rpf9: &Rpf9Session) -> MutexGuard<'_, OriginsMap> {
+    (rpf9.origins.0.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The find the body at `path` was read from once it has opened, and whether it is a file of its own.
-pub(crate) fn scan_origin(path: &Path) -> Option<(Rpf9ScanFind, bool)> {
-    origins().get(path).copied()
+pub(crate) fn scan_origin(rpf9: &Rpf9Session, path: &Path) -> Option<(Rpf9ScanFind, bool)> {
+    origins(rpf9).get(path).copied()
 }
 
 /// Whether the document at `path` is a body read from a GTA VI archive.
-pub(crate) fn from_gta_vi(path: Option<&Path>) -> bool {
-    path.is_some_and(|p| scan_origin(p).is_some())
+pub(crate) fn from_gta_vi(rpf9: &Rpf9Session, path: Option<&Path>) -> bool {
+    path.is_some_and(|p| scan_origin(rpf9, p).is_some())
 }
 
 /// Whether the body at `path` opened as the lines OpenRage writes of what its reader reads.
-pub(crate) fn opened_as_facts(path: &Path) -> bool {
-    scan_origin(path).is_some_and(|(find, _)| matches!(view_of(&find), Ok(View::Facts(_))))
+pub(crate) fn opened_as_facts(rpf9: &Rpf9Session, path: &Path) -> bool {
+    scan_origin(rpf9, path).is_some_and(|(find, _)| matches!(view_of(&find), Ok(View::Facts(_))))
 }
 
 /// Whether the body at `path` opened as text it stores, which an edit can be written back as.
-pub(crate) fn opened_as_text(path: &Path) -> bool {
-    scan_origin(path).is_some_and(|(find, _)| matches!(view_of(&find), Ok(View::Xml | View::Text)))
+pub(crate) fn opened_as_text(rpf9: &Rpf9Session, path: &Path) -> bool {
+    scan_origin(rpf9, path)
+        .is_some_and(|(find, _)| matches!(view_of(&find), Ok(View::Xml | View::Text)))
 }
 
 /// Whether the Text panel keeps `doc` from edits: a scanned body takes them only as its own text.
-pub(crate) fn text_takes_no_edit(doc: &crate::state::Document) -> bool {
+pub(crate) fn text_takes_no_edit(rpf9: &Rpf9Session, doc: &crate::state::Document) -> bool {
     doc.read_only.is_some_and(|why| {
-        why != READ_ONLY_BODY || !doc.path.as_deref().is_some_and(opened_as_text)
+        why != READ_ONLY_BODY || !doc.path.as_deref().is_some_and(|p| opened_as_text(rpf9, p))
     })
 }
 
@@ -602,7 +636,7 @@ fn animation(find: &Rpf9ScanFind, bytes: &[u8]) -> Result<DocPayload, String> {
 
 /// A headerless resource through GTA VI's RBM reader, from `bytes`, a read of `resource`.
 fn headerless(
-    install: &crate::state::gta6::install::InstallSession,
+    gta6: &crate::state::gta6::session::Gta6Session,
     path: &Path,
     resource: &Rpf9Resource,
     bytes: &[u8],
@@ -611,15 +645,16 @@ fn headerless(
         return Err(tr!("This body starts with four zero bytes but has no 0DRP at 0x10, so what it is and which reader fits it are not known.").to_string());
     }
     let (virtual_section, physical) = resource.sections(bytes);
-    let map = crate::state::gta6_map::keep(path, virtual_section, physical);
-    crate::state::gta6_world::keep(path, virtual_section, physical);
+    let map = crate::state::gta6_map::keep(&gta6.world, path, virtual_section, physical);
+    crate::state::gta6_world::keep(gta6, path, virtual_section, physical);
     let why = |e: String| {
         tr!(
             "GTA VI's RBM reader does not read this body's two sections: {e}",
             e = e
         )
     };
-    match MetaDocument::from_gta_vi_headerless_with(virtual_section, physical, install.clone()) {
+    match MetaDocument::from_gta_vi_headerless_with(virtual_section, physical, gta6.install.clone())
+    {
         Ok(doc) => Ok(DocPayload::Meta(doc)),
         // The map reader needs the tables alone, so the Map screen shows a map whose tree is not read.
         Err(e) if map => {
@@ -716,13 +751,18 @@ impl crate::state::AppState {
         match view {
             // A nested archive's list is where its bodies open from, so its tab is kept.
             Ok(View::Archive) => {
-                crate::state::rpf9_counted_names::remember(&scan.path, &scan.found(), find.offset);
+                crate::state::rpf9_counted_names::remember(
+                    &self.gta6.rpf9,
+                    &scan.path,
+                    &scan.found(),
+                    find.offset,
+                );
                 self.load_file(body_path(&scan.path, find.offset, View::Archive))
             }
             Ok(view) => {
                 // An effect container's effects are learned as a job of its own, with a Stop.
                 if matches!(view, View::Effects) {
-                    scan.read_effects(self.gta6.bodies.clone(), *find);
+                    scan.read_effects(self.gta6.clone(), *find);
                     self.show_info_toast(tr!("Its effects are read in the background, and a GTA VI drawable then names its shaders and their parameters by them."));
                 }
                 let path = body_path(&scan.path, find.offset, view);
@@ -874,11 +914,11 @@ impl Rpf9ScanDocument {
     /// Read the effects of the `SGD5` container `find` on a worker, in place of any read before it.
     pub(in crate::state) fn read_effects(
         &self,
-        bodies: crate::state::gta6::bodies::BodiesSession,
+        gta6: crate::state::gta6::session::Gta6Session,
         find: Rpf9ScanFind,
     ) {
         *self.effects() = Some(crate::state::gta6_effects::EffectsRead::start(
-            bodies, &self.path, find, BODY_LIMIT,
+            gta6, &self.path, find, BODY_LIMIT,
         ));
     }
 
@@ -909,19 +949,19 @@ impl Rpf9ScanDocument {
 }
 
 type Skeleton = or_io::gta6::headerless::Skeleton;
+type SkeletonsMap = BTreeMap<PathBuf, Result<Skeleton, String>>;
 
 /// What each scanned drawable or fragment opened says of its skeleton, read on the load's worker.
-// ponytail: one map for the whole app, which no close empties; skeletons are small.
-static SKELETONS: Mutex<BTreeMap<PathBuf, Result<Skeleton, String>>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct SkeletonsCache(Arc<Mutex<SkeletonsMap>>);
 
-pub(in crate::state) fn skeletons(
-) -> MutexGuard<'static, BTreeMap<PathBuf, Result<Skeleton, String>>> {
-    (SKELETONS.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
+pub(in crate::state) fn skeletons(rpf9: &Rpf9Session) -> MutexGuard<'_, SkeletonsMap> {
+    (rpf9.skeletons.0.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The skeleton of the scanned drawable or fragment a path [`body_path`] made names, read when it opened.
-pub(crate) fn scanned_skeleton(path: &Path) -> Result<Skeleton, String> {
-    skeletons().get(path).cloned().unwrap_or_else(|| {
+pub(crate) fn scanned_skeleton(rpf9: &Rpf9Session, path: &Path) -> Result<Skeleton, String> {
+    skeletons(rpf9).get(path).cloned().unwrap_or_else(|| {
         Err(tr!("This document is no drawable or fragment found by a scan of a GTA VI archive, so it holds no GTA VI skeleton.").to_string())
     })
 }

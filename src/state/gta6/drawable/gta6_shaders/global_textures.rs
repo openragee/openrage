@@ -24,13 +24,23 @@ const BODY_LIMIT: u64 = 1 << 30;
 pub(crate) type Slices = Arc<Volume>;
 
 type Slot = Arc<Mutex<Option<Option<Slices>>>>;
+type GlobalTexturesMap = BTreeMap<(PathBuf, u32), Slot>;
 
-static READ: Mutex<BTreeMap<(PathBuf, u32), Slot>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct GlobalTexturesCache(Arc<Mutex<GlobalTexturesMap>>);
 
 /// The texture whose name hashes to `name` in the archive under `root`: `Err` while a worker reads
 /// it, which the first ask starts; `None` where no dictionary of the archive holds it.
-pub(crate) fn under(root: &Path, name: u32) -> Result<Option<Slices>, ()> {
-    let mut read = READ.lock().unwrap_or_else(|p| p.into_inner());
+pub(crate) fn under(
+    drawable: &crate::state::gta6::drawable::DrawableSession,
+    root: &Path,
+    name: u32,
+) -> Result<Option<Slices>, ()> {
+    let mut read = drawable
+        .global_textures
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     let key = (root.to_path_buf(), name);
     if let Some(slot) = read.get(&key) {
         return slot
@@ -69,7 +79,7 @@ pub(crate) fn under(root: &Path, name: u32) -> Result<Option<Slices>, ()> {
 pub(crate) fn worn(state: &crate::state::AppState, name: u32) -> Result<Option<Slices>, ()> {
     let doc = state.active_document().ok_or(())?;
     match crate::state::gta6_texture_index::root_of(state, doc) {
-        Some(root) => under(&root, name),
+        Some(root) => under(&state.gta6.drawable, &root, name),
         None => Ok(None),
     }
 }

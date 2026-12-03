@@ -33,7 +33,7 @@ impl Gta6Export {
         let path = document.path.as_deref();
         let skeleton = match &**body {
             Resource::Drawable(_) | Resource::DrawableWithBound(_) => {
-                crate::state::rpf9_scan::scanned_skeleton(path?).ok()
+                crate::state::rpf9_scan::scanned_skeleton(&state.gta6.rpf9, path?).ok()
             }
             // A dictionary's entry is skinned to the skeleton it holds itself, where it holds one.
             Resource::Dictionary(_) => {

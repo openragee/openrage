@@ -217,11 +217,11 @@ pub(super) fn parse_payload_from_path(
     // ⚠ Before the whole read: a GTA VI archive can be tens of gigabytes, and is scanned instead, as is the tab of one read again.
     if matches!(kind, DocumentKind::Rpf | DocumentKind::Rpf9) {
         // Where a key opens its table it is the tree every archive opens as, and no scan runs.
-        if let Some(tree) = super::rpf_archive_open::gta6_tree(path) {
+        if let Some(tree) = super::rpf_archive_open::gta6_tree(&gta6.rpf9, path) {
             return Ok((tree, None));
         }
         // Else its scan lists it, and a toast says why.
-        super::rpf9_scan::rpf9_table::offer(path);
+        super::rpf9_scan::rpf9_table::offer(&gta6.rpf9, path);
         if let Some(scan) = super::rpf9_scan::Rpf9ScanDocument::open(path)? {
             return Ok((DocPayload::Rpf9(Arc::new(scan)), None));
         }
@@ -293,6 +293,7 @@ pub(super) fn parse_payload_with(
             return Ok(DocPayload::Meta(document::MetaDocument::from_bytes_with(
                 data.to_vec(),
                 gta6.install.clone(),
+                gta6.rpf9.clone(),
             )));
         }
     }
@@ -376,6 +377,7 @@ pub(super) fn parse_payload_with(
         DocumentKind::Meta => Ok(DocPayload::Meta(document::MetaDocument::from_bytes_with(
             data.to_vec(),
             gta6.install.clone(),
+            gta6.rpf9.clone(),
         ))),
         DocumentKind::Hex | DocumentKind::Gta6Save if gta6_save::is_save(data) => {
             gta6_save::open(&gta6.bodies, data)
@@ -425,6 +427,7 @@ pub(super) fn text_payload_with(
         DocumentKind::Meta => DocPayload::Meta(document::MetaDocument::from_bytes_with(
             data,
             gta6.install.clone(),
+            gta6.rpf9.clone(),
         )),
         _ => text_or_hex(path, data),
     }
@@ -488,10 +491,10 @@ pub(super) fn serialize_payload(
             None => serialize_archive_records(v.session.file_records()?, rpf_mode, crypto),
         },
         DocPayload::Text(t) => Ok(t.encode()),
-        DocPayload::Meta(m) => {
-            super::gta6_meta_save::meta_bytes(m, || super::rpf9_scan::rpf9_table::keys().ok())
-                .map_err(|e| format!("meta serialize: {e}"))
-        }
+        DocPayload::Meta(m) => super::gta6_meta_save::meta_bytes(m, || {
+            super::rpf9_scan::rpf9_table::keys(&m.rpf9).ok()
+        })
+        .map_err(|e| format!("meta serialize: {e}")),
         DocPayload::Hex(_) => Err(READ_ONLY_HEX.to_string()),
         DocPayload::Ttpf(ttpf) => ttpf.save(),
         DocPayload::Rpf9(_) => Err(crate::i18n::tr(READ_ONLY_RPF9).to_string()),

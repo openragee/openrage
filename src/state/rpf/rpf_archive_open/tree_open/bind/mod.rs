@@ -3,13 +3,14 @@
 //! writes a file.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::container::rpf::BodyForm;
 
 use crate::state::document::DocumentId;
 use crate::state::extract_job::ExtractItem;
 use crate::state::gta6_resource_save::EditedSave;
+use crate::state::rpf::Rpf9Session;
 use crate::state::{AppState, DocPayload, Document, RpfEntryBinding};
 
 /// A save into a row that ended on its worker: the document and its path, the edit it was at, the
@@ -25,12 +26,12 @@ type Ended = (
 /// What makes a row's new body on the save's worker.
 type Body = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
 
-// ponytail: one list for the process, taken by the next poll of the app holding the document; two
-// saves of one document in flight land in the order they end, add a per-document epoch if that bites.
-static ENDED: Mutex<Vec<Ended>> = Mutex::new(Vec::new());
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct TreeBindCache(Arc<Mutex<Vec<Ended>>>);
 
-fn ended() -> MutexGuard<'static, Vec<Ended>> {
-    ENDED
+fn ended(rpf9: &Rpf9Session) -> MutexGuard<'_, Vec<Ended>> {
+    rpf9.tree_bind
+        .0
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -46,9 +47,10 @@ fn row_body(
             // A metadata body's text is parsed and written on the worker, never on the UI thread;
             // a form edit reaches the text there too, so the row holds what the Text view shows.
             let mut meta = meta.clone();
+            let rpf9 = gta6.rpf9.clone();
             return Ok(Box::new(move || {
                 meta.ensure_text_current();
-                let keys = || crate::state::rpf9_scan::rpf9_table::keys().ok();
+                let keys = || crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok();
                 crate::state::gta6_meta_save::meta_bytes(&meta, keys)
             }));
         }
@@ -66,7 +68,8 @@ fn row_item(
         // An edited text body is stored in the encoding and line endings it was read with.
         DocPayload::Text(text)
             if doc.dirty
-                && (doc.path.as_deref()).is_some_and(crate::state::rpf9_scan::opened_as_text) =>
+                && (doc.path.as_deref())
+                    .is_some_and(|p| crate::state::rpf9_scan::opened_as_text(&gta6.rpf9, p)) =>
         {
             return Ok(ExtractItem::bytes(name, text.encode()));
         }
@@ -108,9 +111,10 @@ impl AppState {
         match row_body(doc, &self.gta6) {
             Ok(body) => {
                 self.say_the_checksum_is_kept(doc_id);
+                let rpf9 = self.gta6.rpf9.clone();
                 std::thread::spawn(move || {
                     let body = body();
-                    ended().push((doc_id, path, at, row, body));
+                    ended(&rpf9).push((doc_id, path, at, row, body));
                 });
                 Some(true)
             }
@@ -125,7 +129,7 @@ impl AppState {
     /// and bind the document to the row.
     pub(in crate::state) fn poll_tree_row_saves(&mut self) {
         let done: Vec<Ended> = {
-            let mut list = ended();
+            let mut list = ended(&self.gta6.rpf9);
             let (mine, rest) =
                 std::mem::take(&mut *list)
                     .into_iter()

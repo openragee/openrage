@@ -153,14 +153,13 @@ pub struct Document {
     decoded_bytes: usize,
     rebuild: image::Rebuild,
     pub history: super::EditHistory,
+    rpf9: Option<crate::state::rpf::Rpf9Session>,
 }
 
 impl Document {
     pub fn new(id: DocumentId, path: Option<PathBuf>, payload: DocPayload) -> Self {
-        let shown = path
-            .as_deref()
-            .and_then(super::rpf_archive_open::tree_open::shown);
-        let name = (shown.as_ref().or(path.as_ref()))
+        let name = path
+            .as_ref()
             .and_then(|p| p.file_stem().and_then(|s| s.to_str()))
             .unwrap_or(tr!("Untitled"))
             .to_string();
@@ -183,7 +182,27 @@ impl Document {
             decoded_bytes: 0,
             rebuild: Default::default(),
             history: Default::default(),
+            rpf9: None,
         }
+    }
+
+    /// Attach the owning app's RPF9 session so tree-opened documents show their tree path and name.
+    pub(in crate::state) fn with_rpf9(mut self, rpf9: crate::state::rpf::Rpf9Session) -> Self {
+        if let Some(shown) = self
+            .path
+            .as_deref()
+            .and_then(|p| super::rpf_archive_open::tree_open::shown(&rpf9, p))
+        {
+            if let Some(stem) = shown.file_stem().and_then(|s| s.to_str()) {
+                self.name = stem.to_string();
+            }
+        }
+        self.rpf9 = Some(rpf9);
+        self
+    }
+
+    pub(crate) fn rpf9_session(&self) -> Option<&crate::state::rpf::Rpf9Session> {
+        self.rpf9.as_ref()
     }
 
     pub fn kind(&self) -> DocumentKind {
@@ -397,7 +416,11 @@ impl Document {
 
     /// Its file's name, extension included, or its name while it has no file.
     pub fn file_name(&self) -> String {
-        let shown = (self.path.as_deref()).and_then(super::rpf_archive_open::tree_open::shown);
+        let shown = self.rpf9.as_ref().and_then(|rpf9| {
+            self.path
+                .as_deref()
+                .and_then(|p| super::rpf_archive_open::tree_open::shown(rpf9, p))
+        });
         (shown.as_deref().or(self.path.as_deref()))
             .and_then(Path::file_name)
             .map_or_else(|| self.name.clone(), |n| n.to_string_lossy().into_owned())

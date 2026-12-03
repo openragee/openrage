@@ -10,17 +10,18 @@ pub(crate) type Wheel = (String, u32, [f32; 4], f32, [u8; 3]);
 /// Each of `wheels` as a part on its bone of `doc`'s skeleton at bind, its model read by `read`;
 /// a wheel whose bone the skeleton lacks, or whose model does not read, is left out.
 pub(crate) fn wheel_parts(
+    rpf9: &crate::state::rpf::Rpf9Session,
     doc: &crate::state::Document,
     wheels: &[Wheel],
     read: &dyn Fn(&str) -> Option<Resource>,
 ) -> Vec<Part> {
-    let skeleton =
-        (doc.path.as_deref()).and_then(|path| crate::state::rpf9_scan::scanned_skeleton(path).ok());
+    let skeleton = (doc.path.as_deref())
+        .and_then(|path| crate::state::rpf9_scan::scanned_skeleton(rpf9, path).ok());
     let Some(skeleton) = skeleton else {
         return Vec::new();
     };
     let world = or_anim::gta6::skeleton(&skeleton).bind_world;
-    let sizes = wheel_sizes(doc);
+    let sizes = wheel_sizes(rpf9, doc);
     let read: Vec<Option<Resource>> = wheels.iter().map(|(model, ..)| read(model)).collect();
     // A wheel's models are made one across and are sized by their tyre: its radius to the
     // radius the vehicle states for the bone, its width along the axle, which is the models' x,
@@ -60,7 +61,10 @@ pub(crate) fn wheel_parts(
 /// The radius and the width the bound of each wheel of `doc` states, by its bone's hash: a
 /// disc's radius and twice its margin, a cylinder's radius and height, a frustum's wider radius
 /// and height. A bone with several keeps the widest across.
-fn wheel_sizes(doc: &crate::state::Document) -> std::collections::HashMap<u32, (f32, f32)> {
+fn wheel_sizes(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    doc: &crate::state::Document,
+) -> std::collections::HashMap<u32, (f32, f32)> {
     use or_io::gta6::headerless::ChildBound;
     let mut sizes = std::collections::HashMap::new();
     let DocPayload::Gta6Drawable(resource) = &doc.payload else {
@@ -96,7 +100,8 @@ fn wheel_sizes(doc: &crate::state::Document) -> std::collections::HashMap<u32, (
         Some((bone, size(bound)?))
     });
     for (bone, (radius, width)) in of_bones.chain(of_children) {
-        let wheel = (fragment_bone_name(doc, bone)).is_some_and(|name| name.starts_with("wheel"));
+        let wheel =
+            (fragment_bone_name(rpf9, doc, bone)).is_some_and(|name| name.starts_with("wheel"));
         let kept: &mut (f32, f32) = sizes.entry(bone).or_insert((0.0, 0.0));
         if wheel && radius > kept.0 && width > 0.0 {
             *kept = (radius, width);
@@ -107,8 +112,12 @@ fn wheel_sizes(doc: &crate::state::Document) -> std::collections::HashMap<u32, (
 }
 
 /// The name of the bone of `doc`'s skeleton whose hash is `hash`.
-fn fragment_bone_name(doc: &crate::state::Document, hash: u32) -> Option<String> {
-    let skeleton = crate::state::rpf9_scan::scanned_skeleton(doc.path.as_deref()?).ok()?;
+fn fragment_bone_name(
+    rpf9: &crate::state::rpf::Rpf9Session,
+    doc: &crate::state::Document,
+    hash: u32,
+) -> Option<String> {
+    let skeleton = crate::state::rpf9_scan::scanned_skeleton(rpf9, doc.path.as_deref()?).ok()?;
     let bone = skeleton.bones.iter().find(|bone| bone.hash == hash)?;
     Some(bone.name.to_ascii_lowercase())
 }
@@ -136,8 +145,8 @@ pub(crate) fn wheels(
     wheels: &[Wheel],
     read: &dyn Fn(&str) -> Option<Resource>,
 ) -> Vec<MeshUpload> {
-    let skeleton =
-        (doc.path.as_deref()).and_then(|path| crate::state::rpf9_scan::scanned_skeleton(path).ok());
+    let skeleton = (doc.path.as_deref())
+        .and_then(|path| crate::state::rpf9_scan::scanned_skeleton(&state.gta6.rpf9, path).ok());
     let Some(skeleton) = skeleton else {
         return Vec::new();
     };

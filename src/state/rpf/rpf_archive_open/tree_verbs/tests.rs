@@ -420,7 +420,8 @@ fn a_small_clear_row_of_a_real_archive_replaced_into_a_copy_reads_back() {
         let edits = tree_edits(&tree.session).expect("the tree's edits");
         let dir = tempfile::tempdir().expect("a scratch directory");
         let out = dir.path().join("copy.rpf");
-        write_tree(path, &edits, &out, &keys).expect("the copy is written");
+        write_tree(&Rpf9Session::default(), path, &edits, &out, &keys)
+            .expect("the copy is written");
         let mut copy = File::open(&out).expect("the copy");
         let mount = Gta6Mount::open_root(&mut copy, &keys).expect("the copy opens");
         let entry = (mount.archive.entries.iter())

@@ -22,7 +22,7 @@ pub(super) fn draw(
     let shown = match ui.data(|d| d.get_temp::<Cached>(id)) {
         Some((s, shown)) if s == stamp => shown,
         _ => {
-            let shown = selected_rows(&state.gta6.anim, doc, sel).map(Arc::new);
+            let shown = selected_rows(&state.gta6, doc, sel).map(Arc::new);
             ui.data_mut(|d| d.insert_temp(id, (stamp, shown.clone())));
             shown
         }

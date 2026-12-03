@@ -225,7 +225,7 @@ impl AppState {
             };
         }
         let path = self.active_document()?.path.clone()?;
-        match super::opened_map(&path) {
+        match super::opened_map(&self.gta6.world, &path) {
             Some(Ok(body)) if matches!(*body, MapBody::Types(_)) => Some((path, None)),
             _ => None,
         }

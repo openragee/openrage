@@ -26,8 +26,8 @@ struct Held {
     read: Vec<(PathBuf, Read)>,
 }
 
-// ponytail: read again each session, about a second; kept beside the effects if it shows.
-static HELD: Mutex<Option<Held>> = Mutex::new(None);
+#[derive(Clone, Default)]
+pub(in crate::state::gta6::drawable) struct TimecycleCache(Arc<Mutex<Option<Held>>>);
 
 /// The install's folder where one is set, else the folder above the active document that holds
 /// the archive.
@@ -65,7 +65,13 @@ fn read(archive: &Path) -> Result<TimecycleData, String> {
 /// them; `None` before, and where no install is found or it states none.
 pub(crate) fn timecycle(state: &AppState) -> Option<Arc<TimecycleData>> {
     let document = state.active_document().and_then(|d| d.path.clone());
-    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+    let mut held = state
+        .gta6
+        .drawable
+        .timecycle
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     let held = held.get_or_insert_with(Held::default);
     if held.asked.as_ref().map(|(of, _)| of) != Some(&document) {
         let archive = archive_of(state, document.as_deref());

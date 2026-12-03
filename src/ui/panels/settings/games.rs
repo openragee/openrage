@@ -76,7 +76,9 @@ fn draw_game_row(ui: &mut egui::Ui, state: &mut AppState, game: Game) {
                 ui.colored_label(theme::SUCCESS, tr!("(active)"));
             }
             if crate::state::gta_vi::read_by_scan(game) {
-                let keys = crate::state::rpf9_scan::rpf9_table::gta6_keys_held::gta6_keys();
+                let keys = crate::state::rpf9_scan::rpf9_table::gta6_keys_held::gta6_keys(
+                    &state.gta6.rpf9,
+                );
                 if keys == crate::state::rpf9_scan::rpf9_table::gta6_keys_held::Gta6Keys::Asking {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(200));

@@ -299,7 +299,7 @@ fn kind_of(
             "particles"
         }
         DocPayload::Meta(meta) => {
-            if let Some(Ok(body)) = crate::state::gta6_map::opened_map(path) {
+            if let Some(Ok(body)) = crate::state::gta6_map::opened_map(&gta6.world, path) {
                 return Some(match &*body {
                     MapBody::Data(_) => "map data",
                     MapBody::Types(_) => "map types",
@@ -814,7 +814,8 @@ fn kept(census: &[Walked], settled: &HashSet<Kind>) -> HashSet<usize> {
 fn every_kind_the_app_edits_saved_through_its_tree_row_of_the_build_plans_patched_or_says_why() {
     let began = Instant::now();
     let build = (std::env::var_os(BUILD_ENV).map(PathBuf::from)).filter(|p| p.is_dir());
-    let keys = (build.as_ref()).and_then(|_| crate::state::rpf9_scan::rpf9_table::keys().ok());
+    let rpf9 = crate::state::rpf::Rpf9Session::default();
+    let keys = (build.as_ref()).and_then(|_| crate::state::rpf9_scan::rpf9_table::keys(&rpf9).ok());
     let (Some(build), Some(keys)) = (build, keys) else {
         or_test_support::skip_install(WHAT, format_args!("set OPENRAGE_GTA6_KEYS and {BUILD_ENV}"));
         return;

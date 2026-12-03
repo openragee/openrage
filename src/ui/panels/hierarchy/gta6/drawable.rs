@@ -42,7 +42,11 @@ fn outline_of<'a>(d: &'a Drawable, bones: Option<Vec<&'a str>>) -> DrawableOutli
 }
 
 /// The bone names of `doc`'s scanned skeleton, kept while its payload is the same.
-fn bone_names(ui: &egui::Ui, doc: &Document) -> Option<Arc<Vec<String>>> {
+fn bone_names(
+    ui: &egui::Ui,
+    rpf9: &crate::state::rpf::Rpf9Session,
+    doc: &Document,
+) -> Option<Arc<Vec<String>>> {
     let id = egui::Id::new(("gta6_outline_bones", doc.id));
     let epoch = doc.payload_epoch();
     type Kept = (u64, Option<Arc<Vec<String>>>);
@@ -51,7 +55,7 @@ fn bone_names(ui: &egui::Ui, doc: &Document) -> Option<Arc<Vec<String>>> {
             return names;
         }
     }
-    let skeleton = crate::state::rpf9_scan::scanned_skeleton(doc.path.as_deref()?).ok();
+    let skeleton = crate::state::rpf9_scan::scanned_skeleton(rpf9, doc.path.as_deref()?).ok();
     let names = skeleton.map(|s| Arc::new(s.bones.into_iter().map(|b| b.name).collect()));
     ui.data_mut(|d| d.insert_temp(id, (epoch, names.clone())));
     names
@@ -116,7 +120,7 @@ pub(crate) fn draw_gta6_drawable(ui: &mut egui::Ui, state: &mut AppState, doc_id
         return;
     };
     let resource = Arc::clone(resource);
-    let bones = bone_names(ui, doc);
+    let bones = bone_names(ui, &state.gta6.rpf9, doc);
     let drawable = match &*resource {
         Resource::Drawable(d) => d,
         Resource::DrawableWithBound(r) => &r.drawable,

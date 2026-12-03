@@ -4,19 +4,22 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_io::container::rpf::{rpf9_names_by_count_at, Rpf9BodyKind, Rpf9NamesByCount, Rpf9ScanFind};
 use or_job::{Cancel, Progress};
 
+use crate::state::rpf::Rpf9Session;
 use crate::state::rpf9_scan::{Ended, Found, Row, MAX_ROWS};
 
-/// The names each nested archive opened from its parent's list ends with, by archive and header.
-// ponytail: one map for the whole app, which no close empties; a find is a few dozen bytes.
-static NAMES: Mutex<BTreeMap<(PathBuf, u64), Rpf9ScanFind>> = Mutex::new(BTreeMap::new());
+type CountedNamesMap = BTreeMap<(PathBuf, u64), Rpf9ScanFind>;
 
-fn known() -> MutexGuard<'static, BTreeMap<(PathBuf, u64), Rpf9ScanFind>> {
-    (NAMES.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The names each nested archive opened from its parent's list ends with, by archive and header.
+#[derive(Clone, Default)]
+pub(in crate::state::rpf) struct CountedNamesCache(Arc<Mutex<CountedNamesMap>>);
+
+fn known(rpf9: &Rpf9Session) -> MutexGuard<'_, CountedNamesMap> {
+    (rpf9.counted_names.0.lock()).unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn lock(found: &Mutex<Found>) -> MutexGuard<'_, Found> {
@@ -26,20 +29,21 @@ fn lock(found: &Mutex<Found>) -> MutexGuard<'_, Found> {
 }
 
 /// Keep the names `found`, the list of `archive`, holds for the archive nested at `offset`.
-pub(in crate::state) fn remember(archive: &Path, found: &Found, offset: u64) {
+pub(in crate::state) fn remember(rpf9: &Rpf9Session, archive: &Path, found: &Found, offset: u64) {
     let own = Rpf9BodyKind::Names { archive: offset };
     let names = found.rows.iter().find_map(|row| match row {
         Row::Body(find) if find.kind == own => Some(**find),
         _ => None,
     });
     if let Some(names) = names {
-        known().insert((archive.to_path_buf(), offset), names);
+        known(rpf9).insert((archive.to_path_buf(), offset), names);
     }
 }
 
 /// The scan of `path` from `start`, with the names placed by count added once a whole file's
 /// scan ends; a nested archive whose names are known is scanned to them and ended there.
 pub(in crate::state) fn counted_scan(
+    rpf9: &Rpf9Session,
     path: &Path,
     start: u64,
     len: u64,
@@ -48,7 +52,7 @@ pub(in crate::state) fn counted_scan(
     progress: &Progress,
 ) -> Result<Ended, String> {
     let key = (path.to_path_buf(), start);
-    let names = known().get(&key).copied().filter(|_| start > 0);
+    let names = known(rpf9).get(&key).copied().filter(|_| start > 0);
     let Some(names) = names else {
         let ended = crate::state::rpf9_scan::scan(path, start, len, found, cancel, progress)?;
         if start == 0 && ended == Ended::Whole && !cancel.is_set() {

@@ -83,6 +83,7 @@ pub struct MetaDocument {
     /// The elements of a GTA VI data XML its library does not type, counted when its text is read.
     pub gta6_untyped_elements: usize,
     install: crate::state::gta6::install::InstallSession,
+    pub(crate) rpf9: crate::state::rpf::Rpf9Session,
 }
 
 /// GTA VI's library where `gta6` and one is installed, else the default.
@@ -92,24 +93,26 @@ fn library_for(gta6: bool) -> &'static or_io::meta::SchemaLibrary {
 }
 
 impl MetaDocument {
+    #[cfg(test)]
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
-        Self::from_bytes_with(bytes, Default::default())
+        Self::from_bytes_with(bytes, Default::default(), Default::default())
     }
 
     pub(crate) fn from_bytes_with(
         bytes: Vec<u8>,
         install: crate::state::gta6::install::InstallSession,
+        rpf9: crate::state::rpf::Rpf9Session,
     ) -> Self {
         use or_io::meta::binary::ContainerLayout;
         let parse_result = or_io::meta::MetaDocument::parse(meta_schema(), bytes.clone());
         let layout = parse_result.as_ref().ok().and_then(|d| d.layout.as_ref());
         let strings = match layout.map(|l| &l.container) {
             Some(ContainerLayout::Pso(p)) if p.is_table_form() || p.is_gta_vi() => {
-                DocumentStrings::of(&bytes, super::gta6_meta_strings::install_keys)
+                DocumentStrings::of(&bytes, || super::gta6_meta_strings::install_keys(&rpf9))
             }
             _ => DocumentStrings::default(),
         };
-        Self::from_parse(bytes, parse_result, strings, install)
+        Self::from_parse(bytes, parse_result, strings, install, rpf9)
     }
 
     /// GTA VI data XML `bytes` as `instance` read through GTA VI's library, which lacks `untyped`.
@@ -130,6 +133,7 @@ impl MetaDocument {
             bytes,
             Ok(parsed),
             DocumentStrings::default(),
+            Default::default(),
             Default::default(),
         );
         Self {
@@ -172,6 +176,7 @@ impl MetaDocument {
             Ok(parsed),
             DocumentStrings::default(),
             install,
+            Default::default(),
         ))
     }
 
@@ -180,6 +185,7 @@ impl MetaDocument {
         parse_result: or_io::meta::Result<or_io::meta::MetaDocument>,
         strings: DocumentStrings,
         install: crate::state::gta6::install::InstallSession,
+        rpf9: crate::state::rpf::Rpf9Session,
     ) -> Self {
         let (parsed, parse_error, source_format, layout) = match parse_result {
             Ok(parsed_doc) => (
@@ -227,6 +233,7 @@ impl MetaDocument {
             gta6_untyped: None,
             gta6_untyped_elements: 0,
             install,
+            rpf9,
         }
     }
 
@@ -251,6 +258,7 @@ impl MetaDocument {
             gta6_untyped: None,
             gta6_untyped_elements: 0,
             install: Default::default(),
+            rpf9: Default::default(),
         }
     }
 

@@ -446,7 +446,7 @@ impl AppState {
         if or_title::game::registry::detect(&folder).is_some() {
             self.decline_adoption(&folder);
         }
-        match gta_vi::plain_folder_note(&folder) {
+        match gta_vi::plain_folder_note(&self.gta6.rpf9, &folder) {
             Some((note, true)) => self.show_warning_toast(note),
             Some((note, false)) => self.show_info_toast(note),
             None => self.show_toast("Folder opened"),
@@ -677,7 +677,9 @@ impl AppState {
         resource: Option<Arc<document::ResourceImage>>,
     ) -> DocumentId {
         let id = self.alloc_doc_id();
-        let mut doc = Document::new(id, Some(path.clone()), payload).with_resource(resource);
+        let mut doc = Document::new(id, Some(path.clone()), payload)
+            .with_rpf9(self.gta6.rpf9.clone())
+            .with_resource(resource);
         doc.rpf_entry_binding = binding;
         if rpf9_scan::scanned_body(&path).is_some() {
             doc.read_only = Some(rpf9_scan::READ_ONLY_BODY);
@@ -699,7 +701,7 @@ impl AppState {
         // A dictionary opens on its first entry: the viewport draws an entry only while it is selected.
         let first_entry = selection_lookup::ydd_first_entry_hash(&doc.payload);
         self.documents.push(doc);
-        gta6_head::trim(&self.documents);
+        gta6_head::trim(&self.gta6.drawable, &self.documents);
         self.remember_where_the_front_document_is_seen(id);
         self.active_document = Some(id);
         self.hide_start_page();

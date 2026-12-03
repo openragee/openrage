@@ -44,7 +44,7 @@ pub(crate) fn open_and_wait(
     {
         Some(doc) => println!("  opened as {:?}", doc.kind()),
         // Not an error: a script may open a broken file to draw the dialog.
-        None => println!("  did not open: {}", state.error_dialog_message),
+        None => println!("  did not open: {}", state.error_dialog.message),
     }
     Ok(())
 }
@@ -64,7 +64,7 @@ fn wait_for_rows(
             .documents
             .iter()
             .find(|d| d.path.as_deref() == Some(path));
-        let reading = opened.is_some_and(|doc| state.expander.is_listing(doc.id));
+        let reading = opened.is_some_and(|doc| state.bg.expander.is_listing(doc.id));
         if !reading && !matches!(state.loading, LoadingState::Loading) {
             return Ok(());
         }

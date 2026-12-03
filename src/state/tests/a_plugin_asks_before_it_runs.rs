@@ -273,7 +273,7 @@ fn a_plugin_replacing_a_file_is_refused_in_read_only_mode_and_accepted_in_overla
         .game_paths
         .set(or_title::Game::GtaVLegacy, Some(root.path().to_path_buf()));
     state.prefs.edit_mode = EditMode::ReadOnly;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
 
     state.request_plugin_run("bytes-gated");
     state.answer_plugin_consent(true);

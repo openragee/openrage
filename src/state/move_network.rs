@@ -32,14 +32,14 @@ mod tests {
     fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
         state.load_file(path);
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.load_receiver.is_some() && Instant::now() < deadline {
+        while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
             state.poll_load_result();
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(
             matches!(state.loading, LoadingState::Idle),
             "the load did not finish: {}",
-            state.error_dialog_message
+            state.error_dialog.message
         );
         state.active_document.expect("the .mrf opened")
     }

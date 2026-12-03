@@ -238,14 +238,14 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         .min(levels - 1);
 
     let cached = if mip == 0 {
-        state.texture_cache.get_or_decode(
+        state.textures.cache.get_or_decode(
             ui.ctx(),
             (doc_id, shown_name.clone(), channel_view),
             &texture,
         )
     } else {
         // Cached under the texture's name and the level, so forgetting the document forgets it too.
-        state.texture_cache.get_or_insert_image(
+        state.textures.cache.get_or_insert_image(
             ui.ctx(),
             (doc_id, format!("{shown_name}@mip{mip}"), channel_view),
             egui::TextureOptions::LINEAR,
@@ -396,13 +396,13 @@ fn draw_document_image(
         .unwrap_or(ChannelView::Rgba);
     // The picture is built only on a miss: a height map is never edited in place.
     let key = (doc_id, label.to_string(), channel_view);
-    let cached = match state.texture_cache.get(&key).cloned() {
+    let cached = match state.textures.cache.get(&key).cloned() {
         Some(cached) => Some(cached),
         None => {
             let made = state
                 .document(doc_id)
                 .and_then(|d| textures::document_image(&d.payload));
-            state.texture_cache.get_or_insert_image(
+            state.textures.cache.get_or_insert_image(
                 ui.ctx(),
                 key,
                 egui::TextureOptions::NEAREST,

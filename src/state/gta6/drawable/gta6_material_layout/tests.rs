@@ -28,7 +28,7 @@ fn shader(state: &AppState, doc: DocumentId) -> Shader {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -54,7 +54,7 @@ fn a_material_laid_out_anew_undoes_and_saves_as_a_loose_resource_that_reads_back
     settle(&mut state);
     let doc = (state.active_document)
         .filter(|&d| d != archive)
-        .unwrap_or_else(|| panic!("the drawable: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the drawable: {}", state.error_dialog.message));
     let opened_as = shader(&state, doc);
     assert_eq!(opened_as.parameters.len(), 2);
 
@@ -119,7 +119,7 @@ fn a_material_laid_out_anew_undoes_and_saves_as_a_loose_resource_that_reads_back
     assert!(state.save_active_document_as(saved.clone()));
     finished(&mut state);
     let said: Vec<_> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(saved.exists(), "{said:?} {}", state.error_dialog_message);
+    assert!(saved.exists(), "{said:?} {}", state.error_dialog.message);
     let sections = read_back(&saved);
     let body = drawable_body();
     let v = &sections.virtual_section;

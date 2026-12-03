@@ -363,7 +363,7 @@ impl AppState {
                 _ => NamingEnded::Stopped,
             }
         });
-        self.texture_naming.push(run);
+        self.gta6_finders.texture_naming.push(run);
     }
 
     /// Harvest the names of the GTA VI folder open in a tab, the tab in front first; a toast

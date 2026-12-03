@@ -478,6 +478,56 @@ impl Workbench {
         self.scan.as_ref().map_or(&[], |scan| &scan.packs)
     }
 
+    /// One clothing content by its module id, as the last scan read it.
+    pub fn pack(&self, module: &str) -> Option<&Pack> {
+        self.packs().iter().find(|p| p.module == module)
+    }
+
+    /// Whether a modal question is open on screen.
+    pub fn is_asking(&self) -> bool {
+        self.asking.is_some()
+    }
+
+    /// Present `question` to the user.
+    pub fn ask(&mut self, question: Question) {
+        self.asking = Some(question);
+    }
+
+    /// Choose the build output that the Build button builds.
+    pub fn select_output(&mut self, output: Option<String>) {
+        self.selected_output = output;
+    }
+
+    /// The Wardrobe workspace's state.
+    pub fn wardrobe(&self) -> &WardrobeWork {
+        &self.wardrobe
+    }
+
+    /// Mutable access to the Wardrobe workspace's state.
+    pub fn wardrobe_mut(&mut self) -> &mut WardrobeWork {
+        &mut self.wardrobe
+    }
+
+    /// The dressed ped preview state.
+    pub fn dressed(&self) -> &Dressed {
+        &self.wardrobe.dressed
+    }
+
+    /// Mutable access to the dressed ped preview state.
+    pub fn dressed_mut(&mut self) -> &mut Dressed {
+        &mut self.wardrobe.dressed
+    }
+
+    /// The Weapons workspace's state.
+    pub fn weapons(&self) -> &WeaponsWork {
+        &self.weapons
+    }
+
+    /// Mutable access to the Weapons workspace's state.
+    pub fn weapons_mut(&mut self) -> &mut WeaponsWork {
+        &mut self.weapons
+    }
+
     /// How many peds each addon ped content held when the last scan read it, or why its model could not be read.
     pub fn peds(&self) -> &[(String, Result<usize, String>)] {
         self.scan.as_ref().map_or(&[], |scan| &scan.peds)

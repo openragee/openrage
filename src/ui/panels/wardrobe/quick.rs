@@ -67,12 +67,12 @@ fn about(state: &AppState) -> Option<About> {
 
 pub(super) fn draw(ui: &mut egui::Ui, state: &mut AppState, shown: &mut WardrobeUi) {
     let Some(about) = about(state) else {
-        state.workbench.wardrobe.quick_look = false;
+        state.workbench.wardrobe_mut().close_quick_look();
         return;
     };
     let crypto = state.keys.provider();
     let want = about.file.clone().and_then(Want::of_file);
-    let glance = &mut state.workbench.wardrobe.glance;
+    let glance = state.workbench.wardrobe_mut().glance_mut();
     let picture: Option<Result<std::sync::Arc<Thumb>, String>> = match glance.look(want, &crypto) {
         Glimpse::Nothing => None,
         Glimpse::Reading => Some(Err(String::new())),
@@ -115,7 +115,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut AppState, shown: &mut Wardrobe
             });
         });
     if !open || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
-        state.workbench.wardrobe.quick_look = false;
+        state.workbench.wardrobe_mut().close_quick_look();
     }
 }
 

@@ -264,7 +264,7 @@ fn compare_with_selected_is_disabled_with_its_reason_on_an_archive_being_defragm
 
     state.defragment_archive(folder, a);
     settle(&mut state);
-    assert!(state.defrag.holds(&held), "the size preview is on offer");
+    assert!(state.bg.defrag.holds(&held), "the size preview is on offer");
     assert_eq!(
         with_selected(&state, a),
         Err("The archive this is read from is being defragmented: compare once that is done")
@@ -319,12 +319,12 @@ fn compare_with_original_is_disabled_and_refused_while_a_defragment_holds_either
     // The game's own copy, which a defragment asks about first, then the overlay's.
     for (held, name) in [(shipped, "the game's"), (modded, "the overlay's")] {
         state.defragment_archive(game, held);
-        if state.pending_retail_edit.is_some() {
+        if state.prompts.retail_edit.is_some() {
             state.apply_pending_retail_edit(RetailEditDecision::YesSession);
         }
         settle(&mut state);
         assert!(
-            state.defrag.offer.is_some(),
+            state.bg.defrag.offer.is_some(),
             "{name}: a size preview is on offer"
         );
         assert_eq!(with_original(&state), Err(HELD), "{name}");

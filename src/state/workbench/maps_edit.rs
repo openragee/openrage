@@ -480,7 +480,7 @@ impl AppState {
             return;
         };
         for name in typed.iter().filter(|n| !n.trim().is_empty()) {
-            self.name_index.add(
+            self.install.name_index.add(
                 crate::state::name_index::NameIndexCategory::Model,
                 name.trim(),
             );

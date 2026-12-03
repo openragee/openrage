@@ -21,7 +21,7 @@ fn archive() -> Vec<u8> {
 /// Wait for the extraction in flight to end.
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the extraction never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -37,7 +37,7 @@ fn save_as_refuses_a_scanned_body_whose_edits_no_writer_takes_rather_than_drop_t
     settle(&mut state);
     let body = (state.active_document)
         .filter(|&d| d != doc)
-        .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the body: {}", state.error_dialog.message));
     // An edit of a view whose body has no writer marks the document and leaves its bytes.
     state.document_mut(body).expect("open").mark_edited();
     state.toasts.clear();

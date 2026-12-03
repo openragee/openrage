@@ -114,9 +114,9 @@ impl Shell {
                 // A script's run reads the pack of the game's shaders when it first asks for a frame drawn by them, as the editor reads it when it is baked.
                 if *mode == or_renderer::ShadingMode::Shaded
                     && !self.bridge.game_shaders_available()
-                    && !self.bridge.set_game_pack_path(state.game_pack.root())
+                    && !self.bridge.set_game_pack_path(state.install.game_pack.root())
                 {
-                    let root = state.game_pack.root().display();
+                    let root = state.install.game_pack.root().display();
                     return Err(format!("no pack of the game's shaders is read at {root}"));
                 }
                 self.bridge.set_world_mode(*mode);

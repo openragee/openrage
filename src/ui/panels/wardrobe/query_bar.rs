@@ -47,12 +47,10 @@ fn count(read: &crate::state::workbench::PackRead) -> Vec<usize> {
 
 pub(super) fn draw(ui: &mut egui::Ui, state: &mut AppState, shown: &mut WardrobeUi, module: &str) {
     let parsed = Query::parse(&shown.filter);
-    let generation = state.workbench.wardrobe.generation;
+    let generation = state.workbench.wardrobe().generation();
     let Some(read) = state
         .workbench
-        .packs()
-        .iter()
-        .find(|p| p.module == module)
+        .pack(module)
         .and_then(|p| p.read.as_ref().ok())
     else {
         return;
@@ -115,7 +113,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut AppState, shown: &mut Wardrobe
         }
         Some(Asked::Forget(name)) => state.forget_query(module.to_string(), name),
         Some(Asked::Save) => {
-            state.workbench.asking = Some(Question::SaveQuery {
+            state.workbench.ask(Question::SaveQuery {
                 module: module.to_string(),
                 query: shown
                     .filter

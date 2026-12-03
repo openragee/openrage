@@ -217,10 +217,14 @@ impl Preview {
 
     /// Whether the viewport has bones to draw: the skeleton is bound and its lines are not empty.
     fn draws_the_skeleton(&self) -> bool {
-        let skeleton = self.state.anim.skeleton();
+        let skeleton = self.state.animation.session.skeleton();
         skeleton.is_some_and(|skeleton| {
-            let lines =
-                build_pose_comparison(skeleton, &self.state.anim.world_matrices, false, None);
+            let lines = build_pose_comparison(
+                skeleton,
+                &self.state.animation.session.world_matrices,
+                false,
+                None,
+            );
             !lines.is_empty()
         })
     }

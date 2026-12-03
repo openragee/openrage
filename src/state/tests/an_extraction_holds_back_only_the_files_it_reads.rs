@@ -111,9 +111,10 @@ fn a_mod_does_not_move_under_an_extraction_still_opening_its_rows() {
     state.prefs.edit_mode = EditMode::Overlay;
     state.refresh_mods();
     assert!(
-        state.mod_manager.mods.iter().any(|m| m.name == "sub"),
+        state.bg.mod_manager.mods.iter().any(|m| m.name == "sub"),
         "`sub` is not listed as a mod: {:?}",
         state
+            .bg
             .mod_manager
             .mods
             .iter()
@@ -128,7 +129,7 @@ fn a_mod_does_not_move_under_an_extraction_still_opening_its_rows() {
     assert_eq!(started, ExtractStart::Planning);
     state.ask_toggle_mod("sub");
     assert_eq!(
-        state.mod_manager.pending_move, None,
+        state.bg.mod_manager.pending_move, None,
         "the move was offered under the extraction"
     );
     assert!(
@@ -142,7 +143,7 @@ fn a_mod_does_not_move_under_an_extraction_still_opening_its_rows() {
     run_to_completion(&mut state);
     state.ask_toggle_mod("sub");
     assert!(
-        state.mod_manager.pending_move.is_some(),
+        state.bg.mod_manager.pending_move.is_some(),
         "the move is refused for good: {:?}",
         errors(&state)
     );
@@ -240,7 +241,7 @@ fn a_count_goes_on_while_the_submenu_that_started_it_is_closed() {
     state.count_types_under(doc, row);
     // The menu is closed: only the frame's own tick runs, as no `census_of` is asked
     let until = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.census.is_some() {
+    while state.bg.extract_jobs.census.is_some() {
         assert!(Instant::now() < until, "the count never went on");
         state.poll_extract_job();
         std::thread::sleep(Duration::from_millis(2));

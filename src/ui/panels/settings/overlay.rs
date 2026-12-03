@@ -46,7 +46,7 @@ pub fn draw_overlay_section(ui: &mut egui::Ui, state: &mut AppState) {
 
 /// The overlay copies the game was updated past, each with the refresh that replaces it.
 fn draw_outgrown(ui: &mut egui::Ui, state: &mut AppState) {
-    if state.overlay_copy.stale.is_empty() {
+    if state.bg.overlay_copy.stale.is_empty() {
         return;
     }
     ui.add_space(theme::SPACING_DEFAULT);
@@ -54,9 +54,9 @@ fn draw_outgrown(ui: &mut egui::Ui, state: &mut AppState) {
         theme::WARNING,
         tr!("The game was updated since these copies were made, so they hide what the update changed:"),
     );
-    let idle = state.prefs.edit_mode.permits_overlay() && state.overlay_copy.running().is_none();
+    let idle = state.prefs.edit_mode.permits_overlay() && state.bg.overlay_copy.running().is_none();
     let mut asked = None;
-    for stale in &state.overlay_copy.stale {
+    for stale in &state.bg.overlay_copy.stale {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(state.overlay_name(&stale.copy)).monospace());
             let refresh = ui

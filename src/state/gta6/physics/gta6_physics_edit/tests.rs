@@ -53,13 +53,13 @@ fn opened_body(dir: &Path, body: &[u8]) -> (AppState, DocumentId) {
     settle(&mut state);
     let doc = (state.active_document)
         .filter(|&d| d != archive)
-        .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the body: {}", state.error_dialog.message));
     (state, doc)
 }
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -81,7 +81,7 @@ fn saved(state: &mut AppState, dir: &Path, name: &str) -> PathBuf {
     assert!(state.save_active_document_as(path.clone()));
     finished(state);
     let said: Vec<_> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(path.exists(), "{said:?} {}", state.error_dialog_message);
+    assert!(path.exists(), "{said:?} {}", state.error_dialog.message);
     path
 }
 

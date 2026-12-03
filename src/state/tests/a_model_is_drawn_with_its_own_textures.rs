@@ -106,7 +106,7 @@ fn a_vehicle_opens_the_dictionaries_every_vehicle_shares_only_while_a_name_is_st
             .map(|n| (None, (*n).to_string()))
             .collect::<Vec<_>>()
     };
-    f.state.texture_report = report(&f.state, None, wanted(&["generic", "worn"]), 1);
+    f.state.textures.report = report(&f.state, None, wanted(&["generic", "worn"]), 1);
     assert_eq!(f.drawn_with("generic"), None);
 
     assert!(
@@ -120,13 +120,13 @@ fn a_vehicle_opens_the_dictionaries_every_vehicle_shares_only_while_a_name_is_st
     assert_eq!(f.dictionaries(), 2);
 
     // `worn` is still missing, so the next one is asked for, once
-    f.state.texture_report = report(&f.state, None, wanted(&["worn"]), 2);
+    f.state.textures.report = report(&f.state, None, wanted(&["worn"]), 2);
     assert!(
         f.state.try_auto_open_shared_dictionary(),
         "vehshare_worn.ytd opens"
     );
     assert!(f.drawn_with("worn").is_some());
-    f.state.texture_report = report(&f.state, None, wanted(&["nothing"]), 3);
+    f.state.textures.report = report(&f.state, None, wanted(&["nothing"]), 3);
     assert!(
         !f.state.try_auto_open_shared_dictionary(),
         "no one is asked twice, and the rest are not in the folder"

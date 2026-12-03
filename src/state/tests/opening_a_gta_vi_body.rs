@@ -97,7 +97,7 @@ fn the_cells_across_a_gta_vi_cell_s_borders_are_found_in_its_scan_as_a_job_and_o
     settle(&mut state);
     let opened = (state.active_document)
         .filter(|&d| d != doc)
-        .unwrap_or_else(|| panic!("the cell: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the cell: {}", state.error_dialog.message));
     let path = state
         .document(opened)
         .and_then(|d| d.path.clone())
@@ -115,7 +115,7 @@ fn the_cells_across_a_gta_vi_cell_s_borders_are_found_in_its_scan_as_a_job_and_o
     settle(&mut state);
     let first = (state.active_document)
         .filter(|&d| d != doc && d != opened)
-        .unwrap_or_else(|| panic!("the first east body: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the first east body: {}", state.error_dialog.message));
     state.close_document(first);
     assert!(joins().contains(&east_unjoined), "{}", joins());
 

@@ -46,7 +46,7 @@ pub(in crate::state) fn node_at(state: &mut AppState, game: DocumentId, path: &s
         state.request_expand(game, node);
         wait_until("the tree's expansion", || {
             state.poll_expansions();
-            !state.expander.is_in_flight(game, node)
+            !state.bg.expander.is_in_flight(game, node)
         });
         let DocPayload::Rpf(rpf) = &state.document(game).expect("the game root").payload else {
             unreachable!("the game root is an archive document");
@@ -69,7 +69,7 @@ pub(in crate::state) fn node_at(state: &mut AppState, game: DocumentId, path: &s
 pub(in crate::state) fn finish_load(state: &mut AppState) -> Result<DocumentId, String> {
     wait_until("the load", || {
         state.poll_load_result();
-        state.load_receiver.is_none()
+        state.io_queue.load_receiver.is_none()
     });
     match &state.loading {
         LoadingState::Error(message) => Err(message.clone()),

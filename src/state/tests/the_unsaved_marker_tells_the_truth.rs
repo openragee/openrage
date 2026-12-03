@@ -23,7 +23,7 @@ fn detaching_a_dictionary_with_unsaved_edits_asks_first() {
         Some(PathBuf::from("C:/mods/attached.ytd")),
         DocPayload::Resource(or_io::Asset::TextureDict(Default::default())),
     ));
-    state.attached_texture_docs.push(AttachedDictionary {
+    state.textures.attached_docs.push(AttachedDictionary {
         document: id,
         opened_by_attach: true,
     });
@@ -34,7 +34,7 @@ fn detaching_a_dictionary_with_unsaved_edits_asks_first() {
         marked(&state, id),
         "detaching dropped the dictionary's edits before the user answered"
     );
-    assert!(state.pending_close.is_some(), "detaching asked nothing");
+    assert!(state.prompts.close.is_some(), "detaching asked nothing");
     state.answer_close(CloseAnswer::Cancel);
     assert!(
         state.is_attached_texture_dictionary(id) && marked(&state, id),

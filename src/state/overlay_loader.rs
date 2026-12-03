@@ -54,7 +54,7 @@ pub fn why_unread(profile: &dyn GameProfile, report: &OverlayLoaderReport) -> Op
 impl AppState {
     /// What the install at `root` needs for the game to read its overlay, read on first ask.
     pub fn overlay_loader(&mut self, root: &Path) -> Option<&Reading> {
-        (self.overlay_loader.readings)
+        (self.bg.overlay_loader.readings)
             .entry(root.to_path_buf())
             .or_insert_with(|| read(root))
             .as_ref()
@@ -62,7 +62,7 @@ impl AppState {
 
     /// Look in `root`'s folder again, after the user has added or removed a file there.
     pub fn recheck_overlay_loader(&mut self, root: &Path) {
-        self.overlay_loader.readings.remove(root);
+        self.bg.overlay_loader.readings.remove(root);
     }
 
     /// Warn once per install that a write into its overlay will not be read by the game.
@@ -74,6 +74,7 @@ impl AppState {
             return;
         };
         let Some(reading) = self
+            .bg
             .overlay_loader
             .readings
             .entry(root)

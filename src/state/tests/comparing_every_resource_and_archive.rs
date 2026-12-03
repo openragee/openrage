@@ -570,7 +570,7 @@ fn a_comparison_waits_for_a_defragment_of_an_archive_it_reads() {
 
     state.defragment_archive(folder, a);
     settle(&mut state);
-    assert!(state.defrag.holds(&held), "the size preview is on offer");
+    assert!(state.bg.defrag.holds(&held), "the size preview is on offer");
 
     run(&mut state, Action::SelectForCompare, folder, b);
     state.toasts.clear();
@@ -676,6 +676,7 @@ fn a_cancel_from_the_job_list_tells_the_comparison_running_to_stop() {
     let mut state = state();
     let (told, heard) = std::sync::mpsc::channel();
     state
+        .bg
         .compare
         .start("a.rpf ↔ b.rpf".into(), Vec::new(), move |stop| {
             let until = Instant::now() + Duration::from_secs(30);

@@ -63,7 +63,7 @@ fn state_holding(files: &[(&str, Vec<u8>)]) -> (AppState, DocumentId, RpfNodeId)
 
 fn run_to_completion(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the extraction never reported");
         std::thread::sleep(Duration::from_millis(2));
@@ -87,7 +87,7 @@ fn declining_the_fixes_writes_the_original_bytes() {
     let dest = tmp.path().join("out");
     export(&mut state, doc, root, &dest);
     state.apply_export_fixes(false, false);
-    assert!(state.pending_export_fixes.is_none());
+    assert!(state.prompts.export_fixes.is_none());
     run_to_completion(&mut state);
     assert_eq!(
         std::fs::read(dest.join("b.gxt2")).expect("b.gxt2"),

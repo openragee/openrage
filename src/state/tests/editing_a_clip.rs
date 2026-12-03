@@ -98,11 +98,11 @@ fn viewing_a_clip_whose_rate_is_past_its_fields_range_edits_nothing() {
 fn baking_without_a_skeleton_fails_and_keeps_the_edits() {
     let (mut state, _id) = state_with_clip();
     let (key, value) = edit_at(1, 1.0);
-    state.anim_edits.set(key, value);
+    state.animation.edits.set(key, value);
 
     assert!(state.bake_anim_edits().is_err());
     assert_eq!(
-        state.anim_edits.len(),
+        state.animation.edits.len(),
         1,
         "edits were lost on a failed bake"
     );

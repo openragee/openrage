@@ -765,12 +765,12 @@ fn paths(state: &AppState, target: &Target) -> Result<Vec<String>, &'static str>
 fn hit_paths(state: &AppState, list: Hits, rows: &[usize]) -> Vec<String> {
     match list {
         Hits::Search => (rows.iter())
-            .filter_map(|&row| state.search.hits.get(row))
+            .filter_map(|&row| state.find.session.hits.get(row))
             .map(crate::state::search_session::hit_path)
             .collect(),
         Hits::Inside(doc) => {
             let pattern = hierarchy::ui_state_ref(state).map_or("", |ui| ui.filter.trim());
-            let Some(found) = state.deep_find.found_for(doc, pattern) else {
+            let Some(found) = state.find.deep.found_for(doc, pattern) else {
                 return Vec::new();
             };
             (rows.iter())

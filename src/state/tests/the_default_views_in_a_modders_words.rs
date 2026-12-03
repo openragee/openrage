@@ -737,11 +737,14 @@ fn saved_into(state: &mut AppState, scratch: &Path, edit: Option<DocumentId>) {
         edit_the_contents(state, doc, 6.0);
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while state.save_receiver.is_some() && std::time::Instant::now() < until {
+    while state.io_queue.save_receiver.is_some() && std::time::Instant::now() < until {
         state.poll_save_result();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(state.save_receiver.is_none(), "the save never finished");
+    assert!(
+        state.io_queue.save_receiver.is_none(),
+        "the save never finished"
+    );
 }
 
 #[test]
@@ -752,7 +755,7 @@ fn after_a_save_the_edition_row_says_the_version_the_file_now_has_and_no_other()
     assert!(
         !state.document(doc).expect("open").dirty,
         "the save left the document unsaved: {}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
     assert_eq!(edition(&mut state), format!("Legacy, version {written}"));
 }
@@ -765,7 +768,7 @@ fn an_edit_made_while_a_save_is_written_leaves_the_edition_row_no_old_version_of
     assert!(
         state.document(doc).expect("open").dirty,
         "the edit made during the save was lost: {}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
     let row = edition(&mut state);
     assert!(

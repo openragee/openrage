@@ -77,7 +77,7 @@ pub(super) fn versions_menu(ui: &mut egui::Ui, state: &mut AppState) {
             .wardrobe_pack()
             .and_then(|p| p.read.as_ref().ok())
             .map(|read| &read.wardrobe);
-        let Some(versions) = state.workbench.wardrobe.versions.as_ref() else {
+        let Some(versions) = state.workbench.wardrobe().versions() else {
             return;
         };
         if versions.list.is_empty() {
@@ -168,7 +168,7 @@ pub(super) fn garment_versions(
         return;
     }
     let (Some(versions), Some(now)) = (
-        state.workbench.wardrobe.versions.as_ref(),
+        state.workbench.wardrobe().versions(),
         state
             .wardrobe_pack()
             .and_then(|p| p.read.as_ref().ok())

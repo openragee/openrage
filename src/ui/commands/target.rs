@@ -77,7 +77,7 @@ pub fn selection(state: &AppState) -> Result<Target, &'static str> {
     let is_tree = |payload: &DocPayload| matches!(payload, DocPayload::Rpf(_));
     match state.workspace_docks.focused(state.active_workspace) {
         Some(ids::FILES) => match open(is_tree).filter(|&doc| searched_inside(state, doc)) {
-            Some(doc) => hits(&state.deep_find.selection, Hits::Inside(doc)),
+            Some(doc) => hits(&state.find.deep.selection, Hits::Inside(doc)),
             None => in_files(state),
         },
         Some(ids::DOCUMENT | ids::META_EDITOR) if open(is_meta).is_some() => open(is_meta)
@@ -104,7 +104,7 @@ pub fn selection(state: &AppState) -> Result<Target, &'static str> {
                 centre: true,
             })
         }
-        Some(ids::SEARCH) => hits(&state.search.selection, Hits::Search),
+        Some(ids::SEARCH) => hits(&state.find.session.selection, Hits::Search),
         Some(ids::OUTLINE) => {
             let doc = open(|p| {
                 matches!(
@@ -229,7 +229,7 @@ fn in_files(state: &AppState) -> Result<Target, &'static str> {
 fn searched_inside(state: &AppState, doc: DocumentId) -> bool {
     hierarchy::ui_state_ref(state).is_some_and(|ui| {
         let pattern = ui.filter.trim();
-        ui.deep && state.deep_find.found_for(doc, pattern).is_some()
+        ui.deep && state.find.deep.found_for(doc, pattern).is_some()
     })
 }
 

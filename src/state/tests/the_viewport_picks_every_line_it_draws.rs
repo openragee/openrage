@@ -28,7 +28,7 @@ fn the_ghost_of<T: Held>() {
     for holder in Holder::ALL {
         let mut p = previewing::<T>(holder);
         // The pose has carried every bone far from where the bind pose stands, which the ghost draws.
-        for world in &mut p.state.anim.world_matrices {
+        for world in &mut p.state.animation.session.world_matrices {
             *world = Mat4::from_translation(MOVED) * *world;
         }
         let click = || ray(MIDDLE_OF_THE_BONE, Vec3::X, 2.0, egui::Vec2::ZERO);
@@ -79,8 +79,9 @@ fn a_bone_over_its_ghost<T: Held>() {
         let mut p = previewing::<T>(holder);
         // The pose rests where the bind pose stands, so a bone and its ghost lie on one segment,
         // and the one picked is the one that comes first in `bone_under`.
-        let bind = (p.state.anim.skeleton()).map(|skeleton| skeleton.bind_world.clone());
-        p.state.anim.world_matrices = bind.expect("a skeleton to pose");
+        let bind =
+            (p.state.animation.session.skeleton()).map(|skeleton| skeleton.bind_world.clone());
+        p.state.animation.session.world_matrices = bind.expect("a skeleton to pose");
         p.state.preview_scene.show_bind_pose_ghost = true;
 
         select_under(
@@ -363,7 +364,10 @@ fn a_bone_is_picked_while_every_mesh_the_preview_was_given_draws_nothing() {
             entry: Some(0),
         });
         assert_eq!(p.state.preview_scene.drawn_sources(), [(empty, Some(0))]);
-        assert!(p.state.anim.skeleton().is_some(), "the skeleton is shown");
+        assert!(
+            p.state.animation.session.skeleton().is_some(),
+            "the skeleton is shown"
+        );
         let clip_row = SelectionKey::dict_entry(CLIP);
         p.state.selection.select(p.clips, clip_row);
 

@@ -184,7 +184,7 @@ fn what_the_banner_says(state: &AppState) -> Option<(theme::Themed, String, Stri
     let (colour, text) = match mode {
         EditMode::ReadOnly => (theme::TEXT_DIM, tr!("Read only")),
         EditMode::Overlay => (theme::INFO, tr!("Editing: mods overlay")),
-        EditMode::Everything if state.retail_edit_session_allow => {
+        EditMode::Everything if state.prompts.retail_edit_session_allow => {
             (theme::ERROR, tr!("Editing: BASE GAME (confirmed)"))
         }
         EditMode::Everything => (theme::WARNING, tr!("Editing: base game")),
@@ -613,7 +613,7 @@ fn tools_menu(ui: &mut egui::Ui, state: &mut AppState) {
         item(ui, state, Action::HarvestGta6Names);
         ui.separator();
         ui.label(
-            egui::RichText::new(state.game_pack.status().short_label())
+            egui::RichText::new(state.install.game_pack.status().short_label())
                 .color(theme::TEXT_SECONDARY),
         );
 

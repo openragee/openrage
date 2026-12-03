@@ -64,7 +64,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     let mut shown = state.panels.take::<WeaponsUi>();
     shown.drop = Some((ui.max_rect(), ui.ctx().cumulative_pass_nr()));
     header(ui, state);
-    let filter = state.workbench.weapons.filter.clone();
+    let filter = state.workbench.weapons().filter().to_string();
     match rows(state, &filter) {
         None => {
             ui.label(egui::RichText::new(tr!("Reading the weapons…")).color(theme::TEXT_SECONDARY));
@@ -104,7 +104,7 @@ fn header(ui: &mut egui::Ui, state: &mut AppState) {
     ui.horizontal(|ui| {
         // ⚠ The filter leaves room for the two buttons beside it, so that neither wraps to a line of its own in a narrow panel.
         let room = 2.0 * (STEP_BUTTON + ui.spacing().item_spacing.x);
-        let filter = &mut state.workbench.weapons.filter;
+        let filter = state.workbench.weapons_mut().filter_mut();
         let field = ui.add(
             egui::TextEdit::singleline(filter)
                 .hint_text(tr!("Filter weapons by name"))
@@ -132,7 +132,7 @@ fn body(ui: &mut egui::Ui, state: &mut AppState, rows: &[Row]) {
     for row in rows {
         groups.entry(row.group.as_str()).or_default().push(row);
     }
-    let selected = state.workbench.weapons.selected.clone();
+    let selected = state.workbench.weapons().selected_id().map(str::to_string);
     let module = state
         .weapons_pack()
         .map(|p| p.module.clone())

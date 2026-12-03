@@ -112,11 +112,8 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     ui.add_space(theme::SPACING_HAIR);
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(tr!("Name")).color(theme::TEXT_SECONDARY));
-        let work = &mut state.workbench.weapons;
-        let typed = match &mut work.renaming {
-            Some((held, typed)) if *held == id => typed,
-            slot => &mut slot.insert((id.clone(), name.clone())).1,
-        };
+        let weapons = state.workbench.weapons_mut();
+        let typed = weapons.rename_draft(&id, &name);
         let field = ui.add_enabled(
             editable,
             egui::TextEdit::singleline(typed).desired_width(f32::INFINITY),
@@ -124,7 +121,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         let field = named(field, tr!("Weapon name"));
         if field.lost_focus() {
             let new = typed.clone();
-            work.renaming = None;
+            weapons.clear_rename();
             state.rename_selected_weapon(&new);
         }
     });

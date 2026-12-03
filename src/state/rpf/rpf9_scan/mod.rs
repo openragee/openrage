@@ -814,7 +814,7 @@ impl crate::state::AppState {
         items: Vec<ExtractItem>,
         on_clash: OnClash,
     ) -> bool {
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             self.show_error_toast(tr!("{what} is already running", what = what));
             return false;
         }
@@ -825,7 +825,7 @@ impl crate::state::AppState {
             return false;
         }
         let worker_dest = dest.clone();
-        self.extract_jobs.start(
+        self.bg.extract_jobs.start(
             JobKind::Extraction,
             label,
             dest,

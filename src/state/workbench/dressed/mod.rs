@@ -27,6 +27,7 @@ mod alone;
 mod assemble;
 pub mod catalogue;
 mod clips;
+mod controls;
 pub mod first_person;
 pub mod light;
 pub mod motion;
@@ -182,6 +183,58 @@ struct Loading {
     receiver: Receiver<Vec<(Need, Loaded)>>,
 }
 
+/// Background file reads, decoded assets and thumbnail cache for the preview.
+#[derive(Default)]
+struct ReadCache {
+    loaded: HashMap<Need, Loaded>,
+    /// What the scene and the tiles asked for in the last frame.
+    wanted: std::collections::HashSet<Need>,
+    loading: Option<Loading>,
+    /// How many recooks that read a tab again the preview has seen.
+    seen_recooked: u64,
+    /// The pictures of textures, by file, with the file as it was when read: the tiles of the garment selected and the rows of the list.
+    thumbs: HashMap<PathBuf, (Stamp, Arc<Thumb>)>,
+    /// The textures the list asked a picture of in its last frame: the first of each row it drew, and every one of the row under the pointer.
+    row_wanted: Vec<PathBuf>,
+}
+
+/// Mounted game install state and optional unit-test skeleton for the base ped.
+#[derive(Default)]
+struct BaseInstall {
+    base: Base,
+    base_root: Option<PathBuf>,
+    /// A skeleton for a ped that has no install to read it from, for a unit.
+    own_skeleton: Option<(Ped, or_anim::Skeleton)>,
+}
+
+/// Camera framing and first-person head-look state.
+struct HeadCamera {
+    framed_for: Option<Ped>,
+    /// Where the head looks in the first person view: the heading and the pitch.
+    look: (f32, f32),
+    /// The camera of the first person view, once there is a head to put it at.
+    first_person_camera: OrbitCamera,
+}
+
+impl Default for HeadCamera {
+    fn default() -> Self {
+        Self {
+            framed_for: None,
+            look: first_person::LOOK,
+            first_person_camera: OrbitCamera::default(),
+        }
+    }
+}
+
+/// Runtime state for background clip loading and per-frame playback stepping.
+#[derive(Default)]
+struct ClipPlayback {
+    reading_clip: Option<clips::Reading>,
+    /// The ped the clip was bound to: another ped is another skeleton.
+    motion_ped: Option<Ped>,
+    last_tick: Option<std::time::Instant>,
+}
+
 /// What the Wardrobe's preview shows and how it is set.
 pub struct Dressed {
     /// The ped to dress; the selected garment's when none is chosen.
@@ -207,13 +260,9 @@ pub struct Dressed {
     pub lod: usize,
     /// The camera is placed on the scene the next time one stands.
     pub needs_frame: bool,
-    framed_for: Option<Ped>,
-    loaded: HashMap<Need, Loaded>,
-    /// What the scene and the tiles asked for in the last frame.
-    wanted: std::collections::HashSet<Need>,
-    loading: Option<Loading>,
-    base: Base,
-    base_root: Option<PathBuf>,
+    head: HeadCamera,
+    cache: ReadCache,
+    install: BaseInstall,
     scene: Option<Arc<DressedScene>>,
     /// Sentences about what is not on screen and why, for the panel.
     pub notes: Vec<String>,
@@ -233,10 +282,6 @@ pub struct Dressed {
     pub driven: Vec<dress::Driven>,
     /// The view from the ped's head, the field of view the engine starts a camera with.
     pub first_person: bool,
-    /// Where the head looks in the first person view: the heading and the pitch.
-    look: (f32, f32),
-    /// The camera of the first person view, once there is a head to put it at.
-    first_person_camera: OrbitCamera,
     /// The game's shadows are drawn in the Shaded view.
     pub shadows: bool,
     /// Draw the ped's skeleton over it.
@@ -249,20 +294,9 @@ pub struct Dressed {
     pub clips: Vec<(u32, String)>,
     /// Why a clip is not playing.
     pub clip_note: Option<String>,
-    reading_clip: Option<clips::Reading>,
-    /// The ped the clip was bound to: another ped is another skeleton.
-    motion_ped: Option<Ped>,
-    last_tick: Option<std::time::Instant>,
-    /// A skeleton for a ped that has no install to read it from, for a unit.
-    own_skeleton: Option<(Ped, or_anim::Skeleton)>,
+    playback: ClipPlayback,
     /// The pictures of the pack being drawn, or just drawn.
     pub catalogue: Option<catalogue::Catalogue>,
-    /// How many recooks that read a tab again the preview has seen.
-    seen_recooked: u64,
-    /// The pictures of textures, by file, with the file as it was when read: the tiles of the garment selected and the rows of the list.
-    thumbs: HashMap<PathBuf, (Stamp, Arc<Thumb>)>,
-    /// The textures the list asked a picture of in its last frame: the first of each row it drew, and every one of the row under the pointer.
-    row_wanted: Vec<PathBuf>,
 }
 
 impl Default for Dressed {
@@ -281,12 +315,9 @@ impl Default for Dressed {
             camera: OrbitCamera::default(),
             lod: 0,
             needs_frame: true,
-            framed_for: None,
-            loaded: HashMap::new(),
-            wanted: Default::default(),
-            loading: None,
-            base: Base::Idle,
-            base_root: None,
+            head: HeadCamera::default(),
+            cache: ReadCache::default(),
+            install: BaseInstall::default(),
             scene: None,
             notes: Vec::new(),
             lift: 0.0,
@@ -297,22 +328,14 @@ impl Default for Dressed {
             sets: dress::Sets::default(),
             driven: Vec::new(),
             first_person: false,
-            look: first_person::LOOK,
-            first_person_camera: OrbitCamera::default(),
             shadows: true,
             bones: false,
             base_edits: BTreeMap::new(),
             motion: None,
             clips: Vec::new(),
             clip_note: None,
-            reading_clip: None,
-            motion_ped: None,
-            last_tick: None,
-            own_skeleton: None,
+            playback: ClipPlayback::default(),
             catalogue: None,
-            seen_recooked: 0,
-            thumbs: HashMap::new(),
-            row_wanted: Vec::new(),
         }
     }
 }
@@ -330,12 +353,13 @@ impl Dressed {
 
     /// Whether a read of files is under way.
     pub fn is_reading(&self) -> bool {
-        self.loading.is_some() || matches!(self.base, Base::Mounting(_))
+        self.cache.loading.is_some() || matches!(self.install.base, Base::Mounting(_))
     }
 
     /// Whether a clip is being read, or one is playing and so wants a frame again.
     pub fn is_animating(&self) -> bool {
-        self.reading_clip.is_some() || self.motion.as_ref().is_some_and(|m| m.transport.playing)
+        self.playback.reading_clip.is_some()
+            || self.motion.as_ref().is_some_and(|m| m.transport.playing)
     }
 
     /// Whether a catalogue of the pack is being drawn, which wants a frame again.
@@ -345,10 +369,10 @@ impl Dressed {
 
     /// The skeleton of `ped`: the install's, once read.
     pub fn skeleton(&self, ped: Ped) -> Option<&or_anim::Skeleton> {
-        if let Some((own, skeleton)) = &self.own_skeleton {
+        if let Some((own, skeleton)) = &self.install.own_skeleton {
             return (*own == ped).then_some(skeleton);
         }
-        match &self.base {
+        match &self.install.base {
             Base::Ready(mounted) => mounted.skeletons.get(&ped)?.as_ref().ok(),
             _ => None,
         }
@@ -356,12 +380,12 @@ impl Dressed {
 
     /// Stand `skeleton` up as the skeleton of `ped`, for a unit that has no install to read it from.
     pub fn show_skeleton(&mut self, ped: Ped, skeleton: or_anim::Skeleton) {
-        self.own_skeleton = Some((ped, skeleton));
+        self.install.own_skeleton = Some((ped, skeleton));
     }
 
     /// The ped's drawables of `slot` and how many it has, once its metadata is read.
     pub fn base_drawables(&self, ped: Ped, slot: Component) -> usize {
-        match &self.base {
+        match &self.install.base {
             Base::Ready(mounted) => match mounted.outfits.get(&ped) {
                 Some(Ok(outfit)) => outfit.drawables(slot),
                 _ => 0,
@@ -372,7 +396,7 @@ impl Dressed {
 
     /// The slots the ped wears something in, once its metadata is read.
     pub fn base_slots(&self, ped: Ped) -> Vec<Component> {
-        match &self.base {
+        match &self.install.base {
             Base::Ready(mounted) => match mounted.outfits.get(&ped) {
                 Some(Ok(outfit)) => outfit.slots().collect(),
                 _ => Vec::new(),
@@ -384,7 +408,7 @@ impl Dressed {
     /// Let the ped stand at rest again.
     pub fn stop_clip(&mut self) {
         self.motion = None;
-        self.reading_clip = None;
+        self.playback.reading_clip = None;
         self.clips.clear();
         self.clip_note = None;
     }
@@ -422,7 +446,7 @@ impl Dressed {
                 }
                 motion.transport.playing = playing;
                 self.clips = motion::clips_of(&motion.dictionary);
-                self.motion_ped = Some(ped);
+                self.playback.motion_ped = Some(ped);
                 self.motion = Some(motion);
                 self.clip_note = None;
             }
@@ -435,7 +459,7 @@ impl Dressed {
 
     /// Take a dictionary a worker has read, and play its clip.
     fn take_clip(&mut self, ped: Ped) {
-        let Some(reading) = &self.reading_clip else {
+        let Some(reading) = &self.playback.reading_clip else {
             return;
         };
         let read = match reading.receiver.try_recv() {
@@ -443,7 +467,7 @@ impl Dressed {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err(tr!("the read stopped").to_string()),
         };
-        let Some(reading) = self.reading_clip.take() else {
+        let Some(reading) = self.playback.reading_clip.take() else {
             return;
         };
         let preset = reading.wanted.is_some();
@@ -479,10 +503,11 @@ impl Dressed {
     fn tick_clip(&mut self, ped: Ped) {
         let now = std::time::Instant::now();
         let dt = self
+            .playback
             .last_tick
             .replace(now)
             .map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
-        if self.motion_ped.is_some_and(|bound| bound != ped) {
+        if self.playback.motion_ped.is_some_and(|bound| bound != ped) {
             self.stop_clip();
         }
         if let Some(motion) = &mut self.motion {
@@ -492,7 +517,7 @@ impl Dressed {
 
     /// Why the ped's own drawables are not there, none where they are or are being read.
     pub fn base_missing(&self) -> Option<&str> {
-        match &self.base {
+        match &self.install.base {
             Base::Failed(why) => Some(why),
             _ => None,
         }
@@ -500,25 +525,25 @@ impl Dressed {
 
     /// The tile of the texture at `file`, once read.
     pub fn thumb(&self, file: &Path) -> Option<&Arc<Thumb>> {
-        self.thumbs.get(file).map(|(_, thumb)| thumb)
+        self.cache.thumbs.get(file).map(|(_, thumb)| thumb)
     }
 
     /// The textures the list wants a picture of in this frame; each is decoded once, and again only when its file changes.
     pub fn ask_row_thumbs(&mut self, files: Vec<PathBuf>) {
-        self.row_wanted = files;
+        self.cache.row_wanted = files;
     }
 
     /// Whether `need` is read already: held, or a picture made of the file as it is.
     fn has(&self, need: &Need) -> bool {
-        self.loaded.contains_key(need)
+        self.cache.loaded.contains_key(need)
             || matches!(need, Need::Pack(Kind::Thumb, path, stamp)
-                if self.thumbs.get(path).is_some_and(|(read, _)| read == stamp))
+                if self.cache.thumbs.get(path).is_some_and(|(read, _)| read == stamp))
     }
 
     /// Start over reading the ped's own drawables from the install.
     pub fn retry_base(&mut self) {
-        self.base = Base::Idle;
-        self.base_root = None;
+        self.install.base = Base::Idle;
+        self.install.base_root = None;
     }
 
     pub fn clear_outfit(&mut self) {
@@ -579,7 +604,7 @@ impl AppState {
         };
         let (ped, crypto) = (self.dressed_ped(), self.keys.provider());
         let dressed = &mut self.workbench.wardrobe.dressed;
-        let Base::Ready(mounted) = &dressed.base else {
+        let Base::Ready(mounted) = &dressed.install.base else {
             dressed.clip_note = Some(
                 tr!("The presets are read from the game install, which needs to be chosen in Settings")
                     .into(),
@@ -592,7 +617,7 @@ impl AppState {
             let _ = sender.send(clips::read_preset(&mounted, ped, &crypto));
         });
         dressed.clip_note = None;
-        dressed.reading_clip = Some(clips::Reading {
+        dressed.playback.reading_clip = Some(clips::Reading {
             label: crate::i18n::tr(preset.label).to_string(),
             wanted: Some(preset.clip),
             receiver,
@@ -611,7 +636,7 @@ impl AppState {
         });
         let dressed = &mut self.workbench.wardrobe.dressed;
         dressed.clip_note = None;
-        dressed.reading_clip = Some(clips::Reading {
+        dressed.playback.reading_clip = Some(clips::Reading {
             label,
             wanted: None,
             receiver,
@@ -673,7 +698,7 @@ impl AppState {
         let choice = self.dressed_choice();
         let ped = choice.ped;
         let empty = BaseOutfit::default();
-        let base = match &self.workbench.wardrobe.dressed.base {
+        let base = match &self.workbench.wardrobe.dressed.install.base {
             Base::Ready(mounted) => match mounted.outfits.get(&ped) {
                 Some(Ok(outfit)) => outfit,
                 _ => &empty,
@@ -739,7 +764,7 @@ impl AppState {
                     .collect()
             })
             .unwrap_or_default();
-        let rows = (self.workbench.wardrobe.dressed.row_wanted.iter())
+        let rows = (self.workbench.wardrobe.dressed.cache.row_wanted.iter())
             .map(|path| {
                 let stamp = Stamp::of(path).unwrap_or(Stamp {
                     len: 0,
@@ -760,10 +785,11 @@ impl AppState {
     /// Read what the preview lacks, and make the scene the viewport draws of what it has; once a frame.
     pub(super) fn poll_dressed(&mut self) {
         // ⚠ A recook that read a tab again also reads the pack's files again: the files are the cook's to change and the stamps below are only the first way to see it.
-        if self.workbench.wardrobe.dressed.seen_recooked != self.recooked {
+        if self.workbench.wardrobe.dressed.cache.seen_recooked != self.recooked {
             let dressed = &mut self.workbench.wardrobe.dressed;
-            dressed.seen_recooked = self.recooked;
+            dressed.cache.seen_recooked = self.recooked;
             dressed
+                .cache
                 .loaded
                 .retain(|need, _| !matches!(need, Need::Pack(..)));
         }
@@ -771,7 +797,7 @@ impl AppState {
         self.poll_catalogue();
         self.poll_dressed_base();
         if self.active_workspace != Workspace::Wardrobe {
-            self.workbench.wardrobe.dressed.last_tick = None;
+            self.workbench.wardrobe.dressed.playback.last_tick = None;
             return;
         }
         let ped = self.dressed_ped();
@@ -790,7 +816,8 @@ impl AppState {
             wanted.extend(slot.texture.clone());
         }
         wanted.extend(plan.tiles.iter().cloned());
-        self.workbench.wardrobe.dressed.wanted = wanted.iter().chain(&plan.rows).cloned().collect();
+        self.workbench.wardrobe.dressed.cache.wanted =
+            wanted.iter().chain(&plan.rows).cloned().collect();
         let dressed = &self.workbench.wardrobe.dressed;
         // A file read under an older stamp is no longer the file.
         let mut missing: Vec<Need> = wanted
@@ -805,8 +832,8 @@ impl AppState {
                 .cloned()
                 .collect::<Vec<_>>(),
         );
-        if !missing.is_empty() && dressed.loading.is_none() {
-            let install = match &dressed.base {
+        if !missing.is_empty() && dressed.cache.loading.is_none() {
+            let install = match &dressed.install.base {
                 Base::Ready(mounted) => Some(Arc::clone(mounted)),
                 _ => None,
             };
@@ -832,13 +859,13 @@ impl AppState {
                 .collect();
             let _ = sender.send(read);
         });
-        self.workbench.wardrobe.dressed.loading = Some(Loading { needs, receiver });
+        self.workbench.wardrobe.dressed.cache.loading = Some(Loading { needs, receiver });
     }
 
     /// Take what a finished read made, and forget the oldest files once there are many.
     fn take_dressed_reads(&mut self) {
-        let dressed = &mut self.workbench.wardrobe.dressed;
-        let Some(loading) = &dressed.loading else {
+        let cache = &mut self.workbench.wardrobe.dressed.cache;
+        let Some(loading) = &cache.loading else {
             return;
         };
         let read = match loading.receiver.try_recv() {
@@ -856,34 +883,34 @@ impl AppState {
                 })
                 .collect(),
         };
-        dressed.loading = None;
+        cache.loading = None;
         for (need, loaded) in read {
             if let (Need::Pack(Kind::Thumb, path, stamp), Loaded::Thumb(thumb)) = (&need, &loaded) {
-                dressed
+                cache
                     .thumbs
                     .insert(path.clone(), (*stamp, Arc::clone(thumb)));
                 continue;
             }
-            dressed.loaded.insert(need, loaded);
+            cache.loaded.insert(need, loaded);
         }
         // ⚠ The pictures of rows that are no longer asked for go once there are many; one that is asked for and lacks is read again at once.
-        if dressed.thumbs.len() > KEPT_THUMBS {
-            let asked: std::collections::HashSet<&PathBuf> = (dressed.wanted.iter())
+        if cache.thumbs.len() > KEPT_THUMBS {
+            let asked: std::collections::HashSet<&PathBuf> = (cache.wanted.iter())
                 .filter_map(|need| match need {
                     Need::Pack(Kind::Thumb, path, _) => Some(path),
                     _ => None,
                 })
                 .collect();
-            dressed.thumbs.retain(|path, _| asked.contains(path));
+            cache.thumbs.retain(|path, _| asked.contains(path));
         }
         // ⚠ Only what the scene and the tiles do not ask for is let go: a file they ask for and lack is read again at once.
-        if dressed.loaded.len() > KEPT {
-            let unwanted: Vec<Need> = (dressed.loaded.keys())
-                .filter(|need| !dressed.wanted.contains(*need))
+        if cache.loaded.len() > KEPT {
+            let unwanted: Vec<Need> = (cache.loaded.keys())
+                .filter(|need| !cache.wanted.contains(*need))
                 .cloned()
                 .collect();
-            for need in unwanted.into_iter().take(dressed.loaded.len() - KEPT) {
-                dressed.loaded.remove(&need);
+            for need in unwanted.into_iter().take(cache.loaded.len() - KEPT) {
+                cache.loaded.remove(&need);
             }
         }
     }
@@ -895,37 +922,40 @@ impl AppState {
         let mount = self.prefs.mount_options();
         let keys = self.keys.has_keys();
         let dressed = &mut self.workbench.wardrobe.dressed;
-        if let Base::Mounting(receiver) = &dressed.base {
+        if let Base::Mounting(receiver) = &dressed.install.base {
             match receiver.try_recv() {
-                Ok(Ok(mounted)) => dressed.base = Base::Ready(mounted),
-                Ok(Err(why)) => dressed.base = Base::Failed(why),
+                Ok(Ok(mounted)) => dressed.install.base = Base::Ready(mounted),
+                Ok(Err(why)) => dressed.install.base = Base::Failed(why),
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    dressed.base = Base::Failed(tr!("the install could not be read").to_string())
+                    dressed.install.base =
+                        Base::Failed(tr!("the install could not be read").to_string())
                 }
             }
-            if !matches!(dressed.base, Base::Mounting(_)) {
+            if !matches!(dressed.install.base, Base::Mounting(_)) {
                 // Everything read under the old base is read again with it.
                 dressed
+                    .cache
                     .loaded
                     .retain(|need, _| matches!(need, Need::Pack(..)));
             }
         }
-        if dressed.base_root != root {
-            dressed.base_root = root.clone();
-            dressed.base = Base::Idle;
+        if dressed.install.base_root != root {
+            dressed.install.base_root = root.clone();
+            dressed.install.base = Base::Idle;
             dressed
+                .cache
                 .loaded
                 .retain(|need, _| matches!(need, Need::Pack(..)));
         }
         // ⚠ Not before the game's keys are read: an archive that has no key to open it fails the mount, and the failure is not one a retry mends by itself.
         let ready = keys && self.active_workspace == Workspace::Wardrobe;
-        if let (Base::Idle, Some(root), true) = (&dressed.base, root, ready) {
+        if let (Base::Idle, Some(root), true) = (&dressed.install.base, root, ready) {
             let (sender, receiver) = channel();
             std::thread::spawn(move || {
                 let _ = sender.send(mount_install(root, crypto, mount));
             });
-            dressed.base = Base::Mounting(receiver);
+            dressed.install.base = Base::Mounting(receiver);
         }
     }
 
@@ -961,14 +991,14 @@ impl AppState {
     /// Whether the scene stands for the choice as the last poll saw it: every file it wants read, and the ped's own drawables read or given up on.
     pub fn dressed_is_settled(&self) -> bool {
         let dressed = &self.workbench.wardrobe.dressed;
-        let base_done = match dressed.base {
+        let base_done = match dressed.install.base {
             Base::Ready(_) | Base::Failed(_) => true,
-            Base::Idle => dressed.base_root.is_none() || !self.keys.has_keys(),
+            Base::Idle => dressed.install.base_root.is_none() || !self.keys.has_keys(),
             Base::Mounting(_) => false,
         };
         base_done
-            && dressed.loading.is_none()
-            && dressed.wanted.iter().all(|need| dressed.has(need))
+            && dressed.cache.loading.is_none()
+            && dressed.cache.wanted.iter().all(|need| dressed.has(need))
             && dressed.scene.is_some()
     }
 }
@@ -1007,7 +1037,14 @@ mod tests {
     fn read_the_clip(state: &mut AppState) {
         state.active_workspace = Workspace::Wardrobe;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while state.workbench.wardrobe.dressed.reading_clip.is_some() {
+        while state
+            .workbench
+            .wardrobe
+            .dressed
+            .playback
+            .reading_clip
+            .is_some()
+        {
             state.poll_dressed();
             assert!(
                 std::time::Instant::now() < deadline,

@@ -293,7 +293,7 @@ fn keep(file: &Path, kept: &HashMap<PathBuf, Harvested>) -> io::Result<()> {
 impl AppState {
     /// Serve the harvest kept in the configuration folder, read on a worker once a session.
     pub(in crate::state) fn read_kept_harvest(&mut self) {
-        let harvest = &mut self.texture_packs.dictionaries.harvest;
+        let harvest = &mut self.gta6_finders.texture_packs.dictionaries.harvest;
         if std::mem::replace(&mut harvest.read, true) {
             return;
         }
@@ -327,7 +327,7 @@ impl AppState {
             return;
         };
         let packs = crate::state::gta6_texture_index::pack_keys(root);
-        let built = Arc::clone(&self.texture_packs.dictionaries.harvest.built);
+        let built = Arc::clone(&self.gta6_finders.texture_packs.dictionaries.harvest.built);
         let doing = tr!(
             "Reading the drawables and texture dictionaries of every GTA VI archive under {folder}",
             folder = root.display()
@@ -352,7 +352,7 @@ impl AppState {
                 false => NamingEnded::Harvested(read, named),
             }
         });
-        self.texture_naming.push(run);
+        self.gta6_finders.texture_naming.push(run);
     }
 }
 

@@ -118,7 +118,7 @@ impl AppState {
         for id in self.every_document_but_the_install() {
             self.drop_document(id);
         }
-        self.texture_cache.clear();
+        self.textures.cache.clear();
     }
 
     /// Leave the project and show the start page, with the install still mounted; a project with a change nothing wrote down asks first.

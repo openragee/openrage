@@ -401,7 +401,7 @@ impl Candidate {
                 .document(self.document)
                 .map(document_label)
                 .unwrap_or_default(),
-            implicitly_opened: state.auto_opened_texture_docs.contains(&self.document),
+            implicitly_opened: state.textures.auto_opened_docs.contains(&self.document),
             document: self.document,
             rule: self.rule,
         }
@@ -424,7 +424,8 @@ fn rank_candidates(state: &AppState, from: Option<MeshSource>, name: &str) -> Ve
         .filter_map(|(index, doc)| {
             let pin_index = pins.iter().position(|id| *id == doc.id);
             let attach_index = state
-                .attached_texture_docs
+                .textures
+                .attached_docs
                 .iter()
                 .position(|attached| attached.document == doc.id);
             let rule = if Some(doc.id) == active.map(|asked| asked.id) {
@@ -450,7 +451,7 @@ fn rank_candidates(state: &AppState, from: Option<MeshSource>, name: &str) -> Ve
             // The exceptions are what every vehicle shares, which serves each vehicle alike, and a
             // GTA VI pack, whose 64-bit key names one texture.
             if rule > ResolutionRule::DetailVariant
-                && state.auto_opened_texture_docs.contains(&doc.id)
+                && state.textures.auto_opened_docs.contains(&doc.id)
                 && !matches!(doc.payload, DocPayload::Ttpf(_))
                 && !(active.is_some_and(|a| a.kind() == DocumentKind::Yft)
                     && is_shared_vehicle_dictionary(doc))
@@ -555,11 +556,11 @@ pub(crate) fn wanted_dictionaries(stem: &str) -> Vec<String> {
 
 /// The active document's stem, when a texture report about it names a missing texture.
 pub(super) fn stem_missing_textures(state: &AppState) -> Option<(DocumentId, String)> {
-    if state.texture_report.missing().is_empty() {
+    if state.textures.report.missing().is_empty() {
         return None;
     }
     let doc = state.active_document()?;
-    if state.texture_report.document != Some(doc.id) {
+    if state.textures.report.document != Some(doc.id) {
         return None;
     }
     Some((doc.id, stem(doc)?))
@@ -625,11 +626,12 @@ pub struct AttachedDictionary {
 
 impl AppState {
     pub fn attached_texture_dictionaries(&self) -> &[AttachedDictionary] {
-        &self.attached_texture_docs
+        &self.textures.attached_docs
     }
 
     pub fn is_attached_texture_dictionary(&self, doc: DocumentId) -> bool {
-        self.attached_texture_docs
+        self.textures
+            .attached_docs
             .iter()
             .any(|attached| attached.document == doc)
     }
@@ -716,16 +718,17 @@ impl AppState {
     /// Stop consulting it, closing it again if attaching is what opened it.
     pub fn detach_texture_dictionary(&mut self, doc: DocumentId) {
         let Some(index) = self
-            .attached_texture_docs
+            .textures
+            .attached_docs
             .iter()
             .position(|attached| attached.document == doc)
         else {
             return;
         };
-        let attached = self.attached_texture_docs[index];
+        let attached = self.textures.attached_docs[index];
         self.retry_texture_search();
         if !attached.opened_by_attach {
-            self.attached_texture_docs.remove(index);
+            self.textures.attached_docs.remove(index);
         } else if self.unsaved_documents(&[doc]).is_empty() {
             self.drop_document(doc);
         } else {
@@ -738,7 +741,7 @@ impl AppState {
         if self.is_attached_texture_dictionary(doc) {
             return;
         }
-        self.attached_texture_docs.push(AttachedDictionary {
+        self.textures.attached_docs.push(AttachedDictionary {
             document: doc,
             opened_by_attach,
         });
@@ -748,9 +751,7 @@ impl AppState {
     }
 
     fn retry_texture_search(&mut self) {
-        self.attempted_texture_siblings.clear();
-        self.attempted_shared_dictionaries.clear();
-        self.attempted_texture_search_paths.clear();
+        self.textures.clear_automatic_attempts();
     }
 
     /// Read an archive entry into a document without leaving the frame.
@@ -797,30 +798,31 @@ impl AppState {
     }
 
     pub fn pinned_texture_dictionaries(&self, doc: DocumentId) -> &[DocumentId] {
-        self.pinned_texture_docs
+        self.textures
+            .pinned_docs
             .get(&doc)
             .map(Vec::as_slice)
             .unwrap_or_default()
     }
 
     pub fn pin_texture_dictionary(&mut self, doc: DocumentId, dictionary: DocumentId) {
-        let pins = self.pinned_texture_docs.entry(doc).or_default();
+        let pins = self.textures.pinned_docs.entry(doc).or_default();
         if !pins.contains(&dictionary) {
             pins.push(dictionary);
         }
     }
 
     pub fn unpin_texture_dictionary(&mut self, doc: DocumentId, dictionary: DocumentId) {
-        if let Some(pins) = self.pinned_texture_docs.get_mut(&doc) {
+        if let Some(pins) = self.textures.pinned_docs.get_mut(&doc) {
             pins.retain(|id| *id != dictionary);
             if pins.is_empty() {
-                self.pinned_texture_docs.remove(&doc);
+                self.textures.pinned_docs.remove(&doc);
             }
         }
     }
 
     pub fn clear_texture_pins(&mut self, doc: DocumentId) {
-        self.pinned_texture_docs.remove(&doc);
+        self.textures.pinned_docs.remove(&doc);
     }
 
     /// The documents the viewport's textures are asked for: what the Animation preview draws, else the active one.
@@ -857,22 +859,7 @@ impl AppState {
     }
 
     pub(super) fn forget_texture_resolution(&mut self, id: DocumentId) {
-        self.pinned_texture_docs.remove(&id);
-        self.pinned_texture_docs.retain(|_, pins| {
-            pins.retain(|pinned| *pinned != id);
-            !pins.is_empty()
-        });
-        self.auto_opened_texture_docs.remove(&id);
-        self.attached_texture_docs
-            .retain(|attached| attached.document != id);
-        self.attempted_texture_siblings.remove(&id);
-        self.attempted_shared_dictionaries
-            .retain(|(doc, _)| *doc != id);
-        self.attempted_texture_search_paths.remove(&id);
-        self.attempted_texture_project.remove(&id);
-        if self.texture_report.document == Some(id) {
-            self.texture_report = TextureResolutionReport::default();
-        }
+        self.textures.clear_for_document(id);
     }
 
     pub fn try_auto_open_texture_sibling(&mut self) -> bool {
@@ -886,12 +873,12 @@ impl AppState {
             doc.kind(),
             DocumentKind::Ydr | DocumentKind::Ydd | DocumentKind::Yft
         );
-        let misses = self.texture_report.document == Some(doc_id)
-            && !self.texture_report.missing().is_empty();
+        let misses = self.textures.report.document == Some(doc_id)
+            && !self.textures.report.missing().is_empty();
         if !is_model && !misses {
             return false;
         }
-        if self.attempted_texture_siblings.contains(&doc_id) {
+        if self.textures.attempted_siblings.contains(&doc_id) {
             return false;
         }
         let Some(binding) = doc.rpf_entry_binding else {
@@ -900,7 +887,7 @@ impl AppState {
         let Some(stem) = stem(doc) else {
             return false;
         };
-        self.attempted_texture_siblings.insert(doc_id);
+        self.textures.attempted_siblings.insert(doc_id);
 
         let wanted = wanted_dictionaries(&stem);
         let Some((sibling_node, sibling_path)) = wanted
@@ -923,7 +910,7 @@ impl AppState {
                 return false;
             }
         };
-        self.auto_opened_texture_docs.insert(id);
+        self.textures.auto_opened_docs.insert(id);
         tracing::info!(sibling = %sibling_path, "opened a texture sibling from the archive");
         true
     }
@@ -937,8 +924,8 @@ impl AppState {
             return false;
         };
         let doc_id = doc.id;
-        let misses = self.texture_report.document == Some(doc_id)
-            && !self.texture_report.missing().is_empty();
+        let misses = self.textures.report.document == Some(doc_id)
+            && !self.textures.report.missing().is_empty();
         if doc.kind() != DocumentKind::Yft || !misses {
             return false;
         }
@@ -946,13 +933,13 @@ impl AppState {
             return false;
         };
         for name in SHARED_VEHICLE_DICTIONARIES {
-            if self.attempted_shared_dictionaries.contains(&(doc_id, name)) {
+            if self.textures.attempted_shared.contains(&(doc_id, name)) {
                 continue;
             }
             let Some((node, path)) = self.sibling_archive_entry(binding, name) else {
                 continue;
             };
-            self.attempted_shared_dictionaries.insert((doc_id, name));
+            self.textures.attempted_shared.insert((doc_id, name));
             if self.rpf_entry_is_open(binding.parent_doc_id, node) {
                 continue;
             }
@@ -962,7 +949,7 @@ impl AppState {
             });
             match opened {
                 Ok(id) => {
-                    self.auto_opened_texture_docs.insert(id);
+                    self.textures.auto_opened_docs.insert(id);
                     tracing::info!(shared = %path, "opened a shared vehicle dictionary from the archive");
                     return true;
                 }
@@ -983,23 +970,23 @@ impl AppState {
     /// Opening a folder's worth of dictionaries to find one name would make
     /// every later resolution ambiguous by flooding `also_in`.
     pub fn try_open_texture_from_search_paths(&mut self) -> bool {
-        if self.texture_report.missing().is_empty() {
+        if self.textures.report.missing().is_empty() {
             return false;
         }
         let Some(doc) = self.active_document() else {
             return false;
         };
         let doc_id = doc.id;
-        if self.texture_report.document != Some(doc_id) {
+        if self.textures.report.document != Some(doc_id) {
             return false;
         }
-        if self.attempted_texture_search_paths.contains(&doc_id) {
+        if self.textures.attempted_search_paths.contains(&doc_id) {
             return false;
         }
         let Some(stem) = stem(doc) else {
             return false;
         };
-        self.attempted_texture_search_paths.insert(doc_id);
+        self.textures.attempted_search_paths.insert(doc_id);
 
         let wanted = wanted_dictionaries(&stem);
         let roots = self.prefs.texture_search_paths.clone();
@@ -1041,7 +1028,7 @@ impl AppState {
         let id = self.alloc_doc_id();
         self.documents
             .push(Document::new(id, Some(path.to_path_buf()), payload).with_resource(resource));
-        self.auto_opened_texture_docs.insert(id);
+        self.textures.auto_opened_docs.insert(id);
         tracing::info!(path = %path.display(), "opened a texture dictionary");
         true
     }

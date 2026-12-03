@@ -197,7 +197,7 @@ impl AppState {
         if roots.is_empty() {
             return false;
         }
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             self.show_error_toast(tr!(
                 "{what} is running; export once it is done",
                 what = what
@@ -231,7 +231,7 @@ impl AppState {
             dry_run: false,
         };
         let label = tr!("{count} row(s) as files people open", count = rows.len());
-        self.extract_jobs.start(
+        self.bg.extract_jobs.start(
             JobKind::Export,
             label,
             folder,

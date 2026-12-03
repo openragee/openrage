@@ -59,7 +59,7 @@ impl Shell {
         let drawn = self.bridge.world_drawn();
         let sets = self.bridge.world_sets();
         let stage = |name: &str| {
-            (state.gpu_stages.iter())
+            (state.perf.gpu_stages.iter())
                 .find(|(s, _)| *s == name)
                 .map(|s| s.1)
         };
@@ -74,11 +74,11 @@ impl Shell {
             "occlude_ms": ms(cost.occlude),
             "cull_ms": ms(cost.cull),
             "layout_ms": ms(cost.layout),
-            "gpu_ms": state.gpu_stages.iter().map(|(_, t)| f64::from(*t)).sum::<f64>(),
+            "gpu_ms": state.perf.gpu_stages.iter().map(|(_, t)| f64::from(*t)).sum::<f64>(),
             "gpu_gbuffer_ms": stage("g-buffer"),
             "gpu_shadows_ms": stage("shadows"),
             "gpu_lighting_ms": stage("lighting"),
-            "gpu_stages": state.gpu_stages.iter().map(|(s, t)| json!([s, t])).collect::<Vec<_>>(),
+            "gpu_stages": state.perf.gpu_stages.iter().map(|(s, t)| json!([s, t])).collect::<Vec<_>>(),
             "selected": drawn.selected,
             "seen": drawn.seen,
             "laid_instances": cost.laid_instances,

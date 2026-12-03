@@ -8,6 +8,7 @@ use or_wardrobe::Ped;
 
 use super::kit::{combo_with, framed, menu, segments, tip, Part};
 use super::words::ped_words;
+use crate::state::workbench::Dressed;
 use crate::state::AppState;
 
 /// Why a control of the ped itself is greyed while no game install is chosen.
@@ -18,11 +19,32 @@ pub(super) fn wear(ui: &mut egui::Ui, state: &mut AppState) {
     let ped = state.dressed_ped();
     let selected = state
         .workbench
-        .wardrobe
-        .selected
-        .as_ref()
-        .map(|(_, id)| id.clone());
+        .wardrobe()
+        .selected_garment_id()
+        .map(str::to_string);
     let has_game = state.prefs.active_game_root().is_some();
+    let alternates = super::light::alternates_of_the_selected(state);
+    let sets = super::views::sets_of_the_ped(state);
+    wear_controls(
+        ui,
+        state.workbench.dressed_mut(),
+        ped,
+        selected.as_deref(),
+        has_game,
+        alternates.as_ref(),
+        &sets,
+    );
+}
+
+fn wear_controls(
+    ui: &mut egui::Ui,
+    dressed: &mut Dressed,
+    ped: Ped,
+    selected: Option<&str>,
+    has_game: bool,
+    alternates: Option<&(String, Vec<String>)>,
+    sets: &[(String, String)],
+) {
     let mut asked_ped = None;
     ui.horizontal_wrapped(|ui| {
         let parts = Ped::ALL.map(|candidate| Part {
@@ -34,7 +56,6 @@ pub(super) fn wear(ui: &mut egui::Ui, state: &mut AppState) {
         if let Some(at) = segments(ui, &parts) {
             asked_ped = Some(Ped::ALL[at]);
         }
-        let dressed = &mut state.workbench.wardrobe.dressed;
         let skin = combo_with(ui, tr!("Skin"), dressed.tone.name(), has_game, None, |ui| {
             for tone in Tone::ALL {
                 ui.selectable_value(&mut dressed.tone, tone, tone.name());
@@ -42,8 +63,7 @@ pub(super) fn wear(ui: &mut egui::Ui, state: &mut AppState) {
         });
         let skin = skin.on_disabled_hover_text(crate::i18n::tr(NEEDS_THE_GAME));
         tip(skin, tr!("The skin tone of the ped's own head"));
-        outfit(ui, state, selected.as_ref());
-        let dressed = &mut state.workbench.wardrobe.dressed;
+        outfit(ui, dressed, selected);
         let heels = if dressed.lift != 0.0 {
             tr!("Heels ({lift} mm)", lift = format!("{:+.0}", dressed.lift * 1000.0))
         } else {
@@ -55,30 +75,27 @@ pub(super) fn wear(ui: &mut egui::Ui, state: &mut AppState) {
         );
     });
     // ⚠ A row of their own, whole or not at all: the first row has no room for two more drop-downs at the smallest window.
-    let has_choices = super::light::alternates_of_the_selected(state).is_some()
-        || !super::views::sets_of_the_ped(state).is_empty();
-    if has_choices {
+    if alternates.is_some() || !sets.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            super::light::alternate_model(ui, state);
-            super::views::alternate_sets(ui, state);
+            if let Some((id, files)) = alternates {
+                super::light::alternate_model(ui, dressed, id, files);
+            }
+            super::views::alternate_sets(ui, dressed, sets);
         });
     }
     if let Some(ped) = asked_ped {
-        let dressed = &mut state.workbench.wardrobe.dressed;
-        dressed.ped = Some(ped);
-        dressed.frame_again();
+        dressed.select_ped(ped);
     }
 }
 
 /// The outfit: the garments worn together, the garment selected put in or taken out, and the way to take everything off.
-fn outfit(ui: &mut egui::Ui, state: &mut AppState, selected: Option<&String>) {
-    let dressed = &mut state.workbench.wardrobe.dressed;
+fn outfit(ui: &mut egui::Ui, dressed: &mut Dressed, selected: Option<&str>) {
     let worn = dressed.outfit.len();
     let name = match worn {
         0 => tr!("Outfit").to_string(),
         n => tr!("Outfit ({n})", n = n),
     };
-    let in_outfit = selected.is_some_and(|id| dressed.outfit.contains(id));
+    let in_outfit = selected.is_some_and(|id| dressed.is_in_outfit(id));
     let (mut toggle, mut clear) = (false, false);
     let opened = menu(ui, &name, None, |ui| {
         framed(ui);
@@ -113,8 +130,7 @@ fn outfit(ui: &mut egui::Ui, state: &mut AppState, selected: Option<&String>) {
     );
     if toggle {
         if let Some(id) = selected {
-            dressed.toggle_in_outfit(id);
-            dressed.outfit_on = true;
+            dressed.toggle_and_wear_outfit(id);
         }
     }
     if clear {
@@ -124,7 +140,7 @@ fn outfit(ui: &mut egui::Ui, state: &mut AppState, selected: Option<&String>) {
 
 /// Which version of the pack the view shows: the ped without it, with it, or with it as it was before its last change.
 pub(super) fn show(ui: &mut egui::Ui, state: &mut AppState) {
-    let dressed = &state.workbench.wardrobe.dressed;
+    let dressed = state.workbench.dressed();
     let (original, previous) = (dressed.original, dressed.previous);
     let has_game = state.prefs.active_game_root().is_some();
     let mut asked = None;
@@ -153,14 +169,8 @@ pub(super) fn show(ui: &mut egui::Ui, state: &mut AppState) {
         asked = segments(ui, &parts);
     });
     match asked {
-        Some(0) => {
-            let dressed = &mut state.workbench.wardrobe.dressed;
-            (dressed.original, dressed.previous) = (true, false);
-        }
-        Some(1) => {
-            let dressed = &mut state.workbench.wardrobe.dressed;
-            (dressed.original, dressed.previous) = (false, false);
-        }
+        Some(0) => state.workbench.dressed_mut().show_original(),
+        Some(1) => state.workbench.dressed_mut().show_current_pack(),
         Some(_) => state.show_previous_version(),
         None => {}
     }

@@ -81,7 +81,7 @@ fn is_listed_as_an_export_and_cancelled(state: &mut AppState, doing: &str) {
 fn a_gltf_exports_write_is_listed_as_an_export_and_cancel_export_reaches_it() {
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let mut state = AppState::from_prefs(Prefs::default());
-    state.gltf.asked = Some(exported(Scene::default()));
+    state.bg.gltf.asked = Some(exported(Scene::default()));
     state.write_gltf(scratch.path().join("prop.glb"));
     is_listed_as_an_export_and_cancelled(&mut state, "Exporting prop.glb");
 }
@@ -106,7 +106,7 @@ fn an_export_as_write_is_listed_as_an_export_and_cancel_export_reaches_it() {
 fn cancelling_an_exports_write_stops_it_and_never_stops_an_extraction() {
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let mut state = AppState::from_prefs(Prefs::default());
-    state.extract_jobs.start(
+    state.bg.extract_jobs.start(
         JobKind::Export,
         "prop.glb".into(),
         scratch.path().to_path_buf(),
@@ -174,11 +174,16 @@ fn holding_paint() -> AppState {
 /// The names the conversion under way converted, once it asks, and whether it was of the open document.
 fn asked_about(state: &mut AppState) -> (Vec<String>, bool) {
     let until = Instant::now() + DEADLINE;
-    while state.convert.done.is_none() && Instant::now() < until {
+    while state.bg.convert.done.is_none() && Instant::now() < until {
         state.poll_jobs();
         std::thread::sleep(Duration::from_millis(5));
     }
-    let done = state.convert.done.as_ref().expect("the conversion asked");
+    let done = state
+        .bg
+        .convert
+        .done
+        .as_ref()
+        .expect("the conversion asked");
     (
         done.files.iter().map(|file| file.name.clone()).collect(),
         done.of_document,
@@ -210,7 +215,7 @@ fn the_palette_and_its_key_convert_the_open_document_with_no_row_selected() {
         "the palette converts something else than the open document as it stands"
     );
 
-    state.convert.done = None;
+    state.bg.convert.done = None;
     commands::run_action(&mut state, &ctx, Action::Convert);
     assert_eq!(
         asked_about(&mut state),

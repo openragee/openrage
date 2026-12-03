@@ -31,7 +31,7 @@ fn close_project_asks_when_the_project_changed_and_closes_at_once_when_it_did_no
     state.project_carried.changed = true;
     state.close_project();
     assert!(
-        state.pending_close.is_some(),
+        state.prompts.close.is_some(),
         "a project with a change nothing wrote down was closed without a question"
     );
     assert_eq!(
@@ -42,7 +42,7 @@ fn close_project_asks_when_the_project_changed_and_closes_at_once_when_it_did_no
 
     state.answer_close(CloseAnswer::Cancel);
     assert_eq!(state.project_path.as_deref(), Some(file.as_path()));
-    assert!(state.pending_close.is_none());
+    assert!(state.prompts.close.is_none());
 
     state.close_project();
     state.answer_close(CloseAnswer::DontSave);

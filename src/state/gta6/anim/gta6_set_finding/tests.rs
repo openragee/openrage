@@ -42,7 +42,7 @@ fn naming(keys: &[u32]) -> AnimResource {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !state.set_finding.is_empty() {
+    while !state.gta6_finders.set_finding.is_empty() {
         state.poll_set_finding();
         assert!(Instant::now() < deadline, "the search never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -73,7 +73,11 @@ fn a_set_another_body_stores_is_found_among_the_animation_bodies_of_the_scan() {
     assert!(found_set(&archive, wanted[0]).is_none());
 
     state.find_gta6_sets(doc).expect("a scan to look in");
-    assert_eq!(state.set_finding.len(), 1, "the search is a job");
+    assert_eq!(
+        state.gta6_finders.set_finding.len(),
+        1,
+        "the search is a job"
+    );
     finished(&mut state);
     let set = found_set(&archive, wanted[0]).expect("the set the scan holds");
     assert_eq!(set.name, "sf_test-2");
@@ -102,7 +106,11 @@ fn a_set_another_body_stores_is_found_among_the_animation_bodies_of_the_scan() {
         None,
     );
     state.find_gta6_sets(there).expect("a scan to look in");
-    assert_eq!(state.set_finding.len(), 1, "the other archive is searched");
+    assert_eq!(
+        state.gta6_finders.set_finding.len(),
+        1,
+        "the other archive is searched"
+    );
     finished(&mut state);
     assert!(found_set(&other, wanted[0]).is_some());
 

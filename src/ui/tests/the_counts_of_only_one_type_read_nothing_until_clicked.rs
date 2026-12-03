@@ -60,7 +60,7 @@ fn drawn_now(ctx: &egui::Context, state: &mut AppState) -> Vec<Drawn> {
 
 fn settle(state: &mut AppState, doc: DocumentId) {
     let until = Instant::now() + Duration::from_secs(30);
-    while state.expander.is_listing(doc) {
+    while state.bg.expander.is_listing(doc) {
         assert!(Instant::now() < until, "the tree's scan never finished");
         state.poll_expansions();
         std::thread::sleep(Duration::from_millis(2));
@@ -128,7 +128,7 @@ fn the_submenu_of_only_one_type_reads_no_archive_until_count_types_is_clicked() 
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        !state.expander.is_listing(doc),
+        !state.bg.expander.is_listing(doc),
         "drawing the submenu asked for a read"
     );
     assert_eq!(

@@ -154,7 +154,7 @@ fn delete_pressed_with_several_rows_selected_says_why_nothing_was_deleted() {
         "the key refused and said nothing: {said:?}"
     );
     assert!(
-        state.pending_delete.is_none(),
+        state.prompts.delete.is_none(),
         "a delete was asked after all"
     );
 }

@@ -120,7 +120,7 @@ fn serve() -> Result<(), String> {
     // ⚠ Only once the state has read the user's keys and install: anything written is otherwise saved among the user's own.
     or_title::config::set_config_dir_override(scratch.join("config"));
     let mut bridge = crate::self_check::headless_bridge()?;
-    let pack = state.game_pack.root().to_path_buf();
+    let pack = state.install.game_pack.root().to_path_buf();
     if bridge.set_game_pack_path(&pack) {
         // A white sun and a grey ambient: a picture of a garment is of no hour of the day
         bridge.set_game_light(glam::Vec3::ONE, glam::Vec3::splat(0.3));

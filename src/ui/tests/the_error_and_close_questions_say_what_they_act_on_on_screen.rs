@@ -20,7 +20,7 @@ fn a_file_that_will_not_open(dir: &std::path::Path) -> Shell {
     let mut shell = a_first_launch();
     shell.state.load_file(bad);
     let until = Instant::now() + Duration::from_secs(30);
-    while !shell.state.show_error_dialog {
+    while !shell.state.error_dialog.show {
         assert!(Instant::now() < until, "the file never failed to open");
         shell.state.poll_load_result();
         shell.draw_sized(SMALLEST, Vec::new());
@@ -64,12 +64,12 @@ fn a_file_that_will_not_open_is_named_said_in_plain_words_and_keeps_the_library_
         "the details do not keep the file and the library's own words: {copied}"
     );
     assert!(
-        shell.state.show_error_dialog,
+        shell.state.error_dialog.show,
         "Copy details closed the window"
     );
     shell.draw_sized(SMALLEST, vec![key(egui::Key::Escape)]);
     assert!(
-        !shell.state.show_error_dialog,
+        !shell.state.error_dialog.show,
         "Escape does not close the error window"
     );
 }
@@ -130,7 +130,7 @@ fn closing_a_project_lists_what_is_dropped_names_the_file_once_and_escape_is_can
     shell.draw_sized(SMALLEST, vec![key(egui::Key::Escape)]);
     shell.settled_sized(SMALLEST);
     assert!(
-        shell.state.pending_close.is_none(),
+        shell.state.prompts.close.is_none(),
         "Escape does not answer Cancel"
     );
     assert!(

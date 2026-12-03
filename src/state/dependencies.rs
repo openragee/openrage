@@ -267,7 +267,7 @@ impl AppState {
             self.prefs.mount_options(),
             self.keys.has_keys(),
         );
-        let deps = &mut self.dependencies;
+        let deps = &mut self.bg.dependencies;
         if deps.install.as_ref() != Some(&install) {
             deps.begin_again(Some(install.clone()));
         }
@@ -331,7 +331,7 @@ impl AppState {
     /// `path` was written over, renamed, moved or deleted: what Uses and Placed by read of an install holding it, and the texture pack index of a folder holding it, is read again at the next ask.
     pub(super) fn file_replaced(&mut self, path: &Path) {
         self.texture_packs_changed(path);
-        if self.dependencies.replaced(path) {
+        if self.bg.dependencies.replaced(path) {
             let said = format!(
                 "{} changed, so the install is read again when Uses or Placed by next asks",
                 file_name(path)
@@ -343,7 +343,7 @@ impl AppState {
 
     /// Where a finished read lands: the menus answer from it, or say why it failed.
     pub(super) fn poll_dependencies(&mut self) {
-        let deps = &mut self.dependencies;
+        let deps = &mut self.bg.dependencies;
         let install =
             (deps.install.as_ref()).map_or_else(String::new, |(root, ..)| file_name(root));
         let ended = [

@@ -31,7 +31,7 @@ const SHIPPED_BINK2: (&str, &str) = ("update/update.rpf", "x64/movies/rockstar_l
 fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     state.load_file(path);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }

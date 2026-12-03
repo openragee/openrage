@@ -34,8 +34,8 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
     }
     let mut shown = state.panels.take::<WardrobeUi>();
     shown.drop_preview = Some((ui.max_rect(), ui.ctx().cumulative_pass_nr()));
-    let dressed = &state.workbench.wardrobe.dressed;
-    if dressed.is_reading() || dressed.is_cataloguing() {
+    let dressed = state.workbench.dressed();
+    if dressed.needs_poll_repaint() {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(50));
     }
@@ -45,7 +45,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
     wear::wear(ui, state);
     wear::show(ui, state);
     tools::draw(ui, state);
-    let playing = overlay::is_playing(state);
+    let playing = overlay::is_playing(state.workbench.dressed());
     let strip = STRIP_FULL + if playing { TRANSPORT_ROW } else { 0.0 };
     let compact = ui.available_height() < strip + VIEW_COMFORTABLE;
     egui::Panel::bottom(ui.id().with("dressed_strip"))
@@ -53,7 +53,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
         .show_inside(ui, |ui| {
             overlay::helpers(ui, state);
             overlay::transport_row(ui, state);
-            tiles::notes(ui, state);
+            tiles::notes(ui, state.workbench.dressed_mut());
             tiles::variants(ui, state, &mut shown, compact);
         });
     view(ui, state, bridge);
@@ -78,10 +78,11 @@ fn view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridg
             );
         }
     }
-    overlay::escape_leaves(ui, &response, state);
-    overlay::first_person(ui, rect, state);
+    let asking = state.workbench.is_asking();
+    overlay::escape_leaves(ui, &response, state.workbench.dressed_mut(), asking);
+    overlay::first_person(ui, rect, state.workbench.dressed_mut());
     overlay::no_game(ui, rect, state);
-    overlay::bottom(ui, rect, state);
+    overlay::bottom(ui, rect, state.workbench.dressed());
 }
 
 fn draw_scene(
@@ -92,22 +93,19 @@ fn draw_scene(
     response: &egui::Response,
 ) {
     // The textures are the point of a dressed ped, so it starts in Material; the view is the person's after that.
-    let (shading, channel) = {
-        let dressed = &state.workbench.wardrobe.dressed;
-        (dressed.view.shading(), dressed.view.channel())
-    };
+    let (shading, channel) = state.workbench.dressed().shading_and_channel();
     bridge.set_mode(shading);
     let ppp = ui.ctx().pixels_per_point();
     bridge.set_desired_size(
         (rect.width() * ppp).round() as u32,
         (rect.height() * ppp).round() as u32,
     );
-    let dressed = &state.workbench.wardrobe.dressed;
+    let dressed = state.workbench.dressed();
+    let pose = dressed.pose_skin();
     bridge.refresh_dressed_as(dressed.scene(), channel);
     bridge.refresh_dressed_game(dressed.scene());
-    bridge.pose_dressed_game(dressed.motion.as_ref().map(|m| (m.revision(), m.skin())));
+    bridge.pose_dressed_game(pose);
     if let Some(scene) = dressed.scene() {
-        let pose = dressed.motion.as_ref().map(|m| (m.revision(), m.skin()));
         bridge.pose_dressed(scene, pose);
     }
     // ⚠ After the ped is posed: the wireframe is drawn from the vertices the pose wrote.
@@ -156,7 +154,7 @@ fn draw_scene(
         egui::StrokeKind::Inside,
     );
     if !state.dressed_is_ready() {
-        let words = if state.workbench.wardrobe.dressed.is_reading() {
+        let words = if state.workbench.dressed().is_reading() {
             tr!("Reading the files…")
         } else {
             tr!("Select a garment to see it worn")

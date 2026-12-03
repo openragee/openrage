@@ -56,8 +56,8 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
         bridge.refresh_meshes(state);
         bridge.refresh_game_scene(state);
         bridge.refresh_skinning(state);
-        if state.texture_report.epoch != bridge.texture_report().epoch {
-            state.texture_report = bridge.texture_report().clone();
+        if state.textures.report.epoch != bridge.texture_report().epoch {
+            state.textures.report = bridge.texture_report().clone();
         }
         // The project's copy, then the archive sibling — a dictionary
         // travelling with the file — and a configured path last.

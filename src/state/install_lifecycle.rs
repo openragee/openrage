@@ -24,7 +24,8 @@ impl AppState {
         self.set_active_document(install);
         if self.keys.has_keys() {
             if let Some(install) = gta_install_root_from_prefs(&self.prefs) {
-                self.materials_palette
+                self.install
+                    .materials_palette
                     .start_load(install.clone(), self.keys.provider());
                 self.start_shader_definitions_load(install);
             }
@@ -108,13 +109,15 @@ impl AppState {
     /// its shader container and names parameters as Enhanced materials bind
     /// them, including in a Gen8 file it ships.
     pub fn start_shader_definitions_load(&mut self, install_root: PathBuf) {
-        if or_io::gta5::shaders::shader_defs::is_installed() || self.shader_defs.is_loading() {
+        if or_io::gta5::shaders::shader_defs::is_installed()
+            || self.install.shader_defs.is_loading()
+        {
             return;
         }
         let Some(game) = self.prefs.active_game else {
             return;
         };
-        self.shader_defs.start_from_install(
+        self.install.shader_defs.start_from_install(
             install_root,
             self.keys.provider(),
             game.asset_slug(),
@@ -123,7 +126,7 @@ impl AppState {
     }
 
     pub fn poll_shader_definitions(&mut self) {
-        let Some(status) = self.shader_defs.poll() else {
+        let Some(status) = self.install.shader_defs.poll() else {
             return;
         };
         match status {
@@ -236,10 +239,11 @@ impl AppState {
             return;
         };
         if let Some(game) = self.prefs.active_game {
-            self.name_index.retarget(game.asset_slug());
+            self.install.name_index.retarget(game.asset_slug());
         }
         let mount = self.prefs.mount_options();
-        self.name_index
+        self.install
+            .name_index
             .start_scan(install_root, self.keys.provider(), mount);
     }
 
@@ -256,14 +260,18 @@ impl AppState {
         save_prefs(&self.prefs);
 
         let mount = self.prefs.mount_options();
-        self.name_index.stop_bg_scan();
+        self.install.name_index.stop_bg_scan();
         self.maybe_start_name_scan();
         self.check_overlay_staleness();
         if self.keys.has_keys() {
             if let Some(install_root) = gta_install_root_from_prefs(&self.prefs) {
                 let shadow = self.project_shadow_root();
-                self.clip_regions
-                    .start_load(install_root, self.keys.provider(), mount, shadow);
+                self.install.clip_regions.start_load(
+                    install_root,
+                    self.keys.provider(),
+                    mount,
+                    shadow,
+                );
             }
         }
         self.show_toast(if read_overlay_first {
@@ -310,9 +318,9 @@ impl AppState {
 
     pub fn forget_gta_keys(&mut self) {
         self.keys.forget(&mut self.prefs);
-        self.materials_palette.reset();
-        self.clip_regions.reset();
-        self.shader_defs.reset();
+        self.install.materials_palette.reset();
+        self.install.clip_regions.reset();
+        self.install.shader_defs.reset();
         save_prefs(&self.prefs);
         self.show_toast(tr!("GTA V keys forgotten"));
     }
@@ -332,10 +340,11 @@ impl AppState {
                 );
                 if let Some(install_root) = gta_install_root_from_prefs(&self.prefs) {
                     let mount = self.prefs.mount_options();
-                    self.materials_palette
+                    self.install
+                        .materials_palette
                         .start_load(install_root.clone(), self.keys.provider());
                     let shadow = self.project_shadow_root();
-                    self.clip_regions.start_load(
+                    self.install.clip_regions.start_load(
                         install_root.clone(),
                         self.keys.provider(),
                         mount,
@@ -345,7 +354,7 @@ impl AppState {
                     self.open_game_root(install_root);
                 }
                 // New keys can open archives the last scan could not.
-                self.name_index.stop_bg_scan();
+                self.install.name_index.stop_bg_scan();
                 self.maybe_start_name_scan();
                 self.check_overlay_staleness();
                 self.refresh_game_root_crypto();
@@ -381,7 +390,7 @@ impl AppState {
     }
 
     pub fn poll_material_palette_load(&mut self) {
-        let Some(result) = self.materials_palette.poll() else {
+        let Some(result) = self.install.materials_palette.poll() else {
             return;
         };
         match result {
@@ -398,7 +407,7 @@ impl AppState {
     }
 
     pub fn poll_clip_regions_load(&mut self) {
-        let Some(result) = self.clip_regions.poll() else {
+        let Some(result) = self.install.clip_regions.poll() else {
             return;
         };
         match result {
@@ -435,13 +444,13 @@ impl AppState {
     /// Bake the pack of the game's shaders for the viewport once an install is set and none is current.
     pub fn maybe_auto_bake_game_pack(&mut self) -> Option<PathBuf> {
         let root = gta_install_root_from_prefs(&self.prefs)?;
-        let event = self.game_pack.maybe_auto_bake(&root)?;
+        let event = self.install.game_pack.maybe_auto_bake(&root)?;
         self.note_game_pack(event)
     }
 
     /// The pack's root when a bake of it just finished, for the viewport to read.
     pub fn poll_game_pack(&mut self) -> Option<PathBuf> {
-        let event = self.game_pack.poll()?;
+        let event = self.install.game_pack.poll()?;
         self.note_game_pack(event)
     }
 
@@ -450,7 +459,7 @@ impl AppState {
         match event {
             GamePackEvent::Ready { root, baked } => {
                 if baked {
-                    let said = self.game_pack.status().short_label();
+                    let said = self.install.game_pack.status().short_label();
                     self.show_toast(said.clone());
                     self.jobs
                         .record(JobKind::GamePackBake, Outcome::Done(Then::Nothing), said);
@@ -485,13 +494,13 @@ impl AppState {
             return;
         };
         // The helper finds the keys it needs itself
-        if let Some(event) = self.game_pack.rebake(&install_root) {
+        if let Some(event) = self.install.game_pack.rebake(&install_root) {
             self.note_game_pack(event);
         }
     }
 
     pub fn poll_game_discovery(&mut self) {
-        let Some(report) = self.discovery.poll() else {
+        let Some(report) = self.bg.discovery.poll() else {
             return;
         };
         let mut wrote_prefs = false;
@@ -527,7 +536,8 @@ impl AppState {
             ));
             return;
         }
-        self.materials_palette
+        self.install
+            .materials_palette
             .start_load(install_root, self.keys.provider());
     }
 

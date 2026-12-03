@@ -302,7 +302,7 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
     let mut state = AppState::new();
     // ⚠ The editor's frame records the installs discovery found; no frame here polls it.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while state.discovery.is_running() && std::time::Instant::now() < deadline {
+    while state.bg.discovery.is_running() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(10));
         state.poll_game_discovery();
     }
@@ -504,15 +504,15 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
             options.frames,
             |state| {
                 let file = std::path::PathBuf::from("C:/mods/smoke.ypt");
-                state.reload_conflicts.push(file);
+                state.prompts.reload_conflicts.push(file);
             },
-            |state| state.reload_conflicts.clear(),
+            |state| state.prompts.reload_conflicts.clear(),
         ),
     );
     report.record(
         "delete question",
         draw_file_prompt(&mut state, options.frames, |state| {
-            state.pending_delete = Some(crate::state::delete_prompt::PendingDelete {
+            state.prompts.delete = Some(crate::state::delete_prompt::PendingDelete {
                 doc_id: crate::state::DocumentId(0),
                 node_id: crate::state::RpfNodeId(0),
                 name: "props".into(),
@@ -526,7 +526,7 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
     report.record(
         "extraction clash question",
         draw_file_prompt(&mut state, options.frames, |state| {
-            state.extract_jobs.clash = Some(crate::state::extract_job::ExtractClash {
+            state.bg.extract_jobs.clash = Some(crate::state::extract_job::ExtractClash {
                 doc_id: crate::state::DocumentId(0),
                 nodes: Vec::new(),
                 dest: "out".into(),
@@ -542,7 +542,7 @@ fn run_removing(options: Options, scratch: Option<std::path::PathBuf>) -> i32 {
     report.record(
         "refused write prompt",
         draw_file_prompt(&mut state, options.frames, |state| {
-            state.refused_write = Some("C:/Games/GTAV/update/update.rpf".into());
+            state.prompts.refused_write = Some("C:/Games/GTAV/update/update.rpf".into());
         }),
     );
 
@@ -707,7 +707,7 @@ fn open_unit(
     else {
         report.record(
             what,
-            Err(format!("did not open: {}", state.error_dialog_message)),
+            Err(format!("did not open: {}", state.error_dialog.message)),
         );
         return;
     };
@@ -877,9 +877,9 @@ fn draw_question(
 fn draw_file_prompt(state: &mut AppState, frames: usize, ask: fn(&mut AppState)) -> Outcome {
     let without = draw_unit(state, None, frames, |_| {})?;
     let with = draw_unit(state, None, frames, ask);
-    state.pending_delete = None;
-    state.extract_jobs.clash = None;
-    state.refused_write = None;
+    state.prompts.delete = None;
+    state.bg.extract_jobs.clash = None;
+    state.prompts.refused_write = None;
     let with = with?;
     if with.vertices > without.vertices {
         Ok(with)

@@ -34,7 +34,7 @@ enum Answer {
 /// What a glTF export carries before it is written, and what an import replaces before the model changes.
 fn draw_gltf(ctx: &egui::Context, state: &mut AppState) {
     let mut answer = None;
-    let rerun = match &mut state.gltf.asked {
+    let rerun = match &mut state.bg.gltf.asked {
         Some(Asked::Export(asked)) => {
             let title = tr!("Export {name} to glTF", name = asked.name);
             question_within(ctx, &title, 640.0, |ui| export_body(ui, asked, &mut answer))
@@ -60,7 +60,7 @@ fn draw_gltf(ctx: &egui::Context, state: &mut AppState) {
         }
         Some(Answer::Import) => state.apply_gltf_import(),
         Some(Answer::Cancel) => {
-            state.gltf.cancel();
+            state.bg.gltf.cancel();
         }
         None => {}
     }
@@ -339,10 +339,10 @@ fn import_body(ui: &mut egui::Ui, asked: &mut Import, answer: &mut Option<Answer
 /// Replace, Skip or Keep both instead, which hides this question until it is
 /// answered.
 fn draw_conversion(ctx: &egui::Context, state: &mut AppState) {
-    let Some(done) = &state.convert.done else {
+    let Some(done) = &state.bg.convert.done else {
         return;
     };
-    if state.convert.clash.is_some() {
+    if state.bg.convert.clash.is_some() {
         return;
     }
     let (title, summary, report) = (done.title(), done.summary(), done.report());
@@ -412,7 +412,7 @@ fn draw_conversion(ctx: &egui::Context, state: &mut AppState) {
                 state.write_conversion(dest, None);
             }
         }
-        Some(false) => state.convert.done = None,
+        Some(false) => state.bg.convert.done = None,
         None => {}
     }
 }
@@ -424,7 +424,7 @@ fn report_line(ui: &mut egui::Ui, text: &str) {
 }
 
 fn draw_delete(ctx: &egui::Context, state: &mut AppState) {
-    let Some(asked) = state.pending_delete.clone() else {
+    let Some(asked) = state.prompts.delete.clone() else {
         return;
     };
     let mut answer: Option<bool> = None;
@@ -451,8 +451,11 @@ fn draw_delete(ctx: &egui::Context, state: &mut AppState) {
 
 /// The files an extraction or a conversion finds already in its folder, asked about once for the whole job.
 fn draw_clash(ctx: &egui::Context, state: &mut AppState) {
-    let converting = state.extract_jobs.clash.is_none();
-    let (asked, dest, made) = match (state.extract_jobs.clash.as_ref(), &state.convert.clash) {
+    let converting = state.bg.extract_jobs.clash.is_none();
+    let (asked, dest, made) = match (
+        state.bg.extract_jobs.clash.as_ref(),
+        &state.bg.convert.clash,
+    ) {
         (Some(clash), _) => (clash.question(), &clash.dest, "extracted"),
         (None, Some(clash)) => (clash.question(), &clash.dest, "converted"),
         (None, None) => return,

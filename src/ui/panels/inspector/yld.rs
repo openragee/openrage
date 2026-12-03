@@ -79,7 +79,10 @@ pub(super) fn draw_yld(
         row(
             ui,
             "Hash",
-            &hash_text(dict.codes[idx], state.name_index.name_of(dict.codes[idx])),
+            &hash_text(
+                dict.codes[idx],
+                state.install.name_index.name_of(dict.codes[idx]),
+            ),
         );
         row(ui, "Name", cloth_name(cloth));
         row(ui, "Active", &cloth.is_active.get().to_string());

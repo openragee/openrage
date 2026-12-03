@@ -44,7 +44,7 @@ pub(in crate::state) fn named(state: &AppState, job: &str) -> bool {
 /// Wait for a save on a worker, if one started.
 pub(in crate::state) fn written(state: &mut AppState) {
     let until = Instant::now() + DEADLINE;
-    while state.save_receiver.is_some() {
+    while state.io_queue.save_receiver.is_some() {
         assert!(Instant::now() < until, "the save never finished");
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
@@ -165,7 +165,7 @@ fn a_file_inside_a_folder_saved_while_a_pack_is_built_from_it_is_refused_naming_
     let more_entry = finish_load(&mut state).expect("b.txt opens");
 
     state.ask_dlc_pack(source.clone());
-    if let Some(asked) = state.dlc_pack.asked.as_mut() {
+    if let Some(asked) = state.bg.dlc_pack.asked.as_mut() {
         asked.spec.name = "mypack".into();
         asked.recheck();
     }

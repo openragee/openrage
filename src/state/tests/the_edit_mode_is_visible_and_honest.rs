@@ -15,7 +15,7 @@ fn mounted_install() -> (tempfile::TempDir, PathBuf, AppState, DocumentId, RpfNo
     std::fs::create_dir_all(install.join("update")).expect("install dirs");
     std::fs::write(install.join("gta5.exe"), b"an install marker").expect("marker");
     let mut state = AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = EditMode::Everything;
     state.open_game_root(install.clone());
     let doc = state.documents[0].id;
@@ -110,7 +110,7 @@ fn a_base_game_yes_ends_when_the_menu_bar_switches_to_read_only() {
 
     assert!(state.rpf_add_folder(doc, update, "granted").is_err());
     assert!(
-        state.pending_retail_edit.is_some(),
+        state.prompts.retail_edit.is_some(),
         "the first base-game write of a session asks"
     );
     state.apply_pending_retail_edit(RetailEditDecision::YesSession);
@@ -138,7 +138,7 @@ fn a_base_game_yes_ends_when_the_menu_bar_switches_to_read_only() {
     choose_in_menu_bar(&ctx, &mut state, EditMode::Everything);
     assert!(state.rpf_add_folder(doc, update, "asked_again").is_err());
     assert!(
-        state.pending_retail_edit.is_some(),
+        state.prompts.retail_edit.is_some(),
         "switching back asks again rather than reviving the old Yes"
     );
     choose_in_menu_bar(&ctx, &mut state, EditMode::ReadOnly);
@@ -155,7 +155,7 @@ fn a_base_game_yes_ends_when_the_menu_bar_switches_to_read_only() {
 fn a_session_yes_never_outlives_the_mode_it_was_given_in() {
     let (_tmp, install, mut state, _doc, _update) = mounted_install();
     let shipped = install.join("update");
-    state.retail_edit_session_allow = true;
+    state.prompts.retail_edit_session_allow = true;
     for mode in [EditMode::ReadOnly, EditMode::Overlay] {
         state.prefs.edit_mode = mode;
         assert_eq!(
@@ -174,7 +174,7 @@ fn a_refused_write_offers_to_change_the_mode() {
     state.prefs.edit_mode = EditMode::ReadOnly;
     assert!(state.rpf_add_folder(doc, update, "wanted").is_err());
     assert_eq!(
-        state.refused_write.as_deref(),
+        state.prompts.refused_write.as_deref(),
         Some(install.join("update").as_path()),
         "the refusal offers the mode, naming what it refused"
     );
@@ -190,13 +190,13 @@ fn a_refused_write_offers_to_change_the_mode() {
     click(&ctx, &mut state, prompt, row(EditMode::Everything));
     assert_eq!(state.prefs.edit_mode, EditMode::Everything);
     assert_eq!(
-        state.refused_write, None,
+        state.prompts.refused_write, None,
         "choosing a mode answers the offer"
     );
 
     assert!(state.rpf_add_folder(doc, update, "wanted").is_err());
     assert!(
-        state.pending_retail_edit.is_some(),
+        state.prompts.retail_edit.is_some(),
         "the base game still asks before its first write"
     );
     state.apply_pending_retail_edit(RetailEditDecision::YesSession);

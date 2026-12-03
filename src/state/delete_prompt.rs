@@ -149,7 +149,7 @@ impl AppState {
             Some(path) => (on_disk(path), DeleteFrom::Disk),
             None => (in_session(&rpf.session, node_id), DeleteFrom::Session(file)),
         };
-        self.pending_delete = Some(PendingDelete {
+        self.prompts.delete = Some(PendingDelete {
             doc_id,
             node_id,
             name: node.name.clone(),
@@ -163,7 +163,7 @@ impl AppState {
 
     /// Answer the pending delete; a yes asks the edit gate again, since the mode can change while the question is up.
     pub fn answer_delete(&mut self, confirmed: bool) {
-        let Some(asked) = self.pending_delete.take() else {
+        let Some(asked) = self.prompts.delete.take() else {
             return;
         };
         if !confirmed {

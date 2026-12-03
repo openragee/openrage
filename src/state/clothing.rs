@@ -216,7 +216,7 @@ impl AppState {
             Some(open) => open,
             None => {
                 let id = self.open_archive_entry_now(row)?;
-                self.auto_opened_texture_docs.insert(id);
+                self.textures.auto_opened_docs.insert(id);
                 id
             }
         };
@@ -244,7 +244,7 @@ impl AppState {
             .chosen
             .values()
             .any(|c| c.dictionary == dictionary);
-        if !in_use && self.auto_opened_texture_docs.contains(&dictionary) {
+        if !in_use && self.textures.auto_opened_docs.contains(&dictionary) {
             self.drop_document(dictionary);
         }
     }

@@ -211,7 +211,7 @@ impl AppState {
 
     /// Where the bone named `bone` of `ped`'s skeleton is at rest.
     fn ped_bone(&self, ped: Ped, bone: &str) -> Result<glam::Mat4, String> {
-        let Base::Ready(mounted) = &self.workbench.wardrobe.dressed.base else {
+        let Base::Ready(mounted) = &self.workbench.wardrobe.dressed.install.base else {
             return Err(
                 tr!("no game install is chosen, so the ped's skeleton is not read").to_string(),
             );

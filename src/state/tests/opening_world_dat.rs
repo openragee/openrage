@@ -60,7 +60,7 @@ fn distant_lights() -> Vec<u8> {
 fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
     state.load_file(path.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -68,7 +68,7 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
         matches!(state.loading, LoadingState::Idle),
         "{}: {}",
         path.display(),
-        state.error_dialog_message
+        state.error_dialog.message
     );
     state
         .active_document
@@ -78,7 +78,7 @@ fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
 fn saved_as(state: &mut AppState, path: &Path) -> Vec<u8> {
     assert!(state.save_active_document_as(path.to_path_buf()));
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -144,7 +144,7 @@ fn distant_lights_open_from_an_archive_and_from_disk_and_save_their_bytes() {
     };
     state.open_rpf_entry(archive_doc, entry);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -153,7 +153,7 @@ fn distant_lights_open_from_an_archive_and_from_disk_and_save_their_bytes() {
         state.document(from_archive).map(|d| d.kind()),
         Some(DocumentKind::DistantLights),
         "{}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
 
     let path = dir.path().join("distantlights_hd.dat");

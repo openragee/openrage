@@ -53,10 +53,13 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     let buckets = dict.clips.hash.len();
     let dict = dict.clone();
     for name in embedded {
-        state.name_index.add(NameIndexCategory::ClipSet, name);
+        state
+            .install
+            .name_index
+            .add(NameIndexCategory::ClipSet, name);
     }
 
-    let rows = build_rows(&dict, &state.name_index);
+    let rows = build_rows(&dict, &state.install.name_index);
     let total = rows.len();
 
     ui.horizontal(|ui| {

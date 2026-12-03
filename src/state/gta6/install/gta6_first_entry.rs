@@ -260,7 +260,7 @@ mod tests {
         settle(&mut state);
         let doc = state.active_document.expect("an open document");
         let Some(DocPayload::Hex(hex)) = state.document(doc).map(|d| &d.payload) else {
-            panic!("its bytes: {}", state.error_dialog_message);
+            panic!("its bytes: {}", state.error_dialog.message);
         };
         assert_eq!(hex.bytes, held);
         assert!(
@@ -303,7 +303,7 @@ mod tests {
         let picked = [row_at(&listed, NESTED), row_at(&listed, 0)];
         assert!(state.extract_scanned_bodies(doc, &picked, out.clone()));
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.extract_jobs.is_running() {
+        while state.bg.extract_jobs.is_running() {
             state.poll_extract_job();
             assert!(Instant::now() < deadline, "the extraction never ended");
             std::thread::sleep(Duration::from_millis(5));

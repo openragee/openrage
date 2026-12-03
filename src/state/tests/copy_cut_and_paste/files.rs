@@ -182,19 +182,20 @@ fn a_paste_asks_the_edit_gate_and_refuses_a_name_already_taken() {
     assert!(state.paste_rows(tree, c_row).is_err(), "Read only refuses");
     assert!(!names_under(&state, tree, c_row).contains(&"copied.txt".to_string()));
     assert!(
-        state.pending_retail_edit.is_none(),
+        state.prompts.retail_edit.is_none(),
         "a refusal asks nothing"
     );
 
     state.prefs.edit_mode = EditMode::Everything;
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     assert!(
         state.paste_rows(tree, c_row).is_err(),
         "the gate asks first"
     );
     assert!(!names_under(&state, tree, c_row).contains(&"copied.txt".to_string()));
     let asked = state
-        .pending_retail_edit
+        .prompts
+        .retail_edit
         .as_ref()
         .map(|p| (p.target_path.clone(), p.verb));
     assert_eq!(asked, Some((dir.path().join("c.rpf"), "paste into")));

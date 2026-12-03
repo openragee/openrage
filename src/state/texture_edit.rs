@@ -305,7 +305,7 @@ impl AppState {
         // ⚠ The decoded preview is keyed by name and the pixels behind it have
         // just changed, so leaving it cached shows the old encoding until the
         // document is closed.
-        self.texture_cache.forget_document(doc);
+        self.textures.cache.forget_document(doc);
     }
 
     /// Whether an in-place edit can reach this document's dictionary at all.

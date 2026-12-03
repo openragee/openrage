@@ -107,7 +107,7 @@ impl AppState {
         if read.is_empty() {
             return self.show_warning_toast(tr!("Nothing selected is a file this exports"));
         }
-        if let Some(what) = self.extract_jobs.running_noun() {
+        if let Some(what) = self.bg.extract_jobs.running_noun() {
             return self.show_error_toast(tr!(
                 "{what} is running; export once it is done",
                 what = what
@@ -125,7 +125,7 @@ impl AppState {
         }
         let label = tr!("{count} file(s)", count = read.len());
         let dest = folder.clone();
-        self.extract_jobs.start(
+        self.bg.extract_jobs.start(
             JobKind::Export,
             label,
             folder,

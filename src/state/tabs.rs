@@ -81,7 +81,7 @@ pub(super) fn entry_display_path(parent_path: Option<PathBuf>, child_path: &str)
 impl AppState {
     /// Whether `doc` has a tab: every document but a dictionary the app opened from an archive for itself.
     pub fn has_tab(&self, doc: &Document) -> bool {
-        doc.rpf_entry_binding.is_none() || !self.auto_opened_texture_docs.contains(&doc.id)
+        doc.rpf_entry_binding.is_none() || !self.textures.auto_opened_docs.contains(&doc.id)
     }
 
     /// The documents with a tab, in the strip's order.
@@ -167,9 +167,14 @@ impl AppState {
                 Some(Some(id)) if self.is_preview(id) => self.close_document(id),
                 // ⚠ Still on its way, it has no document to close: one waiting never starts, and the one loading is dropped when it arrives.
                 Some(None) => {
-                    self.pending_loads
+                    self.io_queue
+                        .pending_loads
                         .retain(|waiting| Some(waiting) != old.as_ref());
-                    let loading = self.load_receiver.as_ref().map(|(loading, _)| loading);
+                    let loading = self
+                        .io_queue
+                        .load_receiver
+                        .as_ref()
+                        .map(|(loading, _)| loading);
                     if loading == old.as_ref() {
                         self.tabs.scan_abandoned = old;
                     }

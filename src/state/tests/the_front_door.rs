@@ -108,7 +108,7 @@ fn a_restart_opens_the_remembered_install_in_browse_with_its_tree_open() {
     );
 
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.expander.is_in_flight(id, root) {
+    while state.bg.expander.is_in_flight(id, root) {
         assert!(
             Instant::now() < deadline,
             "the install's folder was never read"
@@ -207,7 +207,8 @@ fn switching_the_game_asks_before_it_closes_a_file_opened_from_the_old_install()
 
     state.request_game_switch(Game::GtaVEnhanced, enhanced.clone());
     let pending = state
-        .pending_close
+        .prompts
+        .close
         .clone()
         .expect("the switch asked nothing");
     assert_eq!(state.unsaved_documents(&pending.documents), [file]);

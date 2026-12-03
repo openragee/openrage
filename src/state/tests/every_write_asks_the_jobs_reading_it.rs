@@ -29,7 +29,7 @@ pub(in crate::state) fn pack_built_from(state: &mut AppState, scratch: &Path) ->
     std::fs::create_dir_all(&props).expect("the folders");
     std::fs::write(props.join("props.ityp"), b"archetypes").expect("a file of the pack");
     state.ask_dlc_pack(source);
-    if let Some(asked) = state.dlc_pack.asked.as_mut() {
+    if let Some(asked) = state.bg.dlc_pack.asked.as_mut() {
         asked.spec.name = "mypack".into();
         asked.recheck();
     }
@@ -109,7 +109,7 @@ fn a_conversion_written_into_a_folder_a_pack_is_built_from_is_refused_naming_the
             [_] => vec![dest.clone()],
             _ => names.iter().map(|name| dest.join(name)).collect(),
         };
-        state.convert.done = Some(made(names));
+        state.bg.convert.done = Some(made(names));
         state.write_conversion(dest.clone(), None);
         written_by_the_job(&mut state);
         if files.iter().any(|file| file.exists()) {
@@ -119,7 +119,7 @@ fn a_conversion_written_into_a_folder_a_pack_is_built_from_is_refused_naming_the
                 "{what}: the refusal names no build: {:?}",
                 errors(&state)
             ));
-        } else if state.convert.done.is_none() {
+        } else if state.bg.convert.done.is_none() {
             failed.push(format!("{what}: the refusal dropped the question"));
         }
         state.toasts.clear();
@@ -128,7 +128,7 @@ fn a_conversion_written_into_a_folder_a_pack_is_built_from_is_refused_naming_the
 
     // Nothing the build reads is replaced here, so it goes ahead.
     let beside = elsewhere.join("prop.ydr");
-    state.convert.done = Some(made(&["prop.ydr"]));
+    state.bg.convert.done = Some(made(&["prop.ydr"]));
     state.write_conversion(beside.clone(), None);
     written_by_the_job(&mut state);
     assert!(
@@ -138,7 +138,7 @@ fn a_conversion_written_into_a_folder_a_pack_is_built_from_is_refused_naming_the
     );
 
     ended(&mut state, JobKind::DlcPack);
-    state.convert.done = Some(made(&["prop.ydr"]));
+    state.bg.convert.done = Some(made(&["prop.ydr"]));
     let dest = props.join("prop.ydr");
     state.write_conversion(dest.clone(), None);
     written_by_the_job(&mut state);

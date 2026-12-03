@@ -25,7 +25,7 @@ pub fn draw(ctx: &egui::Context, state: &mut AppState) {
 }
 
 fn draw_question(ctx: &egui::Context, state: &mut AppState) {
-    let Some(asked) = state.dlc_pack.asked.as_mut() else {
+    let Some(asked) = state.bg.dlc_pack.asked.as_mut() else {
         return;
     };
     let mut answer: Option<bool> = None;
@@ -151,13 +151,13 @@ fn draw_question(ctx: &egui::Context, state: &mut AppState) {
                 state.create_dlc_pack(dest);
             }
         }
-        Some(false) => state.dlc_pack.asked = None,
+        Some(false) => state.bg.dlc_pack.asked = None,
         None => {}
     }
 }
 
 fn draw_built(ctx: &egui::Context, state: &mut AppState) {
-    let Some(built) = &state.dlc_pack.built else {
+    let Some(built) = &state.bg.dlc_pack.built else {
         return;
     };
     let mut close = false;
@@ -186,6 +186,6 @@ fn draw_built(ctx: &egui::Context, state: &mut AppState) {
         });
     });
     if close {
-        state.dlc_pack.built = None;
+        state.bg.dlc_pack.built = None;
     }
 }

@@ -327,7 +327,10 @@ pub(in crate::state) fn previewing<T: Held>(holder: Holder) -> Preview {
     state.preview_scene.pin_skeleton(Some(holder.skeleton(rig)));
     state.preview_scene.show_bones = true;
     state.tick_animation();
-    assert!(state.anim.skeleton().is_some(), "the clip binds to the rig");
+    assert!(
+        state.animation.session.skeleton().is_some(),
+        "the clip binds to the rig"
+    );
     Preview { state, rig, clips }
 }
 

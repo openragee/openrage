@@ -98,7 +98,7 @@ fn draw_installs(ui: &mut egui::Ui, state: &mut AppState) {
             }
         }
     }
-    if state.discovery.is_running() {
+    if state.bg.discovery.is_running() {
         ui.horizontal(|ui| {
             ui.spinner();
             ui.label(

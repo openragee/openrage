@@ -78,7 +78,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     let linked = state.wardrobe_is_linked();
     let picked = state.picked_garments();
     // F2 or a toast asked for a name; it is answered by the panel that has the field: the garment's, or the pack's while none is selected.
-    shown.focus_name |= std::mem::take(&mut state.workbench.wardrobe.rename_asked);
+    shown.focus_name |= state.workbench.wardrobe_mut().take_rename_request();
     if shown.versions_open {
         state.load_versions();
     }
@@ -170,14 +170,13 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
         commands::run_action(state, ui.ctx(), action);
     }
     if let Some((medium, low, replace)) = asked.mesh.set {
-        let desk = &mut state.workbench.wardrobe.mesh;
-        (desk.medium, desk.low, desk.replace) = (medium, low, replace);
+        state
+            .workbench
+            .wardrobe_mut()
+            .set_mesh_levels(medium, low, replace);
     }
-    if let (Some(shown), Some(before)) = (
-        asked.mesh.show_before,
-        state.workbench.wardrobe.mesh.before.as_mut(),
-    ) {
-        before.shown = shown;
+    if let Some(shown) = asked.mesh.show_before {
+        state.workbench.wardrobe_mut().set_mesh_show_before(shown);
     }
     if let Some((id, ask)) = asked.texture {
         match ask {
@@ -302,7 +301,7 @@ fn garment(
             asked.run.push(action);
         }
     }
-    super::watched::draw(ui, state, g, &mut asked.watched);
+    super::watched::draw(ui, state.workbench.wardrobe(), g, &mut asked.watched);
     for i in 0..g.variations.len() {
         textures::row(ui, shown, g, i, asked);
     }

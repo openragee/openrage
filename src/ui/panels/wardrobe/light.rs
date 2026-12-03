@@ -7,7 +7,7 @@ use egui_phosphor::regular as icon;
 
 use super::kit::{combo, framed, menu};
 use crate::state::workbench::light::{Light, STRONGEST};
-use crate::state::workbench::ViewMode;
+use crate::state::workbench::Dressed;
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
@@ -147,10 +147,10 @@ fn daylight(
 }
 
 /// The Light menu: the light the view drawn now is lit by. Shaded has the game's daylight and the plain views a studio light, and each is shown only while it lights something.
-pub(super) fn light(ui: &mut egui::Ui, state: &mut AppState) {
-    let mut hour = state.drivers.time_of_day.hour;
-    let dressed = &mut state.workbench.wardrobe.dressed;
-    let shaded = dressed.view == ViewMode::Shaded;
+///
+/// Returns `true` when the time of day `hour` was changed.
+pub(super) fn light(ui: &mut egui::Ui, dressed: &mut Dressed, hour: &mut f32) -> bool {
+    let shaded = dressed.is_shaded();
     let mut now = dressed.light;
     let (mut hour_moved, mut to_material) = (false, false);
     let opened = menu(ui, tr!("Light"), Some(icon::SUN), |ui| {
@@ -159,12 +159,12 @@ pub(super) fn light(ui: &mut egui::Ui, state: &mut AppState) {
         match shaded {
             true => daylight(
                 ui,
-                &mut hour,
+                hour,
                 &mut dressed.shadows,
                 &mut hour_moved,
                 &mut to_material,
             ),
-            false => studio(ui, &mut now, &mut hour, &mut hour_moved),
+            false => studio(ui, &mut now, hour, &mut hour_moved),
         }
     });
     crate::ui::guide_links::tip(
@@ -174,11 +174,9 @@ pub(super) fn light(ui: &mut egui::Ui, state: &mut AppState) {
     );
     dressed.light = now;
     if to_material {
-        dressed.view = ViewMode::Material;
+        dressed.switch_to_material();
     }
-    if hour_moved {
-        state.drivers.time_of_day.set_hour(hour);
-    }
+    hour_moved
 }
 
 /// The garment selected and the files of its alternates, when it has any.
@@ -190,16 +188,15 @@ pub(super) fn alternates_of_the_selected(state: &AppState) -> Option<(String, Ve
 }
 
 /// The model the garment selected is worn with, when it has alternates: its own, or one of the numbered ones.
-pub(super) fn alternate_model(ui: &mut egui::Ui, state: &mut AppState) {
-    let Some((id, files)) = alternates_of_the_selected(state) else {
-        return;
-    };
-    let dressed = &mut state.workbench.wardrobe.dressed;
+pub(super) fn alternate_model(
+    ui: &mut egui::Ui,
+    dressed: &mut Dressed,
+    id: &str,
+    files: &[String],
+) {
     // The set of alternate variations that makes this garment wear one of its alternates, and the number it says.
-    let driven = (dressed.driven.iter())
-        .find(|d| d.target == or_wardrobe::alternate::Asset::garment(&id))
-        .map(|d| (d.name.clone(), usize::from(d.alt), d.overridden));
-    let chosen_by_hand = dressed.alternate.get(&id).copied();
+    let driven = dressed.driven_for_garment(id);
+    let chosen_by_hand = dressed.chosen_alternate(id);
     let now = chosen_by_hand.unwrap_or(0).min(files.len());
     let words = |n: usize| match n {
         0 => tr!("Main model").to_string(),
@@ -234,12 +231,8 @@ pub(super) fn alternate_model(ui: &mut egui::Ui, state: &mut AppState) {
             .on_hover_text(tr!("A set of alternate variations changes this garment's model while the garments that cause it are worn; a model chosen here is worn in place of the set's"));
     }
     if follow_the_set {
-        dressed.alternate.remove(&id);
+        dressed.clear_alternate(id);
     } else if chosen != shown {
-        match (chosen, &driven) {
-            // ⚠ The main model is a choice held against a set, and the plain absence of one where none drives the garment.
-            (0, None) => dressed.alternate.remove(&id),
-            (n, _) => dressed.alternate.insert(id, n),
-        };
+        dressed.set_alternate(id.to_string(), chosen, driven.is_some());
     }
 }

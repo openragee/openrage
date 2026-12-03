@@ -64,7 +64,7 @@ impl AppState {
     /// when a mods folder of many packs stalls a frame.
     pub fn refresh_mods(&mut self) {
         let Some(root) = self.prefs.active_game_root().cloned() else {
-            self.mod_manager = ModManager::default();
+            self.bg.mod_manager = ModManager::default();
             return;
         };
         let crypto = self.keys.provider();
@@ -72,21 +72,21 @@ impl AppState {
         let mut found = mods::scan_install(&root, &crypto, list.as_ref());
         let saved = (self.prefs.mod_orders.get(&mods::install_key(&root))).map_or(&[][..], |o| o);
         mods::arrange(&mut found, saved);
-        self.mod_manager.resolution = mods::resolve(&found);
-        self.mod_manager.mods = found;
-        self.mod_manager.root = Some(root);
+        self.bg.mod_manager.resolution = mods::resolve(&found);
+        self.bg.mod_manager.mods = found;
+        self.bg.mod_manager.root = Some(root);
     }
 
     /// Move `name` one place up or down the load order, save the order for this install and resolve again.
     pub fn move_mod(&mut self, name: &str, up: bool) {
-        if !mods::nudge(&mut self.mod_manager.mods, name, up) {
+        if !mods::nudge(&mut self.bg.mod_manager.mods, name, up) {
             return;
         }
-        self.mod_manager.resolution = mods::resolve(&self.mod_manager.mods);
-        let Some(root) = &self.mod_manager.root else {
+        self.bg.mod_manager.resolution = mods::resolve(&self.bg.mod_manager.mods);
+        let Some(root) = &self.bg.mod_manager.root else {
             return;
         };
-        let order = mods::order_of(&self.mod_manager.mods);
+        let order = mods::order_of(&self.bg.mod_manager.mods);
         self.prefs.mod_orders.insert(mods::install_key(root), order);
         save_prefs(&self.prefs);
     }
@@ -96,11 +96,11 @@ impl AppState {
     /// ⚠ Asks the edit gate about the overlay side of the move, `mods/<name>`, in both
     /// directions: the parked folder is the user's own and holds nothing the game reads.
     pub fn ask_toggle_mod(&mut self, name: &str) {
-        let Some(root) = self.mod_manager.root.clone() else {
+        let Some(root) = self.bg.mod_manager.root.clone() else {
             return;
         };
         let Some(found) =
-            (self.mod_manager.mods.iter()).find(|m| m.name == name && m.place.is_ordered())
+            (self.bg.mod_manager.mods.iter()).find(|m| m.name == name && m.place.is_ordered())
         else {
             return;
         };
@@ -121,7 +121,7 @@ impl AppState {
             // ⚠ Only a shipped file asks, and `mods` holds none.
             GateOutcome::Refused | GateOutcome::Confirm(_) => return,
         }
-        self.mod_manager.pending_move = Some(PendingModMove {
+        self.bg.mod_manager.pending_move = Some(PendingModMove {
             name: name.to_string(),
             enable,
             from,
@@ -132,10 +132,10 @@ impl AppState {
 
     /// The move the user was shown, done or dropped.
     pub fn answer_mod_move(&mut self, accept: bool) {
-        let Some(pending) = self.mod_manager.pending_move.take().filter(|_| accept) else {
+        let Some(pending) = self.bg.mod_manager.pending_move.take().filter(|_| accept) else {
             return;
         };
-        let Some(root) = self.mod_manager.root.clone() else {
+        let Some(root) = self.bg.mod_manager.root.clone() else {
             return;
         };
         match self.gate_permits(Some(&root.join(OVERLAY_DIR).join(&pending.name))) {

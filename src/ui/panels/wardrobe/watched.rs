@@ -5,7 +5,7 @@
 use or_wardrobe::slots::{Binding, MapSlot};
 use or_wardrobe::Garment;
 
-use crate::state::AppState;
+use crate::state::workbench::WardrobeWork;
 use crate::ui::theme;
 
 /// What the controls asked for, carried out once the panel is drawn.
@@ -23,19 +23,11 @@ fn letter(i: usize) -> char {
 }
 
 /// The watched-folders section for garment `g`.
-pub(super) fn draw(ui: &mut egui::Ui, state: &AppState, g: &Garment, asked: &mut Asked) {
+pub(super) fn draw(ui: &mut egui::Ui, wardrobe: &WardrobeWork, g: &Garment, asked: &mut Asked) {
     if g.variations.is_empty() {
         return;
     }
-    let mine: Vec<&Binding> = state
-        .workbench
-        .wardrobe
-        .textures
-        .bindings()
-        .iter()
-        .map(|(_, _, b)| b)
-        .filter(|b| b.garment == g.id)
-        .collect();
+    let mine = wardrobe.bindings_for_garment(&g.id);
     egui::CollapsingHeader::new(tr!("Watched folders"))
         .id_salt(("watched folders", &g.id, mine.is_empty()))
         .default_open(!mine.is_empty())

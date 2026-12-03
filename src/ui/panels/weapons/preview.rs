@@ -9,7 +9,7 @@ use or_weapons::assemble::assemble;
 use super::WeaponsUi;
 use crate::render::viewport::CameraInputs;
 use crate::render::RenderBridge;
-use crate::state::workbench::ViewMode;
+use crate::state::workbench::{ViewMode, WeaponsWork};
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
@@ -35,7 +35,7 @@ fn places(state: &AppState) -> Vec<Place> {
         return Vec::new();
     };
     let assembly = assemble(weapon, &read.facts);
-    let choice = &state.workbench.weapons.choice;
+    let choice = state.workbench.weapons().choice();
     let worn = or_weapons::assemble::worn(&assembly, choice);
     let mut places: Vec<Place> = Vec::new();
     for part in &assembly.parts {
@@ -61,15 +61,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
     }
     let mut shown = state.panels.take::<WeaponsUi>();
     shown.drop_preview = Some((ui.max_rect(), ui.ctx().cumulative_pass_nr()));
-    match state.weapon_scene_request() {
-        Some(request) => {
-            let crypto = state.keys.provider();
-            state.workbench.weapons.scene.want(request, crypto);
-        }
-        None => state.workbench.weapons.scene.clear(),
-    }
-    state.workbench.weapons.scene.poll();
-    if state.workbench.weapons.scene.is_reading() {
+    let request = state.weapon_scene_request();
+    let crypto = state.keys.provider();
+    if state.workbench.weapons_mut().sync_preview(request, crypto) {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(50));
     }
@@ -82,24 +76,25 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
         state.panels.put(shown);
         return;
     }
-    tools(ui, state);
+    let bone_places = places(state);
+    tools(ui, state.workbench.weapons_mut(), &bone_places);
     view(ui, state, bridge);
     state.panels.put(shown);
 }
 
 /// How the weapon is drawn, and the part worn at each bone.
-fn tools(ui: &mut egui::Ui, state: &mut AppState) {
+fn tools(ui: &mut egui::Ui, weapons: &mut WeaponsWork, bone_places: &[Place]) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(tr!("Shown as")).color(theme::TEXT_SECONDARY));
         for mode in VIEWS {
-            let on = state.workbench.weapons.view == mode;
+            let on = weapons.view_mode() == mode;
             let response = ui.selectable_label(on, mode.name());
             if named(response, mode.name()).clicked() {
-                state.workbench.weapons.view = mode;
+                weapons.set_view_mode(mode);
             }
         }
     });
-    for place in places(state) {
+    for place in bone_places {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 egui::RichText::new(tr!("Part at {bone}", bone = place.bone.as_str()))
@@ -113,20 +108,12 @@ fn tools(ui: &mut egui::Ui, state: &mut AppState) {
             )
             .clicked()
             {
-                state
-                    .workbench
-                    .weapons
-                    .choice
-                    .insert(place.bone.clone(), None);
+                weapons.choose_part(place.bone.clone(), None);
             }
             for option in &place.options {
                 let on = place.worn.as_deref() == Some(option.as_str());
                 if ui.selectable_label(on, option).clicked() {
-                    state
-                        .workbench
-                        .weapons
-                        .choice
-                        .insert(place.bone.clone(), Some(option.clone()));
+                    weapons.choose_part(place.bone.clone(), Some(option.clone()));
                 }
             }
         });
@@ -149,14 +136,14 @@ fn view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridg
         );
         return;
     };
-    let mode = state.workbench.weapons.view;
+    let mode = state.workbench.weapons().view_mode();
     bridge.set_mode(mode.shading());
     let ppp = ui.ctx().pixels_per_point();
     bridge.set_desired_size(
         (rect.width() * ppp).round() as u32,
         (rect.height() * ppp).round() as u32,
     );
-    bridge.refresh_dressed_as(state.workbench.weapons.scene.scene.as_ref(), mode.channel());
+    bridge.refresh_dressed_as(state.workbench.weapons().preview_scene(), mode.channel());
     bridge.refresh_lines(state);
 
     let mut inputs = CameraInputs::default();
@@ -201,18 +188,7 @@ fn view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderBridg
         egui::Stroke::new(1.0_f32, theme::BORDER),
         egui::StrokeKind::Inside,
     );
-    let said = match (
-        &state.workbench.weapons.scene.error,
-        state.workbench.weapons.scene.is_reading(),
-    ) {
-        (Some(why), _) => Some(why.clone()),
-        (None, true) => Some(tr!("Reading the files…").to_string()),
-        (None, false) if state.workbench.weapons.scene.scene.is_none() => {
-            Some(tr!("The weapon has no model in the pack to draw").to_string())
-        }
-        _ => None,
-    };
-    if let Some(said) = said {
+    if let Some(said) = state.workbench.weapons().preview_status() {
         ui.painter().text(
             rect.center_bottom() - egui::vec2(0.0, 12.0),
             egui::Align2::CENTER_BOTTOM,

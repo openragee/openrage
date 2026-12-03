@@ -279,7 +279,7 @@ pub(crate) mod rows {
             DocPayload::Resource(or_io::Asset::Bounds(bound)) => {
                 crate::render::bound_meshes::build_bound_meshes(
                     bound,
-                    req.state.materials_palette.palette_ref(),
+                    req.state.install.materials_palette.palette_ref(),
                 )
             }
             _ => Vec::new(),
@@ -297,7 +297,7 @@ pub(crate) mod rows {
         if let Some(bound) = cloth.bound_composite.as_ref() {
             meshes.extend(crate::render::bound_meshes::build_composite_meshes(
                 bound,
-                req.state.materials_palette.palette_ref(),
+                req.state.install.materials_palette.palette_ref(),
             ));
         }
         meshes

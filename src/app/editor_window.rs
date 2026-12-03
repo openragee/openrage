@@ -94,7 +94,7 @@ impl App {
                 .with_hardware_adapter(gpu.adapter.get_info().device_type != wgpu::DeviceType::Cpu)
                 .warm_thumbnails();
 
-        bridge.set_game_pack_path(self.app_state.game_pack.root());
+        bridge.set_game_pack_path(self.app_state.install.game_pack.root());
 
         self.editor = Some(EditorWindow { surface, bridge });
         Ok(())
@@ -216,7 +216,7 @@ impl App {
                 .with_instance(gpu.instance.clone())
                 .with_hardware_adapter(gpu.adapter.get_info().device_type != wgpu::DeviceType::Cpu)
                 .warm_thumbnails();
-        bridge.set_game_pack_path(self.app_state.game_pack.root());
+        bridge.set_game_pack_path(self.app_state.install.game_pack.root());
         bridge.set_mode(or_renderer::ShadingMode::Material);
         editor.bridge = bridge;
         self.device_retry = None;
@@ -246,6 +246,7 @@ impl App {
         let started = Instant::now();
         let acquired = surface.surface.get_current_texture();
         self.app_state
+            .perf
             .frame_stats
             .record(FramePhase::Acquire, started.elapsed());
         let output = match acquired {
@@ -268,6 +269,7 @@ impl App {
         let started = Instant::now();
         self.app_state.tick_previews();
         self.app_state
+            .perf
             .frame_stats
             .record(FramePhase::Simulation, started.elapsed());
 
@@ -296,6 +298,7 @@ impl App {
             .egui_ctx
             .tessellate(full_output.shapes, full_output.pixels_per_point);
         self.app_state
+            .perf
             .frame_stats
             .record(FramePhase::UiLayout, started.elapsed());
 
@@ -372,6 +375,7 @@ impl App {
         }
 
         self.app_state
+            .perf
             .frame_stats
             .record(FramePhase::RenderEncode, started.elapsed());
 
@@ -379,6 +383,7 @@ impl App {
         queue.submit(std::iter::once(encoder.finish()));
         output.present();
         self.app_state
+            .perf
             .frame_stats
             .record(FramePhase::Submit, started.elapsed());
 
@@ -457,6 +462,7 @@ impl App {
                     editor.bridge.set_game_pack_path(&root);
                 }
                 self.app_state
+                    .perf
                     .frame_stats
                     .record(FramePhase::Updates, started.elapsed());
                 self.app_state.tick_frame_stats();

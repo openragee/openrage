@@ -36,7 +36,7 @@ fn a_pack_saved_over_its_own_file_streams_through_a_file_beside_it_and_reads_its
     assert!(
         save_as(&mut state, doc, &same_file),
         "{}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
 
     let saved = or_io::gta6::TexturePack::open(&source).expect("the saved pack opens");
@@ -78,13 +78,13 @@ fn a_pack_saved_over_another_tab_s_file_leaves_that_tab_s_edits_to_ask_first() {
     assert!(
         save_as(&mut state, saved, &target),
         "{}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
     assert!(
         state.document(edited).expect("open").dirty,
         "its replacement is kept"
     );
-    assert!(state.reload_conflicts.iter().any(|p| p == &target));
+    assert!(state.prompts.reload_conflicts.iter().any(|p| p == &target));
 }
 
 #[test]

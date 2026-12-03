@@ -437,10 +437,10 @@ impl AppState {
                     true
                 }
                 Resolved::Unloaded(node) => {
-                    if !self.expander.is_in_flight(doc_id, node) {
+                    if !self.bg.expander.is_in_flight(doc_id, node) {
                         self.request_expand(doc_id, node);
                     }
-                    let expanding = self.expander.is_in_flight(doc_id, node);
+                    let expanding = self.bg.expander.is_in_flight(doc_id, node);
                     if !expanding {
                         self.show_warning_toast(format!("{} could not be opened", place.label()));
                     }

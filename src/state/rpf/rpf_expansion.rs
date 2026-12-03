@@ -2,14 +2,14 @@ use crate::state::*;
 
 impl AppState {
     pub fn request_expand(&mut self, doc_id: DocumentId, node_id: RpfNodeId) {
-        if self.expander.is_in_flight(doc_id, node_id) {
+        if self.bg.expander.is_in_flight(doc_id, node_id) {
             return;
         }
         let request = match self.build_expansion_request(doc_id, node_id) {
             Some(r) => r,
             None => return,
         };
-        self.expander.submit(request);
+        self.bg.expander.submit(request);
     }
 
     /// Open an archive row the tree has not expanded, as expanding it does, so what is added to it reaches it.
@@ -84,11 +84,11 @@ impl AppState {
     }
 
     pub fn poll_expansions(&mut self) {
-        let (results, stale) = self.expander.drain();
+        let (results, stale) = self.bg.expander.drain();
         // ⚠ Listed from a file a save or a defragment has since replaced, a
         // row would read the new file at the old offsets.
         for (doc_id, node_id) in stale {
-            self.expander.finish(doc_id, node_id);
+            self.bg.expander.finish(doc_id, node_id);
             self.request_expand(doc_id, node_id);
         }
         for result in results {
@@ -99,7 +99,7 @@ impl AppState {
                     items,
                 } => {
                     self.apply_disk_scan(doc_id, node_id, items);
-                    self.expander.finish(doc_id, node_id);
+                    self.bg.expander.finish(doc_id, node_id);
                 }
                 ExpansionResult::Archive {
                     doc_id,
@@ -121,7 +121,7 @@ impl AppState {
                             self.mark_archive_open_failed(doc_id, node_id, error);
                         }
                     }
-                    self.expander.finish(doc_id, node_id);
+                    self.bg.expander.finish(doc_id, node_id);
                 }
                 ExpansionResult::Failure {
                     doc_id,
@@ -130,7 +130,7 @@ impl AppState {
                 } => {
                     tracing::warn!(%doc_id, %node_id, error = %error, "Expansion failed");
                     self.show_error_toast(tr!("Tree scan failed: {error}", error = error));
-                    self.expander.finish(doc_id, node_id);
+                    self.bg.expander.finish(doc_id, node_id);
                 }
             }
         }
@@ -199,7 +199,7 @@ impl AppState {
             or_io::container::TocDecryptOutcome::Nominal => None,
             or_io::container::TocDecryptOutcome::RecoveredNg { ng_key_index } => {
                 Some(format_recovery_hint(
-                    &self.known_archive_names,
+                    &self.install.known_archive_names,
                     self.keys.keys().as_ref(),
                     ng_key_index,
                     archive_size_for_hint,
@@ -207,7 +207,7 @@ impl AppState {
             }
         };
         if let Some(name) = &archive_filename {
-            self.known_archive_names.insert(name.clone());
+            self.install.known_archive_names.insert(name.clone());
         }
         if let Some(hint) = &recovery_hint {
             tracing::info!(
@@ -293,7 +293,7 @@ impl AppState {
     ) -> Result<(), String> {
         if let Some(path) = self
             .affected_disk_path(parent_doc_id, entry_id)
-            .filter(|p| self.defrag.holds(p))
+            .filter(|p| self.bg.defrag.holds(p))
         {
             return Err(tr!(
                 "`{path}` is being defragmented; save once that is done",

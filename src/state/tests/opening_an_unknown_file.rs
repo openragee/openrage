@@ -8,14 +8,14 @@ use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, HexDocument, 
 
 fn wait(state: &mut AppState, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.load_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
         state.poll_load_result();
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        matches!(state.loading, LoadingState::Idle) && state.error_dialog_message.is_empty(),
+        matches!(state.loading, LoadingState::Idle) && state.error_dialog.message.is_empty(),
         "{what}: {}",
-        state.error_dialog_message
+        state.error_dialog.message
     );
 }
 
@@ -53,7 +53,7 @@ fn a_binary_dat_with_no_reader_opens_as_hex_under_its_refusal() {
     let saved = dir.path().join("saved.dat");
     state.save_active_document_as(saved.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -129,7 +129,7 @@ fn an_unknown_extension_holding_text_opens_as_editable_text() {
     let saved = dir.path().join("saved.zzlist");
     state.save_active_document_as(saved.clone());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }

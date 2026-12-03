@@ -16,7 +16,8 @@ pub(super) fn draw_move_network(ui: &mut egui::Ui, state: &mut AppState, doc_id:
         }
     };
     let name = |hash: u32| {
-        (state.name_index.name_of(hash)).map_or_else(|| hash_text(hash, None), str::to_string)
+        (state.install.name_index.name_of(hash))
+            .map_or_else(|| hash_text(hash, None), str::to_string)
     };
     let edges = network.edges();
     ui.label(format!(

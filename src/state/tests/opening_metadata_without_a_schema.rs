@@ -38,7 +38,7 @@ fn saved(state: &mut AppState, doc: DocumentId, path: &str) -> Vec<u8> {
         "{path}: no save"
     );
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.save_receiver.is_some() && Instant::now() < deadline {
+    while state.io_queue.save_receiver.is_some() && Instant::now() < deadline {
         state.poll_save_result();
         std::thread::sleep(Duration::from_millis(5));
     }

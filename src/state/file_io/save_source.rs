@@ -1,6 +1,14 @@
 //! What a save writes, and where its bytes go.
 
+use super::super::document_io::{atomic_write_with_backup, serialize_payload_repairing};
 use super::*;
+
+/// A save on a worker: the file it writes, the flag that stops it before the write, and where its result arrives.
+pub(in crate::state) struct SaveJob {
+    pub(in crate::state) path: PathBuf,
+    pub(in crate::state) cancel: or_job::Cancel,
+    pub(in crate::state) receiver: Receiver<SaveResult>,
+}
 
 pub(in crate::state) enum SaveSource {
     Payload(Box<DocPayload>),

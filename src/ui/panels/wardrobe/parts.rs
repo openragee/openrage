@@ -3,19 +3,23 @@
 //! ⚠ **Thin by design.** What a slot wears is `Dressed::base_edits`, which the scene reads; this lays the choices out.
 
 use or_wardrobe::dress::BaseEdit;
-use or_wardrobe::{Component, Slot};
+use or_wardrobe::{Component, Ped, Slot};
 
 use super::kit::{framed, menu, tip};
 use super::words::{slot_order, slot_words};
+use crate::state::workbench::Dressed;
 use crate::state::AppState;
 use crate::ui::theme;
 
 /// The one switch for a ped with no hair: the ped's own hair taken off, for this view only.
 pub(super) fn hide_hair(ui: &mut egui::Ui, state: &mut AppState) {
     let ped = state.dressed_ped();
-    let dressed = &mut state.workbench.wardrobe.dressed;
+    hide_hair_control(ui, ped, state.workbench.dressed_mut());
+}
+
+fn hide_hair_control(ui: &mut egui::Ui, ped: Ped, dressed: &mut Dressed) {
     let has = dressed.base_slots(ped).contains(&Component::Hair);
-    let mut off = dressed.base_edits.get(&Component::Hair) == Some(&BaseEdit::Off);
+    let mut off = dressed.base_edit(Component::Hair) == Some(BaseEdit::Off);
     let response = ui
         .add_enabled(has, egui::Checkbox::new(&mut off, tr!("Ped without hair")))
         .on_disabled_hover_text(
@@ -26,10 +30,7 @@ pub(super) fn hide_hair(ui: &mut egui::Ui, state: &mut AppState) {
         tr!("Take the ped's own hair off, to see a hat or a head garment on a bare head; for this view only, nothing is written to the pack. What a hat does to the hair in the game is Hide hair under Behaviour in Details"),
     );
     if response.changed() {
-        match off {
-            true => dressed.base_edits.insert(Component::Hair, BaseEdit::Off),
-            false => dressed.base_edits.remove(&Component::Hair),
-        };
+        dressed.set_base_edit(Component::Hair, off.then_some(BaseEdit::Off));
     }
 }
 
@@ -45,7 +46,10 @@ fn choice(now: Option<BaseEdit>) -> String {
 /// The ped's own drawables, one slot at a time: left as the game dresses them, taken off, or another drawable of the ped.
 pub(super) fn own_parts(ui: &mut egui::Ui, state: &mut AppState) {
     let ped = state.dressed_ped();
-    let dressed = &mut state.workbench.wardrobe.dressed;
+    own_parts_menu(ui, ped, state.workbench.dressed_mut());
+}
+
+fn own_parts_menu(ui: &mut egui::Ui, ped: Ped, dressed: &mut Dressed) {
     let mut slots = dressed.base_slots(ped);
     slots.sort_by_key(|slot| slot_order(Some(Slot::Component(*slot))));
     let opened = menu(ui, tr!("Ped's own parts"), None, |ui| {
@@ -59,7 +63,7 @@ pub(super) fn own_parts(ui: &mut egui::Ui, state: &mut AppState) {
             .show(ui, |ui| {
                 for slot in slots {
                     let count = dressed.base_drawables(ped, slot);
-                    let now = dressed.base_edits.get(&slot).copied();
+                    let now = dressed.base_edit(slot);
                     let words = slot_words(Slot::Component(slot));
                     ui.label(words);
                     let colour = match now {
@@ -77,7 +81,7 @@ pub(super) fn own_parts(ui: &mut egui::Ui, state: &mut AppState) {
                     ui.end_row();
                 }
             });
-        let edited = !dressed.base_edits.is_empty();
+        let edited = dressed.has_base_edits();
         if ui
             .add_enabled(
                 edited,
@@ -86,7 +90,7 @@ pub(super) fn own_parts(ui: &mut egui::Ui, state: &mut AppState) {
             .on_disabled_hover_text(tr!("Nothing is changed"))
             .clicked()
         {
-            dressed.base_edits.clear();
+            dressed.reset_base_edits();
         }
     });
     tip(
@@ -95,34 +99,27 @@ pub(super) fn own_parts(ui: &mut egui::Ui, state: &mut AppState) {
     );
 }
 
-fn own_choices(
-    ui: &mut egui::Ui,
-    dressed: &mut crate::state::workbench::Dressed,
-    slot: Component,
-    count: usize,
-) {
+fn own_choices(ui: &mut egui::Ui, dressed: &mut Dressed, slot: Component, count: usize) {
+    let current = dressed.base_edit(slot);
     if ui
-        .selectable_label(!dressed.base_edits.contains_key(&slot), tr!("As the game"))
+        .selectable_label(current.is_none(), tr!("As the game"))
         .clicked()
     {
-        dressed.base_edits.remove(&slot);
+        dressed.set_base_edit(slot, None);
     }
     if ui
-        .selectable_label(
-            dressed.base_edits.get(&slot) == Some(&BaseEdit::Off),
-            tr!("Off"),
-        )
+        .selectable_label(current == Some(BaseEdit::Off), tr!("Off"))
         .clicked()
     {
-        dressed.base_edits.insert(slot, BaseEdit::Off);
+        dressed.set_base_edit(slot, Some(BaseEdit::Off));
     }
     for n in 0..count.min(u32::MAX as usize) as u32 {
-        let now = dressed.base_edits.get(&slot) == Some(&BaseEdit::Drawable(n));
+        let now = current == Some(BaseEdit::Drawable(n));
         if ui
             .selectable_label(now, tr!("Drawable {n}", n = n))
             .clicked()
         {
-            dressed.base_edits.insert(slot, BaseEdit::Drawable(n));
+            dressed.set_base_edit(slot, Some(BaseEdit::Drawable(n)));
         }
     }
 }

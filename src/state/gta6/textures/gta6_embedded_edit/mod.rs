@@ -379,7 +379,7 @@ impl AppState {
         if let Some(document) = self.document_mut(doc) {
             document.history.seal();
         }
-        self.texture_cache.forget_document(doc);
+        self.textures.cache.forget_document(doc);
     }
 }
 

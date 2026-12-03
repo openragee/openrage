@@ -64,7 +64,7 @@ fn every_kind_running(scratch: &Path) -> AppState {
     std::fs::write(scratch.join("a.meta"), b"WEAPON_RAILGUN").expect("a file to search");
     std::fs::write(scratch.join("notes.txt"), b"a file to open").expect("a file to open");
 
-    state.extract_jobs.start(
+    state.bg.extract_jobs.start(
         JobKind::Extraction,
         "models".into(),
         scratch.join("out"),
@@ -76,7 +76,7 @@ fn every_kind_running(scratch: &Path) -> AppState {
             })
         },
     );
-    state.defrag.start(
+    state.bg.defrag.start(
         scratch.join("x64a.rpf"),
         "Defragmenting x64a.rpf".into(),
         |progress, cancel| {
@@ -85,7 +85,7 @@ fn every_kind_running(scratch: &Path) -> AppState {
             crate::state::defrag_job::Outcome::Stopped
         },
     );
-    state.overlay_copy.start(
+    state.bg.overlay_copy.start(
         crate::state::overlay_copy::OverlayCopyOffer {
             source: scratch.join("update.rpf"),
             dest: scratch.join("mods").join("update.rpf"),
@@ -98,7 +98,7 @@ fn every_kind_running(scratch: &Path) -> AppState {
             Err("stopped".into())
         },
     );
-    state.search.start(
+    state.find.session.start(
         crate::state::search_session::SearchRequest {
             pattern: "railgun".into(),
             mode: crate::state::search_session::SearchMode::Text,
@@ -110,12 +110,15 @@ fn every_kind_running(scratch: &Path) -> AppState {
         scratch.to_path_buf(),
         crypto.clone(),
     );
-    state.file_index.walk_with(scratch.to_path_buf(), |stop| {
-        let until = Instant::now() + DEADLINE;
-        while !stop.load(std::sync::atomic::Ordering::Relaxed) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    });
+    state
+        .find
+        .file_index
+        .walk_with(scratch.to_path_buf(), |stop| {
+            let until = Instant::now() + DEADLINE;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
     state.keys.spawn(
         "Reading the keys from the game's executable",
         "Starting",
@@ -126,10 +129,11 @@ fn every_kind_running(scratch: &Path) -> AppState {
         },
     );
     state
+        .install
         .game_pack
         .begin(sleeper())
         .expect("a process that waits can be run");
-    state.name_index.start_scan(
+    state.install.name_index.start_scan(
         scratch.to_path_buf(),
         crypto,
         or_title::MountOptions::install_only(),
@@ -140,41 +144,44 @@ fn every_kind_running(scratch: &Path) -> AppState {
         SaveResult::Stopped
     });
     state
+        .bg
         .convert
         .start("prop.ydr".into(), false, false, Vec::new(), |cancel, _| {
             until_stopped(&cancel);
             None
         });
     state
+        .bg
         .dlc_pack
         .start("mypack".into(), scratch.to_path_buf(), |cancel, _| {
             until_stopped(&cancel);
             Err("stopped".into())
         });
     state
+        .bg
         .gltf
         .start("Exporting prop.ydr to glTF".into(), |cancel| {
             until_stopped(cancel);
             None
         });
-    state.dependencies.start(|cancel, _| {
+    state.bg.dependencies.start(|cancel, _| {
         until_stopped(cancel);
         Err("stopped".into())
     });
     // A comparison reads on unheard once dropped, as an open does.
     state
+        .bg
         .compare
         .start("a.ymt ↔ b.ymt".into(), Vec::new(), |_| {
             std::thread::sleep(DEADLINE);
             crate::state::compare::Ended::Failed("stopped".into())
         });
-    (state.texture_naming).push(crate::state::gta6_texture_naming::TextureNaming::run(
-        "Naming".into(),
-        |cancel, _| {
+    (state.gta6_finders.texture_naming).push(
+        crate::state::gta6_texture_naming::TextureNaming::run("Naming".into(), |cancel, _| {
             until_stopped(cancel);
             crate::state::gta6_texture_naming::NamingEnded::Stopped
-        },
-    ));
+        }),
+    );
     state
 }
 

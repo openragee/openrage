@@ -30,7 +30,7 @@ fn mounted(root: &Path, install: bool, mode: EditMode, name: &str, shipped: &[u8
     let archive_path = root.join("update").join("update.rpf");
 
     let mut state = AppState::new();
-    state.retail_edit_session_allow = false;
+    state.prompts.retail_edit_session_allow = false;
     state.prefs.edit_mode = mode;
     state.prefs.export_fixes = ExportFixes::Ask;
     let bytes = crate::state::document_io::serialize_archive_records(
@@ -117,12 +117,13 @@ fn save(f: &mut Fixture, dest: SaveDestination) {
     assert!(f.state.save_active_document());
     let choice = f
         .state
+        .prompts
         .save_destination
         .clone()
         .expect("saving an archive entry asks where it goes");
     assert_eq!(choice.doc_id, f.entry_doc);
     f.state.choose_save_destination(dest);
-    assert!(f.state.save_destination.is_none());
+    assert!(f.state.prompts.save_destination.is_none());
 }
 
 #[test]
@@ -176,13 +177,13 @@ fn every_destination_is_behind_the_gate() {
             "{dest:?} wrote into the install in ReadOnly"
         );
         assert!(f.state.document(f.entry_doc).expect("the entry").dirty);
-        f.state.overlay_copy.offer = None;
+        f.state.bg.overlay_copy.offer = None;
     }
 
     // `Everything` asks first, and the answer is what writes.
     f.state.prefs.edit_mode = EditMode::Everything;
     save(&mut f, SaveDestination::Archive);
-    assert!(f.state.pending_retail_edit.is_some(), "the gate asks first");
+    assert!(f.state.prompts.retail_edit.is_some(), "the gate asks first");
     assert_eq!(std::fs::read(&f.archive).expect("archive"), before);
     f.state
         .apply_pending_retail_edit(crate::state::RetailEditDecision::YesSession);

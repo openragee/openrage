@@ -197,7 +197,7 @@ fn a_gta_vi_animation_s_key_and_clip_window_edit_undo_and_save_as_a_loose_resour
     settle(&mut state);
     let doc = state
         .active_document
-        .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
     assert_eq!(
         state.document(doc).map(|d| d.kind()),
         Some(DocumentKind::Gta6Anim)
@@ -243,7 +243,7 @@ fn a_gta_vi_animation_s_key_and_clip_window_edit_undo_and_save_as_a_loose_resour
     // Save writes the edited sections over the loose file, which reads back as edited.
     assert!(state.save_active_document());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));

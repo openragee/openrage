@@ -42,7 +42,7 @@ pub fn choice(ui: &mut egui::Ui, label: &str, sentence: &str, selected: bool) ->
 ///
 /// ⚠ No "don't ask again": what it changes is the mode, which stays in view.
 pub fn draw_refused_write(ctx: &egui::Context, state: &mut AppState) {
-    let Some(path) = state.refused_write.clone() else {
+    let Some(path) = state.prompts.refused_write.clone() else {
         return;
     };
     let current = state.prefs.edit_mode;
@@ -68,6 +68,6 @@ pub fn draw_refused_write(ctx: &egui::Context, state: &mut AppState) {
         state.set_edit_mode(mode);
     }
     if chosen.is_some() || close {
-        state.refused_write = None;
+        state.prompts.refused_write = None;
     }
 }

@@ -6,6 +6,7 @@
 use or_wardrobe::Garment;
 
 use super::garment::command_button;
+use crate::state::workbench::MeshDesk;
 use crate::state::AppState;
 use crate::ui::commands::Action;
 use crate::ui::theme;
@@ -57,7 +58,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &AppState, g: &Garment, asked: &mut
     }
     ui.add_space(theme::SPACING_DEFAULT);
     // Closed until asked for, since the doctor's buttons are for a garment a person means to change and a panel that opens on them is longer for every other; open, by its own state, while a look or a step before stands for the garment, which is what the person asked to see.
-    let desk = &state.workbench.wardrobe.mesh;
+    let desk = state.workbench.wardrobe().mesh();
     let standing = desk.looked.as_ref().is_some_and(|l| l.garment == g.id)
         || desk
             .before
@@ -66,7 +67,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &AppState, g: &Garment, asked: &mut
     let folded = egui::CollapsingHeader::new(tr!("Mesh doctor"))
         .id_salt(("mesh doctor", standing))
         .default_open(standing)
-        .show(ui, |ui| body(ui, state, g, asked));
+        .show(ui, |ui| body(ui, state, desk, g, asked));
     // ⚠ A fold that opens at the foot of a panel shows nothing of itself: bring it up, once, when it opens.
     let was = ui.id().with(tr!("mesh doctor was standing"));
     let before = ui.data_mut(|d| d.get_temp::<bool>(was)).unwrap_or(false);
@@ -77,8 +78,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &AppState, g: &Garment, asked: &mut
     }
 }
 
-fn body(ui: &mut egui::Ui, state: &AppState, g: &Garment, asked: &mut Asked) {
-    let desk = &state.workbench.wardrobe.mesh;
+fn body(ui: &mut egui::Ui, state: &AppState, desk: &MeshDesk, g: &Garment, asked: &mut Asked) {
     ui.horizontal_wrapped(|ui| {
         if command_button(ui, state, Action::CheckMesh) {
             asked.run.push(Action::CheckMesh);

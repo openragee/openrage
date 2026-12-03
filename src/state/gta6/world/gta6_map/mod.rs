@@ -437,7 +437,7 @@ impl AppState {
             dictionaries,
         };
         let offsets = [types, bodies, dictionary_bodies];
-        (self.map_search).push(ArchetypeSearch::start(archive, offsets, looked_for));
+        (self.gta6_finders.map_search).push(ArchetypeSearch::start(archive, offsets, looked_for));
         Ok(())
     }
 
@@ -457,17 +457,24 @@ impl AppState {
 
     /// The searches still running, as the job list draws them.
     pub(in crate::state) fn map_search_jobs(&self) -> impl Iterator<Item = RunningJob> + '_ {
-        (self.map_search.iter().filter_map(ArchetypeSearch::job))
-            .chain(self.models_in_place_job())
-            .chain(crate::state::gta6_world::fill::job())
-            .chain(entity::job())
-            .chain((self.workbench.maps.gta6.world_removal.as_ref()).and_then(WorldRemoval::job))
-            .chain(crate::state::gta6_world::worldview::viewer().job())
+        (self
+            .gta6_finders
+            .map_search
+            .iter()
+            .filter_map(ArchetypeSearch::job))
+        .chain(self.models_in_place_job())
+        .chain(crate::state::gta6_world::fill::job())
+        .chain(entity::job())
+        .chain((self.workbench.maps.gta6.world_removal.as_ref()).and_then(WorldRemoval::job))
+        .chain(crate::state::gta6_world::worldview::viewer().job())
     }
 
     /// Ask every search to stop; each says it stopped once its worker sees the stop.
     pub(in crate::state) fn stop_map_search(&self) {
-        self.map_search.iter().for_each(|s| s.cancel.set());
+        self.gta6_finders
+            .map_search
+            .iter()
+            .for_each(|s| s.cancel.set());
         self.stop_models_in_place();
         crate::state::gta6_world::fill::stop();
         entity::stop();
@@ -479,7 +486,7 @@ impl AppState {
     /// Say in the job list how each search that ended went, and drop it.
     pub(in crate::state) fn poll_map_search(&mut self) {
         let mut ended = Vec::new();
-        self.map_search.retain(|s| match s.ended() {
+        self.gta6_finders.map_search.retain(|s| match s.ended() {
             Some(e) => {
                 ended.push(e);
                 false
@@ -548,8 +555,12 @@ impl AppState {
     fn select_what_was_wanted_on_the_map(&mut self) {
         // ⚠ A body that did not open is let go: it would select itself the day a person opens that map.
         if let Some((path, _)) = &self.workbench.maps.gta6.wanted {
-            let loading = self.load_receiver.as_ref().map(|(loading, _)| loading);
-            if !self.pending_loads.contains(path)
+            let loading = self
+                .io_queue
+                .load_receiver
+                .as_ref()
+                .map(|(loading, _)| loading);
+            if !self.io_queue.pending_loads.contains(path)
                 && loading != Some(path)
                 && self.document_holding(path, None).is_none()
             {

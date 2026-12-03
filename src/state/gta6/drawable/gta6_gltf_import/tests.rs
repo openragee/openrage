@@ -157,7 +157,7 @@ fn worked_out(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         state.poll_gltf();
-        if let Some(Asked::Import(asked)) = &state.gltf.asked {
+        if let Some(Asked::Import(asked)) = &state.bg.gltf.asked {
             if asked.made.is_some() {
                 return;
             }
@@ -169,7 +169,7 @@ fn worked_out(state: &mut AppState) {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -187,7 +187,7 @@ fn a_gltf_replaces_a_gta_vi_drawable_s_geometry_as_a_step_that_undoes_and_saves(
     state.load_file(path.clone());
     settle(&mut state);
     let doc =
-        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
+        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
     assert_eq!(state.gltf_import_into(GltfModel::Document(doc)), Ok(doc));
 
     // The drawable's own glTF, a fourth vertex and a second triangle added.
@@ -209,7 +209,7 @@ fn a_gltf_replaces_a_gta_vi_drawable_s_geometry_as_a_step_that_undoes_and_saves(
 
     state.import_gltf(doc, mesh.clone());
     worked_out(&mut state);
-    let Some(Asked::Import(asked)) = &state.gltf.asked else {
+    let Some(Asked::Import(asked)) = &state.bg.gltf.asked else {
         panic!("the import's question");
     };
     assert!(asked.is_gta_vi());
@@ -259,7 +259,7 @@ fn a_mesh_without_normals_at_another_count_is_refused_until_the_fill_is_ticked_a
     state.load_file(path.clone());
     settle(&mut state);
     let doc =
-        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
+        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
 
     // A fourth vertex, and no normals at all.
     let drawable = read_drawable(&sections.virtual_section, Some(&sections.physical))
@@ -279,7 +279,7 @@ fn a_mesh_without_normals_at_another_count_is_refused_until_the_fill_is_ticked_a
 
     state.import_gltf(doc, mesh);
     worked_out(&mut state);
-    let Some(Asked::Import(asked)) = &mut state.gltf.asked else {
+    let Some(Asked::Import(asked)) = &mut state.bg.gltf.asked else {
         panic!("the import's question");
     };
     assert!(
@@ -289,7 +289,7 @@ fn a_mesh_without_normals_at_another_count_is_refused_until_the_fill_is_ticked_a
     asked.choice.fill_missing = true;
     state.rerun_gltf();
     worked_out(&mut state);
-    let Some(Asked::Import(asked)) = &state.gltf.asked else {
+    let Some(Asked::Import(asked)) = &state.bg.gltf.asked else {
         panic!("the import's question");
     };
     let Some(Ok((_, report))) = &asked.made else {

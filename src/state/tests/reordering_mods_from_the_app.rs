@@ -43,7 +43,7 @@ fn state_for(root: &Path, mode: EditMode) -> AppState {
 }
 
 fn winner(state: &AppState) -> &str {
-    let conflicts = &state.mod_manager.resolution.conflicts;
+    let conflicts = &state.bg.mod_manager.resolution.conflicts;
     assert_eq!(conflicts.len(), 1, "the one shared entry: {conflicts:?}");
     &conflicts[0].winner
 }
@@ -85,7 +85,7 @@ fn a_mod_moves_to_mods_underscore_only_when_the_mode_permits_and_the_user_confir
 
     state.ask_toggle_mod("SmallProps");
     assert_eq!(
-        state.mod_manager.pending_move, None,
+        state.bg.mod_manager.pending_move, None,
         "read only does not even ask"
     );
     assert!(!errors(&state).is_empty(), "and says why");
@@ -93,7 +93,7 @@ fn a_mod_moves_to_mods_underscore_only_when_the_mode_permits_and_the_user_confir
 
     state.set_edit_mode(EditMode::Overlay);
     state.ask_toggle_mod("SmallProps");
-    let asked = state.mod_manager.pending_move.clone().expect("it asks");
+    let asked = state.bg.mod_manager.pending_move.clone().expect("it asks");
     assert_eq!(
         asked,
         PendingModMove {
@@ -110,7 +110,7 @@ fn a_mod_moves_to_mods_underscore_only_when_the_mode_permits_and_the_user_confir
     );
 
     state.answer_mod_move(false);
-    assert_eq!(state.mod_manager.pending_move, None);
+    assert_eq!(state.bg.mod_manager.pending_move, None);
     assert!(
         root.join("mods/SmallProps").is_dir(),
         "No leaves it where it is"
@@ -120,12 +120,12 @@ fn a_mod_moves_to_mods_underscore_only_when_the_mode_permits_and_the_user_confir
     state.answer_mod_move(true);
     assert!(!root.join("mods/SmallProps").exists());
     assert!(root.join("mods_/SmallProps").join(SHARED).is_file());
-    let parked = (state.mod_manager.mods.iter())
+    let parked = (state.bg.mod_manager.mods.iter())
         .find(|m| m.name == "SmallProps")
         .expect("it is still listed");
     assert_eq!(parked.place, or_title::mods::ModPlace::Parked);
     assert!(
-        state.mod_manager.resolution.conflicts.is_empty(),
+        state.bg.mod_manager.resolution.conflicts.is_empty(),
         "a disabled mod wins nothing"
     );
 

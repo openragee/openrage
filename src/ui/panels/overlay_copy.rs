@@ -11,7 +11,7 @@ use crate::ui::theme;
 const SHOWN: usize = 8;
 
 pub fn draw(ctx: &egui::Context, state: &mut AppState) {
-    let Some(offer) = state.overlay_copy.offer.clone() else {
+    let Some(offer) = state.bg.overlay_copy.offer.clone() else {
         return;
     };
     let mut answer: Option<bool> = None;
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn a_refresh_that_discards_lists_each_change_before_it_asks() {
         let mut state = AppState::default();
-        state.overlay_copy.offer = Some(refresh_offer(RefreshPlan {
+        state.bg.overlay_copy.offer = Some(refresh_offer(RefreshPlan {
             yours: vec![
                 Discard::new("data/handling.meta", Change::Edited),
                 Discard::new("data/mine.txt", Change::Added),

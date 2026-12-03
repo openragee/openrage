@@ -222,7 +222,7 @@ impl Drop for ModelFinding {
 impl AppState {
     /// The job list's row for the search, while it runs.
     pub(in crate::state) fn particle_model_finding_job(&self) -> Option<RunningJob> {
-        let finding = self.particle_model_finding.as_ref()?;
+        let finding = self.gta6_finders.particle_model_finding.as_ref()?;
         if finding.ended().is_some() {
             return None;
         }
@@ -237,7 +237,7 @@ impl AppState {
 
     /// Ask the search to stop; it says it stopped once its worker sees the stop.
     pub(in crate::state) fn stop_particle_model_finding(&self) {
-        if let Some(finding) = &self.particle_model_finding {
+        if let Some(finding) = &self.gta6_finders.particle_model_finding {
             finding.cancel.set();
         }
     }
@@ -260,18 +260,19 @@ impl AppState {
                 tr!("Open the whole scan of an archive to look for the drawables in.").to_string(),
             );
         }
-        self.particle_model_finding = Some(ModelFinding::start(bodies, wanted));
+        self.gta6_finders.particle_model_finding = Some(ModelFinding::start(bodies, wanted));
         Ok(())
     }
 
     /// Say in the job list how the search ended, once it has, and drop it; a drawable found
     /// rebuilds the effect the preview plays, so its mesh domains take the model's surface.
     pub(in crate::state) fn poll_particle_model_finding(&mut self) {
-        let Some(ended) = (self.particle_model_finding.as_ref()).and_then(ModelFinding::ended)
+        let Some(ended) =
+            (self.gta6_finders.particle_model_finding.as_ref()).and_then(ModelFinding::ended)
         else {
             return;
         };
-        self.particle_model_finding = None;
+        self.gta6_finders.particle_model_finding = None;
         let (outcome, said) = match ended {
             FindEnded::Found(found, of) => {
                 self.sim.pending_rebuild |= found > 0;

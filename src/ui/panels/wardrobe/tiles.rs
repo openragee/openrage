@@ -4,7 +4,7 @@
 //! there is not, so that the view above is never drawn over them.
 
 use super::WardrobeUi;
-use crate::state::workbench::{Thumb, NO_GAME};
+use crate::state::workbench::{Dressed, Thumb};
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
@@ -22,20 +22,10 @@ const CAPTION: usize = 15;
 const EMPTY: &str = tr_key!("empty texture");
 
 /// What the preview could not do, and the way to mend it where there is one.
-pub(super) fn notes(ui: &mut egui::Ui, state: &mut AppState) {
-    let dressed = &state.workbench.wardrobe.dressed;
+pub(super) fn notes(ui: &mut egui::Ui, dressed: &mut Dressed) {
     let retry = dressed.base_missing().is_some();
     // ⚠ The note that no game install is chosen stands over the view, with the button that chooses one.
-    let mut lines: Vec<String> = (dressed.notes.iter())
-        .filter(|note| note.as_str() != crate::i18n::tr(NO_GAME))
-        .take(4)
-        .cloned()
-        .collect();
-    let more = (dressed.notes.iter())
-        .filter(|note| note.as_str() != crate::i18n::tr(NO_GAME))
-        .count()
-        .saturating_sub(4);
-    lines.extend(dressed.clip_note.clone());
+    let (lines, more) = dressed.visible_notes(4);
     let mut again = false;
     ui.horizontal_wrapped(|ui| {
         for line in &lines {
@@ -57,7 +47,7 @@ pub(super) fn notes(ui: &mut egui::Ui, state: &mut AppState) {
         }
     });
     if again {
-        state.workbench.wardrobe.dressed.retry_base();
+        dressed.retry_base();
     }
 }
 
@@ -85,7 +75,8 @@ pub(super) fn variants(
     }
     let wearing = state.dressed_variation(&id);
     let linked = pack.linked;
-    let reading = state.workbench.wardrobe.dressed.is_reading();
+    let dressed = state.workbench.dressed();
+    let reading = dressed.is_reading();
     let mut chosen = None;
     egui::ScrollArea::horizontal()
         .id_salt("dressed_variants")
@@ -99,10 +90,7 @@ pub(super) fn variants(
                         || crate::i18n::tr(EMPTY).to_string(),
                         |n| n.to_string_lossy().into_owned(),
                     );
-                    let thumb = file
-                        .as_deref()
-                        .and_then(|f| state.workbench.wardrobe.dressed.thumb(f))
-                        .cloned();
+                    let thumb = file.as_deref().and_then(|f| dressed.thumb(f)).cloned();
                     let absent = match (&file, reading) {
                         (None, _) => crate::i18n::tr(EMPTY),
                         (Some(_), true) => tr!("reading…"),
@@ -145,7 +133,7 @@ pub(super) fn variants(
             });
         });
     if let Some(i) = chosen {
-        state.workbench.wardrobe.dressed.variation.insert(id, i);
+        state.workbench.dressed_mut().set_variation(id, i);
     }
 }
 

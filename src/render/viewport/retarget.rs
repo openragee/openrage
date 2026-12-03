@@ -43,7 +43,11 @@ pub(super) fn anim_scene_signature(state: &AppState) -> u64 {
         None => 0u8.hash(&mut hasher),
     }
     scene.draw_skeleton_model.hash(&mut hasher);
-    state.anim.skeleton_built_from().hash(&mut hasher);
+    state
+        .animation
+        .session
+        .skeleton_built_from()
+        .hash(&mut hasher);
     hasher.finish() | 1
 }
 
@@ -59,7 +63,7 @@ pub(super) fn retarget_uploads(
     uploads: &mut [MeshUpload],
     state: &AppState,
 ) -> Option<or_anim::PaletteRetarget> {
-    let target = &state.anim.binding.as_ref()?.skeleton;
+    let target = &state.animation.session.binding.as_ref()?.skeleton;
     let mut total: Option<or_anim::PaletteRetarget> = None;
     for upload in uploads.iter_mut() {
         let Some(one) = upload.retarget_onto(target) else {
@@ -112,7 +116,7 @@ mod tests {
 
     fn bound_to(tags: &[u16]) -> AppState {
         let mut state = AppState::new();
-        state.anim.binding = Some(or_anim::BoundClip {
+        state.animation.session.binding = Some(or_anim::BoundClip {
             skeleton: skeleton_of(tags),
             report: Default::default(),
             clip_name: "t".into(),

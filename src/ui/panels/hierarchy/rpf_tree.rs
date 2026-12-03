@@ -338,7 +338,7 @@ pub(super) fn list_rows(
                 expand.push(id);
             }
             let children = explorer::sorted_children_at(session, epoch, id, sort);
-            if shown && children.is_empty() && state.expander.is_in_flight(doc_id, id) {
+            if shown && children.is_empty() && state.bg.expander.is_in_flight(doc_id, id) {
                 rows.push(ListedRow {
                     node: id,
                     depth: depth + 1,
@@ -465,7 +465,7 @@ pub(super) fn draw_row(
     let key = SelectionKey::ArchiveNode(node_id);
     let selected = state.selection.is_selected(doc_id, key);
     let sole = state.selection.selected_ids(doc_id) == [key];
-    let in_flight = state.expander.is_in_flight(doc_id, node_id);
+    let in_flight = state.bg.expander.is_in_flight(doc_id, node_id);
 
     let mut taken_rename: Option<RenameState> =
         if super::ui_state(state).is_renaming_rpf(doc_id, node_id) {
@@ -490,7 +490,7 @@ pub(super) fn draw_row(
         let outgrown = node
             .backing
             .fs_path()
-            .is_some_and(|path| state.overlay_copy.stale_copy(path).is_some());
+            .is_some_and(|path| state.bg.overlay_copy.stale_copy(path).is_some());
         let label_color = if selected {
             theme::ACCENT_TEXT
         } else if archive_open_error.is_some() && !scans {

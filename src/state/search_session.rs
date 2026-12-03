@@ -281,12 +281,12 @@ pub fn hit_path(hit: &ContentHit) -> String {
 impl super::AppState {
     /// Go to the hits at `rows` in the install they were found in, then do what `then` says.
     pub fn go_to_search_hits(&mut self, rows: &[usize], then: Arrival) {
-        let Some(root) = self.search.root.clone() else {
+        let Some(root) = self.find.session.root.clone() else {
             return;
         };
         let inners = rows
             .iter()
-            .filter_map(|&row| self.search.hits.get(row))
+            .filter_map(|&row| self.find.session.hits.get(row))
             .map(hit_path)
             .collect();
         self.walk_to(&root, inners, then);
@@ -344,8 +344,11 @@ impl super::AppState {
                 return;
             }
         }
-        match std::fs::write(path, self.search.export()) {
-            Ok(()) => self.show_toast(tr!("Wrote {count} results", count = self.search.hits.len())),
+        match std::fs::write(path, self.find.session.export()) {
+            Ok(()) => self.show_toast(tr!(
+                "Wrote {count} results",
+                count = self.find.session.hits.len()
+            )),
             Err(e) => self.show_error_toast(tr!("Export failed: {e}", e = e)),
         }
     }

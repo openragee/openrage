@@ -6,7 +6,7 @@ use crate::ui::theme;
 
 /// The size preview that asks before a defragment writes.
 pub(super) fn draw_defrag(ctx: &egui::Context, state: &mut AppState) {
-    let Some(offer) = &state.defrag.offer else {
+    let Some(offer) = &state.bg.defrag.offer else {
         return;
     };
     let (before, after) = (offer.before, offer.after);

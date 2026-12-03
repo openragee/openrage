@@ -436,7 +436,7 @@ impl AppState {
             }
             GateOutcome::Refused => {}
             GateOutcome::Confirm(path) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::ImportPaths {
                         doc_id: doc,
                         folder_id: folder,
@@ -612,11 +612,12 @@ impl AppState {
         }
         let form = or_io::container::rpf::BodyForm::Decoded;
         let Some(fixes) = self
+            .prompts
             .drag_out_fixes
             .take()
             .or_else(|| self.export_fixes_for(&items, form))
         else {
-            self.pending_export_fixes = Some(PendingExportFixes::DragOut);
+            self.prompts.export_fixes = Some(PendingExportFixes::DragOut);
             return Ok(Vec::new());
         };
         let mut tops: Vec<PathBuf> = Vec::new();

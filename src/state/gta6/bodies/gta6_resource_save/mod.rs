@@ -213,7 +213,7 @@ impl AppState {
         match self.gate_permits(Some(&path)) {
             GateOutcome::Refused => Some(false),
             GateOutcome::Confirm(target_path) => {
-                self.pending_retail_edit = Some(PendingRetailEditPrompt {
+                self.prompts.retail_edit = Some(PendingRetailEditPrompt {
                     action: PendingRetailEdit::SaveLooseFile { doc_id: doc },
                     target_path,
                     verb: "save",
@@ -257,7 +257,7 @@ impl AppState {
         };
         let started = self.start_edited_save(edited, dest, name, path.clone(), Vec::new());
         if started {
-            self.extract_jobs.saving(doc, at);
+            self.bg.extract_jobs.saving(doc, at);
         }
         started
     }
@@ -301,7 +301,7 @@ pub(in crate::state) mod tests {
 
     fn finished(state: &mut AppState) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.extract_jobs.is_running() {
+        while state.bg.extract_jobs.is_running() {
             state.poll_extract_job();
             assert!(Instant::now() < deadline, "the save never ended");
             std::thread::sleep(Duration::from_millis(5));
@@ -334,7 +334,7 @@ pub(in crate::state) mod tests {
         settle(state);
         (state.active_document)
             .filter(|&d| d != not)
-            .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message))
+            .unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message))
     }
 
     #[test]
@@ -350,7 +350,7 @@ pub(in crate::state) mod tests {
         settle(&mut state);
         let body = (state.active_document)
             .filter(|&d| d != doc)
-            .unwrap_or_else(|| panic!("the body: {}", state.error_dialog_message));
+            .unwrap_or_else(|| panic!("the body: {}", state.error_dialog.message));
         assert_eq!(
             state.document(body).map(|d| d.kind()),
             Some(DocumentKind::Gta6Drawable)
@@ -391,6 +391,7 @@ pub(in crate::state) mod tests {
         // Refused while a defragment holds the file, as every Save is.
         let before = std::fs::read(&copy).expect("the copy");
         state
+            .bg
             .defrag
             .start(copy.clone(), "a defragment".into(), |_, cancel| {
                 while !cancel.is_set() {
@@ -401,9 +402,9 @@ pub(in crate::state) mod tests {
         state.toasts.clear();
         assert!(!state.save_active_document());
         assert!(said(&state, ToastType::Error, &["being defragmented"]));
-        state.defrag.cancel();
+        state.bg.defrag.cancel();
         let deadline = Instant::now() + Duration::from_secs(30);
-        while state.defrag.is_running() {
+        while state.bg.defrag.is_running() {
             state.poll_defrag();
             assert!(Instant::now() < deadline, "the defragment never stopped");
             std::thread::sleep(Duration::from_millis(5));

@@ -215,7 +215,7 @@ fn results(ui: &mut egui::Ui, state: &AppState, running: bool) -> Option<Asked> 
         .show(ui, |ui| {
             for group in searched.groups.iter_mut().take(SHOWN) {
                 let key = group.key;
-                let name = state.name_index.name_of(key);
+                let name = state.install.name_index.name_of(key);
                 ui.strong(match name {
                     Some(name) => format!("{name}  {key:#010X}"),
                     None => format!("{key:#010X}"),

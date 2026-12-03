@@ -273,7 +273,7 @@ fn photograph_all(options: &Options) -> Result<Tally, String> {
         or_title::config::set_config_dir_override(scratch.0.join("config"));
     }
     let mut bridge = timing::time("02 boot: gpu", crate::self_check::headless_bridge)?;
-    let pack = state.game_pack.root().to_path_buf();
+    let pack = state.install.game_pack.root().to_path_buf();
     match timing::time("03 boot: shader pack", || bridge.set_game_pack_path(&pack)) {
         true => {
             println!("drawn with the game's own shaders, from {}", pack.display());

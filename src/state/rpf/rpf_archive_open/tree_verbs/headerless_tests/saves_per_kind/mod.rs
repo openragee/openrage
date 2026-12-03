@@ -396,7 +396,7 @@ fn waited(state: &mut AppState, poll: fn(&mut AppState), ended: fn(&AppState) ->
 }
 
 fn loaded(state: &AppState) -> bool {
-    state.load_receiver.is_none() && state.pending_loads.is_empty()
+    state.io_queue.load_receiver.is_none() && state.io_queue.pending_loads.is_empty()
 }
 
 fn said_how_it_ended(state: &AppState) -> bool {

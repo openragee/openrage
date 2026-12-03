@@ -76,7 +76,7 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
     // ⚠ Built only for an open picker: sorting every name the install holds took 150 ms, again each
     // frame the scan added names.
     let name_index = match picker::any_picker_open(ui.ctx()) {
-        true => state.name_index.snapshot(),
+        true => state.install.name_index.snapshot(),
         false => Default::default(),
     };
     let text_names = match state.document(doc_id).map(|d| &d.payload) {
@@ -101,15 +101,21 @@ fn draw_visual_view(ui: &mut egui::Ui, state: &mut AppState, doc_id: crate::stat
     let tables = match &install {
         Some(root) => {
             let crypto = state.keys.provider();
-            state.game_tables.ensure(root.clone(), crypto, mount);
-            state.game_tables.poll_current()
+            state
+                .install
+                .game_tables
+                .ensure(root.clone(), crypto, mount);
+            state.install.game_tables.poll_current()
         }
         None => Default::default(),
     };
     let interiors = match (places_an_interior, install) {
         (true, Some(root)) => {
-            state.interiors.ensure(root, state.keys.provider(), mount);
-            state.interiors.poll_current()
+            state
+                .install
+                .interiors
+                .ensure(root, state.keys.provider(), mount);
+            state.install.interiors.poll_current()
         }
         _ => Default::default(),
     };

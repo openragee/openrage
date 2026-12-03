@@ -46,7 +46,7 @@ pub fn open(state: &mut AppState) {
 pub fn go_to_file(state: &mut AppState) {
     open_with(state, "");
     // Each opening looks again for what changed on disk outside the tree.
-    state.file_index.recheck = true;
+    state.find.file_index.recheck = true;
 }
 
 fn open_with(state: &mut AppState, query: &'static str) {
@@ -54,7 +54,7 @@ fn open_with(state: &mut AppState, query: &'static str) {
     palette.open = true;
     palette.opening = Some(query);
     palette.highlighted = 0;
-    state.file_index.forget_search();
+    state.find.file_index.forget_search();
 }
 
 pub fn draw(ctx: &egui::Context, state: &mut AppState) {
@@ -263,7 +263,7 @@ fn draw_files(
                 "Type a file's name, such as adder, or the hash of one, such as {example}",
                 example = format!("0x{example:08X}")
             )
-        } else if state.file_index.is_walking() || working {
+        } else if state.find.file_index.is_walking() || working {
             tr!("Nothing matches yet").to_string()
         } else {
             tr!("No file matches").to_string()
@@ -341,7 +341,7 @@ fn draw_problems(ui: &mut egui::Ui, problems: &[String]) {
 
 /// How far the index has come, where its results are listed.
 fn draw_index_status(ui: &mut egui::Ui, state: &AppState) {
-    let index = &state.file_index;
+    let index = &state.find.file_index;
     let files = index.files();
     let secondary = |text: String| {
         egui::RichText::new(text)
@@ -392,7 +392,7 @@ fn offers(
     let palette = state.panels.get_or_default_mut::<CommandPalette>();
     let install = state.prefs.active_game_root().map(|root| root.as_path());
     let recent = &palette.recent_files;
-    let found = (state.file_index).find(seeker, query, palette.scope, install, recent, SHOWN);
+    let found = (state.find.file_index).find(seeker, query, palette.scope, install, recent, SHOWN);
     if found.1 {
         ctx.request_repaint_after(AWAITING);
     }
@@ -424,7 +424,7 @@ fn go(state: &mut AppState, offer: Offer, reveal: bool) {
     palette.recent_files.retain(|known| *known != offer);
     palette.recent_files.insert(0, offer.clone());
     palette.recent_files.truncate(REMEMBERED);
-    state.file_index.forget_search();
+    state.find.file_index.forget_search();
     let then = if reveal {
         Arrival::Reveal
     } else {
@@ -451,7 +451,7 @@ pub(crate) fn begin_finding(state: &mut AppState) {
         .panels
         .get_or_default_mut::<CommandPalette>()
         .highlighted = 0;
-    state.file_index.forget_search();
+    state.find.file_index.forget_search();
 }
 
 /// The first row is the highlighted one again, which a change of the words asks for.

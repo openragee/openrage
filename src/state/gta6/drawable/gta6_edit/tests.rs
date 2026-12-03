@@ -72,7 +72,7 @@ pub(in crate::state) fn drawable_body() -> Vec<u8> {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -92,7 +92,7 @@ fn opened(state: &mut AppState, path: PathBuf, not: DocumentId) -> DocumentId {
     settle(state);
     (state.active_document)
         .filter(|&d| d != not)
-        .unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message))
+        .unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message))
 }
 
 /// The texture key of `name`, which the app then knows by that name.
@@ -125,7 +125,7 @@ fn a_material_edit_undoes_and_saves_as_a_loose_resource_that_reads_back_to_it() 
     settle(&mut state);
     let doc = (state.active_document)
         .filter(|&d| d != archive)
-        .unwrap_or_else(|| panic!("the drawable: {}", state.error_dialog_message));
+        .unwrap_or_else(|| panic!("the drawable: {}", state.error_dialog.message));
     let opened_as = shader(&state, doc);
     assert_eq!(opened_as.texture_keys, [Some(KEY)]);
 
@@ -134,7 +134,7 @@ fn a_material_edit_undoes_and_saves_as_a_loose_resource_that_reads_back_to_it() 
     assert!(state.save_active_document_as(copy.clone()));
     finished(&mut state);
     let said: Vec<_> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(copy.exists(), "{said:?} {}", state.error_dialog_message);
+    assert!(copy.exists(), "{said:?} {}", state.error_dialog.message);
     assert_eq!(read_back(&copy).virtual_section, drawable_body());
 
     let words = vec![2.5f32.to_bits(), (-4.0f32).to_bits()];
@@ -199,7 +199,7 @@ fn a_material_edit_undoes_and_saves_as_a_loose_resource_that_reads_back_to_it() 
     assert!(state.save_active_document_as(saved.clone()));
     finished(&mut state);
     let said: Vec<_> = state.toasts.iter().map(|t| t.message.clone()).collect();
-    assert!(saved.exists(), "{said:?} {}", state.error_dialog_message);
+    assert!(saved.exists(), "{said:?} {}", state.error_dialog.message);
     let mut expected = drawable_body();
     put(
         &mut expected,

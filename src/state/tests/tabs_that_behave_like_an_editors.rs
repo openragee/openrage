@@ -163,7 +163,7 @@ fn settle(state: &mut AppState) {
         state.poll_load_result();
         state.poll_expansions();
         state.tick_navigation();
-        if state.load_receiver.is_none() && state.navigation.pending_place().is_none() {
+        if state.io_queue.load_receiver.is_none() && state.navigation.pending_place().is_none() {
             return;
         }
         assert!(Instant::now() < deadline, "the open never finished");
@@ -309,7 +309,7 @@ fn every_tab_has_a_close_button_and_those_that_do_not_fit_are_in_a_list() {
     state.document_mut(only).expect("open").mark_edited();
     screen.click(&mut state, close, egui::PointerButton::Primary, 1);
     assert!(
-        state.document(only).is_some() && state.pending_close.is_some(),
+        state.document(only).is_some() && state.prompts.close.is_some(),
         "the close button dropped unsaved work without asking"
     );
     state.answer_close(crate::state::CloseAnswer::DontSave);
@@ -383,7 +383,7 @@ fn every_unsaved_tab_carries_one_mark_and_pose_keys_not_yet_baked_are_unsaved() 
         None,
     );
     state.preview_scene.set_clip(clip, 0x1234);
-    state.anim_edits.set(
+    state.animation.edits.set(
         or_anim::EditKey {
             bone: 0,
             track: or_anim::EditTrack::Translation,

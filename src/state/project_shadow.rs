@@ -27,7 +27,7 @@ impl AppState {
     /// built once from the install, so a project whose copy is only consulted
     /// on the next launch is one a user concludes does nothing.
     pub(super) fn reread_through_project(&mut self) {
-        self.attempted_texture_project.clear();
+        self.textures.attempted_project.clear();
         if !self.keys.has_keys() {
             return;
         }
@@ -35,7 +35,7 @@ impl AppState {
             return;
         };
         let shadow = self.project_shadow_root();
-        self.clip_regions.start_load(
+        self.install.clip_regions.start_load(
             install_root,
             self.keys.provider(),
             self.prefs.mount_options(),
@@ -73,7 +73,7 @@ impl AppState {
         let Some((doc_id, stem)) = stem_missing_textures(self) else {
             return false;
         };
-        if !self.attempted_texture_project.insert(doc_id) {
+        if !self.textures.attempted_project.insert(doc_id) {
             return false;
         }
         for path in self.project_texture_candidates(&stem) {

@@ -68,7 +68,7 @@ fn embedding_body() -> (Vec<u8>, u64) {
 
 fn finished(state: &mut AppState) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while state.extract_jobs.is_running() {
+    while state.bg.extract_jobs.is_running() {
         state.poll_extract_job();
         assert!(Instant::now() < deadline, "the save never ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -109,7 +109,7 @@ fn an_embedded_texture_is_replaced_drawn_undone_and_saved_into_its_own_tiles() {
     state.load_file(path.clone());
     settle(&mut state);
     let doc =
-        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog_message));
+        (state.active_document).unwrap_or_else(|| panic!("opened: {}", state.error_dialog.message));
     let name = texture_name(key);
     assert!(embeds(&state, doc, &name));
     assert!(!embeds(&state, doc, "hash_0000000000000001"));

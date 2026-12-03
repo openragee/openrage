@@ -179,36 +179,46 @@ impl AppState {
             return false;
         };
         let doc_id = doc.id;
-        let misses = self.texture_report.document == Some(doc_id)
-            && !self.texture_report.missing().is_empty();
+        let misses = self.textures.report.document == Some(doc_id)
+            && !self.textures.report.missing().is_empty();
         if !misses || !matches!(doc.payload, DocPayload::Gta6Drawable(_)) {
             return false;
         }
-        if self.texture_packs.dictionaries.opening.is_some() {
+        if self
+            .gta6_finders
+            .texture_packs
+            .dictionaries
+            .opening
+            .is_some()
+        {
             return false;
         }
         let (archives, _) = whole_scans(&self.documents, false);
-        if archives != self.texture_packs.dictionaries.archives {
+        if archives != self.gta6_finders.texture_packs.dictionaries.archives {
             self.index_texture_dictionaries(archives);
             return false;
         }
         let wanted: Vec<PathBuf> = {
-            let held = &self.texture_packs.dictionaries;
+            let held = &self.gta6_finders.texture_packs.dictionaries;
             let open = held.built.lock().unwrap_or_else(|p| p.into_inner());
             let harvest = held.harvest.built.lock();
             let harvest = harvest.unwrap_or_else(|p| p.into_inner());
             let indexes = [open.as_ref(), harvest.as_ref()];
-            (self.texture_report.missing().into_iter())
+            (self.textures.report.missing().into_iter())
                 .filter_map(crate::state::gta6_texture_index::key_of)
                 .filter_map(|key| indexes.into_iter().flatten().find_map(|i| i.body_of(key)))
                 .cloned()
                 .collect()
         };
-        let tried = &self.texture_packs.dictionaries.tried;
+        let tried = &self.gta6_finders.texture_packs.dictionaries.tried;
         let open = |path: &Path| (self.documents.iter()).any(|d| d.path.as_deref() == Some(path));
         let next = (wanted.into_iter()).find(|path| !open(path) && !tried.contains(path));
         if let Some(path) = next {
-            self.texture_packs.dictionaries.tried.insert(path.clone());
+            self.gta6_finders
+                .texture_packs
+                .dictionaries
+                .tried
+                .insert(path.clone());
             self.read_texture_dictionary(path);
         }
         false
@@ -217,7 +227,7 @@ impl AppState {
     /// Index the dictionaries of the whole scans of `archives` on a worker, in place of any index before it.
     fn index_texture_dictionaries(&mut self, archives: Vec<PathBuf>) {
         let (_, bodies) = whole_scans(&self.documents, true);
-        let held = &mut self.texture_packs.dictionaries;
+        let held = &mut self.gta6_finders.texture_packs.dictionaries;
         *held = DictionaryIndex {
             archives,
             harvest: std::mem::take(&mut held.harvest),
@@ -236,13 +246,13 @@ impl AppState {
             *built.lock().unwrap_or_else(|p| p.into_inner()) = Some(found);
             NamingEnded::Dictionaries(read)
         });
-        self.texture_naming.push(run);
+        self.gta6_finders.texture_naming.push(run);
     }
 
     /// Read the dictionary at `path`, a scan row's body, on a worker.
     fn read_texture_dictionary(&mut self, path: PathBuf) {
         let opening: Opening = Arc::default();
-        self.texture_packs.dictionaries.opening = Some(Arc::clone(&opening));
+        self.gta6_finders.texture_packs.dictionaries.opening = Some(Arc::clone(&opening));
         std::thread::spawn(move || {
             let read = match scanned_body(&path) {
                 Some((archive, offset)) => {
@@ -256,14 +266,20 @@ impl AppState {
 
     /// Open the dictionary its worker read beside the drawable that asked for it, once read; whether one opened.
     fn take_opened_dictionary(&mut self) -> bool {
-        let Some(opening) = self.texture_packs.dictionaries.opening.as_ref() else {
+        let Some(opening) = self
+            .gta6_finders
+            .texture_packs
+            .dictionaries
+            .opening
+            .as_ref()
+        else {
             return false;
         };
         let taken = opening.lock().unwrap_or_else(|p| p.into_inner()).take();
         let Some((path, read)) = taken else {
             return false;
         };
-        self.texture_packs.dictionaries.opening = None;
+        self.gta6_finders.texture_packs.dictionaries.opening = None;
         let payload = match read {
             Ok(payload) => payload,
             Err(error) => {

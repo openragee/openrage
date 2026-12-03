@@ -97,7 +97,7 @@ pub(crate) fn go_to_file(state: &mut AppState) {
     (state.workspace_docks).reveal(on_screen, crate::ui::panels::registry::ids::FILES);
     state.hide_start_page();
     // Each asking looks again for what changed on disk outside the tree.
-    state.file_index.recheck = true;
+    state.find.file_index.recheck = true;
     crate::ui::panels::command_palette::begin_finding(state);
     let files = ui_state(state);
     files.filter.clear();
@@ -151,7 +151,7 @@ pub(super) fn escalate_button(ui: &mut egui::Ui, state: &mut AppState, filter: &
         let hierarchy = ui_state(state);
         hierarchy.filter = explorer::escalated_glob(filter);
         hierarchy.deep = true;
-        state.deep_find.clear();
+        state.find.deep.clear();
     }
 }
 

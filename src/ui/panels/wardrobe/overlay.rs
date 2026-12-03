@@ -4,10 +4,11 @@
 //! ⚠ **Thin by design.** The skeleton, the grid, the first person view and the clip are the state's; this places the controls where the view they act on is.
 
 use egui_phosphor::regular as icon;
+use or_wardrobe::Ped;
 
 use super::kit::{combo, tip};
 use super::tools::{carry_out, small, Play};
-use crate::state::workbench::{NO_GAME, SPEEDS};
+use crate::state::workbench::{Dressed, NO_GAME, SPEEDS};
 use crate::state::AppState;
 use crate::ui::accessible_name::named;
 use crate::ui::theme;
@@ -18,17 +19,38 @@ const FIRST_PERSON: &str = tr_key!("The camera stands at the head bone with the 
 /// The view helpers, in a row under the view: the skeleton, the grid, the view from the head and the camera placed on the ped.
 pub(super) fn helpers(ui: &mut egui::Ui, state: &mut AppState) {
     let ped = state.dressed_ped();
-    let has_skeleton = state.workbench.wardrobe.dressed.skeleton(ped).is_some();
-    let has_head = state.workbench.wardrobe.dressed.eyes(ped).is_some();
+    let mut show_grid = state.prefs.viewport.show_grid;
+    let mut hour = state.drivers.time_of_day.hour;
+    let hour_moved = helpers_row(
+        ui,
+        ped,
+        state.workbench.dressed_mut(),
+        &mut show_grid,
+        &mut hour,
+    );
+    state.prefs.viewport.show_grid = show_grid;
+    if hour_moved {
+        state.drivers.time_of_day.set_hour(hour);
+    }
+}
+
+fn helpers_row(
+    ui: &mut egui::Ui,
+    ped: Ped,
+    dressed: &mut Dressed,
+    show_grid: &mut bool,
+    hour: &mut f32,
+) -> bool {
+    let has_skeleton = dressed.has_skeleton(ped);
+    let has_head = dressed.has_head(ped);
     let mut frame = false;
+    let mut hour_moved = false;
     ui.horizontal(|ui| {
-        let dressed = &mut state.workbench.wardrobe.dressed;
         ui.add_enabled(has_skeleton, egui::Checkbox::new(&mut dressed.bones, tr!("Bones")))
             .on_hover_text(tr!("The skeleton of the ped, posed by the clip while one plays"))
             .on_disabled_hover_text(tr!("The skeleton is read from the game install, which needs to be chosen in Settings"));
-        ui.checkbox(&mut state.prefs.viewport.show_grid, tr!("Grid"))
+        ui.checkbox(show_grid, tr!("Grid"))
             .on_hover_text(tr!("The floor grid of the 3D views"));
-        let dressed = &mut state.workbench.wardrobe.dressed;
         let response = ui
             .add_enabled(
                 has_head,
@@ -36,7 +58,7 @@ pub(super) fn helpers(ui: &mut egui::Ui, state: &mut AppState) {
             )
             .on_disabled_hover_text(tr!("The head is placed from the ped's skeleton, which is read from the game install, which needs to be chosen in Settings"));
         tip(response, crate::i18n::tr(FIRST_PERSON));
-        super::light::light(ui, state);
+        hour_moved = super::light::light(ui, dressed, hour);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let button = ui.button(tr!("{icon} Frame", icon = icon::CROSSHAIR));
             frame = named(button, tr!("Frame the ped"))
@@ -45,8 +67,9 @@ pub(super) fn helpers(ui: &mut egui::Ui, state: &mut AppState) {
         });
     });
     if frame {
-        state.workbench.wardrobe.dressed.frame_again();
+        dressed.frame_again();
     }
+    hour_moved
 }
 
 /// A box over the view at `rect`, which its content sits in: at the top edge, or at the bottom edge where it is as tall as it was in the last frame.
@@ -90,8 +113,8 @@ fn over<R>(
 }
 
 /// The note of the view from the head: that it is on, how to look round and how to leave.
-pub(super) fn first_person(ui: &mut egui::Ui, rect: egui::Rect, state: &mut AppState) {
-    if !state.workbench.wardrobe.dressed.first_person {
+pub(super) fn first_person(ui: &mut egui::Ui, rect: egui::Rect, dressed: &mut Dressed) {
+    if !dressed.is_first_person() {
         return;
     }
     let leave = over(ui, rect, false, |ui| {
@@ -104,7 +127,7 @@ pub(super) fn first_person(ui: &mut egui::Ui, rect: egui::Rect, state: &mut AppS
         .inner
     });
     if leave {
-        state.workbench.wardrobe.dressed.first_person = false;
+        dressed.leave_first_person();
     }
 }
 
@@ -133,35 +156,33 @@ pub(super) fn no_game(ui: &mut egui::Ui, rect: egui::Rect, state: &mut AppState)
 }
 
 /// Escape leaves the view from the head while the pointer or the keyboard is on the view; true when it did.
-pub(super) fn escape_leaves(ui: &egui::Ui, view: &egui::Response, state: &mut AppState) -> bool {
-    let dressed = &mut state.workbench.wardrobe.dressed;
+pub(super) fn escape_leaves(
+    ui: &egui::Ui,
+    view: &egui::Response,
+    dressed: &mut Dressed,
+    asking: bool,
+) -> bool {
     let here = view.hovered() || view.has_focus();
     // ⚠ Not while a window or a menu is open: Escape closes that first.
-    let covered = state.workbench.asking.is_some() || egui::Popup::is_any_open(ui.ctx());
-    if !dressed.first_person || !here || covered {
+    let covered = asking || egui::Popup::is_any_open(ui.ctx());
+    if !dressed.is_first_person() || !here || covered {
         return false;
     }
     let pressed = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if pressed {
-        dressed.first_person = false;
+        dressed.leave_first_person();
     }
     pressed
 }
 
 /// What the view draws, in its bottom left corner.
-pub(super) fn bottom(ui: &mut egui::Ui, rect: egui::Rect, state: &mut AppState) {
-    let drawn = state
-        .workbench
-        .wardrobe
-        .dressed
-        .scene()
-        .map(|scene| scene.drawn())
-        .filter(|d| d.triangles > 0);
-    let drives = (state.workbench.wardrobe.dressed.motion.as_ref()).map(|m| {
+pub(super) fn bottom(ui: &mut egui::Ui, rect: egui::Rect, dressed: &Dressed) {
+    let drawn = dressed.drawn_counts();
+    let drives = dressed.motion_drive_counts().map(|(resolved, clip_tags)| {
         tr!(
             "the clip drives {resolved} of {clip_tags} bones",
-            resolved = m.report.resolved,
-            clip_tags = m.report.clip_tags()
+            resolved = resolved,
+            clip_tags = clip_tags
         )
     });
     let figures = drawn.map(|d| {
@@ -184,24 +205,22 @@ pub(super) fn bottom(ui: &mut egui::Ui, rect: egui::Rect, state: &mut AppState) 
 }
 
 /// Whether a clip is chosen or being read, so that its controls stand under the view.
-pub(super) fn is_playing(state: &AppState) -> bool {
-    let dressed = &state.workbench.wardrobe.dressed;
-    dressed.motion.is_some() || dressed.is_animating()
+pub(super) fn is_playing(dressed: &Dressed) -> bool {
+    dressed.is_playing_clip()
 }
 
 /// The controls of the clip that plays, in a row under the view: over it they covered the legs and the shoes, which are what a garment is checked on.
 pub(super) fn transport_row(ui: &mut egui::Ui, state: &mut AppState) {
-    if !is_playing(state) {
+    if !is_playing(state.workbench.dressed()) {
         return;
     }
     let mut asked = None;
-    ui.horizontal_wrapped(|ui| transport(ui, state, &mut asked));
+    ui.horizontal_wrapped(|ui| transport(ui, state.workbench.dressed_mut(), &mut asked));
     carry_out(state, asked);
 }
 
 /// Play or pause, loop, speed and the choice among the clips of the dictionary.
-fn transport(ui: &mut egui::Ui, state: &mut AppState, asked: &mut Option<Play>) {
-    let dressed = &mut state.workbench.wardrobe.dressed;
+fn transport(ui: &mut egui::Ui, dressed: &mut Dressed, asked: &mut Option<Play>) {
     let Some(motion) = &mut dressed.motion else {
         small(ui, tr!("Reading the clip…"));
         return;

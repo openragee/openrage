@@ -555,14 +555,6 @@ fn executing_a_plan_keeps_every_link() {
         );
         return;
     }
-    if support::schema().struct_("CMapData").is_none() {
-        skip_install(
-            WHAT,
-            "no schema snapshot is staged, and a grown or shrunk array reaches the file only \
-             through synthesis, which lays out from the schema; see crates/io/or-io/src/meta/README.md",
-        );
-        return;
-    }
     let stride: usize = std::env::var("OPENRAGE_EXEC_STRIDE")
         .ok()
         .and_then(|s| s.parse().ok())

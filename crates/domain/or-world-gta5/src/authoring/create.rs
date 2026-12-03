@@ -3,7 +3,7 @@
 //! The records are the typed world family's (`or_io::meta::typed`), built with the members that family types and saved by its
 //! own save, which lays a root built here out from the classes `or-io` declares (`or_io::meta::typed::world_types`). What a
 //! person does not choose is derived by the code that derives it for a file that arrived: a guid by [`free_guid`], the content
-//! flags by [`crate::write::apply_flags`], the extents by [`crate::write::apply_extents`]; an entity has no parent and no child.
+//! flags by [`crate::write::apply_flags_typed`], the extents by [`crate::write::apply_extents_typed`]; an entity has no parent and no child.
 //!
 //! ⚠ **The file is a PSO, and RBM is refused.** An RBM class carries a `signature` word that nothing in this tree derives
 //! ([`CreateError::NoSignature`]), and the game's own world files are RBM, so whether the game loads a world file written as PSO
@@ -14,12 +14,11 @@
 
 use glam::{Quat, Vec3};
 use or_io::decl::File;
-use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::instance::HashedString;
 use or_io::meta::typed::{
     CBaseArchetypeDef, CBaseArchetypeDefAny, CEntityDef, CEntityDefAny, CMapData, CMapTypes,
 };
-use or_io::meta::{BinaryFormat, DecodeGaps};
+use or_io::meta::BinaryFormat;
 
 use crate::archetypes::ArchetypeIndex;
 use crate::generate::{Authoring, DrawableFacts};
@@ -49,8 +48,6 @@ pub enum CreateError {
     Save(#[from] or_io::Error),
     #[error(transparent)]
     Derive(#[from] WriteError),
-    #[error("the file made does not read back: {0}")]
-    ReadBack(#[source] or_io::meta::MetaError),
 }
 
 /// What a person chooses of a new entity: what it places, where it stands and how far it is drawn.
@@ -236,16 +233,13 @@ pub fn map_file(
     format: BinaryFormat,
 ) -> Result<Vec<u8>, CreateError> {
     writable(format)?;
-    let saved = held_to(map.to_bytes()?, format)?;
-    let mut diagnostics = DecodeGaps::lenient();
-    let (mut root, layout) =
-        parse_meta_binary_full(or_io::meta::default_library(), &saved, &mut diagnostics)
-            .map_err(CreateError::ReadBack)?;
-    write::apply_flags(&mut root)?;
+    let mut map = map.clone();
+    write::refuse_if_broken_typed(&map)?;
+    write::apply_flags_typed(&mut map)?;
     // ⚠ Refused when `index` lacks an entity's archetype: extents that leave it out are too small, and the game does not stream a
     // map by extents its entities stand outside.
-    write::apply_extents(&mut root, index)?;
-    Ok(write::encode(&root, &layout)?)
+    write::apply_extents_typed(&mut map, index)?;
+    held_to(map.to_bytes()?, format)
 }
 
 /// The file `types` saves as.
@@ -257,15 +251,18 @@ pub fn types_file(types: &CMapTypes, format: BinaryFormat) -> Result<Vec<u8>, Cr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content_flags::content;
     use crate::generate::AssetKind;
+    use crate::map_data::MapData;
     use crate::map_types::MapTypes;
-    use or_io::meta::MetaInstance;
+    use or_io::meta::binary::parse_meta_binary_full;
+    use or_io::meta::{DecodeGaps, MetaInstance, SchemaLibrary};
 
     const BENCH: &str = "prop_bench_01a";
 
     fn tree(bytes: &[u8]) -> MetaInstance {
         let mut diagnostics = DecodeGaps::lenient();
-        parse_meta_binary_full(or_io::meta::default_library(), bytes, &mut diagnostics)
+        parse_meta_binary_full(&SchemaLibrary::default(), bytes, &mut diagnostics)
             .expect("the file reads")
             .0
     }
@@ -389,5 +386,68 @@ mod tests {
             types_file(&types("hills_types"), BinaryFormat::Rbf),
             Err(CreateError::NotAWorldContainer("RBF"))
         ));
+    }
+
+    #[test]
+    fn map_file_derives_flags_and_extents_directly_on_typed_map_without_snapshot() {
+        let mut made = map("hills");
+        made.content_flags = content::CRITICAL;
+        place(&mut made, &bench_at(Vec3::new(10.0, 20.0, 30.0))).expect("placed first");
+        place(
+            &mut made,
+            &Placed {
+                rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_4),
+                scale_xy: 2.0,
+                scale_z: 1.5,
+                ..bench_at(Vec3::new(-40.0, 50.0, 5.0))
+            },
+        )
+        .expect("placed second");
+
+        let index = index_of(&bench_types());
+        let saved = map_file(&made, &index, BinaryFormat::Pso).expect("saves typed directly");
+        let back = CMapData::from_bytes(&saved).expect("reopens typed");
+
+        // Additive bit-OR preserves authoring bits (CRITICAL) alongside implied bits (HD).
+        assert_eq!(back.content_flags, content::CRITICAL | content::HD);
+        assert_eq!(back.flags, 0);
+
+        let raw = tree(&saved);
+        let expected = crate::extents::compute(&MapData::new(&raw).expect("a CMapData"), &index);
+        assert_eq!(vec3(back.entities_extents_min), expected.entities.min);
+        assert_eq!(vec3(back.entities_extents_max), expected.entities.max);
+        assert_eq!(vec3(back.streaming_extents_min), expected.streaming.min);
+        assert_eq!(vec3(back.streaming_extents_max), expected.streaming.max);
+
+        // Missing archetypes refuse with IncompleteExtents.
+        let incomplete = map_file(&made, &ArchetypeIndex::new(), BinaryFormat::Pso)
+            .expect_err("unresolved archetypes are refused");
+        assert!(
+            matches!(
+                incomplete,
+                CreateError::Derive(WriteError::IncompleteExtents(2))
+            ),
+            "{incomplete}"
+        );
+
+        // Structural problems (out-of-range parent and parent cycle) are refused before encoding.
+        let mut out_of_range = made.clone();
+        out_of_range.entities[0].parent_index = 99;
+        let refused = map_file(&out_of_range, &index, BinaryFormat::Pso)
+            .expect_err("out-of-range parent is refused");
+        assert!(
+            matches!(refused, CreateError::Derive(WriteError::Structural(1, _))),
+            "{refused}"
+        );
+
+        let mut cycle = made.clone();
+        cycle.entities[0].parent_index = 1;
+        cycle.entities[1].parent_index = 0;
+        let refused =
+            map_file(&cycle, &index, BinaryFormat::Pso).expect_err("parent cycle is refused");
+        assert!(
+            matches!(refused, CreateError::Derive(WriteError::Structural(1, _))),
+            "{refused}"
+        );
     }
 }

@@ -7,7 +7,10 @@
 //! carry its neighbour's claim — so [`Divergence`] matters in the other
 //! direction: a bit the contents imply and the file does not set.
 
-use crate::map_data::MapData;
+use or_io::meta::typed::CMapData;
+use or_io::meta::Value;
+
+use crate::map_data::{self, MapData};
 
 /// Bit positions in `contentFlags`, named for what sets them.
 pub mod content {
@@ -43,15 +46,60 @@ pub struct ContentFlags {
     pub content: u32,
 }
 
+struct ContentSummary {
+    has_physics: bool,
+    has_grass: bool,
+    has_lod_lights: bool,
+    has_distant_lod_lights: bool,
+    has_occlusion: bool,
+}
+
 impl ContentFlags {
     /// What this map's contents imply.
     pub fn of(map: &MapData<'_>) -> Self {
+        Self::from_parts(
+            map.entities()
+                .map(|entity| (entity.lod_level(), entity.is_interior_instance())),
+            ContentSummary {
+                has_physics: map.physics_dictionary_count() > 0,
+                has_grass: map.grass_batches().next().is_some(),
+                has_lod_lights: map.has_lod_lights(),
+                has_distant_lod_lights: map.has_distant_lod_lights(),
+                has_occlusion: map.box_occluder_count() > 0 || map.occlude_model_count() > 0,
+            },
+        )
+    }
+
+    /// What a typed [`CMapData`]'s contents imply, using the same rules as [`Self::of`].
+    pub fn of_typed(map: &CMapData) -> Self {
+        Self::from_parts(
+            map.entities.iter().map(|entity| {
+                let lod = match entity.carried("lodLevel") {
+                    Some(Value::Enum { variant, .. }) => Some(variant.as_str()),
+                    _ => None,
+                };
+                (lod, entity.as_mlo_instance().is_some())
+            }),
+            ContentSummary {
+                has_physics: !map.physics_dictionaries.is_empty(),
+                has_grass: map_data::grass_batches_of_typed(map).next().is_some(),
+                has_lod_lights: !map.lod_lights_soa.is_empty(),
+                has_distant_lod_lights: !map.distant_lod_lights_soa.is_empty(),
+                has_occlusion: !map.box_occluders.is_empty() || !map.occlude_models.is_empty(),
+            },
+        )
+    }
+
+    fn from_parts<'a>(
+        entities: impl Iterator<Item = (Option<&'a str>, bool)>,
+        summary: ContentSummary,
+    ) -> Self {
         let mut flags = 0u32;
         let mut content = 0u32;
 
-        for entity in map.entities() {
+        for (lod_level, is_interior_instance) in entities {
             // ⚠ An entity whose class states no `lodLevel` is read at the enum's zero, which is HD, as a variant with no name is.
-            match entity.lod_level().map_or(LodDepth::Hd, lod_depth) {
+            match lod_level.map_or(LodDepth::Hd, lod_depth) {
                 LodDepth::Hd => content |= content::HD,
                 LodDepth::Lod => {
                     content |= content::LOD;
@@ -66,25 +114,25 @@ impl ContentFlags {
                     flags |= map::SCRIPTED_OR_LOD;
                 }
             }
-            if entity.is_interior_instance() {
+            if is_interior_instance {
                 content |= content::INTERIOR;
             }
         }
 
-        if map.physics_dictionary_count() > 0 {
+        if summary.has_physics {
             content |= content::PHYSICS;
         }
-        if map.grass_batches().next().is_some() {
+        if summary.has_grass {
             content |= content::GRASS;
         }
-        if map.has_lod_lights() {
+        if summary.has_lod_lights {
             content |= content::LOD_LIGHTS;
         }
-        if map.has_distant_lod_lights() {
+        if summary.has_distant_lod_lights {
             content |= content::DISTANT_LOD_LIGHTS;
             flags |= map::SCRIPTED_OR_LOD;
         }
-        if map.box_occluder_count() > 0 || map.occlude_model_count() > 0 {
+        if summary.has_occlusion {
             content |= content::OCCLUSION;
         }
 

@@ -340,14 +340,6 @@ fn a_prefab_round_trips_every_map() {
         );
         return;
     }
-    if support::schema().struct_("CMapData").is_none() {
-        skip_install(
-            WHAT,
-            "no schema snapshot is staged, and a placement grows an array, which reaches the \
-             file only through synthesis; see crates/io/or-io/src/meta/README.md",
-        );
-        return;
-    }
     let stride: usize = std::env::var("OPENRAGE_EXEC_STRIDE")
         .ok()
         .and_then(|s| s.parse().ok())

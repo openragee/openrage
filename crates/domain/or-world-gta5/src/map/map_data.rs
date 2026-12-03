@@ -419,6 +419,17 @@ pub struct BoxOccluder {
     pub size: Vec3,
 }
 
+/// The grass batches carried by a typed [`or_io::meta::typed::CMapData`].
+pub(crate) fn grass_batches_of_typed(
+    map: &or_io::meta::typed::CMapData,
+) -> impl Iterator<Item = GrassBatch<'_>> + '_ {
+    map.carried("instancedData")
+        .and_then(field::as_struct)
+        .into_iter()
+        .flat_map(|inst| field::structs_at(inst, keys::GRASS_INSTANCE_LIST))
+        .map(|inst| GrassBatch { inst })
+}
+
 /// One grass batch, which carries its own bounds rather than deriving them.
 #[derive(Debug, Clone, Copy)]
 pub struct GrassBatch<'a> {

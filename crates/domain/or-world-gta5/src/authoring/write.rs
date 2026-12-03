@@ -11,7 +11,8 @@
 //! so no round trip catches it.
 
 use or_io::meta::binary::synth::{pso_layout_for_instance, rbm_layout_for_instance};
-use or_io::meta::binary::{write_meta_binary, ContainerLayout, MetaLayout};
+use or_io::meta::binary::{type_tables, write_meta_binary, ContainerLayout, MetaLayout};
+use or_io::meta::typed::{world_types, CMapData};
 use or_io::meta::{MetaInstance, SchemaLibrary, Value};
 
 use crate::archetypes::ArchetypeIndex;
@@ -50,6 +51,16 @@ pub fn refuse_if_broken(root: &MetaInstance) -> Result<(), WriteError> {
         return Ok(());
     };
     let problems = validate::check(&map);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(WriteError::Structural(problems.len(), problems))
+    }
+}
+
+/// Refuse a typed map the game would misread.
+pub fn refuse_if_broken_typed(map: &CMapData) -> Result<(), WriteError> {
+    let problems = validate::check_typed(map);
     if problems.is_empty() {
         Ok(())
     } else {
@@ -96,6 +107,11 @@ pub fn encode_with(
 
 /// A layout for a tree that no longer fits the one it arrived with.
 ///
+/// The document's own type table comes first (preserving every member of the
+/// build it came from), then the world classes declared in `or-io` for any
+/// class a PSO table did not state, then `library` for anything neither holds
+/// nor names — so synthesis works with no schema snapshot staged.
+///
 /// ⚠ The donor supplies a class's `signature` word and nothing else: no tool
 /// here or in CodeWalker derives one, so it is taken from the document rather
 /// than left at zero. Every offset, ordering and padding byte comes from the
@@ -105,13 +121,20 @@ fn synthesise(
     root: &MetaInstance,
     layout: &MetaLayout,
 ) -> Result<MetaLayout, WriteError> {
+    let mut tables = type_tables::of_layout(layout);
+    if matches!(&layout.container, ContainerLayout::Pso(pso) if !pso.is_gta_vi()) {
+        type_tables::fill(&mut tables, world_types::declared());
+    }
+    let snapshot = (!library.structs.is_empty() || !library.enums.is_empty()).then_some(library);
+    let empty = SchemaLibrary::default();
+    let typed = type_tables::layered(&empty, &tables, snapshot);
     let container = match &layout.container {
         ContainerLayout::Rbm(donor) => ContainerLayout::Rbm(Box::new(rbm_layout_for_instance(
-            library,
+            &typed,
             root,
             Some(&donor.model),
         )?)),
-        ContainerLayout::Pso(_) => ContainerLayout::Pso(pso_layout_for_instance(library, root)?),
+        ContainerLayout::Pso(_) => ContainerLayout::Pso(pso_layout_for_instance(&typed, root)?),
         // RBF needs no layout at all, so it has no allocation to outgrow.
         ContainerLayout::Rbf(rbf) => ContainerLayout::Rbf(rbf.clone()),
     };
@@ -145,6 +168,20 @@ pub fn apply_flags(root: &mut MetaInstance) -> Result<bool, WriteError> {
     Ok(changed)
 }
 
+/// Add the flag bits a typed map's contents imply, leaving the rest alone.
+///
+/// Shares [`ContentFlags::of_typed`] with [`apply_flags`]: additive bit-OR
+/// preserves authoring bits such as `contentFlags` bit 9 (`_critical_`).
+pub fn apply_flags_typed(map: &mut CMapData) -> Result<bool, WriteError> {
+    let implied = ContentFlags::of_typed(map);
+    let new_flags = map.flags | implied.flags;
+    let new_content = map.content_flags | implied.content;
+    let changed = new_flags != map.flags || new_content != map.content_flags;
+    map.flags = new_flags;
+    map.content_flags = new_content;
+    Ok(changed)
+}
+
 /// Recompute a map's four extents and write them into the tree.
 ///
 /// ⚠ Refuses when any entity's archetype is unresolved: extents computed
@@ -156,23 +193,60 @@ pub fn apply_extents(root: &mut MetaInstance, index: &ArchetypeIndex) -> Result<
         let map = MapData::new(root).ok_or(WriteError::NotAMap)?;
         extents::compute(&map, index)
     };
+    let Some((entities, streaming)) = validated_extents(&computed)? else {
+        return Ok(false);
+    };
+
+    let mut changed = set_vec3(root, keys::ENTITIES_EXTENTS_MIN, entities.min);
+    changed |= set_vec3(root, keys::ENTITIES_EXTENTS_MAX, entities.max);
+    changed |= set_vec3(root, keys::STREAMING_EXTENTS_MIN, streaming.min);
+    changed |= set_vec3(root, keys::STREAMING_EXTENTS_MAX, streaming.max);
+    Ok(changed)
+}
+
+/// Recompute a typed map's four extents and write them into `map`.
+///
+/// Refuses on unresolved archetypes or empty/non-finite streaming extents,
+/// matching [`apply_extents`].
+pub fn apply_extents_typed(map: &mut CMapData, index: &ArchetypeIndex) -> Result<bool, WriteError> {
+    let computed = extents::compute_typed(map, index);
+    let Some((entities, streaming)) = validated_extents(&computed)? else {
+        return Ok(false);
+    };
+
+    let mut changed = set_decl_vec3(&mut map.entities_extents_min, entities.min);
+    changed |= set_decl_vec3(&mut map.entities_extents_max, entities.max);
+    changed |= set_decl_vec3(&mut map.streaming_extents_min, streaming.min);
+    changed |= set_decl_vec3(&mut map.streaming_extents_max, streaming.max);
+    Ok(changed)
+}
+
+fn validated_extents(
+    computed: &extents::Extents,
+) -> Result<Option<(or_world::Aabb, or_world::Aabb)>, WriteError> {
     if !computed.is_complete() {
         return Err(WriteError::IncompleteExtents(computed.unresolved));
     }
     if computed.entities.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     // ⚠ A scale of nought or below leaves an entity out of the streaming box with no word, and a box that holds nothing streams nothing.
     let streaming = computed.streaming;
     if streaming.is_empty() || !(streaming.min.is_finite() && streaming.max.is_finite()) {
         return Err(WriteError::NoStreamingExtents);
     }
+    Ok(Some((computed.entities, streaming)))
+}
 
-    let mut changed = set_vec3(root, keys::ENTITIES_EXTENTS_MIN, computed.entities.min);
-    changed |= set_vec3(root, keys::ENTITIES_EXTENTS_MAX, computed.entities.max);
-    changed |= set_vec3(root, keys::STREAMING_EXTENTS_MIN, computed.streaming.min);
-    changed |= set_vec3(root, keys::STREAMING_EXTENTS_MAX, computed.streaming.max);
-    Ok(changed)
+fn set_decl_vec3(slot: &mut or_io::decl::Vec3, value: glam::Vec3) -> bool {
+    let new = or_io::decl::Vec3 {
+        x: value.x,
+        y: value.y,
+        z: value.z,
+    };
+    let changed = *slot != new;
+    *slot = new;
+    changed
 }
 
 /// ⚠ Writes through the field's existing slot and never adds one: a name the
@@ -217,7 +291,11 @@ fn set_vec3(root: &mut MetaInstance, key: u32, value: glam::Vec3) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
+    use or_io::decl::File;
+    use or_io::meta::binary::parse_meta_binary_full;
     use or_io::meta::instance::value::HashedString;
+    use or_io::meta::{canonical, BinaryFormat, DecodeGaps};
 
     fn map() -> MetaInstance {
         let mut ent = MetaInstance::new("CEntityDef");
@@ -261,5 +339,162 @@ mod tests {
         let err = refuse_if_broken(&root).unwrap_err();
         assert!(matches!(err, WriteError::Structural(1, _)), "{err}");
         assert!(err.to_string().contains("entity 0"), "{err}");
+    }
+
+    #[test]
+    fn growing_and_shrinking_a_map_synthesises_without_a_schema_snapshot() {
+        let empty = SchemaLibrary::default();
+        let mut typed = crate::create::map("hills");
+        crate::create::place(
+            &mut typed,
+            &crate::create::Placed::at(HashedString::new("prop_x"), Vec3::ZERO, 60.0),
+        )
+        .expect("places entity");
+        let pso_bytes = typed.to_bytes().expect("saves as PSO without snapshot");
+        let (pso_doc, _) =
+            parse_meta_binary_full(&empty, &pso_bytes, &mut DecodeGaps::lenient()).expect("reads");
+        let rbm_layout =
+            canonical::layout_for(world_types::declared(), &pso_doc, BinaryFormat::Rbm, None)
+                .expect("rbm layout");
+        let rbm_bytes =
+            write_meta_binary(BinaryFormat::Rbm, Some(&rbm_layout), &pso_doc).expect("rbm bytes");
+
+        for (label, bytes) in [
+            ("hills_pso.ymap", &pso_bytes),
+            ("hills_rbm.ymap", &rbm_bytes),
+        ] {
+            let (mut doc, layout) =
+                parse_meta_binary_full(&empty, bytes, &mut DecodeGaps::lenient())
+                    .expect("parses without snapshot");
+            let first_entity = MapData::new(&doc)
+                .expect("a CMapData")
+                .entities()
+                .next()
+                .expect("one entity")
+                .instance()
+                .clone();
+
+            // Grow the entities array so the arrival layout is outgrown and synthesis must run.
+            if let Some(Value::Array(items)) = field::get_mut(&mut doc, keys::ENTITIES) {
+                items.push(Value::Pointer(Some(Box::new(first_entity.clone()))));
+            }
+            let outgrew = write_meta_binary(layout.format, Some(&layout), &doc)
+                .expect_err("arrival layout must refuse a grown array");
+            assert!(outgrew.outgrew_its_layout(), "{label}: {outgrew}");
+
+            let grown_bytes = encode_with(&empty, &doc, &layout)
+                .unwrap_or_else(|e| panic!("{label}: synthesis with empty schema failed: {e}"));
+            let (mut grown_doc, grown_layout) =
+                parse_meta_binary_full(&empty, &grown_bytes, &mut DecodeGaps::lenient())
+                    .expect("grown map reads back");
+            assert_eq!(
+                MapData::new(&grown_doc).expect("a CMapData").entity_count(),
+                2,
+                "{label}"
+            );
+
+            // Shrink the entities array back to one and encode again with an empty schema library.
+            if let Some(Value::Array(items)) = field::get_mut(&mut grown_doc, keys::ENTITIES) {
+                items.pop();
+            }
+            let shrunk_bytes = encode_with(&empty, &grown_doc, &grown_layout)
+                .unwrap_or_else(|e| panic!("{label}: shrunk encode failed: {e}"));
+            let (shrunk_doc, _) =
+                parse_meta_binary_full(&empty, &shrunk_bytes, &mut DecodeGaps::lenient())
+                    .expect("shrunk map reads back");
+            assert_eq!(
+                MapData::new(&shrunk_doc)
+                    .expect("a CMapData")
+                    .entity_count(),
+                1,
+                "{label}"
+            );
+
+            // Verify WorkingSet::finish succeeds end-to-end on both grow and shrink.
+            let (ws_doc, ws_layout) =
+                parse_meta_binary_full(&empty, bytes, &mut DecodeGaps::lenient()).expect("reads");
+            let map_hash = or_io::string_hash(b"hills");
+            let mut ws = crate::execute::WorkingSet::new();
+            ws.add(label, ws_doc, ws_layout);
+            ws.add_entities(map_hash, vec![first_entity])
+                .expect("adds entity");
+            let finished = ws
+                .finish()
+                .unwrap_or_else(|e| panic!("{label}: WorkingSet::finish (grow) failed: {e}"));
+            assert_eq!(finished.len(), 1);
+            let (back_doc, back_layout) =
+                parse_meta_binary_full(&empty, &finished[0].1, &mut DecodeGaps::lenient())
+                    .expect("WorkingSet grown output reads back");
+            assert_eq!(
+                MapData::new(&back_doc).expect("a CMapData").entity_count(),
+                2,
+                "{label}"
+            );
+
+            let mut ws_shrink = crate::execute::WorkingSet::new();
+            ws_shrink.add(label, back_doc, back_layout);
+            ws_shrink
+                .delete_entity(map_hash, 1)
+                .expect("deletes entity");
+            let finished_shrink = ws_shrink
+                .finish()
+                .unwrap_or_else(|e| panic!("{label}: WorkingSet::finish (shrink) failed: {e}"));
+            assert_eq!(finished_shrink.len(), 1);
+            let (back_shrunk, _) =
+                parse_meta_binary_full(&empty, &finished_shrink[0].1, &mut DecodeGaps::lenient())
+                    .expect("WorkingSet shrunk output reads back");
+            assert_eq!(
+                MapData::new(&back_shrunk)
+                    .expect("a CMapData")
+                    .entity_count(),
+                1,
+                "{label}"
+            );
+        }
+
+        // Growing an empty PSO map (whose own type table does not yet state CEntityDef) falls back
+        // to the world classes declared in `or-io` without needing a schema snapshot.
+        let empty_pso = crate::create::map("empty_hills")
+            .to_bytes()
+            .expect("empty PSO map saves");
+        let (mut empty_doc, empty_layout) =
+            parse_meta_binary_full(&empty, &empty_pso, &mut DecodeGaps::lenient()).expect("reads");
+        let sample_entity = MapData::new(&pso_doc)
+            .expect("a CMapData")
+            .entities()
+            .next()
+            .expect("one entity")
+            .instance()
+            .clone();
+        if let Some(Value::Array(items)) = field::get_mut(&mut empty_doc, keys::ENTITIES) {
+            items.push(Value::Pointer(Some(Box::new(sample_entity))));
+        }
+        let first_entity_bytes = encode_with(&empty, &empty_doc, &empty_layout)
+            .expect("empty PSO map takes its first entity via declared world types");
+        let (back, _) =
+            parse_meta_binary_full(&empty, &first_entity_bytes, &mut DecodeGaps::lenient())
+                .expect("reads back");
+        assert_eq!(MapData::new(&back).expect("a CMapData").entity_count(), 1);
+    }
+
+    #[test]
+    fn typed_flags_are_additive_and_broken_typed_maps_are_refused() {
+        let mut typed = crate::create::map("hills");
+        crate::create::place(
+            &mut typed,
+            &crate::create::Placed::at(HashedString::new("prop_x"), Vec3::ZERO, 60.0),
+        )
+        .expect("placed");
+        typed.content_flags = crate::content_flags::content::CRITICAL;
+        assert!(apply_flags_typed(&mut typed).expect("applies flags"));
+        assert_eq!(
+            typed.content_flags,
+            crate::content_flags::content::CRITICAL | crate::content_flags::content::HD
+        );
+        assert!(!apply_flags_typed(&mut typed).expect("idempotent"));
+
+        typed.entities[0].parent_index = 0;
+        let err = refuse_if_broken_typed(&typed).unwrap_err();
+        assert!(matches!(err, WriteError::Structural(1, _)), "{err}");
     }
 }

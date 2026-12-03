@@ -14,9 +14,10 @@
 //! link names the same entity it named before, by identity.
 //!
 //! ⚠ **A grown or shrunk array reaches the file through synthesis**, which
-//! is [`crate::write::encode`]'s fallback, and synthesis needs the schema
-//! snapshot. With none staged, [`WorkingSet::finish`] refuses with the
-//! writer's own reason and writes nothing.
+//! is [`crate::write::encode`]'s fallback, laying out from the document's own
+//! type table layered with `or-io`'s declared world types (and any staged
+//! schema snapshot for classes neither states), so [`WorkingSet::finish`]
+//! writes with no schema snapshot staged.
 
 use std::collections::{BTreeMap, BTreeSet};
 

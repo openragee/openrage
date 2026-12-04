@@ -1,8 +1,8 @@
-//! Build-independent PE32+ IAT and DirectStorage COM hooks serving `mods/<mod>/files/<relpath>`
-//! (such as `.ttpf` texture packs, `.bk2` movies, loose disk assets, and patched `.rpf` copies)
-//! without modifying pristine game files.
+//! PE32+ IAT and DirectStorage COM hooks serving `mods/<mod>/files/<relpath>` (such as `.ttpf`
+//! texture packs, `.bk2` movies, loose disk assets, and patched `.rpf` copies) without modifying
+//! pristine game files.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::path_rewrite::{parse_game_file_path, rewrite_with_root};
@@ -10,6 +10,14 @@ use crate::core::report::HookStatus;
 use crate::core::vfs::VfsIndex;
 
 use super::{active_vfs, log, mem};
+
+/// Measured IAT RVAs on GTA VI Xbox Series 1.0.2.1 (`game_scarlett_master.exe`), used as fallback
+/// when an Xbox GDK host strips or rewrites the mapped PE import directory at load time.
+const CREATE_FILE_W_IAT_RVA: usize = 0x6793900;
+const GET_FILE_ATTRS_A_IAT_RVA: usize = 0x6793940;
+const GET_FILE_ATTRS_EX_W_IAT_RVA: usize = 0x6793948;
+const GET_FILE_ATTRS_W_IAT_RVA: usize = 0x6793950;
+const DSTORAGE_GET_FACTORY_IAT_RVA: usize = 0x6793FB8;
 
 /// Measured global `g_dstorageFactory` pointer RVA on GTA VI Xbox Series 1.0.2.1.
 const DSTORAGE_FACTORY_GLOBAL_RVA: usize = 0x78F5E78;
@@ -42,6 +50,7 @@ type CreateFileWFn = unsafe extern "system" fn(
 ) -> *mut c_void;
 type GetFileAttributesWFn = unsafe extern "system" fn(*const u16) -> u32;
 type GetFileAttributesExWFn = unsafe extern "system" fn(*const u16, i32, *mut c_void) -> i32;
+type GetFileAttributesAFn = unsafe extern "system" fn(*const c_char) -> u32;
 type DStorageGetFactoryFn = unsafe extern "system" fn(*const c_void, *mut *mut c_void) -> i32;
 type DStorageOpenFileFn =
     unsafe extern "system" fn(*mut c_void, *const u16, *const c_void, *mut *mut c_void) -> i32;
@@ -49,66 +58,72 @@ type DStorageOpenFileFn =
 static ORIGINAL_CREATE_FILE_W: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_GET_FILE_ATTRS_W: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_GET_FILE_ATTRS_EX_W: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_GET_FILE_ATTRS_A: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_DSTORAGE_GET_FACTORY: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_DSTORAGE_OPEN_FILE: AtomicUsize = AtomicUsize::new(0);
 
-/// Install build-independent Win32 file IAT hooks and DirectStorage `OpenFile` hook on `base`.
+/// Install Win32 file IAT hooks and DirectStorage `OpenFile` hook on `base`.
 pub(crate) fn install(base: usize, measured: bool) -> Vec<HookStatus> {
     vec![
-        install_win32_file_iat(base),
+        install_win32_file_iat(base, measured),
         install_dstorage_hook(base, measured),
     ]
 }
 
-fn is_file_api_dll(dll: &str) -> bool {
-    let lower = dll.to_ascii_lowercase();
-    lower.starts_with("api-ms-win-core-file-") || lower == "kernel32.dll"
-}
-
-fn is_dstorage_dll(dll: &str) -> bool {
-    dll.eq_ignore_ascii_case("xcrdapi.dll") || dll.eq_ignore_ascii_case("dstorage.dll")
-}
-
-fn patch_iat_entry<F>(
+/// Locate an IAT slot by import name (matching any DLL so host-rewritten DLL names still resolve),
+/// falling back to `measured_rva` when `measured` is true and the host stripped the PE import table.
+fn patch_iat_entry(
     base: usize,
-    dll_matches: F,
     func_name: &str,
+    measured: bool,
+    measured_rva: usize,
     replacement: usize,
     keep: &AtomicUsize,
-) -> Result<(usize, String), String>
-where
-    F: Fn(&str) -> bool,
-{
-    let (slot, dll) = mem::find_iat_slot(base, dll_matches, func_name)
-        .ok_or_else(|| format!("IAT entry {func_name} not found"))?;
+) -> Result<(usize, String), String> {
+    let (slot, source) = if let Some((slot, dll)) = mem::find_iat_slot(base, |_| true, func_name) {
+        (slot, dll)
+    } else if measured {
+        (
+            base.wrapping_add(measured_rva),
+            "measured IAT slot".to_owned(),
+        )
+    } else {
+        return Err(format!("IAT entry {func_name} not found"));
+    };
+
     let current = mem::read_usize(slot)
         .ok_or_else(|| format!("IAT slot {func_name} at {slot:#x} is unreadable"))?;
     if current == 0 {
         return Err(format!("IAT slot {func_name} is zero"));
     }
+    if current == replacement {
+        return Ok((slot.wrapping_sub(base), source));
+    }
     keep.store(current, Ordering::Release);
     unsafe { mem::patch_pointer(slot, replacement) }?;
-    Ok((slot.wrapping_sub(base), dll))
+    Ok((slot.wrapping_sub(base), source))
 }
 
-fn install_win32_file_iat(base: usize) -> HookStatus {
+fn install_win32_file_iat(base: usize, measured: bool) -> HookStatus {
     let mut hooked = Vec::new();
     let mut errors = Vec::new();
 
     match patch_iat_entry(
         base,
-        is_file_api_dll,
         "CreateFileW",
+        measured,
+        CREATE_FILE_W_IAT_RVA,
         our_create_file_w as *const () as usize,
         &ORIGINAL_CREATE_FILE_W,
     ) {
-        Ok((rva, dll)) => hooked.push(format!("CreateFileW ({dll} +{rva:#x})")),
+        Ok((rva, src)) => hooked.push(format!("CreateFileW ({src} +{rva:#x})")),
         Err(why) => errors.push(why),
     }
     match patch_iat_entry(
         base,
-        is_file_api_dll,
         "GetFileAttributesW",
+        measured,
+        GET_FILE_ATTRS_W_IAT_RVA,
         our_get_file_attributes_w as *const () as usize,
         &ORIGINAL_GET_FILE_ATTRS_W,
     ) {
@@ -117,12 +132,24 @@ fn install_win32_file_iat(base: usize) -> HookStatus {
     }
     match patch_iat_entry(
         base,
-        is_file_api_dll,
         "GetFileAttributesExW",
+        measured,
+        GET_FILE_ATTRS_EX_W_IAT_RVA,
         our_get_file_attributes_ex_w as *const () as usize,
         &ORIGINAL_GET_FILE_ATTRS_EX_W,
     ) {
         Ok((rva, _)) => hooked.push(format!("GetFileAttributesExW (+{rva:#x})")),
+        Err(why) => errors.push(why),
+    }
+    match patch_iat_entry(
+        base,
+        "GetFileAttributesA",
+        measured,
+        GET_FILE_ATTRS_A_IAT_RVA,
+        our_get_file_attributes_a as *const () as usize,
+        &ORIGINAL_GET_FILE_ATTRS_A,
+    ) {
+        Ok((rva, _)) => hooked.push(format!("GetFileAttributesA (+{rva:#x})")),
         Err(why) => errors.push(why),
     }
 
@@ -148,15 +175,16 @@ fn install_win32_file_iat(base: usize) -> HookStatus {
 }
 
 fn install_dstorage_hook(base: usize, measured: bool) -> HookStatus {
+    // Patch the IAT first, then check the live global factory pointer to close any startup race.
     let iat_result = patch_iat_entry(
         base,
-        is_dstorage_dll,
         "DStorageGetFactory",
+        measured,
+        DSTORAGE_GET_FACTORY_IAT_RVA,
         our_dstorage_get_factory as *const () as usize,
         &ORIGINAL_DSTORAGE_GET_FACTORY,
     );
 
-    // If the game already initialized DirectStorage before our thread attached, hook the live factory.
     let mut live_hooked = false;
     if measured {
         if let Some(factory) = mem::read_usize(base.wrapping_add(DSTORAGE_FACTORY_GLOBAL_RVA)) {
@@ -167,13 +195,13 @@ fn install_dstorage_hook(base: usize, measured: bool) -> HookStatus {
     }
 
     match iat_result {
-        Ok((rva, dll)) => {
+        Ok((rva, src)) => {
             let extra = if live_hooked {
                 ", live factory OpenFile (+0x20) patched"
             } else {
                 ", OpenFile (+0x20) armed on factory creation"
             };
-            let detail = format!("DStorageGetFactory ({dll} +{rva:#x}){extra}");
+            let detail = format!("DStorageGetFactory ({src} +{rva:#x}){extra}");
             log::line(&format!("oml: DirectStorage hook active: {detail}"));
             HookStatus {
                 name: "dstorage_files".to_owned(),
@@ -224,7 +252,6 @@ fn hook_dstorage_factory(factory: *mut c_void) -> bool {
         .compare_exchange(0, current, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
-        // Another thread already captured the original pointer; ensure this vtable uses our hook.
         return unsafe { mem::patch_pointer(slot, ours) }.is_ok();
     }
     match unsafe { mem::patch_pointer(slot, ours) } {
@@ -272,11 +299,25 @@ fn redirect_wide_path(path: *const u16, vfs: &VfsIndex) -> Option<(Vec<u16>, Str
         return None;
     }
     let raw = decode_wide_path(path)?;
-    let parsed = parse_game_file_path(&raw, &vfs.game_dir)?;
+    if let Some(parsed) = parse_game_file_path(&raw, &vfs.game_dir) {
+        if let Some(target) = vfs.resolve_disk_file(&parsed.relative) {
+            let rewritten = rewrite_with_root(&parsed, &target.game_rel_path);
+            let wide: Vec<u16> = rewritten.encode_utf16().chain([0]).collect();
+            return Some((wide, parsed.relative, target.mod_id.clone()));
+        }
+    }
+    None
+}
+
+fn redirect_ansi_path(path: *const c_char, vfs: &VfsIndex) -> Option<CString> {
+    if !vfs.has_disk_files() || path.is_null() {
+        return None;
+    }
+    let raw = unsafe { CStr::from_ptr(path) }.to_str().ok()?;
+    let parsed = parse_game_file_path(raw, &vfs.game_dir)?;
     let target = vfs.resolve_disk_file(&parsed.relative)?;
     let rewritten = rewrite_with_root(&parsed, &target.game_rel_path);
-    let wide: Vec<u16> = rewritten.encode_utf16().chain([0]).collect();
-    Some((wide, parsed.relative, target.mod_id.clone()))
+    CString::new(rewritten).ok()
 }
 
 unsafe extern "system" fn our_create_file_w(
@@ -311,6 +352,12 @@ unsafe extern "system" fn our_create_file_w(
                 log::line(&format!(
                     "oml: redirected CreateFileW failed for {rel} (mod={mod_id}); falling back to game file"
                 ));
+            } else if vfs.has_disk_files() {
+                if let Some(raw) = decode_wide_path(lp_file_name) {
+                    if raw.to_ascii_lowercase().ends_with(".ttpf") {
+                        log::line(&format!("file_open {raw}"));
+                    }
+                }
             }
         }
     }
@@ -359,6 +406,20 @@ unsafe extern "system" fn our_get_file_attributes_ex_w(
     unsafe { original(lp_file_name, f_info_level_id, lp_file_information) }
 }
 
+unsafe extern "system" fn our_get_file_attributes_a(lp_file_name: *const c_char) -> u32 {
+    let original = ORIGINAL_GET_FILE_ATTRS_A.load(Ordering::Acquire);
+    let original: GetFileAttributesAFn = unsafe { std::mem::transmute(original) };
+    if let Some(vfs) = active_vfs() {
+        if let Some(redir) = redirect_ansi_path(lp_file_name, &vfs) {
+            let attrs = unsafe { original(redir.as_ptr()) };
+            if attrs != u32::MAX {
+                return attrs;
+            }
+        }
+    }
+    unsafe { original(lp_file_name) }
+}
+
 unsafe extern "system" fn our_dstorage_get_factory(
     riid: *const c_void,
     ppv: *mut *mut c_void,
@@ -391,6 +452,12 @@ unsafe extern "system" fn our_dstorage_open_file(
             log::line(&format!(
                 "oml: redirected DirectStorage OpenFile failed for {rel} (mod={mod_id}, hr={hr:#x}); falling back"
             ));
+        } else if vfs.has_disk_files() {
+            if let Some(raw) = decode_wide_path(path) {
+                if raw.to_ascii_lowercase().ends_with(".ttpf") {
+                    log::line(&format!("ds_open {raw}"));
+                }
+            }
         }
     }
     unsafe { original(this, path, riid, ppv) }
@@ -423,6 +490,18 @@ mod tests {
         assert_eq!(
             redir_str,
             r"G:\mods\dualsense\files\data\ttdb\ui\platform.ttpf"
+        );
+
+        let dev_wide: Vec<u16> = r"D:\data\ttdb\ui\platform.ttpf"
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let (dev_redir, _, _) =
+            redirect_wide_path(dev_wide.as_ptr(), &vfs).expect("D: path redirected");
+        let dev_str = String::from_utf16(&dev_redir[..dev_redir.len() - 1]).expect("utf16");
+        assert_eq!(
+            dev_str,
+            r"D:\mods\dualsense\files\data\ttdb\ui\platform.ttpf"
         );
 
         let mods_self: Vec<u16> = r"G:\mods\dualsense\files\data\ttdb\ui\platform.ttpf"

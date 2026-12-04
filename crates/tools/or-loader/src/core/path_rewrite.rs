@@ -89,12 +89,12 @@ pub fn rewrite_with_root(parsed: &GameFilePath, mod_rel_from_game_dir: &str) -> 
     format!("{}{}", parsed.root_prefix, body)
 }
 
-/// Virtual title-package drive letters mapped to the build root by Xbox GDK runtimes (`G:`).
+/// Virtual title-package drive letters mapped to the build root by Xbox GDK runtimes (`G:`, `D:`).
 fn split_virtual_xbox_drive(path: &str) -> Option<(char, &str)> {
     let bytes = path.as_bytes();
     if bytes.len() >= 3 && bytes[1] == b':' && bytes[2] == b'/' {
         let drive = bytes[0] as char;
-        if drive.eq_ignore_ascii_case(&'G') {
+        if drive.eq_ignore_ascii_case(&'G') || drive.eq_ignore_ascii_case(&'D') {
             return Some((drive, &path[3..]));
         }
     }

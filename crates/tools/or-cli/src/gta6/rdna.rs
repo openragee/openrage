@@ -12,10 +12,10 @@ use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use or_gta6_shaders::rdna;
+use or_gta6_shaders::rdna_corpus::{self, Corpus};
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind};
 use or_io::gta5::shaders::sgd5::Sgd5File;
-use or_shader_front::rdna;
-use or_shader_front::rdna_corpus::{self, Corpus};
 use sha1::{Digest, Sha1};
 
 use crate::gta6::rdna_backends::ORDER;

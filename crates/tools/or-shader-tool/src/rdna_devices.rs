@@ -13,15 +13,15 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use naga::ShaderStage;
+use or_gta6_shaders::dxil::ShaderKind;
+use or_gta6_shaders::rdna::link::{self, Linked};
+use or_gta6_shaders::rdna::{self, RdnaError};
+use or_gta6_shaders::rdna_bind;
 use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::vertex_pixel_passes;
 use or_renderer::game_shaders::bindings::arrayed;
 use or_renderer::game_shaders::pipeline::{entry_of, fragment_targets, vertex_streams};
 use or_renderer::instance;
-use or_shader_front::dxil::ShaderKind;
-use or_shader_front::rdna::link::{self, Linked};
-use or_shader_front::rdna::{self, RdnaError};
-use or_shader_front::rdna_bind;
 use sha1::{Digest, Sha1};
 
 use crate::device_check::{matching_vertex_shader, one_line};

@@ -1,7 +1,9 @@
 //! A GTA VI surface drawn by a forward pass, for the renderer: how its pass is laid over the lit
 //! frame, and where it stands.
 
-use or_cli::{Gta6Blend as Blend, Gta6Faces as Faces, Gta6Factor as Factor};
+use or_gta6_shaders::rdna_bind::forward::Blend;
+use or_gta6_shaders::rdna_bind::forward::Faces;
+use or_gta6_shaders::rdna_bind::forward::Factor;
 use or_io::gta6::headerless::Geometry;
 use or_renderer::game_shaders::meshlets::Forward;
 

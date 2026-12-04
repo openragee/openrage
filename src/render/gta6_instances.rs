@@ -1,7 +1,10 @@
 //! The surfaces of a GTA VI geometry whose mesh stage places its instances by records: one surface
 //! an instance, since a lowered mesh stage draws its meshlets as the draw's instances.
 
-use or_cli::{Gta6Feed as Filled, Gta6InstanceRecord, Gta6ShadingPass, GTA6_IN_PLACE};
+use or_gta6_shaders::rdna_bind::instances::InstanceRecord as Gta6InstanceRecord;
+use or_gta6_shaders::rdna_bind::instances::IDENTITY as GTA6_IN_PLACE;
+use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_renderer::game_shaders::meshlets::{Feed, MeshletSurface};
 
 /// The records a binding of them holds: one instance's, repeated, so that a stage reads that

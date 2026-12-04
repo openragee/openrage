@@ -11,9 +11,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use or_cli::{
-    gta6_view_passes, is_gta6_shading_pass, translate_gta6_mesh_stage, translate_gta6_pixel_stage,
-    translate_gta6_program, Gta6PixelStage,
+use or_gta6_shaders::program::translate_gta6_program;
+use or_gta6_shaders::shading_pass::{
+    is_gta6_shading_pass, translate_gta6_mesh_stage, translate_gta6_pixel_stage, view_passes,
+    Gta6PixelStage,
 };
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Content, Rpf9Role, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5File, Sgd5Program};
@@ -194,7 +195,7 @@ fn translate_effect(bytes: &[u8], file: &Sgd5File, effect: &Sgd5Effect, tally: &
     let mut seen = HashSet::new();
     let mut pixels: HashMap<usize, Result<Gta6PixelStage, String>> = HashMap::new();
     let mut draws = false;
-    for (first, pixel) in gta6_view_passes(file, effect) {
+    for (first, pixel) in view_passes(file, effect) {
         if seen.contains(&first.at) {
             continue;
         }

@@ -148,7 +148,7 @@ tree or in a test.
 
 ## Derived from Mesa and AMD's instruction description: the gfx10 opcode tables
 
-`crates/tools/or-shader-front/src/rdna/opcodes.rs` lists the opcode numbers and mnemonics of the
+`crates/io/or-gta6-shaders/src/rdna/opcodes.rs` lists the opcode numbers and mnemonics of the
 instruction set GTA VI's Xbox programs are compiled to. It is generated from the gfx10 column of the
 opcode table of ACO, the compiler of [Mesa](https://gitlab.freedesktop.org/mesa/mesa)'s Radeon
 driver (aco_opcodes.py of its compiler's sources), Copyright (c) 2018 Valve Corporation, MIT. Thirty rows
@@ -156,7 +156,7 @@ ACO does not list, and the corrections to four others, are facts of AMD's machin
 description of the RDNA instruction sets
 ([GPUOpen](https://gpuopen.com/machine-readable-isa)), Copyright (c) 2026 Advanced Micro Devices,
 Inc., or its affiliates, MIT, against which every row and every field layout of
-`crates/tools/or-shader-front/src/rdna/decode.rs` was checked; that description is not in the tree.
+`crates/io/or-gta6-shaders/src/rdna/decode.rs` was checked; that description is not in the tree.
 The notice of both is reproduced at the end of this file.
 
 ## Carried in the source tree: the DXBC translator

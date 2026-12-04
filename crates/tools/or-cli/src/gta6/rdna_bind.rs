@@ -7,13 +7,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 
+use or_gta6_shaders::dxil::ShaderKind;
+use or_gta6_shaders::rdna_bind::picks::{deferred_targets, material_textures, picks};
+use or_gta6_shaders::rdna_bind::shading::{sources, Source};
+use or_gta6_shaders::rdna_bind::{self, Join, Native, Unbound};
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind};
 use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::{first_passes, technique_programs, vertex_pixel_passes};
-use or_shader_front::dxil::ShaderKind;
-use or_shader_front::rdna_bind::picks::{deferred_targets, material_textures, picks};
-use or_shader_front::rdna_bind::shading::{sources, Source};
-use or_shader_front::rdna_bind::{self, Join, Native, Unbound};
 
 /// What one pair of a vertex and a pixel program came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

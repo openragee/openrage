@@ -324,15 +324,19 @@ struct Told {
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 /// The blend the stand-in gives a forward pass, a pixel program's container `F`.
-const LAID: or_cli::Gta6Blend = or_cli::Gta6Blend {
-    colour: [
-        or_cli::Gta6Factor::One,
-        or_cli::Gta6Factor::OneMinusSourceAlpha,
-    ],
-    alpha: [or_cli::Gta6Factor::Zero, or_cli::Gta6Factor::One],
-    writes: 0b0111,
-    faces: or_cli::Gta6Faces::Front,
-};
+const LAID: or_gta6_shaders::rdna_bind::forward::Blend =
+    or_gta6_shaders::rdna_bind::forward::Blend {
+        colour: [
+            or_gta6_shaders::rdna_bind::forward::Factor::One,
+            or_gta6_shaders::rdna_bind::forward::Factor::OneMinusSourceAlpha,
+        ],
+        alpha: [
+            or_gta6_shaders::rdna_bind::forward::Factor::Zero,
+            or_gta6_shaders::rdna_bind::forward::Factor::One,
+        ],
+        writes: 0b0111,
+        faces: or_gta6_shaders::rdna_bind::forward::Faces::Front,
+    };
 
 impl Translate for Told {
     /// Whether the pixel stage is a forward one.
@@ -375,7 +379,7 @@ impl Translate for Told {
     ) -> Result<Gta6ShadingPass, String> {
         self.passes.fetch_add(1, SeqCst);
         use wgpu::naga;
-        let stage = |streams: BTreeSet<u32>| or_cli::Gta6Stage {
+        let stage = |streams: BTreeSet<u32>| or_gta6_shaders::rdna_bind::shading::Stage {
             approximations: Default::default(),
             module: {
                 let mut module = naga::Module::default();

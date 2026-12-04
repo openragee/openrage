@@ -4,12 +4,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use or_cli::gta6_ped_layers::{
+use or_gta6_shaders::rdna_bind::ped_layers::{
     component_map, ComponentBuffer, Map, ObjectData, EXTRA_CULL, EXTRA_CULL_STRIDE,
     OBJECT_DATA_EXTRA_OFFSET, PALETTE,
 };
-use or_cli::gta6_ped_skin::{Loaded, SkinPreset, SkinTone, SkinToneEntry, FALLBACK_PRESET};
-use or_cli::{Gta6Feed as Filled, Gta6ShadingPass};
+use or_gta6_shaders::rdna_bind::ped_skin::{
+    Loaded, SkinPreset, SkinTone, SkinToneEntry, FALLBACK_PRESET,
+};
+use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta6::ped_assets::PedTextures;
 use or_io::gta6::skin_tones::SkinTones;
 use or_renderer::game_shaders::mesh::Image;
@@ -224,7 +227,8 @@ pub(crate) fn fill_skin(
 
 #[cfg(test)]
 mod tests {
-    use or_cli::{Gta6Fed as Fed, Gta6Stage as Stage};
+    use or_gta6_shaders::rdna_bind::shading::Fed;
+    use or_gta6_shaders::rdna_bind::shading::Stage;
     use or_io::gta6::ped_assets::{WRINKLE, WRINKLE_MASK};
 
     use super::*;
@@ -333,7 +337,7 @@ mod tests {
 
     #[test]
     fn skin_overlay_slots_fall_back_to_flat_normal_and_white_defaults() {
-        use or_cli::gta6_ped_layers::{FLAT_NORMAL, WHITE};
+        use or_gta6_shaders::rdna_bind::ped_layers::{FLAT_NORMAL, WHITE};
 
         let mut pass = pass(vec![
             fed(0, Filled::PedComponent),

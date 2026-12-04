@@ -4,8 +4,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use or_cli::gta6_terrain::{self as terrain, DefaultTexture, Terrain};
-use or_cli::{Gta6Fed as Fed, Gta6Feed as Filled, Gta6ShadingPass};
+use or_gta6_shaders::rdna_bind::shading::Fed;
+use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
+use or_gta6_shaders::rdna_bind::terrain::{self as terrain, DefaultTexture, Terrain};
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta6::terrain_tile as tile_data;
 
 use crate::state::gta6_shaders::terrain_tile::Tile;
@@ -332,7 +334,8 @@ pub(super) fn extend_heap(pass: &Gta6ShadingPass, heap: &mut Vec<Option<Arc<Imag
 #[cfg(test)]
 mod tests {
     use super::*;
-    use or_cli::{Gta6Fed as Fed, Gta6Stage as Stage};
+    use or_gta6_shaders::rdna_bind::shading::Fed;
+    use or_gta6_shaders::rdna_bind::shading::Stage;
 
     fn pass(feeds: Vec<Fed>) -> Gta6ShadingPass {
         let stage = |feeds| Stage {

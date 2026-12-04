@@ -10,9 +10,9 @@
 use std::borrow::Cow;
 use std::time::Instant;
 
-use or_shader_front::dxil::ShaderKind;
-use or_shader_front::rdna::{self, Launch, Program};
-use or_shader_front::rdna_bind;
+use or_gta6_shaders::dxil::ShaderKind;
+use or_gta6_shaders::rdna::{self, Launch, Program};
+use or_gta6_shaders::rdna_bind;
 
 /// The software adapter's device and queue, with the adapter's name and what compiles Direct3D
 /// 12's shaders; `None`, said in the ledger, where the machine has no software adapter.

@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use or_io::gta5::shaders::spirv_pack::{ConstantBuffer, Fidelity, Reflection, ShaderStage};
 
-pub use crate::layout::ResourceClass;
+/// The class of a register, as the pack manifest names it.
+pub use or_io::gta5::shaders::spirv_pack::BindingClass as ResourceClass;
 
 /// Names what wrote a module, for a cache key: bumped whenever a module would come out different.
 pub const DXIL_FRONT: &str = concat!("or-shader-front dxil ", env!("CARGO_PKG_VERSION"), " r1");

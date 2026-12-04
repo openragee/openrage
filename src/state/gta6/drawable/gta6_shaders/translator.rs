@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use or_cli::Gta6ShadingPass;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta5::shaders::sgd5::Sgd5Table;
 
 /// The stages of the session's passes by what they hold: two effects whose passes come to the
@@ -99,14 +99,14 @@ impl Workers<'_> {
 }
 
 impl Translate for Translator {
-    type Pixel = or_cli::Gta6PixelStage;
+    type Pixel = or_gta6_shaders::shading_pass::Gta6PixelStage;
 
     fn shades(&self, mesh: &[u8], pixel: &[u8]) -> bool {
-        or_cli::is_gta6_shading_pass(mesh, pixel)
+        or_gta6_shaders::shading_pass::is_gta6_shading_pass(mesh, pixel)
     }
 
     fn forward(&self, mesh: &[u8], pixel: &[u8]) -> bool {
-        or_cli::is_gta6_forward_pass(mesh, pixel)
+        or_gta6_shaders::shading_pass::is_gta6_forward_pass(mesh, pixel)
     }
 
     fn streams(
@@ -115,7 +115,7 @@ impl Translate for Translator {
         table: &Sgd5Table,
         effect: &Sgd5Table,
     ) -> Result<BTreeSet<u32>, String> {
-        or_cli::gta6_mesh_streams(mesh, table, effect, self.hardware)
+        or_gta6_shaders::shading_pass::mesh_streams(mesh, table, effect, self.hardware)
     }
 
     fn pixel(
@@ -124,7 +124,12 @@ impl Translate for Translator {
         table: &Sgd5Table,
         effect: &Sgd5Table,
     ) -> Result<Self::Pixel, String> {
-        or_cli::translate_gta6_pixel_stage(pixel, table, effect, self.hardware)
+        or_gta6_shaders::shading_pass::translate_gta6_pixel_stage(
+            pixel,
+            table,
+            effect,
+            self.hardware,
+        )
     }
 
     fn mesh(
@@ -134,6 +139,12 @@ impl Translate for Translator {
         effect: &Sgd5Table,
         pixel: &Self::Pixel,
     ) -> Result<Gta6ShadingPass, String> {
-        or_cli::translate_gta6_mesh_stage(mesh, table, effect, pixel, self.hardware)
+        or_gta6_shaders::shading_pass::translate_gta6_mesh_stage(
+            mesh,
+            table,
+            effect,
+            pixel,
+            self.hardware,
+        )
     }
 }

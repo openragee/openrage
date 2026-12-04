@@ -52,9 +52,9 @@ or-interchange.workspace = true
 or-job.workspace = true
 # Where the MCP clients keep their configuration, for `mcp install`.
 dirs.workspace = true
-# The DXIL front end GTA VI's programs go through, for `rpf scan-shaders` and the app's Shaded
-# view, and the SHA-1 a translated program is keyed by.
-or-shader-front.workspace = true
+# The front ends GTA VI's programs go through, for `rpf scan-shaders`, `rpf scan-rdna` and
+# `rpf scan-shading`, and the SHA-1 a kept program is named by.
+or-gta6-shaders.workspace = true
 sha1.workspace = true
 # The writers wgpu hands a module to on each platform, for `rpf scan-rdna --backends`.
 naga = { workspace = true, features = ["spv-out", "hlsl-out", "msl-out", "wgsl-out"] }

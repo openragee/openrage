@@ -8,13 +8,13 @@
 use std::borrow::Cow;
 
 use naga::{Expression as E, Handle, Span, Statement as S};
+use or_gta6_shaders::dxil::ShaderKind;
+use or_gta6_shaders::rdna::{self, Launch, Options, Program, ResourceKind};
 use or_io::gta6::accel::layout::QUERY_TOP;
 use or_io::gta6::accel::{
     walk_lane_with, Arena, Hit, Instance, Probe, Ray, Structure, Triangle, Walk,
 };
 use or_renderer::game_shaders::trace::query::{self, Structures};
-use or_shader_front::dxil::ShaderKind;
-use or_shader_front::rdna::{self, Launch, Options, Program, ResourceKind};
 use wgpu::util::DeviceExt;
 
 /// A made-up program: the lane's number, a dword at its own address of the group's memory and

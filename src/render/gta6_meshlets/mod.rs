@@ -6,7 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use crate::state::gta6_weapon_parts::Part;
-use or_cli::{Gta6Fed as Fed, Gta6Feed as Filled, Gta6ShadingPass, Gta6Stage as Stage};
+use or_gta6_shaders::rdna_bind::shading::Fed;
+use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
+use or_gta6_shaders::rdna_bind::shading::Stage;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta5::shaders::spirv_pack::ConstantBuffer;
 use or_io::gta6::headerless::{Drawable, Geometry, Model, ParameterValue, Shader};
 use or_io::hash::string_hash_str;
@@ -408,11 +411,11 @@ fn feeds(
             // At rest; `super::gta6_ped::fill_skin` feeds a ped's from the loaded skin tones.
             Filled::SkinTones => Feed::Bytes(headed(
                 *header,
-                &or_cli::gta6_ped_skin::SkinToneRecord::AT_REST.bytes(),
+                &or_gta6_shaders::rdna_bind::ped_skin::SkinToneRecord::AT_REST.bytes(),
             )),
             Filled::ObjectData => Feed::Bytes(headed(
                 *header,
-                &or_cli::gta6_ped_layers::object_data_at_rest(),
+                &or_gta6_shaders::rdna_bind::ped_layers::object_data_at_rest(),
             )),
         };
         out.insert((*group, *binding), filled);
@@ -421,8 +424,8 @@ fn feeds(
 }
 
 /// What the renderer fills a binding with that the binder says the frame fills.
-pub(super) fn frame_feed(frame: or_cli::Gta6Frame) -> FrameFeed {
-    use or_cli::Gta6Frame as Frame;
+pub(super) fn frame_feed(frame: or_gta6_shaders::rdna_bind::forward_frame::Frame) -> FrameFeed {
+    use or_gta6_shaders::rdna_bind::forward_frame::Frame;
     match frame {
         Frame::DirectionalLight => FrameFeed::DirectionalLight,
         Frame::AmbientMap => FrameFeed::AmbientMap,
@@ -469,7 +472,7 @@ fn record_of(
     let mut stand_ins: BTreeMap<(bool, u8), u32> = BTreeMap::new();
     // A pass binds an entry for every texture a record can number, so the room never runs out
     // for one material; it is held to all the same, as what the pass bound.
-    let room = heap.len() + or_cli::GTA6_LAYER_TILE_ENTRIES as usize;
+    let room = heap.len() + or_gta6_shaders::rdna_bind::shading::LAYER_TILE_ENTRIES as usize;
     super::gta6_layers::record(&worn.1, &worn.0.layered, &mut |key| {
         let (layer, place) = (asked / 7, asked % 7);
         asked += 1;
@@ -693,7 +696,7 @@ pub(crate) fn each_shown(state: &AppState, beside: Option<&[Part]>, each: &mut S
 pub(crate) fn worn_by(drawable: &Drawable, models: &[Model]) -> Vec<gta6_shaders::Worn> {
     let worn = |geometry: &Geometry| {
         let shader = drawable.shaders.get(usize::from(geometry.shader))?;
-        let held = or_cli::gta6_held_streams(&geometry.vertex_data);
+        let held = or_gta6_shaders::shading_pass::held_streams(&geometry.vertex_data);
         Some((shader.name_hash, held))
     };
     drawn(models).filter_map(worn).collect()
@@ -1128,7 +1131,7 @@ mod tests {
 
     #[test]
     fn a_terrain_stage_is_given_the_default_record_its_texel_and_no_feedback() {
-        use or_cli::gta6_terrain::{DefaultTexture, Terrain, TileRecord};
+        use or_gta6_shaders::rdna_bind::terrain::{DefaultTexture, Terrain, TileRecord};
         let fed = |binding: u32, part: Terrain, header: Option<u32>| Fed {
             group: 1,
             binding,
@@ -1190,15 +1193,15 @@ mod tests {
                 },
             ),
         ]);
-        let merged = vec![or_cli::Gta6MergedBuffer {
+        let merged = vec![or_gta6_shaders::rdna_bind::budget::Merged {
             at: (0, 1),
             parts: vec![
-                or_cli::Gta6MergedPart {
+                or_gta6_shaders::rdna_bind::budget::Part {
                     was: (0, 1),
                     offset: 0,
                     bytes: 16,
                 },
-                or_cli::Gta6MergedPart {
+                or_gta6_shaders::rdna_bind::budget::Part {
                     was: (0, 4),
                     offset: 16,
                     bytes: 80,
@@ -1224,15 +1227,15 @@ mod tests {
             ((0, 2), Feed::Bytes(11u32.to_le_bytes().to_vec())),
             ((0, 5), Feed::Bytes(Vec::new())),
         ]);
-        let merged = vec![or_cli::Gta6MergedBuffer {
+        let merged = vec![or_gta6_shaders::rdna_bind::budget::Merged {
             at: (0, 2),
             parts: vec![
-                or_cli::Gta6MergedPart {
+                or_gta6_shaders::rdna_bind::budget::Part {
                     was: (0, 2),
                     offset: 0,
                     bytes: 0,
                 },
-                or_cli::Gta6MergedPart {
+                or_gta6_shaders::rdna_bind::budget::Part {
                     was: (0, 5),
                     offset: 1,
                     bytes: 0,

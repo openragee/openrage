@@ -457,7 +457,7 @@ It lands in three parts:
 
 ### The programs of GTA V Enhanced (R71g)
 
-Read [Shader_Definition_Database.md](../features/Shader_Definition_Database.md) for the two containers and `crates/tools/or-shader-front/src/dxil/`.
+Read [Shader_Definition_Database.md](../features/Shader_Definition_Database.md) for the two containers and `crates/io/or-gta6-shaders/src/dxil/`.
 
 - **Builds.** A bake that drives the Rust front end over Enhanced's containers into a pack of the same manifest, and Enhanced's profile over it.
 - **Check.** The inventory R58f leaves open is recorded, with the share of Enhanced's programs that lower and that each backend's writer takes. Over an Enhanced install the world draws through its own programs, and what does not is listed with its reason.

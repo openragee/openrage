@@ -71,6 +71,16 @@ Ported from CodeX with the permission of its authors.
 |---|---|
 | `assets/gta6_script_names/natives-gta6-merged.json` | The `params` and `return_type` of every entry whose `types_source` is `modpapi` are the binary-typed signatures of the GTA VI Xbox 1.0.2.1 NativeDB in [modpapi/scripthook-vi](https://github.com/modpapi/scripthook-vi) (its NativeDB for build 1794606036), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: only the type and name of each parameter and the return type are kept, keyed by the native's hash; names, namespaces and confidences are OpenRage's own. |
 
+## Ported from vicerpf: the RPF9 archive signature switch
+
+`crates/tools/or-loader/src/win/rpf9_signature.rs` turns off the mount-time RPF9 archive
+signature check in memory so rebuilt archives load. The byte pattern of the check
+(`8A 42 08 A8 01 0F 94 C2 E9`), its measured RVA (`0x8EC200` on Xbox Series 1.0.2.1), and the
+patch of `sete dl` to `xor dl,dl` are taken from the mod loader tool of
+[0x000NULL/vicerpf](https://github.com/0x000NULL/vicerpf), Copyright (c) 2026 Ethan Aldrich,
+under its MIT licence. The Rust code, the discovery guards and the report wiring are OpenRage's
+own; vicerpf's MIT notice is reproduced at the end of this file.
+
 ## Ported from bcpack-rs: the BCPack coder of GTA VI texture packs
 
 `crates/io/or-io/src/gta6/bcpack/` decodes the bodies of a GTA VI `.ttpf` pack that are stored
@@ -316,6 +326,32 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+## Notice: the MIT text of vicerpf
+
+```
+MIT License
+
+Copyright (c) 2026 Ethan Aldrich
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Notice: the MIT text of nanomp3 and nanomp3-core

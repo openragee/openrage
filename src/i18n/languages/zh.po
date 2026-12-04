@@ -31,6 +31,9 @@ msgstr "粒子文件显示在“粒子”界面上"
 msgid "A scale is two numbers: one for X and Y together and one for Z. A turn is read as degrees about X, then Y, then Z"
 msgstr "缩放由两个数值组成：一个用于 X 和 Y，另一个用于 Z。旋转按先绕 X、再绕 Y、最后绕 Z 的度数读取"
 
+msgid "A scene states no place in the world: a mission sets it down, so the view does"
+msgstr "场景本身不指定在世界中的位置：由任务放置，因此这里由视图放置"
+
 msgid "A weapon is shown on the Weapons screen"
 msgstr "武器显示在“武器”界面上"
 
@@ -136,6 +139,9 @@ msgstr "瞄准与精度"
 msgid "Also list the engine's bookkeeping: the words it fills in at run time, counts, reference counts, padding, addresses, binary format codes and vertex strides."
 msgstr "同时列出引擎的内部记录：运行时填入的字、计数、引用计数、填充、地址、二进制格式代码和顶点步长。"
 
+msgid "Also write each binary metadata file as XML and index it. Slow, and the index grows."
+msgstr "同时将每个二进制元数据文件写为 XML 并为其建立索引。速度较慢，索引也会变大。"
+
 msgid "An empty map pack, with the Map screen to fill it."
 msgstr "空的地图包，可在“地图”界面中填充。"
 
@@ -166,6 +172,9 @@ msgstr "{file} 的原型 {index}"
 msgid "Archetype {text}"
 msgstr "原型 {text}"
 
+msgid "Assemble"
+msgstr "组装"
+
 msgid "Assembled weapon"
 msgstr "组装好的武器"
 
@@ -181,6 +190,9 @@ msgstr "边界框最大值"
 msgid "Box minimum"
 msgstr "边界框最小值"
 
+msgid "Camera cuts"
+msgstr "镜头切换"
+
 msgid "Cameras"
 msgstr "相机"
 
@@ -189,6 +201,9 @@ msgstr "已更改原型的边界框"
 
 msgid "Changed {name}"
 msgstr "已更改 {name}"
+
+msgid "Character"
+msgstr "角色"
 
 msgid "Clear sky"
 msgstr "晴朗"
@@ -210,6 +225,9 @@ msgstr "组件及其附着位置"
 
 msgid "Controller feedback"
 msgstr "手柄反馈"
+
+msgid "Covered"
+msgstr "被遮盖"
 
 msgid "Curves"
 msgstr "曲线"
@@ -445,6 +463,12 @@ msgstr "将所选的 .ypt 文件导入粒子：每个文件都会成为该包的
 msgid "Imports into the weapons the models, textures and weapon files you pick: each game file is decompiled into a source of the pack, the weapons a weapon file defines join the pack, and a model or a texture goes to the weapon whose file names it. Dropping them on the Weapons screen does the same"
 msgstr "将所选的模型、纹理和武器文件导入武器：每个游戏文件都会反编译为该包的一个源，武器文件定义的武器会加入该包，模型或纹理会归入其文件所指名的武器。将它们拖放到“武器”界面上效果相同"
 
+msgid "Include pre-releases"
+msgstr "包括预发布版本"
+
+msgid "Index"
+msgstr "索引"
+
 msgid "Interior"
 msgstr "室内空间"
 
@@ -459,6 +483,12 @@ msgstr "其文件头和目录占 {needed} 字节，而文件只有 {found}：它
 
 msgid "Keep the entity on the ground while it moves"
 msgstr "移动时使实体保持在地面上"
+
+msgid "Keep the kits, by their hashes, in the configuration folder"
+msgstr "按哈希将套件保存在配置文件夹中"
+
+msgid "Keep the signature instead (patched copy, where the edit fits)…"
+msgstr "改为保留签名（修补副本，适用于编辑能放入的情况）…"
 
 msgid "Level of detail"
 msgstr "细节层次"
@@ -532,6 +562,9 @@ msgstr "下一帧 (→)"
 msgid "No .ypt file was found among those dropped"
 msgstr "拖放的文件中没有 .ypt 文件"
 
+msgid "No ASI loader is beside the game, so no plugin is started."
+msgstr "游戏旁没有 ASI 加载器，因此不会启动任何插件。"
+
 msgid "No change to a map has been made to take back"
 msgstr "没有可撤回的地图更改"
 
@@ -543,6 +576,12 @@ msgstr "没有可撤回的武器更改"
 
 msgid "No change to a weapon has been taken back to make again"
 msgstr "没有可重新进行的武器更改"
+
+msgid "No character is shown"
+msgstr "未显示角色"
+
+msgid "No cutscene was found: the story packs' cinematic folders are not named"
+msgstr "未找到过场动画：剧情包的过场文件夹没有名称"
 
 msgid "No effect is called like that"
 msgstr "没有同名的效果"
@@ -570,6 +609,9 @@ msgstr "{bone} 处没有部件"
 
 msgid "No particle effects in this project"
 msgstr "此项目中没有粒子效果"
+
+msgid "No ped catalogue was found in this build"
+msgstr "此构建中未找到 ped 目录"
 
 msgid "No type file of this set declares it: its box is drawn one metre wide"
 msgstr "此集合的类型文件中均未声明它：其边界框按 1 米宽绘制"
@@ -606,6 +648,9 @@ msgstr "已向南微移"
 
 msgid "Nudged west"
 msgstr "已向西微移"
+
+msgid "On macOS, download the .dmg from the release page and replace the app."
+msgstr "在 macOS 上，请从发布页面下载 .dmg 并替换应用。"
 
 msgid "On the ground"
 msgstr "在地面上"
@@ -685,11 +730,17 @@ msgstr "地图集合的平面图（俯视）"
 msgid "Play (Space)"
 msgstr "播放 (Space)"
 
+msgid "Play cutscene"
+msgstr "播放过场动画"
+
 msgid "Playback rate"
 msgstr "播放速率"
 
 msgid "Playback speed multiplier"
 msgstr "播放速度倍率"
+
+msgid "Plays its cast, its camera and its cuts, read from the active install"
+msgstr "播放从当前安装中读取的演员、相机和镜头切换"
 
 msgid "Polygon {polygon} is not changed while the bodies of the neighbouring cells {cells} are not open and the archive's table is searched for them: a cell the table holds no navigation row of has no special link into this one. Try again once the search ends."
 msgstr "在相邻单元格 {cells} 的主体未打开、且正在归档的表中查找它们时，多边形 {polygon} 不会被更改：表中没有导航行的单元格不会有指向此单元格的特殊链接。搜索结束后请重试。"
@@ -724,6 +775,9 @@ msgstr "只读"
 msgid "Read-only: {reason}"
 msgstr "只读：{reason}"
 
+msgid "Reading the build's ped catalogues and models…"
+msgstr "正在读取构建的 ped 目录和模型…"
+
 msgid "Reading the effects…"
 msgstr "正在读取效果…"
 
@@ -753,6 +807,9 @@ msgstr "移除实体"
 
 msgid "Remove weapon"
 msgstr "移除武器"
+
+msgid "Remove {name}"
+msgstr "移除 {name}"
 
 msgid "Removed archetype {index}"
 msgstr "已移除原型 {index}"
@@ -820,6 +877,12 @@ msgstr "场景"
 msgid "Scene of the map set"
 msgstr "地图集合的场景"
 
+msgid "Scene origin"
+msgstr "场景原点"
+
+msgid "Scenes its sections play and that were not found: {names}"
+msgstr "其分段播放但未找到的场景：{names}"
+
 msgid "Select a weapon on the Weapons screen first"
 msgstr "先在“武器”界面中选择一件武器"
 
@@ -859,14 +922,23 @@ msgstr "已设置实体 {index}"
 msgid "Shader instance"
 msgstr "着色器实例"
 
+msgid "Shot {shot} of {shots}: {camera}"
+msgstr "镜头 {shot}/{shots}：{camera}"
+
 msgid "Show internals"
 msgstr "显示内部细节"
 
 msgid "Show the behaviour keyframe editor"
 msgstr "显示行为关键帧编辑器"
 
+msgid "Show the cutscene"
+msgstr "显示过场动画"
+
 msgid "Show the entities of the levels of detail below the full one"
 msgstr "显示比完整细节层次更低的各层次的实体"
+
+msgid "Show the update"
+msgstr "显示更新"
 
 msgid "Shown as"
 msgstr "显示为"
@@ -882,6 +954,9 @@ msgstr "放到地面上"
 
 msgid "Start offset for this pinned effect"
 msgstr "此固定效果的起始偏移"
+
+msgid "Starting…"
+msgstr "正在启动…"
 
 msgid "Stood entity {index} on the ground"
 msgstr "已将实体 {index} 放到地面上"
@@ -918,6 +993,9 @@ msgstr "这些模型不含可绘制的网格"
 
 msgid "The particle files of this pack hold no effect yet"
 msgstr "此包的粒子文件中尚无效果"
+
+msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
+msgstr "部件以绑定姿势绘制：剪辑仅在锚点模型上播放。"
 
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "项目中没有地图：使用“项目 ▸ 添加地图包…”添加"
@@ -976,6 +1054,9 @@ msgstr "此 YPT 没有嵌入纹理字典"
 msgid "This emitter rule has no such domain"
 msgstr "此发射器规则没有这样的域"
 
+msgid "This executable is not where a release package puts it: download the update from the release page."
+msgstr "此可执行文件不在发布包放置的位置：请从发布页面下载更新。"
+
 msgid "This set has no map file to add an entity to: add a .ymap first"
 msgstr "此集合中没有可添加实体的地图文件：先添加 .ymap"
 
@@ -987,6 +1068,9 @@ msgstr "此集合没有放置任何可复制的内容：添加放置了内容的
 
 msgid "This set places nothing yet"
 msgstr "此集合尚未放置任何内容"
+
+msgid "Time-cycle modifiers: {names}"
+msgstr "时间周期修改器：{names}"
 
 msgid "Timeline available when a particle effect (.ypt) document is active"
 msgstr "当粒子效果（.ypt）文档处于活动状态时，时间线可用"
@@ -1020,6 +1104,9 @@ msgstr "旋转"
 
 msgid "Undid: {what}"
 msgstr "已撤消：{what}"
+
+msgid "Undo back to here"
+msgstr "撤消到此处"
 
 msgid "Undo map change"
 msgstr "撤消地图更改"
@@ -1624,6 +1711,9 @@ msgstr "AES（零售版）"
 msgid "AES key only"
 msgstr "仅 AES 密钥"
 
+msgid "ASI plugins"
+msgstr "ASI 插件"
+
 msgid "ASI plugins, loaders and scripts."
 msgstr "ASI 插件、加载器和脚本。"
 
@@ -1773,6 +1863,9 @@ msgstr "将封装包中的服装（“封装服装…”可生成封装包）作
 
 msgid "Add the next texture letter with no file, as an empty place holds a drawable number: the game counts it, the textures after it keep their letters, and a texture you add later can take it"
 msgstr "添加下一个没有文件的纹理字母，就像空位保留 drawable 编号一样：游戏会计入它，其后的纹理保持各自的字母，以后添加的纹理可以占用它"
+
+msgid "Add the outfit or kit picked to the character"
+msgstr "将所选套装或套件添加到角色"
 
 msgid "Add the selected garment to the outfit"
 msgstr "将所选服装添加到套装"
@@ -2140,6 +2233,9 @@ msgstr "按模板所述"
 msgid "As worn"
 msgstr "按穿戴状态"
 
+msgid "Ask GitHub once a day whether a newer release is published, and say so in a banner. Nothing is downloaded until you press Update now."
+msgstr "每天向 GitHub 查询一次是否发布了更新的版本，并在横幅中提示。在你按下“立即更新”之前不会下载任何内容。"
+
 msgid "Ask again"
 msgstr "再次询问"
 
@@ -2283,6 +2379,9 @@ msgstr "已将 {action} 绑定到 {shortcuts}。"
 
 msgid "Bound {new_action} to {shortcuts}; {existing} is now unbound."
 msgstr "已将 {new_action} 绑定到 {shortcuts}；{existing} 现已取消绑定。"
+
+msgid "Bring the character's tab to the front of the viewport"
+msgstr "将角色的标签页置于视口最前"
 
 msgid "Browse"
 msgstr "浏览"
@@ -2464,6 +2563,9 @@ msgstr "无法保存：{reason}"
 msgid "Case sensitive. Hex is always exact."
 msgstr "区分大小写。十六进制始终精确匹配。"
 
+msgid "Cast"
+msgstr "演员"
+
 msgid "Cast the sun's shadow of the ped on itself, as the game's passes draw it"
 msgstr "让 ped 在自身上投射太阳阴影，与游戏的渲染通道绘制方式一致"
 
@@ -2593,8 +2695,14 @@ msgstr "共享前检查…"
 msgid "Check failed"
 msgstr "检查失败"
 
+msgid "Check for updates"
+msgstr "检查更新"
+
 msgid "Check mesh"
 msgstr "检查网格"
+
+msgid "Check now"
+msgstr "立即检查"
 
 msgid "Checked against the game"
 msgstr "已与游戏对照检查"
@@ -2604,6 +2712,9 @@ msgstr "已检查：{said}"
 
 msgid "Checking {source} against the game"
 msgstr "正在将 {source} 与游戏对照检查"
+
+msgid "Checking…"
+msgstr "正在检查…"
 
 msgid "Checks"
 msgstr "检查"
@@ -2625,6 +2736,9 @@ msgstr "搜索之前，先选择游戏安装（设置 ▸ 游戏）。"
 
 msgid "Choose a game install to see its mods"
 msgstr "选择游戏安装以查看其 mods"
+
+msgid "Choose a game install to see what OpenRage wrote into it"
+msgstr "选择游戏安装，查看 OpenRage 向其中写入了什么"
 
 msgid "Choose a game install…"
 msgstr "选择游戏安装…"
@@ -2716,6 +2830,9 @@ msgstr "命令"
 msgid "Every command run in this window, to run again or to copy as the openrage-cli line that does the same"
 msgstr "此窗口中运行过的每条命令，可重新运行，或复制为效果相同的 openrage-cli 命令行"
 
+msgid "Every ped"
+msgstr "所有 ped"
+
 msgid "Nothing has been run in this window yet. Each command you run is listed here, with the command line that does the same where there is one."
 msgstr "此窗口中尚未运行任何命令。你运行的每条命令都会列在此处，若有效果相同的命令行，也会一并列出。"
 
@@ -2727,6 +2844,9 @@ msgstr "重新运行"
 
 msgid "Copy as command"
 msgstr "复制为命令"
+
+msgid "Copy {name} into the mods overlay"
+msgstr "将 {name} 复制到 mods 覆盖层"
 
 msgid "That command is not offered now"
 msgstr "该命令当前不可用"
@@ -2977,6 +3097,9 @@ msgstr "纹理 {letter} 的第 {at} 个强制组件的组件"
 msgid "Composite bound (container)"
 msgstr "复合 bound（容器）"
 
+msgid "Composition"
+msgstr "组合"
+
 msgid "Compression"
 msgstr "压缩"
 
@@ -3060,6 +3183,9 @@ msgstr "将 `OpenRage <version> (target: <game>)` 复制到剪贴板，便于提
 
 msgid "Copy `{source}`: {e}"
 msgstr "复制 `{source}`：{e}"
+
+msgid "Copy a .asi file you chose into the game folder"
+msgstr "将所选的 .asi 文件复制到游戏文件夹"
 
 msgid "Copy a file from disk into this folder or archive; an archive takes it when it is saved"
 msgstr "将磁盘上的文件复制到此文件夹或归档；归档会在保存时接收它"
@@ -3178,6 +3304,9 @@ msgstr "无法保存文件"
 msgid "Could not write {path}: {e}"
 msgstr "无法写入 {path}：{e}"
 
+msgid "Count alpha and beta releases as newer versions too."
+msgstr "也将 alpha 和 beta 版本视为更新的版本。"
+
 msgid "Count types in archives…"
 msgstr "统计归档中的类型…"
 
@@ -3253,11 +3382,17 @@ msgstr "Ctrl"
 msgid "Cut"
 msgstr "剪切"
 
+msgid "Cut in part"
+msgstr "部分裁切"
+
 msgid "Cut {file}"
 msgstr "剪切 {file}"
 
 msgid "Cuts the textures to the part the model uses."
 msgstr "将纹理裁剪为模型所用的部分。"
+
+msgid "Cutscene camera"
+msgstr "过场动画相机"
 
 msgid "DDS Texture"
 msgstr "DDS 纹理"
@@ -3385,8 +3520,14 @@ msgstr "方向"
 msgid "Disable"
 msgstr "禁用"
 
+msgid "Disable mod {name}"
+msgstr "禁用 mod {name}"
+
 msgid "Disable this mod?"
 msgstr "要禁用此 mod 吗？"
+
+msgid "Disable {name}"
+msgstr "禁用 {name}"
 
 msgid "Disabled"
 msgstr "已禁用"
@@ -3427,8 +3568,17 @@ msgstr "不保存会放弃这 {n} 项更改。"
 msgid "Don't save drops this change."
 msgstr "不保存会放弃此更改。"
 
+msgid "Don't show this again"
+msgstr "不再显示"
+
 msgid "Done"
 msgstr "完成"
+
+msgid "Done. History undoes it."
+msgstr "已完成。可在“历史记录”中撤消。"
+
+msgid "Download the release, check it against its checksum and replace this install's files; the Jobs list shows its progress"
+msgstr "下载发布版本，按其校验和核对，并替换此安装的文件；“任务”列表会显示进度"
 
 msgid "Drag the rows out again to export them."
 msgstr "再次将这些行拖出即可导出。"
@@ -3634,8 +3784,17 @@ msgstr "空纹理"
 msgid "Enable"
 msgstr "启用"
 
+msgid "Enable mod {name}"
+msgstr "启用 mod {name}"
+
 msgid "Enable this mod?"
 msgstr "要启用此 mod 吗？"
+
+msgid "Enable {name}"
+msgstr "启用 {name}"
+
+msgid "Enable, Disable, Install and Remove are steps History undoes."
+msgstr "启用、禁用、安装和移除都是可在“历史记录”中撤消的步骤。"
 
 msgid "Enabled"
 msgstr "已启用"
@@ -3727,6 +3886,9 @@ msgstr "后台运行的每个任务和刚完成的任务，含其进度、“取
 msgid "Every kind of file this build wrote that the acceptance sheet has a line about was seen loading in GTA V {edition}; the newest result is dated {date}"
 msgstr "此构建写入的文件中，验收表有对应条目的每一种都已在 GTA V {edition} 中被看到加载；最新结果的日期为 {date}"
 
+msgid "Every kit"
+msgstr "所有套件"
+
 msgid "Every level of detail"
 msgstr "每个细节层次"
 
@@ -3783,6 +3945,12 @@ msgstr "导出失败：{e}"
 
 msgid "Export garment files…"
 msgstr "导出服装文件…"
+
+msgid "Export glTF"
+msgstr "导出 glTF"
+
+msgid "Export glTF…"
+msgstr "导出 glTF…"
 
 msgid "Export pack as a package…"
 msgstr "将包导出为封装包…"
@@ -4219,6 +4387,9 @@ msgstr "对 ped 取景"
 msgid "Frame the selected model or geometry in the viewport"
 msgstr "在视口中对所选模型或几何体取景"
 
+msgid "Free camera"
+msgstr "自由相机"
+
 msgid "Freeze the drawables a build ships"
 msgstr "冻结构建附带的 drawable"
 
@@ -4275,6 +4446,9 @@ msgstr "游戏名称"
 
 msgid "Game shader bake"
 msgstr "游戏着色器烘焙"
+
+msgid "Game text"
+msgstr "游戏文本"
 
 msgid "Game's"
 msgstr "游戏自带的"
@@ -4453,8 +4627,14 @@ msgstr "一半大小"
 msgid "Hash"
 msgstr "哈希"
 
+msgid "Hashes"
+msgstr "哈希"
+
 msgid "Hats"
 msgstr "帽子"
+
+msgid "Heading"
+msgstr "朝向"
 
 msgid "Heads"
 msgstr "头部"
@@ -4488,6 +4668,9 @@ msgstr "十六进制视图 — 无读取器可打开的文件，只读"
 
 msgid "Hide hair"
 msgstr "隐藏头发"
+
+msgid "Hide what clothes cover"
+msgstr "隐藏衣服遮盖的部分"
 
 msgid "Hide what is shown now. A crash report still includes it."
 msgstr "隐藏当前显示的内容。崩溃报告仍会包含它。"
@@ -4636,11 +4819,17 @@ msgstr "正在初始化视口…"
 msgid "Inside the folder of a ped's files, one folder for jackets, one for trousers and so on. Off, the files of a ped sit in one folder."
 msgstr "在某个 ped 的文件所在的文件夹内，夹克一个文件夹，裤子一个文件夹，依此类推。关闭时，某个 ped 的文件都放在同一个文件夹中。"
 
+msgid "Install an ASI plugin"
+msgstr "安装 ASI 插件"
+
 msgid "Install from file…"
 msgstr "从文件安装…"
 
 msgid "Install from folder…"
 msgstr "从文件夹安装…"
+
+msgid "Install history"
+msgstr "安装历史记录"
 
 msgid "Install it by copying its folder into update/x64/dlcpacks and adding this line to dlclist.xml, inside <Paths>:"
 msgstr "将其文件夹复制到 update/x64/dlcpacks，并将下面这一行添加到 dlclist.xml 的 <Paths> 内："
@@ -4653,6 +4842,9 @@ msgstr "从文件安装插件…"
 
 msgid "Install plugin from folder…"
 msgstr "从文件夹安装插件…"
+
+msgid "Install {file}"
+msgstr "安装 {file}"
 
 msgid "Installed mods"
 msgstr "已安装的 mods"
@@ -4816,11 +5008,17 @@ msgstr "保持原样"
 msgid "Kept as plain files"
 msgstr "作为普通文件保留"
 
+msgid "Kept compositions"
+msgstr "已保存的组合"
+
 msgid "Kept in `mods_`, and out of the load order."
 msgstr "保存在 `mods_` 中，不在加载顺序内。"
 
 msgid "Kept in wardrobe.lock.json, beside the pack's wardrobe.json"
 msgstr "保存在 wardrobe.lock.json 中，位于包的 wardrobe.json 旁边"
+
+msgid "Kept the composition {name}"
+msgstr "已保存组合 {name}"
 
 msgid "Kept, they overwrite the cooked file at the next save, and a source whose input has not changed does not cook it again."
 msgstr "保留后，它们会在下次保存时覆盖烘焙后的文件，而输入未变化的源不会再次烘焙它。"
@@ -4864,6 +5062,9 @@ msgstr "大于 {size} — 打开或提取它以查看其内部"
 msgid "Last error: {err}"
 msgstr "上次错误：{err}"
 
+msgid "Later"
+msgstr "稍后"
+
 msgid "Later: it wins more"
 msgstr "更晚：优先级更高"
 
@@ -4872,6 +5073,9 @@ msgstr "退出 (Esc)"
 
 msgid "Leave first person"
 msgstr "退出第一人称"
+
+msgid "Leave out a layer another part covers wholly, such as hair under a hat or skin under a shirt, and wear the cut garment where one is covered in part"
+msgstr "省略被其他部件完全遮盖的层，例如帽子下的头发或衬衫下的皮肤；在部分被遮盖处穿上裁切后的服装"
 
 msgid "Left hand props"
 msgstr "左手道具"
@@ -4947,6 +5151,9 @@ msgstr "为“实体”“材质”及其他普通视图提供光照"
 
 msgid "Lights the Shaded view"
 msgstr "为“着色”视图提供光照"
+
+msgid "Lights, sound, subtitles and the world around the scene are not drawn yet"
+msgstr "灯光、声音、字幕和场景周围的世界尚未绘制"
 
 msgid "Limit"
 msgstr "上限"
@@ -5026,8 +5233,14 @@ msgstr "列出构建复制或烘焙的每个文件，以及它写出的文档"
 msgid "List what the project's folder holds that is not yours to send: paths of this machine in the project file, sources taken from the game, and this machine's own folder. It changes nothing"
 msgstr "列出项目文件夹中不应由你发送的内容：项目文件中本机的路径、取自游戏的源，以及本机自身的文件夹。此操作不会更改任何内容"
 
+msgid "Listing the cutscenes of the GTA VI install…"
+msgstr "正在列出 GTA VI 安装中的过场动画…"
+
 msgid "Lists what of yours a refresh would discard, then asks."
 msgstr "列出刷新会丢弃你的哪些内容，然后询问。"
+
+msgid "Load"
+msgstr "加载"
 
 msgid "Load from {source} failed"
 msgstr "从 {source} 加载失败"
@@ -5037,6 +5250,9 @@ msgstr "加载顺序"
 
 msgid "Loading from {gta_root}…"
 msgstr "正在从 {gta_root} 加载…"
+
+msgid "Loading the index…"
+msgstr "正在加载索引…"
 
 msgid "Loading…"
 msgstr "正在加载…"
@@ -5299,6 +5515,9 @@ msgstr "Meta：{label}（{fields} 个字段）"
 msgid "Metadata"
 msgstr "元数据"
 
+msgid "Metadata as XML"
+msgstr "元数据转为 XML"
+
 msgid "Metadata size"
 msgstr "元数据大小"
 
@@ -5370,6 +5589,12 @@ msgstr "运动"
 
 msgid "Reduce motion"
 msgstr "减弱动态效果"
+
+msgid "Section {n}"
+msgstr "第 {n} 段"
+
+msgid "Sections"
+msgstr "分段"
 
 msgid "Sections, switches and scrolling change at once, with no animation."
 msgstr "分区、开关和滚动立即变化，没有动画。"
@@ -5722,6 +5947,9 @@ msgstr "无游戏"
 msgid "No game OpenRage knows is in {folder}"
 msgstr "{folder} 中没有 OpenRage 认识的游戏"
 
+msgid "No game install is chosen, so the cast's models are not read"
+msgstr "未选择游戏安装，因此不读取演员的模型"
+
 msgid "No game install is chosen, so the preview shows the garment alone"
 msgstr "尚未选择游戏安装，因此预览仅显示服装本身"
 
@@ -5766,6 +5994,9 @@ msgstr "暂无匹配项。"
 
 msgid "No mod is in `mods`. A folder put there is a mod."
 msgstr "`mods` 中没有 mod。放在那里的文件夹就是一个 mod。"
+
+msgid "No model found"
+msgstr "未找到模型"
 
 msgid "No model open"
 msgstr "未打开任何模型"
@@ -5905,8 +6136,14 @@ msgstr "节点 {node_id} 没有父级"
 msgid "None"
 msgstr "无"
 
+msgid "None kept yet"
+msgstr "尚未保存任何组合"
+
 msgid "None loaded; material parameters show as hashes"
 msgstr "未加载任何内容；材质参数显示为哈希"
+
+msgid "None of the character's parts read"
+msgstr "角色的部件均无法读取"
 
 msgid "None yet"
 msgstr "暂无"
@@ -6099,6 +6336,9 @@ msgstr "{name} 的模型中没有可修复的内容：它没有声明与其实�
 
 msgid "Nothing to show"
 msgstr "没有可显示的内容"
+
+msgid "Nothing to undo"
+msgstr "没有可撤消的内容"
 
 msgid "Nothing to undo in the Wardrobe or the project yet"
 msgstr "“衣橱”或项目中尚无可撤消的内容"
@@ -6431,8 +6671,14 @@ msgstr "OpenRage 没有适用于此类文件的编辑器"
 msgid "OpenRage has registered nothing to take back"
 msgstr "OpenRage 没有可撤回的注册内容"
 
+msgid "OpenRage has written nothing into this install yet"
+msgstr "OpenRage 尚未向此安装写入任何内容"
+
 msgid "OpenRage hit an internal error"
 msgstr "OpenRage 遇到内部错误"
+
+msgid "OpenRage is up to date"
+msgstr "OpenRage 已是最新版本"
 
 msgid "OpenRage opens the {edition_label} install at launch. Click to switch to another install found on this machine."
 msgstr "OpenRage 启动时会打开 {edition_label} 游戏安装。单击可切换到在此计算机上找到的其他游戏安装。"
@@ -6442,6 +6688,21 @@ msgstr "OpenRage 会从当前游戏的安装中读取其文件和密钥。每个
 
 msgid "OpenRage stops using this folder. Nothing on disk is deleted."
 msgstr "OpenRage 不再使用此文件夹。磁盘上不会删除任何内容。"
+
+msgid "OpenRage update"
+msgstr "OpenRage 更新"
+
+msgid "OpenRage {version} is available"
+msgstr "OpenRage {version} 已可用"
+
+msgid "OpenRage {version} is available (this is {current})."
+msgstr "OpenRage {version} 已可用（当前为 {current}）。"
+
+msgid "OpenRage {version} is installed. Restart to use it; the previous files are kept until then."
+msgstr "OpenRage {version} 已安装。重新启动后即可使用；在此之前保留之前的文件。"
+
+msgid "OpenRage {version} is installed; restart to use it"
+msgstr "OpenRage {version} 已安装；重新启动后即可使用"
 
 msgid "OpenRage — Settings"
 msgstr "OpenRage — 设置"
@@ -6692,8 +6953,14 @@ msgstr "渲染 YBN bound 网格时使用的各材质色调。加载密钥后从�
 msgid "Physics Bound"
 msgstr "物理 bound"
 
+msgid "Pick a cutscene to play it in the World view"
+msgstr "选择一个过场动画以在世界视图中播放"
+
 msgid "Pick a different gta5.exe"
 msgstr "选择其他 gta5.exe"
+
+msgid "Pick an outfit or a kit above, then Assemble."
+msgstr "在上方选择一个套装或套件，然后点“组装”。"
 
 msgid "Pick one garment to give it a name"
 msgstr "选择一件服装以为其命名"
@@ -6905,6 +7172,9 @@ msgstr "项目：可编辑"
 msgid "Project: read only here"
 msgstr "项目：此处只读"
 
+msgid "Prop"
+msgstr "道具"
+
 msgid "Prop drawables"
 msgstr "道具 drawable"
 
@@ -6938,6 +7208,12 @@ msgstr "用图片、.ytd 或纹理源，或对其中之一的引用，替换已�
 msgid "Put another model in the place of the one of the garment selected, chosen from the project, from elsewhere (a .ydd is decompiled into a source of the project, or only referenced) or by its id: the garment keeps its place, textures and flags, the file it named is not touched, and Undo names it again"
 msgstr "用另一个模型替换所选服装的模型，可从项目中、从其他位置（.ydd 会被反编译为项目的源，或仅作引用）或通过其 ID 选择：服装保留其位置、纹理和标志，它原先所指的文件不会被改动，“撤消”会重新指向它"
 
+msgid "Put back the newest step"
+msgstr "撤回最新的一步"
+
+msgid "Put back this step and every step after it, newest first"
+msgstr "撤回此步骤及其后的每一步，从最新的开始"
+
 msgid "Put every check back to the severity and the limit it has by default"
 msgstr "将每项检查恢复为默认的严重程度和上限"
 
@@ -6952,6 +7228,9 @@ msgstr "将其中一个放在 {root} 中的 {exe} 旁边："
 
 msgid "Put texture {letter} of {name} back to how it was {ago}"
 msgstr "将 {name} 的纹理 {letter} 恢复为 {ago} 的状态"
+
+msgid "Put the character together from the outfit or kit picked alone"
+msgstr "仅用所选套装或套件组合角色"
 
 msgid "Put the dummies of {slot} of {ped} last"
 msgstr "将 {ped} 的 {slot} 中的占位项移到最后"
@@ -7106,6 +7385,9 @@ msgstr "在此处仅读取，须在包含它的项目中编辑：不能向其中
 msgid "Read only"
 msgstr "只读"
 
+msgid "Read only the files on disk whose size or time changed since the index was built."
+msgstr "只读取自建立索引以来大小或时间有变化的磁盘文件。"
+
 msgid "Read only: this drop will be refused"
 msgstr "只读：此次拖放将被拒绝"
 
@@ -7118,14 +7400,23 @@ msgstr "将另一个项目所持有的某个包或整个项目的文件夹读入
 msgid "Read the guide"
 msgstr "阅读指南"
 
+msgid "Read the install's journal again"
+msgstr "重新读取安装的写入日志"
+
 msgid "Read the install's mods again"
 msgstr "重新读取该游戏安装的 mods"
 
 msgid "Read the install's mods overlay first"
 msgstr "先读取该游戏安装的 mods 覆盖层"
 
+msgid "Read the kits"
+msgstr "读取套件"
+
 msgid "Read the shop metadata: {shop}"
 msgstr "已读取商店元数据：{shop}"
+
+msgid "Read the whole install and write a new index."
+msgstr "读取整个安装并写入新索引。"
 
 msgid "Read this folder from disk again"
 msgstr "从磁盘重新读取此文件夹"
@@ -7136,8 +7427,14 @@ msgstr "只读：此处的任何内容都不会更改该包。"
 msgid "Reading the archives: {files} files so far"
 msgstr "正在读取归档：目前已读取 {files} 个文件"
 
+msgid "Reading the character's parts…"
+msgstr "正在读取角色的部件…"
+
 msgid "Reading the clip…"
 msgstr "正在读取剪辑…"
+
+msgid "Reading the cutscene and the clips it plays…"
+msgstr "正在读取过场动画及其播放的剪辑…"
 
 msgid "Reading the files…"
 msgstr "正在读取文件…"
@@ -7190,6 +7487,9 @@ msgstr "正在读取要导入的内容"
 msgid "Reading {name}"
 msgstr "正在读取 {name}"
 
+msgid "Reading {name}…"
+msgstr "正在读取 {name}…"
+
 msgid "Reading {source}…"
 msgstr "正在读取 {source}…"
 
@@ -7210,6 +7510,9 @@ msgstr "原因"
 
 msgid "Reason for the waiver"
 msgstr "豁免原因"
+
+msgid "Rebuilds the archive in place with the edits. The game loads it only through OpenRage's mod loader; the original is kept in the install's journal, and History puts it back."
+msgstr "用这些编辑原地重建归档。游戏只能通过 OpenRage 的 mod 加载器加载它；原文件保留在安装的写入日志中，可在“历史记录”中恢复。"
 
 msgid "Rebuilds the archive without the gaps edits leave, after showing its size now and after. The first write keeps the file as it was beside it as .rpf.bak."
 msgstr "重新构建归档，去除编辑所留下的空隙，并先显示其当前大小和之后的大小。首次写入会将原文件保留在旁边，名为 .rpf.bak。"
@@ -7286,6 +7589,9 @@ msgstr "从已修补的归档刷新…"
 msgid "Refresh the mods overlay copy?"
 msgstr "要刷新 mods 覆盖层副本吗？"
 
+msgid "Refresh the overlay copy of {name}"
+msgstr "刷新 {name} 在覆盖层中的副本"
+
 msgid "Refreshed from the source while it has unsaved changes here:"
 msgstr "已从源刷新，而它在此处有未保存的更改："
 
@@ -7309,6 +7615,9 @@ msgstr "已注册 {count} 种格式；已写入 {wrote} 个值"
 
 msgid "Registered, but the undo record was not saved: {e}"
 msgstr "已注册，但未保存撤消记录：{e}"
+
+msgid "Release notes"
+msgstr "发行说明"
 
 msgid "Reload and lose my changes"
 msgstr "重新加载并放弃我的更改"
@@ -7634,6 +7943,9 @@ msgstr "资源 {resource}"
 msgid "Rest pose"
 msgstr "静止姿势"
 
+msgid "Restart now"
+msgstr "立即重新启动"
+
 msgid "Restore"
 msgstr "还原"
 
@@ -7766,6 +8078,12 @@ msgstr "已指定 {what} 适用的 ped"
 msgid "Save"
 msgstr "保存"
 
+msgid "Save PNG"
+msgstr "保存 PNG"
+
+msgid "Save PNG…"
+msgstr "保存 PNG…"
+
 msgid "Save as…"
 msgstr "另存为…"
 
@@ -7786,6 +8104,18 @@ msgstr "保存失败：{e}"
 
 msgid "Save failed: {message}"
 msgstr "保存失败：{message}"
+
+msgid "Save in place"
+msgstr "原地保存"
+
+msgid "Save in place (needs OpenRage's mod loader)"
+msgstr "原地保存（需要 OpenRage 的 mod 加载器）"
+
+msgid "Save keeping the signature (patched copy)…"
+msgstr "保留签名保存（修补副本）…"
+
+msgid "Save or close your unsaved work, then press Restart now"
+msgstr "请保存或关闭未保存的工作，然后按“立即重新启动”"
 
 msgid "Save or discard the archive's edits before defragmenting it"
 msgstr "整理碎片前，先保存或放弃该归档的编辑"
@@ -7811,11 +8141,17 @@ msgstr "保存活动文档；从未保存过的文档会询问保存位置。没
 msgid "Save the archive's changes first: a comparison reads it as it was last saved"
 msgstr "先保存归档的更改：比较读取的是其上次保存时的状态"
 
+msgid "Save the viewport's last frame as a picture"
+msgstr "将视口的最后一帧保存为图片"
+
 msgid "Save this session as a project…"
 msgstr "将此会话另存为项目…"
 
 msgid "Save your changes before {before}?"
 msgstr "要在 {before} 之前保存更改吗？"
+
+msgid "Save {file} in place"
+msgstr "原地保存 {file}"
 
 msgid "Save {name}"
 msgstr "保存 {name}"
@@ -7852,6 +8188,9 @@ msgstr "已保存到："
 
 msgid "Saved {name}"
 msgstr "已保存 {name}"
+
+msgid "Saved {path}"
+msgstr "已保存 {path}"
 
 msgid "Saved {saved} archive(s)"
 msgstr "已保存 {saved} 个归档"
@@ -7895,6 +8234,9 @@ msgstr "搜索"
 msgid "Search and rebind every editor keyboard shortcut"
 msgstr "搜索并重新绑定编辑器的每个键盘快捷键"
 
+msgid "Search cutscenes by name"
+msgstr "按名称搜索过场动画"
+
 msgid "Search inside archives"
 msgstr "在归档中搜索"
 
@@ -7924,6 +8266,9 @@ msgstr "查看此修复会更改什么，然后应用"
 
 msgid "See which files this fix writes, then apply it"
 msgstr "查看此修复会写入哪些文件，然后应用"
+
+msgid "Seen through the cutscene's own camera; untick it, or drag the view, to move freely"
+msgstr "通过过场动画自身的相机观看；取消勾选或拖动视图即可自由移动"
 
 msgid "Select a file or folder first"
 msgstr "先选择文件或文件夹"
@@ -8020,6 +8365,9 @@ msgstr "一次性为名称中未说明的服装设置 ped 和槽位：所选的�
 
 msgid "Set the ped to {ped} for these {all}"
 msgstr "将这些 {all} 的 ped 设为 {ped}"
+
+msgid "Set the scene down where the camera stands"
+msgstr "将场景放在相机所在处"
 
 msgid "Set the slot for these {all}"
 msgstr "设置这些 {all} 的槽位"
@@ -8150,6 +8498,9 @@ msgstr "在“问题”中显示"
 msgid "Show in mods overlay"
 msgstr "在 mods 覆盖层中显示"
 
+msgid "Show only the kits a character wears"
+msgstr "仅显示角色穿戴的套件"
+
 msgid "Show only the worst problem"
 msgstr "只显示最严重的问题"
 
@@ -8179,6 +8530,9 @@ msgstr "显示文件夹"
 
 msgid "Show the folder the chosen build was written to in the file manager"
 msgstr "在资源管理器中显示所选构建的写入文件夹"
+
+msgid "Show the metadata"
+msgstr "显示元数据"
 
 msgid "Show the model as it was before the last step"
 msgstr "显示模型在上一步之前的样子"
@@ -8417,6 +8771,9 @@ msgstr "不再将此文件夹读入项目；其中的任何内容都不会被触
 msgid "Stop the build being written: the folder it was writing is removed and the last good build is as it was"
 msgstr "停止写入该构建：正在写入的文件夹会被移除，上一次成功的构建保持原样"
 
+msgid "Stop the cutscene"
+msgstr "停止过场动画"
+
 msgid "Stop watching the folder for this slot; its files are not touched"
 msgstr "不再监视此槽位的文件夹；其文件不会被触及"
 
@@ -8428,6 +8785,9 @@ msgstr "已停止"
 
 msgid "Stopped a garment changing the drawables of a set"
 msgstr "已让一件服装不再更改某个集合的 drawable"
+
+msgid "Stopped before anything was replaced"
+msgstr "已在替换任何内容之前停止"
 
 msgid "Stopped before it finished"
 msgstr "在完成前已停止"
@@ -8482,6 +8842,9 @@ msgstr "影棚灯光"
 
 msgid "Suggested by {name} ({code})"
 msgstr "由 {name}（{code}）建议"
+
+msgid "Swap"
+msgstr "替换"
 
 msgid "Swap it in"
 msgstr "替换到位"
@@ -8879,6 +9242,9 @@ msgstr "构建 {name} 会写入生物元数据"
 msgid "The build {name} writes: {chosen}"
 msgstr "构建 {name} 会写入：{chosen}"
 
+msgid "The build's kits are read once, which takes a while the first time."
+msgstr "构建的套件只读取一次，首次读取需要一些时间。"
+
 msgid "The bytes of the mips of the textures the budget can change: those that are a DDS in a source"
 msgstr "预算可更改的纹理的 mipmap 字节数：即源中为 DDS 的那些纹理"
 
@@ -8902,6 +9268,15 @@ msgstr "另一个项目制作并作为文件共享的内容、构建和布局。
 
 msgid "The copies of one garment"
 msgstr "一件服装的各个副本"
+
+msgid "The cutscene does not play: {why}"
+msgstr "过场动画无法播放：{why}"
+
+msgid "The cutscene is not read: {why}"
+msgstr "未能读取过场动画：{why}"
+
+msgid "The cutscenes are not listed: {why}"
+msgstr "未能列出过场动画：{why}"
 
 msgid "The defragment stopped without reporting"
 msgstr "整理碎片已停止，且未报告任何信息"
@@ -9173,6 +9548,9 @@ msgstr "这些 {garments} 的名称中未说明 ped 或槽位。单击可选择�
 msgid "The names of {count} do not say everything. What you choose here is set on all of them as one step, and Undo takes it back."
 msgstr "{count} 的名称并未说明全部信息。你在此处所选的内容会作为一个步骤设置到它们全部上，“撤消”可将其撤回。"
 
+msgid "The new version did not start: {why}"
+msgstr "新版本未能启动：{why}"
+
 msgid "The newest earlier version that reads is from {when}: {version} ({ago})."
 msgstr "可读取的最新旧版本来自 {when}：{version}（{ago}）。"
 
@@ -9344,6 +9722,9 @@ msgstr "此包按名称保存的查询：选择其中一个，即可只列出它
 msgid "The query {query} is kept in the pack under a name, and the list offers it as a group. It is read again each time, so a garment tagged later joins it."
 msgstr "查询 {query} 以名称保存在该包中，列表会将其作为分组提供。它每次都会重新读取，因此之后添加标签的服装会加入其中。"
 
+msgid "The release has no package this updater installs for this system: download it from the release page."
+msgstr "此发布中没有本更新程序可为此系统安装的软件包：请从发布页面下载。"
+
 msgid "The repository holds neither the sources nor the build"
 msgstr "仓库既不包含源，也不包含构建"
 
@@ -9389,6 +9770,9 @@ msgstr "{label} 层次保留“高”层次三角形的比例；0 表示不创�
 msgid "The shipped archive stays as it is. The overlay's copy is the one OpenRage reads first and the one to edit."
 msgstr "发行的归档保持原样。覆盖层中的副本是 OpenRage 优先读取、也是应当编辑的那一个。"
 
+msgid "The shot's camera clip was not read, so the camera stays where it is"
+msgstr "未能读取该镜头的相机剪辑，因此相机保持原位"
+
 msgid "The skeleton is read from the game install, which needs to be chosen in Settings"
 msgstr "骨架从游戏安装中读取，需要在“设置”中选择游戏安装"
 
@@ -9428,6 +9812,9 @@ msgstr "色调：纹理文件名末尾的单词，例如 uni 或 whi。留空则
 msgid "The update changed {changed} file(s) the copy still holds the old version of, and any edit of yours to one is replaced with it: {shown}"
 msgstr "此次更新更改了 {changed} 个文件，副本中仍保留其旧版本，你对其中任何一个文件所做的编辑都会被更新版本替换：{shown}"
 
+msgid "The update failed: {why}"
+msgstr "更新失败：{why}"
+
 msgid "The versions of the pack kept beside it, as far as this garment was different"
 msgstr "保留在该包旁边的包版本，限于此服装有所不同的那些"
 
@@ -9436,6 +9823,9 @@ msgstr "每次更改之前保留在此包旁边的版本：可还原整个包，
 
 msgid "The viewport draws {was} in place of {now}; the pack is not changed"
 msgstr "视口绘制 {was} 以代替 {now}；包不会更改"
+
+msgid "The viewport has drawn no frame yet"
+msgstr "视口尚未绘制任何帧"
 
 msgid "The weighing stopped without reporting"
 msgstr "评估已停止，且未报告任何信息"
@@ -9473,8 +9863,17 @@ msgstr "主题、强调色、界面缩放和字体"
 msgid "There are no problems to export"
 msgstr "没有可导出的问题"
 
+msgid "There is no configuration folder"
+msgstr "没有配置文件夹"
+
+msgid "There is no configuration folder to keep the index in."
+msgstr "没有可存放索引的配置文件夹。"
+
 msgid "There is no configuration folder to keep the sample in"
 msgstr "没有可用来存放示例的配置文件夹"
+
+msgid "There is no settings folder to download the update into"
+msgstr "没有可下载更新的设置文件夹"
 
 msgid "There is no tab in this place"
 msgstr "此位置没有标签页"
@@ -9584,6 +9983,9 @@ msgstr "此文件夹不是项目。"
 msgid "This folder is not there now. It stays in the list."
 msgstr "此文件夹当前不存在。它仍保留在列表中。"
 
+msgid "This game is not known to load a DLL under this name"
+msgstr "未知此游戏会加载此名称的 DLL"
+
 msgid "This garment has no cloth"
 msgstr "此服装没有布料"
 
@@ -9623,6 +10025,15 @@ msgstr "此次导入未制作也未保留任何内容"
 msgid "This import was taken back"
 msgstr "此次导入已被撤回"
 
+msgid "This install belongs to a system package: update it with your package manager or the release's .deb."
+msgstr "此安装属于系统软件包：请用软件包管理器或发布中的 .deb 更新它。"
+
+msgid "This install has no index yet. Build one to search it without reading it again."
+msgstr "此安装还没有索引。建立索引后即可搜索它，而无需再次读取。"
+
+msgid "This is a build from source: pull and build again to update."
+msgstr "这是从源代码构建的版本：请 pull 并重新构建以更新。"
+
 msgid "This is a {label} file. Opening it will mount {label}."
 msgstr "这是一个 {label} 格式文件。打开它会挂载 {label}。"
 
@@ -9652,6 +10063,9 @@ msgstr "此位被保留且没有模型，因此布料没有可据以命名的对
 
 msgid "This place is held with no model, so there is nothing to open"
 msgstr "此位被保留且没有模型，因此没有可打开的内容"
+
+msgid "This play list has no camera shot"
+msgstr "此播放列表没有镜头"
 
 msgid "This plugin is not loaded."
 msgstr "此插件未加载。"
@@ -9959,6 +10373,11 @@ msgstr "正在撤消更改"
 msgid "Undone, except {count} value(s) something else has changed since: {left_alone}"
 msgstr "已撤消，但有 {count} 个值在此之后被其他操作更改过，未予处理：{left_alone}"
 
+msgid "Undone: {labels}"
+msgid_plural "Undone {count} steps: {labels}"
+msgstr[0] "已撤消 {count} 个步骤：{labels}"
+msgstr[1] "已撤消 {count} 个步骤：{labels}"
+
 msgid "Undone: {restored} value(s) restored"
 msgstr "已撤消：已还原 {restored} 个值"
 
@@ -10049,8 +10468,17 @@ msgstr "上一级文件夹"
 msgid "Up to the folder holding this one (Backspace)"
 msgstr "转到包含此文件夹的上一级文件夹 (Backspace)"
 
+msgid "Update"
+msgstr "更新"
+
 msgid "Updated in its archive; save that archive to write it"
 msgstr "已在其归档中更新；保存该归档即可写入"
+
+msgid "Updates"
+msgstr "更新"
+
+msgid "Updating OpenRage to {version}"
+msgstr "正在将 OpenRage 更新到 {version}"
 
 msgid "Use Model Source Folder"
 msgstr "使用模型源文件夹"
@@ -10184,6 +10612,9 @@ msgstr "警告"
 msgid "Warning: '{candidates}' not found in this folder"
 msgstr "警告：在此文件夹中未找到“{candidates}”"
 
+msgid "Warning: editing base game RPF files in place will not work on installs without OpenRage's mod loader."
+msgstr "警告：原地编辑基础游戏的 RPF 文件，在没有 OpenRage mod 加载器的安装上将不起作用。"
+
 msgid "Warning: this mode requires extracted keys; saves will fall back to OPEN until they are loaded."
 msgstr "警告：此模式需要已提取的密钥；在加载密钥之前，保存将回退为 OPEN。"
 
@@ -10216,6 +10647,9 @@ msgstr "穿戴它不会更改其他任何 drawable"
 
 msgid "Weighing what refreshing {copy} would discard"
 msgstr "正在评估刷新 {copy} 会丢弃的内容"
+
+msgid "What OpenRage wrote into this install, and undo"
+msgstr "OpenRage 向此安装写入的内容，以及撤消"
 
 msgid "What the project holds and what it builds, beside what is on screen"
 msgstr "项目包含什么、构建什么，与屏幕上的内容并排显示"
@@ -10399,6 +10833,9 @@ msgstr "将所选服装的文件按构建所用的名称写入一个文件夹：
 
 msgid "Write the garment selected as one package in a folder of its own: its models and textures as sources, its settings as data, its cloth as it is. Another pack adds the package with Add package… as an equal garment. Nothing is overwritten, and the pack is not changed"
 msgstr "将所选服装作为一个封装包写入其自己的文件夹：模型和纹理作为源，设置作为数据，布料保持原样。其他包可用“添加封装包…”将该封装包作为同等的服装添加。不会覆盖任何内容，包也不会更改"
+
+msgid "Write the parts shown as one glTF binary on one skeleton"
+msgstr "将显示的部件写为一个骨架上的单个 glTF 二进制文件"
 
 msgid "Write the pictures into"
 msgstr "将图片写入"
@@ -10640,6 +11077,12 @@ msgstr "一个剪辑"
 msgid "a cloth entry"
 msgstr "一个布料条目"
 
+msgid "a cutscene plays as its scene file states it"
+msgstr "过场动画按其场景文件所述播放"
+
+msgid "a cutscene's events edit in its metadata view"
+msgstr "过场动画的事件在其元数据视图中编辑"
+
 msgid "a drawable"
 msgstr "一个 drawable"
 
@@ -10654,6 +11097,9 @@ msgstr "一个 grzyClothTool 项目"
 
 msgid "a lower case name"
 msgstr "一个小写名称"
+
+msgid "a name, words, or a hash (0x…, decimal)"
+msgstr "名称、词语或哈希（0x…，十进制）"
 
 msgid "a new file"
 msgstr "一个新文件"
@@ -10738,6 +11184,9 @@ msgstr "另有 {more} 行"
 
 msgid "another jacket"
 msgstr "另一件夹克"
+
+msgid "any"
+msgstr "任意"
 
 msgid "automatic, takes {place}"
 msgstr "自动，占用位 {place}"
@@ -10943,8 +11392,14 @@ msgstr "它及其之后的步骤会从历史记录中移出"
 msgid "it leaves the history"
 msgstr "它会从历史记录中移出"
 
+msgid "it names no model"
+msgstr "未指明模型"
+
 msgid "its document is closed"
 msgstr "其文档已关闭"
+
+msgid "its fit could not be read"
+msgstr "无法读取其是否匹配"
 
 msgid "its row is no longer in the tree"
 msgstr "其行已不在树中"
@@ -10964,11 +11419,17 @@ msgstr "保持原样"
 msgid "leaves out"
 msgstr "省略"
 
+msgid "made for this game's build"
+msgstr "为此游戏的构建而制作"
+
 msgid "map file"
 msgstr "地图文件"
 
 msgid "map pack"
 msgstr "地图包"
+
+msgid "marked, no model drawn"
+msgstr "已标记，未绘制模型"
 
 msgid "mesh doctor was standing"
 msgstr "网格诊断停留在此"
@@ -11003,6 +11464,9 @@ msgstr "navprecalc.dat — 未测量条目的 NAVP 单元和一个 BITS 块"
 msgid "needs the box above"
 msgstr "需要勾选上方的复选框"
 
+msgid "no camera"
+msgstr "无相机"
+
 msgid "no cloth with a controller"
 msgstr "没有带控制器的布料"
 
@@ -11036,6 +11500,12 @@ msgstr "未设置游戏安装"
 msgid "no keyframe"
 msgstr "无关键帧"
 
+msgid "no model"
+msgstr "无模型"
+
+msgid "no model file of it is in the install"
+msgstr "安装中没有它的模型文件"
+
 msgid "no picture"
 msgstr "无图片"
 
@@ -11063,6 +11533,9 @@ msgstr "不是归档"
 msgid "not in dlclist.xml: the game will not load it"
 msgstr "不在 dlclist.xml 中：游戏不会加载它"
 
+msgid "not read yet"
+msgstr "尚未读取"
+
 msgid "not set up"
 msgstr "未设置"
 
@@ -11071,6 +11544,9 @@ msgstr "未声明"
 
 msgid "not there"
 msgstr "不存在"
+
+msgid "not undoable here"
+msgstr "无法在此撤消"
 
 msgid "nothing stops this build"
 msgstr "没有任何内容会使此构建停止"
@@ -11083,6 +11559,9 @@ msgstr "现在"
 
 msgid "number"
 msgstr "编号"
+
+msgid "older than the game, so it will not start"
+msgstr "比游戏旧，因此不会启动"
 
 msgid "one word or name"
 msgstr "一个词或名称"
@@ -11113,6 +11592,9 @@ msgstr "已粘贴，但被剪切的行仍留在原处"
 
 msgid "peds not read"
 msgstr "未读取 ped"
+
+msgid "preset {hash}"
+msgstr "预设 {hash}"
 
 msgid "price {cost}"
 msgstr "价格 {cost}"
@@ -11240,6 +11722,9 @@ msgstr "该字典中没有这样的剪辑"
 msgid "the document holds no image of its bytes"
 msgstr "该文档中没有其字节的映像"
 
+msgid "the document is no longer open"
+msgstr "该文档已不再打开"
+
 msgid "the duplicates"
 msgstr "重复项"
 
@@ -11303,6 +11788,9 @@ msgstr "项目中没有内容 `{ghost}`"
 msgid "the read stopped"
 msgstr "读取已停止"
 
+msgid "the reading of the cutscene's files stopped"
+msgstr "过场动画文件的读取已停止"
+
 msgid "the resource name"
 msgstr "资源名称"
 
@@ -11326,6 +11814,9 @@ msgstr "{job} 的 {noun}"
 
 msgid "the {ped} ped"
 msgstr "{ped} ped"
+
+msgid "this document is not a cutscene"
+msgstr "此文档不是过场动画"
 
 msgid "this run stands in for the registry, so it changes no association"
 msgstr "此次运行以替身代替注册表，因此不会更改任何关联"
@@ -11457,6 +11948,11 @@ msgid "{count} build"
 msgid_plural "{count} builds"
 msgstr[0] "{count} 个构建"
 msgstr[1] "{count} 个构建"
+
+msgid "{count} camera cut"
+msgid_plural "{count} camera cuts"
+msgstr[0] "{count} 次镜头切换"
+msgstr[1] "{count} 次镜头切换"
 
 msgid "{count} cloth entries"
 msgstr "{count} 个布料条目"
@@ -11590,6 +12086,11 @@ msgid_plural "{count} kinds of file this build wrote were not seen loading in GT
 msgstr[0] "此构建写入的文件中有 {count} 种尚未在 GTA V {edition} 中被看到加载：{kinds}"
 msgstr[1] "此构建写入的文件中有 {count} 种尚未在 GTA V {edition} 中被看到加载：{kinds}"
 
+msgid "{count} kit the outfit names is in no catalogue read"
+msgid_plural "{count} kits the outfit names are in no catalogue read"
+msgstr[0] "套装指定的 {count} 个套件不在任何已读取的目录中"
+msgstr[1] "套装指定的 {count} 个套件不在任何已读取的目录中"
+
 msgid "{count} map set"
 msgid_plural "{count} map sets"
 msgstr[0] "{count} 个地图集合"
@@ -11603,10 +12104,20 @@ msgid_plural "{count} other elements"
 msgstr[0] "{count} 个其他元素"
 msgstr[1] "{count} 个其他元素"
 
+msgid "{count} outfit or kit"
+msgid_plural "{count} outfits and kits"
+msgstr[0] "{count} 个套装和套件"
+msgstr[1] "{count} 个套装和套件"
+
 msgid "{count} pack check"
 msgid_plural "{count} pack checks"
 msgstr[0] "{count} 项包检查"
 msgstr[1] "{count} 项包检查"
+
+msgid "{count} part drawn"
+msgid_plural "{count} parts drawn"
+msgstr[0] "已绘制 {count} 个部件"
+msgstr[1] "已绘制 {count} 个部件"
 
 msgid "{count} particle file"
 msgid_plural "{count} particle files"
@@ -11654,6 +12165,11 @@ msgstr[1] "{count} 个房间"
 msgid "{count} samples · {point_count} cloud points · {count_2} bone tags"
 msgstr "{count} 个采样 · {point_count} 个云点 · {count_2} 个骨骼标签"
 
+msgid "{count} section"
+msgid_plural "{count} sections"
+msgstr[0] "{count} 段"
+msgstr[1] "{count} 段"
+
 msgid "{count} selected rows"
 msgstr "已选择 {count} 行"
 
@@ -11661,6 +12177,11 @@ msgid "{count} shop entry read from a shop's own metadata point at no garment of
 msgid_plural "{count} shop entries read from a shop's own metadata point at no garment of the pack: kept as stated and written back"
 msgstr[0] "从商店自身元数据读取的 {count} 个商店条目没有指向该包的任何服装：按声明保留并写回"
 msgstr[1] "从商店自身元数据读取的 {count} 个商店条目没有指向该包的任何服装：按声明保留并写回"
+
+msgid "{count} shot"
+msgid_plural "{count} shots"
+msgstr[0] "{count} 个镜头"
+msgstr[1] "{count} 个镜头"
 
 msgid "{count} source"
 msgid_plural "{count} sources"
@@ -11780,6 +12301,9 @@ msgstr "{file_name} 位于“文件”中\n\n从中打开一个文件，即可�
 msgid "{file_name} is open in a tab; close it before moving the mod holding it"
 msgstr "{file_name} 已在标签页中打开；先关闭它，再移动包含它的 mod"
 
+msgid "{file_name} is open in a tab; close it first"
+msgstr "{file_name} 已在标签页中打开；请先关闭它"
+
 msgid "{files} added to the project"
 msgstr "已向项目添加 {files}"
 
@@ -11800,6 +12324,15 @@ msgstr "{files} 已就绪，可供选择器使用"
 
 msgid "{file} changed since: take back the changes made after this one first"
 msgstr "{file} 在此之后已被更改：先撤回此项之后所做的更改"
+
+msgid "{file} does not read"
+msgstr "{file} 无法读取"
+
+msgid "{file} does not read back as a GTA VI archive: {reason}"
+msgstr "{file} 无法作为 GTA VI 归档读回：{reason}"
+
+msgid "{file} does not read: {e}"
+msgstr "{file} 无法读取：{e}"
 
 msgid "{file} exists, and a copy is written only to a new file"
 msgstr "{file} 已存在，副本只会写入新文件"
@@ -11825,17 +12358,41 @@ msgstr "{file} 已存在"
 msgid "{file} cannot be read"
 msgstr "无法读取 {file}"
 
+msgid "{file} holds no mesh"
+msgstr "{file} 不包含网格"
+
 msgid "{file} holds no skeleton"
 msgstr "{file} 不含任何骨架"
+
+msgid "{file} is not a clip dictionary"
+msgstr "{file} 不是剪辑字典"
 
 msgid "{file} is not in the install"
 msgstr "{file} 不在游戏安装中"
 
+msgid "{file} is rebuilt with a new table, whose signature the game checks unless the mod loader turns that check off. The original is kept in the install's journal, and History puts it back."
+msgstr "{file} 会用新表重建，除非 mod 加载器关闭该检查，否则游戏会检查表的签名。原文件保留在安装的写入日志中，可在“历史记录”中恢复。"
+
+msgid "{file} is saved in place as a rebuilt archive, which the game loads only through OpenRage's mod loader. The original is kept in the install's journal, and History puts it back."
+msgstr "{file} 已作为重建的归档原地保存，游戏只能通过 OpenRage 的 mod 加载器加载它。原文件保留在安装的写入日志中，可在“历史记录”中恢复。"
+
 msgid "{file} is there already, and a template is never written over a file"
 msgstr "{file} 已在那里，而模板绝不会覆盖已有文件"
 
+msgid "{file} was saved in place but the tree could not read it again: close it and open it again before editing further."
+msgstr "{file} 已原地保存，但树无法再次读取它：继续编辑前请关闭并重新打开它。"
+
 msgid "{file} was saved in {folder} (content {module}) and was not put in: {why}"
 msgstr "{file} 已保存在 {folder}（内容 {module}）中，但未放入：{why}"
+
+msgid "{file}: Ultimate ASI Loader"
+msgstr "{file}：Ultimate ASI Loader"
+
+msgid "{file}: an ASI loader"
+msgstr "{file}：ASI 加载器"
+
+msgid "{file}: names no .asi file, so it is not an ASI loader"
+msgstr "{file}：未指定任何 .asi 文件，因此不是 ASI 加载器"
 
 msgid "{file}: the model the game shows in place of the garment's"
 msgstr "{file}：游戏用来代替该服装模型显示的模型"
@@ -11939,6 +12496,12 @@ msgstr "{icon} 聚焦"
 msgid "{icon} Group"
 msgstr "{icon} 分组"
 
+msgid "{icon} History"
+msgstr "{icon} 历史记录"
+
+msgid "{icon} Install…"
+msgstr "{icon} 安装…"
+
 msgid "{icon} Jobs"
 msgstr "{icon} 任务"
 
@@ -11983,6 +12546,9 @@ msgstr "{icon} 搜索所有归档"
 
 msgid "{icon} This pack could not be read"
 msgstr "{icon} 无法读取此包"
+
+msgid "{icon} Undo"
+msgstr "{icon} 撤消"
 
 msgid "{icon} a second build wrote different bytes"
 msgstr "{icon} 第二次构建写入了不同的字节"
@@ -12272,6 +12838,9 @@ msgstr "{name}：绘制已停止"
 msgid "{name}: {files} file(s) move"
 msgstr "{name}：{files} 个文件将移动"
 
+msgid "{name}: {seconds} s, play list {playlist} of {playlists}"
+msgstr "{name}：{seconds} 秒，播放列表 {playlist}/{playlists}"
+
 msgid "{name}: {triangles} triangles, {vertices} vertices"
 msgstr "{name}：{triangles} 个三角形，{vertices} 个顶点"
 
@@ -12389,6 +12958,9 @@ msgstr "已读取 {read} 个文件  {item}"
 msgid "{read} of {total} files  {item}"
 msgstr "{read} / {total} 个文件  {item}"
 
+msgid "{records} record(s) from {sources} file(s), {carried} carried unchanged"
+msgstr "来自 {sources} 个文件的 {records} 条记录，{carried} 条原样沿用"
+
 msgid "{reloaded}, and {count} is a kind of file OpenRage cannot open"
 msgid_plural "{reloaded}, and {count} are a kind of file OpenRage cannot open"
 msgstr[0] "{reloaded}，另有 {count} 个文件的类型是 OpenRage 无法打开的"
@@ -12445,6 +13017,9 @@ msgstr "{shown} 以及另外 {more} 项"
 msgid "{shown} is too big to be a template ({size} bytes)"
 msgstr "{shown} 太大，无法用作模板（{size} 字节）"
 
+msgid "{shown} of {all} cutscenes"
+msgstr "{all} 个过场动画中的 {shown} 个"
+
 msgid "{shown} of {total} loaded files match"
 msgstr "已加载的 {total} 个文件中有 {shown} 个匹配"
 
@@ -12459,6 +13034,9 @@ msgstr "此文件夹中共 {size}"
 
 msgid "{size} is too much to drag; use Extract… instead"
 msgstr "{size} 太大，无法拖动；改用“提取…”"
+
+msgid "{size} of {size_2} downloaded"
+msgstr "已下载 {size}/{size_2}"
 
 msgid "{size} written of {size_2} in the folder"
 msgstr "已写入 {size}，文件夹中共 {size_2}"
@@ -12489,6 +13067,9 @@ msgstr "{texture} 不含任何纹理"
 
 msgid "{texture} leaves the pack"
 msgstr "{texture} 将移出该包"
+
+msgid "{time} s · section {section} of {sections}"
+msgstr "{time} 秒 · 第 {section} 段，共 {sections} 段"
 
 msgid "{title} has no folders"
 msgstr "{title} 没有文件夹"
@@ -12734,6 +13315,9 @@ msgstr "{folder} 是 {title}。其归档没有 OpenRage 能读取的名称，因
 
 msgid "GTA VI Texture Pack"
 msgstr "GTA VI 纹理包"
+
+msgid "GTA VI cutscenes"
+msgstr "GTA VI 过场动画"
 
 msgid "TTPF — a GTA VI texture pack, listed and viewed one texture at a time; a texture is replaced from an image and the pack saved"
 msgstr "TTPF — GTA VI 纹理包，一次列出并查看一张纹理；可用图像替换纹理并保存该包"
@@ -13078,6 +13662,9 @@ msgstr "此归档的结束位置未知：文件在 {at} 处结束，之前没有
 msgid "It is nested in {file} at {at}, and the offsets below are that file's."
 msgstr "它嵌套在 {file} 的 {at} 处，下面的偏移量均属于该文件。"
 
+msgid "Scan"
+msgstr "扫描"
+
 msgid "Scanned to {at}; the scan ends at this archive's names."
 msgstr "已扫描至 {at}；扫描止于此归档的名称。"
 
@@ -13157,6 +13744,9 @@ msgstr "单击以只读方式打开其字节。"
 
 msgid "Shown as bytes"
 msgstr "以字节显示"
+
+msgid "Writes the edits to a new file, a patched copy whose table is byte-identical where every edit fits its entry's chunks, so its signature still matches; else a rebuilt archive, which the question says before the file dialog."
+msgstr "将编辑写入新文件：若每项编辑都能放入其条目的块，则为表逐字节相同的修补副本，签名仍然匹配；否则为重建的归档，会在文件对话框之前通过提问说明。"
 
 msgid "Writes this stream's Opus packets, one Ogg Opus file per stream or channel, named for its id, into a folder. Each file states a pre-skip of {skip} samples that is inferred, not stated by the file, and a multi-channel source's files leave out the packets each block repeats from the block before"
 msgstr "将此流的 Opus 数据包写入文件夹，每个流或声道一个 Ogg Opus 文件，以其标识符命名。每个文件声明了 {skip} 个采样的预跳过，该值是推断的，并非文件所声明；多声道来源的文件会省略每个块从前一块重复的数据包"
@@ -13282,6 +13872,9 @@ msgstr "该模型没有名称哈希为此 DOF 标识符的骨骼，因此它不�
 
 msgid "This track is no bone's rotation, translation or scale, the only tracks laid out, so it poses nothing."
 msgstr "此轨道不是任何骨骼的旋转、平移或缩放（目前仅这些轨道有布局），因此它不摆任何姿势。"
+
+msgid "not placed now"
+msgstr "当前未放置"
 
 msgid "not posed"
 msgstr "未摆姿"
@@ -13794,6 +14387,11 @@ msgid_plural "{count} clips"
 msgstr[0] "{count} 个剪辑"
 msgstr[1] "{count} 个剪辑"
 
+msgid "{count} clip dictionary was not read, so what it moves stays still: {why}"
+msgid_plural "{count} clip dictionaries were not read, so what they move stays still: {why}"
+msgstr[0] "{count} 个剪辑字典未能读取，因此它们驱动的对象保持静止：{why}"
+msgstr[1] "{count} 个剪辑字典未能读取，因此它们驱动的对象保持静止：{why}"
+
 msgid "{plays}; {count} entry states warp points"
 msgid_plural "{plays}; {count} entries state warp points"
 msgstr[0] "{plays}；{count} 个条目声明了变形点"
@@ -13840,6 +14438,9 @@ msgstr "类型 {other}"
 
 msgid "Indexing the GTA VI texture packs under {folder}"
 msgstr "正在为 {folder} 下的 GTA VI 纹理包建立索引"
+
+msgid "Indexing the install"
+msgstr "正在为安装建立索引"
 
 msgid "array of {count} slice"
 msgid_plural "array of {count} slices"
@@ -13942,6 +14543,9 @@ msgstr "此单元所来自归档的扫描未打开，或未找到任何导航单
 
 msgid "Finding a GTA VI cell's neighbours in its scan"
 msgstr "正在其扫描中查找 GTA VI 单元的相邻单元"
+
+msgid "Finding the cutscene's files…"
+msgstr "正在查找过场动画的文件…"
 
 msgid "GTA VI neighbouring cells"
 msgstr "GTA VI 相邻单元"
@@ -14298,6 +14902,9 @@ msgstr "基本体 {index} 的材质"
 msgid "Edit the physics"
 msgstr "编辑物理"
 
+msgid "The check failed: {why}"
+msgstr "检查失败：{why}"
+
 msgid "The children the composite lists weigh what the archetype weighs, so a change to one changes the other; nothing moves, and Save As writes the body as a loose resource."
 msgstr "复合体所列出的子项的重量等于原型的重量，因此改动其中一个会改变另一个；不会有任何移动，“另存为”会将数据体写成独立资源。"
 
@@ -14637,6 +15244,11 @@ msgstr[1] "0x58 处有 {count} 对组，同 GTA V 的自碰撞对。"
 
 msgid "Its group pairs at 0x58 are not read: {why}"
 msgstr "未能读取其 0x58 处的组对：{why}"
+
+msgid "{count} light on: {names}"
+msgid_plural "{count} lights on: {names}"
+msgstr[0] "{count} 盏灯已打开：{names}"
+msgstr[1] "{count} 盏灯已打开：{names}"
 
 msgid "{count} link of two groups at 0x50, with a value whose meaning is not known."
 msgid_plural "{count} links of two groups at 0x50, each with a value whose meaning is not known."
@@ -15121,6 +15733,9 @@ msgstr "无法保留名称：本次运行没有配置文件夹"
 msgid "Harvesting the names the GTA VI archives under {folder} spell"
 msgstr "正在收集 {folder} 下 GTA VI 归档中写明的名称"
 
+msgid "Open a GTA VI build to put characters together from its outfit kits."
+msgstr "打开一个 GTA VI 构建，即可用其套装套件组合角色。"
+
 msgid "Open a GTA VI folder first: its archives are what the names are harvested from"
 msgstr "请先打开 GTA VI 文件夹：名称是从其归档中收集的"
 
@@ -15593,6 +16208,9 @@ msgstr "视图用十五位表示边另一侧的多边形，因此指向多边形
 msgid "Index and time table at root 0x60"
 msgstr "根 0x60 处的索引和时间表"
 
+msgid "Indexed {when}: {records} record(s), {size}"
+msgstr "索引于 {when}：{records} 条记录，{size}"
+
 msgid "The table root 0x60 points at does not read: {why}"
 msgstr "根 0x60 指向的表无法读取：{why}"
 
@@ -15854,6 +16472,9 @@ msgstr "处于状态的时间 > {seconds} 秒"
 msgid "time in state < {seconds} s"
 msgstr "处于状态的时间 < {seconds} 秒"
 
+msgid "tint {tint}"
+msgstr "色调 {tint}"
+
 msgid "{kind}: {test}, flag 1"
 msgstr "{kind}：{test}，标志 1"
 
@@ -15907,6 +16528,9 @@ msgstr "无法读取 GTA VI 存档：{e}"
 
 msgid "Code block {id}"
 msgstr "代码块 {id}"
+
+msgid "Script Hook V {version}, game {game}: {says}"
+msgstr "Script Hook V {version}，游戏 {game}：{says}"
 
 msgid "Script block {id}"
 msgstr "脚本块 {id}"
@@ -16900,6 +17524,9 @@ msgstr[1] "{count} 个键值对"
 msgid "Set the GTA VI folder in Settings ▸ Games to fly through its world"
 msgstr "在“设置 ▸ 游戏”中设置 GTA VI 文件夹，即可漫游其世界"
 
+msgid "Set the GTA VI folder in Settings ▸ Games to list its cutscenes"
+msgstr "在 设置 ▸ 游戏 中设置 GTA VI 文件夹以列出其过场动画"
+
 msgid "The GTA VI world, flown through"
 msgstr "GTA VI 世界漫游"
 
@@ -16927,6 +17554,9 @@ msgstr "显卡上有 {models} 个模型（{megabytes} MB），{waiting} 个在�
 msgid "Camera position {axis}, in metres"
 msgstr "相机位置 {axis}，单位为米"
 
+msgid "Camera shots"
+msgstr "镜头"
+
 msgid "Speed (m/s)"
 msgstr "速度（m/s）"
 
@@ -16947,6 +17577,9 @@ msgstr "重新读取注册文档和关卡的每个地图，并保留此索引以
 
 msgid "Mount"
 msgstr "挂载"
+
+msgid "Mounting the install…"
+msgstr "正在挂载安装…"
 
 msgid "The registration documents and the level's maps are being read"
 msgstr "正在读取注册文档和关卡的地图"
@@ -17160,6 +17793,9 @@ msgstr "只有从 GTA VI 归档打开的文档才会保存到该归档的副本�
 
 msgid "Cannot save into a copy of the archive: {reason}"
 msgstr "无法保存到归档的副本：{reason}"
+
+msgid "Cannot save {file} in place: {reason}"
+msgstr "无法原地保存 {file}：{reason}"
 
 msgid "{file} is a new archive the same as the one it was read from: the edit writes the bytes the entry holds."
 msgstr "{file} 是一个与读取来源相同的新归档：修改写入的是条目原有的字节。"
@@ -17655,6 +18291,9 @@ msgstr "其作用域未指明任何纹理字典"
 msgid "A dictionary of its chain does not read"
 msgstr "其链上的某个字典无法读取"
 
+msgid "The install folder cannot be written: download the update from the release page."
+msgstr "无法写入安装文件夹：请从发布页面下载更新。"
+
 msgid "The install lacks a dictionary of its chain"
 msgstr "安装中缺少其链上的某个字典"
 
@@ -17894,6 +18533,9 @@ msgid_plural "cut {count} samples off its end to the stream's own length"
 msgstr[0] "从末尾截去 {count} 个采样，以符合流自身的长度"
 msgstr[1] "从末尾截去 {count} 个采样，以符合流自身的长度"
 
+msgid "cut {name}"
+msgstr "镜头切换 {name}"
+
 msgid "padded with {count} sample of silence to the stream's own length"
 msgid_plural "padded with {count} samples of silence to the stream's own length"
 msgstr[0] "以 {count} 个静音采样补足到流自身的长度"
@@ -17978,6 +18620,9 @@ msgstr "正在制作模组包 {name}"
 
 msgid "{done} of {total}"
 msgstr "{total} 中的 {done}"
+
+msgid "{done} of {total} file(s), {records} record(s)"
+msgstr "{done}/{total} 个文件，{records} 条记录"
 
 msgid "{folder} holds a mod package of {count} row: its new body and a mod.json naming its archive and row. Nothing in the game folder is written."
 msgid_plural "{folder} holds a mod package of {count} rows: their new bodies and a mod.json naming each one's archive and row. Nothing in the game folder is written."
@@ -18152,6 +18797,9 @@ msgstr "牵引力"
 
 msgid "Low-speed traction loss"
 msgstr "低速牵引力损失"
+
+msgid "Vehicle"
+msgstr "车辆"
 
 msgid "Vehicle body"
 msgstr "车身"
@@ -18471,6 +19119,9 @@ msgstr "玩家所在道路的密度上升"
 msgid "Density fall on other roads"
 msgstr "其他道路的密度下降"
 
+msgid "Update now"
+msgstr "立即更新"
+
 msgid "Update rate"
 msgstr "更新频率"
 
@@ -18788,6 +19439,9 @@ msgstr "存放归档新副本的文件夹"
 
 msgid "Searching; the job list shows how far."
 msgstr "正在搜索；任务列表会显示进度。"
+
+msgid "Searching…"
+msgstr "正在搜索…"
 
 msgid "{keys} keys found for {query} in {tables} text tables under {folder}; {refused} tables or archives were not read."
 msgstr "在 {folder} 下的 {tables} 个文本表中为 {query} 找到 {keys} 个键；有 {refused} 个表或归档未能读取。"
@@ -19251,6 +19905,9 @@ msgstr "无法读取该世界的一个文件"
 
 msgid "A file of the world does not read"
 msgstr "该世界的一个文件无法读取"
+
+msgid "The row of the kit's palette this tint picks; 255 picks none"
+msgstr "此色调选取的套件调色板行；255 表示不选取"
 
 msgid "The rows of the world's index do not link"
 msgstr "该世界索引的各行无法关联"

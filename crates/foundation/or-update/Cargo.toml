@@ -1,0 +1,29 @@
+[package]
+name = "or-update"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "OpenRage's own releases: the newest on GitHub, this system's package, its checksum, and an install's files replaced"
+
+[dependencies]
+# A release as the GitHub API answers it.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+# The stop and the progress of a download, as every long job carries them.
+or-job.workspace = true
+# The releases asked of GitHub and the package downloaded, only when asked.
+ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
+# A release's tag against this build's version.
+semver = "1"
+# A package's checksum.
+sha2.workspace = true
+# The Windows package unpacked.
+zip = { workspace = true, features = ["deflate-flate2"] }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

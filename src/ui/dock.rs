@@ -371,7 +371,11 @@ fn layout_for(ws: Workspace) -> DockState<Tab> {
     match ws {
         // The gallery beside the view it feeds, so picking a dictionary's
         // tile shows it without switching anything.
-        Workspace::Model => [center, _] = surface.split_right(center, 0.72, vec![Tab::GALLERY]),
+        // A GTA VI character is put together beside the view that draws it.
+        Workspace::Model => {
+            [center, _] =
+                surface.split_right(center, 0.72, vec![Tab::GALLERY, Tab(ids::CHARACTERS)]);
+        }
         Workspace::Texture => {
             [center, _] = surface.split_right(center, 0.5, vec![Tab::TEXTURE_PREVIEW]);
         }
@@ -394,7 +398,8 @@ fn world_layout() -> DockState<Tab> {
     let mut state = DockState::new(center_tabs(Workspace::World));
     let surface = state.main_surface_mut();
     // ⚠ The panel says how the index's build stands itself: a pane of jobs under the view took a quarter of it for a line.
-    let beside = vec![Tab::WORLD, Tab::JOBS, Tab::LOG];
+    let cutscenes = Tab(crate::ui::panels::gta6_cutscenes::ID);
+    let beside = vec![Tab::WORLD, cutscenes, Tab::JOBS, Tab::LOG];
     let [center, _] = surface.split_right(NodeIndex::root(), 0.78, beside);
     state.set_focused_node_and_surface(egui_dock::NodePath {
         surface: egui_dock::SurfaceIndex::main(),

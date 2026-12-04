@@ -293,6 +293,7 @@ mod tests {
                 "state/clip_regions.rs",
                 "state/compare/archive.rs",
                 "state/compare/mod.rs",
+                "state/cutscene/load.rs",
                 "state/dependencies.rs",
                 "state/expander.rs",
                 "state/extract_job.rs",

@@ -29,6 +29,8 @@ serde_json.workspace = true
 dirs.workspace = true
 # `natives::download_natives` fetches the natives lists, only when asked and only behind `download-natives`.
 ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
+# The texts a search index keeps, deflated.
+flate2.workspace = true
 
 # Steam and the Rockstar launcher name an install in the registry.
 [target.'cfg(windows)'.dependencies]

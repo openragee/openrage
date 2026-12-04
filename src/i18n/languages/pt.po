@@ -31,6 +31,9 @@ msgstr "Um arquivo de partículas é exibido na tela Partículas"
 msgid "A scale is two numbers: one for X and Y together and one for Z. A turn is read as degrees about X, then Y, then Z"
 msgstr "Uma escala consiste em dois números: um para X e Y juntos e outro para Z. Uma rotação é lida em graus em torno de X, depois Y e depois Z"
 
+msgid "A scene states no place in the world: a mission sets it down, so the view does"
+msgstr "Uma cena não indica nenhum lugar no mundo: uma missão a posiciona, então a vista faz isso"
+
 msgid "A weapon is shown on the Weapons screen"
 msgstr "Uma arma é exibida na tela Armas"
 
@@ -136,6 +139,9 @@ msgstr "Mira e precisão"
 msgid "Also list the engine's bookkeeping: the words it fills in at run time, counts, reference counts, padding, addresses, binary format codes and vertex strides."
 msgstr "Listar também o controle interno da engine: as palavras que ela preenche em tempo de execução, contagens, contagens de referência, preenchimento, endereços, códigos de formato binário e strides de vértice."
 
+msgid "Also write each binary metadata file as XML and index it. Slow, and the index grows."
+msgstr "Gravar também cada arquivo de metadados binário como XML e indexá-lo. É lento, e o índice cresce."
+
 msgid "An empty map pack, with the Map screen to fill it."
 msgstr "Um pack de mapas vazio, com a tela Mapa para preenchê-lo."
 
@@ -166,6 +172,9 @@ msgstr "Arquétipo {index} de {file}"
 msgid "Archetype {text}"
 msgstr "Arquétipo {text}"
 
+msgid "Assemble"
+msgstr "Montar"
+
 msgid "Assembled weapon"
 msgstr "Arma montada"
 
@@ -181,6 +190,9 @@ msgstr "Máximo da caixa"
 msgid "Box minimum"
 msgstr "Mínimo da caixa"
 
+msgid "Camera cuts"
+msgstr "Cortes de câmera"
+
 msgid "Cameras"
 msgstr "Câmeras"
 
@@ -189,6 +201,9 @@ msgstr "Caixa de um arquétipo alterada"
 
 msgid "Changed {name}"
 msgstr "{name} alterado"
+
+msgid "Character"
+msgstr "Personagem"
 
 msgid "Clear sky"
 msgstr "Céu limpo"
@@ -210,6 +225,9 @@ msgstr "Componentes e onde eles se fixam"
 
 msgid "Controller feedback"
 msgstr "Feedback do controle"
+
+msgid "Covered"
+msgstr "Coberto"
 
 msgid "Curves"
 msgstr "Curvas"
@@ -445,6 +463,12 @@ msgstr "Importa para as partículas os arquivos .ypt escolhidos: cada um se torn
 msgid "Imports into the weapons the models, textures and weapon files you pick: each game file is decompiled into a source of the pack, the weapons a weapon file defines join the pack, and a model or a texture goes to the weapon whose file names it. Dropping them on the Weapons screen does the same"
 msgstr "Importa para as armas os modelos, texturas e arquivos de armas escolhidos: cada arquivo do jogo é descompilado em uma fonte do pack, as armas que um arquivo de armas define passam a fazer parte do pack, e um modelo ou uma textura vai para a arma cujo arquivo o nomeia. Soltá-los na tela Armas tem o mesmo efeito"
 
+msgid "Include pre-releases"
+msgstr "Incluir pré-lançamentos"
+
+msgid "Index"
+msgstr "Índice"
+
 msgid "Interior"
 msgstr "Interior"
 
@@ -459,6 +483,12 @@ msgstr "O cabeçalho e o índice ocupam {needed} bytes, e o arquivo tem só {fou
 
 msgid "Keep the entity on the ground while it moves"
 msgstr "Manter a entidade no solo enquanto ela se move"
+
+msgid "Keep the kits, by their hashes, in the configuration folder"
+msgstr "Guardar os kits, por seus hashes, na pasta de configuração"
+
+msgid "Keep the signature instead (patched copy, where the edit fits)…"
+msgstr "Manter a assinatura em vez disso (cópia corrigida, onde a edição couber)…"
 
 msgid "Level of detail"
 msgstr "Nível de detalhe"
@@ -532,6 +562,9 @@ msgstr "Próximo quadro (Seta para a direita)"
 msgid "No .ypt file was found among those dropped"
 msgstr "Nenhum arquivo .ypt foi encontrado entre os arquivos soltos"
 
+msgid "No ASI loader is beside the game, so no plugin is started."
+msgstr "Não há nenhum loader ASI ao lado do jogo, então nenhum plugin é iniciado."
+
 msgid "No change to a map has been made to take back"
 msgstr "Nenhuma alteração em um mapa foi feita para desfazer"
 
@@ -543,6 +576,12 @@ msgstr "Nenhuma alteração em uma arma foi feita para desfazer"
 
 msgid "No change to a weapon has been taken back to make again"
 msgstr "Nenhuma alteração em uma arma foi desfeita para refazer"
+
+msgid "No character is shown"
+msgstr "Nenhum personagem é mostrado"
+
+msgid "No cutscene was found: the story packs' cinematic folders are not named"
+msgstr "Nenhuma cutscene encontrada: as pastas cinemáticas dos pacotes da história não têm nome"
 
 msgid "No effect is called like that"
 msgstr "Nenhum efeito tem esse nome"
@@ -570,6 +609,9 @@ msgstr "Nenhuma parte em {bone}"
 
 msgid "No particle effects in this project"
 msgstr "Nenhum efeito de partículas neste projeto"
+
+msgid "No ped catalogue was found in this build"
+msgstr "Nenhum catálogo de peds foi encontrado neste build"
 
 msgid "No type file of this set declares it: its box is drawn one metre wide"
 msgstr "Nenhum arquivo de tipos deste conjunto o declara: sua caixa é desenhada com um metro de largura"
@@ -606,6 +648,9 @@ msgstr "Deslocada para o sul"
 
 msgid "Nudged west"
 msgstr "Deslocada para o oeste"
+
+msgid "On macOS, download the .dmg from the release page and replace the app."
+msgstr "No macOS, baixe o .dmg na página da versão e substitua o aplicativo."
 
 msgid "On the ground"
 msgstr "No solo"
@@ -685,11 +730,17 @@ msgstr "Planta do conjunto de mapas, vista de cima"
 msgid "Play (Space)"
 msgstr "Reproduzir (Espaço)"
 
+msgid "Play cutscene"
+msgstr "Reproduzir cutscene"
+
 msgid "Playback rate"
 msgstr "Velocidade de reprodução"
 
 msgid "Playback speed multiplier"
 msgstr "Multiplicador de velocidade de reprodução"
+
+msgid "Plays its cast, its camera and its cuts, read from the active install"
+msgstr "Reproduz o elenco, a câmera e os cortes, lidos da instalação ativa"
 
 msgid "Polygon {polygon} is not changed while the bodies of the neighbouring cells {cells} are not open and the archive's table is searched for them: a cell the table holds no navigation row of has no special link into this one. Try again once the search ends."
 msgstr "O polígono {polygon} não é alterado enquanto os corpos das células vizinhas {cells} não estiverem abertos e a tabela do archive estiver sendo pesquisada em busca deles: uma célula de que a tabela não tem nenhuma linha de navegação não tem nenhuma ligação especial para esta. Tente novamente quando a pesquisa terminar."
@@ -724,6 +775,9 @@ msgstr "Somente leitura"
 msgid "Read-only: {reason}"
 msgstr "Somente leitura: {reason}"
 
+msgid "Reading the build's ped catalogues and models…"
+msgstr "Lendo os catálogos de peds e os modelos do build…"
+
 msgid "Reading the effects…"
 msgstr "Lendo os efeitos…"
 
@@ -753,6 +807,9 @@ msgstr "Remover entidade"
 
 msgid "Remove weapon"
 msgstr "Remover arma"
+
+msgid "Remove {name}"
+msgstr "Remover {name}"
 
 msgid "Removed archetype {index}"
 msgstr "Arquétipo {index} removido"
@@ -820,6 +877,12 @@ msgstr "Cena"
 msgid "Scene of the map set"
 msgstr "Cena do conjunto de mapas"
 
+msgid "Scene origin"
+msgstr "Origem da cena"
+
+msgid "Scenes its sections play and that were not found: {names}"
+msgstr "Cenas que suas seções reproduzem e que não foram encontradas: {names}"
+
 msgid "Select a weapon on the Weapons screen first"
 msgstr "Selecione primeiro uma arma na tela Armas"
 
@@ -859,14 +922,23 @@ msgstr "Entidade {index} definida"
 msgid "Shader instance"
 msgstr "Instância de shader"
 
+msgid "Shot {shot} of {shots}: {camera}"
+msgstr "Plano {shot} de {shots}: {camera}"
+
 msgid "Show internals"
 msgstr "Mostrar detalhes internos"
 
 msgid "Show the behaviour keyframe editor"
 msgstr "Mostrar o editor de keyframes de comportamento"
 
+msgid "Show the cutscene"
+msgstr "Mostrar a cutscene"
+
 msgid "Show the entities of the levels of detail below the full one"
 msgstr "Mostrar as entidades dos níveis de detalhe abaixo do completo"
+
+msgid "Show the update"
+msgstr "Mostrar a atualização"
 
 msgid "Shown as"
 msgstr "Exibido como"
@@ -882,6 +954,9 @@ msgstr "Apoiar no solo"
 
 msgid "Start offset for this pinned effect"
 msgstr "Deslocamento inicial deste efeito fixado"
+
+msgid "Starting…"
+msgstr "Iniciando…"
 
 msgid "Stood entity {index} on the ground"
 msgstr "Entidade {index} apoiada no solo"
@@ -918,6 +993,9 @@ msgstr "Os modelos não contêm malhas para desenhar"
 
 msgid "The particle files of this pack hold no effect yet"
 msgstr "Os arquivos de partículas deste pack ainda não contêm nenhum efeito"
+
+msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
+msgstr "As peças são desenhadas na pose de bind: um clipe é reproduzido só no modelo âncora."
 
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "O projeto não contém mapas: Projeto ▸ Adicionar um pack de mapas… adiciona alguns"
@@ -976,6 +1054,9 @@ msgstr "Este YPT não tem dicionário de texturas incorporado"
 msgid "This emitter rule has no such domain"
 msgstr "Esta regra de emissor não tem esse domínio"
 
+msgid "This executable is not where a release package puts it: download the update from the release page."
+msgstr "Este executável não está onde um pacote da versão o coloca: baixe a atualização na página da versão."
+
 msgid "This set has no map file to add an entity to: add a .ymap first"
 msgstr "Este conjunto não tem arquivo de mapa para adicionar uma entidade: adicione um .ymap primeiro"
 
@@ -987,6 +1068,9 @@ msgstr "Este conjunto não posiciona nada para fazer outra cópia: adicione um a
 
 msgid "This set places nothing yet"
 msgstr "Este conjunto ainda não posiciona nada"
+
+msgid "Time-cycle modifiers: {names}"
+msgstr "Modificadores de timecycle: {names}"
 
 msgid "Timeline available when a particle effect (.ypt) document is active"
 msgstr "Linha do tempo disponível quando um documento de efeito de partículas (.ypt) está ativo"
@@ -1020,6 +1104,9 @@ msgstr "Rotações"
 
 msgid "Undid: {what}"
 msgstr "Desfeito: {what}"
+
+msgid "Undo back to here"
+msgstr "Desfazer até aqui"
 
 msgid "Undo map change"
 msgstr "Desfazer alteração do mapa"
@@ -1624,6 +1711,9 @@ msgstr "AES (comercial)"
 msgid "AES key only"
 msgstr "Somente chave AES"
 
+msgid "ASI plugins"
+msgstr "Plugins ASI"
+
 msgid "ASI plugins, loaders and scripts."
 msgstr "Plugins ASI, loaders e scripts."
 
@@ -1773,6 +1863,9 @@ msgstr "Adicionar ao pack a peça de roupa que um pacote contém (Empacotar peç
 
 msgid "Add the next texture letter with no file, as an empty place holds a drawable number: the game counts it, the textures after it keep their letters, and a texture you add later can take it"
 msgstr "Adicionar a próxima letra de textura sem arquivo, como uma vaga vazia guarda um número de drawable: o jogo a conta, as texturas depois dela mantêm suas letras, e uma textura que você adicionar depois pode ocupá-la"
+
+msgid "Add the outfit or kit picked to the character"
+msgstr "Adicionar o outfit ou kit escolhido ao personagem"
 
 msgid "Add the selected garment to the outfit"
 msgstr "Adicionar a peça de roupa selecionada ao outfit"
@@ -2140,6 +2233,9 @@ msgstr "Como o template indica"
 msgid "As worn"
 msgstr "Como vestido"
 
+msgid "Ask GitHub once a day whether a newer release is published, and say so in a banner. Nothing is downloaded until you press Update now."
+msgstr "Perguntar ao GitHub uma vez por dia se uma versão mais nova foi publicada, e avisar em um banner. Nada é baixado até você pressionar Atualizar agora."
+
 msgid "Ask again"
 msgstr "Perguntar novamente"
 
@@ -2283,6 +2379,9 @@ msgstr "{action} atribuído a {shortcuts}."
 
 msgid "Bound {new_action} to {shortcuts}; {existing} is now unbound."
 msgstr "{new_action} atribuído a {shortcuts}; {existing} agora está sem atalho."
+
+msgid "Bring the character's tab to the front of the viewport"
+msgstr "Trazer a aba do personagem para a frente do viewport"
 
 msgid "Browse"
 msgstr "Procurar"
@@ -2464,6 +2563,9 @@ msgstr "Não é possível salvar: {reason}"
 msgid "Case sensitive. Hex is always exact."
 msgstr "Diferencia maiúsculas de minúsculas. Hex é sempre exato."
 
+msgid "Cast"
+msgstr "Elenco"
+
 msgid "Cast the sun's shadow of the ped on itself, as the game's passes draw it"
 msgstr "Projetar a sombra do sol do ped sobre ele mesmo, como os passes do jogo a desenham"
 
@@ -2593,8 +2695,14 @@ msgstr "Verificar antes de compartilhar…"
 msgid "Check failed"
 msgstr "Falha na verificação"
 
+msgid "Check for updates"
+msgstr "Verificar atualizações"
+
 msgid "Check mesh"
 msgstr "Verificar malha"
+
+msgid "Check now"
+msgstr "Verificar agora"
 
 msgid "Checked against the game"
 msgstr "Verificado em relação ao jogo"
@@ -2604,6 +2712,9 @@ msgstr "Verificado: {said}"
 
 msgid "Checking {source} against the game"
 msgstr "Verificando {source} em relação ao jogo"
+
+msgid "Checking…"
+msgstr "Verificando…"
 
 msgid "Checks"
 msgstr "Verificações"
@@ -2625,6 +2736,9 @@ msgstr "Escolha uma instalação de jogo antes de pesquisar nela (Configuraçõe
 
 msgid "Choose a game install to see its mods"
 msgstr "Escolha uma instalação de jogo para ver os mods dela"
+
+msgid "Choose a game install to see what OpenRage wrote into it"
+msgstr "Escolha uma instalação de jogo para ver o que o OpenRage gravou nela"
 
 msgid "Choose a game install…"
 msgstr "Escolher uma instalação de jogo…"
@@ -2716,6 +2830,9 @@ msgstr "Comandos"
 msgid "Every command run in this window, to run again or to copy as the openrage-cli line that does the same"
 msgstr "Todos os comandos executados nesta janela, para executar novamente ou copiar como a linha do openrage-cli que faz o mesmo"
 
+msgid "Every ped"
+msgstr "Todos os peds"
+
 msgid "Nothing has been run in this window yet. Each command you run is listed here, with the command line that does the same where there is one."
 msgstr "Nada foi executado nesta janela ainda. Cada comando executado é listado aqui, com a linha de comando que faz o mesmo quando houver uma."
 
@@ -2727,6 +2844,9 @@ msgstr "Executar novamente"
 
 msgid "Copy as command"
 msgstr "Copiar como comando"
+
+msgid "Copy {name} into the mods overlay"
+msgstr "Copiar {name} para o overlay de mods"
 
 msgid "That command is not offered now"
 msgstr "Esse comando não está disponível agora"
@@ -2977,6 +3097,9 @@ msgstr "Componente do componente forçado {at} da textura {letter}"
 msgid "Composite bound (container)"
 msgstr "Bound composto (contêiner)"
 
+msgid "Composition"
+msgstr "Composição"
+
 msgid "Compression"
 msgstr "Compressão"
 
@@ -3060,6 +3183,9 @@ msgstr "Copiar `OpenRage <version> (target: <game>)` para a área de transferên
 
 msgid "Copy `{source}`: {e}"
 msgstr "Cópia de `{source}`: {e}"
+
+msgid "Copy a .asi file you chose into the game folder"
+msgstr "Copiar um arquivo .asi escolhido para a pasta do jogo"
 
 msgid "Copy a file from disk into this folder or archive; an archive takes it when it is saved"
 msgstr "Copiar um arquivo do disco para esta pasta ou archive; um archive o recebe quando é salvo"
@@ -3178,6 +3304,9 @@ msgstr "Não foi possível salvar o arquivo"
 msgid "Could not write {path}: {e}"
 msgstr "Não foi possível gravar {path}: {e}"
 
+msgid "Count alpha and beta releases as newer versions too."
+msgstr "Contar também as versões alfa e beta como versões mais novas."
+
 msgid "Count types in archives…"
 msgstr "Contar tipos nos archives…"
 
@@ -3253,11 +3382,17 @@ msgstr "Ctrl"
 msgid "Cut"
 msgstr "Recortar"
 
+msgid "Cut in part"
+msgstr "Cortada em parte"
+
 msgid "Cut {file}"
 msgstr "Recortar {file}"
 
 msgid "Cuts the textures to the part the model uses."
 msgstr "Recorta as texturas na parte que o modelo usa."
+
+msgid "Cutscene camera"
+msgstr "Câmera da cutscene"
 
 msgid "DDS Texture"
 msgstr "Textura DDS"
@@ -3385,8 +3520,14 @@ msgstr "Direção"
 msgid "Disable"
 msgstr "Desabilitar"
 
+msgid "Disable mod {name}"
+msgstr "Desabilitar o mod {name}"
+
 msgid "Disable this mod?"
 msgstr "Desabilitar este mod?"
+
+msgid "Disable {name}"
+msgstr "Desabilitar {name}"
 
 msgid "Disabled"
 msgstr "Desabilitado"
@@ -3427,8 +3568,17 @@ msgstr "Não salvar descarta estas {n} alterações."
 msgid "Don't save drops this change."
 msgstr "Não salvar descarta esta alteração."
 
+msgid "Don't show this again"
+msgstr "Não mostrar novamente"
+
 msgid "Done"
 msgstr "Concluído"
+
+msgid "Done. History undoes it."
+msgstr "Concluído. O Histórico o desfaz."
+
+msgid "Download the release, check it against its checksum and replace this install's files; the Jobs list shows its progress"
+msgstr "Baixar a versão, verificá-la pelo checksum e substituir os arquivos desta instalação; a lista de Tarefas mostra o progresso"
 
 msgid "Drag the rows out again to export them."
 msgstr "Arraste as linhas para fora novamente para exportá-las."
@@ -3634,8 +3784,17 @@ msgstr "Textura vazia"
 msgid "Enable"
 msgstr "Habilitar"
 
+msgid "Enable mod {name}"
+msgstr "Habilitar o mod {name}"
+
 msgid "Enable this mod?"
 msgstr "Habilitar este mod?"
+
+msgid "Enable {name}"
+msgstr "Habilitar {name}"
+
+msgid "Enable, Disable, Install and Remove are steps History undoes."
+msgstr "Habilitar, Desabilitar, Instalar e Remover são etapas que o Histórico desfaz."
 
 msgid "Enabled"
 msgstr "Habilitado"
@@ -3727,6 +3886,9 @@ msgstr "Todas as tarefas em execução em segundo plano e as que acabaram de ter
 msgid "Every kind of file this build wrote that the acceptance sheet has a line about was seen loading in GTA V {edition}; the newest result is dated {date}"
 msgstr "Cada tipo de arquivo que este build gravou e sobre o qual a ficha de aceitação tem uma linha foi visto carregando no GTA V {edition}; o resultado mais recente é de {date}"
 
+msgid "Every kit"
+msgstr "Todos os kits"
+
 msgid "Every level of detail"
 msgstr "Todo nível de detalhe"
 
@@ -3783,6 +3945,12 @@ msgstr "Falha na exportação: {e}"
 
 msgid "Export garment files…"
 msgstr "Exportar arquivos da peça de roupa…"
+
+msgid "Export glTF"
+msgstr "Exportar glTF"
+
+msgid "Export glTF…"
+msgstr "Exportar glTF…"
 
 msgid "Export pack as a package…"
 msgstr "Exportar pack como pacote…"
@@ -4219,6 +4387,9 @@ msgstr "Enquadrar o ped"
 msgid "Frame the selected model or geometry in the viewport"
 msgstr "Enquadrar o modelo ou a geometria selecionada no viewport"
 
+msgid "Free camera"
+msgstr "Câmera livre"
+
 msgid "Freeze the drawables a build ships"
 msgstr "Congelar os drawables que um build inclui"
 
@@ -4275,6 +4446,9 @@ msgstr "Nomes do jogo"
 
 msgid "Game shader bake"
 msgstr "Pré-compilação dos shaders do jogo"
+
+msgid "Game text"
+msgstr "Texto do jogo"
 
 msgid "Game's"
 msgstr "Os do jogo"
@@ -4453,8 +4627,14 @@ msgstr "Metade do tamanho"
 msgid "Hash"
 msgstr "Hash"
 
+msgid "Hashes"
+msgstr "Hashes"
+
 msgid "Hats"
 msgstr "Chapéus"
+
+msgid "Heading"
+msgstr "Direção"
 
 msgid "Heads"
 msgstr "Cabeças"
@@ -4488,6 +4668,9 @@ msgstr "Visualização hexadecimal — um arquivo que nenhum leitor abre, soment
 
 msgid "Hide hair"
 msgstr "Ocultar cabelo"
+
+msgid "Hide what clothes cover"
+msgstr "Ocultar o que as roupas cobrem"
 
 msgid "Hide what is shown now. A crash report still includes it."
 msgstr "Ocultar o que é mostrado agora. Um relatório de falha ainda o inclui."
@@ -4636,11 +4819,17 @@ msgstr "Inicializando o viewport…"
 msgid "Inside the folder of a ped's files, one folder for jackets, one for trousers and so on. Off, the files of a ped sit in one folder."
 msgstr "Dentro da pasta dos arquivos de um ped, uma pasta para jaquetas, uma para calças e assim por diante. Desativado, os arquivos de um ped ficam em uma só pasta."
 
+msgid "Install an ASI plugin"
+msgstr "Instalar um plugin ASI"
+
 msgid "Install from file…"
 msgstr "Instalar a partir de arquivo…"
 
 msgid "Install from folder…"
 msgstr "Instalar a partir de pasta…"
+
+msgid "Install history"
+msgstr "Histórico da instalação"
 
 msgid "Install it by copying its folder into update/x64/dlcpacks and adding this line to dlclist.xml, inside <Paths>:"
 msgstr "Instale-o copiando a pasta dele para update/x64/dlcpacks e adicionando esta linha ao dlclist.xml, dentro de <Paths>:"
@@ -4653,6 +4842,9 @@ msgstr "Instalar plugin a partir de arquivo…"
 
 msgid "Install plugin from folder…"
 msgstr "Instalar plugin a partir de pasta…"
+
+msgid "Install {file}"
+msgstr "Instalar {file}"
 
 msgid "Installed mods"
 msgstr "Mods instalados"
@@ -4816,11 +5008,17 @@ msgstr "Mantido como está"
 msgid "Kept as plain files"
 msgstr "Mantidos como arquivos simples"
 
+msgid "Kept compositions"
+msgstr "Composições guardadas"
+
 msgid "Kept in `mods_`, and out of the load order."
 msgstr "Mantido em `mods_`, e fora da ordem de carregamento."
 
 msgid "Kept in wardrobe.lock.json, beside the pack's wardrobe.json"
 msgstr "Mantido em wardrobe.lock.json, ao lado do wardrobe.json do pack"
+
+msgid "Kept the composition {name}"
+msgstr "Composição {name} guardada"
 
 msgid "Kept, they overwrite the cooked file at the next save, and a source whose input has not changed does not cook it again."
 msgstr "Mantidas, elas sobrescrevem o arquivo compilado no próximo salvamento, e uma fonte cuja entrada não mudou não o compila de novo."
@@ -4864,6 +5062,9 @@ msgstr "Maior que {size} — abra-o ou extraia-o para ver o conteúdo"
 msgid "Last error: {err}"
 msgstr "Último erro: {err}"
 
+msgid "Later"
+msgstr "Mais tarde"
+
 msgid "Later: it wins more"
 msgstr "Depois: ele prevalece mais"
 
@@ -4872,6 +5073,9 @@ msgstr "Sair (Esc)"
 
 msgid "Leave first person"
 msgstr "Sair da primeira pessoa"
+
+msgid "Leave out a layer another part covers wholly, such as hair under a hat or skin under a shirt, and wear the cut garment where one is covered in part"
+msgstr "Omitir uma camada que outra peça cobre totalmente, como o cabelo sob um chapéu ou a pele sob uma camisa, e vestir a peça recortada onde uma fica coberta em parte"
 
 msgid "Left hand props"
 msgstr "Props da mão esquerda"
@@ -4947,6 +5151,9 @@ msgstr "Ilumina Sólido, Material e as outras visualizações simples"
 
 msgid "Lights the Shaded view"
 msgstr "Ilumina a visualização Sombreado"
+
+msgid "Lights, sound, subtitles and the world around the scene are not drawn yet"
+msgstr "Luzes, som, legendas e o mundo ao redor da cena ainda não são desenhados"
 
 msgid "Limit"
 msgstr "Limite"
@@ -5026,8 +5233,14 @@ msgstr "Listar todos os arquivos que o build copia ou compila, e o documento que
 msgid "List what the project's folder holds that is not yours to send: paths of this machine in the project file, sources taken from the game, and this machine's own folder. It changes nothing"
 msgstr "Listar o que a pasta do projeto contém que não é seu para enviar: caminhos desta máquina no arquivo do projeto, fontes obtidas do jogo e a própria pasta desta máquina. Não altera nada"
 
+msgid "Listing the cutscenes of the GTA VI install…"
+msgstr "Listando as cutscenes da instalação do GTA VI…"
+
 msgid "Lists what of yours a refresh would discard, then asks."
 msgstr "Lista o que é seu e uma atualização descartaria, e depois pergunta."
+
+msgid "Load"
+msgstr "Carregar"
 
 msgid "Load from {source} failed"
 msgstr "Falha ao carregar de {source}"
@@ -5037,6 +5250,9 @@ msgstr "Ordem de carregamento"
 
 msgid "Loading from {gta_root}…"
 msgstr "Carregando de {gta_root}…"
+
+msgid "Loading the index…"
+msgstr "Carregando o índice…"
 
 msgid "Loading…"
 msgstr "Carregando…"
@@ -5299,6 +5515,9 @@ msgstr "Meta: {label} ({fields} campos)"
 msgid "Metadata"
 msgstr "Metadados"
 
+msgid "Metadata as XML"
+msgstr "Metadados como XML"
+
 msgid "Metadata size"
 msgstr "Tamanho dos metadados"
 
@@ -5370,6 +5589,12 @@ msgstr "Movimento"
 
 msgid "Reduce motion"
 msgstr "Reduzir o movimento"
+
+msgid "Section {n}"
+msgstr "Seção {n}"
+
+msgid "Sections"
+msgstr "Seções"
 
 msgid "Sections, switches and scrolling change at once, with no animation."
 msgstr "Seções, interruptores e deslocamento mudam de imediato, sem animação."
@@ -5722,6 +5947,9 @@ msgstr "Nenhum jogo"
 msgid "No game OpenRage knows is in {folder}"
 msgstr "Nenhum jogo que o OpenRage conheça está em {folder}"
 
+msgid "No game install is chosen, so the cast's models are not read"
+msgstr "Nenhuma instalação de jogo foi escolhida, então os modelos do elenco não são lidos"
+
 msgid "No game install is chosen, so the preview shows the garment alone"
 msgstr "Nenhuma instalação de jogo foi escolhida, então a pré-visualização mostra só a peça de roupa"
 
@@ -5766,6 +5994,9 @@ msgstr "Ainda não há resultados."
 
 msgid "No mod is in `mods`. A folder put there is a mod."
 msgstr "Nenhum mod está em `mods`. Uma pasta colocada ali é um mod."
+
+msgid "No model found"
+msgstr "Nenhum modelo encontrado"
 
 msgid "No model open"
 msgstr "Nenhum modelo aberto"
@@ -5905,8 +6136,14 @@ msgstr "O nó {node_id} não tem pai"
 msgid "None"
 msgstr "Nenhum"
 
+msgid "None kept yet"
+msgstr "Nenhuma guardada ainda"
+
 msgid "None loaded; material parameters show as hashes"
 msgstr "Nenhum carregado; os parâmetros de material aparecem como hashes"
+
+msgid "None of the character's parts read"
+msgstr "Nenhuma das peças do personagem pôde ser lida"
 
 msgid "None yet"
 msgstr "Nenhum ainda"
@@ -6099,6 +6336,9 @@ msgstr "Nada a reparar no modelo de {name}: ele não declara nenhuma contagem em
 
 msgid "Nothing to show"
 msgstr "Nada para mostrar"
+
+msgid "Nothing to undo"
+msgstr "Nada para desfazer"
 
 msgid "Nothing to undo in the Wardrobe or the project yet"
 msgstr "Nada para desfazer no Guarda-roupa ou no projeto ainda"
@@ -6431,8 +6671,14 @@ msgstr "O OpenRage não tem um editor para este tipo de arquivo"
 msgid "OpenRage has registered nothing to take back"
 msgstr "O OpenRage não registrou nada para reverter"
 
+msgid "OpenRage has written nothing into this install yet"
+msgstr "O OpenRage ainda não gravou nada nesta instalação"
+
 msgid "OpenRage hit an internal error"
 msgstr "O OpenRage encontrou um erro interno"
+
+msgid "OpenRage is up to date"
+msgstr "O OpenRage está atualizado"
 
 msgid "OpenRage opens the {edition_label} install at launch. Click to switch to another install found on this machine."
 msgstr "O OpenRage abre a instalação {edition_label} na inicialização. Clique para alternar para outra instalação encontrada neste computador."
@@ -6442,6 +6688,21 @@ msgstr "O OpenRage lê a instalação do jogo ativo para obter os arquivos e as 
 
 msgid "OpenRage stops using this folder. Nothing on disk is deleted."
 msgstr "O OpenRage deixa de usar esta pasta. Nada no disco é excluído."
+
+msgid "OpenRage update"
+msgstr "Atualização do OpenRage"
+
+msgid "OpenRage {version} is available"
+msgstr "O OpenRage {version} está disponível"
+
+msgid "OpenRage {version} is available (this is {current})."
+msgstr "O OpenRage {version} está disponível (esta é a {current})."
+
+msgid "OpenRage {version} is installed. Restart to use it; the previous files are kept until then."
+msgstr "O OpenRage {version} está instalado. Reinicie para usá-lo; os arquivos anteriores são mantidos até lá."
+
+msgid "OpenRage {version} is installed; restart to use it"
+msgstr "O OpenRage {version} está instalado; reinicie para usá-lo"
 
 msgid "OpenRage — Settings"
 msgstr "OpenRage — Configurações"
@@ -6692,8 +6953,14 @@ msgstr "Tonalidades por material usadas ao renderizar malhas de bound YBN. Extra
 msgid "Physics Bound"
 msgstr "Bound de física"
 
+msgid "Pick a cutscene to play it in the World view"
+msgstr "Escolha uma cutscene para reproduzi-la na visualização do mundo"
+
 msgid "Pick a different gta5.exe"
 msgstr "Escolher outro gta5.exe"
+
+msgid "Pick an outfit or a kit above, then Assemble."
+msgstr "Escolha um outfit ou um kit acima e depois Montar."
 
 msgid "Pick one garment to give it a name"
 msgstr "Escolha uma peça de roupa para dar um nome a ela"
@@ -6905,6 +7172,9 @@ msgstr "Projeto: editável"
 msgid "Project: read only here"
 msgstr "Projeto: somente leitura aqui"
 
+msgid "Prop"
+msgstr "Prop"
+
 msgid "Prop drawables"
 msgstr "Drawables de props"
 
@@ -6938,6 +7208,12 @@ msgstr "Colocar uma imagem, um .ytd ou uma fonte de texturas no lugar da textura
 msgid "Put another model in the place of the one of the garment selected, chosen from the project, from elsewhere (a .ydd is decompiled into a source of the project, or only referenced) or by its id: the garment keeps its place, textures and flags, the file it named is not touched, and Undo names it again"
 msgstr "Colocar outro modelo no lugar do modelo da peça de roupa selecionada, escolhido no projeto, de outro local (um .ydd é descompilado em uma fonte do projeto, ou apenas referenciado) ou pelo ID dele: a peça de roupa mantém a vaga, as texturas e as flags, o arquivo que ela nomeava não é alterado, e Desfazer o nomeia de novo"
 
+msgid "Put back the newest step"
+msgstr "Reverter a etapa mais recente"
+
+msgid "Put back this step and every step after it, newest first"
+msgstr "Reverter esta etapa e todas as posteriores, a mais recente primeiro"
+
 msgid "Put every check back to the severity and the limit it has by default"
 msgstr "Restaurar cada verificação à gravidade e ao limite que ela tem por padrão"
 
@@ -6952,6 +7228,9 @@ msgstr "Coloque um destes em {root}, ao lado de {exe}:"
 
 msgid "Put texture {letter} of {name} back to how it was {ago}"
 msgstr "Restaurar a textura {letter} de {name} como estava {ago}"
+
+msgid "Put the character together from the outfit or kit picked alone"
+msgstr "Montar o personagem só com o outfit ou kit escolhido"
 
 msgid "Put the dummies of {slot} of {ped} last"
 msgstr "Colocar os dummies de {slot} de {ped} por último"
@@ -7106,6 +7385,9 @@ msgstr "Lido aqui, editado no projeto que o contém: nada pode ser solto nele"
 msgid "Read only"
 msgstr "Somente leitura"
 
+msgid "Read only the files on disk whose size or time changed since the index was built."
+msgstr "Ler apenas os arquivos do disco cujo tamanho ou data mudou desde que o índice foi criado."
+
 msgid "Read only: this drop will be refused"
 msgstr "Somente leitura: o que for solto aqui será recusado"
 
@@ -7118,14 +7400,23 @@ msgstr "Ler para este projeto a pasta de um pack, ou de um projeto inteiro, que 
 msgid "Read the guide"
 msgstr "Ler o guia"
 
+msgid "Read the install's journal again"
+msgstr "Ler novamente o diário da instalação"
+
 msgid "Read the install's mods again"
 msgstr "Ler os mods da instalação novamente"
 
 msgid "Read the install's mods overlay first"
 msgstr "Leia primeiro o overlay de mods da instalação"
 
+msgid "Read the kits"
+msgstr "Ler os kits"
+
 msgid "Read the shop metadata: {shop}"
 msgstr "Metadados da loja lidos: {shop}"
+
+msgid "Read the whole install and write a new index."
+msgstr "Ler a instalação inteira e gravar um índice novo."
 
 msgid "Read this folder from disk again"
 msgstr "Ler esta pasta do disco novamente"
@@ -7136,8 +7427,14 @@ msgstr "Somente leitura: nada aqui altera o pack."
 msgid "Reading the archives: {files} files so far"
 msgstr "Lendo os archives: {files} arquivos até agora"
 
+msgid "Reading the character's parts…"
+msgstr "Lendo as peças do personagem…"
+
 msgid "Reading the clip…"
 msgstr "Lendo o clipe…"
+
+msgid "Reading the cutscene and the clips it plays…"
+msgstr "Lendo a cutscene e os clipes que ela reproduz…"
 
 msgid "Reading the files…"
 msgstr "Lendo os arquivos…"
@@ -7190,6 +7487,9 @@ msgstr "Lendo o que será importado"
 msgid "Reading {name}"
 msgstr "Lendo {name}"
 
+msgid "Reading {name}…"
+msgstr "Lendo {name}…"
+
 msgid "Reading {source}…"
 msgstr "Lendo {source}…"
 
@@ -7210,6 +7510,9 @@ msgstr "Motivo"
 
 msgid "Reason for the waiver"
 msgstr "Motivo da dispensa"
+
+msgid "Rebuilds the archive in place with the edits. The game loads it only through OpenRage's mod loader; the original is kept in the install's journal, and History puts it back."
+msgstr "Reconstrói o archive no lugar com as edições. O jogo só o carrega pelo carregador de mods do OpenRage; o original é guardado no diário da instalação, e o Histórico o restaura."
 
 msgid "Rebuilds the archive without the gaps edits leave, after showing its size now and after. The first write keeps the file as it was beside it as .rpf.bak."
 msgstr "Reconstrói o archive sem as lacunas que as edições deixam, depois de mostrar o tamanho dele agora e depois. A primeira gravação mantém o arquivo como estava ao lado dele, como .rpf.bak."
@@ -7286,6 +7589,9 @@ msgstr "Atualizar a partir do archive do patch…"
 msgid "Refresh the mods overlay copy?"
 msgstr "Atualizar a cópia para o overlay de mods?"
 
+msgid "Refresh the overlay copy of {name}"
+msgstr "Atualizar a cópia de {name} no overlay"
+
 msgid "Refreshed from the source while it has unsaved changes here:"
 msgstr "Atualizado a partir da fonte enquanto há alterações não salvas aqui:"
 
@@ -7309,6 +7615,9 @@ msgstr "{count} formato(s) registrado(s); {wrote} valor(es) gravado(s)"
 
 msgid "Registered, but the undo record was not saved: {e}"
 msgstr "Registrado, mas o registro de desfazer não foi gravado: {e}"
+
+msgid "Release notes"
+msgstr "Notas da versão"
 
 msgid "Reload and lose my changes"
 msgstr "Recarregar e perder minhas alterações"
@@ -7634,6 +7943,9 @@ msgstr "Resource {resource}"
 msgid "Rest pose"
 msgstr "Pose de repouso"
 
+msgid "Restart now"
+msgstr "Reiniciar agora"
+
 msgid "Restore"
 msgstr "Restaurar"
 
@@ -7766,6 +8078,12 @@ msgstr "Ped indicado para {what}"
 msgid "Save"
 msgstr "Salvar"
 
+msgid "Save PNG"
+msgstr "Salvar PNG"
+
+msgid "Save PNG…"
+msgstr "Salvar PNG…"
+
 msgid "Save as…"
 msgstr "Salvar como…"
 
@@ -7786,6 +8104,18 @@ msgstr "Falha ao salvar: {e}"
 
 msgid "Save failed: {message}"
 msgstr "Falha ao salvar: {message}"
+
+msgid "Save in place"
+msgstr "Salvar no lugar"
+
+msgid "Save in place (needs OpenRage's mod loader)"
+msgstr "Salvar no lugar (requer o carregador de mods do OpenRage)"
+
+msgid "Save keeping the signature (patched copy)…"
+msgstr "Salvar mantendo a assinatura (cópia corrigida)…"
+
+msgid "Save or close your unsaved work, then press Restart now"
+msgstr "Salve ou feche seu trabalho não salvo e depois pressione Reiniciar agora"
 
 msgid "Save or discard the archive's edits before defragmenting it"
 msgstr "Salve ou descarte as edições do archive antes de desfragmentá-lo"
@@ -7811,11 +8141,17 @@ msgstr "Salvar o documento ativo; um que nunca foi salvo pergunta onde. Sem nenh
 msgid "Save the archive's changes first: a comparison reads it as it was last saved"
 msgstr "Salve primeiro as alterações do archive: uma comparação o lê como foi salvo pela última vez"
 
+msgid "Save the viewport's last frame as a picture"
+msgstr "Salvar o último quadro do viewport como imagem"
+
 msgid "Save this session as a project…"
 msgstr "Salvar esta sessão como projeto…"
 
 msgid "Save your changes before {before}?"
 msgstr "Salvar suas alterações antes de {before}?"
+
+msgid "Save {file} in place"
+msgstr "Salvar {file} no lugar"
 
 msgid "Save {name}"
 msgstr "Salvar {name}"
@@ -7852,6 +8188,9 @@ msgstr "Salvo em:"
 
 msgid "Saved {name}"
 msgstr "{name} salvo"
+
+msgid "Saved {path}"
+msgstr "{path} salvo"
 
 msgid "Saved {saved} archive(s)"
 msgstr "{saved} archive(s) salvo(s)"
@@ -7895,6 +8234,9 @@ msgstr "Pesquisar"
 msgid "Search and rebind every editor keyboard shortcut"
 msgstr "Pesquisar e reatribuir todos os atalhos de teclado do editor"
 
+msgid "Search cutscenes by name"
+msgstr "Pesquisar cutscenes por nome"
+
 msgid "Search inside archives"
 msgstr "Pesquisar dentro de archives"
 
@@ -7924,6 +8266,9 @@ msgstr "Ver o que esta correção altera e então aplicá-la"
 
 msgid "See which files this fix writes, then apply it"
 msgstr "Ver quais arquivos esta correção grava e então aplicá-la"
+
+msgid "Seen through the cutscene's own camera; untick it, or drag the view, to move freely"
+msgstr "Visto pela própria câmera da cutscene; desmarque-a, ou arraste a vista, para se mover livremente"
 
 msgid "Select a file or folder first"
 msgstr "Selecione um arquivo ou uma pasta primeiro"
@@ -8020,6 +8365,9 @@ msgstr "Definir o ped e o slot das peças de roupa cujos nomes não os indicam, 
 
 msgid "Set the ped to {ped} for these {all}"
 msgstr "Definir o ped como {ped} para {all}"
+
+msgid "Set the scene down where the camera stands"
+msgstr "Colocar a cena onde a câmera está"
 
 msgid "Set the slot for these {all}"
 msgstr "Definir o slot para {all}"
@@ -8150,6 +8498,9 @@ msgstr "Mostrar em Problemas"
 msgid "Show in mods overlay"
 msgstr "Mostrar no overlay de mods"
 
+msgid "Show only the kits a character wears"
+msgstr "Mostrar só os kits que um personagem veste"
+
 msgid "Show only the worst problem"
 msgstr "Mostrar somente o pior problema"
 
@@ -8179,6 +8530,9 @@ msgstr "Mostrar a pasta"
 
 msgid "Show the folder the chosen build was written to in the file manager"
 msgstr "Mostrar no gerenciador de arquivos a pasta em que o build escolhido foi gravado"
+
+msgid "Show the metadata"
+msgstr "Mostrar os metadados"
 
 msgid "Show the model as it was before the last step"
 msgstr "Mostrar o modelo como estava antes da última etapa"
@@ -8417,6 +8771,9 @@ msgstr "Parar de ler esta pasta no projeto; nada nela é alterado"
 msgid "Stop the build being written: the folder it was writing is removed and the last good build is as it was"
 msgstr "Interromper a gravação do build: a pasta que ele estava gravando é removida e o último build bom permanece como estava"
 
+msgid "Stop the cutscene"
+msgstr "Parar a cutscene"
+
 msgid "Stop watching the folder for this slot; its files are not touched"
 msgstr "Parar de observar a pasta deste slot; os arquivos dela não são alterados"
 
@@ -8428,6 +8785,9 @@ msgstr "Interrompido"
 
 msgid "Stopped a garment changing the drawables of a set"
 msgstr "Uma peça de roupa deixou de alterar os drawables de um conjunto"
+
+msgid "Stopped before anything was replaced"
+msgstr "Interrompido antes que algo fosse substituído"
 
 msgid "Stopped before it finished"
 msgstr "Interrompido antes de terminar"
@@ -8482,6 +8842,9 @@ msgstr "Luz de estúdio"
 
 msgid "Suggested by {name} ({code})"
 msgstr "Sugerido por {name} ({code})"
+
+msgid "Swap"
+msgstr "Trocar"
 
 msgid "Swap it in"
 msgstr "Pôr em uso"
@@ -8879,6 +9242,9 @@ msgstr "O build {name} grava os metadados de criatura"
 msgid "The build {name} writes: {chosen}"
 msgstr "O build {name} grava: {chosen}"
 
+msgid "The build's kits are read once, which takes a while the first time."
+msgstr "Os kits do build são lidos uma vez, o que leva um tempo na primeira vez."
+
 msgid "The bytes of the mips of the textures the budget can change: those that are a DDS in a source"
 msgstr "Os bytes dos mips das texturas que o orçamento pode alterar: as que são um DDS em uma fonte"
 
@@ -8902,6 +9268,15 @@ msgstr "O conteúdo, os builds e o layout que outro projeto criou e compartilhou
 
 msgid "The copies of one garment"
 msgstr "As cópias de uma peça de roupa"
+
+msgid "The cutscene does not play: {why}"
+msgstr "A cutscene não é reproduzida: {why}"
+
+msgid "The cutscene is not read: {why}"
+msgstr "A cutscene não é lida: {why}"
+
+msgid "The cutscenes are not listed: {why}"
+msgstr "As cutscenes não são listadas: {why}"
 
 msgid "The defragment stopped without reporting"
 msgstr "A desfragmentação parou sem relatar"
@@ -9173,6 +9548,9 @@ msgstr "Os nomes de {garments} não indicam um ped nem um slot. Clique para sele
 msgid "The names of {count} do not say everything. What you choose here is set on all of them as one step, and Undo takes it back."
 msgstr "Os nomes de {count} não dizem tudo. O que você escolher aqui é definido em todos eles em uma única etapa, e Desfazer reverte isso."
 
+msgid "The new version did not start: {why}"
+msgstr "A nova versão não iniciou: {why}"
+
 msgid "The newest earlier version that reads is from {when}: {version} ({ago})."
 msgstr "A versão anterior mais recente que pode ser lida é de {when}: {version} ({ago})."
 
@@ -9344,6 +9722,9 @@ msgstr "As consultas que este pack guarda pelo nome: escolha uma para listar ape
 msgid "The query {query} is kept in the pack under a name, and the list offers it as a group. It is read again each time, so a garment tagged later joins it."
 msgstr "A consulta {query} é guardada no pack com um nome, e a lista a oferece como um grupo. Ela é lida de novo a cada vez, então uma peça de roupa marcada depois entra nela."
 
+msgid "The release has no package this updater installs for this system: download it from the release page."
+msgstr "A versão não tem nenhum pacote que este atualizador instale para este sistema: baixe-a na página da versão."
+
 msgid "The repository holds neither the sources nor the build"
 msgstr "O repositório não contém nem as fontes nem o build"
 
@@ -9389,6 +9770,9 @@ msgstr "A proporção dos triângulos do nível Alto que o nível {label} manté
 msgid "The shipped archive stays as it is. The overlay's copy is the one OpenRage reads first and the one to edit."
 msgstr "O archive original permanece como está. A cópia do overlay é a que o OpenRage lê primeiro e a que deve ser editada."
 
+msgid "The shot's camera clip was not read, so the camera stays where it is"
+msgstr "O clipe de câmera do plano não foi lido, então a câmera fica onde está"
+
 msgid "The skeleton is read from the game install, which needs to be chosen in Settings"
 msgstr "O esqueleto é lido da instalação do jogo, a qual precisa ser escolhida em Configurações"
 
@@ -9428,6 +9812,9 @@ msgstr "A tonalidade: a palavra com que o nome do arquivo da textura termina, co
 msgid "The update changed {changed} file(s) the copy still holds the old version of, and any edit of yours to one is replaced with it: {shown}"
 msgstr "A atualização alterou {changed} arquivo(s) dos quais a cópia ainda tem a versão antiga, e qualquer edição sua em um deles é substituída por ela: {shown}"
 
+msgid "The update failed: {why}"
+msgstr "A atualização falhou: {why}"
+
 msgid "The versions of the pack kept beside it, as far as this garment was different"
 msgstr "As versões do pack mantidas ao lado dele, na medida em que esta peça de roupa era diferente"
 
@@ -9436,6 +9823,9 @@ msgstr "As versões deste pack mantidas ao lado dele antes de cada alteração: 
 
 msgid "The viewport draws {was} in place of {now}; the pack is not changed"
 msgstr "A viewport desenha {was} no lugar de {now}; o pack não é alterado"
+
+msgid "The viewport has drawn no frame yet"
+msgstr "O viewport ainda não desenhou nenhum quadro"
 
 msgid "The weighing stopped without reporting"
 msgstr "A avaliação parou sem relatar"
@@ -9473,8 +9863,17 @@ msgstr "Tema, cor de destaque, escala da interface e fonte"
 msgid "There are no problems to export"
 msgstr "Não há problemas para exportar"
 
+msgid "There is no configuration folder"
+msgstr "Não há nenhuma pasta de configuração"
+
+msgid "There is no configuration folder to keep the index in."
+msgstr "Não há nenhuma pasta de configuração para guardar o índice."
+
 msgid "There is no configuration folder to keep the sample in"
 msgstr "Não há pasta de configuração onde guardar o exemplo"
+
+msgid "There is no settings folder to download the update into"
+msgstr "Não há nenhuma pasta de configurações para baixar a atualização"
 
 msgid "There is no tab in this place"
 msgstr "Não há aba nesta posição"
@@ -9584,6 +9983,9 @@ msgstr "Esta pasta não é um projeto."
 msgid "This folder is not there now. It stays in the list."
 msgstr "Esta pasta não está lá agora. Ela permanece na lista."
 
+msgid "This game is not known to load a DLL under this name"
+msgstr "Não se sabe se este jogo carrega uma DLL com este nome"
+
 msgid "This garment has no cloth"
 msgstr "Esta peça de roupa não tem cloth"
 
@@ -9623,6 +10025,15 @@ msgstr "Esta importação não criou nem manteve nada"
 msgid "This import was taken back"
 msgstr "Esta importação foi revertida"
 
+msgid "This install belongs to a system package: update it with your package manager or the release's .deb."
+msgstr "Esta instalação pertence a um pacote do sistema: atualize-a com seu gerenciador de pacotes ou com o .deb da versão."
+
+msgid "This install has no index yet. Build one to search it without reading it again."
+msgstr "Esta instalação ainda não tem índice. Crie um para pesquisar nela sem lê-la de novo."
+
+msgid "This is a build from source: pull and build again to update."
+msgstr "Este é um build a partir do código-fonte: faça pull e compile de novo para atualizar."
+
 msgid "This is a {label} file. Opening it will mount {label}."
 msgstr "Este é um arquivo de formato {label}. Abri-lo montará {label}."
 
@@ -9652,6 +10063,9 @@ msgstr "Esta vaga está reservada sem modelo, então um cloth não tem de onde t
 
 msgid "This place is held with no model, so there is nothing to open"
 msgstr "Esta vaga está reservada sem modelo, então não há nada para abrir"
+
+msgid "This play list has no camera shot"
+msgstr "Esta lista de reprodução não tem nenhum plano de câmera"
 
 msgid "This plugin is not loaded."
 msgstr "Este plugin não está carregado."
@@ -9959,6 +10373,11 @@ msgstr "Desfazendo uma alteração"
 msgid "Undone, except {count} value(s) something else has changed since: {left_alone}"
 msgstr "Desfeito, exceto {count} valor(es) que outra coisa alterou desde então: {left_alone}"
 
+msgid "Undone: {labels}"
+msgid_plural "Undone {count} steps: {labels}"
+msgstr[0] "Desfeito: {labels}"
+msgstr[1] "{count} etapas desfeitas: {labels}"
+
 msgid "Undone: {restored} value(s) restored"
 msgstr "Desfeito: {restored} valor(es) restaurado(s)"
 
@@ -10049,8 +10468,17 @@ msgstr "Subir um nível"
 msgid "Up to the folder holding this one (Backspace)"
 msgstr "Subir para a pasta que contém esta (Backspace)"
 
+msgid "Update"
+msgstr "Atualizar"
+
 msgid "Updated in its archive; save that archive to write it"
 msgstr "Atualizado no archive dele; salve esse archive para gravá-lo"
+
+msgid "Updates"
+msgstr "Atualizações"
+
+msgid "Updating OpenRage to {version}"
+msgstr "Atualizando o OpenRage para {version}"
 
 msgid "Use Model Source Folder"
 msgstr "Usar pasta de fontes do modelo"
@@ -10184,6 +10612,9 @@ msgstr "Aviso"
 msgid "Warning: '{candidates}' not found in this folder"
 msgstr "Aviso: “{candidates}” não encontrado nesta pasta"
 
+msgid "Warning: editing base game RPF files in place will not work on installs without OpenRage's mod loader."
+msgstr "Aviso: editar no lugar os arquivos RPF do jogo base não funcionará em instalações sem o carregador de mods do OpenRage."
+
 msgid "Warning: this mode requires extracted keys; saves will fall back to OPEN until they are loaded."
 msgstr "Aviso: este modo requer chaves extraídas; os salvamentos voltarão para OPEN até que elas sejam carregadas."
 
@@ -10216,6 +10647,9 @@ msgstr "Vesti-lo não altera nenhum outro drawable"
 
 msgid "Weighing what refreshing {copy} would discard"
 msgstr "Avaliando o que atualizar {copy} descartaria"
+
+msgid "What OpenRage wrote into this install, and undo"
+msgstr "O que o OpenRage gravou nesta instalação, e desfazer"
 
 msgid "What the project holds and what it builds, beside what is on screen"
 msgstr "O que o projeto contém e o que ele gera, ao lado do que está na tela"
@@ -10399,6 +10833,9 @@ msgstr "Gravar os arquivos da peça de roupa selecionada em uma pasta, com os no
 
 msgid "Write the garment selected as one package in a folder of its own: its models and textures as sources, its settings as data, its cloth as it is. Another pack adds the package with Add package… as an equal garment. Nothing is overwritten, and the pack is not changed"
 msgstr "Gravar a peça de roupa selecionada como um único pacote em uma pasta própria: os modelos e as texturas dela como fontes, as configurações como dados, o cloth como está. Outro pack adiciona o pacote com Adicionar pacote… como uma peça de roupa igual. Nada é sobrescrito, e o pack não é alterado"
+
+msgid "Write the parts shown as one glTF binary on one skeleton"
+msgstr "Gravar as peças mostradas como um único glTF binário sobre um esqueleto"
 
 msgid "Write the pictures into"
 msgstr "Gravar as imagens em"
@@ -10640,6 +11077,12 @@ msgstr "um clipe"
 msgid "a cloth entry"
 msgstr "uma entrada de cloth"
 
+msgid "a cutscene plays as its scene file states it"
+msgstr "uma cutscene é reproduzida como seu arquivo de cena indica"
+
+msgid "a cutscene's events edit in its metadata view"
+msgstr "os eventos de uma cutscene são editados na vista de metadados"
+
 msgid "a drawable"
 msgstr "um drawable"
 
@@ -10654,6 +11097,9 @@ msgstr "um projeto do grzyClothTool"
 
 msgid "a lower case name"
 msgstr "um nome em minúsculas"
+
+msgid "a name, words, or a hash (0x…, decimal)"
+msgstr "um nome, palavras ou um hash (0x…, decimal)"
 
 msgid "a new file"
 msgstr "um novo arquivo"
@@ -10738,6 +11184,9 @@ msgstr "e mais {more} linhas"
 
 msgid "another jacket"
 msgstr "outra jaqueta"
+
+msgid "any"
+msgstr "qualquer"
 
 msgid "automatic, takes {place}"
 msgstr "automático, ocupa {place}"
@@ -10943,8 +11392,14 @@ msgstr "ele e as etapas depois dele saem do histórico"
 msgid "it leaves the history"
 msgstr "ele sai do histórico"
 
+msgid "it names no model"
+msgstr "não nomeia nenhum modelo"
+
 msgid "its document is closed"
 msgstr "o documento dele está fechado"
+
+msgid "its fit could not be read"
+msgstr "não foi possível ler se é compatível"
 
 msgid "its row is no longer in the tree"
 msgstr "a linha dele não está mais na árvore"
@@ -10964,11 +11419,17 @@ msgstr "mantidos como estão"
 msgid "leaves out"
 msgstr "deixa de fora"
 
+msgid "made for this game's build"
+msgstr "feito para o build deste jogo"
+
 msgid "map file"
 msgstr "arquivo de mapa"
 
 msgid "map pack"
 msgstr "pack de mapas"
+
+msgid "marked, no model drawn"
+msgstr "marcado, nenhum modelo desenhado"
 
 msgid "mesh doctor was standing"
 msgstr "o Doutor de malha estava ali"
@@ -11003,6 +11464,9 @@ msgstr "navprecalc.dat — células NAVP de entradas não medidas e um bloco BIT
 msgid "needs the box above"
 msgstr "precisa da caixa acima"
 
+msgid "no camera"
+msgstr "sem câmera"
+
 msgid "no cloth with a controller"
 msgstr "nenhum cloth com um controlador"
 
@@ -11036,6 +11500,12 @@ msgstr "nenhuma instalação está definida"
 msgid "no keyframe"
 msgstr "nenhum keyframe"
 
+msgid "no model"
+msgstr "sem modelo"
+
+msgid "no model file of it is in the install"
+msgstr "nenhum arquivo de modelo dele está na instalação"
+
 msgid "no picture"
 msgstr "sem imagem"
 
@@ -11063,6 +11533,9 @@ msgstr "não é um archive"
 msgid "not in dlclist.xml: the game will not load it"
 msgstr "fora do dlclist.xml: o jogo não o carregará"
 
+msgid "not read yet"
+msgstr "ainda não lido"
+
 msgid "not set up"
 msgstr "não configurado"
 
@@ -11071,6 +11544,9 @@ msgstr "não indicado"
 
 msgid "not there"
 msgstr "não está lá"
+
+msgid "not undoable here"
+msgstr "não pode ser desfeito aqui"
 
 msgid "nothing stops this build"
 msgstr "nada faz este build parar"
@@ -11083,6 +11559,9 @@ msgstr "agora"
 
 msgid "number"
 msgstr "número"
+
+msgid "older than the game, so it will not start"
+msgstr "mais antigo que o jogo, então não vai iniciar"
 
 msgid "one word or name"
 msgstr "uma palavra ou um nome"
@@ -11113,6 +11592,9 @@ msgstr "colado, mas a linha recortada permaneceu onde estava"
 
 msgid "peds not read"
 msgstr "peds não lidos"
+
+msgid "preset {hash}"
+msgstr "predefinição {hash}"
 
 msgid "price {cost}"
 msgstr "preço {cost}"
@@ -11240,6 +11722,9 @@ msgstr "o dicionário não tem esse clipe"
 msgid "the document holds no image of its bytes"
 msgstr "o documento não contém uma imagem dos bytes dele"
 
+msgid "the document is no longer open"
+msgstr "o documento não está mais aberto"
+
 msgid "the duplicates"
 msgstr "os duplicados"
 
@@ -11303,6 +11788,9 @@ msgstr "o projeto não contém o conteúdo `{ghost}`"
 msgid "the read stopped"
 msgstr "a leitura parou"
 
+msgid "the reading of the cutscene's files stopped"
+msgstr "a leitura dos arquivos da cutscene parou"
+
 msgid "the resource name"
 msgstr "o nome do resource"
 
@@ -11326,6 +11814,9 @@ msgstr "{noun} de {job}"
 
 msgid "the {ped} ped"
 msgstr "o ped {ped}"
+
+msgid "this document is not a cutscene"
+msgstr "este documento não é uma cutscene"
 
 msgid "this run stands in for the registry, so it changes no association"
 msgstr "esta execução substitui o registro, então não altera nenhuma associação"
@@ -11457,6 +11948,11 @@ msgid "{count} build"
 msgid_plural "{count} builds"
 msgstr[0] "{count} build"
 msgstr[1] "{count} builds"
+
+msgid "{count} camera cut"
+msgid_plural "{count} camera cuts"
+msgstr[0] "{count} corte de câmera"
+msgstr[1] "{count} cortes de câmera"
 
 msgid "{count} cloth entries"
 msgstr "{count} entradas de cloth"
@@ -11590,6 +12086,11 @@ msgid_plural "{count} kinds of file this build wrote were not seen loading in GT
 msgstr[0] "{count} tipo de arquivo que este build gravou não foi visto carregando no GTA V {edition}: {kinds}"
 msgstr[1] "{count} tipos de arquivo que este build gravou não foram vistos carregando no GTA V {edition}: {kinds}"
 
+msgid "{count} kit the outfit names is in no catalogue read"
+msgid_plural "{count} kits the outfit names are in no catalogue read"
+msgstr[0] "{count} kit que o outfit nomeia não está em nenhum catálogo lido"
+msgstr[1] "{count} kits que o outfit nomeia não estão em nenhum catálogo lido"
+
 msgid "{count} map set"
 msgid_plural "{count} map sets"
 msgstr[0] "{count} conjunto de mapas"
@@ -11603,10 +12104,20 @@ msgid_plural "{count} other elements"
 msgstr[0] "{count} outro elemento"
 msgstr[1] "{count} outros elementos"
 
+msgid "{count} outfit or kit"
+msgid_plural "{count} outfits and kits"
+msgstr[0] "{count} outfit ou kit"
+msgstr[1] "{count} outfits e kits"
+
 msgid "{count} pack check"
 msgid_plural "{count} pack checks"
 msgstr[0] "{count} verificação do pack"
 msgstr[1] "{count} verificações do pack"
+
+msgid "{count} part drawn"
+msgid_plural "{count} parts drawn"
+msgstr[0] "{count} peça desenhada"
+msgstr[1] "{count} peças desenhadas"
 
 msgid "{count} particle file"
 msgid_plural "{count} particle files"
@@ -11654,6 +12165,11 @@ msgstr[1] "{count} salas"
 msgid "{count} samples · {point_count} cloud points · {count_2} bone tags"
 msgstr "{count} amostras · {point_count} pontos de nuvem · {count_2} tags de osso"
 
+msgid "{count} section"
+msgid_plural "{count} sections"
+msgstr[0] "{count} seção"
+msgstr[1] "{count} seções"
+
 msgid "{count} selected rows"
 msgstr "{count} linhas selecionadas"
 
@@ -11661,6 +12177,11 @@ msgid "{count} shop entry read from a shop's own metadata point at no garment of
 msgid_plural "{count} shop entries read from a shop's own metadata point at no garment of the pack: kept as stated and written back"
 msgstr[0] "{count} entrada de loja lida dos metadados próprios de uma loja não aponta para nenhuma peça de roupa do pack: mantida como declarada e regravada"
 msgstr[1] "{count} entradas de loja lidas dos metadados próprios de uma loja não apontam para nenhuma peça de roupa do pack: mantidas como declaradas e regravadas"
+
+msgid "{count} shot"
+msgid_plural "{count} shots"
+msgstr[0] "{count} plano"
+msgstr[1] "{count} planos"
 
 msgid "{count} source"
 msgid_plural "{count} sources"
@@ -11780,6 +12301,9 @@ msgstr "{file_name} está em Arquivos\n\nAbra um arquivo a partir dele para ver 
 msgid "{file_name} is open in a tab; close it before moving the mod holding it"
 msgstr "{file_name} está aberto em uma aba; feche-o antes de mover o mod que o contém"
 
+msgid "{file_name} is open in a tab; close it first"
+msgstr "{file_name} está aberto em uma aba; feche-o primeiro"
+
 msgid "{files} added to the project"
 msgstr "{files} adicionado(s) ao projeto"
 
@@ -11800,6 +12324,15 @@ msgstr "{files} prontos para os seletores"
 
 msgid "{file} changed since: take back the changes made after this one first"
 msgstr "{file} foi alterado desde então: reverta primeiro as alterações feitas depois desta"
+
+msgid "{file} does not read"
+msgstr "{file} não pode ser lido"
+
+msgid "{file} does not read back as a GTA VI archive: {reason}"
+msgstr "{file} não é lido de volta como um archive do GTA VI: {reason}"
+
+msgid "{file} does not read: {e}"
+msgstr "{file} não pode ser lido: {e}"
 
 msgid "{file} exists, and a copy is written only to a new file"
 msgstr "{file} já existe, e uma cópia só é gravada em um arquivo novo"
@@ -11825,17 +12358,41 @@ msgstr "{file} já existe"
 msgid "{file} cannot be read"
 msgstr "{file} não pode ser lido"
 
+msgid "{file} holds no mesh"
+msgstr "{file} não contém nenhuma malha"
+
 msgid "{file} holds no skeleton"
 msgstr "{file} não contém nenhum esqueleto"
+
+msgid "{file} is not a clip dictionary"
+msgstr "{file} não é um dicionário de clipes"
 
 msgid "{file} is not in the install"
 msgstr "{file} não está na instalação"
 
+msgid "{file} is rebuilt with a new table, whose signature the game checks unless the mod loader turns that check off. The original is kept in the install's journal, and History puts it back."
+msgstr "{file} é reconstruído com uma tabela nova, cuja assinatura o jogo verifica a menos que o carregador de mods desative essa verificação. O original é guardado no diário da instalação, e o Histórico o restaura."
+
+msgid "{file} is saved in place as a rebuilt archive, which the game loads only through OpenRage's mod loader. The original is kept in the install's journal, and History puts it back."
+msgstr "{file} foi salvo no lugar como um archive reconstruído, que o jogo só carrega pelo carregador de mods do OpenRage. O original é guardado no diário da instalação, e o Histórico o restaura."
+
 msgid "{file} is there already, and a template is never written over a file"
 msgstr "{file} já está lá, e um template nunca é gravado por cima de um arquivo"
 
+msgid "{file} was saved in place but the tree could not read it again: close it and open it again before editing further."
+msgstr "{file} foi salvo no lugar, mas a árvore não conseguiu lê-lo de novo: feche-o e abra-o novamente antes de continuar editando."
+
 msgid "{file} was saved in {folder} (content {module}) and was not put in: {why}"
 msgstr "{file} foi salvo em {folder} (conteúdo {module}) e não foi incluído: {why}"
+
+msgid "{file}: Ultimate ASI Loader"
+msgstr "{file}: Ultimate ASI Loader"
+
+msgid "{file}: an ASI loader"
+msgstr "{file}: um loader ASI"
+
+msgid "{file}: names no .asi file, so it is not an ASI loader"
+msgstr "{file}: não nomeia nenhum arquivo .asi, então não é um loader ASI"
 
 msgid "{file}: the model the game shows in place of the garment's"
 msgstr "{file}: o modelo que o jogo mostra no lugar do da peça de roupa"
@@ -11939,6 +12496,12 @@ msgstr "{icon} Enquadrar"
 msgid "{icon} Group"
 msgstr "{icon} Agrupar"
 
+msgid "{icon} History"
+msgstr "{icon} Histórico"
+
+msgid "{icon} Install…"
+msgstr "{icon} Instalar…"
+
 msgid "{icon} Jobs"
 msgstr "{icon} Tarefas"
 
@@ -11983,6 +12546,9 @@ msgstr "{icon} Pesquisar em todos os archives"
 
 msgid "{icon} This pack could not be read"
 msgstr "{icon} Este pack não pôde ser lido"
+
+msgid "{icon} Undo"
+msgstr "{icon} Desfazer"
 
 msgid "{icon} a second build wrote different bytes"
 msgstr "{icon} um segundo build gravou bytes diferentes"
@@ -12272,6 +12838,9 @@ msgstr "{name}: o desenho parou"
 msgid "{name}: {files} file(s) move"
 msgstr "{name}: {files} arquivo(s) a mover"
 
+msgid "{name}: {seconds} s, play list {playlist} of {playlists}"
+msgstr "{name}: {seconds} s, lista de reprodução {playlist} de {playlists}"
+
 msgid "{name}: {triangles} triangles, {vertices} vertices"
 msgstr "{name}: {triangles} triângulos, {vertices} vértices"
 
@@ -12389,6 +12958,9 @@ msgstr "{read} arquivo(s) lido(s)  {item}"
 msgid "{read} of {total} files  {item}"
 msgstr "{read} de {total} arquivos  {item}"
 
+msgid "{records} record(s) from {sources} file(s), {carried} carried unchanged"
+msgstr "{records} registro(s) de {sources} arquivo(s), {carried} mantido(s) sem alteração"
+
 msgid "{reloaded}, and {count} is a kind of file OpenRage cannot open"
 msgid_plural "{reloaded}, and {count} are a kind of file OpenRage cannot open"
 msgstr[0] "{reloaded}, e {count} é de um tipo de arquivo que o OpenRage não pode abrir"
@@ -12445,6 +13017,9 @@ msgstr "{shown} e mais {more}"
 msgid "{shown} is too big to be a template ({size} bytes)"
 msgstr "{shown} é grande demais para ser um template ({size} bytes)"
 
+msgid "{shown} of {all} cutscenes"
+msgstr "{shown} de {all} cutscenes"
+
 msgid "{shown} of {total} loaded files match"
 msgstr "{shown} de {total} arquivos carregados correspondem"
 
@@ -12459,6 +13034,9 @@ msgstr "{size} nesta pasta"
 
 msgid "{size} is too much to drag; use Extract… instead"
 msgstr "{size} é demais para arrastar; use Extrair…"
+
+msgid "{size} of {size_2} downloaded"
+msgstr "{size} de {size_2} baixados"
 
 msgid "{size} written of {size_2} in the folder"
 msgstr "{size} gravados de {size_2} na pasta"
@@ -12489,6 +13067,9 @@ msgstr "{texture} não contém nenhuma textura"
 
 msgid "{texture} leaves the pack"
 msgstr "{texture} sai do pack"
+
+msgid "{time} s · section {section} of {sections}"
+msgstr "{time} s · seção {section} de {sections}"
 
 msgid "{title} has no folders"
 msgstr "{title} não tem pastas"
@@ -12734,6 +13315,9 @@ msgstr "{folder} é {title}. Os archives dele não têm nomes que o OpenRage con
 
 msgid "GTA VI Texture Pack"
 msgstr "Pack de texturas do GTA VI"
+
+msgid "GTA VI cutscenes"
+msgstr "Cutscenes do GTA VI"
 
 msgid "TTPF — a GTA VI texture pack, listed and viewed one texture at a time; a texture is replaced from an image and the pack saved"
 msgstr "TTPF — um pack de texturas do GTA VI, listado e exibido uma textura por vez; uma textura é substituída a partir de uma imagem e o pack é salvo"
@@ -13078,6 +13662,9 @@ msgstr "o ponto onde este archive termina não é conhecido: o arquivo termina e
 msgid "It is nested in {file} at {at}, and the offsets below are that file's."
 msgstr "Ele está aninhado em {file} em {at}, e os offsets abaixo são os desse arquivo."
 
+msgid "Scan"
+msgstr "Varredura"
+
 msgid "Scanned to {at}; the scan ends at this archive's names."
 msgstr "Varrido até {at}; a varredura termina nos nomes deste archive."
 
@@ -13157,6 +13744,9 @@ msgstr "Clique para abrir os bytes dele em somente leitura."
 
 msgid "Shown as bytes"
 msgstr "Exibido como bytes"
+
+msgid "Writes the edits to a new file, a patched copy whose table is byte-identical where every edit fits its entry's chunks, so its signature still matches; else a rebuilt archive, which the question says before the file dialog."
+msgstr "Grava as edições em um arquivo novo, uma cópia corrigida cuja tabela é idêntica byte a byte quando cada edição cabe nos blocos da sua entrada, então a assinatura ainda confere; senão um archive reconstruído, o que uma pergunta avisa antes da caixa de diálogo de arquivo."
 
 msgid "Writes this stream's Opus packets, one Ogg Opus file per stream or channel, named for its id, into a folder. Each file states a pre-skip of {skip} samples that is inferred, not stated by the file, and a multi-channel source's files leave out the packets each block repeats from the block before"
 msgstr "Grava os pacotes Opus deste stream, um arquivo Ogg Opus por stream ou canal, com o nome do ID dele, em uma pasta. Cada arquivo informa um pre-skip de {skip} amostras que é deduzido, não informado pelo arquivo, e os arquivos de uma fonte multicanal omitem os pacotes que cada bloco repete do bloco anterior"
@@ -13282,6 +13872,9 @@ msgstr "O modelo não tem nenhum osso cujo nome resulte em hash no ID deste DOF,
 
 msgid "This track is no bone's rotation, translation or scale, the only tracks laid out, so it poses nothing."
 msgstr "Esta trilha não é a rotação, a translação nem a escala de nenhum osso, as únicas trilhas descritas, então ela não posiciona nada."
+
+msgid "not placed now"
+msgstr "não posicionado agora"
 
 msgid "not posed"
 msgstr "não posicionado"
@@ -13794,6 +14387,11 @@ msgid_plural "{count} clips"
 msgstr[0] "{count} clipe"
 msgstr[1] "{count} clipes"
 
+msgid "{count} clip dictionary was not read, so what it moves stays still: {why}"
+msgid_plural "{count} clip dictionaries were not read, so what they move stays still: {why}"
+msgstr[0] "{count} dicionário de clipes não foi lido, então o que ele move fica parado: {why}"
+msgstr[1] "{count} dicionários de clipes não foram lidos, então o que eles movem fica parado: {why}"
+
 msgid "{plays}; {count} entry states warp points"
 msgid_plural "{plays}; {count} entries state warp points"
 msgstr[0] "{plays}; {count} entrada informa pontos de warp"
@@ -13840,6 +14438,9 @@ msgstr "tipo {other}"
 
 msgid "Indexing the GTA VI texture packs under {folder}"
 msgstr "Indexando os packs de texturas do GTA VI em {folder}"
+
+msgid "Indexing the install"
+msgstr "Indexando a instalação"
 
 msgid "array of {count} slice"
 msgid_plural "array of {count} slices"
@@ -13942,6 +14543,9 @@ msgstr "A varredura do archive de onde esta célula veio não está aberta ou n�
 
 msgid "Finding a GTA VI cell's neighbours in its scan"
 msgstr "Encontrando as vizinhas de uma célula do GTA VI na varredura dela"
+
+msgid "Finding the cutscene's files…"
+msgstr "Procurando os arquivos da cutscene…"
 
 msgid "GTA VI neighbouring cells"
 msgstr "Células vizinhas do GTA VI"
@@ -14298,6 +14902,9 @@ msgstr "Material da primitiva {index}"
 msgid "Edit the physics"
 msgstr "Editar a física"
 
+msgid "The check failed: {why}"
+msgstr "A verificação falhou: {why}"
+
 msgid "The children the composite lists weigh what the archetype weighs, so a change to one changes the other; nothing moves, and Save As writes the body as a loose resource."
 msgstr "Os filhos que o composite lista pesam o que o arquétipo pesa, então uma alteração em um altera o outro; nada se move, e Salvar como grava o corpo como um resource solto."
 
@@ -14637,6 +15244,11 @@ msgstr[1] "{count} pares de grupos em 0x58, como os pares de autocolisão do GTA
 
 msgid "Its group pairs at 0x58 are not read: {why}"
 msgstr "Os pares de grupos dele em 0x58 não são lidos: {why}"
+
+msgid "{count} light on: {names}"
+msgid_plural "{count} lights on: {names}"
+msgstr[0] "{count} luz acesa: {names}"
+msgstr[1] "{count} luzes acesas: {names}"
 
 msgid "{count} link of two groups at 0x50, with a value whose meaning is not known."
 msgid_plural "{count} links of two groups at 0x50, each with a value whose meaning is not known."
@@ -15121,6 +15733,9 @@ msgstr "Não é possível manter os nomes: esta execução não tem pasta de con
 msgid "Harvesting the names the GTA VI archives under {folder} spell"
 msgstr "Coletando os nomes escritos nos archives do GTA VI em {folder}"
 
+msgid "Open a GTA VI build to put characters together from its outfit kits."
+msgstr "Abra um build do GTA VI para montar personagens a partir de seus kits de outfit."
+
 msgid "Open a GTA VI folder first: its archives are what the names are harvested from"
 msgstr "Abra primeiro uma pasta do GTA VI: os nomes são coletados nos archives dela"
 
@@ -15593,6 +16208,9 @@ msgstr "A vista nomeia um polígono através de uma aresta em quinze bits, entã
 msgid "Index and time table at root 0x60"
 msgstr "Tabela de índices e tempos na raiz 0x60"
 
+msgid "Indexed {when}: {records} record(s), {size}"
+msgstr "Indexado {when}: {records} registro(s), {size}"
+
 msgid "The table root 0x60 points at does not read: {why}"
 msgstr "A tabela para a qual a raiz 0x60 aponta não é lida: {why}"
 
@@ -15854,6 +16472,9 @@ msgstr "tempo no estado > {seconds} s"
 msgid "time in state < {seconds} s"
 msgstr "tempo no estado < {seconds} s"
 
+msgid "tint {tint}"
+msgstr "tonalidade {tint}"
+
 msgid "{kind}: {test}, flag 1"
 msgstr "{kind}: {test}, flag 1"
 
@@ -15907,6 +16528,9 @@ msgstr "O jogo salvo do GTA VI não é lido: {e}"
 
 msgid "Code block {id}"
 msgstr "Bloco de código {id}"
+
+msgid "Script Hook V {version}, game {game}: {says}"
+msgstr "Script Hook V {version}, jogo {game}: {says}"
 
 msgid "Script block {id}"
 msgstr "Bloco de script {id}"
@@ -16900,6 +17524,9 @@ msgstr[1] "{count} pares"
 msgid "Set the GTA VI folder in Settings ▸ Games to fly through its world"
 msgstr "Defina a pasta do GTA VI em Configurações ▸ Jogos para voar pelo seu mundo"
 
+msgid "Set the GTA VI folder in Settings ▸ Games to list its cutscenes"
+msgstr "Defina a pasta do GTA VI em Configurações ▸ Jogos para listar suas cutscenes"
+
 msgid "The GTA VI world, flown through"
 msgstr "O mundo do GTA VI, sobrevoado"
 
@@ -16927,6 +17554,9 @@ msgstr "{models} modelos na placa de vídeo ({megabytes} MB), {waiting} aguardad
 msgid "Camera position {axis}, in metres"
 msgstr "Posição {axis} da câmera, em metros"
 
+msgid "Camera shots"
+msgstr "Planos de câmera"
+
 msgid "Speed (m/s)"
 msgstr "Velocidade (m/s)"
 
@@ -16947,6 +17577,9 @@ msgstr "Ler novamente os documentos de registro e cada mapa do nível, e manter 
 
 msgid "Mount"
 msgstr "Conteúdo montado"
+
+msgid "Mounting the install…"
+msgstr "Montando a instalação…"
 
 msgid "The registration documents and the level's maps are being read"
 msgstr "Os documentos de registro e os mapas do nível estão sendo lidos"
@@ -17160,6 +17793,9 @@ msgstr "Só um documento aberto de um arquivo do GTA VI é salvo numa cópia del
 
 msgid "Cannot save into a copy of the archive: {reason}"
 msgstr "Não é possível salvar numa cópia do arquivo: {reason}"
+
+msgid "Cannot save {file} in place: {reason}"
+msgstr "Não é possível salvar {file} no lugar: {reason}"
 
 msgid "{file} is a new archive the same as the one it was read from: the edit writes the bytes the entry holds."
 msgstr "{file} é um arquivo novo igual ao de onde foi lido: a edição grava os bytes que a entrada contém."
@@ -17655,6 +18291,9 @@ msgstr "Seu escopo não nomeia nenhum dicionário de texturas"
 msgid "A dictionary of its chain does not read"
 msgstr "Um dicionário de sua cadeia não pode ser lido"
 
+msgid "The install folder cannot be written: download the update from the release page."
+msgstr "Não é possível gravar na pasta de instalação: baixe a atualização na página da versão."
+
 msgid "The install lacks a dictionary of its chain"
 msgstr "Falta à instalação um dicionário de sua cadeia"
 
@@ -17894,6 +18533,9 @@ msgid_plural "cut {count} samples off its end to the stream's own length"
 msgstr[0] "{count} amostra cortada no fim até o tamanho próprio do fluxo"
 msgstr[1] "{count} amostras cortadas no fim até o tamanho próprio do fluxo"
 
+msgid "cut {name}"
+msgstr "corte {name}"
+
 msgid "padded with {count} sample of silence to the stream's own length"
 msgid_plural "padded with {count} samples of silence to the stream's own length"
 msgstr[0] "preenchido com {count} amostra de silêncio até o tamanho próprio do fluxo"
@@ -17978,6 +18620,9 @@ msgstr "Criando o pacote de mod {name}"
 
 msgid "{done} of {total}"
 msgstr "{done} de {total}"
+
+msgid "{done} of {total} file(s), {records} record(s)"
+msgstr "{done} de {total} arquivo(s), {records} registro(s)"
 
 msgid "{folder} holds a mod package of {count} row: its new body and a mod.json naming its archive and row. Nothing in the game folder is written."
 msgid_plural "{folder} holds a mod package of {count} rows: their new bodies and a mod.json naming each one's archive and row. Nothing in the game folder is written."
@@ -18152,6 +18797,9 @@ msgstr "Aderência"
 
 msgid "Low-speed traction loss"
 msgstr "Perda de aderência em baixa velocidade"
+
+msgid "Vehicle"
+msgstr "Veículo"
 
 msgid "Vehicle body"
 msgstr "Carroceria do veículo"
@@ -18471,6 +19119,9 @@ msgstr "Aumento de densidade nas estradas do jogador"
 msgid "Density fall on other roads"
 msgstr "Queda de densidade nas outras estradas"
 
+msgid "Update now"
+msgstr "Atualizar agora"
+
 msgid "Update rate"
 msgstr "Frequência de atualização"
 
@@ -18788,6 +19439,9 @@ msgstr "Pasta para as novas cópias dos archives"
 
 msgid "Searching; the job list shows how far."
 msgstr "Buscando; a lista de tarefas mostra até onde chegou."
+
+msgid "Searching…"
+msgstr "Pesquisando…"
 
 msgid "{keys} keys found for {query} in {tables} text tables under {folder}; {refused} tables or archives were not read."
 msgstr "{keys} chaves encontradas para {query} em {tables} tabelas de texto sob {folder}; {refused} tabelas ou archives não foram lidos."
@@ -19251,6 +19905,9 @@ msgstr "Não foi possível ler um arquivo do mundo"
 
 msgid "A file of the world does not read"
 msgstr "Um arquivo do mundo não pode ser lido"
+
+msgid "The row of the kit's palette this tint picks; 255 picks none"
+msgstr "A linha da paleta do kit que esta tonalidade escolhe; 255 não escolhe nenhuma"
 
 msgid "The rows of the world's index do not link"
 msgstr "As linhas do índice do mundo não se ligam"

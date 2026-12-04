@@ -119,6 +119,14 @@ fn read_archive(path: &Path) -> Option<Index> {
             continue;
         };
         if pso {
+            // The always-loaded catalogue is a PSO body, where the streamed ones are resources.
+            if ped_catalogue::is_pso_catalogue(&bytes) {
+                let catalogue = or_io::meta::binary::parse_meta_binary(schema, &bytes)
+                    .ok()
+                    .and_then(|root| ped_catalogue::read_tree(&root).ok());
+                out.catalogues.extend(catalogue);
+                continue;
+            }
             let list = (ped_assets::is_asset_list(&bytes))
                 .then(|| or_io::meta::binary::parse_meta_binary(schema, &bytes).ok())
                 .flatten()
@@ -142,7 +150,7 @@ fn read_archive(path: &Path) -> Option<Index> {
 }
 
 /// The version of what is kept of a ped index: a change to it takes another.
-const KEPT_VERSION: u32 = 4;
+const KEPT_VERSION: u32 = 5;
 /// The most a kept ped index inflates to.
 const KEPT_BYTES: usize = 1 << 30;
 

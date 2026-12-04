@@ -68,6 +68,8 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# `update`: the newest release and the files it replaces.
+or-update.workspace = true
 
 [dev-dependencies]
 # Hand-built GTA V installs, maps and type files for the world and maps verb tests.

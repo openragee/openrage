@@ -10,6 +10,7 @@ mod bulk;
 mod census;
 mod content_cli;
 mod convert;
+mod cutscene;
 mod deflate;
 mod depends;
 mod describe;
@@ -25,6 +26,7 @@ mod gta6;
 pub use gta6::names_mine::read_mined_parser_names;
 mod import;
 mod inspect;
+mod install_history;
 mod jobs;
 mod keys;
 mod maps;
@@ -43,10 +45,12 @@ mod rpf;
 pub(crate) use or_io::test_fixtures::rpf9_fixture;
 mod script;
 mod search;
+mod search_index;
 mod serve;
 mod source;
 mod texture;
 mod ttpf;
+mod update;
 mod verify;
 mod wardrobe;
 mod weapons;
@@ -93,6 +97,7 @@ pub const COMMANDS: &[&str] = &[
     "awc",
     "bulk",
     "convert",
+    "cutscene",
     "deflate",
     "gfx",
     "depends",
@@ -114,6 +119,7 @@ pub const COMMANDS: &[&str] = &[
     "keys",
     "script",
     "search",
+    "index",
     "hash",
     "names",
     "hashes",
@@ -137,6 +143,10 @@ pub const COMMANDS: &[&str] = &[
     "navmesh",
     "dlc",
     "dlc-list",
+    "history",
+    "undo",
+    "asi",
+    "update",
 ];
 
 /// Whether `args` is a command line `run` would take, read by the parser of its command and without running it; an `Err` says what is refused.
@@ -166,6 +176,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "awc" => with_cli_tracing(|| awc::run(rest)),
         "bulk" => with_cli_tracing(|| bulk::run(rest)),
         "convert" => with_cli_tracing(|| convert::run(rest)),
+        "cutscene" => with_cli_tracing(|| cutscene::run(rest)),
         "deflate" => deflate::run(rest),
         "gfx" => with_cli_tracing(|| gfx::run(rest)),
         "depends" => with_cli_tracing(|| depends::run(rest)),
@@ -188,6 +199,10 @@ pub fn run(args: &[String]) -> ExitCode {
         "rpf" => rpf::run(rest),
         "rpf9" => with_cli_tracing(|| rpf::rpf9::run(rest)),
         "script" => with_cli_tracing(|| script::run(rest)),
+        "search" if rest.iter().any(|a| a == "--index") => {
+            with_cli_tracing_at("warn", || search_index::run_search(rest))
+        }
+        "index" => with_cli_tracing_at("warn", || search_index::run(rest)),
         "search" => {
             let level = if rest.iter().any(|a| a == "--verify") {
                 "warn"
@@ -215,6 +230,12 @@ pub fn run(args: &[String]) -> ExitCode {
             with_cli_tracing(|| gta6::anim::run(&rest[1..]))
         }
         "gta6" if rest.first().is_some_and(|w| w == "mod") => gta6::package::run(&rest[1..]),
+        "gta6" if rest.first().is_some_and(|w| w == "character") => {
+            with_cli_tracing_at("warn", || gta6::character::run(&rest[1..]))
+        }
+        "gta6" if rest.first().is_some_and(|w| w == "cutscene") => {
+            with_cli_tracing_at("warn", || gta6::cutscene::run(&rest[1..]))
+        }
         "gta6" if rest.first().is_some_and(|w| w == "text") => {
             with_cli_tracing(|| gta6::text::run(&rest[1..]))
         }
@@ -238,7 +259,11 @@ pub fn run(args: &[String]) -> ExitCode {
             _ => census::navmesh::run(rest),
         }),
         "dlc" => with_cli_tracing(|| dlc::run(rest)),
+        "history" => install_history::run_history(rest),
+        "undo" => with_cli_tracing(|| install_history::run_undo(rest)),
+        "asi" => with_cli_tracing(|| install_history::run_asi(rest)),
         "dlc-list" | "dlc_list" => with_cli_tracing(|| search::run_dlc_list(rest)),
+        "update" => with_cli_tracing(|| update::run(rest)),
         "-h" | "--help" | "help" => {
             print_usage();
             ExitCode::SUCCESS
@@ -287,6 +312,9 @@ fn print_usage() {
     );
     eprintln!("  bulk       Extract from a whole install, by pattern");
     eprintln!("  convert    Load/write GTA V resource files (roundtrip, info, verify, retarget)");
+    eprintln!(
+        "  cutscene   GTA V cutscenes: list an install's, and the cast, sections and camera cuts of one"
+    );
     eprintln!("  describe   What each file of an install is, without opening it");
     eprintln!("  deflate    Extract raw decompressed data from RSC7 files");
     eprintln!("  gfx        Scaleform movies: list tags, export to SWF, import from SWF");
@@ -328,7 +356,9 @@ fn print_usage() {
     eprintln!(
         "  script     Inspect, disassemble or decompile a .ysc or a GTA VI program; names from supplied lists"
     );
-    eprintln!("  search     Find files by name across an install (raw or mounted DLC sim)");
+    eprintln!("  search     Find files by name across an install (raw or mounted DLC sim);");
+    eprintln!("             search --index asks the install's kept index instead");
+    eprintln!("  index      Build, update or report the kept search index of an install");
     eprintln!("  hash       Hash names the way RAGE does (both functions, hex or decimal)");
     eprintln!("  names      Build a hash -> name index over an install and query it");
     eprintln!(
@@ -349,6 +379,12 @@ fn print_usage() {
     );
     eprintln!(
         "  gta6 mod   GTA VI mod packages: pack, conflicts, install as patched copies, list, uninstall"
+    );
+    eprintln!(
+        "  gta6 cutscene  GTA VI cutscenes: list them, and one's cast, camera shots and clips"
+    );
+    eprintln!(
+        "  gta6 character  GTA VI characters: list the outfits and kits of a build, assemble one from them, as text, JSON or glTF"
     );
     eprintln!(
         "  gta6 text  GTA VI text tables: find a key or words in every language of an install; set, add or remove a key"
@@ -379,6 +415,11 @@ fn print_usage() {
     eprintln!("  dlc        Build a DLC pack from a folder, or read one back");
     eprintln!("  dlc-list   List the DLC packs in engine mount order, up to a cutoff (--dlc) or a");
     eprintln!("             pack of the DLC list (--level), as story or multiplayer (--mode)");
+    eprintln!("  update     Check GitHub for a newer release (--check), or download, verify and install it (--pre counts pre-releases)");
+    eprintln!("  history    The journal of every write OpenRage made into an install (--install)");
+    eprintln!("  undo       Undo the newest step of an install's journal, or back to one (--to)");
+    eprintln!("  asi        An install's ASI loader, Script Hook V and plugins: list, enable,");
+    eprintln!("             disable, install, remove");
     eprintln!();
     eprintln!("Run `openrage-cli <command> --help` for command-specific usage.");
     eprintln!("`openrage-cli --version` prints the version.");

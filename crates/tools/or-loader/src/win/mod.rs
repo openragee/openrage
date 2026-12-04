@@ -25,6 +25,7 @@ mod local_device;
 mod log;
 mod mem;
 mod packfile;
+mod rpf9_signature;
 mod scaleform;
 
 /// Polling cadence while waiting for the host to map the game image.
@@ -146,6 +147,7 @@ fn wait_and_patch() {
         }
     }
     hooks.push(scaleform::install(base));
+    hooks.push(rpf9_signature::install(base, measured));
     hooks.extend(local_device::install(base, measured));
     hooks.extend(files_iat::install(base, measured));
 

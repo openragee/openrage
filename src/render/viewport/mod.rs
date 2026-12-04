@@ -9,6 +9,7 @@ use crate::render::meshes::{build_meshes_for_active_document_with, MeshUpload};
 use crate::state::{AppState, DocPayload, DocumentId, MeshSource};
 
 pub(crate) mod bones;
+mod cutscene;
 mod day;
 mod dressed;
 mod framing;
@@ -26,6 +27,7 @@ mod retarget;
 mod state;
 mod texture_upload;
 mod usage;
+mod view_picture;
 mod world;
 mod world_lights;
 mod world_sea;

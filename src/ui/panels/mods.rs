@@ -2,9 +2,11 @@
 //! two mods writing one path wins, with each mod's kind, status and files.
 
 use egui_phosphor::regular as ph;
+use or_project::asi::{self, AsiReport, HookFit, LoaderKind};
 use or_title::mods::{ClaimKind, InstalledMod, ModPlace, ModStatus};
 
 use super::question;
+use crate::state::asi_manager::AsiAction;
 use crate::state::AppState;
 use crate::ui::theme;
 
@@ -17,6 +19,8 @@ struct Asked {
     refresh: bool,
     nudge: Option<(String, bool)>,
     toggle: Option<String>,
+    asi: Option<AsiAction>,
+    history: bool,
 }
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
@@ -47,6 +51,13 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                     .clicked()
                 {
                     asked.refresh = true;
+                }
+                if ui
+                    .button(tr!("{icon} History", icon = ph::CLOCK_COUNTER_CLOCKWISE))
+                    .on_hover_text(tr!("What OpenRage wrote into this install, and undo"))
+                    .clicked()
+                {
+                    asked.history = true;
                 }
                 let path = root.display().to_string();
                 ui.add(
@@ -138,6 +149,11 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
                     mod_row(ui, found, None, &mut asked);
                 }
             }
+            if !gta6 {
+                if let Some(report) = &manager.asi {
+                    asi_section(ui, report, &mut asked.asi);
+                }
+            }
 
             ui.add_space(theme::SPACING_DEFAULT);
             weak(
@@ -158,9 +174,103 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
     if let Some(name) = asked.toggle {
         state.ask_toggle_mod(&name);
     }
+    if let Some(action) = asked.asi {
+        state.apply_asi_action(action);
+    }
+    if asked.history {
+        let on_screen = state.active_workspace;
+        (state.workspace_docks).reveal(on_screen, crate::state::panel_ids::INSTALL_HISTORY);
+    }
     draw_question(ui.ctx(), state);
     if gta6 {
         super::mods_gta6::draw_questions(ui.ctx(), state);
+    }
+}
+
+/// The ASI loader, Script Hook V and every plugin, each plugin with Enable or Disable and Remove.
+fn asi_section(ui: &mut egui::Ui, report: &AsiReport, asked: &mut Option<AsiAction>) {
+    heading(
+        ui,
+        tr!("ASI plugins"),
+        tr!("Enable, Disable, Install and Remove are steps History undoes."),
+    );
+    if report.loaders.is_empty() {
+        weak(
+            ui,
+            tr!("No ASI loader is beside the game, so no plugin is started."),
+        );
+    }
+    for loader in &report.loaders {
+        let (text, color) = match loader.kind {
+            LoaderKind::UltimateAsiLoader => (
+                tr!("{file}: Ultimate ASI Loader", file = loader.name),
+                theme::SUCCESS,
+            ),
+            LoaderKind::AsiLoader => (
+                tr!("{file}: an ASI loader", file = loader.name),
+                theme::SUCCESS,
+            ),
+            LoaderKind::NotAnAsiLoader => (
+                tr!(
+                    "{file}: names no .asi file, so it is not an ASI loader",
+                    file = loader.name
+                ),
+                theme::TEXT_SECONDARY,
+            ),
+        };
+        let row = ui.label(egui::RichText::new(text).color(color));
+        if !loader.known_name && loader.kind != LoaderKind::NotAnAsiLoader {
+            row.on_hover_text(tr!("This game is not known to load a DLL under this name"));
+        }
+    }
+    if let Some(hook) = &report.script_hook {
+        let text = |v: Option<[u16; 4]>| v.map_or_else(|| "?".to_owned(), asi::version_text);
+        let (says, color) = match hook.fit {
+            HookFit::Matches => (tr!("made for this game's build"), theme::SUCCESS),
+            HookFit::Older => (
+                tr!("older than the game, so it will not start"),
+                theme::WARNING,
+            ),
+            HookFit::Unknown => (tr!("its fit could not be read"), theme::TEXT_SECONDARY),
+        };
+        ui.label(
+            egui::RichText::new(tr!(
+                "Script Hook V {version}, game {game}: {says}",
+                version = text(hook.version),
+                game = text(hook.game),
+                says = says
+            ))
+            .color(color),
+        );
+    }
+    for plugin in &report.plugins {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(&plugin.name).monospace());
+            let (status, color) = if plugin.enabled {
+                (ModStatus::Enabled.label(), theme::SUCCESS)
+            } else {
+                (ModStatus::Disabled.label(), theme::TEXT_DISABLED)
+            };
+            ui.label(egui::RichText::new(status).color(color));
+            let (label, action) = if plugin.enabled {
+                (tr!("Disable"), AsiAction::Disable(plugin.name.clone()))
+            } else {
+                (tr!("Enable"), AsiAction::Enable(plugin.name.clone()))
+            };
+            if ui.small_button(label).clicked() {
+                *asked = Some(action);
+            }
+            if ui.small_button(tr!("Remove")).clicked() {
+                *asked = Some(AsiAction::Remove(plugin.name.clone()));
+            }
+        });
+    }
+    if ui
+        .button(tr!("{icon} Install…", icon = ph::PLUS))
+        .on_hover_text(tr!("Copy a .asi file you chose into the game folder"))
+        .clicked()
+    {
+        *asked = Some(AsiAction::Install);
     }
 }
 

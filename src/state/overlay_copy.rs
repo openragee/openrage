@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use or_job::{Cancel, Progress};
+use or_project::install_journal::InstallJournal;
 use or_title::{record_file, BaseRecord, RefreshPlan, StaleCopy};
 
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
@@ -171,13 +172,23 @@ impl AppState {
         }
         let (source, dest) = (offer.source.clone(), offer.dest.clone());
         let replace = offer.replaces.is_some();
+        let label = if replace {
+            tr!(
+                "Refresh the overlay copy of {name}",
+                name = file_name(&dest)
+            )
+        } else {
+            tr!("Copy {name} into the mods overlay", name = file_name(&dest))
+        };
+        let journal =
+            retail::install_root_of(&dest, &self.prefs).map(|root| (root.to_path_buf(), label));
         let tracking = self.base_tracking();
         self.bg.overlay_copy.start(offer, move |cancel, progress| {
             // ⚠ Taken before the copy reads the original, so the record is of what the copy holds.
             let record = tracking.as_ref().map(|(records, crypto)| {
                 (BaseRecord::of(&source, crypto), record_file(records, &dest))
             });
-            copy_into_place(&source, &dest, replace, cancel, progress)?;
+            copy_into_place(&source, &dest, replace, journal.as_ref(), cancel, progress)?;
             keep_record(record);
             Ok(())
         });
@@ -217,6 +228,10 @@ impl AppState {
                 self.jobs.record(JobKind::OverlayCopy, Outcome::Failed, e);
             }
         }
+        // The copy is a step of the install journal, which History lists.
+        if self.bg.mod_manager.history.is_some() {
+            self.refresh_install_history();
+        }
     }
 
     /// `path` revealed in the tree of the install open, else its folder opened.
@@ -235,15 +250,19 @@ impl AppState {
 }
 
 /// ⚠ In chunks rather than `std::fs::copy`, which cannot be stopped part-way through an archive of gigabytes.
+///
+/// `journal` is the install and the step's label: the copy lands as a step of its journal, which
+/// History undoes.
 fn copy_into_place(
     source: &Path,
     dest: &Path,
     replace: bool,
+    journal: Option<&(PathBuf, String)>,
     cancel: &Cancel,
     progress: &Progress,
 ) -> Result<(), String> {
     let failed = |e: std::io::Error| tr!("Copy `{source}`: {e}", e = e, source = source.display());
-    into_place(dest, replace, |part| {
+    into_place(dest, replace, journal, |part| {
         let mut from = std::fs::File::open(source).map_err(failed)?;
         let total = from.metadata().map_err(failed)?.len();
         let mut to = std::fs::File::create(part).map_err(failed)?;
@@ -267,7 +286,7 @@ fn copy_into_place(
 
 /// Write `bytes` as the overlay's copy at `dest`, landing as the copy does.
 pub(super) fn write_into_place(dest: &Path, bytes: &[u8]) -> Result<(), String> {
-    into_place(dest, false, |part| {
+    into_place(dest, false, None, |part| {
         std::fs::write(part, bytes)
             .map_err(|e| tr!("Write `{part}`: {e}", e = e, part = part.display()))
     })
@@ -279,6 +298,7 @@ pub(super) fn write_into_place(dest: &Path, bytes: &[u8]) -> Result<(), String> 
 fn into_place(
     dest: &Path,
     replace: bool,
+    journal: Option<&(PathBuf, String)>,
     fill: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let parent = dest
@@ -288,6 +308,16 @@ fn into_place(
         .map_err(|e| tr!("Create `{parent}`: {e}", e = e, parent = parent.display()))?;
     let part = dest.with_extension("rpf.part");
     let copied = fill(&part).and_then(|_| {
+        if let Some((install, label)) = journal {
+            // The journal keeps a replaced copy to put back, and refuses a create over one that appeared.
+            let mut journal = InstallJournal::open(install).map_err(|e| e.to_string())?;
+            let landed = if replace && dest.exists() {
+                journal.replace(dest, &part, label)
+            } else {
+                journal.create(dest, &part, label)
+            };
+            return landed.map(|_| ()).map_err(|e| e.to_string());
+        }
         // ⚠ `rename` replaces an existing file on Windows, and the overlay
         // copy may have appeared since the offer.
         // ponytail: check then rename leaves a tiny window; a no-replace move closes it.
@@ -356,6 +386,19 @@ mod tests {
             !state.offer_overlay_copy(&shipped),
             "an overlay that already holds the archive is not offered for overwriting"
         );
+
+        let mut journal = InstallJournal::open(&install).expect("the install's journal");
+        assert_eq!(
+            journal.steps().len(),
+            1,
+            "the copy is a step of the journal"
+        );
+        journal.undo_last().expect("undo the copy");
+        assert!(
+            !dest.exists(),
+            "undoing the copy takes it out of the overlay"
+        );
+        assert_eq!(std::fs::read(&shipped).expect("the shipped archive"), bytes);
     }
 
     #[test]
@@ -367,7 +410,7 @@ mod tests {
         let cancel = Cancel::new();
         cancel.set();
 
-        assert!(copy_into_place(&shipped, &dest, false, &cancel, &Progress::new()).is_err());
+        assert!(copy_into_place(&shipped, &dest, false, None, &cancel, &Progress::new()).is_err());
         assert!(
             !dest.exists(),
             "a stopped copy stood in for the install's archive"
@@ -375,7 +418,8 @@ mod tests {
         assert!(!dest.with_extension("rpf.part").exists());
 
         let progress = Progress::new();
-        copy_into_place(&shipped, &dest, false, &Cancel::new(), &progress).expect("a whole copy");
+        copy_into_place(&shipped, &dest, false, None, &Cancel::new(), &progress)
+            .expect("a whole copy");
         assert_eq!(std::fs::read(&dest).expect("dest").len(), 3 << 20);
         assert_eq!(progress.snapshot().fraction(), 1.0);
     }

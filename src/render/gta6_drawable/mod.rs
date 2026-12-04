@@ -220,6 +220,10 @@ pub(crate) fn parts_drawn(
     state: &AppState,
     doc: &crate::state::Document,
 ) -> Option<Arc<Vec<Part>>> {
+    // A character the Characters panel assembled is drawn as its parts on the document it opened.
+    if let Some(parts) = crate::state::gta6::characters::parts_of(state, doc.id) {
+        return Some(parts);
+    }
     (state.preview_scene.assemble_parts)
         .then(|| crate::state::gta6_weapon_parts::of(&state.gta6.drawable, doc.path.as_deref()?))
         .flatten()

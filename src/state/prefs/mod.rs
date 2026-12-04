@@ -698,6 +698,12 @@ pub struct Prefs {
     /// Whether a launch has asked once to register the file associations.
     #[serde(default)]
     pub asked_file_associations: bool,
+    /// Whether to check for a newer release once a day, with pre-releases, and when the last check was.
+    #[serde(default)]
+    pub updates: crate::state::updater::UpdatePrefs,
+    /// Whether Save writes a GTA VI archive of the install in place without first warning that only OpenRage's mod loader makes the game load it.
+    #[serde(default)]
+    pub skip_gta6_in_place_warning: bool,
 }
 
 /// ⚠ A value that is not a text is no choice, and costs only itself.
@@ -776,6 +782,8 @@ impl Default for Prefs {
             language: None,
             world_viewer: Default::default(),
             asked_file_associations: false,
+            updates: Default::default(),
+            skip_gta6_in_place_warning: false,
         }
     }
 }

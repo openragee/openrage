@@ -60,6 +60,8 @@ pub enum JobKind {
     TextSearch,
     /// A GTA VI mod package written from the edits, or the packages installed into the game folder.
     ModPackage,
+    /// A newer release of OpenRage downloaded, checked against its checksum and unpacked over this one.
+    Update,
 }
 
 impl JobKind {
@@ -97,6 +99,7 @@ impl JobKind {
             Self::TextureCalibration => tr!("GTA VI texture calibration"),
             Self::TextSearch => tr!("GTA VI texts"),
             Self::ModPackage => tr!("GTA VI mod packages"),
+            Self::Update => tr!("OpenRage update"),
         }
     }
 }
@@ -233,6 +236,7 @@ impl AppState {
             self.project_import_job(),
             self.project_reopen_job(),
             self.mod_package_job(),
+            self.updater.job(),
         ]
         .into_iter()
         .flatten()
@@ -395,6 +399,11 @@ impl AppState {
             }
             // ⚠ Its end is said once its worker sees the stop, by `poll_mod_packages`.
             JobKind::ModPackage => self.stop_mod_package(),
+            // ⚠ Its end is said once its worker sees the stop, by `poll_updates`.
+            JobKind::Update => {
+                self.updater.stop();
+                false
+            }
         };
         if dropped {
             self.jobs.record(
@@ -549,6 +558,7 @@ impl AppState {
         self.poll_archive_saves();
         self.poll_gta6_text_search();
         self.poll_mod_packages();
+        self.poll_updates();
     }
 
     fn poll_search(&mut self) {

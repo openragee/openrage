@@ -15,7 +15,7 @@ list.
 
 | Layer | Directory | Crates | Holds |
 |---|---|---|---|
-| foundation | `crates/foundation/` | or-job, or-test-support, or-transport | building blocks that know no file format |
+| foundation | `crates/foundation/` | or-job, or-test-support, or-transport, or-update | building blocks that know no file format |
 | io | `crates/io/` | or-gta6-script, or-gta6-shaders, or-io, or-io-macros, or-io-verify, or-kraken, or-media | GTA V's containers, descriptions, canonical writer and `#[record]` declarations, the GTA VI script decompiler, the front ends that translate GTA VI's shader programs, and the decoders for the audio and video in them |
 | title | `crates/title/` | or-title | where the bytes live: editions, archives, DLC order, the VFS |
 | domain | `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle-model, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-world-registry | the models of what is edited |
@@ -88,6 +88,10 @@ Staging a corpus is `crates/io/or-io-verify/tests/fixtures/README.md`.
 **or-transport** is the previews' shared playback clock, and in `clock` the
 frame and game clock and the random source a shots run fixes, which the
 renderer reads.
+
+**or-update.** OpenRage's own releases on GitHub, the package of this system and its
+checksum, and an install's files replaced with the previous ones kept as `*.old`: the editor's
+updater and `openrage-cli update` both run it. Package names follow `cargo xtask dist`.
 
 ## IO crates
 

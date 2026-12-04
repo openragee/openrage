@@ -25,6 +25,7 @@ use crate::gta6_mod_engine::{
     Kept, OriginalSource, PlannedWrite, PreparedCommit, State, LEGACY_BACKUP_SUFFIX, STATE_DIR,
     STATE_FORMAT,
 };
+use crate::install_journal::PackageLists;
 
 /// The `format` a package's manifest states.
 pub const MOD_FORMAT: &str = "openrage-gta6-mod";
@@ -324,12 +325,34 @@ pub fn install(
     engine::recover(install)?;
     engine::clear_leftovers(install);
     let prepared = prepare(install, keys, packages, tick)?;
-    engine::commit(install, keys, prepared, tick).map(|outcome| outcome.report)
+    let lists = PackageLists {
+        before: prepared.old.order.clone(),
+        after: prepared.state.order.clone(),
+    };
+    let report = engine::commit(install, keys, prepared, tick)?.report;
+    let archives: Vec<String> = (report.patched.iter())
+        .chain(&report.restored)
+        .cloned()
+        .collect();
+    if !archives.is_empty() {
+        crate::install_journal::record_package_install(install, &archives, lists);
+    }
+    Ok(report)
 }
 
 /// Move every kept original back into place and remove the mod state.
 pub fn uninstall_all(install: &Path) -> Result<(), ModError> {
-    engine::uninstall_all_reporting(install).map(|_| ())
+    // Read before the uninstall's own recovery, which `installed` would refuse to wait for.
+    let before = engine::read_state(install).map_or_else(|_| Vec::new(), |s| s.order);
+    let restored = engine::uninstall_all_reporting(install)?;
+    if !restored.is_empty() {
+        let lists = PackageLists {
+            before,
+            after: Vec::new(),
+        };
+        crate::install_journal::record_package_install(install, &restored, lists);
+    }
+    Ok(())
 }
 
 fn prepare(

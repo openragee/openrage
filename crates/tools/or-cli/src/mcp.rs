@@ -283,7 +283,8 @@ fn tools() -> Vec<Value> {
     let commands: Vec<&str> = super::COMMANDS
         .iter()
         .copied()
-        .filter(|c| !matches!(*c, "serve" | "mcp"))
+        // ⚠ `update` replaces the executables: the person asks for it, never an agent.
+        .filter(|c| !matches!(*c, "serve" | "mcp" | "update"))
         .collect();
     tools.push(tool(
         "cli",
@@ -380,6 +381,9 @@ fn cli(args: &Map<String, Value>) -> Result<Vec<Value>, String> {
         .and_then(Value::as_array)
         .and_then(|words| words.iter().map(|w| w.as_str().map(String::from)).collect())
         .ok_or("cli: 'args' (an array of strings) is required")?;
+    if line.first().is_some_and(|c| c == "update") {
+        return Err("cli: `update` replaces the executables, so only a person runs it".into());
+    }
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this binary: {e}"))?;
     let cwd = args.get("cwd").and_then(Value::as_str);
     let (succeeded, said) = run_child(&exe, &line, cwd, timeout_of(args))?;

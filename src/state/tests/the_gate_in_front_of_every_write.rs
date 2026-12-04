@@ -83,6 +83,16 @@ fn the_gate_stands_in_front_of_every_write() {
             "moving a mod's folder between the mods overlay and mods_",
         ),
         (
+            "install_journal.rs",
+            "undo_install_steps",
+            "undoing steps of the install journal, which moves files back inside the install",
+        ),
+        (
+            "asi_manager.rs",
+            "apply_asi_action",
+            "enabling, disabling, installing or removing an ASI plugin in the game folder",
+        ),
+        (
             "rpf/rpf_tree.rs",
             "rpf_add_folder",
             "a folder in an archive",

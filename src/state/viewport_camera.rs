@@ -116,6 +116,18 @@ impl AppState {
 }
 
 impl AppState {
+    /// Put `document`'s camera at `camera`, as a cutscene's own camera moves it; it is not framed again.
+    pub fn set_document_camera(&mut self, document: DocumentId, camera: OrbitCamera) {
+        let framed_entry = selected_dictionary_entry(self, document);
+        self.cameras.views.insert(
+            document,
+            View {
+                camera,
+                framed_entry,
+            },
+        );
+    }
+
     /// Turn the active document's camera to `yaw`, as a script orbits it; nothing where it has none yet.
     pub fn turn_active_camera(&mut self, yaw: f32) {
         let view = (self.active_document).and_then(|id| self.cameras.views.get_mut(&id));

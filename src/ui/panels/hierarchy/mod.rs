@@ -394,6 +394,10 @@ fn document_row(
                 &mut outcome.command,
             );
         }
+        if state.gta6_tree_copy_name(doc_id).is_some() {
+            ui.separator();
+            crate::ui::panels::gta6_save_question::save_items(ui, state, doc_id);
+        }
         ui.separator();
         let favourite = files::menu::favourite_action(state, Location::document(doc_id));
         commands::offer(ui, state, favourite, &target, &mut outcome.command);

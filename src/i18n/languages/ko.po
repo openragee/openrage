@@ -31,6 +31,9 @@ msgstr "파티클 파일은 파티클 화면에 표시됩니다"
 msgid "A scale is two numbers: one for X and Y together and one for Z. A turn is read as degrees about X, then Y, then Z"
 msgstr "배율은 숫자 두 개입니다. 하나는 X와 Y에 함께 적용되고 다른 하나는 Z에 적용됩니다. 회전은 X, Y, Z 순서로 각 축을 중심으로 한 각도(도)로 읽습니다"
 
+msgid "A scene states no place in the world: a mission sets it down, so the view does"
+msgstr "장면은 월드 내 위치를 정하지 않습니다. 미션이 배치하므로 여기서는 뷰가 배치합니다"
+
 msgid "A weapon is shown on the Weapons screen"
 msgstr "무기는 무기 화면에 표시됩니다"
 
@@ -136,6 +139,9 @@ msgstr "조준 및 정확도"
 msgid "Also list the engine's bookkeeping: the words it fills in at run time, counts, reference counts, padding, addresses, binary format codes and vertex strides."
 msgstr "엔진의 내부 관리 정보도 나열합니다. 실행 중에 엔진이 채우는 워드, 개수, 참조 횟수, 패딩, 주소, 바이너리 형식 코드, 버텍스 스트라이드 등이 해당됩니다."
 
+msgid "Also write each binary metadata file as XML and index it. Slow, and the index grows."
+msgstr "각 바이너리 메타데이터 파일도 XML로 쓰고 인덱싱합니다. 느리고 인덱스가 커집니다."
+
 msgid "An empty map pack, with the Map screen to fill it."
 msgstr "맵 화면에서 채울 수 있는 빈 맵 팩입니다."
 
@@ -166,6 +172,9 @@ msgstr "{file}의 아키타입 {index}"
 msgid "Archetype {text}"
 msgstr "아키타입 {text}"
 
+msgid "Assemble"
+msgstr "조립"
+
 msgid "Assembled weapon"
 msgstr "조립된 무기"
 
@@ -181,6 +190,9 @@ msgstr "박스 최대값"
 msgid "Box minimum"
 msgstr "박스 최소값"
 
+msgid "Camera cuts"
+msgstr "카메라 컷"
+
 msgid "Cameras"
 msgstr "카메라"
 
@@ -189,6 +201,9 @@ msgstr "아키타입 박스 변경"
 
 msgid "Changed {name}"
 msgstr "{name} 변경"
+
+msgid "Character"
+msgstr "캐릭터"
 
 msgid "Clear sky"
 msgstr "맑음"
@@ -210,6 +225,9 @@ msgstr "구성 요소와 부착 위치"
 
 msgid "Controller feedback"
 msgstr "컨트롤러 피드백"
+
+msgid "Covered"
+msgstr "가려짐"
 
 msgid "Curves"
 msgstr "곡선"
@@ -445,6 +463,12 @@ msgstr "선택한 .ypt 파일을 파티클로 가져옵니다. 각 파일은 팩
 msgid "Imports into the weapons the models, textures and weapon files you pick: each game file is decompiled into a source of the pack, the weapons a weapon file defines join the pack, and a model or a texture goes to the weapon whose file names it. Dropping them on the Weapons screen does the same"
 msgstr "선택한 모델, 텍스처, 무기 파일을 무기로 가져옵니다. 각 게임 파일은 디컴파일되어 팩의 소스가 되고, 무기 파일에 정의된 무기는 팩에 포함되며, 모델이나 텍스처는 해당 파일이 이름을 지정한 무기에 연결됩니다. 무기 화면에 놓아도 같은 결과가 됩니다"
 
+msgid "Include pre-releases"
+msgstr "시험판 포함"
+
+msgid "Index"
+msgstr "인덱스"
+
 msgid "Interior"
 msgstr "인테리어"
 
@@ -459,6 +483,12 @@ msgstr "헤더와 목차가 {needed}바이트를 차지하지만 파일에는 {f
 
 msgid "Keep the entity on the ground while it moves"
 msgstr "이동하는 동안 엔티티를 지면에 유지"
+
+msgid "Keep the kits, by their hashes, in the configuration folder"
+msgstr "키트를 해시로 구성 폴더에 보관"
+
+msgid "Keep the signature instead (patched copy, where the edit fits)…"
+msgstr "대신 서명 유지(편집이 들어가는 경우 패치된 사본)…"
 
 msgid "Level of detail"
 msgstr "세부 수준(LOD)"
@@ -532,6 +562,9 @@ msgstr "다음 프레임 (→)"
 msgid "No .ypt file was found among those dropped"
 msgstr "놓은 항목에서 .ypt 파일을 찾을 수 없습니다"
 
+msgid "No ASI loader is beside the game, so no plugin is started."
+msgstr "게임 옆에 ASI 로더가 없으므로 플러그인이 시작되지 않습니다."
+
 msgid "No change to a map has been made to take back"
 msgstr "실행 취소할 맵 변경이 없습니다"
 
@@ -543,6 +576,12 @@ msgstr "실행 취소할 무기 변경이 없습니다"
 
 msgid "No change to a weapon has been taken back to make again"
 msgstr "다시 실행할 무기 변경이 없습니다"
+
+msgid "No character is shown"
+msgstr "표시된 캐릭터가 없습니다"
+
+msgid "No cutscene was found: the story packs' cinematic folders are not named"
+msgstr "컷신을 찾지 못했습니다: 스토리 팩의 시네마틱 폴더 이름이 없습니다"
 
 msgid "No effect is called like that"
 msgstr "해당 이름의 이펙트가 없습니다"
@@ -570,6 +609,9 @@ msgstr "{bone}에 부품 없음"
 
 msgid "No particle effects in this project"
 msgstr "이 프로젝트에 파티클 이펙트가 없습니다"
+
+msgid "No ped catalogue was found in this build"
+msgstr "이 빌드에서 페드 카탈로그를 찾지 못했습니다"
 
 msgid "No type file of this set declares it: its box is drawn one metre wide"
 msgstr "이 세트의 어떤 타입 파일도 이를 선언하지 않았으므로 박스를 너비 1미터로 그립니다"
@@ -606,6 +648,9 @@ msgstr "남쪽으로 미세 이동"
 
 msgid "Nudged west"
 msgstr "서쪽으로 미세 이동"
+
+msgid "On macOS, download the .dmg from the release page and replace the app."
+msgstr "macOS에서는 릴리스 페이지에서 .dmg를 내려받아 앱을 교체하십시오."
 
 msgid "On the ground"
 msgstr "지면 위"
@@ -685,11 +730,17 @@ msgstr "위에서 본 맵 세트의 평면도"
 msgid "Play (Space)"
 msgstr "재생 (Space)"
 
+msgid "Play cutscene"
+msgstr "컷신 재생"
+
 msgid "Playback rate"
 msgstr "재생 속도"
 
 msgid "Playback speed multiplier"
 msgstr "재생 속도 배율"
+
+msgid "Plays its cast, its camera and its cuts, read from the active install"
+msgstr "활성 설치에서 읽은 출연진, 카메라, 컷을 재생합니다"
 
 msgid "Polygon {polygon} is not changed while the bodies of the neighbouring cells {cells} are not open and the archive's table is searched for them: a cell the table holds no navigation row of has no special link into this one. Try again once the search ends."
 msgstr "이웃 셀 {cells}의 본문이 열려 있지 않고 아카이브의 테이블에서 찾는 중이므로 다각형 {polygon}은(는) 변경되지 않습니다. 테이블에 내비게이션 행이 없는 셀은 이 셀로 향하는 특수 링크가 없습니다. 검색이 끝나면 다시 시도하세요."
@@ -724,6 +775,9 @@ msgstr "읽기 전용"
 msgid "Read-only: {reason}"
 msgstr "읽기 전용: {reason}"
 
+msgid "Reading the build's ped catalogues and models…"
+msgstr "빌드의 페드 카탈로그와 모델을 읽는 중…"
+
 msgid "Reading the effects…"
 msgstr "이펙트 읽는 중…"
 
@@ -753,6 +807,9 @@ msgstr "엔티티 제거"
 
 msgid "Remove weapon"
 msgstr "무기 제거"
+
+msgid "Remove {name}"
+msgstr "{name} 제거"
 
 msgid "Removed archetype {index}"
 msgstr "아키타입 {index} 제거"
@@ -820,6 +877,12 @@ msgstr "장면"
 msgid "Scene of the map set"
 msgstr "맵 세트의 장면"
 
+msgid "Scene origin"
+msgstr "장면 원점"
+
+msgid "Scenes its sections play and that were not found: {names}"
+msgstr "섹션이 재생하지만 찾지 못한 장면: {names}"
+
 msgid "Select a weapon on the Weapons screen first"
 msgstr "먼저 무기 화면에서 무기를 선택하십시오"
 
@@ -859,14 +922,23 @@ msgstr "엔티티 {index} 설정"
 msgid "Shader instance"
 msgstr "셰이더 인스턴스"
 
+msgid "Shot {shot} of {shots}: {camera}"
+msgstr "샷 {shot}/{shots}: {camera}"
+
 msgid "Show internals"
 msgstr "내부 정보 표시"
 
 msgid "Show the behaviour keyframe editor"
 msgstr "동작 키프레임 편집기 표시"
 
+msgid "Show the cutscene"
+msgstr "컷신 보기"
+
 msgid "Show the entities of the levels of detail below the full one"
 msgstr "최상위 LOD보다 낮은 세부 수준의 엔티티 표시"
+
+msgid "Show the update"
+msgstr "업데이트 표시"
 
 msgid "Shown as"
 msgstr "표시 형식"
@@ -882,6 +954,9 @@ msgstr "지면에 놓기"
 
 msgid "Start offset for this pinned effect"
 msgstr "고정된 이 이펙트의 시작 오프셋"
+
+msgid "Starting…"
+msgstr "시작하는 중…"
 
 msgid "Stood entity {index} on the ground"
 msgstr "엔티티 {index} 지면에 놓기"
@@ -918,6 +993,9 @@ msgstr "모델에 그릴 메시가 없습니다"
 
 msgid "The particle files of this pack hold no effect yet"
 msgstr "이 팩의 파티클 파일에는 아직 이펙트가 없습니다"
+
+msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
+msgstr "파츠는 바인드 포즈로 그려집니다. 클립은 앵커 모델에서만 재생됩니다."
 
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "프로젝트에 맵이 없습니다. 프로젝트 ▸ 맵 팩 추가…로 추가할 수 있습니다"
@@ -976,6 +1054,9 @@ msgstr "이 YPT에는 포함된 텍스처 딕셔너리가 없습니다"
 msgid "This emitter rule has no such domain"
 msgstr "이 이미터 규칙에는 해당 도메인이 없습니다"
 
+msgid "This executable is not where a release package puts it: download the update from the release page."
+msgstr "이 실행 파일은 릴리스 패키지가 두는 위치에 있지 않습니다. 릴리스 페이지에서 업데이트를 내려받으십시오."
+
 msgid "This set has no map file to add an entity to: add a .ymap first"
 msgstr "이 세트에는 엔티티를 추가할 맵 파일이 없습니다. 먼저 .ymap을 추가하십시오"
 
@@ -987,6 +1068,9 @@ msgstr "이 세트에는 복제할 배치 항목이 없습니다. 무언가를 �
 
 msgid "This set places nothing yet"
 msgstr "이 세트는 아직 아무것도 배치하지 않습니다"
+
+msgid "Time-cycle modifiers: {names}"
+msgstr "타임사이클 모디파이어: {names}"
 
 msgid "Timeline available when a particle effect (.ypt) document is active"
 msgstr "파티클 이펙트(.ypt) 문서가 활성화되어 있을 때 타임라인을 사용할 수 있습니다"
@@ -1020,6 +1104,9 @@ msgstr "회전"
 
 msgid "Undid: {what}"
 msgstr "실행 취소됨: {what}"
+
+msgid "Undo back to here"
+msgstr "여기까지 실행 취소"
 
 msgid "Undo map change"
 msgstr "맵 변경 실행 취소"
@@ -1624,6 +1711,9 @@ msgstr "AES (리테일)"
 msgid "AES key only"
 msgstr "AES 키만"
 
+msgid "ASI plugins"
+msgstr "ASI 플러그인"
+
 msgid "ASI plugins, loaders and scripts."
 msgstr "ASI 플러그인, 로더, 스크립트."
 
@@ -1773,6 +1863,9 @@ msgstr "패키지에 들어 있는 의상(의상 패키징…으로 패키지를
 
 msgid "Add the next texture letter with no file, as an empty place holds a drawable number: the game counts it, the textures after it keep their letters, and a texture you add later can take it"
 msgstr "빈 자리가 드로어블 번호를 유지하는 것처럼, 파일 없이 다음 텍스처 문자를 추가합니다. 게임은 이를 세며, 뒤의 텍스처는 문자를 그대로 유지하고, 나중에 추가하는 텍스처가 이 문자를 사용할 수 있습니다"
+
+msgid "Add the outfit or kit picked to the character"
+msgstr "고른 복장 또는 키트를 캐릭터에 추가"
 
 msgid "Add the selected garment to the outfit"
 msgstr "선택한 의상을 복장에 추가"
@@ -2140,6 +2233,9 @@ msgstr "템플릿의 지정대로"
 msgid "As worn"
 msgstr "착용 상태 그대로"
 
+msgid "Ask GitHub once a day whether a newer release is published, and say so in a banner. Nothing is downloaded until you press Update now."
+msgstr "하루에 한 번 GitHub에 새 릴리스가 게시되었는지 묻고 배너로 알려 줍니다. 지금 업데이트를 누르기 전까지는 아무것도 내려받지 않습니다."
+
 msgid "Ask again"
 msgstr "다시 묻기"
 
@@ -2283,6 +2379,9 @@ msgstr "{action}에 {shortcuts}을(를) 지정했습니다."
 
 msgid "Bound {new_action} to {shortcuts}; {existing} is now unbound."
 msgstr "{new_action}에 {shortcuts}을(를) 지정했으며, {existing}에는 더 이상 지정된 키가 없습니다."
+
+msgid "Bring the character's tab to the front of the viewport"
+msgstr "캐릭터 탭을 뷰포트 앞으로 가져오기"
 
 msgid "Browse"
 msgstr "찾아보기"
@@ -2464,6 +2563,9 @@ msgstr "저장할 수 없습니다: {reason}"
 msgid "Case sensitive. Hex is always exact."
 msgstr "대/소문자를 구분합니다. 16진수는 항상 정확히 일치해야 합니다."
 
+msgid "Cast"
+msgstr "출연진"
+
 msgid "Cast the sun's shadow of the ped on itself, as the game's passes draw it"
 msgstr "게임의 패스가 그리는 방식대로 페드가 자신에게 태양 그림자를 드리웁니다"
 
@@ -2593,8 +2695,14 @@ msgstr "공유 전 검사…"
 msgid "Check failed"
 msgstr "검사 실패"
 
+msgid "Check for updates"
+msgstr "업데이트 확인"
+
 msgid "Check mesh"
 msgstr "메시 검사"
+
+msgid "Check now"
+msgstr "지금 확인"
 
 msgid "Checked against the game"
 msgstr "게임과 대조 검사함"
@@ -2604,6 +2712,9 @@ msgstr "검사됨: {said}"
 
 msgid "Checking {source} against the game"
 msgstr "{source}을(를) 게임과 대조하여 검사하는 중"
+
+msgid "Checking…"
+msgstr "확인 중…"
 
 msgid "Checks"
 msgstr "검사"
@@ -2625,6 +2736,9 @@ msgstr "게임 설치를 검색하기 전에 선택하십시오(설정 ▸ 게�
 
 msgid "Choose a game install to see its mods"
 msgstr "mods를 보려면 게임 설치를 선택하십시오"
+
+msgid "Choose a game install to see what OpenRage wrote into it"
+msgstr "OpenRage가 기록한 내용을 보려면 게임 설치를 선택하십시오"
 
 msgid "Choose a game install…"
 msgstr "게임 설치 선택…"
@@ -2716,6 +2830,9 @@ msgstr "명령"
 msgid "Every command run in this window, to run again or to copy as the openrage-cli line that does the same"
 msgstr "이 창에서 실행한 모든 명령을 표시합니다. 다시 실행하거나, 같은 작업을 하는 openrage-cli 명령줄로 복사할 수 있습니다"
 
+msgid "Every ped"
+msgstr "모든 페드"
+
 msgid "Nothing has been run in this window yet. Each command you run is listed here, with the command line that does the same where there is one."
 msgstr "이 창에서 아직 아무것도 실행하지 않았습니다. 실행하는 각 명령이 여기에 나열되며, 같은 작업을 하는 명령줄이 있으면 함께 표시됩니다."
 
@@ -2727,6 +2844,9 @@ msgstr "다시 실행"
 
 msgid "Copy as command"
 msgstr "명령으로 복사"
+
+msgid "Copy {name} into the mods overlay"
+msgstr "{name}을(를) mods 오버레이에 복사"
 
 msgid "That command is not offered now"
 msgstr "지금은 해당 명령을 사용할 수 없습니다"
@@ -2977,6 +3097,9 @@ msgstr "텍스처 {letter}의 강제 구성 요소 {at}의 구성 요소"
 msgid "Composite bound (container)"
 msgstr "복합 바운드(컨테이너)"
 
+msgid "Composition"
+msgstr "구성"
+
 msgid "Compression"
 msgstr "압축"
 
@@ -3060,6 +3183,9 @@ msgstr "`OpenRage <version> (target: <game>)`을(를) 클립보드에 복사합�
 
 msgid "Copy `{source}`: {e}"
 msgstr "`{source}` 복사: {e}"
+
+msgid "Copy a .asi file you chose into the game folder"
+msgstr "선택한 .asi 파일을 게임 폴더에 복사"
 
 msgid "Copy a file from disk into this folder or archive; an archive takes it when it is saved"
 msgstr "디스크의 파일을 이 폴더 또는 아카이브로 복사합니다. 아카이브에는 저장할 때 반영됩니다"
@@ -3178,6 +3304,9 @@ msgstr "파일을 저장할 수 없습니다"
 msgid "Could not write {path}: {e}"
 msgstr "{path}을(를) 쓸 수 없습니다: {e}"
 
+msgid "Count alpha and beta releases as newer versions too."
+msgstr "알파 및 베타 릴리스도 새 버전으로 간주합니다."
+
 msgid "Count types in archives…"
 msgstr "아카이브의 형식 개수 세기…"
 
@@ -3253,11 +3382,17 @@ msgstr "Ctrl"
 msgid "Cut"
 msgstr "잘라내기"
 
+msgid "Cut in part"
+msgstr "일부 잘림"
+
 msgid "Cut {file}"
 msgstr "{file} 잘라내기"
 
 msgid "Cuts the textures to the part the model uses."
 msgstr "텍스처를 모델이 사용하는 부분만 남기고 자릅니다."
+
+msgid "Cutscene camera"
+msgstr "컷신 카메라"
 
 msgid "DDS Texture"
 msgstr "DDS 텍스처"
@@ -3385,8 +3520,14 @@ msgstr "방향"
 msgid "Disable"
 msgstr "사용 안 함"
 
+msgid "Disable mod {name}"
+msgstr "모드 {name} 사용 안 함"
+
 msgid "Disable this mod?"
 msgstr "이 mod를 사용 안 함으로 설정하시겠습니까?"
+
+msgid "Disable {name}"
+msgstr "{name} 사용 안 함"
 
 msgid "Disabled"
 msgstr "사용 안 함"
@@ -3427,8 +3568,17 @@ msgstr "저장 안 함을 선택하면 이 변경 내용 {n}개가 버려집니�
 msgid "Don't save drops this change."
 msgstr "저장 안 함을 선택하면 이 변경 내용이 버려집니다."
 
+msgid "Don't show this again"
+msgstr "다시 표시 안 함"
+
 msgid "Done"
 msgstr "완료"
+
+msgid "Done. History undoes it."
+msgstr "완료했습니다. 기록에서 실행 취소할 수 있습니다."
+
+msgid "Download the release, check it against its checksum and replace this install's files; the Jobs list shows its progress"
+msgstr "릴리스를 내려받아 체크섬으로 확인하고 이 설치의 파일을 교체합니다. 진행 상황은 작업 목록에 표시됩니다"
 
 msgid "Drag the rows out again to export them."
 msgstr "내보내려면 행을 다시 끌어내십시오."
@@ -3634,8 +3784,17 @@ msgstr "빈 텍스처"
 msgid "Enable"
 msgstr "사용"
 
+msgid "Enable mod {name}"
+msgstr "모드 {name} 사용"
+
 msgid "Enable this mod?"
 msgstr "이 mod를 사용하시겠습니까?"
+
+msgid "Enable {name}"
+msgstr "{name} 사용"
+
+msgid "Enable, Disable, Install and Remove are steps History undoes."
+msgstr "사용, 사용 안 함, 설치, 제거는 기록에서 실행 취소할 수 있는 단계입니다."
 
 msgid "Enabled"
 msgstr "사용"
@@ -3727,6 +3886,9 @@ msgstr "백그라운드에서 실행 중인 모든 작업과 방금 끝난 작�
 msgid "Every kind of file this build wrote that the acceptance sheet has a line about was seen loading in GTA V {edition}; the newest result is dated {date}"
 msgstr "이 빌드가 기록한 파일 종류 중 수락 시트에 줄이 있는 것은 모두 GTA V {edition}에서 로드되는 것이 확인되었습니다. 가장 최근 결과의 날짜는 {date}입니다"
 
+msgid "Every kit"
+msgstr "모든 키트"
+
 msgid "Every level of detail"
 msgstr "모든 세부 수준(LOD)"
 
@@ -3783,6 +3945,12 @@ msgstr "내보내지 못했습니다: {e}"
 
 msgid "Export garment files…"
 msgstr "의상 파일 내보내기…"
+
+msgid "Export glTF"
+msgstr "glTF 내보내기"
+
+msgid "Export glTF…"
+msgstr "glTF 내보내기…"
 
 msgid "Export pack as a package…"
 msgstr "팩을 패키지로 내보내기…"
@@ -4219,6 +4387,9 @@ msgstr "페드 프레이밍"
 msgid "Frame the selected model or geometry in the viewport"
 msgstr "뷰포트에서 선택한 모델 또는 지오메트리 프레이밍"
 
+msgid "Free camera"
+msgstr "자유 카메라"
+
 msgid "Freeze the drawables a build ships"
 msgstr "빌드에 포함되는 드로어블 동결"
 
@@ -4275,6 +4446,9 @@ msgstr "게임 이름"
 
 msgid "Game shader bake"
 msgstr "게임 셰이더 베이크"
+
+msgid "Game text"
+msgstr "게임 텍스트"
 
 msgid "Game's"
 msgstr "게임의 것"
@@ -4453,8 +4627,14 @@ msgstr "크기의 절반"
 msgid "Hash"
 msgstr "해시"
 
+msgid "Hashes"
+msgstr "해시"
+
 msgid "Hats"
 msgstr "모자"
+
+msgid "Heading"
+msgstr "방향"
 
 msgid "Heads"
 msgstr "머리"
@@ -4488,6 +4668,9 @@ msgstr "16진수 보기 — 어떤 리더로도 열 수 없는 파일, 읽기 �
 
 msgid "Hide hair"
 msgstr "헤어 숨기기"
+
+msgid "Hide what clothes cover"
+msgstr "옷이 가리는 부분 숨기기"
 
 msgid "Hide what is shown now. A crash report still includes it."
 msgstr "지금 표시된 내용을 숨깁니다. 충돌 보고서에는 계속 포함됩니다."
@@ -4636,11 +4819,17 @@ msgstr "뷰포트 초기화 중…"
 msgid "Inside the folder of a ped's files, one folder for jackets, one for trousers and so on. Off, the files of a ped sit in one folder."
 msgstr "페드 파일 폴더 안에 재킷용 폴더, 바지용 폴더 등을 따로 둡니다. 끄면 페드의 파일은 하나의 폴더에 놓입니다."
 
+msgid "Install an ASI plugin"
+msgstr "ASI 플러그인 설치"
+
 msgid "Install from file…"
 msgstr "파일에서 설치…"
 
 msgid "Install from folder…"
 msgstr "폴더에서 설치…"
+
+msgid "Install history"
+msgstr "설치 기록"
 
 msgid "Install it by copying its folder into update/x64/dlcpacks and adding this line to dlclist.xml, inside <Paths>:"
 msgstr "폴더를 update/x64/dlcpacks에 복사하고 다음 줄을 dlclist.xml의 <Paths> 안에 추가하여 설치하십시오:"
@@ -4653,6 +4842,9 @@ msgstr "파일에서 플러그인 설치…"
 
 msgid "Install plugin from folder…"
 msgstr "폴더에서 플러그인 설치…"
+
+msgid "Install {file}"
+msgstr "{file} 설치"
 
 msgid "Installed mods"
 msgstr "설치된 mods"
@@ -4816,11 +5008,17 @@ msgstr "그대로 유지됨"
 msgid "Kept as plain files"
 msgstr "일반 파일로 유지됨"
 
+msgid "Kept compositions"
+msgstr "보관한 구성"
+
 msgid "Kept in `mods_`, and out of the load order."
 msgstr "`mods_`에 보관되며 로드 순서에서 제외됩니다."
 
 msgid "Kept in wardrobe.lock.json, beside the pack's wardrobe.json"
 msgstr "팩의 wardrobe.json 옆 wardrobe.lock.json에 보관됩니다"
+
+msgid "Kept the composition {name}"
+msgstr "구성 {name}을(를) 보관했습니다"
 
 msgid "Kept, they overwrite the cooked file at the next save, and a source whose input has not changed does not cook it again."
 msgstr "유지하면 다음 저장 시 쿠킹된 파일을 덮어쓰며, 입력이 변경되지 않은 소스는 다시 쿠킹하지 않습니다."
@@ -4864,6 +5062,9 @@ msgstr "{size}보다 큼 — 안을 보려면 열거나 추출하십시오"
 msgid "Last error: {err}"
 msgstr "마지막 오류: {err}"
 
+msgid "Later"
+msgstr "나중에"
+
 msgid "Later: it wins more"
 msgstr "뒤쪽: 우선순위가 높음"
 
@@ -4872,6 +5073,9 @@ msgstr "나가기 (Esc)"
 
 msgid "Leave first person"
 msgstr "1인칭 나가기"
+
+msgid "Leave out a layer another part covers wholly, such as hair under a hat or skin under a shirt, and wear the cut garment where one is covered in part"
+msgstr "모자 아래의 머리카락이나 셔츠 아래의 피부처럼 다른 파츠가 완전히 가리는 레이어는 빼고, 일부만 가려지는 곳에는 잘라낸 의상을 입힙니다"
 
 msgid "Left hand props"
 msgstr "왼손 프롭"
@@ -4947,6 +5151,9 @@ msgstr "솔리드, 머티리얼 및 그 밖의 일반 보기에 조명을 적용
 
 msgid "Lights the Shaded view"
 msgstr "셰이디드 보기에 조명을 적용합니다"
+
+msgid "Lights, sound, subtitles and the world around the scene are not drawn yet"
+msgstr "조명, 사운드, 자막, 장면 주변의 월드는 아직 그려지지 않습니다"
 
 msgid "Limit"
 msgstr "제한"
@@ -5026,8 +5233,14 @@ msgstr "빌드가 복사하거나 쿠킹하는 모든 파일과 기록하는 문
 msgid "List what the project's folder holds that is not yours to send: paths of this machine in the project file, sources taken from the game, and this machine's own folder. It changes nothing"
 msgstr "프로젝트 폴더에 있는 항목 중 보내면 안 되는 것을 나열합니다. 프로젝트 파일에 있는 이 컴퓨터의 경로, 게임에서 가져온 소스, 이 컴퓨터 자체의 폴더가 해당합니다. 아무것도 변경하지 않습니다"
 
+msgid "Listing the cutscenes of the GTA VI install…"
+msgstr "GTA VI 설치의 컷신을 나열하는 중…"
+
 msgid "Lists what of yours a refresh would discard, then asks."
 msgstr "새로 고침 시 버려질 사용자의 변경 내용을 나열한 다음 확인합니다."
+
+msgid "Load"
+msgstr "불러오기"
 
 msgid "Load from {source} failed"
 msgstr "{source}에서 로드 실패"
@@ -5037,6 +5250,9 @@ msgstr "로드 순서"
 
 msgid "Loading from {gta_root}…"
 msgstr "{gta_root}에서 로드 중…"
+
+msgid "Loading the index…"
+msgstr "인덱스 로드 중…"
 
 msgid "Loading…"
 msgstr "로드 중…"
@@ -5299,6 +5515,9 @@ msgstr "Meta: {label} (필드 {fields}개)"
 msgid "Metadata"
 msgstr "메타데이터"
 
+msgid "Metadata as XML"
+msgstr "메타데이터를 XML로"
+
 msgid "Metadata size"
 msgstr "메타데이터 크기"
 
@@ -5370,6 +5589,12 @@ msgstr "모션"
 
 msgid "Reduce motion"
 msgstr "동작 줄이기"
+
+msgid "Section {n}"
+msgstr "섹션 {n}"
+
+msgid "Sections"
+msgstr "섹션"
 
 msgid "Sections, switches and scrolling change at once, with no animation."
 msgstr "섹션, 스위치, 스크롤이 애니메이션 없이 바로 바뀝니다."
@@ -5722,6 +5947,9 @@ msgstr "게임 없음"
 msgid "No game OpenRage knows is in {folder}"
 msgstr "{folder}에 OpenRage가 아는 게임이 없습니다"
 
+msgid "No game install is chosen, so the cast's models are not read"
+msgstr "게임 설치가 선택되지 않아 출연진의 모델을 읽지 않습니다"
+
 msgid "No game install is chosen, so the preview shows the garment alone"
 msgstr "선택된 게임 설치가 없으므로 미리 보기에는 의상만 표시됩니다"
 
@@ -5766,6 +5994,9 @@ msgstr "아직 일치하는 항목이 없습니다."
 
 msgid "No mod is in `mods`. A folder put there is a mod."
 msgstr "`mods`에 mod가 없습니다. 그곳에 넣은 폴더가 mod입니다."
+
+msgid "No model found"
+msgstr "모델을 찾지 못함"
 
 msgid "No model open"
 msgstr "열린 모델 없음"
@@ -5905,8 +6136,14 @@ msgstr "노드 {node_id}에 부모가 없습니다"
 msgid "None"
 msgstr "없음"
 
+msgid "None kept yet"
+msgstr "아직 보관한 항목이 없습니다"
+
 msgid "None loaded; material parameters show as hashes"
 msgstr "로드된 항목 없음. 머티리얼 매개 변수는 해시로 표시됩니다"
+
+msgid "None of the character's parts read"
+msgstr "캐릭터 파츠를 하나도 읽지 못했습니다"
 
 msgid "None yet"
 msgstr "아직 없음"
@@ -6099,6 +6336,9 @@ msgstr "{name}의 모델에는 복구할 것이 없습니다: 데이터 범위�
 
 msgid "Nothing to show"
 msgstr "표시할 항목 없음"
+
+msgid "Nothing to undo"
+msgstr "실행 취소할 항목이 없습니다"
 
 msgid "Nothing to undo in the Wardrobe or the project yet"
 msgstr "아직 옷장 또는 프로젝트에서 실행 취소할 항목 없음"
@@ -6431,8 +6671,14 @@ msgstr "OpenRage에는 이 종류의 파일을 위한 편집기가 없습니다"
 msgid "OpenRage has registered nothing to take back"
 msgstr "OpenRage가 등록한 항목이 없으므로 되돌릴 것이 없습니다"
 
+msgid "OpenRage has written nothing into this install yet"
+msgstr "OpenRage가 아직 이 설치에 아무것도 기록하지 않았습니다"
+
 msgid "OpenRage hit an internal error"
 msgstr "OpenRage에서 내부 오류가 발생했습니다"
+
+msgid "OpenRage is up to date"
+msgstr "OpenRage가 최신 상태입니다"
 
 msgid "OpenRage opens the {edition_label} install at launch. Click to switch to another install found on this machine."
 msgstr "OpenRage는 시작할 때 {edition_label} 게임 설치를 엽니다. 클릭하면 이 컴퓨터에서 찾은 다른 게임 설치로 전환합니다."
@@ -6442,6 +6688,21 @@ msgstr "OpenRage는 활성 게임의 설치에서 파일과 키를 읽습니다.
 
 msgid "OpenRage stops using this folder. Nothing on disk is deleted."
 msgstr "OpenRage가 이 폴더를 더 이상 사용하지 않습니다. 디스크의 어떤 항목도 삭제되지 않습니다."
+
+msgid "OpenRage update"
+msgstr "OpenRage 업데이트"
+
+msgid "OpenRage {version} is available"
+msgstr "OpenRage {version}을(를) 사용할 수 있습니다"
+
+msgid "OpenRage {version} is available (this is {current})."
+msgstr "OpenRage {version}을(를) 사용할 수 있습니다(현재 {current})."
+
+msgid "OpenRage {version} is installed. Restart to use it; the previous files are kept until then."
+msgstr "OpenRage {version}이(가) 설치되었습니다. 사용하려면 다시 시작하십시오. 그때까지 이전 파일은 유지됩니다."
+
+msgid "OpenRage {version} is installed; restart to use it"
+msgstr "OpenRage {version}이(가) 설치되었습니다. 사용하려면 다시 시작하십시오"
 
 msgid "OpenRage — Settings"
 msgstr "OpenRage — 설정"
@@ -6692,8 +6953,14 @@ msgstr "YBN 바운드 메시를 렌더링할 때 사용하는 머티리얼별 �
 msgid "Physics Bound"
 msgstr "물리 바운드"
 
+msgid "Pick a cutscene to play it in the World view"
+msgstr "월드 보기에서 재생할 컷신을 고르십시오"
+
 msgid "Pick a different gta5.exe"
 msgstr "다른 gta5.exe 선택"
+
+msgid "Pick an outfit or a kit above, then Assemble."
+msgstr "위에서 복장이나 키트를 고른 다음 조립을 누르십시오."
 
 msgid "Pick one garment to give it a name"
 msgstr "이름을 지정할 의상을 하나 선택하십시오"
@@ -6905,6 +7172,9 @@ msgstr "프로젝트: 편집 가능"
 msgid "Project: read only here"
 msgstr "프로젝트: 여기서는 읽기 전용"
 
+msgid "Prop"
+msgstr "프롭"
+
 msgid "Prop drawables"
 msgstr "프롭 드로어블"
 
@@ -6938,6 +7208,12 @@ msgstr "옷을 입은 페드가 착용한 텍스처 자리에 이미지, .ytd �
 msgid "Put another model in the place of the one of the garment selected, chosen from the project, from elsewhere (a .ydd is decompiled into a source of the project, or only referenced) or by its id: the garment keeps its place, textures and flags, the file it named is not touched, and Undo names it again"
 msgstr "선택한 의상의 모델 자리에 다른 모델을 넣습니다. 프로젝트에서, 다른 곳에서(.ydd는 프로젝트의 소스로 디컴파일되거나 참조만 됩니다), 또는 ID로 선택할 수 있습니다. 의상은 자리, 텍스처, 플래그를 유지하고, 지정했던 파일은 변경되지 않으며, 실행 취소하면 그 파일을 다시 지정합니다"
 
+msgid "Put back the newest step"
+msgstr "가장 최근 단계를 되돌리기"
+
+msgid "Put back this step and every step after it, newest first"
+msgstr "이 단계와 그 이후의 모든 단계를 최신 순으로 되돌리기"
+
 msgid "Put every check back to the severity and the limit it has by default"
 msgstr "모든 검사를 기본 심각도와 제한으로 되돌립니다"
 
@@ -6952,6 +7228,9 @@ msgstr "다음 중 하나를 {exe} 옆의 {root}에 넣으십시오:"
 
 msgid "Put texture {letter} of {name} back to how it was {ago}"
 msgstr "{name}의 텍스처 {letter} {ago} 상태로 복원"
+
+msgid "Put the character together from the outfit or kit picked alone"
+msgstr "고른 복장 또는 키트만으로 캐릭터 조합"
 
 msgid "Put the dummies of {slot} of {ped} last"
 msgstr "{ped}의 {slot} 더미 맨 뒤로 이동"
@@ -7106,6 +7385,9 @@ msgstr "여기서는 읽기만 가능하며 이를 포함하는 프로젝트에�
 msgid "Read only"
 msgstr "읽기 전용"
 
+msgid "Read only the files on disk whose size or time changed since the index was built."
+msgstr "인덱스를 만든 뒤 크기나 시간이 바뀐 디스크의 파일만 읽습니다."
+
 msgid "Read only: this drop will be refused"
 msgstr "읽기 전용: 이 놓기는 거부됩니다"
 
@@ -7118,14 +7400,23 @@ msgstr "다른 프로젝트가 포함한 팩 또는 프로젝트 전체의 폴�
 msgid "Read the guide"
 msgstr "가이드 읽기"
 
+msgid "Read the install's journal again"
+msgstr "설치의 저널을 다시 읽기"
+
 msgid "Read the install's mods again"
 msgstr "게임 설치의 mod 다시 읽기"
 
 msgid "Read the install's mods overlay first"
 msgstr "먼저 게임 설치의 mods 오버레이를 읽으십시오"
 
+msgid "Read the kits"
+msgstr "키트 읽기"
+
 msgid "Read the shop metadata: {shop}"
 msgstr "상점 메타데이터 읽음: {shop}"
+
+msgid "Read the whole install and write a new index."
+msgstr "설치 전체를 읽고 새 인덱스를 씁니다."
 
 msgid "Read this folder from disk again"
 msgstr "이 폴더를 디스크에서 다시 읽기"
@@ -7136,8 +7427,14 @@ msgstr "읽기 전용: 여기에서는 팩을 변경하지 않습니다."
 msgid "Reading the archives: {files} files so far"
 msgstr "아카이브 읽는 중: 지금까지 파일 {files}개"
 
+msgid "Reading the character's parts…"
+msgstr "캐릭터 파츠를 읽는 중…"
+
 msgid "Reading the clip…"
 msgstr "클립 읽는 중…"
+
+msgid "Reading the cutscene and the clips it plays…"
+msgstr "컷신과 재생하는 클립을 읽는 중…"
 
 msgid "Reading the files…"
 msgstr "파일 읽는 중…"
@@ -7190,6 +7487,9 @@ msgstr "가져올 항목 읽는 중"
 msgid "Reading {name}"
 msgstr "{name} 읽는 중"
 
+msgid "Reading {name}…"
+msgstr "{name} 읽는 중…"
+
 msgid "Reading {source}…"
 msgstr "{source} 읽는 중…"
 
@@ -7210,6 +7510,9 @@ msgstr "사유"
 
 msgid "Reason for the waiver"
 msgstr "면제 사유"
+
+msgid "Rebuilds the archive in place with the edits. The game loads it only through OpenRage's mod loader; the original is kept in the install's journal, and History puts it back."
+msgstr "편집 내용으로 아카이브를 제자리에서 재구성합니다. 게임은 OpenRage의 모드 로더를 통해서만 이를 불러오며, 원본은 설치의 저널에 보관되고 기록에서 되돌릴 수 있습니다."
 
 msgid "Rebuilds the archive without the gaps edits leave, after showing its size now and after. The first write keeps the file as it was beside it as .rpf.bak."
 msgstr "편집으로 생긴 빈 공간 없이 아카이브를 다시 구성하며, 먼저 현재 크기와 구성 후 크기를 보여 줍니다. 첫 번째 기록 시 원래 파일이 옆에 .rpf.bak으로 보관됩니다."
@@ -7286,6 +7589,9 @@ msgstr "패치된 아카이브에서 새로 고침…"
 msgid "Refresh the mods overlay copy?"
 msgstr "mods 오버레이 복사본을 새로 고치시겠습니까?"
 
+msgid "Refresh the overlay copy of {name}"
+msgstr "{name}의 오버레이 사본 새로 고침"
+
 msgid "Refreshed from the source while it has unsaved changes here:"
 msgstr "소스에서 새로 고쳤으나 여기에 저장되지 않은 변경 내용이 있습니다:"
 
@@ -7309,6 +7615,9 @@ msgstr "형식 {count}개 등록됨; 값 {wrote}개 기록됨"
 
 msgid "Registered, but the undo record was not saved: {e}"
 msgstr "등록되었지만 실행 취소 기록이 저장되지 않았습니다: {e}"
+
+msgid "Release notes"
+msgstr "릴리스 노트"
 
 msgid "Reload and lose my changes"
 msgstr "다시 로드하고 내 변경 내용 버리기"
@@ -7634,6 +7943,9 @@ msgstr "리소스 {resource}"
 msgid "Rest pose"
 msgstr "기본 포즈"
 
+msgid "Restart now"
+msgstr "지금 다시 시작"
+
 msgid "Restore"
 msgstr "복원"
 
@@ -7766,6 +8078,12 @@ msgstr "{what}의 페드 지정"
 msgid "Save"
 msgstr "저장"
 
+msgid "Save PNG"
+msgstr "PNG 저장"
+
+msgid "Save PNG…"
+msgstr "PNG 저장…"
+
 msgid "Save as…"
 msgstr "다른 이름으로 저장…"
 
@@ -7786,6 +8104,18 @@ msgstr "저장하지 못했습니다: {e}"
 
 msgid "Save failed: {message}"
 msgstr "저장하지 못했습니다: {message}"
+
+msgid "Save in place"
+msgstr "제자리에 저장"
+
+msgid "Save in place (needs OpenRage's mod loader)"
+msgstr "제자리에 저장(OpenRage의 모드 로더 필요)"
+
+msgid "Save keeping the signature (patched copy)…"
+msgstr "서명을 유지하여 저장(패치된 사본)…"
+
+msgid "Save or close your unsaved work, then press Restart now"
+msgstr "저장하지 않은 작업을 저장하거나 닫은 뒤 지금 다시 시작을 누르십시오"
 
 msgid "Save or discard the archive's edits before defragmenting it"
 msgstr "조각 모음을 하기 전에 아카이브의 편집 내용을 저장하거나 버리십시오"
@@ -7811,11 +8141,17 @@ msgstr "활성 문서를 저장합니다. 한 번도 저장하지 않은 문서�
 msgid "Save the archive's changes first: a comparison reads it as it was last saved"
 msgstr "먼저 아카이브의 변경 내용을 저장하십시오: 비교는 마지막으로 저장된 상태를 읽습니다"
 
+msgid "Save the viewport's last frame as a picture"
+msgstr "뷰포트의 마지막 프레임을 이미지로 저장"
+
 msgid "Save this session as a project…"
 msgstr "이 세션을 프로젝트로 저장…"
 
 msgid "Save your changes before {before}?"
 msgstr "{before} 전에 변경 내용을 저장하시겠습니까?"
+
+msgid "Save {file} in place"
+msgstr "{file}을(를) 제자리에 저장"
 
 msgid "Save {name}"
 msgstr "{name} 저장"
@@ -7852,6 +8188,9 @@ msgstr "저장 위치:"
 
 msgid "Saved {name}"
 msgstr "{name} 저장됨"
+
+msgid "Saved {path}"
+msgstr "{path} 저장됨"
 
 msgid "Saved {saved} archive(s)"
 msgstr "아카이브 {saved}개 저장됨"
@@ -7895,6 +8234,9 @@ msgstr "검색"
 msgid "Search and rebind every editor keyboard shortcut"
 msgstr "편집기의 모든 키보드 바로 가기를 검색하고 다시 할당합니다"
 
+msgid "Search cutscenes by name"
+msgstr "이름으로 컷신 검색"
+
 msgid "Search inside archives"
 msgstr "아카이브 내부 검색"
 
@@ -7924,6 +8266,9 @@ msgstr "이 수정이 무엇을 변경하는지 확인한 다음 적용합니다
 
 msgid "See which files this fix writes, then apply it"
 msgstr "이 수정이 어떤 파일을 기록하는지 확인한 다음 적용합니다"
+
+msgid "Seen through the cutscene's own camera; untick it, or drag the view, to move freely"
+msgstr "컷신 자체 카메라로 봅니다. 자유롭게 움직이려면 선택을 해제하거나 뷰를 드래그하십시오"
 
 msgid "Select a file or folder first"
 msgstr "먼저 파일 또는 폴더를 선택하십시오"
@@ -8020,6 +8365,9 @@ msgstr "이름에 나타나 있지 않은 의상의 페드와 슬롯을 한꺼�
 
 msgid "Set the ped to {ped} for these {all}"
 msgstr "이 {all}의 페드를 {ped}(으)로 설정"
+
+msgid "Set the scene down where the camera stands"
+msgstr "카메라가 있는 곳에 장면 배치"
 
 msgid "Set the slot for these {all}"
 msgstr "이 {all}의 슬롯 설정"
@@ -8150,6 +8498,9 @@ msgstr "문제에서 표시"
 msgid "Show in mods overlay"
 msgstr "mods 오버레이에서 표시"
 
+msgid "Show only the kits a character wears"
+msgstr "캐릭터가 착용하는 키트만 표시"
+
 msgid "Show only the worst problem"
 msgstr "가장 심각한 문제만 표시"
 
@@ -8179,6 +8530,9 @@ msgstr "폴더 표시"
 
 msgid "Show the folder the chosen build was written to in the file manager"
 msgstr "선택한 빌드가 기록된 폴더를 탐색기에서 표시합니다"
+
+msgid "Show the metadata"
+msgstr "메타데이터 보기"
 
 msgid "Show the model as it was before the last step"
 msgstr "마지막 단계 이전의 모델을 표시합니다"
@@ -8417,6 +8771,9 @@ msgstr "이 폴더를 프로젝트로 읽어 들이는 것을 중지합니다. �
 msgid "Stop the build being written: the folder it was writing is removed and the last good build is as it was"
 msgstr "빌드 기록을 중지합니다: 기록 중이던 폴더는 제거되며 마지막 정상 빌드는 그대로 유지됩니다"
 
+msgid "Stop the cutscene"
+msgstr "컷신 정지"
+
 msgid "Stop watching the folder for this slot; its files are not touched"
 msgstr "이 슬롯의 폴더 감시를 중지합니다. 폴더의 파일은 변경되지 않습니다"
 
@@ -8428,6 +8785,9 @@ msgstr "중지됨"
 
 msgid "Stopped a garment changing the drawables of a set"
 msgstr "의상의 세트 드로어블 변경 중지"
+
+msgid "Stopped before anything was replaced"
+msgstr "아무것도 교체하기 전에 중지했습니다"
 
 msgid "Stopped before it finished"
 msgstr "끝나기 전에 중지됨"
@@ -8482,6 +8842,9 @@ msgstr "스튜디오 조명"
 
 msgid "Suggested by {name} ({code})"
 msgstr "제안: {name}({code})"
+
+msgid "Swap"
+msgstr "교체"
 
 msgid "Swap it in"
 msgstr "교체 적용"
@@ -8879,6 +9242,9 @@ msgstr "빌드 {name}은(는) 크리처 메타데이터를 기록합니다"
 msgid "The build {name} writes: {chosen}"
 msgstr "빌드 {name}이(가) 기록하는 항목: {chosen}"
 
+msgid "The build's kits are read once, which takes a while the first time."
+msgstr "빌드의 키트는 한 번만 읽으며, 처음에는 시간이 걸립니다."
+
 msgid "The bytes of the mips of the textures the budget can change: those that are a DDS in a source"
 msgstr "예산으로 변경할 수 있는 텍스처의 밉맵 바이트 수입니다: 소스에서 DDS인 것"
 
@@ -8902,6 +9268,15 @@ msgstr "다른 프로젝트가 만들어 파일로 공유한 콘텐츠, 빌드, 
 
 msgid "The copies of one garment"
 msgstr "한 의상의 복사본"
+
+msgid "The cutscene does not play: {why}"
+msgstr "컷신을 재생할 수 없습니다: {why}"
+
+msgid "The cutscene is not read: {why}"
+msgstr "컷신을 읽을 수 없습니다: {why}"
+
+msgid "The cutscenes are not listed: {why}"
+msgstr "컷신을 나열할 수 없습니다: {why}"
 
 msgid "The defragment stopped without reporting"
 msgstr "조각 모음이 보고 없이 중지되었습니다"
@@ -9173,6 +9548,9 @@ msgstr "이 {garments}의 이름에는 페드나 슬롯이 나타나 있지 않�
 msgid "The names of {count} do not say everything. What you choose here is set on all of them as one step, and Undo takes it back."
 msgstr "{count}개의 이름에는 모든 정보가 나타나 있지 않습니다. 여기서 선택한 내용은 모두에 한 단계로 설정되며, 실행 취소로 되돌릴 수 있습니다."
 
+msgid "The new version did not start: {why}"
+msgstr "새 버전이 시작되지 않았습니다: {why}"
+
 msgid "The newest earlier version that reads is from {when}: {version} ({ago})."
 msgstr "읽을 수 있는 가장 최근 이전 버전은 {when}의 {version}({ago})입니다."
 
@@ -9344,6 +9722,9 @@ msgstr "이 팩이 이름으로 보관하는 쿼리입니다: 하나를 선택�
 msgid "The query {query} is kept in the pack under a name, and the list offers it as a group. It is read again each time, so a garment tagged later joins it."
 msgstr "쿼리 {query}이(가) 이름이 붙어 팩에 보관되며, 목록에서 그룹으로 제공됩니다. 매번 다시 읽으므로 나중에 태그가 지정된 의상도 포함됩니다."
 
+msgid "The release has no package this updater installs for this system: download it from the release page."
+msgstr "이 릴리스에는 이 업데이터가 이 시스템에 설치하는 패키지가 없습니다. 릴리스 페이지에서 내려받으십시오."
+
 msgid "The repository holds neither the sources nor the build"
 msgstr "리포지토리에 소스도 빌드도 포함되지 않습니다"
 
@@ -9389,6 +9770,9 @@ msgstr "{label} 수준이 유지하는 높음 수준 삼각형의 비율입니�
 msgid "The shipped archive stays as it is. The overlay's copy is the one OpenRage reads first and the one to edit."
 msgstr "출시된 아카이브는 그대로 유지됩니다. 오버레이의 복사본을 OpenRage가 먼저 읽으며, 이것을 편집하면 됩니다."
 
+msgid "The shot's camera clip was not read, so the camera stays where it is"
+msgstr "샷의 카메라 클립을 읽지 못해 카메라가 현재 위치에 머뭅니다"
+
 msgid "The skeleton is read from the game install, which needs to be chosen in Settings"
 msgstr "스켈레톤은 게임 설치에서 읽으므로 설정에서 게임 설치를 선택해야 합니다"
 
@@ -9428,6 +9812,9 @@ msgstr "색조: 텍스처 파일 이름 끝에 오는 단어로, uni나 whi 같�
 msgid "The update changed {changed} file(s) the copy still holds the old version of, and any edit of yours to one is replaced with it: {shown}"
 msgstr "업데이트가 복사본에 아직 이전 버전이 남아 있는 파일 {changed}개를 변경했으며, 해당 파일에 대한 사용자의 편집은 업데이트 버전으로 교체됩니다: {shown}"
 
+msgid "The update failed: {why}"
+msgstr "업데이트하지 못했습니다: {why}"
+
 msgid "The versions of the pack kept beside it, as far as this garment was different"
 msgstr "팩 옆에 보관된 팩의 버전 중 이 의상이 달랐던 버전입니다"
 
@@ -9436,6 +9823,9 @@ msgstr "변경할 때마다 이 팩 옆에 보관된 팩의 버전입니다: 팩
 
 msgid "The viewport draws {was} in place of {now}; the pack is not changed"
 msgstr "뷰포트는 {now} 대신 {was}을(를) 그립니다. 팩은 변경되지 않습니다"
+
+msgid "The viewport has drawn no frame yet"
+msgstr "뷰포트가 아직 프레임을 그리지 않았습니다"
 
 msgid "The weighing stopped without reporting"
 msgstr "확인 작업이 보고 없이 중지되었습니다"
@@ -9473,8 +9863,17 @@ msgstr "테마, 강조 색, 인터페이스 배율, 글꼴"
 msgid "There are no problems to export"
 msgstr "내보낼 문제가 없습니다"
 
+msgid "There is no configuration folder"
+msgstr "구성 폴더가 없습니다"
+
+msgid "There is no configuration folder to keep the index in."
+msgstr "인덱스를 보관할 구성 폴더가 없습니다."
+
 msgid "There is no configuration folder to keep the sample in"
 msgstr "샘플을 보관할 구성 폴더가 없습니다"
+
+msgid "There is no settings folder to download the update into"
+msgstr "업데이트를 내려받을 설정 폴더가 없습니다"
 
 msgid "There is no tab in this place"
 msgstr "이 위치에는 탭이 없습니다"
@@ -9584,6 +9983,9 @@ msgstr "이 폴더는 프로젝트가 아닙니다."
 msgid "This folder is not there now. It stays in the list."
 msgstr "이 폴더는 현재 없습니다. 목록에는 그대로 남습니다."
 
+msgid "This game is not known to load a DLL under this name"
+msgstr "이 게임이 이 이름의 DLL을 불러온다고 알려져 있지 않습니다"
+
 msgid "This garment has no cloth"
 msgstr "이 의상에는 클로스가 없습니다"
 
@@ -9623,6 +10025,15 @@ msgstr "이 가져오기는 아무것도 만들지도 유지하지도 않았습�
 msgid "This import was taken back"
 msgstr "이 가져오기는 되돌려졌습니다"
 
+msgid "This install belongs to a system package: update it with your package manager or the release's .deb."
+msgstr "이 설치는 시스템 패키지에 속합니다. 패키지 관리자나 릴리스의 .deb로 업데이트하십시오."
+
+msgid "This install has no index yet. Build one to search it without reading it again."
+msgstr "이 설치에는 아직 인덱스가 없습니다. 인덱스를 만들면 다시 읽지 않고 검색할 수 있습니다."
+
+msgid "This is a build from source: pull and build again to update."
+msgstr "소스에서 빌드한 것입니다. 업데이트하려면 pull한 뒤 다시 빌드하십시오."
+
 msgid "This is a {label} file. Opening it will mount {label}."
 msgstr "{label} 파일 형식의 파일입니다. 열면 {label}을(를) 마운트합니다."
 
@@ -9652,6 +10063,9 @@ msgstr "이 자리는 모델 없이 유지되어 있어 클로스 이름의 기�
 
 msgid "This place is held with no model, so there is nothing to open"
 msgstr "이 자리는 모델 없이 유지되어 있어 열 항목이 없습니다"
+
+msgid "This play list has no camera shot"
+msgstr "이 재생 목록에는 카메라 샷이 없습니다"
 
 msgid "This plugin is not loaded."
 msgstr "이 플러그인은 로드되지 않았습니다."
@@ -9959,6 +10373,11 @@ msgstr "변경 실행 취소 중"
 msgid "Undone, except {count} value(s) something else has changed since: {left_alone}"
 msgstr "실행 취소됨, 그 뒤에 다른 작업이 변경한 값 {count}개는 제외: {left_alone}"
 
+msgid "Undone: {labels}"
+msgid_plural "Undone {count} steps: {labels}"
+msgstr[0] "단계 {count}개를 실행 취소했습니다: {labels}"
+msgstr[1] "단계 {count}개를 실행 취소했습니다: {labels}"
+
 msgid "Undone: {restored} value(s) restored"
 msgstr "실행 취소됨: 값 {restored}개 복원됨"
 
@@ -10049,8 +10468,17 @@ msgstr "상위 폴더"
 msgid "Up to the folder holding this one (Backspace)"
 msgstr "이 폴더를 포함하는 폴더로 이동(Backspace)"
 
+msgid "Update"
+msgstr "업데이트"
+
 msgid "Updated in its archive; save that archive to write it"
 msgstr "아카이브에서 업데이트됨. 기록하려면 해당 아카이브를 저장하십시오"
+
+msgid "Updates"
+msgstr "업데이트"
+
+msgid "Updating OpenRage to {version}"
+msgstr "OpenRage를 {version}(으)로 업데이트하는 중"
 
 msgid "Use Model Source Folder"
 msgstr "모델 소스 폴더 사용"
@@ -10184,6 +10612,9 @@ msgstr "경고"
 msgid "Warning: '{candidates}' not found in this folder"
 msgstr "경고: 이 폴더에서 “{candidates}”을(를) 찾을 수 없습니다"
 
+msgid "Warning: editing base game RPF files in place will not work on installs without OpenRage's mod loader."
+msgstr "경고: 기본 게임의 RPF 파일을 제자리에서 편집하면 OpenRage의 모드 로더가 없는 설치에서는 작동하지 않습니다."
+
 msgid "Warning: this mode requires extracted keys; saves will fall back to OPEN until they are loaded."
 msgstr "경고: 이 편집 모드에는 추출된 키가 필요합니다. 키가 로드될 때까지 저장은 OPEN으로 대체됩니다."
 
@@ -10216,6 +10647,9 @@ msgstr "이를 착용해도 다른 드로어블은 변경되지 않습니다"
 
 msgid "Weighing what refreshing {copy} would discard"
 msgstr "{copy}을(를) 새로 고치면 버려질 항목 확인 중"
+
+msgid "What OpenRage wrote into this install, and undo"
+msgstr "OpenRage가 이 설치에 기록한 내용과 실행 취소"
 
 msgid "What the project holds and what it builds, beside what is on screen"
 msgstr "프로젝트에 포함된 항목과 프로젝트가 빌드하는 항목을 화면에 표시된 내용 옆에 표시합니다"
@@ -10399,6 +10833,9 @@ msgstr "선택한 의상의 파일을 빌드가 부여하는 이름으로 폴더
 
 msgid "Write the garment selected as one package in a folder of its own: its models and textures as sources, its settings as data, its cloth as it is. Another pack adds the package with Add package… as an equal garment. Nothing is overwritten, and the pack is not changed"
 msgstr "선택한 의상을 별도 폴더에 하나의 패키지로 기록합니다: 모델과 텍스처는 소스로, 설정은 데이터로, 클로스는 있는 그대로 기록됩니다. 다른 팩에서 패키지 추가…로 이 패키지를 동등한 의상으로 추가할 수 있습니다. 아무것도 덮어쓰지 않으며 팩은 변경되지 않습니다"
+
+msgid "Write the parts shown as one glTF binary on one skeleton"
+msgstr "표시된 파츠를 하나의 스켈레톤 위 하나의 glTF 바이너리로 기록"
 
 msgid "Write the pictures into"
 msgstr "이미지 기록 위치"
@@ -10640,6 +11077,12 @@ msgstr "클립"
 msgid "a cloth entry"
 msgstr "클로스 항목"
 
+msgid "a cutscene plays as its scene file states it"
+msgstr "컷신은 장면 파일에 적힌 대로 재생됩니다"
+
+msgid "a cutscene's events edit in its metadata view"
+msgstr "컷신의 이벤트는 메타데이터 보기에서 편집합니다"
+
 msgid "a drawable"
 msgstr "드로어블"
 
@@ -10654,6 +11097,9 @@ msgstr "grzyClothTool 프로젝트"
 
 msgid "a lower case name"
 msgstr "소문자 이름"
+
+msgid "a name, words, or a hash (0x…, decimal)"
+msgstr "이름, 단어 또는 해시(0x…, 10진수)"
 
 msgid "a new file"
 msgstr "새 파일"
@@ -10738,6 +11184,9 @@ msgstr "외 {more}줄"
 
 msgid "another jacket"
 msgstr "다른 재킷"
+
+msgid "any"
+msgstr "모두"
 
 msgid "automatic, takes {place}"
 msgstr "자동, 자리 {place} 차지"
@@ -10943,8 +11392,14 @@ msgstr "이 단계와 이후 단계가 기록에서 사라집니다"
 msgid "it leaves the history"
 msgstr "기록에서 사라집니다"
 
+msgid "it names no model"
+msgstr "모델을 지정하지 않습니다"
+
 msgid "its document is closed"
 msgstr "해당 문서가 닫혀 있음"
+
+msgid "its fit could not be read"
+msgstr "맞는지 읽을 수 없었습니다"
 
 msgid "its row is no longer in the tree"
 msgstr "해당 행이 더 이상 트리에 없음"
@@ -10964,11 +11419,17 @@ msgstr "그대로 유지됨"
 msgid "leaves out"
 msgstr "제외"
 
+msgid "made for this game's build"
+msgstr "이 게임의 빌드용입니다"
+
 msgid "map file"
 msgstr "맵 파일"
 
 msgid "map pack"
 msgstr "맵 팩"
+
+msgid "marked, no model drawn"
+msgstr "표시됨, 그려진 모델 없음"
 
 msgid "mesh doctor was standing"
 msgstr "메시 닥터가 서 있었음"
@@ -11003,6 +11464,9 @@ msgstr "navprecalc.dat — 측정되지 않은 항목의 NAVP 셀 및 BITS 블�
 msgid "needs the box above"
 msgstr "위의 상자 체크 필요"
 
+msgid "no camera"
+msgstr "카메라 없음"
+
 msgid "no cloth with a controller"
 msgstr "컨트롤러가 있는 클로스 없음"
 
@@ -11036,6 +11500,12 @@ msgstr "설정된 게임 설치 없음"
 msgid "no keyframe"
 msgstr "키프레임 없음"
 
+msgid "no model"
+msgstr "모델 없음"
+
+msgid "no model file of it is in the install"
+msgstr "해당 모델 파일이 설치에 없습니다"
+
 msgid "no picture"
 msgstr "이미지 없음"
 
@@ -11063,6 +11533,9 @@ msgstr "아카이브가 아님"
 msgid "not in dlclist.xml: the game will not load it"
 msgstr "dlclist.xml에 없음: 게임이 로드하지 않습니다"
 
+msgid "not read yet"
+msgstr "아직 읽지 않음"
+
 msgid "not set up"
 msgstr "설정되지 않음"
 
@@ -11071,6 +11544,9 @@ msgstr "지정되지 않음"
 
 msgid "not there"
 msgstr "없음"
+
+msgid "not undoable here"
+msgstr "여기서는 실행 취소할 수 없음"
 
 msgid "nothing stops this build"
 msgstr "이 빌드를 중지시키는 요인 없음"
@@ -11083,6 +11559,9 @@ msgstr "지금"
 
 msgid "number"
 msgstr "번호"
+
+msgid "older than the game, so it will not start"
+msgstr "게임보다 오래되어 시작되지 않습니다"
 
 msgid "one word or name"
 msgstr "단어 또는 이름 하나"
@@ -11113,6 +11592,9 @@ msgstr "붙여넣었으나 잘라낸 행은 원래 위치에 그대로 남았습
 
 msgid "peds not read"
 msgstr "읽지 않은 페드"
+
+msgid "preset {hash}"
+msgstr "프리셋 {hash}"
 
 msgid "price {cost}"
 msgstr "가격 {cost}"
@@ -11240,6 +11722,9 @@ msgstr "딕셔너리에 해당 클립이 없음"
 msgid "the document holds no image of its bytes"
 msgstr "문서에 바이트 이미지가 없습니다"
 
+msgid "the document is no longer open"
+msgstr "문서가 더 이상 열려 있지 않습니다"
+
 msgid "the duplicates"
 msgstr "중복 항목"
 
@@ -11303,6 +11788,9 @@ msgstr "프로젝트에 콘텐츠 `{ghost}`이(가) 없습니다"
 msgid "the read stopped"
 msgstr "읽기가 중지되었습니다"
 
+msgid "the reading of the cutscene's files stopped"
+msgstr "컷신 파일 읽기가 중지되었습니다"
+
 msgid "the resource name"
 msgstr "리소스 이름"
 
@@ -11326,6 +11814,9 @@ msgstr "{job}의 {noun}"
 
 msgid "the {ped} ped"
 msgstr "{ped} 페드"
+
+msgid "this document is not a cutscene"
+msgstr "이 문서는 컷신이 아닙니다"
 
 msgid "this run stands in for the registry, so it changes no association"
 msgstr "이 실행은 레지스트리를 대신하므로 연결을 변경하지 않습니다"
@@ -11457,6 +11948,11 @@ msgid "{count} build"
 msgid_plural "{count} builds"
 msgstr[0] "빌드 {count}개"
 msgstr[1] "빌드 {count}개"
+
+msgid "{count} camera cut"
+msgid_plural "{count} camera cuts"
+msgstr[0] "카메라 컷 {count}개"
+msgstr[1] "카메라 컷 {count}개"
 
 msgid "{count} cloth entries"
 msgstr "클로스 항목 {count}개"
@@ -11590,6 +12086,11 @@ msgid_plural "{count} kinds of file this build wrote were not seen loading in GT
 msgstr[0] "이 빌드가 기록한 파일 종류 {count}개는 GTA V {edition}에서 로드되는 것이 확인되지 않았습니다: {kinds}"
 msgstr[1] "이 빌드가 기록한 파일 종류 {count}개는 GTA V {edition}에서 로드되는 것이 확인되지 않았습니다: {kinds}"
 
+msgid "{count} kit the outfit names is in no catalogue read"
+msgid_plural "{count} kits the outfit names are in no catalogue read"
+msgstr[0] "복장이 지정한 키트 {count}개가 읽은 카탈로그 어디에도 없습니다"
+msgstr[1] "복장이 지정한 키트 {count}개가 읽은 카탈로그 어디에도 없습니다"
+
 msgid "{count} map set"
 msgid_plural "{count} map sets"
 msgstr[0] "맵 세트 {count}개"
@@ -11603,10 +12104,20 @@ msgid_plural "{count} other elements"
 msgstr[0] "기타 요소 {count}개"
 msgstr[1] "기타 요소 {count}개"
 
+msgid "{count} outfit or kit"
+msgid_plural "{count} outfits and kits"
+msgstr[0] "복장 및 키트 {count}개"
+msgstr[1] "복장 및 키트 {count}개"
+
 msgid "{count} pack check"
 msgid_plural "{count} pack checks"
 msgstr[0] "팩 검사 {count}개"
 msgstr[1] "팩 검사 {count}개"
+
+msgid "{count} part drawn"
+msgid_plural "{count} parts drawn"
+msgstr[0] "그려진 파츠 {count}개"
+msgstr[1] "그려진 파츠 {count}개"
 
 msgid "{count} particle file"
 msgid_plural "{count} particle files"
@@ -11654,6 +12165,11 @@ msgstr[1] "룸 {count}개"
 msgid "{count} samples · {point_count} cloud points · {count_2} bone tags"
 msgstr "샘플 {count}개 · 클라우드 포인트 {point_count}개 · 본 태그 {count_2}개"
 
+msgid "{count} section"
+msgid_plural "{count} sections"
+msgstr[0] "섹션 {count}개"
+msgstr[1] "섹션 {count}개"
+
 msgid "{count} selected rows"
 msgstr "선택한 행 {count}개"
 
@@ -11661,6 +12177,11 @@ msgid "{count} shop entry read from a shop's own metadata point at no garment of
 msgid_plural "{count} shop entries read from a shop's own metadata point at no garment of the pack: kept as stated and written back"
 msgstr[0] "상점 자체의 메타데이터에서 읽은 상점 항목 {count}개가 팩의 어떤 의상도 가리키지 않습니다: 지정된 그대로 유지되며 다시 기록됩니다"
 msgstr[1] "상점 자체의 메타데이터에서 읽은 상점 항목 {count}개가 팩의 어떤 의상도 가리키지 않습니다: 지정된 그대로 유지되며 다시 기록됩니다"
+
+msgid "{count} shot"
+msgid_plural "{count} shots"
+msgstr[0] "샷 {count}개"
+msgstr[1] "샷 {count}개"
 
 msgid "{count} source"
 msgid_plural "{count} sources"
@@ -11780,6 +12301,9 @@ msgstr "{file_name}은(는) 파일에 있습니다\n\n그곳에서 파일을 열
 msgid "{file_name} is open in a tab; close it before moving the mod holding it"
 msgstr "{file_name}은(는) 탭에서 열려 있습니다. 이를 포함하는 mod를 이동하기 전에 닫으십시오"
 
+msgid "{file_name} is open in a tab; close it first"
+msgstr "{file_name}이(가) 탭에 열려 있습니다. 먼저 닫으십시오"
+
 msgid "{files} added to the project"
 msgstr "프로젝트에 {files} 추가됨"
 
@@ -11800,6 +12324,15 @@ msgstr "{files} 선택기용으로 준비됨"
 
 msgid "{file} changed since: take back the changes made after this one first"
 msgstr "{file}은(는) 이후 변경되었습니다: 먼저 이 변경 이후에 한 변경을 되돌리십시오"
+
+msgid "{file} does not read"
+msgstr "{file}을(를) 읽을 수 없습니다"
+
+msgid "{file} does not read back as a GTA VI archive: {reason}"
+msgstr "{file}을(를) GTA VI 아카이브로 다시 읽을 수 없습니다: {reason}"
+
+msgid "{file} does not read: {e}"
+msgstr "{file}을(를) 읽을 수 없습니다: {e}"
 
 msgid "{file} exists, and a copy is written only to a new file"
 msgstr "{file}이(가) 이미 있으며, 사본은 새 파일에만 씁니다"
@@ -11825,17 +12358,41 @@ msgstr "{file}이(가) 이미 있습니다"
 msgid "{file} cannot be read"
 msgstr "{file}을(를) 읽을 수 없습니다"
 
+msgid "{file} holds no mesh"
+msgstr "{file}에 메시가 없습니다"
+
 msgid "{file} holds no skeleton"
 msgstr "{file}에는 스켈레톤이 없습니다"
+
+msgid "{file} is not a clip dictionary"
+msgstr "{file}은(는) 클립 딕셔너리가 아닙니다"
 
 msgid "{file} is not in the install"
 msgstr "{file}은(는) 게임 설치에 없습니다"
 
+msgid "{file} is rebuilt with a new table, whose signature the game checks unless the mod loader turns that check off. The original is kept in the install's journal, and History puts it back."
+msgstr "{file}은(는) 새 테이블로 재구성되며, 모드 로더가 그 검사를 끄지 않는 한 게임이 테이블의 서명을 검사합니다. 원본은 설치의 저널에 보관되며, 기록에서 되돌릴 수 있습니다."
+
+msgid "{file} is saved in place as a rebuilt archive, which the game loads only through OpenRage's mod loader. The original is kept in the install's journal, and History puts it back."
+msgstr "{file}을(를) 재구성된 아카이브로 제자리에 저장했습니다. 게임은 OpenRage의 모드 로더를 통해서만 이를 불러옵니다. 원본은 설치의 저널에 보관되며, 기록에서 되돌릴 수 있습니다."
+
 msgid "{file} is there already, and a template is never written over a file"
 msgstr "{file}이(가) 이미 있으며, 템플릿은 기존 파일을 덮어쓰지 않습니다"
 
+msgid "{file} was saved in place but the tree could not read it again: close it and open it again before editing further."
+msgstr "{file}을(를) 제자리에 저장했지만 트리가 다시 읽지 못했습니다. 더 편집하기 전에 닫았다가 다시 여십시오."
+
 msgid "{file} was saved in {folder} (content {module}) and was not put in: {why}"
 msgstr "{file}은(는) {folder}(콘텐츠 {module})에 저장되었으나 넣어지지 않았습니다: {why}"
+
+msgid "{file}: Ultimate ASI Loader"
+msgstr "{file}: Ultimate ASI Loader"
+
+msgid "{file}: an ASI loader"
+msgstr "{file}: ASI 로더"
+
+msgid "{file}: names no .asi file, so it is not an ASI loader"
+msgstr "{file}: .asi 파일을 지정하지 않으므로 ASI 로더가 아닙니다"
 
 msgid "{file}: the model the game shows in place of the garment's"
 msgstr "{file}: 게임이 의상의 모델 대신 표시하는 모델"
@@ -11939,6 +12496,12 @@ msgstr "{icon} 프레이밍"
 msgid "{icon} Group"
 msgstr "{icon} 그룹"
 
+msgid "{icon} History"
+msgstr "{icon} 기록"
+
+msgid "{icon} Install…"
+msgstr "{icon} 설치…"
+
 msgid "{icon} Jobs"
 msgstr "{icon} 작업"
 
@@ -11983,6 +12546,9 @@ msgstr "{icon} 모든 아카이브 검색"
 
 msgid "{icon} This pack could not be read"
 msgstr "{icon} 이 팩을 읽을 수 없습니다"
+
+msgid "{icon} Undo"
+msgstr "{icon} 실행 취소"
 
 msgid "{icon} a second build wrote different bytes"
 msgstr "{icon} 두 번째 빌드가 다른 바이트를 기록했습니다"
@@ -12272,6 +12838,9 @@ msgstr "{name}: 그리기가 중지되었습니다"
 msgid "{name}: {files} file(s) move"
 msgstr "{name}: 파일 {files}개 이동"
 
+msgid "{name}: {seconds} s, play list {playlist} of {playlists}"
+msgstr "{name}: {seconds}초, 재생 목록 {playlist}/{playlists}"
+
 msgid "{name}: {triangles} triangles, {vertices} vertices"
 msgstr "{name}: 삼각형 {triangles}개, 버텍스 {vertices}개"
 
@@ -12389,6 +12958,9 @@ msgstr "파일 {read}개 읽음  {item}"
 msgid "{read} of {total} files  {item}"
 msgstr "파일 {total}개 중 {read}개  {item}"
 
+msgid "{records} record(s) from {sources} file(s), {carried} carried unchanged"
+msgstr "파일 {sources}개에서 레코드 {records}개, {carried}개는 변경 없이 유지"
+
 msgid "{reloaded}, and {count} is a kind of file OpenRage cannot open"
 msgid_plural "{reloaded}, and {count} are a kind of file OpenRage cannot open"
 msgstr[0] "{reloaded}, {count}개는 OpenRage에서 열 수 없는 종류의 파일입니다"
@@ -12445,6 +13017,9 @@ msgstr "{shown} 외 {more}개"
 msgid "{shown} is too big to be a template ({size} bytes)"
 msgstr "{shown}은(는) 템플릿으로 사용하기에 너무 큽니다({size}바이트)"
 
+msgid "{shown} of {all} cutscenes"
+msgstr "컷신 {all}개 중 {shown}개"
+
 msgid "{shown} of {total} loaded files match"
 msgstr "로드된 파일 {total}개 중 {shown}개가 일치합니다"
 
@@ -12459,6 +13034,9 @@ msgstr "이 폴더의 {size}"
 
 msgid "{size} is too much to drag; use Extract… instead"
 msgstr "{size}은(는) 끌기에는 너무 큽니다. 대신 추출…을 사용하십시오"
+
+msgid "{size} of {size_2} downloaded"
+msgstr "{size_2} 중 {size} 내려받음"
 
 msgid "{size} written of {size_2} in the folder"
 msgstr "폴더의 {size_2} 중 {size} 기록됨"
@@ -12489,6 +13067,9 @@ msgstr "{texture}에는 텍스처가 없습니다"
 
 msgid "{texture} leaves the pack"
 msgstr "{texture} 팩에서 제외"
+
+msgid "{time} s · section {section} of {sections}"
+msgstr "{time}초 · 섹션 {section}/{sections}"
 
 msgid "{title} has no folders"
 msgstr "{title}에 폴더가 없습니다"
@@ -12734,6 +13315,9 @@ msgstr "{folder}은(는) {title}입니다. 이 아카이브에는 OpenRage가 �
 
 msgid "GTA VI Texture Pack"
 msgstr "GTA VI 텍스처 팩"
+
+msgid "GTA VI cutscenes"
+msgstr "GTA VI 컷신"
 
 msgid "TTPF — a GTA VI texture pack, listed and viewed one texture at a time; a texture is replaced from an image and the pack saved"
 msgstr "TTPF — GTA VI 텍스처 팩으로, 텍스처를 하나씩 나열하고 표시합니다. 텍스처는 이미지로 교체하고 팩을 저장합니다"
@@ -13078,6 +13662,9 @@ msgstr "이 아카이브가 끝나는 위치를 알 수 없습니다: 자체 이
 msgid "It is nested in {file} at {at}, and the offsets below are that file's."
 msgstr "{file}의 {at}에 중첩되어 있으며, 아래의 오프셋은 해당 파일 기준입니다."
 
+msgid "Scan"
+msgstr "스캔"
+
 msgid "Scanned to {at}; the scan ends at this archive's names."
 msgstr "{at}까지 스캔했습니다. 스캔은 이 아카이브의 이름에서 끝납니다."
 
@@ -13157,6 +13744,9 @@ msgstr "클릭하여 바이트를 읽기 전용으로 엽니다."
 
 msgid "Shown as bytes"
 msgstr "바이트로 표시됨"
+
+msgid "Writes the edits to a new file, a patched copy whose table is byte-identical where every edit fits its entry's chunks, so its signature still matches; else a rebuilt archive, which the question says before the file dialog."
+msgstr "편집 내용을 새 파일에 씁니다. 모든 편집이 항목의 청크에 들어가면 테이블이 바이트 단위로 같은 패치된 사본이 되어 서명이 여전히 일치하고, 그렇지 않으면 재구성된 아카이브가 되며 파일 대화 상자 전에 확인 창이 이를 알려 줍니다."
 
 msgid "Writes this stream's Opus packets, one Ogg Opus file per stream or channel, named for its id, into a folder. Each file states a pre-skip of {skip} samples that is inferred, not stated by the file, and a multi-channel source's files leave out the packets each block repeats from the block before"
 msgstr "이 스트림의 Opus 패킷을 스트림 또는 채널당 Ogg Opus 파일 하나씩, ID를 이름으로 하여 폴더에 기록합니다. 각 파일에는 파일에 지정된 값이 아니라 추정한 프리스킵 {skip} 샘플이 지정되며, 멀티채널 소스의 파일에는 각 블록이 이전 블록에서 반복하는 패킷이 생략됩니다"
@@ -13282,6 +13872,9 @@ msgstr "모델에는 이름의 해시가 이 DOF의 ID가 되는 본이 없으�
 
 msgid "This track is no bone's rotation, translation or scale, the only tracks laid out, so it poses nothing."
 msgstr "이 트랙은 레이아웃이 알려진 유일한 트랙인 본의 회전, 이동, 배율 어느 것도 아니므로, 아무 포즈도 적용하지 않습니다."
+
+msgid "not placed now"
+msgstr "현재 배치되지 않음"
 
 msgid "not posed"
 msgstr "포즈 미적용"
@@ -13794,6 +14387,11 @@ msgid_plural "{count} clips"
 msgstr[0] "클립 {count}개"
 msgstr[1] "클립 {count}개"
 
+msgid "{count} clip dictionary was not read, so what it moves stays still: {why}"
+msgid_plural "{count} clip dictionaries were not read, so what they move stays still: {why}"
+msgstr[0] "클립 딕셔너리 {count}개를 읽지 못해 그것이 움직이는 대상은 멈춰 있습니다: {why}"
+msgstr[1] "클립 딕셔너리 {count}개를 읽지 못해 그것이 움직이는 대상은 멈춰 있습니다: {why}"
+
 msgid "{plays}; {count} entry states warp points"
 msgid_plural "{plays}; {count} entries state warp points"
 msgstr[0] "{plays}. 항목 {count}개가 워프 포인트를 지정합니다"
@@ -13840,6 +14438,9 @@ msgstr "종류 {other}"
 
 msgid "Indexing the GTA VI texture packs under {folder}"
 msgstr "{folder} 아래의 GTA VI 텍스처 팩 인덱싱 중"
+
+msgid "Indexing the install"
+msgstr "설치 인덱싱 중"
 
 msgid "array of {count} slice"
 msgid_plural "array of {count} slices"
@@ -13942,6 +14543,9 @@ msgstr "이 셀이 나온 아카이브의 스캔이 열려 있지 않거나 내�
 
 msgid "Finding a GTA VI cell's neighbours in its scan"
 msgstr "스캔에서 GTA VI 셀의 이웃 찾는 중"
+
+msgid "Finding the cutscene's files…"
+msgstr "컷신 파일을 찾는 중…"
 
 msgid "GTA VI neighbouring cells"
 msgstr "GTA VI 이웃 셀"
@@ -14298,6 +14902,9 @@ msgstr "프리미티브 {index} 머티리얼"
 msgid "Edit the physics"
 msgstr "피직스 편집"
 
+msgid "The check failed: {why}"
+msgstr "확인하지 못했습니다: {why}"
+
 msgid "The children the composite lists weigh what the archetype weighs, so a change to one changes the other; nothing moves, and Save As writes the body as a loose resource."
 msgstr "컴포지트가 나열하는 자식의 무게는 아키타입의 무게와 같으므로 한쪽을 바꾸면 다른 쪽도 바뀝니다. 아무것도 밀리지 않으며, 다른 이름으로 저장은 본문을 개별 리소스로 기록합니다."
 
@@ -14637,6 +15244,11 @@ msgstr[1] "0x58의 그룹 쌍 {count}개: GTA V의 자체 충돌 쌍과 같습�
 
 msgid "Its group pairs at 0x58 are not read: {why}"
 msgstr "0x58의 그룹 쌍을 읽지 못했습니다: {why}"
+
+msgid "{count} light on: {names}"
+msgid_plural "{count} lights on: {names}"
+msgstr[0] "켜진 조명 {count}개: {names}"
+msgstr[1] "켜진 조명 {count}개: {names}"
 
 msgid "{count} link of two groups at 0x50, with a value whose meaning is not known."
 msgid_plural "{count} links of two groups at 0x50, each with a value whose meaning is not known."
@@ -15121,6 +15733,9 @@ msgstr "이름을 보관할 수 없습니다: 이번 실행에는 구성 폴더�
 msgid "Harvesting the names the GTA VI archives under {folder} spell"
 msgstr "{folder} 아래의 GTA VI 아카이브에 적힌 이름 수집 중"
 
+msgid "Open a GTA VI build to put characters together from its outfit kits."
+msgstr "GTA VI 빌드를 열어 복장 키트로 캐릭터를 조합하십시오."
+
 msgid "Open a GTA VI folder first: its archives are what the names are harvested from"
 msgstr "먼저 GTA VI 폴더를 여십시오: 이름은 그 폴더의 아카이브에서 수집됩니다"
 
@@ -15593,6 +16208,9 @@ msgstr "뷰는 가장자리 너머의 폴리곤을 15비트로 가리키므로 �
 msgid "Index and time table at root 0x60"
 msgstr "루트 0x60의 인덱스 및 시간 표"
 
+msgid "Indexed {when}: {records} record(s), {size}"
+msgstr "인덱싱 {when}: 레코드 {records}개, {size}"
+
 msgid "The table root 0x60 points at does not read: {why}"
 msgstr "루트 0x60이 가리키는 표를 읽을 수 없습니다: {why}"
 
@@ -15854,6 +16472,9 @@ msgstr "상태 유지 시간 > {seconds}초"
 msgid "time in state < {seconds} s"
 msgstr "상태 유지 시간 < {seconds}초"
 
+msgid "tint {tint}"
+msgstr "색조 {tint}"
+
 msgid "{kind}: {test}, flag 1"
 msgstr "{kind}: {test}, 플래그 1"
 
@@ -15907,6 +16528,9 @@ msgstr "GTA VI 세이브를 읽을 수 없습니다: {e}"
 
 msgid "Code block {id}"
 msgstr "코드 블록 {id}"
+
+msgid "Script Hook V {version}, game {game}: {says}"
+msgstr "Script Hook V {version}, 게임 {game}: {says}"
 
 msgid "Script block {id}"
 msgstr "스크립트 블록 {id}"
@@ -16900,6 +17524,9 @@ msgstr[1] "쌍 {count}개"
 msgid "Set the GTA VI folder in Settings ▸ Games to fly through its world"
 msgstr "설정 ▸ 게임에서 GTA VI 폴더를 지정하면 그 월드를 비행하며 둘러볼 수 있습니다"
 
+msgid "Set the GTA VI folder in Settings ▸ Games to list its cutscenes"
+msgstr "컷신을 나열하려면 설정 ▸ 게임에서 GTA VI 폴더를 지정하십시오"
+
 msgid "The GTA VI world, flown through"
 msgstr "비행으로 둘러보는 GTA VI 월드"
 
@@ -16927,6 +17554,9 @@ msgstr "그래픽 카드의 모델 {models}개 ({megabytes} MB), {waiting}개 �
 msgid "Camera position {axis}, in metres"
 msgstr "카메라 위치 {axis}(미터)"
 
+msgid "Camera shots"
+msgstr "카메라 샷"
+
 msgid "Speed (m/s)"
 msgstr "속도(m/s)"
 
@@ -16947,6 +17577,9 @@ msgstr "등록 문서와 레벨의 모든 맵을 다시 읽고, 보관된 인덱
 
 msgid "Mount"
 msgstr "마운트"
+
+msgid "Mounting the install…"
+msgstr "설치를 마운트하는 중…"
 
 msgid "The registration documents and the level's maps are being read"
 msgstr "등록 문서와 레벨의 맵을 읽는 중"
@@ -17160,6 +17793,9 @@ msgstr "GTA VI 아카이브에서 연 문서만 그 아카이브의 사본에 �
 
 msgid "Cannot save into a copy of the archive: {reason}"
 msgstr "아카이브의 사본에 저장할 수 없습니다: {reason}"
+
+msgid "Cannot save {file} in place: {reason}"
+msgstr "{file}을(를) 제자리에 저장할 수 없습니다: {reason}"
 
 msgid "{file} is a new archive the same as the one it was read from: the edit writes the bytes the entry holds."
 msgstr "{file}은(는) 읽어 온 아카이브와 같은 새 아카이브입니다: 편집이 항목이 가진 바이트를 씁니다."
@@ -17655,6 +18291,9 @@ msgstr "범위가 텍스처 사전을 가리키지 않습니다"
 msgid "A dictionary of its chain does not read"
 msgstr "체인의 사전 하나를 읽을 수 없습니다"
 
+msgid "The install folder cannot be written: download the update from the release page."
+msgstr "설치 폴더에 쓸 수 없습니다. 릴리스 페이지에서 업데이트를 내려받으십시오."
+
 msgid "The install lacks a dictionary of its chain"
 msgstr "설치본에 체인의 사전 하나가 없습니다"
 
@@ -17894,6 +18533,9 @@ msgid_plural "cut {count} samples off its end to the stream's own length"
 msgstr[0] "스트림 자체 길이에 맞춰 끝에서 샘플 {count}개를 잘라냄"
 msgstr[1] "스트림 자체 길이에 맞춰 끝에서 샘플 {count}개를 잘라냄"
 
+msgid "cut {name}"
+msgstr "컷 {name}"
+
 msgid "padded with {count} sample of silence to the stream's own length"
 msgid_plural "padded with {count} samples of silence to the stream's own length"
 msgstr[0] "스트림 자체 길이까지 무음 샘플 {count}개로 채움"
@@ -17978,6 +18620,9 @@ msgstr "모드 패키지 {name}을(를) 만드는 중"
 
 msgid "{done} of {total}"
 msgstr "{total} 중 {done}"
+
+msgid "{done} of {total} file(s), {records} record(s)"
+msgstr "파일 {total}개 중 {done}개, 레코드 {records}개"
 
 msgid "{folder} holds a mod package of {count} row: its new body and a mod.json naming its archive and row. Nothing in the game folder is written."
 msgid_plural "{folder} holds a mod package of {count} rows: their new bodies and a mod.json naming each one's archive and row. Nothing in the game folder is written."
@@ -18152,6 +18797,9 @@ msgstr "접지력"
 
 msgid "Low-speed traction loss"
 msgstr "저속 접지력 손실"
+
+msgid "Vehicle"
+msgstr "차량"
 
 msgid "Vehicle body"
 msgstr "차체"
@@ -18471,6 +19119,9 @@ msgstr "플레이어 도로에서의 밀도 증가"
 msgid "Density fall on other roads"
 msgstr "다른 도로에서의 밀도 감소"
 
+msgid "Update now"
+msgstr "지금 업데이트"
+
 msgid "Update rate"
 msgstr "갱신 빈도"
 
@@ -18788,6 +19439,9 @@ msgstr "아카이브의 새 사본을 둘 폴더"
 
 msgid "Searching; the job list shows how far."
 msgstr "검색 중입니다. 작업 목록에 진행 상황이 표시됩니다."
+
+msgid "Searching…"
+msgstr "검색 중…"
 
 msgid "{keys} keys found for {query} in {tables} text tables under {folder}; {refused} tables or archives were not read."
 msgstr "{folder} 아래 텍스트 테이블 {tables}개에서 {query}에 대해 키 {keys}개를 찾았습니다. 테이블 또는 아카이브 {refused}개는 읽지 못했습니다."
@@ -19251,6 +19905,9 @@ msgstr "월드의 파일을 읽을 수 없었습니다"
 
 msgid "A file of the world does not read"
 msgstr "월드의 파일을 읽을 수 없습니다"
+
+msgid "The row of the kit's palette this tint picks; 255 picks none"
+msgstr "이 색조가 고르는 키트 팔레트의 행입니다. 255는 아무것도 고르지 않습니다"
 
 msgid "The rows of the world's index do not link"
 msgstr "월드 인덱스의 행이 연결되지 않습니다"

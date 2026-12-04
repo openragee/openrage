@@ -1,6 +1,7 @@
 // Skinning order is `world * inverse_bind`; quat blends use PrepareSlerp hemisphere flip.
 pub mod binding;
 pub mod clip;
+pub mod cutscene;
 pub mod edit;
 #[cfg(feature = "gta6")]
 pub mod gta6;

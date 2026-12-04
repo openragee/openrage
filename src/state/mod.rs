@@ -1,5 +1,6 @@
 mod animation_session;
 mod app_clusters;
+pub mod asi_manager;
 pub mod batch;
 pub mod bone_numbers;
 pub mod capabilities;
@@ -11,6 +12,7 @@ mod clothing;
 pub mod compare;
 pub mod convert;
 mod convert_words;
+pub mod cutscene;
 pub mod dds_document;
 pub mod defrag_job;
 pub mod delete_prompt;
@@ -68,6 +70,7 @@ pub(crate) use gta6::textures::{
 };
 pub use gta6::world::gta6_world_fits::{Fit as WorldFit, WorldFits};
 pub(crate) use gta6::world::{gta6_map, gta6_map_edit, gta6_world, gta6_world_edit};
+pub mod install_journal;
 mod install_lifecycle;
 pub mod jobs;
 mod keys;
@@ -114,6 +117,7 @@ pub(crate) use rpf::{
 };
 pub mod save_destination;
 mod scaleform;
+pub mod search_index;
 pub mod search_session;
 mod selection;
 pub mod selection_lookup;
@@ -131,6 +135,7 @@ pub mod textures;
 pub mod toasts;
 pub mod ttpf_document;
 mod undo;
+pub mod updater;
 pub mod vfs_session;
 mod viewport_camera;
 pub mod workbench;
@@ -271,7 +276,11 @@ pub struct AppState {
     pub bg: BackgroundControllers,
     gta6_finders: Gta6Finders,
     pub(crate) gta6: gta6::session::Gta6Session,
+    /// The GTA VI character the Characters panel puts together from outfit kits.
+    pub(crate) characters: gta6::characters::CharacterSession,
     pub jobs: jobs::JobLog,
+    /// The daily check for a newer release, its notice and its install.
+    pub updater: updater::Updater,
     pub prompts: PendingPrompts,
     /// Set once an exit's close has gone ahead; the editor loop exits on it.
     pub should_exit: bool,
@@ -357,7 +366,9 @@ impl AppState {
             bg: BackgroundControllers::spawn(known_game_paths),
             gta6_finders: Gta6Finders::default(),
             gta6: gta6::session::Gta6Session::default(),
+            characters: Default::default(),
             jobs: jobs::JobLog::default(),
+            updater: updater::Updater::default(),
             prompts: PendingPrompts::default(),
             should_exit: false,
             recooked: 0,

@@ -318,6 +318,8 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
+            let pass = ui.ctx().cumulative_pass_nr();
+            super::gta6_cutscenes::hand_cast(state, pass, bridge);
             bridge.refresh_world(&state.gta6.world);
             bridge.push_inputs(Default::default());
             match bridge.texture_id() {

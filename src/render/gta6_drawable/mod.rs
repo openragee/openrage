@@ -51,13 +51,26 @@ pub(crate) fn meshes(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
     let srgb = |key: u64| srgb_key(req.state, req.doc.id, key);
     match (drawable_of(resource, req.selection), &**resource) {
         (Some(drawable), _) => {
-            // A clip poses the weapon's own mesh: no part is skinned to its skeleton.
-            let parts = parts_drawn(req.state, req.doc).filter(|_| posing.is_none());
-            let mut out = match &parts {
-                Some(parts) => (parts.iter())
+            let parts = parts_drawn(req.state, req.doc);
+            // Every part of a character is skinned to the ped skeleton the clip poses.
+            let character = (posed.as_ref()).zip(crate::state::gta6::characters::skeletons_of(
+                req.state, req.doc.id,
+            ));
+            let mut out = match (&parts, character) {
+                (Some(parts), Some((posed, skeletons))) => skinned_parts(
+                    &req.state.gta6,
+                    parts,
+                    skeletons,
+                    posed.skeleton,
+                    lod,
+                    channel,
+                    &srgb,
+                ),
+                // A clip poses the weapon's own mesh: no part is skinned to its skeleton.
+                (Some(parts), None) if posing.is_none() => (parts.iter())
                     .flat_map(|part| part_meshes(&req.state.gta6, part, lod, channel, &srgb))
                     .collect(),
-                None => {
+                _ => {
                     let mut own = meshes_at(&req.state.gta6, drawable, lod, posing, channel, &srgb);
                     let beside = req.beside.into_iter().flatten();
                     own.extend(
@@ -238,6 +251,36 @@ fn part_meshes(
     srgb: &dyn Fn(u64) -> Option<bool>,
 ) -> Vec<MeshUpload> {
     placed_at(gta6, &part.resource, part.place, lod, channel, srgb)
+}
+
+/// The meshes of `parts` at `lod`, each skinned to `body` through its own skeleton, the one of
+/// `skeletons` at its place, by bone name; a geometry that does not join is drawn at bind.
+// ⚠ A part's `place` is not applied: a character's parts stand where the skeleton puts them.
+pub(crate) fn skinned_parts(
+    gta6: &crate::state::gta6::session::Gta6Session,
+    parts: &[Part],
+    skeletons: &[Option<Skeleton>],
+    body: &Skeleton,
+    lod: usize,
+    channel: Option<DebugChannel>,
+    srgb: &dyn Fn(u64) -> Option<bool>,
+) -> Vec<MeshUpload> {
+    let mut out = Vec::new();
+    for (k, part) in parts.iter().enumerate() {
+        let Some(drawable) = drawable_of(&part.resource, None) else {
+            continue;
+        };
+        let own = skeletons.get(k).and_then(Option::as_ref);
+        out.extend(meshes_at(
+            gta6,
+            drawable,
+            lod,
+            Some((body, own)),
+            channel,
+            srgb,
+        ));
+    }
+    out
 }
 
 /// The meshes of `resource` at `lod`, each vertex taken through `place`.
@@ -1139,6 +1182,47 @@ mod tests {
         );
         assert!(missing[0].skinning.is_none(), "drawn at bind");
         assert_eq!(missing[0].vertices[1].position, triangle[1]);
+    }
+
+    #[test]
+    fn each_part_joins_the_body_skeleton_through_its_own_by_bone_name() {
+        use or_io::gta6::hash::name_hash32;
+        use or_io::gta6::headerless::Bone;
+        let bone = |name: &str| Bone {
+            name: name.to_string(),
+            hash: name_hash32(name.as_bytes()),
+            parent: None,
+            parent_hash: 0,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            translation: [0.0; 3],
+            scale: [1.0; 3],
+            inverse_bind: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]],
+        };
+        let skeleton = |names: &[&str]| Skeleton {
+            bones: names.iter().map(|n| bone(n)).collect(),
+        };
+        let body = skeleton(&["SKEL_ROOT", "SKEL_Spine0", "SKEL_Head"]);
+        let lanes = Vertices {
+            weights: vec![(16, vec![[1.0, 0.0, 0.0, 0.0]; 3])],
+            joints: vec![(20, vec![[0; 4]; 3])],
+            ..Vertices::default()
+        };
+        let triangle = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let part = || Part {
+            place: Mat4::IDENTITY,
+            resource: Resource::Drawable(drawable(vec![geometry(triangle.clone(), lanes.clone())])),
+        };
+        // Each part's vertices name bone 0 of its own skeleton, which the body holds elsewhere.
+        let own = [
+            Some(skeleton(&["SKEL_Head"])),
+            Some(skeleton(&["SKEL_Spine0", "SKEL_Head"])),
+        ];
+        let gta6 = crate::state::gta6::session::Gta6Session::default();
+        let meshes = skinned_parts(&gta6, &[part(), part()], &own, &body, 0, None, &|_| None);
+        let used: Vec<Vec<u16>> = (meshes.iter())
+            .map(|m| m.skinning.as_ref().expect("joins").bones_used.clone())
+            .collect();
+        assert_eq!(used, [vec![2], vec![1]]);
     }
 
     #[test]

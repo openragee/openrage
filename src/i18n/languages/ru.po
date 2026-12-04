@@ -997,9 +997,6 @@ msgstr "В моделях нет мешей для отрисовки"
 msgid "The particle files of this pack hold no effect yet"
 msgstr "В файлах частиц этого пака пока нет эффектов"
 
-msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
-msgstr "Части отрисовываются в позе привязки: клип воспроизводится только на опорной модели."
-
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "В проекте нет карт: добавить их можно командой «Проект ▸ Добавить пак карт…»"
 
@@ -1416,6 +1413,9 @@ msgstr "Канал вершин модели, не указанный в меш�
 
 msgid "A check is already running"
 msgstr "Проверка уже выполняется"
+
+msgid "A clip played on the anchor model in the Animation workspace poses every part."
+msgstr "Клип, воспроизводимый на опорной модели в рабочей области анимации, задаёт позу каждой детали."
 
 msgid "A clothing pack: drop models and textures to add garments, and see what needs attention before a build"
 msgstr "Пак одежды: перетащите модели и текстуры, чтобы добавить предметы одежды, и узнайте, что требует внимания перед сборкой"
@@ -11299,6 +11299,12 @@ msgstr "У документа {index} нет читаемого `path`; проп
 msgid "document {index} is {entry}, not an entry; skipped"
 msgstr "Документ {index} — это {entry}, а не запись; пропущен"
 
+msgid "drawn at bind pose, placed by its clip"
+msgstr "отрисован в позе привязки, размещён его клипом"
+
+msgid "drawn, posed by its clip"
+msgstr "отрисован, поза из его клипа"
+
 msgid "embedded textures"
 msgstr "встроенные текстуры"
 
@@ -11437,8 +11443,8 @@ msgstr "файл карты"
 msgid "map pack"
 msgstr "пак карт"
 
-msgid "marked, no model drawn"
-msgstr "отмечен, модель не отрисована"
+msgid "marked: {why}"
+msgstr "отмечен: {why}"
 
 msgid "mesh doctor was standing"
 msgstr "«Диагностика меша» была здесь"
@@ -11475,6 +11481,9 @@ msgstr "требует отметить флажок выше"
 
 msgid "no camera"
 msgstr "нет камеры"
+
+msgid "no character kit of that name was found"
+msgstr "набор персонажа с таким именем не найден"
 
 msgid "no cloth with a controller"
 msgstr "нет cloth с контроллером"
@@ -11620,6 +11629,9 @@ msgstr "прочитано из {from}, запись {entry}"
 msgid "reading file {attempted} of {total}"
 msgstr "чтение файла {attempted} из {total}"
 
+msgid "reading its model…"
+msgstr "чтение его модели…"
+
 msgid "reading…"
 msgstr "чтение…"
 
@@ -11706,6 +11718,9 @@ msgstr "текстура {number} {word}: {file}"
 
 msgid "textures"
 msgstr "текстуры"
+
+msgid "the World index holds no model of that name"
+msgstr "индекс мира не содержит модели с таким именем"
 
 msgid "the build of the DLC pack {name}"
 msgstr "сборка DLC-пака {name}"
@@ -11811,6 +11826,9 @@ msgstr "та же куртка"
 
 msgid "the sample has no folder"
 msgstr "у примера нет папки"
+
+msgid "the scene names no model for it"
+msgstr "сцена не называет для него модель"
 
 msgid "the set {set} says alternate {alt}"
 msgstr "набор {set} указывает альтернативу {alt}"
@@ -13923,6 +13941,12 @@ msgstr "Окно просмотра рабочей области «Анимац
 
 msgid "Model {model} geometry {geometry} is drawn at bind: {why}"
 msgstr "Геометрия {geometry} модели {model} нарисована в позе привязки: {why}"
+
+msgid "its model did not read"
+msgstr "его модель не прочитана"
+
+msgid "its model's name is not known, so no character kit is found"
+msgstr "имя его модели неизвестно, поэтому набор персонажа не найден"
 
 msgid "its model's palette is in neither measured form"
 msgstr "палитра его модели не имеет ни одной из измеренных форм"

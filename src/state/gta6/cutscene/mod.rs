@@ -11,11 +11,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use glam::{Mat4, Quat, Vec3};
 use or_io::container::rpf::{GtaViKeys, NameResolver};
 use or_io::gta6::cutscene::sample::{self, ClipSource};
-use or_io::gta6::cutscene::{self, Cutscene, Play, SceneEntity, SceneFile};
+use or_io::gta6::cutscene::{self, Cutscene, Play, SceneFile};
 use or_title::gta6_cutscenes::{self as catalogue, Row};
 
 use crate::state::rpf::Rpf9Session;
 use crate::state::rpf9_scan::rpf9_table;
+
+pub(crate) mod cast;
 
 /// A worker's answer, there once it is in.
 type Slot<T> = Arc<Mutex<Option<T>>>;
@@ -62,7 +64,7 @@ pub(crate) struct Played {
     pub(crate) playlist: usize,
     pub(crate) cutscene: Cutscene,
     clips: HashMap<u32, ClipSource>,
-    /// Each cast member's model, by its entity id: the name the resolver gives it, else its hash.
+    /// Each cast member's model, by its entity id, where the resolver names it.
     pub(crate) models: HashMap<u32, String>,
     /// Why a clip dictionary the cutscene plays was not read.
     pub(crate) missing: Vec<String>,
@@ -147,13 +149,7 @@ fn load(row: Row, rows: &[Row], keys: &GtaViKeys, names: &NameResolver) -> Resul
         }
     }
     let models = (scene.entities.iter())
-        .filter_map(|e| {
-            let model = e.model?;
-            let name = names
-                .lookup(model)
-                .map_or_else(|| format!("0x{model:016X}"), str::to_owned);
-            Some((e.id, name))
-        })
+        .filter_map(|e| Some((e.id, names.lookup(e.model?)?.to_owned())))
         .collect();
     Ok(Played {
         row,
@@ -206,8 +202,8 @@ pub(crate) struct CameraAt {
 pub(crate) struct Frame {
     pub(crate) shot: Option<usize>,
     pub(crate) camera: Option<CameraAt>,
-    /// Each cast member a clip places, by entity id, in the world.
-    pub(crate) cast: Vec<(u32, Vec3)>,
+    /// Each cast member a clip places, by entity id: what takes its frame to the world's.
+    pub(crate) cast: Vec<(u32, Mat4)>,
 }
 
 impl Played {
@@ -243,29 +239,34 @@ impl Played {
         let cast = (self.scene.entities.iter())
             .filter(|e| e.kind.is_cast())
             .filter_map(|e| {
-                let track = self.cutscene.track_at(e.id, t)?;
-                let (animation, at) = self.animation_at(&track.play, t)?;
+                let (animation, at) = self.cast_clip(e.id, t)?;
                 let placed = sample::mover(animation, at)
                     .inspect_err(|why| tracing::debug!(%why, "a cast clip does not sample"))
                     .ok()
                     .flatten()?;
-                Some((e.id, to_world.transform_point3(Vec3::from(placed.position))))
+                Some((e.id, to_world * placed_matrix(&placed)))
             })
             .collect();
         Frame { shot, camera, cast }
     }
+
+    /// The animation cast member `id` plays at cutscene time `t`, and the time in it.
+    pub(crate) fn cast_clip(
+        &self,
+        id: u32,
+        t: f32,
+    ) -> Option<(&or_io::gta6::anim::Animation, f32)> {
+        let track = self.cutscene.track_at(id, t)?;
+        self.animation_at(&track.play, t)
+    }
 }
 
-/// The models a cast member is drawn by; none yet, so the view marks where it stands instead.
-// The hook the outfit-kit assembly (`state::gta6::characters::assemble_character`) plugs into: a
-// ped's `model` names its character kit row, an object's or a vehicle's its drawable, each by the
-// 64-bit hash of its entry's name.
-pub(crate) fn cast_member_model(
-    member: &SceneEntity,
-    name: Option<&str>,
-) -> Vec<crate::state::Gta6Model> {
-    let _ = (member, name);
-    Vec::new()
+/// What a mover's place and turn take a cast member's frame to.
+fn placed_matrix(placed: &sample::Placed) -> Mat4 {
+    Mat4::from_rotation_translation(
+        Quat::from_array(placed.rotation),
+        Vec3::from(placed.position),
+    )
 }
 
 #[cfg(test)]
@@ -282,5 +283,17 @@ mod tests {
         // The scene's +Y, turned a quarter towards −X, from the origin.
         let at = world.transform_point3(Vec3::Y);
         assert!(at.abs_diff_eq(Vec3::new(9.0, 0.0, 2.0), 1e-5), "{at}");
+    }
+
+    #[test]
+    fn a_cast_member_is_turned_by_its_mover_then_moved_to_it() {
+        let half = std::f32::consts::FRAC_PI_4;
+        let placed = sample::Placed {
+            position: [1.0, 2.0, 3.0],
+            rotation: [0.0, 0.0, half.sin(), half.cos()],
+        };
+        // Its own +Y, a quarter turn about Z, faces −X from where the mover stands.
+        let at = placed_matrix(&placed).transform_point3(Vec3::Y);
+        assert!(at.abs_diff_eq(Vec3::new(0.0, 2.0, 3.0), 1e-5), "{at}");
     }
 }

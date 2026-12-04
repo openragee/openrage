@@ -321,7 +321,7 @@ fn draw_output(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Rend
     });
     ui.label(
         egui::RichText::new(tr!(
-            "The parts are drawn at bind pose: a clip plays on the anchor model alone."
+            "A clip played on the anchor model in the Animation workspace poses every part."
         ))
         .small()
         .color(theme::TEXT_SECONDARY),

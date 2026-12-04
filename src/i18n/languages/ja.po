@@ -994,9 +994,6 @@ msgstr "モデルに描画できるメッシュがありません"
 msgid "The particle files of this pack hold no effect yet"
 msgstr "このパックのパーティクルファイルにはまだエフェクトがありません"
 
-msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
-msgstr "パーツはバインドポーズで描画されます。クリップはアンカーモデルでのみ再生されます。"
-
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "プロジェクトにマップがありません：「プロジェクト ▸ マップパックを追加…」で追加できます"
 
@@ -1410,6 +1407,9 @@ msgstr "モデルの頂点データにあるがメッシュには記載されて
 
 msgid "A check is already running"
 msgstr "チェックは既に実行中です"
+
+msgid "A clip played on the anchor model in the Animation workspace poses every part."
+msgstr "アニメーションワークスペースでアンカーモデルに再生したクリップが、すべてのパーツにポーズを付けます。"
 
 msgid "A clothing pack: drop models and textures to add garments, and see what needs attention before a build"
 msgstr "衣類パック：モデルとテクスチャをドロップして衣服を追加し、ビルド前に対応が必要な項目を確認できます"
@@ -11317,6 +11317,12 @@ msgstr "ドキュメント {index}には読み取れる`path`がないため、�
 msgid "document {index} is {entry}, not an entry; skipped"
 msgstr "ドキュメント {index}は{entry}で、エントリではないため、スキップしました"
 
+msgid "drawn at bind pose, placed by its clip"
+msgstr "バインドポーズで描画、クリップで配置"
+
+msgid "drawn, posed by its clip"
+msgstr "描画済み、クリップでポーズ"
+
 msgid "embedded textures"
 msgstr "埋め込みテクスチャ"
 
@@ -11455,8 +11461,8 @@ msgstr "マップファイル"
 msgid "map pack"
 msgstr "マップパック"
 
-msgid "marked, no model drawn"
-msgstr "マーク済み、モデルは描画されていません"
+msgid "marked: {why}"
+msgstr "マーク済み: {why}"
 
 msgid "mesh doctor was standing"
 msgstr "メッシュドクターが開いていました"
@@ -11493,6 +11499,9 @@ msgstr "上のチェックボックスが必要です"
 
 msgid "no camera"
 msgstr "カメラなし"
+
+msgid "no character kit of that name was found"
+msgstr "その名前のキャラクターキットは見つかりませんでした"
 
 msgid "no cloth with a controller"
 msgstr "コントローラー付きのクロスなし"
@@ -11638,6 +11647,9 @@ msgstr "{from}から読み取り、エントリ {entry}"
 msgid "reading file {attempted} of {total}"
 msgstr "ファイルを読み取り中：{attempted}/{total}"
 
+msgid "reading its model…"
+msgstr "モデルを読み込み中…"
+
 msgid "reading…"
 msgstr "読み取り中…"
 
@@ -11724,6 +11736,9 @@ msgstr "テクスチャ {number} {word}：{file}"
 
 msgid "textures"
 msgstr "テクスチャ"
+
+msgid "the World index holds no model of that name"
+msgstr "ワールドのインデックスにその名前のモデルはありません"
 
 msgid "the build of the DLC pack {name}"
 msgstr "DLCパック {name}のビルド"
@@ -11829,6 +11844,9 @@ msgstr "同じジャケット"
 
 msgid "the sample has no folder"
 msgstr "サンプルにはフォルダーがありません"
+
+msgid "the scene names no model for it"
+msgstr "シーンがモデルを指定していません"
 
 msgid "the set {set} says alternate {alt}"
 msgstr "セット {set}は代替 {alt}を指定しています"
@@ -13800,6 +13818,12 @@ msgstr "アニメーションワークスペースのビューポートは、選
 
 msgid "Model {model} geometry {geometry} is drawn at bind: {why}"
 msgstr "モデル {model}のジオメトリ {geometry}はバインドポーズで描画されます：{why}"
+
+msgid "its model did not read"
+msgstr "モデルを読み込めませんでした"
+
+msgid "its model's name is not known, so no character kit is found"
+msgstr "モデル名が不明なため、キャラクターキットが見つかりません"
 
 msgid "its model's palette is in neither measured form"
 msgstr "そのモデルのパレットは、測定済みのどちらの形式でもありません"

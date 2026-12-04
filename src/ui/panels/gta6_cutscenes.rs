@@ -1,15 +1,16 @@
 //! The GTA VI cutscenes panel: the install's cutscenes, searchable by name, and one played on the
 //! shared timeline in the World view, the camera following its shots or left free, each cast member
-//! marked where its clip puts it.
+//! drawn by its model where its clip puts it, or marked there where no model is drawn.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use glam::Vec3;
-use or_io::gta6::cutscene::EntityKind;
+use or_io::gta6::cutscene::{EntityKind, SceneEntity};
 use or_transport::{TimeRange, Transport};
 
-use crate::state::gta6::cutscene::{self as model, Frame, Listing, Loading, Placement, Played};
+use crate::state::gta6::cutscene::cast::{Cast, Sources, Status};
+use crate::state::gta6::cutscene::{Frame, Listing, Loading, Placement, Played};
 use crate::state::AppState;
 use crate::ui::panel_registry::PanelId;
 use crate::ui::theme;
@@ -46,6 +47,12 @@ struct CutscenesView {
     built: Option<(Arc<Played>, Arc<CutsceneTimeline>)>,
     /// What the World view marks: each cast member's place and label, as last laid out.
     marks: Vec<(Vec3, String)>,
+    /// The models the cast is drawn by, and what the cutscene showed when last laid out.
+    cast: Cast,
+    frame: Frame,
+    /// The pass the cutscene was last laid out in: the World view draws neither cast nor marks of
+    /// one no longer laid out.
+    laid_in: u64,
 }
 
 impl crate::ui::panel_state::PanelState for CutscenesView {
@@ -264,9 +271,15 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
 
 /// The controls, cast and timeline of the cutscene read.
 fn draw_played(ui: &mut egui::Ui, state: &mut AppState, played: &Arc<Played>) {
-    let camera_now = crate::state::gta6_world::worldview::viewer(&state.gta6.world)
-        .camera
-        .clone();
+    let (camera_now, index) = {
+        let viewer = crate::state::gta6_world::worldview::viewer(&state.gta6.world);
+        (viewer.camera.clone(), viewer.index.clone())
+    };
+    let sources = Sources {
+        kits: kits_for(state, played),
+        index,
+        gta6: state.gta6.clone(),
+    };
     let view = state.panels.get_or_default_mut::<CutscenesView>();
     // A cutscene first shown is set down where the World view's camera stands.
     if view.placed_for.as_deref() != Some(played.row.name.as_str()) {
@@ -361,15 +374,26 @@ fn draw_played(ui: &mut egui::Ui, state: &mut AppState, played: &Arc<Played>) {
     }
     let t = view.transport.time;
     let frame = played.frame(t, &view.placement);
+    view.cast.read(played, &sources);
+    view.cast.pose(played, t);
+    if view.cast.reading() {
+        ui.ctx().request_repaint();
+    }
     draw_shot(ui, played, &frame);
-    draw_cast(ui, played, &frame, &mut view.hidden);
+    draw_cast(ui, played, &frame, &mut view.hidden, &view.cast);
     let marks = (frame.cast.iter())
-        .filter(|(id, _)| !view.hidden.contains(id))
-        .filter_map(|(id, at)| Some((*at, played.scene.entity(*id)?.label.clone())))
+        .filter(|(id, _)| !view.hidden.contains(id) && !view.cast.drawn(*id))
+        .filter_map(|(id, at)| {
+            let label = played.scene.entity(*id)?.label.clone();
+            Some((at.transform_point3(Vec3::ZERO), label))
+        })
         .collect();
     view.marks = marks;
+    view.laid_in = ui.ctx().cumulative_pass_nr();
     let follow = view.follow;
-    if let (true, Some(camera)) = (follow, frame.camera) {
+    let camera = frame.camera;
+    view.frame = frame;
+    if let (true, Some(camera)) = (follow, camera) {
         let mut viewer = crate::state::gta6_world::worldview::viewer(&state.gta6.world);
         let forward = camera.forward;
         if forward != Vec3::ZERO {
@@ -440,13 +464,18 @@ fn draw_shot(ui: &mut egui::Ui, played: &Played, frame: &Frame) {
     }
 }
 
-/// Each cast member, with what draws it and a box that hides its mark.
-fn draw_cast(ui: &mut egui::Ui, played: &Played, frame: &Frame, hidden: &mut HashSet<u32>) {
+/// Each cast member, with what draws it and a box that hides it.
+fn draw_cast(
+    ui: &mut egui::Ui,
+    played: &Played,
+    frame: &Frame,
+    hidden: &mut HashSet<u32>,
+    models: &Cast,
+) {
     ui.label(egui::RichText::new(tr!("Cast")).strong());
     let cast = played.scene.entities.iter().filter(|e| e.kind.is_cast());
     for entity in cast {
-        let model_name = played.models.get(&entity.id).map(String::as_str);
-        let drawn = model::cast_member_model(entity, model_name);
+        let model_name = model_label(played, entity);
         ui.horizontal(|ui| {
             let mut shown = !hidden.contains(&entity.id);
             if ui.checkbox(&mut shown, entity.label.as_str()).changed() {
@@ -471,9 +500,15 @@ fn draw_cast(ui: &mut egui::Ui, played: &Played, frame: &Frame, hidden: &mut Has
             if !frame.cast.iter().any(|(id, _)| *id == entity.id) {
                 said.push_str(&format!(" · {}", tr!("not placed now")));
             }
-            if drawn.is_empty() {
-                said.push_str(&format!(" · {}", tr!("marked, no model drawn")));
-            }
+            let status = match models.status(entity) {
+                Status::Reading => tr!("reading its model…").to_string(),
+                Status::Drawn { posed: true } => tr!("drawn, posed by its clip").to_string(),
+                Status::Drawn { posed: false } => {
+                    tr!("drawn at bind pose, placed by its clip").to_string()
+                }
+                Status::Marked(why) => tr!("marked: {why}", why = why),
+            };
+            said.push_str(&format!(" · {status}"));
             ui.label(
                 egui::RichText::new(said)
                     .small()
@@ -483,13 +518,27 @@ fn draw_cast(ui: &mut egui::Ui, played: &Played, frame: &Frame, hidden: &mut Has
     }
 }
 
-/// Mark each shown cast member of the cutscene being played on the World view, with its name.
+/// The view of a cutscene laid out in this pass or the one before: the World view may be drawn
+/// before the panel or after it.
+fn laid_out(state: &AppState, pass: u64) -> Option<&CutscenesView> {
+    let view = state.panels.get::<CutscenesView>()?;
+    (pass.saturating_sub(view.laid_in) <= 1).then_some(view)
+}
+
+/// Hand the World view's renderer the cast of the cutscene being played that its models draw.
+pub(crate) fn hand_cast(state: &AppState, pass: u64, bridge: &mut crate::render::RenderBridge) {
+    let draws = laid_out(state, pass).map_or_else(Vec::new, |v| v.cast.draws(&v.frame, &v.hidden));
+    bridge.set_world_cast(&draws);
+}
+
+/// Mark each shown cast member of the cutscene being played that no model draws on the World
+/// view, with its name.
 pub(crate) fn paint_cast(
     painter: &egui::Painter,
     state: &AppState,
     screen: &or_world::gizmo::View,
 ) {
-    let Some(view) = state.panels.get::<CutscenesView>() else {
+    let Some(view) = laid_out(state, painter.ctx().cumulative_pass_nr()) else {
         return;
     };
     for (at, label) in &view.marks {
@@ -506,4 +555,38 @@ pub(crate) fn paint_cast(
             theme::TEXT_PRIMARY.get(),
         );
     }
+}
+
+/// The build's character kits once read, or why they were not; reading starts the first time a
+/// cutscene with a character asks.
+fn kits_for(
+    state: &mut AppState,
+    played: &Played,
+) -> Option<Result<Arc<crate::state::gta6::characters::Loaded>, String>> {
+    if !(played.scene.entities.iter()).any(|e| matches!(e.kind, EntityKind::Ped)) {
+        return None;
+    }
+    let session = &state.characters;
+    if session.loaded.is_none() && session.load_error.is_none() && !session.is_loading() {
+        state.load_characters();
+    }
+    if state.characters.is_loading() {
+        state.poll_characters();
+    }
+    let session = &state.characters;
+    match (&session.loaded, &session.load_error) {
+        (Some(loaded), _) => Some(Ok(Arc::clone(loaded))),
+        (None, Some(why)) => Some(Err(why.clone())),
+        (None, None) => None,
+    }
+}
+
+/// The name of `entity`'s model entry, else its hash; `None` where the scene names none.
+fn model_label(played: &Played, entity: &SceneEntity) -> Option<String> {
+    let word = entity.model?;
+    Some(
+        (played.models.get(&entity.id))
+            .cloned()
+            .unwrap_or_else(|| format!("0x{word:016X}")),
+    )
 }

@@ -994,9 +994,6 @@ msgstr "Les modèles ne contiennent aucun maillage à dessiner"
 msgid "The particle files of this pack hold no effect yet"
 msgstr "Les fichiers de particules de ce pack ne contiennent pas encore d'effet"
 
-msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
-msgstr "Les pièces sont dessinées en pose de liaison : un clip ne se joue que sur le modèle d'ancrage."
-
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "Le projet n'a pas de cartes : Projet ▸ Ajouter un pack de cartes… en ajoute"
 
@@ -1410,6 +1407,9 @@ msgstr "Un canal que les sommets du modèle contiennent et que le maillage n'ind
 
 msgid "A check is already running"
 msgstr "Une vérification est déjà en cours"
+
+msgid "A clip played on the anchor model in the Animation workspace poses every part."
+msgstr "Un clip joué sur le modèle d'ancrage dans l'espace Animation pose chaque pièce."
 
 msgid "A clothing pack: drop models and textures to add garments, and see what needs attention before a build"
 msgstr "Un pack de vêtements : déposez des modèles et des textures pour ajouter des vêtements, et voyez ce qui demande attention avant un build"
@@ -11317,6 +11317,12 @@ msgstr "le document {index} n'a pas de `path` lisible ; ignoré"
 msgid "document {index} is {entry}, not an entry; skipped"
 msgstr "le document {index} est {entry}, pas une entrée ; ignoré"
 
+msgid "drawn at bind pose, placed by its clip"
+msgstr "dessiné en pose de liaison, placé par son clip"
+
+msgid "drawn, posed by its clip"
+msgstr "dessiné, posé par son clip"
+
 msgid "embedded textures"
 msgstr "textures intégrées"
 
@@ -11455,8 +11461,8 @@ msgstr "fichier de carte"
 msgid "map pack"
 msgstr "pack de cartes"
 
-msgid "marked, no model drawn"
-msgstr "marqué, aucun modèle dessiné"
+msgid "marked: {why}"
+msgstr "marqué : {why}"
 
 msgid "mesh doctor was standing"
 msgstr "le docteur de maillage se tenait là"
@@ -11493,6 +11499,9 @@ msgstr "demande la case ci-dessus"
 
 msgid "no camera"
 msgstr "aucune caméra"
+
+msgid "no character kit of that name was found"
+msgstr "aucun kit de personnage de ce nom n'a été trouvé"
 
 msgid "no cloth with a controller"
 msgstr "aucun cloth avec un contrôleur"
@@ -11638,6 +11647,9 @@ msgstr "lu depuis {from}, entrée {entry}"
 msgid "reading file {attempted} of {total}"
 msgstr "lecture du fichier {attempted} sur {total}"
 
+msgid "reading its model…"
+msgstr "lecture de son modèle…"
+
 msgid "reading…"
 msgstr "lecture…"
 
@@ -11724,6 +11736,9 @@ msgstr "texture {number} {word} : {file}"
 
 msgid "textures"
 msgstr "textures"
+
+msgid "the World index holds no model of that name"
+msgstr "l'index du Monde ne contient aucun modèle de ce nom"
 
 msgid "the build of the DLC pack {name}"
 msgstr "la construction du pack DLC {name}"
@@ -11829,6 +11844,9 @@ msgstr "la même veste"
 
 msgid "the sample has no folder"
 msgstr "l'exemple n'a pas de dossier"
+
+msgid "the scene names no model for it"
+msgstr "la scène ne lui donne aucun modèle"
 
 msgid "the set {set} says alternate {alt}"
 msgstr "l'ensemble {set} dit alternative {alt}"
@@ -13800,6 +13818,12 @@ msgstr "La vue de l'espace Animation dessine dans cette pose le drawable choisi�
 
 msgid "Model {model} geometry {geometry} is drawn at bind: {why}"
 msgstr "La géométrie {geometry} du modèle {model} est dessinée au repos : {why}"
+
+msgid "its model did not read"
+msgstr "son modèle n'a pas été lu"
+
+msgid "its model's name is not known, so no character kit is found"
+msgstr "le nom de son modèle est inconnu, donc aucun kit de personnage n'est trouvé"
 
 msgid "its model's palette is in neither measured form"
 msgstr "la palette de son modèle n'est sous aucune des formes mesurées"

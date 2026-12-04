@@ -117,7 +117,7 @@ impl WorldMesh {
             buffer(
                 "world-mesh-vertices",
                 bytemuck::cast_slice(vertices),
-                wgpu::BufferUsages::VERTEX,
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
             buffer(
                 "world-mesh-indices",
@@ -175,6 +175,13 @@ impl WorldMesh {
 
     pub fn material(&self) -> &WorldMaterial {
         &self.material
+    }
+
+    /// Write `vertices` over those of a mesh [`Self::new`] made, as many as it was made with.
+    pub fn write_vertices(&self, queue: &wgpu::Queue, vertices: &[MeshVertex]) {
+        let bytes: &[u8] = bytemuck::cast_slice(vertices);
+        let fits = bytes.len().min(self.vertices.size() as usize);
+        queue.write_buffer(&self.vertices, 0, &bytes[..fits]);
     }
 
     /// The bytes of the buffers it draws from, which a shared mesh does not own.

@@ -91,13 +91,16 @@ struct Run {
 }
 
 /// What a layout was made for: the selection, the camera, what is on the device, the scale of
-/// the level-of-detail distances, the height of the screen and how many swaps are open.
-type LaidFor = (u64, [u32; 16], u64, u32, u32, usize);
+/// the level-of-detail distances, the height of the screen, how many swaps are open and the
+/// version of the cast.
+type LaidFor = (u64, [u32; 16], u64, u32, u32, usize, u64);
 
 /// GTA VI world viewer state on the device.
 #[derive(Default)]
 pub(super) struct Gta6WorldGpu {
     pub(super) models: HashMap<ModelRef, Slot>,
+    /// A cutscene's cast, drawn with the world.
+    pub(super) cast: super::gta6_cast::Cast,
     /// The bytes the models take of the pages.
     pub(super) model_bytes: u64,
     /// The meshes on the device, and how a vertex of a GTA VI model's is laid out there.
@@ -262,6 +265,7 @@ impl RenderBridge {
             lod_scale.to_bits(),
             height,
             open.iter().filter(|open| **open).count(),
+            self.world.gta6.cast.version,
         );
         if self.world.gta6.laid_for == Some(key) {
             return;
@@ -479,8 +483,17 @@ impl RenderBridge {
                 );
             }
         }
+        // The cast stands after the world's instances, one a member, for as long as the hand.
+        let laid = gta6.layout.laid.len();
+        gta6.layout.laid.extend_from_slice(&gta6.cast.instances);
+        for (mesh, at) in gta6.cast.draws() {
+            let at = laid as u32 + at;
+            gathered.draw_alone(Arc::clone(mesh), at..at + 1);
+        }
         let on = (&mut self.renderer, &*self.device, &*self.queue);
-        gathered.hand(on, &gta6.layout.laid, &gta6.layout.picked_laid)
+        let draws = gathered.hand(on, &gta6.layout.laid, &gta6.layout.picked_laid);
+        gta6.layout.laid.truncate(laid);
+        draws
     }
 
     /// Record drawn counts, evict idle models and textures past `budgets`, compact pages, and record layout timing.

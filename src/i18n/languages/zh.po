@@ -994,9 +994,6 @@ msgstr "这些模型不含可绘制的网格"
 msgid "The particle files of this pack hold no effect yet"
 msgstr "此包的粒子文件中尚无效果"
 
-msgid "The parts are drawn at bind pose: a clip plays on the anchor model alone."
-msgstr "部件以绑定姿势绘制：剪辑仅在锚点模型上播放。"
-
 msgid "The project holds no maps: Project ▸ Add a map pack… adds some"
 msgstr "项目中没有地图：使用“项目 ▸ 添加地图包…”添加"
 
@@ -1410,6 +1407,9 @@ msgstr "模型顶点中有、而网格未声明的通道会用默认值填充：
 
 msgid "A check is already running"
 msgstr "已有检查正在运行"
+
+msgid "A clip played on the anchor model in the Animation workspace poses every part."
+msgstr "在动画工作区中于锚点模型上播放的片段会为每个部件摆姿势。"
 
 msgid "A clothing pack: drop models and textures to add garments, and see what needs attention before a build"
 msgstr "服装包：拖放模型和纹理即可添加服装，并在构建前查看需要注意的问题"
@@ -11290,6 +11290,12 @@ msgstr "文档 {index} 没有可读取的 `path`；已跳过"
 msgid "document {index} is {entry}, not an entry; skipped"
 msgstr "文档 {index} 是 {entry}，不是条目；已跳过"
 
+msgid "drawn at bind pose, placed by its clip"
+msgstr "以绑定姿势绘制，由其片段放置"
+
+msgid "drawn, posed by its clip"
+msgstr "已绘制，由其片段摆姿势"
+
 msgid "embedded textures"
 msgstr "嵌入的纹理"
 
@@ -11428,8 +11434,8 @@ msgstr "地图文件"
 msgid "map pack"
 msgstr "地图包"
 
-msgid "marked, no model drawn"
-msgstr "已标记，未绘制模型"
+msgid "marked: {why}"
+msgstr "已标记：{why}"
 
 msgid "mesh doctor was standing"
 msgstr "网格诊断停留在此"
@@ -11466,6 +11472,9 @@ msgstr "需要勾选上方的复选框"
 
 msgid "no camera"
 msgstr "无相机"
+
+msgid "no character kit of that name was found"
+msgstr "未找到该名称的角色套件"
 
 msgid "no cloth with a controller"
 msgstr "没有带控制器的布料"
@@ -11611,6 +11620,9 @@ msgstr "读取自 {from}，条目 {entry}"
 msgid "reading file {attempted} of {total}"
 msgstr "正在读取第 {attempted} 个文件，共 {total} 个"
 
+msgid "reading its model…"
+msgstr "正在读取其模型…"
+
 msgid "reading…"
 msgstr "正在读取…"
 
@@ -11697,6 +11709,9 @@ msgstr "纹理 {number} {word}：{file}"
 
 msgid "textures"
 msgstr "纹理"
+
+msgid "the World index holds no model of that name"
+msgstr "世界索引中没有该名称的模型"
 
 msgid "the build of the DLC pack {name}"
 msgstr "DLC 包 {name} 的构建"
@@ -11802,6 +11817,9 @@ msgstr "同一件夹克"
 
 msgid "the sample has no folder"
 msgstr "示例没有文件夹"
+
+msgid "the scene names no model for it"
+msgstr "场景未为其指定模型"
 
 msgid "the set {set} says alternate {alt}"
 msgstr "集合 {set} 指定备用 {alt}"
@@ -13848,6 +13866,12 @@ msgstr "“动画”工作区的视口会以此姿势绘制所选的 drawable；
 
 msgid "Model {model} geometry {geometry} is drawn at bind: {why}"
 msgstr "模型 {model} 的几何体 {geometry} 以绑定姿势绘制：{why}"
+
+msgid "its model did not read"
+msgstr "其模型未能读取"
+
+msgid "its model's name is not known, so no character kit is found"
+msgstr "其模型名称未知，因此找不到角色套件"
 
 msgid "its model's palette is in neither measured form"
 msgstr "其模型的调色板不属于任何已测定的形式"

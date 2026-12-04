@@ -107,8 +107,13 @@ reads its scene and every clip dictionary it plays, on a worker. Then:
   pauses and scrubs;
 - **Cutscene camera** puts the World view's camera where the shot's camera clip puts it, with its
   field of view, and the World view streams the map around it; **Free camera** leaves it to the keys;
-- each cast member is marked in the World view where its clip's mover puts it, with its name, and a
-  box hides its mark;
+- each cast member is drawn in the World view where its clip's mover puts it and turned as the mover
+  turns, by its model, read on a worker (`src/state/gta6/cutscene/cast.rs`): a character is put
+  together from the character kit its model entry names, as the Characters panel puts one together
+  ([GTA_VI_Characters.md](GTA_VI_Characters.md)), and posed every frame by its clip's bone tracks,
+  each part skinned to the ped skeleton by bone name; a prop or a vehicle is the drawable or fragment
+  the World index holds under its model entry's word, at bind pose. A member whose model is not drawn
+  is marked there with its name instead, and the cast list says why; a box hides a member;
 - the panel says the shot on screen, its time-cycle modifiers and the lights it switches on, and for
   each cast member its kind, its model entry's name, a vehicle's preset and an object's tint.
 
@@ -119,10 +124,14 @@ and both take `--json`.
 
 **What it does not do yet.**
 
-- No model is drawn: a cast member is a mark. `cast_member_model` in
-  `src/state/gta6/cutscene/mod.rs` is where the character assembly of
-  [GTA_VI_Characters.md](GTA_VI_Characters.md) and a prop's or vehicle's drawable plug in, by the
-  model entry the scene names.
+- The cast is drawn untextured, in the World view's plain pass, at its highest level of detail, and
+  only once the World index is built; a character's skin and clothes take no textures or tints.
+- A character is found only where the name resolver names its model entry: a kit's id is the hash of
+  its name. A vehicle's or a prop's model is found only where the World index holds it, so one kept
+  outside the archives the index reads is marked; a prop's own bones and a vehicle's wheels are not
+  posed by the clip.
+- A character's mover and bone tracks are applied as the GTA VI animation code reads them; facial
+  tracks are not played. None of the drawing was checked on screen against a build.
 - A camera clip's turn is read with Y forward and Z up, and its field of view as vertical degrees:
   inferred, not checked against the game. The World camera has no roll, so a rolled shot is shown level.
 - Vehicle presets, object tints, time-cycle modifiers and lights are listed, not applied to what is
@@ -132,6 +141,9 @@ and both take `--json`.
 - Facial clips, subtitles, audio, ped asset and shadow events are not played.
 
 The tests: `crates/io/or-io/src/gta6/cutscene/tests.rs` (the shot schedule, clip timing and reference
-sections on hand-built scenes, and a value tree named by hashes alone), and the install-gated
+sections on hand-built scenes, and a value tree named by hashes alone), the app's
+`a_cast_member_is_turned_by_its_mover_then_moved_to_it`,
+`a_member_is_drawn_once_read_and_placed_and_not_while_hidden` and
+`each_part_joins_the_body_skeleton_through_its_own_by_bone_name`, and the install-gated
 `the_build_s_cutscenes_list_and_one_lays_out_with_shots_and_a_cast` of the command line, in the slow
 tier, which reads a real scene of the build.

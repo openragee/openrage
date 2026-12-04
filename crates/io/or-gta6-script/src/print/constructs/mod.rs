@@ -286,15 +286,24 @@ fn put_in(user: &str, name: &str, value: &str) -> Option<String> {
     }
     let at = found?;
     let (before, after) = (&user[..at], &user[at + name.len()..]);
+    let cast = before.ends_with(')');
     let opens = before.is_empty()
+        || cast
         || ["+= ", "-= ", "= ", "(", ", ", "return ", "throw "]
             .iter()
             .any(|open| before.ends_with(open));
     let closes = after.is_empty()
         || after.starts_with(',')
         || after.starts_with(')')
-        || after.starts_with('.');
-    (opens && closes).then(|| format!("{before}{value}{after}"))
+        || (!cast && after.starts_with('.'));
+    if !(opens && closes) {
+        return None;
+    }
+    if cast && value.contains(" => ") {
+        Some(format!("{before}({value}){after}"))
+    } else {
+        Some(format!("{before}{value}{after}"))
+    }
 }
 
 /// The most elements a collection is written in one statement with.
@@ -446,11 +455,17 @@ impl Writer<'_> {
                 tree::Sugar::Group {
                     kind: Group::Field { owner },
                     parts,
-                } => self.field_store(*owner, parts)?.0,
+                } => self
+                    .field_store(*owner, parts)
+                    .map(|(text, _)| text)
+                    .or_else(|| (parts.len() == 1).then(|| self.statement(&parts[0])))?,
                 tree::Sugar::Group {
                     kind: Group::Compound,
                     parts,
-                } => self.compound(parts)?.0,
+                } => self
+                    .compound(parts)
+                    .map(|(text, _)| text)
+                    .or_else(|| (parts.len() == 1).then(|| self.statement(&parts[0])))?,
                 tree::Sugar::Throw(raise) if self.options.on(Pass::Try) => match &**raise {
                     Stmt::Eval(Expr::Call { args, .. }) if args.len() == 1 => {
                         format!("throw {}", self.value(&args[0]))
@@ -614,8 +629,8 @@ impl Writer<'_> {
         };
         let place = self.value(read.place);
         let handler = if self.sharp
-            && is_delegate_kind(&self.kind_of(bits(read.place)))
-            && !is_delegate_kind(&self.kind_of(bits(read.handler)))
+            && is_delegate_kind(&self.kind_of(bits(read.place)), self.names)
+            && !is_delegate_kind(&self.kind_of(bits(read.handler)), self.names)
         {
             let h_kind = self.kind_of(bits(read.handler));
             let (operand, binds) = self.spelled(bits(read.handler));
@@ -883,6 +898,20 @@ impl Writer<'_> {
                 Stmt::Store { kind, value, .. } => self.store_rhs_target(*kind, value, target_32),
                 _ => return None,
             },
+            None if self.sharp
+                && matches!(
+                    store,
+                    Stmt::Store {
+                        kind: StoreKind::Ref | StoreKind::U64,
+                        ..
+                    }
+                ) =>
+            {
+                match store {
+                    Stmt::Store { kind, value, .. } => self.store_rhs_for(*kind, value, false),
+                    _ => return None,
+                }
+            }
             None => {
                 let text = self.simple(store);
                 assigned(&text, &self.var(object), *offset)?.to_owned()
@@ -899,11 +928,16 @@ impl Writer<'_> {
                 value: rhs,
                 ..
             } if self.sharp => {
-                let target_ty = owner
+                let field = owner
                     .and_then(|owner| self.project.field(owner, *offset))
-                    .filter(|field| field.bytes == 8)
-                    .map(|field| self.kind_text(&field.kind));
-                self.cast_from_object(rhs, target_ty.as_deref().unwrap_or("Cell"), value)
+                    .filter(|field| field.bytes == 8);
+                let target_ty = field.map(|field| self.kind_text(&field.kind));
+                self.coerce_value(
+                    rhs,
+                    field.map(|field| &field.kind),
+                    target_ty.as_deref().unwrap_or("Cell"),
+                    value,
+                )
             }
             _ => value,
         };
@@ -1091,12 +1125,22 @@ impl Writer<'_> {
             }
             _ => match self.method_group(bound, function) {
                 Some(group) => format!("{name} = {group}"),
-                None => format!(
-                    "{name} = new {}({}, {})",
-                    self.type_name(&ty.name),
-                    self.value(bound),
-                    self.value(function)
-                ),
+                None => {
+                    let ty_name = self.type_name(&ty.name);
+                    if self.sharp && ty_name == "ScriptDelegate" {
+                        format!(
+                            "{name} = make_delegate({}, {})",
+                            self.value(bound),
+                            self.value(function)
+                        )
+                    } else {
+                        format!(
+                            "{name} = new {ty_name}({}, {})",
+                            self.value(bound),
+                            self.value(function)
+                        )
+                    }
+                }
             },
         };
         Some((text, 2))
@@ -1161,7 +1205,16 @@ impl Writer<'_> {
                 // ⚠ A place no type declares says no width: only a whole cell reads as one.
                 None if kind.bytes() == 8 => {
                     typed = false;
-                    self.place_of(addr, *offset, false, Some(8))
+                    let (place, binds) = self.place_of(addr, *offset, false, Some(8));
+                    if self.sharp
+                        && ((self.in_async && (place.contains("->") || place.starts_with('*')))
+                            || (self.options.on(Pass::Fields)
+                                && place.contains("->")
+                                && self.non_pointer_arrow_base(addr, true)))
+                    {
+                        return None;
+                    }
+                    (place, binds)
                 }
                 None => return None,
             },
@@ -1263,6 +1316,9 @@ impl Writer<'_> {
             return None;
         }
         let prefix = self.field_base(bits(addr));
+        if self.sharp && self.in_async && prefix.contains("->") {
+            return None;
+        }
         let stem = prefix
             .strip_suffix("->")
             .or_else(|| prefix.strip_suffix('.'))
@@ -1285,7 +1341,9 @@ impl Writer<'_> {
                 };
                 // The field's integer says the reading a cast of the value would.
                 let implied = match self.sharp {
-                    true => self.field_implied(owner, store),
+                    true => self
+                        .field_implied(owner, store)
+                        .filter(|text| !self.load_needs_bytes(value, text)),
                     false => None,
                 };
                 let rhs = match (
@@ -1298,6 +1356,11 @@ impl Writer<'_> {
                     (None, None, Some(value)) => value,
                     (None, None, None) if target_32 != StoreTarget::Plain => {
                         self.store_rhs_target(*kind, value, target_32)
+                    }
+                    (None, None, None)
+                        if self.sharp && matches!(kind, StoreKind::Ref | StoreKind::U64) =>
+                    {
+                        self.store_rhs_for(*kind, value, false)
                     }
                     (None, None, None) => {
                         let text = self.simple(store);
@@ -1312,12 +1375,17 @@ impl Writer<'_> {
                     false => rhs,
                 };
                 if self.sharp && matches!(kind, StoreKind::Ref | StoreKind::U64) {
-                    let target_ty = self
+                    let field = self
                         .project
                         .field(owner, offset)
-                        .filter(|field| field.bytes == 8)
-                        .map(|field| self.kind_text(&field.kind));
-                    self.cast_from_object(value, target_ty.as_deref().unwrap_or("Cell"), rhs)
+                        .filter(|field| field.bytes == 8);
+                    let target_ty = field.map(|field| self.kind_text(&field.kind));
+                    self.coerce_value(
+                        value,
+                        field.map(|field| &field.kind),
+                        target_ty.as_deref().unwrap_or("Cell"),
+                        rhs,
+                    )
                 } else {
                     rhs
                 }

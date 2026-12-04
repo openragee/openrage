@@ -514,8 +514,18 @@ impl Writer<'_> {
         let mut arg_cell = 0u32;
         let mut param_idx = 0usize;
         let mut param_cell = 0u32;
-        for arg in args {
+        let mut positional = false;
+        for (n, arg) in args.iter().enumerate() {
+            if positional {
+                kinds.push(params.get(n).map(|(k, _)| k.clone()));
+                continue;
+            }
             let Some(ac) = cells_of(arg, self.head) else {
+                if params.len() == args.len() {
+                    positional = true;
+                    kinds.push(Some(params[n].0.clone()));
+                    continue;
+                }
                 break;
             };
             while param_idx < params.len() && param_cell < arg_cell {
@@ -696,6 +706,12 @@ impl Writer<'_> {
                 offset,
             } => {
                 let (place, binds) = self.place_of(addr, *offset, false, Some(4));
+                if self.needs_bytes_helper(addr, &place, false) {
+                    return (
+                        format!("(uint)load_bytes({}, 0x{offset:X}, 4)", self.expr(addr, 0)),
+                        UNARY,
+                    );
+                }
                 let unsigned = self
                     .named_field(addr, *offset, 4)
                     .is_some_and(|field| matches!(field.kind, Kind::U32 | Kind::Hash));

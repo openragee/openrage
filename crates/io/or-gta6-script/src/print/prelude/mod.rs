@@ -635,8 +635,14 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
     public static Cell* stack_address(int offset) => default;
     public static Cell* byte_offset(Cell at, Cell by) => default;
     public static Cell* byte_offset(object at, Cell by) => default;
+    public static Cell byte_offset_cell(Cell a, int o) => default;
+    public static Cell byte_offset_cell(object a, int o) => default;
     public static object weak_reference(Cell target) => default;
     public static object weak_reference(object target) => default;
+    public static ScriptDelegate make_delegate(object target, object fn) => default;
+    public static ScriptDelegate make_delegate(object target, Cell fn) => default;
+    public static ScriptDelegate make_delegate(Cell target, object fn) => default;
+    public static ScriptDelegate make_delegate(Cell target, Cell fn) => default;
     public static Cell box<T>(Cell cell) => default;
     public static Cell box<T>(params object[] cells) => default;
     public static Cell box_at<T>(Cell at) => default;
@@ -669,6 +675,12 @@ fn cells_struct(out: &mut String, n: u32, own: &impl Fn(&str) -> bool) {
         );
     }
     if n == 2 {
+        out.push_str(
+            "    public static implicit operator Cells2(System.Collections.DictionaryEntry v) => default;\n",
+        );
+        out.push_str(
+            "    public static implicit operator System.Collections.DictionaryEntry(Cells2 v) => default;\n",
+        );
         for handle in HANDLES.iter().copied().filter(|handle| !own(handle)) {
             for op in ["==", "!="] {
                 let _ = writeln!(
@@ -770,7 +782,11 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public static bool operator ==(Cell a, void* b) => default;\n    \
          public static bool operator !=(Cell a, void* b) => default;\n    \
          public static bool operator ==(void* a, Cell b) => default;\n    \
-         public static bool operator !=(void* a, Cell b) => default;\n}}\n\n",
+         public static bool operator !=(void* a, Cell b) => default;\n    \
+         public static bool operator ==((Cell, Cell) a, Cell b) => default;\n    \
+         public static bool operator !=((Cell, Cell) a, Cell b) => default;\n    \
+         public static bool operator ==(Cell a, (Cell, Cell) b) => default;\n    \
+         public static bool operator !=(Cell a, (Cell, Cell) b) => default;\n}}\n\n",
         numeric("Cell")
     );
     if !own("ScriptDelegate") {

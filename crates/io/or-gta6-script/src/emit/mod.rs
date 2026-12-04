@@ -713,9 +713,33 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
         let mut written = !fields.is_empty();
         // Track emitted C# signatures within this class so duplicate interface methods
         // (e.g. `CopyTo(Cell, Cell)` or `get_Current()` at two slots) qualify explicitly
-        // with their interface instead of triggering `CS0111`.
+        // with their interface instead of triggering `CS0111`, and indexer accessors
+        // (`get_Item`/`set_Item`) never collide with `this[...]` (`CS0082`/`CS0470`).
         let mut seen_sigs: BTreeSet<MemberSig> = BTreeSet::new();
         let mut seen_explicit: BTreeSet<(TypeKey, MemberSig)> = BTreeSet::new();
+        let mut emitted_indexer = false;
+        let has_indexer = sharp
+            && cx.options.on(Pass::Accessors)
+            && class.kind != ClassKind::Interface
+            && methods.iter().any(|m| {
+                matches!(
+                    print::indexer_part(class, m, cx),
+                    print::IndexerPart::Getter(_)
+                )
+            });
+        let implements_indexed_iface = sharp
+            && cx.options.on(Pass::Accessors)
+            && class.kind != ClassKind::Interface
+            && class.interfaces.iter().any(|&iface| {
+                let display = types::display(cx.project, cx.names, iface);
+                let base = display.split('<').next().unwrap_or(&display);
+                let short = base.rsplit('.').next().unwrap_or(base);
+                let short = short.split('`').next().unwrap_or(short);
+                matches!(
+                    short,
+                    "IList" | "IDictionary" | "IReadOnlyList" | "IReadOnlyDictionary"
+                )
+            });
         let class_body_start = out.len();
         for method in methods {
             // A lambda's body written where it is bound is no member to write again.
@@ -736,7 +760,27 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
             let mut explicit = crate::passes::classes::explicit_interface(class, method, cx);
             match part {
                 print::IndexerPart::Getter(setter) => {
-                    print::indexer(&mut text, method, setter, &name, depth + 1, cx)
+                    print::indexer(&mut text, method, setter, &name, depth + 1, cx);
+                    if sharp && cx.options.on(Pass::Accessors) && class.kind != ClassKind::Interface
+                    {
+                        emitted_indexer = true;
+                        if let Some(parsed) = parse_override_info(&text) {
+                            if let OverrideSig::Indexer { ret, params } = parsed.sig {
+                                seen_sigs.insert(MemberSig::Method {
+                                    name: "get_Item".to_owned(),
+                                    params: params.clone(),
+                                });
+                                if setter.is_some() {
+                                    let mut set_params = params;
+                                    set_params.push(ret);
+                                    seen_sigs.insert(MemberSig::Method {
+                                        name: "set_Item".to_owned(),
+                                        params: set_params,
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
                 _ => print::method_hiding_as(
                     &mut text,
@@ -763,10 +807,26 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                                 print::written_role(method),
                                 Role::Constructor | Role::StaticConstructor | Role::Finalizer
                             );
-                        if seen_sigs.contains(&sig) && can_qualify {
-                            if let Some(iface) =
-                                fallback_explicit_interface(class, method, &sig, &seen_explicit, cx)
-                            {
+                        let is_indexer_accessor = matches!(
+                            &sig,
+                            MemberSig::Method { name, .. }
+                                if matches!(name.as_str(), "get_Item" | "set_Item")
+                        );
+                        let reserved_indexer_accessor = is_indexer_accessor
+                            && (emitted_indexer || has_indexer || implements_indexed_iface);
+                        if (seen_sigs.contains(&sig) || reserved_indexer_accessor) && can_qualify {
+                            let fallback = (!reserved_indexer_accessor)
+                                .then(|| {
+                                    fallback_explicit_interface(
+                                        class,
+                                        method,
+                                        &sig,
+                                        &seen_explicit,
+                                        cx,
+                                    )
+                                })
+                                .flatten();
+                            if let Some(iface) = fallback {
                                 explicit = Some(iface);
                                 text.clear();
                                 print::method_hiding_as(
@@ -785,7 +845,7 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                                 // whose signature differs, a `get_*`/`set_*` accessor method, or an
                                 // undeclared/generic interface). Disambiguate the duplicate member
                                 // name by slot/offset so it triggers neither `CS0539`/`CS0538`/`CS0683`
-                                // nor `CS0111`.
+                                // nor `CS0111`/`CS0082`/`CS0470`.
                                 let disambiguated =
                                     disambiguate_member_sig(&sig, method, &seen_sigs);
                                 text = rename_emitted_member(
@@ -861,7 +921,7 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                 override_sig,
             });
         }
-        if sharp {
+        if sharp && cx.options.on(Pass::Modifiers) {
             emit_synthetic_operators(
                 &mut out,
                 class,
@@ -884,24 +944,32 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
         && cx.options.on(Pass::Fields)
         && print::true_csharp(&cx.options);
     let statics = omit_this.then(|| print::statics_of(&out));
-    for m in methods_at.into_iter().rev() {
-        let orig = &out[m.start..m.end];
-        let mut updated: Option<String> = None;
-        if let Some(sig) = &m.override_sig {
-            if !valid_override(m.owner, sig, &emitted_classes, cx) {
-                updated = Some(strip_override_from_member(orig, m.depth));
+    if !methods_at.is_empty()
+        && (statics.is_some() || methods_at.iter().any(|m| m.override_sig.is_some()))
+    {
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut cursor = 0;
+        for m in methods_at {
+            rebuilt.push_str(&out[cursor..m.start]);
+            let orig = &out[m.start..m.end];
+            let mut updated: Option<String> = None;
+            if let Some(sig) = &m.override_sig {
+                if !valid_override(m.owner, sig, &emitted_classes, cx) {
+                    updated = Some(strip_override_from_member(orig, m.depth));
+                }
             }
-        }
-        if let Some(statics) = &statics {
-            let src = updated.as_deref().unwrap_or(orig);
-            let bare = print::implied_this(src, statics);
-            if bare != src {
-                updated = Some(bare);
+            if let Some(statics) = &statics {
+                let src = updated.as_deref().unwrap_or(orig);
+                let bare = print::implied_this(src, statics);
+                if bare != src {
+                    updated = Some(bare);
+                }
             }
+            rebuilt.push_str(updated.as_deref().unwrap_or(orig));
+            cursor = m.end;
         }
-        if let Some(replacement) = updated {
-            out.replace_range(m.start..m.end, &replacement);
-        }
+        rebuilt.push_str(&out[cursor..]);
+        out = rebuilt;
     }
     // The legend says what the words the text uses mean, read from the text written.
     let at = print::header_len(&out);
@@ -985,8 +1053,9 @@ struct ParsedOverrideInfo {
     sig: OverrideSig,
 }
 
-/// Emits C# conversion operators on 4-byte non-enum value structs (`CS0029`/`CS0030`) and
-/// delegate combine/remove operators on `ClassKind::Delegate` classes (`CS0019`).
+/// Emits C# equality (`==`/`!=`) and conversion (`int`/`uint`/`Cell`/`CellsN`) operators on
+/// `ClassKind::Struct` value types (`CS0019`/`CS0029`/`CS0030`) and delegate combine/remove
+/// operators on `ClassKind::Delegate` classes (`CS0019`).
 fn emit_synthetic_operators(
     out: &mut String,
     class: &Class,
@@ -999,28 +1068,67 @@ fn emit_synthetic_operators(
     let mut ops: Vec<String> = Vec::new();
     match class.kind {
         ClassKind::Struct => {
-            let four_bytes = cx
+            if matches!(
+                name,
+                "Vector3"
+                    | "Handle"
+                    | "Ped"
+                    | "Vehicle"
+                    | "Object"
+                    | "Pickup"
+                    | "PersChar"
+                    | "PropSet"
+                    | "Entity"
+                    | "Cell"
+            ) {
+                return;
+            }
+            let existing = &out[body_start..];
+            if !existing.contains("operator ==") && !existing.contains("operator !=") {
+                ops.push(format!(
+                    "public static bool operator ==({name} a, {name} b) => default;"
+                ));
+                ops.push(format!(
+                    "public static bool operator !=({name} a, {name} b) => default;"
+                ));
+            }
+            let byte_size = cx
                 .project
                 .types
                 .get(&class.key)
-                .is_some_and(|facts| facts.byte_size == 4);
-            if four_bytes && !matches!(name, "Cell" | "int" | "uint") {
-                let existing = &out[body_start..];
-                let candidates = [
+                .map_or(0, |facts| facts.byte_size);
+            let mut add_conv = |kind: &str, to: &str, from: &str| {
+                let needle = format!("operator {to}({from} ");
+                let needle_bare = format!("operator {to}({from})");
+                if !existing.contains(&needle) && !existing.contains(&needle_bare) {
+                    ops.push(format!(
+                        "public static {kind} operator {to}({from} v) => default;"
+                    ));
+                }
+            };
+            if byte_size == 4 && !matches!(name, "Cell" | "int" | "uint") {
+                for (kind, to, from) in [
                     ("implicit", name, "int"),
                     ("implicit", name, "uint"),
                     ("implicit", name, "Cell"),
                     ("implicit", "Cell", name),
                     ("explicit", "int", name),
                     ("explicit", "uint", name),
-                ];
-                for (kind, to, from) in candidates {
-                    let needle = format!("operator {to}({from} ");
-                    let needle_bare = format!("operator {to}({from})");
-                    if !existing.contains(&needle) && !existing.contains(&needle_bare) {
-                        ops.push(format!(
-                            "public static {kind} operator {to}({from} v) => default;"
-                        ));
+                ] {
+                    add_conv(kind, to, from);
+                }
+            } else if byte_size > 4 {
+                let cells = byte_size.div_ceil(8);
+                if cells == 1 {
+                    if name != "Cell" {
+                        add_conv("implicit", name, "Cell");
+                        add_conv("implicit", "Cell", name);
+                    }
+                } else if (2..=64).contains(&cells) {
+                    let cells_ty = format!("Cells{cells}");
+                    if name != cells_ty {
+                        add_conv("implicit", name, &cells_ty);
+                        add_conv("implicit", &cells_ty, name);
                     }
                 }
             }
@@ -1555,7 +1663,7 @@ fn emitted_sig(text: &str) -> Option<(MemberSig, bool)> {
         let params_text = inner[open + 1..].trim();
         let params = split_top_level(params_text, b',')
             .into_iter()
-            .filter_map(|p| param_type_key(p.trim()))
+            .filter_map(|p| param_type_key(p.trim()).map(|t| normalize_type(&t)))
             .collect();
         return Some((
             MemberSig::Method {

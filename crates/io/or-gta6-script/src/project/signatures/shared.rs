@@ -175,7 +175,7 @@ pub(super) fn slot_results(project: &mut Project, shared: &Shared) {
 }
 
 /// The functions a virtual slot holds, by line: under the least function of each.
-fn lines(shared: &Shared) -> BTreeMap<FunctionKey, Vec<FunctionKey>> {
+pub(super) fn lines(shared: &Shared) -> BTreeMap<FunctionKey, Vec<FunctionKey>> {
     let mut lines: BTreeMap<FunctionKey, Vec<FunctionKey>> = BTreeMap::new();
     for (member, root) in &shared.roots {
         lines.entry(*root).or_default().push(*member);
@@ -329,7 +329,15 @@ pub(super) fn slot_params(
     shared: &Shared,
 ) {
     for members in lines(shared).values() {
-        let Some(params) = line_params(project, open, members) else {
+        let Some(params) = line_params_with(
+            project,
+            |member| {
+                open.get(member)
+                    .map(|waits| waits.unread.as_slice())
+                    .unwrap_or_default()
+            },
+            members,
+        ) else {
             continue;
         };
         if params.iter().all(|param| param.kind == Kind::Unknown) {
@@ -342,9 +350,9 @@ pub(super) fn slot_params(
 }
 
 /// The parameters every function of one line takes alike, each of the kind all that mention it state; `None` where they take them otherwise.
-fn line_params(
+fn line_params_with<'a>(
     project: &Project,
-    open: &BTreeMap<FunctionKey, Open>,
+    unread_of: impl Fn(&FunctionKey) -> &'a [u32],
     members: &[FunctionKey],
 ) -> Option<Vec<Param>> {
     let mut held = Vec::with_capacity(members.len());
@@ -353,8 +361,7 @@ fn line_params(
             .signatures
             .get(member)
             .filter(|held| settled(held))?;
-        let unread = open.get(member).map(|waits| waits.unread.as_slice());
-        held.push((signature, unread.unwrap_or_default()));
+        held.push((signature, unread_of(member)));
     }
     let (first, _) = held.first()?;
     let shape: Vec<u32> = first.params.iter().map(|param| param.cells).collect();
@@ -382,11 +389,165 @@ fn line_params(
             }
             kind = theirs;
         }
-        let kind = kind.filter(|_| agree).cloned().unwrap_or(Kind::Unknown);
+        let fallback = if cells >= 2 {
+            Kind::Aggregate(cells)
+        } else {
+            Kind::Unknown
+        };
+        let kind = kind.filter(|_| agree).cloned().unwrap_or(fallback);
         params.push(Param { kind, cells });
         cell = cell.checked_add(cells)?;
     }
     Some(params)
+}
+
+/// Builds virtual slot lines from `project.types` (class slots + inheritance) when `arguments.slot_families` was not saved.
+fn type_lines(project: &Project) -> BTreeMap<FunctionKey, Vec<FunctionKey>> {
+    let mut lines: BTreeMap<FunctionKey, FunctionKey> = BTreeMap::new();
+    for facts in project.types.values() {
+        for (slot, function) in &facts.slots {
+            lines.entry(*function).or_insert(*function);
+            let above = facts.base.and_then(|base| project.slot(base, *slot));
+            if let Some(above) = above {
+                join(&mut lines, *function, above);
+            }
+        }
+    }
+    for slots in project.implemented.values() {
+        for functions in slots.values() {
+            let Some(first) = functions.first().copied() else {
+                continue;
+            };
+            for function in functions {
+                join(&mut lines, first, *function);
+            }
+        }
+    }
+    let members: Vec<FunctionKey> = lines.keys().copied().collect();
+    let mut grouped: BTreeMap<FunctionKey, Vec<FunctionKey>> = BTreeMap::new();
+    for member in members {
+        let under = least(&mut lines, member);
+        grouped.entry(under).or_default().push(member);
+    }
+    grouped
+}
+
+/// Propagates agreed 1-cell parameter kinds across virtual slot families during `refine`, returning
+/// `(function, cell, is_stated)` for every newly filled cell (`is_stated` is true when every
+/// contributing member's cell rests on a natives list's word).
+pub(super) fn overridden_refined(
+    project: &mut Project,
+    saved_lines: &BTreeMap<FunctionKey, Vec<FunctionKey>>,
+) -> Vec<(FunctionKey, u32, bool)> {
+    let computed;
+    let lines = if saved_lines.is_empty() {
+        computed = type_lines(project);
+        &computed
+    } else {
+        saved_lines
+    };
+    let mut filled = Vec::new();
+    for members in lines.values() {
+        if members.len() < 2 {
+            continue;
+        }
+        let Some(cells) = same_cells(project, members) else {
+            continue;
+        };
+        for cell in 0..cells.min(MAX_PARAMS) {
+            let mut kind: Option<Kind> = None;
+            let mut wanted = false;
+            let mut agree = true;
+            let mut any_proved = false;
+            for member in members {
+                if untyped(project, member, cell) {
+                    wanted = true;
+                    continue;
+                }
+                let theirs = stated(project, member, cell);
+                let differs = kind
+                    .as_ref()
+                    .is_some_and(|mine| theirs.as_ref() != Some(mine));
+                if theirs.is_none() || differs {
+                    agree = false;
+                    break;
+                }
+                let member_stated = project
+                    .stated
+                    .cells
+                    .get(member)
+                    .is_some_and(|cells| cells.contains(&cell));
+                if !member_stated {
+                    any_proved = true;
+                }
+                kind = theirs;
+            }
+            let (true, true, Some(kind)) = (agree, wanted, kind) else {
+                continue;
+            };
+            let is_stated = !any_proved;
+            for member in members {
+                let Some(held) = project.signatures.get_mut(member) else {
+                    continue;
+                };
+                let param = param_at(held, cell).and_then(|n| held.params.get_mut(n));
+                let open = param.filter(|param| param.cells == 1 && param.kind == Kind::Unknown);
+                if let Some(param) = open {
+                    param.kind = kind.clone();
+                    if is_stated {
+                        project
+                            .stated
+                            .cells
+                            .entry(*member)
+                            .or_default()
+                            .insert(cell);
+                    }
+                    filled.push((*member, cell, is_stated));
+                }
+            }
+        }
+    }
+    filled
+}
+
+/// Refreshes `project.slot_params` from current signatures after `refine` updates parameter kinds.
+pub(super) fn refresh_slot_params(
+    project: &mut Project,
+    saved_lines: &BTreeMap<FunctionKey, Vec<FunctionKey>>,
+    unread_params: &BTreeMap<FunctionKey, Vec<u32>>,
+) {
+    let computed;
+    let lines = if saved_lines.is_empty() {
+        computed = type_lines(project);
+        &computed
+    } else {
+        saved_lines
+    };
+    for members in lines.values() {
+        let params = line_params_with(
+            project,
+            |member| {
+                unread_params
+                    .get(member)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            },
+            members,
+        );
+        match params {
+            Some(params) if !params.iter().all(|param| param.kind == Kind::Unknown) => {
+                for member in members {
+                    project.slot_params.insert(*member, params.clone());
+                }
+            }
+            _ if !saved_lines.is_empty() => {
+                for member in members {
+                    project.slot_params.remove(member);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Notes for each function the parameter cells every call of it passes an `int` widened by its sign: an argument so by its form as first read, a parameter cell of the caller so proved, or the result of a function whose signature says it is so.
@@ -985,7 +1146,7 @@ pub(super) fn overridden(project: &mut Project, shared: &Shared) {
 }
 
 /// The parameter cells every function of a line takes, where each has a settled signature and all take as many.
-fn same_cells(project: &Project, members: &[FunctionKey]) -> Option<u32> {
+pub(super) fn same_cells(project: &Project, members: &[FunctionKey]) -> Option<u32> {
     let mut cells: Option<u32> = None;
     for member in members {
         let held = project

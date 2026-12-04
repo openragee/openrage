@@ -258,3 +258,231 @@ fn a_file_written_before_cells_were_kept_still_reads() {
     assert_eq!((facts.parameters, facts.constants.len()), (0, 2));
     assert!(facts.constant_names.is_empty());
 }
+
+#[test]
+fn typed_part_param_hints_feed_signatures_and_revert_with_native_types_off() {
+    use or_io::gta5::script::natives::{NativeDb, NativeName, NativeParam};
+    use crate::project::{Param, Signature, TypeFacts};
+
+    let key = |at: u32| FunctionKey::new(1, at);
+    let ty = |n: u64| TypeKey(0x0000_0001_0000_0000 | n);
+    let native_hash = 0x0000_0000_0000_0003u64;
+
+    let make_fn = |at: u32, params: u32, stmts: Vec<Stmt>| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Void,
+            params,
+            locals: 2,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts,
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+
+    let native_call = |arg: Expr| {
+        Stmt::Eval(Expr::Call {
+            callee: Callee::Native {
+                namespace: Some("DEMO".to_owned()),
+                name: "SET_FLAG".to_owned(),
+                hash: native_hash,
+                rva: 3,
+            },
+            returns: Some(0),
+            args: vec![arg],
+        })
+    };
+    let local_call = |at: u32, args: Vec<Expr>| {
+        Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                name: format!("func_{at:06X}"),
+                at,
+            },
+            returns: Some(0),
+            args,
+        })
+    };
+
+    // 0x10: passes p0 to native taking `bool` -> inferred as `Kind::Bool` ONLY with `names` + `NativeTypes`.
+    let fn_native = make_fn(0x10, 1, vec![native_call(Expr::Var(Var::Param(0)))]);
+    // 0x20: virtual base stub (2 params: receiver + p1), body empty.
+    let fn_vbase = make_fn(0x20, 2, vec![]);
+    // 0x28: virtual derived override (2 params: receiver + p1), passes p1 to `bool` native.
+    let fn_vderived = make_fn(0x28, 2, vec![native_call(Expr::Var(Var::Param(1)))]);
+    // 0x30: already settled with proved `Kind::F32` param (target for proved inference in 0x40).
+    let fn_float_sink = make_fn(0x30, 1, vec![]);
+    // 0x40: passes p0 to 0x30 (`Kind::F32`) -> proved `Kind::F32` even with `&empty` names!
+    let fn_proved = make_fn(
+        0x40,
+        1,
+        vec![local_call(0x30, vec![Expr::Var(Var::Param(0))])],
+    );
+    // 0x50: wrapper passing p0 to 0x10 -> learns stated `Kind::Bool` on pass 2!
+    let fn_wrapper = make_fn(
+        0x50,
+        1,
+        vec![local_call(0x10, vec![Expr::Var(Var::Param(0))])],
+    );
+
+    let mut project = Project::default();
+    let one_unknown = || Param {
+        kind: Kind::Unknown,
+        cells: 1,
+    };
+    for (at, count) in [(0x10, 1), (0x20, 2), (0x28, 2), (0x40, 1), (0x50, 1)] {
+        project.signatures.insert(
+            key(at),
+            Signature {
+                params: vec![one_unknown(); count],
+                returns: 0,
+                result: Kind::Unknown,
+            },
+        );
+    }
+    project.signatures.insert(
+        key(0x30),
+        Signature {
+            params: vec![Param {
+                kind: Kind::F32,
+                cells: 1,
+            }],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    project.types.insert(
+        ty(1),
+        TypeFacts {
+            base: None,
+            slots: BTreeMap::from([(5, key(0x20))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        ty(2),
+        TypeFacts {
+            base: Some(ty(1)),
+            slots: BTreeMap::from([(5, key(0x28))]),
+            ..TypeFacts::default()
+        },
+    );
+
+    let names = Names {
+        natives: Some(NativeDb::from_names(
+            "test",
+            [(
+                native_hash,
+                NativeName {
+                    namespace: Some("DEMO".to_owned()),
+                    name: "SET_FLAG".to_owned(),
+                    params: vec![NativeParam {
+                        ty: "BOOL".to_owned(),
+                        name: "flag".to_owned(),
+                    }],
+                    returns: None,
+                },
+            )],
+        )),
+        ..Names::default()
+    };
+
+    let functions = [
+        fn_native,
+        fn_vbase,
+        fn_vderived,
+        fn_float_sink,
+        fn_proved,
+        fn_wrapper,
+    ];
+    let run_reading_pass = |project: &mut Project| {
+        let reading = for_reading(project);
+        let empty = Names::default();
+        let options = Options::baseline()
+            .with(Pass::Kinds)
+            .with(Pass::Interproc)
+            .with(Pass::CallKinds);
+        let cx = Context::new(&empty, &reading, options);
+        let stated_cx = Context::new(&names, project, options.with(Pass::NativeTypes));
+        let mut part = Project::default();
+        for f in &functions {
+            let (typed, proved_hints, stated_hints) =
+                type_function_for_part(f.clone(), &cx, Some(&stated_cx), &reading, project, &names);
+            let fn_key = FunctionKey::new(typed.head.program, typed.head.at);
+            signatures::record_param_hints(&mut part, fn_key, proved_hints, false);
+            signatures::record_param_hints(&mut part, fn_key, stated_hints, true);
+        }
+        drop(reading);
+        refine(project, vec![part]);
+    };
+
+    // Pass 1: direct native param (`0x10`), virtual override (`0x28` -> `0x20` + `slot_params`), and proved (`0x40`).
+    run_reading_pass(&mut project);
+    assert_eq!(project.signatures[&key(0x10)].params[0].kind, Kind::Bool);
+    assert!(project
+        .stated
+        .cells
+        .get(&key(0x10))
+        .is_some_and(|c| c.contains(&0)));
+    assert_eq!(project.signatures[&key(0x28)].params[1].kind, Kind::Bool);
+    assert_eq!(project.signatures[&key(0x20)].params[1].kind, Kind::Bool);
+    assert!(project
+        .stated
+        .cells
+        .get(&key(0x20))
+        .is_some_and(|c| c.contains(&1)));
+    assert_eq!(
+        project.slot_parameters(ty(1), 5).map(|p| &p[1].kind),
+        Some(&Kind::Bool)
+    );
+    assert_eq!(project.signatures[&key(0x40)].params[0].kind, Kind::F32);
+    assert!(
+        !project.stated.cells.contains_key(&key(0x40)),
+        "proved param hint must not be marked stated"
+    );
+
+    // `for_reading` reverts stated params (including virtual slots & slot_params) while keeping proved ones.
+    let reading = for_reading(&project);
+    assert_eq!(reading.signatures[&key(0x10)].params[0].kind, Kind::Unknown);
+    assert_eq!(reading.signatures[&key(0x20)].params[1].kind, Kind::Unknown);
+    assert_eq!(reading.signatures[&key(0x28)].params[1].kind, Kind::Unknown);
+    assert_eq!(reading.slot_parameters(ty(1), 5), None);
+    assert_eq!(reading.signatures[&key(0x40)].params[0].kind, Kind::F32);
+    drop(reading);
+
+    // Pass 2: transitive wrapper `0x50` learns stated `Kind::Bool` from `0x10` in `full`.
+    run_reading_pass(&mut project);
+    assert_eq!(project.signatures[&key(0x50)].params[0].kind, Kind::Bool);
+    assert!(project
+        .stated
+        .cells
+        .get(&key(0x50))
+        .is_some_and(|c| c.contains(&0)));
+
+    // Refining with no new parts is idempotent and preserves stated markers.
+    let before = project.clone();
+    refine(&mut project, Vec::new());
+    assert_eq!(project.signatures, before.signatures);
+    assert_eq!(project.stated, before.stated);
+    assert_eq!(project.slot_params, before.slot_params);
+
+    // `--no native-types` (`signatures::switched`) reverts all stated params (even after save/load), keeping proved ones.
+    let saved = save(&project).expect("saves");
+    let mut loaded = load(&saved).expect("loads");
+    signatures::switched(&mut loaded, &Options::default().without(Pass::NativeTypes));
+    assert_eq!(loaded.signatures[&key(0x10)].params[0].kind, Kind::Unknown);
+    assert_eq!(loaded.signatures[&key(0x20)].params[1].kind, Kind::Unknown);
+    assert_eq!(loaded.signatures[&key(0x28)].params[1].kind, Kind::Unknown);
+    assert_eq!(loaded.signatures[&key(0x50)].params[0].kind, Kind::Unknown);
+    assert_eq!(loaded.slot_parameters(ty(1), 5), None);
+    assert!(loaded.stated.is_empty());
+    assert_eq!(loaded.signatures[&key(0x40)].params[0].kind, Kind::F32);
+}

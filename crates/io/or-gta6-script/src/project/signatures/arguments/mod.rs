@@ -13,6 +13,7 @@
 // line, so each cell of the line is the nearest type every call through the line's slot and
 // every call naming a function of it hands; the receiver is its member's type already.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::{
@@ -26,7 +27,7 @@ use crate::ir::{
 };
 use crate::print::cells_of;
 use crate::program::{Program, SlotRow};
-use crate::project::Project;
+use crate::project::{Param, Project, Signature};
 use crate::Names;
 
 use super::shared::{self, Shared};
@@ -188,12 +189,141 @@ pub(crate) fn spoilers() -> BTreeMap<String, usize> {
         .unwrap_or_default()
 }
 
+/// Compact per-parameter-cell body usage summary for safe multi-cell parameter merging.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct BodyCell {
+    /// Whether the cell was mentioned outside a call argument / `Cells` / `LoadBytes` list (`mentions != listed`).
+    unlisted: bool,
+    /// Whether some listed mention did not immediately follow `cell - 1`.
+    split: bool,
+    /// Whether some listed mention was not immediately followed by `cell + 1`.
+    cut: bool,
+}
+
+/// Concrete multi-cell kind evidence carried by a single caller argument of width `k >= 2`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum WideSource {
+    /// `Expr::ZeroSlots(k)` — compatible with any `k`-cell kind.
+    Zero,
+    /// A concrete `k`-cell kind (`Kind::Vector`, `Kind::Handle`, or `Kind::Value { ty, cells: k }`).
+    Known(Kind),
+    /// Return value of a script function whose settled multi-cell result is resolved in `settle`.
+    Result(FunctionKey),
+    /// Generic `k`-cell aggregate (`Kind::Aggregate(k)`).
+    Aggregate,
+}
+
+/// Observed argument cell spans across all calls to one target (`To`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ArgSpans {
+    /// For each touched parameter cell `c`: `Some((start, width))` when every observed call touching `c`
+    /// passed one argument covering `[start .. start + width]`, or `None` on conflict/omission.
+    cells: BTreeMap<u32, Option<(u32, u32)>>,
+    /// Concrete kind sources for multi-cell `(start, width)` (`width >= 2`) arguments passed at calls.
+    wide: BTreeMap<(u32, u32), Vec<WideSource>>,
+    /// Whether some call to this target had an argument with unknown cell count (`UNSAID`).
+    unsaid: bool,
+}
+
+impl ArgSpans {
+    fn note_arg(&mut self, cell: u32, width: u32, wide_source: Option<WideSource>) {
+        let span = (cell, width);
+        for taken in cell..cell.saturating_add(width) {
+            match self.cells.entry(taken) {
+                Entry::Vacant(slot) => {
+                    slot.insert(Some(span));
+                }
+                Entry::Occupied(mut slot) => {
+                    if *slot.get() != Some(span) {
+                        slot.insert(None);
+                    }
+                }
+            }
+        }
+        if let Some(src) = wide_source {
+            let held = self.wide.entry(span).or_default();
+            if held.contains(&WideSource::Aggregate) || held.contains(&src) {
+                return;
+            }
+            if src == WideSource::Aggregate || held.len() >= MAX_SOURCES {
+                held.clear();
+                held.push(WideSource::Aggregate);
+            } else {
+                held.push(src);
+            }
+        }
+    }
+
+    fn merge_from(&mut self, other: &ArgSpans) {
+        self.unsaid |= other.unsaid;
+        for (&cell, &span) in &other.cells {
+            match self.cells.entry(cell) {
+                Entry::Vacant(slot) => {
+                    slot.insert(span);
+                }
+                Entry::Occupied(mut slot) => {
+                    if *slot.get() != span {
+                        slot.insert(None);
+                    }
+                }
+            }
+        }
+        for (&span, sources) in &other.wide {
+            let held = self.wide.entry(span).or_default();
+            if held.contains(&WideSource::Aggregate) {
+                continue;
+            }
+            for src in sources {
+                if held.contains(src) {
+                    continue;
+                }
+                if *src == WideSource::Aggregate || held.len() >= MAX_SOURCES {
+                    held.clear();
+                    held.push(WideSource::Aggregate);
+                    break;
+                }
+                held.push(src.clone());
+            }
+        }
+    }
+
+    fn taint_from(&mut self, from_cell: u32, total_cells: u32) {
+        for cell in from_cell..total_cells.min(SEVERAL) {
+            self.cells.insert(cell, None);
+        }
+    }
+
+    /// True iff at least one call passed `(c, k)` (`k >= 2`), no call was unsaid, and every call
+    /// touching `[c .. c + k]` passed that exact `(c, k)` span.
+    fn agrees_on(&self, c: u32, k: u32) -> bool {
+        !self.unsaid
+            && k >= 2
+            && c.checked_add(k).is_some_and(|end| {
+                (c..end).all(|taken| self.cells.get(&taken) == Some(&Some((c, k))))
+            })
+    }
+
+    /// True iff no observed call passed a conflicting span (e.g. separate 1-cell args) at `[c .. c + k]`.
+    fn no_conflict(&self, c: u32, k: u32) -> bool {
+        k >= 2
+            && c.checked_add(k).is_some_and(|end| {
+                (c..end).all(|taken| match self.cells.get(&taken) {
+                    None => true,
+                    Some(Some(span)) => *span == (c, k),
+                    Some(None) => false,
+                })
+            })
+    }
+}
+
 /// What one function's calls hand the functions they call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Calls {
     pub(super) sent: Vec<Sent>,
     /// The fewest cells a call of each function, or through each slot, hands it.
     pub(super) cells: Vec<(To, u32)>,
+    /// Observed argument cell spans passed at each direct or virtual call target.
+    pub(super) spans: Vec<(To, ArgSpans)>,
     /// The slots the function takes a delegate of.
     pub(super) delegates: Vec<Slot>,
     /// The functions bound as instance delegates with a non-null target in this function.
@@ -204,6 +334,10 @@ pub(super) struct Calls {
     pub(super) returned: Returned,
     /// The function's own parameter cells that may no longer hold what a caller handed.
     pub(super) changed: BTreeSet<u32>,
+    /// The function's own parameter cells directly assigned (`Stmt::Assign` / `AssignMany`), excluding `lowest_param`.
+    pub(super) direct_changed: BTreeSet<u32>,
+    /// Per-parameter-cell body usage summary for safe multi-cell merging.
+    pub(super) body_cells: Vec<BodyCell>,
 }
 
 /// What every `return` of a function of one returned cell hands back.
@@ -277,6 +411,17 @@ pub struct Arguments {
     settled: bool,
     /// The rounds the last typing took.
     rounds: usize,
+    /// Virtual slot lines saved during `settle` (including interface lines before `implemented` is cleared), for `refine`.
+    slot_families: BTreeMap<FunctionKey, Vec<FunctionKey>>,
+    /// Per-function unread parameter cells saved during `settle`, for refreshing `slot_params` in `refine`.
+    unread_params: BTreeMap<FunctionKey, Vec<u32>>,
+    /// Proved 1-cell parameter kinds inferred by `passes::types` (without natives) during `typed_part`.
+    proved_param_hints: BTreeMap<(FunctionKey, u32), Kind>,
+    /// Additional 1-cell parameter kinds inferred by `passes::types` with `names` + `Pass::NativeTypes` during `typed_part`.
+    stated_param_hints: BTreeMap<(FunctionKey, u32), Kind>,
+    /// Parameter cells currently written into `project.signatures` from `proved_param_hints` / `stated_param_hints`
+    /// (value = `true` when stated-grade), reverted before `by_calls` and re-applied after.
+    applied_param_hints: BTreeMap<(FunctionKey, u32), bool>,
     /// How many functions each way no call shows reaches, for [`census`].
     #[cfg(test)]
     ways: BTreeMap<&'static str, usize>,
@@ -312,6 +457,16 @@ pub(super) fn of_function(
     let mut calls = reading.calls(f, first_refs);
     calls.returned = reading.returned(f);
     calls.changed = reading.changed.clone();
+    calls.direct_changed = sites::changed(f);
+    calls.body_cells = body
+        .cells
+        .iter()
+        .map(|cell| BodyCell {
+            unlisted: cell.mentions != cell.listed,
+            split: cell.split,
+            cut: cell.cut,
+        })
+        .collect();
     // A delegate a pass took off as dead was still taken by the code as it is.
     calls.delegates.extend(delegates.iter().copied());
     calls.delegates.sort_unstable();
@@ -1046,6 +1201,7 @@ impl<'f> Reading<'f> {
     fn calls(&self, f: &cfg::Function, first_refs: &[(FunctionKey, u32)]) -> Calls {
         let mut sent: BTreeMap<(To, u32), (BTreeSet<Source>, bool)> = BTreeMap::new();
         let mut cells: BTreeMap<To, u32> = BTreeMap::new();
+        let mut spans: BTreeMap<To, ArgSpans> = BTreeMap::new();
         let mut delegates: BTreeSet<Slot> = BTreeSet::new();
         let mut delegate_bound: BTreeSet<FunctionKey> = BTreeSet::new();
         let mut handled_refs: BTreeSet<*const Expr> = BTreeSet::new();
@@ -1114,6 +1270,7 @@ impl<'f> Reading<'f> {
                 (None, Callee::Virtual { ty, slot, .. }) => To::Slot((TypeKey::of_name(ty), *slot)),
                 _ => return,
             };
+            let target_spans = spans.entry(key).or_default();
             let mut at = Some(0u32);
             for (arg, arg_source) in args.iter().zip(arg_sources) {
                 let Some(cell) = at else {
@@ -1123,6 +1280,7 @@ impl<'f> Reading<'f> {
                 at = width.and_then(|width| cell.checked_add(width));
                 match width {
                     Some(1) if !matches!(arg, Expr::Cells(_)) => {
+                        target_spans.note_arg(cell, 1, None);
                         let held = sent.entry((key, cell)).or_default();
                         match arg_source.and_then(|from| union(held.0.clone(), from)) {
                             Some(from) => held.0 = from,
@@ -1133,7 +1291,9 @@ impl<'f> Reading<'f> {
                             }
                         }
                     }
-                    Some(width) if width <= SEVERAL => {
+                    Some(width) if (1..=SEVERAL).contains(&width) => {
+                        let wide_src = (width >= 2).then(|| arg_wide_source(arg, self.head, width));
+                        target_spans.note_arg(cell, width, wide_src);
                         #[cfg(test)]
                         spoiled_by("a value of several cells".to_owned());
                         for taken in cell..cell.saturating_add(width) {
@@ -1149,6 +1309,7 @@ impl<'f> Reading<'f> {
                     *fewest = (*fewest).min(total);
                 }
                 None => {
+                    target_spans.unsaid = true;
                     #[cfg(test)]
                     spoiled_by("a call of cells not said".to_owned());
                     sent.entry((key, UNSAID)).or_default().1 = true;
@@ -1187,11 +1348,14 @@ impl<'f> Reading<'f> {
         Calls {
             sent: sent.collect(),
             cells: cells.into_iter().collect(),
+            spans: spans.into_iter().collect(),
             delegates: delegates.into_iter().collect(),
             delegate_bound: delegate_bound.into_iter().collect(),
             raw_taken: raw_taken.into_iter().collect(),
             returned: Returned::Not,
             changed: BTreeSet::new(),
+            direct_changed: BTreeSet::new(),
+            body_cells: Vec::new(),
         }
     }
 
@@ -1461,6 +1625,31 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
             .entry(*slot)
             .or_insert_with(|| reached(project, shared, &children, *slot));
     }
+    let unread_called: BTreeSet<FunctionKey> = project
+        .calls
+        .iter()
+        .filter(|(caller, _)| !read.contains_key(*caller))
+        .flat_map(|(_, callees)| callees.iter().copied())
+        .collect();
+    if merge_wide_params(
+        project,
+        &read,
+        &resolved,
+        &unread_called,
+        &raw_taken,
+        shared,
+    ) {
+        shared::slot_params(project, open, shared);
+    }
+    let slot_families = shared::lines(shared);
+    let unread_params: BTreeMap<FunctionKey, Vec<u32>> = shared
+        .roots()
+        .keys()
+        .filter_map(|member| {
+            let unread = &open.get(member)?.unread;
+            (!unread.is_empty()).then(|| (*member, unread.clone()))
+        })
+        .collect();
     let calls = Ways {
         read: &read,
         resolved: &resolved,
@@ -1608,9 +1797,560 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         slot_priors: BTreeMap::new(),
         settled: true,
         rounds: 0,
+        slot_families,
+        unread_params,
+        proved_param_hints: BTreeMap::new(),
+        stated_param_hints: BTreeMap::new(),
+        applied_param_hints: BTreeMap::new(),
         #[cfg(test)]
         ways,
     };
+}
+
+/// Concrete multi-cell kind evidence for a caller argument `e` known to span `cells >= 2` cells.
+fn arg_wide_source(e: &Expr, head: &Head, cells: u32) -> WideSource {
+    match super::handed(e) {
+        Expr::ZeroSlots(n) if *n == cells => WideSource::Zero,
+        Expr::Vector3(_) if cells == 2 => WideSource::Known(Kind::Vector),
+        Expr::GuidEmpty if cells == 2 => WideSource::Known(Kind::Handle),
+        Expr::Var(var) => {
+            super::var_wide_kind(head, *var, cells).map_or(WideSource::Aggregate, WideSource::Known)
+        }
+        Expr::LoadBytes {
+            addr,
+            offset: 0,
+            bytes,
+        } if bytes.div_ceil(8) == cells => match super::handed(addr) {
+            Expr::AddrOf { var, cell: 0 } => super::var_wide_kind(head, *var, cells)
+                .map_or(WideSource::Aggregate, WideSource::Known),
+            _ => WideSource::Aggregate,
+        },
+        Expr::Call {
+            callee,
+            returns: Some(n),
+            ..
+        } if *n == cells => match callee {
+            Callee::Intrinsic { name, .. } if cells == 2 && name.starts_with("packed_vector_") => {
+                WideSource::Known(Kind::Vector)
+            }
+            _ => match key_of(head.program, callee) {
+                Some(key) => WideSource::Result(key),
+                None => WideSource::Aggregate,
+            },
+        },
+        _ => WideSource::Aggregate,
+    }
+}
+
+/// Resolves multi-cell kind sources seen across callers for a `cells`-wide parameter.
+fn resolve_wide_sources(project: &Project, sources: &[WideSource], cells: u32) -> Kind {
+    let mut found: Option<Kind> = None;
+    for src in sources {
+        let concrete = match src {
+            WideSource::Zero => continue,
+            WideSource::Aggregate => return Kind::Aggregate(cells),
+            WideSource::Known(kind) => Some(kind.clone()),
+            WideSource::Result(key) => project
+                .signatures
+                .get(key)
+                .filter(|sig| {
+                    settled(sig)
+                        && sig.returns == cells
+                        && super::wide_cells_of(&sig.result) == Some(cells)
+                })
+                .map(|sig| sig.result.clone()),
+        };
+        let Some(concrete) = concrete else {
+            return Kind::Aggregate(cells);
+        };
+        if let Some(prev) = &found {
+            if *prev != concrete {
+                return Kind::Aggregate(cells);
+            }
+        } else {
+            found = Some(concrete);
+        }
+    }
+    found.unwrap_or(Kind::Aggregate(cells))
+}
+
+/// Whether `key` is safe to merge parameter cells `[c .. c + k]` into one `k`-cell parameter:
+/// either `key` already has a `k`-cell parameter at `c`, or all `k` entries are 1-cell `Unknown`
+/// parameters not widened as ints, not directly assigned, and never split/cut/used outside lists.
+fn safe_for_wide(
+    project: &Project,
+    read: &BTreeMap<FunctionKey, Calls>,
+    key: FunctionKey,
+    c: u32,
+    k: u32,
+) -> bool {
+    let Some(sig) = project.signatures.get(&key).filter(|sig| settled(sig)) else {
+        return false;
+    };
+    let Some(n) = param_at(sig, c) else {
+        return false;
+    };
+    if sig.params[n].cells == k {
+        return true;
+    }
+    let Some(end) = c.checked_add(k) else {
+        return false;
+    };
+    let Some(slice) = sig.params.get(n..n.saturating_add(k as usize)) else {
+        return false;
+    };
+    if !slice
+        .iter()
+        .all(|param| param.cells == 1 && param.kind == Kind::Unknown)
+    {
+        return false;
+    }
+    if let Some(widened) = project.widened.get(&key) {
+        if (c..end).any(|cell| widened.contains(&cell)) {
+            return false;
+        }
+    }
+    let Some(calls) = read.get(&key) else {
+        return false;
+    };
+    let Some(body) = calls.body_cells.get(c as usize..end as usize) else {
+        return false;
+    };
+    body.iter().enumerate().all(|(i, cell)| {
+        let cell_idx = c + i as u32;
+        !calls.direct_changed.contains(&cell_idx)
+            && !cell.unlisted
+            && (i == 0 || !cell.split)
+            && (i + 1 == k as usize || !cell.cut)
+    })
+}
+
+/// Applies disjoint `(start_cell -> (cells, kind))` multi-cell parameter merges to `sig`.
+fn apply_wide_merges(sig: &mut Signature, merges: &BTreeMap<u32, (u32, Kind)>) -> bool {
+    if merges.is_empty() {
+        return false;
+    }
+    let mut next = Vec::with_capacity(sig.params.len());
+    let mut cell = 0u32;
+    let mut idx = 0usize;
+    let mut changed = false;
+    while idx < sig.params.len() {
+        if let Some((k, kind)) = merges.get(&cell) {
+            let param = &sig.params[idx];
+            if param.cells == *k {
+                let upgraded = if matches!(param.kind, Kind::Aggregate(_))
+                    && !matches!(kind, Kind::Aggregate(_))
+                {
+                    changed = true;
+                    kind.clone()
+                } else {
+                    param.kind.clone()
+                };
+                next.push(Param {
+                    kind: upgraded,
+                    cells: *k,
+                });
+                idx += 1;
+                cell += *k;
+                continue;
+            }
+            next.push(Param {
+                kind: kind.clone(),
+                cells: *k,
+            });
+            idx += *k as usize;
+            cell += *k;
+            changed = true;
+            continue;
+        }
+        let param = sig.params[idx].clone();
+        cell += param.cells;
+        next.push(param);
+        idx += 1;
+    }
+    if changed {
+        sig.params = next;
+    }
+    changed
+}
+
+/// Joins concrete multi-cell kinds across members and callers for a `k`-cell span, falling back to `Aggregate(k)`.
+fn join_wide_kinds(kinds: impl IntoIterator<Item = Kind>, cells: u32) -> Kind {
+    let mut concrete: Option<Kind> = None;
+    for kind in kinds {
+        if matches!(kind, Kind::Aggregate(_) | Kind::Unknown) {
+            continue;
+        }
+        if super::wide_cells_of(&kind) != Some(cells) {
+            return Kind::Aggregate(cells);
+        }
+        if let Some(prev) = &concrete {
+            if *prev != kind {
+                return Kind::Aggregate(cells);
+            }
+        } else {
+            concrete = Some(kind);
+        }
+    }
+    concrete.unwrap_or(Kind::Aggregate(cells))
+}
+
+/// Merges consecutive 1-cell `Kind::Unknown` parameters into one `k`-cell parameter (`k >= 2`) when
+/// every observed caller passes a single `k`-cell value there (and no caller passes separate 1-cell
+/// arguments), and unifies multi-cell parameter shapes across virtual slot families (`CS7036`/`CS0115`).
+fn merge_wide_params(
+    project: &mut Project,
+    read: &BTreeMap<FunctionKey, Calls>,
+    resolved: &BTreeMap<Slot, Option<Vec<FunctionKey>>>,
+    unread_called: &BTreeSet<FunctionKey>,
+    raw_taken: &BTreeSet<FunctionKey>,
+    shared: &Shared,
+) -> bool {
+    let anywhere: BTreeSet<u32> = project
+        .unseen
+        .iter()
+        .filter(|key| key.at() == ANY)
+        .map(|key| key.program())
+        .collect();
+    let is_unseen =
+        |key: &FunctionKey| project.unseen.contains(key) || anywhere.contains(&key.program());
+
+    let roots = shared.roots();
+    let slot_lines = shared::lines(shared);
+
+    // Aggregate observed caller spans and fewest passed cell counts per standalone function and per virtual line.
+    let mut fn_spans: BTreeMap<FunctionKey, ArgSpans> = BTreeMap::new();
+    let mut fn_fewest: BTreeMap<FunctionKey, u32> = BTreeMap::new();
+    let mut line_spans: BTreeMap<FunctionKey, ArgSpans> = BTreeMap::new();
+    let mut line_fewest: BTreeMap<FunctionKey, u32> = BTreeMap::new();
+
+    for calls in read.values() {
+        for (to, span) in &calls.spans {
+            match *to {
+                To::Function(key) => match roots.get(&key) {
+                    Some(&root) => line_spans.entry(root).or_default().merge_from(span),
+                    None => fn_spans.entry(key).or_default().merge_from(span),
+                },
+                To::Slot(slot) => {
+                    if let Some(Some(reached)) = resolved.get(&slot) {
+                        for &root in reached {
+                            line_spans.entry(root).or_default().merge_from(span);
+                        }
+                    }
+                }
+            }
+        }
+        for &(to, given) in &calls.cells {
+            match to {
+                To::Function(key) => match roots.get(&key) {
+                    Some(&root) => {
+                        let entry = line_fewest.entry(root).or_insert(given);
+                        *entry = (*entry).min(given);
+                    }
+                    None => {
+                        let entry = fn_fewest.entry(key).or_insert(given);
+                        *entry = (*entry).min(given);
+                    }
+                },
+                To::Slot(slot) => {
+                    if let Some(Some(reached)) = resolved.get(&slot) {
+                        for &root in reached {
+                            let entry = line_fewest.entry(root).or_insert(given);
+                            *entry = (*entry).min(given);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut any_changed = false;
+
+    // 1. Virtual slot lines: unify body-proved multi-cell params and caller-agreed multi-cell params across every member.
+    for (root, members) in &slot_lines {
+        let Some(total_cells) = shared::same_cells(project, members) else {
+            continue;
+        };
+        if members.iter().any(is_unseen) {
+            continue;
+        }
+        let caller_blind = members.iter().any(|m| unread_called.contains(m));
+        let mut combined = line_spans.remove(root).unwrap_or_default();
+        if let Some(fewest) = line_fewest.get(root).copied() {
+            if fewest < total_cells {
+                combined.taint_from(fewest, total_cells);
+            }
+        }
+        let mut merges: BTreeMap<u32, (u32, Kind)> = BTreeMap::new();
+
+        // 1a. Existing multi-cell params on any member of the line (from `Body::groups()`):
+        // unify across all members when every other member is safe and no caller passed conflicting spans.
+        let mut member_wide: BTreeMap<(u32, u32), Vec<Kind>> = BTreeMap::new();
+        for member in members {
+            let Some(sig) = project.signatures.get(member) else {
+                continue;
+            };
+            let mut cell = 0u32;
+            for param in &sig.params {
+                if param.cells >= 2 && cell > 0 {
+                    member_wide
+                        .entry((cell, param.cells))
+                        .or_default()
+                        .push(param.kind.clone());
+                }
+                cell = cell.saturating_add(param.cells);
+            }
+        }
+        let mut occupied: BTreeSet<u32> = BTreeSet::new();
+        for ((c, k), mut kinds) in member_wide {
+            let Some(end) = c.checked_add(k).filter(|&end| end <= total_cells) else {
+                continue;
+            };
+            if (c..end).any(|cell| occupied.contains(&cell)) {
+                continue;
+            }
+            if !combined.no_conflict(c, k) {
+                continue;
+            }
+            if !members
+                .iter()
+                .all(|m| safe_for_wide(project, read, *m, c, k))
+            {
+                continue;
+            }
+            if let Some(sources) = combined.wide.get(&(c, k)) {
+                let caller_kind = resolve_wide_sources(project, sources, k);
+                if !matches!(caller_kind, Kind::Aggregate(_)) {
+                    kinds.push(caller_kind);
+                }
+            }
+            let kind = join_wide_kinds(kinds, k);
+            merges.insert(c, (k, kind));
+            occupied.extend(c..end);
+        }
+
+        // 1b. Caller-driven multi-cell merges: every observed caller passed `(c, k)` at `[c .. c + k]`.
+        if !caller_blind {
+            for (&(c, k), sources) in &combined.wide {
+                if c == 0 {
+                    continue;
+                }
+                let Some(end) = c.checked_add(k).filter(|&end| end <= total_cells) else {
+                    continue;
+                };
+                if (c..end).any(|cell| occupied.contains(&cell)) {
+                    continue;
+                }
+                if !combined.agrees_on(c, k) {
+                    continue;
+                }
+                if !members
+                    .iter()
+                    .all(|m| safe_for_wide(project, read, *m, c, k))
+                {
+                    continue;
+                }
+                let kind = resolve_wide_sources(project, sources, k);
+                merges.insert(c, (k, kind));
+                occupied.extend(c..end);
+            }
+        }
+
+        if !merges.is_empty() {
+            for member in members {
+                if let Some(sig) = project.signatures.get_mut(member) {
+                    any_changed |= apply_wide_merges(sig, &merges);
+                }
+            }
+        }
+    }
+
+    // 2. Standalone (non-virtual) functions: merge when all observed callers pass `(c, k)` and body is safe.
+    for (key, mut combined) in fn_spans {
+        if is_unseen(&key) || unread_called.contains(&key) || raw_taken.contains(&key) {
+            continue;
+        }
+        let Some(total_cells) = project
+            .signatures
+            .get(&key)
+            .filter(|sig| settled(sig))
+            .and_then(|sig| {
+                sig.params
+                    .iter()
+                    .try_fold(0u32, |sum, p| sum.checked_add(p.cells))
+            })
+        else {
+            continue;
+        };
+        if let Some(fewest) = fn_fewest.get(&key).copied() {
+            if fewest < total_cells {
+                combined.taint_from(fewest, total_cells);
+            }
+        }
+        let is_instance = project.members.get(&key).is_some_and(|m| !m.is_static);
+        let mut merges: BTreeMap<u32, (u32, Kind)> = BTreeMap::new();
+        let mut occupied: BTreeSet<u32> = BTreeSet::new();
+        for (&(c, k), sources) in &combined.wide {
+            if is_instance && c == 0 {
+                continue;
+            }
+            let Some(end) = c.checked_add(k).filter(|&end| end <= total_cells) else {
+                continue;
+            };
+            if (c..end).any(|cell| occupied.contains(&cell)) {
+                continue;
+            }
+            if !combined.agrees_on(c, k) {
+                continue;
+            }
+            if !safe_for_wide(project, read, key, c, k) {
+                continue;
+            }
+            // Only merge if the function actually has 1-cell Unknown params (not already merged).
+            let needs_merge = project.signatures.get(&key).is_some_and(|sig| {
+                param_at(sig, c)
+                    .and_then(|n| sig.params.get(n))
+                    .is_some_and(|p| p.cells == 1)
+            });
+            if !needs_merge {
+                continue;
+            }
+            let kind = resolve_wide_sources(project, sources, k);
+            merges.insert(c, (k, kind));
+            occupied.extend(c..end);
+        }
+        if !merges.is_empty() {
+            if let Some(sig) = project.signatures.get_mut(&key) {
+                any_changed |= apply_wide_merges(sig, &merges);
+            }
+        }
+    }
+
+    any_changed
+}
+
+/// Records one 1-cell parameter hint inferred by `passes::types` during `typed_part`.
+pub(super) fn record_param_hint(
+    part: &mut Project,
+    key: FunctionKey,
+    cell: u32,
+    kind: Kind,
+    stated: bool,
+) {
+    if stated {
+        if part.arguments.proved_param_hints.contains_key(&(key, cell)) {
+            return;
+        }
+        part.arguments
+            .stated_param_hints
+            .entry((key, cell))
+            .or_insert(kind);
+        part.stated.cells.entry(key).or_default().insert(cell);
+    } else {
+        part.arguments
+            .proved_param_hints
+            .entry((key, cell))
+            .or_insert(kind);
+    }
+}
+
+/// Parameter hints keyed by `(callee, cell)`.
+pub(crate) type ParamHintMap = BTreeMap<(FunctionKey, u32), Kind>;
+
+/// Extracts proved and stated parameter hints from `parts` before `layouts::refine` consumes them.
+pub(crate) fn take_param_hints(parts: &mut [Project]) -> (ParamHintMap, ParamHintMap) {
+    let mut proved = BTreeMap::new();
+    let mut stated = BTreeMap::new();
+    for part in parts {
+        for (k, v) in std::mem::take(&mut part.arguments.proved_param_hints) {
+            proved.entry(k).or_insert(v);
+        }
+        for (k, v) in std::mem::take(&mut part.arguments.stated_param_hints) {
+            stated.entry(k).or_insert(v);
+        }
+    }
+    (proved, stated)
+}
+
+/// Reverts previously applied `passes::types` parameter hints before `by_calls` re-runs in `refine`.
+pub(crate) fn revert_param_hints(project: &mut Project) {
+    for ((key, cell), _) in std::mem::take(&mut project.arguments.applied_param_hints) {
+        let Some(sig) = project.signatures.get_mut(&key) else {
+            continue;
+        };
+        if let Some(param) = param_at(sig, cell).and_then(|n| sig.params.get_mut(n)) {
+            if param.cells == 1 {
+                param.kind = Kind::Unknown;
+            }
+        }
+    }
+}
+
+/// Applies accumulated proved and stated `passes::types` parameter hints into `project.signatures`
+/// (without clobbering already-settled non-`Unknown` kinds), records stated ones in
+/// `project.stated.cells`, and refreshes virtual slot overrides and `project.slot_params`.
+pub(crate) fn apply_param_hints(
+    project: &mut Project,
+    proved: BTreeMap<(FunctionKey, u32), Kind>,
+    stated: BTreeMap<(FunctionKey, u32), Kind>,
+) {
+    for (k, v) in proved {
+        project.arguments.proved_param_hints.entry(k).or_insert(v);
+    }
+    for (k, v) in stated {
+        project.arguments.stated_param_hints.entry(k).or_insert(v);
+    }
+    let proved_all = project.arguments.proved_param_hints.clone();
+    let stated_all = project.arguments.stated_param_hints.clone();
+    let slot_families = project.arguments.slot_families.clone();
+    let unread_params = project.arguments.unread_params.clone();
+
+    let mut applied = Vec::new();
+    // 1. Apply proved parameter hints first so they are never marked stated.
+    for ((key, cell), kind) in &proved_all {
+        let Some(sig) = project.signatures.get_mut(key).filter(|s| settled(s)) else {
+            continue;
+        };
+        if let Some(param) = param_at(sig, *cell).and_then(|n| sig.params.get_mut(n)) {
+            if param.cells == 1 && param.kind == Kind::Unknown {
+                param.kind = kind.clone();
+                applied.push((*key, *cell, false));
+            }
+        }
+    }
+    applied.extend(shared::overridden_refined(project, &slot_families));
+
+    // 2. Apply stated parameter hints (`names` + `Pass::NativeTypes`) to any remaining `Unknown` slots.
+    for ((key, cell), kind) in &stated_all {
+        let Some(sig) = project.signatures.get_mut(key).filter(|s| settled(s)) else {
+            continue;
+        };
+        if let Some(param) = param_at(sig, *cell).and_then(|n| sig.params.get_mut(n)) {
+            if param.cells == 1 && param.kind == Kind::Unknown {
+                param.kind = kind.clone();
+                project.stated.cells.entry(*key).or_default().insert(*cell);
+                applied.push((*key, *cell, true));
+            }
+        }
+    }
+    applied.extend(shared::overridden_refined(project, &slot_families));
+
+    for (key, cell, is_stated) in applied {
+        project
+            .arguments
+            .applied_param_hints
+            .insert((key, cell), is_stated);
+    }
+    shared::refresh_slot_params(project, &slot_families, &unread_params);
+}
+
+/// Drops stated-grade parameter hint state when `signatures::switched` reverts stated entries.
+pub(super) fn clear_stated_hints(project: &mut Project) {
+    project.arguments.stated_param_hints.clear();
+    project
+        .arguments
+        .applied_param_hints
+        .retain(|_, is_stated| !*is_stated);
 }
 
 /// The kind of the one cell `key` hands back, where its returns may type it: a settled signature of one returned cell that says no more than a reference.

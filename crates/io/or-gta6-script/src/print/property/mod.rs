@@ -41,7 +41,7 @@ impl Writer<'_> {
             Some(receiver) => {
                 let typed = match self.kind_of(receiver) {
                     Kind::Object(ref name) => !matches!(
-                        name.as_str(),
+                        self.names.listed_type(name).unwrap_or(name.as_str()),
                         "System.Object" | "System.Delegate" | "System.MulticastDelegate"
                     ),
                     Kind::Value { .. } => true,

@@ -945,6 +945,10 @@ struct Writer<'a> {
     back: Option<Expr>,
     /// What an `async` method hands back, where its machine proves it: the type its head is written with.
     task: Option<String>,
+    /// The proved inner kind of `Task<T>` for an `async` method, used for return coercion.
+    task_kind: Option<Kind>,
+    /// Whether this function is an `async` or iterator method, which C# forbids from containing unsafe pointer syntax (`CS0214`).
+    in_async: bool,
     /// The type a natives list names of each local handle of the body being written, where `native-types` is on.
     handles: HashMap<Var, String>,
     /// What a jump to each label is written as: a way out of an inlined call is its `return`.
@@ -983,6 +987,8 @@ impl<'a> Writer<'a> {
             bound: None,
             back: None,
             task: None,
+            task_kind: None,
+            in_async: false,
             handles: HashMap::new(),
             exits: HashMap::new(),
             tail_exits: HashMap::new(),
@@ -1140,7 +1146,11 @@ impl<'a> Writer<'a> {
         match (head.returns, proved) {
             (Returns::Void, _) => "void".to_owned(),
             (Returns::Cell, Some(sig)) if sig.returns == 1 && sig.result != Kind::Unknown => {
-                self.kind_text(&sig.result)
+                if self.in_async && sig.result == Kind::Pointer {
+                    "Cell".to_owned()
+                } else {
+                    self.kind_text(&sig.result)
+                }
             }
             (Returns::Cells, Some(sig)) if sig.returns >= 2 => match &sig.result {
                 Kind::Unknown => format!("Cells{}", sig.returns),
@@ -1190,17 +1200,34 @@ impl<'a> Writer<'a> {
         };
         let narrow = narrow.or_else(|| self.returned_whole(value));
         let narrow = narrow.or_else(|| self.returned_zero(value));
-        let narrow = narrow.or_else(|| self.returned_implied(value));
+        let narrow = narrow.or_else(|| {
+            self.returned_implied(value)
+                .filter(|text| !self.load_needs_bytes(value, text))
+        });
         let text = match narrow {
             Some(text) => text,
             None if signed_i32 && self.prints_u32(value) => self.cast(Scalar::I32, bits(value)).0,
             None if unsigned_u32 && self.prints_i32(value) => self.cast(Scalar::U32, bits(value)).0,
             None => self.value(value),
         };
-        match signed_i32 {
+        let text = match signed_i32 {
             true => spell::unchecked_int(text),
             false => text,
+        };
+        if self.sharp {
+            if let Some(inner_ty) = self
+                .task
+                .as_deref()
+                .and_then(|task| task.strip_prefix("Task<")?.strip_suffix('>'))
+            {
+                return self.coerce_value(value, self.task_kind.as_ref(), inner_ty, text);
+            }
+            if self.task.is_none() && self.head.returns == Returns::Cell {
+                let target_ty = self.returned();
+                return self.coerce_value(value, yields.as_ref(), &target_ty, text);
+            }
         }
+        text
     }
 
     /// Collects the printed names of outer variables captured by any lambda sited inside `body`.
@@ -1262,37 +1289,145 @@ impl<'a> Writer<'a> {
             || (!self.captured.is_empty() && self.captured.contains(&self.var(var)))
     }
 
-    /// Casts a `System.Object`-typed RHS to `target_ty` when assigning or storing into a non-`object` 1-cell target in true C#.
-    pub(super) fn cast_from_object(&self, value: &Expr, target_ty: &str, rhs: String) -> String {
+    /// Whether `kind` is `System.Object` (directly or through a listed type name).
+    fn is_system_object(&self, kind: &Kind) -> bool {
+        matches!(
+            kind,
+            Kind::Object(name)
+                if self.names.listed_type(name).unwrap_or(name.as_str()) == "System.Object"
+        )
+    }
+
+    /// Whether `kind` is a concrete reference type (non-`object` class/delegate, array, or `string`).
+    fn is_concrete_ref(&self, kind: &Kind) -> bool {
+        match kind {
+            Kind::Object(_) => !self.is_system_object(kind),
+            Kind::Array(_) | Kind::String => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `value`, whose `kind_of` is `Kind::Unknown`, prints as a C# `Cell`-typed expression
+    /// rather than a literal, string, `new` expression, cast, or pointer.
+    fn is_cell_expr(&self, value: &Expr, rhs: &str) -> bool {
+        if rhs.starts_with('"')
+            || rhs.starts_with("new ")
+            || rhs.starts_with("typeof(")
+            || rhs.starts_with("default")
+            || rhs.starts_with("Hash(")
+            || rhs.starts_with('&')
+            || rhs.starts_with('*')
+            || rhs.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+            || rhs.contains(" => ")
+            || matches!(rhs, "null" | "true" | "false")
+        {
+            return false;
+        }
+        let mut e = bits(value);
+        while let Expr::Sugar {
+            kind: ExprSugar::Method | ExprSugar::Property,
+            e: inner,
+        } = e
+        {
+            e = bits(inner);
+        }
+        match e {
+            Expr::Var(var) => {
+                !self.handles.contains_key(var) && flat_cells(e, self.head) == Some(1)
+            }
+            Expr::Cell { .. }
+            | Expr::LoadBytes { .. }
+            | Expr::BuiltinGlobal(_)
+            | Expr::BuiltinFunctionRef { .. }
+            | Expr::VirtualFunctionRef { .. } => true,
+            Expr::Call { callee, args, .. } => match callee {
+                Callee::Local { .. }
+                | Callee::Import { .. }
+                | Callee::Virtual { .. }
+                | Callee::Native { .. } => !rhs.starts_with('('),
+                Callee::Intrinsic { name, .. } => {
+                    name == "invoke_delegate"
+                        || name.starts_with("box<")
+                        || name.starts_with("box_at<")
+                        || (name == "array_get_value"
+                            && !matches!(
+                                args.first().map(|a| self.kind_of(bits(a))),
+                                Some(Kind::Array(_))
+                            ))
+                }
+                Callee::Builtin { .. } => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Coerces a 1-cell RHS (`object`, `Cell`, `void*`, or concrete reference) to `target_ty` in true C#.
+    pub(super) fn coerce_value(
+        &self,
+        value: &Expr,
+        target_kind: Option<&Kind>,
+        target_ty: &str,
+        rhs: String,
+    ) -> String {
         if !self.sharp
-            || target_ty == "object"
             || rhs == "null"
             || rhs == "default"
-            || !matches!(
-                self.kind_of(bits(value)),
-                Kind::Object(ref name) if name == "System.Object"
-            )
+            || rhs.starts_with("default(")
+            || rhs.starts_with("ref ")
+            || rhs.starts_with("out ")
+            || target_kind.is_some_and(|k| !is_one_cell_kind(k))
+            || matches!(target_ty, "void" | "var" | "Cells" | "Vector3" | "Handle")
+            || target_ty.starts_with("Cells")
+            || target_ty.starts_with("Bytes")
         {
             return rhs;
         }
+        let target_prefix = format!("({target_ty})");
+        if rhs.starts_with(&target_prefix) {
+            return rhs;
+        }
         let wrap = |prefix: &str, expr: &str| {
-            if expr.contains(' ') {
+            if expr.contains(' ') || expr.starts_with(['&', '*', '-', '+']) {
                 format!("{prefix}({expr})")
             } else {
                 format!("{prefix}{expr}")
             }
         };
-        if target_ty == "void*" {
-            if rhs.starts_with("(void*)") {
+        let rhs_kind = self.kind_of(bits(value));
+        if self.is_system_object(&rhs_kind) {
+            if target_ty == "object" {
                 return rhs;
             }
-            return wrap("(void*)(Cell)", &rhs);
+            if target_ty == "void*" {
+                if self.in_async {
+                    return rhs;
+                }
+                return wrap("(void*)(Cell)", &rhs);
+            }
+            return wrap(&target_prefix, &rhs);
         }
-        let prefix = format!("({target_ty})");
-        if rhs.starts_with(&prefix) {
+        if rhs_kind == Kind::Unknown {
+            if self.is_cell_expr(value, &rhs)
+                && target_kind.is_some_and(|k| self.is_concrete_ref(k))
+                && !rhs.ends_with(&format!(" as {target_ty}"))
+            {
+                return wrap(&format!("({target_ty})(object)"), &rhs);
+            }
             return rhs;
         }
-        wrap(&prefix, &rhs)
+        if rhs_kind == Kind::Pointer {
+            if target_ty == "object" || target_kind.is_some_and(|k| self.is_system_object(k)) {
+                return wrap("(object)(Cell)", &rhs);
+            }
+            if target_kind.is_some_and(|k| self.is_concrete_ref(k)) {
+                return wrap(&format!("({target_ty})(object)(Cell)"), &rhs);
+            }
+            return rhs;
+        }
+        if self.is_concrete_ref(&rhs_kind) && target_ty == "void*" && !self.in_async {
+            return wrap("(void*)(Cell)(object)", &rhs);
+        }
+        rhs
     }
 
     /// The declared item type of a `foreach` loop: `var` in true C# when the item is a `CellsN` aggregate over a concrete typed collection and never cell-indexed inside `body`.
@@ -1319,7 +1454,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Whether `addr`, used as the base of an `Expr::ByteOffset` that would print `&expr->f_X`, is a non-pointer call or property (such as `box<T>`, `box_at<T>`, or `.Current`).
+    /// Whether `addr`, used as the base of an `Expr::ByteOffset` that would print `&expr->f_X`, is a non-pointer expression (such as `box<T>`, `.Current`, a field, or a non-pointer call).
     fn non_pointer_byte_offset_base(&self, mut addr: &Expr) -> bool {
         while let Expr::ByteOffset {
             addr: inner,
@@ -1356,9 +1491,105 @@ impl<'a> Writer<'a> {
                 !ptr_intrinsic && self.kind_of(bits(addr)) != Kind::Pointer
             }
             Expr::Sugar {
+                kind: ExprSugar::Method | ExprSugar::Field { .. },
+                ..
+            }
+            | Expr::Load { .. }
+            | Expr::Var(Var::Global { .. }) => self.kind_of(bits(addr)) != Kind::Pointer,
+            Expr::Cell { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `addr` (the base of a `place_of` that produced `->`) is a non-pointer expression in
+    /// true C# whose `->` would trigger `CS0193`, so `Load` / `Store` should emit `load_bytes` / `store_bytes`.
+    pub(super) fn non_pointer_arrow_base(&self, mut addr: &Expr, is_store: bool) -> bool {
+        while let Expr::ByteOffset {
+            addr: inner,
+            offset,
+        } = addr
+        {
+            if matches!(&**offset, Expr::Const(c) if c.bits <= u64::from(u32::MAX)) {
+                addr = inner;
+            } else {
+                break;
+            }
+        }
+        let e = bits(addr);
+        let kind = self.kind_of(e);
+        match e {
+            Expr::Sugar {
+                kind: ExprSugar::Field { .. },
+                ..
+            }
+            | Expr::Load { .. } => {
+                if is_store {
+                    return kind != Kind::Pointer;
+                }
+                match &kind {
+                    Kind::Pointer => false,
+                    Kind::Object(name) => {
+                        let empty_stub = TypeKey::of_name(name).is_some_and(|key| {
+                            !self.project.fields.contains_key(&key)
+                                && self.project.types.get(&key).is_some_and(|f| {
+                                    f.byte_size == 0
+                                        && f.flags == 0
+                                        && f.home == 0
+                                        && f.base.is_none()
+                                        && f.interfaces.is_empty()
+                                        && f.slots.is_empty()
+                                        && f.generic.is_none()
+                                })
+                        });
+                        !empty_stub
+                    }
+                    _ => true,
+                }
+            }
+            Expr::Sugar {
+                kind: ExprSugar::Property,
+                ..
+            } => true,
+            Expr::Sugar {
                 kind: ExprSugar::Method,
                 ..
-            } => self.kind_of(bits(addr)) != Kind::Pointer,
+            } => kind != Kind::Pointer,
+            Expr::Call {
+                callee: Callee::Intrinsic { name, .. },
+                ..
+            } if name.starts_with("box<") || name.starts_with("box_at<") => true,
+            Expr::Call { .. } => reference(&kind),
+            Expr::Var(Var::Global { .. }) => kind != Kind::Pointer,
+            Expr::Cell { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `place` produced by `place_of` uses pointer syntax (`->` or `*`) that must be
+    /// rewritten to `load_bytes`/`store_bytes` in `async`/iterator methods or on non-pointer bases.
+    pub(super) fn needs_bytes_helper(&self, addr: &Expr, place: &str, is_store: bool) -> bool {
+        if !self.sharp {
+            return false;
+        }
+        if self.in_async && (place.contains("->") || place.starts_with('*')) {
+            return true;
+        }
+        self.options.on(Pass::Fields)
+            && place.contains("->")
+            && self.non_pointer_arrow_base(addr, is_store)
+    }
+
+    /// Whether an implied spelling `text` of `value` uses pointer syntax that must go through `load_bytes`.
+    pub(super) fn load_needs_bytes(&self, value: &Expr, text: &str) -> bool {
+        match bits(value) {
+            Expr::Load { addr, .. } => self.needs_bytes_helper(addr, text, false),
+            Expr::Sugar {
+                kind: ExprSugar::Field { .. },
+                e,
+            } => match bits(e) {
+                Expr::Load { addr, .. } => self.needs_bytes_helper(addr, text, false),
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -2582,9 +2813,18 @@ impl<'a> Writer<'a> {
                 };
                 let wide = Some(kind.bytes());
                 let (place, _) = self.place_of(addr, *offset, narrow.is_some(), wide);
+                if self.needs_bytes_helper(addr, &place, true) {
+                    let rhs = self.store_rhs_target(*kind, value, StoreTarget::Plain);
+                    return format!(
+                        "store_bytes({}, 0x{offset:X}, {}, {rhs})",
+                        self.expr(addr, 0),
+                        kind.bytes()
+                    );
+                }
                 // A field the text names says the reading a cast would.
-                if let Some(text) =
-                    narrow.and_then(|to| self.store_implied(to, addr, *offset, value))
+                if let Some(text) = narrow
+                    .and_then(|to| self.store_implied(to, addr, *offset, value))
+                    .filter(|text| !self.load_needs_bytes(value, text))
                 {
                     return format!("{place} = {text}");
                 }
@@ -2610,15 +2850,20 @@ impl<'a> Writer<'a> {
                 };
                 let rhs = self.store_rhs_target(*kind, value, target);
                 let rhs = if self.sharp && matches!(kind, StoreKind::Ref | StoreKind::U64) {
-                    let target_ty = self
+                    let field = self
                         .options
                         .on(Pass::Fields)
                         .then(|| self.field_owner_of(addr, *offset))
                         .flatten()
                         .and_then(|owner| self.project.field(owner, *offset))
-                        .filter(|field| field.bytes == 8)
-                        .map(|field| self.kind_text(&field.kind));
-                    self.cast_from_object(value, target_ty.as_deref().unwrap_or("Cell"), rhs)
+                        .filter(|field| field.bytes == 8);
+                    let target_ty = field.map(|field| self.kind_text(&field.kind));
+                    self.coerce_value(
+                        value,
+                        field.map(|field| &field.kind),
+                        target_ty.as_deref().unwrap_or("Cell"),
+                        rhs,
+                    )
                 } else {
                     rhs
                 };
@@ -2635,6 +2880,13 @@ impl<'a> Writer<'a> {
                 && cells_of(value, self.head) == Some(bytes / 8) =>
             {
                 let (place, _) = self.place_of(addr, *offset, true, Some(*bytes));
+                if self.needs_bytes_helper(addr, &place, true) {
+                    return format!(
+                        "store_bytes({}, 0x{offset:X}, {bytes}, {})",
+                        self.expr(addr, 0),
+                        self.expr(value, 0)
+                    );
+                }
                 // C# types a bare `default` from the place it is assigned to.
                 let value = match bits(value) {
                     Expr::ZeroSlots(_) => "default".to_owned(),
@@ -2677,6 +2929,13 @@ impl<'a> Writer<'a> {
             Stmt::StepI32 { addr, offset, down } => {
                 let step = if *down { "--" } else { "++" };
                 let (place, binds) = self.place_of(addr, *offset, true, Some(4));
+                if self.needs_bytes_helper(addr, &place, true) {
+                    let at = self.expr(addr, 0);
+                    let op = if *down { "-" } else { "+" };
+                    return format!(
+                        "store_bytes({at}, 0x{offset:X}, 4, (int)load_bytes({at}, 0x{offset:X}, 4) {op} 1)"
+                    );
+                }
                 format!("{}{step}", wrap(place, binds, POSTFIX))
             }
             Stmt::Eval(e) => {
@@ -2704,7 +2963,12 @@ impl<'a> Writer<'a> {
                 && bytes.is_multiple_of(8)
                 && flat_cells(&Expr::Var(target), self.head) == Some(bytes / 8) =>
             {
-                self.place_of(addr, *offset, false, Some(*bytes)).0
+                let (place, _) = self.place_of(addr, *offset, false, Some(*bytes));
+                if self.needs_bytes_helper(addr, &place, false) {
+                    format!("load_bytes({}, 0x{offset:X}, {bytes})", self.expr(addr, 0))
+                } else {
+                    place
+                }
             }
             Expr::ZeroSlots(cells)
                 if !self.plain && flat_cells(&Expr::Var(target), self.head) == Some(*cells) =>
@@ -2733,7 +2997,10 @@ impl<'a> Writer<'a> {
                     }
                     _ => self.head.vars.get(&target).map(|info| info.kind.clone()),
                 };
-                if let Some(text) = self.assigned_implied(kind.as_ref(), value) {
+                if let Some(text) = self
+                    .assigned_implied(kind.as_ref(), value)
+                    .filter(|text| !self.load_needs_bytes(value, text))
+                {
                     return text;
                 }
                 let signed_i32 = self.sharp && kind.as_ref() == Some(&Kind::I32);
@@ -2760,22 +3027,16 @@ impl<'a> Writer<'a> {
                 if self.sharp {
                     let target_ty = match target {
                         Var::Global { .. } => match &kind {
-                            Some(k)
-                                if !matches!(
-                                    k,
-                                    Kind::Aggregate(_) | Kind::Vector | Kind::Handle
-                                ) && !matches!(k, Kind::Value { cells, .. } if *cells != 1) =>
-                            {
-                                Some(self.kind_text(k))
-                            }
+                            Some(k) if is_one_cell_kind(k) => Some(self.kind_text(k)),
                             None => Some("Cell".to_owned()),
                             _ => None,
                         },
-                        _ => (flat_cells(&Expr::Var(target), self.head) == Some(1))
-                            .then(|| self.declared_type(target)),
+                        _ => (flat_cells(&Expr::Var(target), self.head) == Some(1)
+                            && !self.handles.contains_key(&target))
+                        .then(|| self.declared_type(target)),
                     };
                     if let Some(target_ty) = target_ty {
-                        return self.cast_from_object(value, &target_ty, text);
+                        return self.coerce_value(value, kind.as_ref(), &target_ty, text);
                     }
                 }
                 text
@@ -2872,7 +3133,10 @@ impl<'a> Writer<'a> {
             });
             let given = given.or_else(|| self.native_argument(callee, args, n));
             // An integer the parameter is says the reading a cast to it would.
-            let given = given.or_else(|| self.assigned_implied(taker, arg));
+            let given = given.or_else(|| {
+                self.assigned_implied(taker, arg)
+                    .filter(|text| !self.load_needs_bytes(arg, text))
+            });
             let signed_i32 = taker == Some(&Kind::I32) || self.native_param_is_i32(callee, args, n);
             let unsigned_u32 = matches!(taker, Some(Kind::U32 | Kind::Hash))
                 || self.native_param_is_u32(callee, args, n);
@@ -2898,6 +3162,7 @@ impl<'a> Writer<'a> {
                 }
                 _ => None,
             };
+            let was_given = given.is_some();
             let item = match given.or(narrow) {
                 Some(item) => item,
                 None if needs_bool_cast => {
@@ -2911,6 +3176,25 @@ impl<'a> Writer<'a> {
             let item = match signed_i32 {
                 true => spell::unchecked_int(item),
                 false => item,
+            };
+            let item = if !was_given
+                && !needs_bool_cast
+                && !matches!(
+                    arg,
+                    Expr::Sugar {
+                        kind: ExprSugar::Ref | ExprSugar::Out,
+                        ..
+                    }
+                ) {
+                match taker {
+                    Some(k) if is_one_cell_kind(k) && *k != Kind::Pointer => {
+                        let target_ty = self.kind_text(k);
+                        self.coerce_value(arg, Some(k), &target_ty, item)
+                    }
+                    _ => item,
+                }
+            } else {
+                item
             };
             items.push(item);
         }
@@ -2987,7 +3271,14 @@ impl<'a> Writer<'a> {
         let cells = proved.map(|sig| sig.returns).filter(|cells| *cells >= 2);
         let headed = self.sharp && self.task.is_none() && self.head.returns == Returns::Cells;
         let whole = bytes.is_multiple_of(8) && cells == Some(bytes / 8);
-        (headed && whole).then(|| self.place_of(addr, *offset, false, Some(*bytes)).0)
+        (headed && whole).then(|| {
+            let (place, _) = self.place_of(addr, *offset, false, Some(*bytes));
+            if self.needs_bytes_helper(addr, &place, false) {
+                format!("load_bytes({}, 0x{offset:X}, {bytes})", self.expr(addr, 0))
+            } else {
+                place
+            }
+        })
     }
 
     /// Zero cells a function returns, as `default` where its head is written with as many cells as the project proves it returns, or in an `async Task<T>` method.
@@ -3107,6 +3398,9 @@ impl<'a> Writer<'a> {
         match self.head.vars.get(&var) {
             Some(info) if info.kind == Kind::Unknown && info.width == Width::Cells => {
                 cells.to_owned()
+            }
+            Some(info) if self.sharp && self.in_async && info.kind == Kind::Pointer => {
+                cell.to_owned()
             }
             Some(info) => self.kind_text(&info.kind),
             None => cell.to_owned(),
@@ -3582,6 +3876,14 @@ impl<'a> Writer<'a> {
             Expr::Call { callee, args, .. } => return self.readable_call(callee, args),
             Expr::Load { ty, addr, offset } => {
                 let (place, binds) = self.place_of(addr, *offset, false, Some(ty.bytes()));
+                if self.needs_bytes_helper(addr, &place, false) {
+                    let loaded = format!(
+                        "load_bytes({}, 0x{offset:X}, {})",
+                        self.expr(addr, 0),
+                        ty.bytes()
+                    );
+                    return self.read_as(*ty, loaded, POSTFIX);
+                }
                 if self.reads_as_declared(*ty, addr, *offset) {
                     return (place, binds);
                 }
@@ -3594,6 +3896,14 @@ impl<'a> Writer<'a> {
                 bytes,
             } if bytes.is_multiple_of(8) => {
                 let (place, binds) = self.place_of(addr, *offset, false, Some(*bytes));
+                let (place, binds) = if self.needs_bytes_helper(addr, &place, false) {
+                    (
+                        format!("load_bytes({}, 0x{offset:X}, {bytes})", self.expr(addr, 0)),
+                        POSTFIX,
+                    )
+                } else {
+                    (place, binds)
+                };
                 let cells = self.kind_text(&Kind::Aggregate(bytes / 8));
                 let text = format!("({cells}){}", cast_wrap(&cells, place, binds));
                 return (text, UNARY);
@@ -3617,6 +3927,16 @@ impl<'a> Writer<'a> {
             Expr::ByteOffset { addr, offset } => match &**offset {
                 Expr::Const(c) if c.bits == 0 => return self.spelled(addr),
                 Expr::Const(c) if c.bits <= u64::from(u32::MAX) => {
+                    if self.sharp && self.in_async {
+                        return (
+                            format!(
+                                "byte_offset_cell({}, {})",
+                                self.expr(addr, 0),
+                                self.expr(offset, 0)
+                            ),
+                            POSTFIX,
+                        );
+                    }
                     let (place, _) = self.place(addr, c.bits as u32, false);
                     if self.sharp && place.contains("->") && self.non_pointer_byte_offset_base(addr)
                     {
@@ -3637,6 +3957,11 @@ impl<'a> Writer<'a> {
                     }
                     return (format!("&{place}"), UNARY);
                 }
+                _ if self.sharp && self.in_async => format!(
+                    "byte_offset_cell({}, {})",
+                    self.expr(addr, 0),
+                    self.expr(offset, 0)
+                ),
                 _ => format!(
                     "byte_offset({}, {})",
                     self.expr(addr, 0),
@@ -3645,7 +3970,8 @@ impl<'a> Writer<'a> {
             },
             Expr::AddrOf { var, cell: 0 }
                 if self.sharp
-                    && (matches!(var, Var::Global { .. })
+                    && (self.in_async
+                        || matches!(var, Var::Global { .. })
                         || self.is_captured(*var)
                         || reference(&self.kind_of(&Expr::Var(*var)))) =>
             {
@@ -3664,6 +3990,7 @@ impl<'a> Writer<'a> {
             Expr::NewArray { ty, len, .. } => {
                 let len = self
                     .implied(Scalar::I32, len, false)
+                    .filter(|text| !self.load_needs_bytes(len, text))
                     .unwrap_or_else(|| self.value(len));
                 format!("new {}[{len}]", self.type_name(&ty.name))
             }
@@ -4719,7 +5046,7 @@ impl<'a> Writer<'a> {
     }
 
     fn element(&mut self, array: &Expr, index: &Expr) -> String {
-        let base = if self.sharp && self.kind_of(bits(array)) == Kind::Pointer {
+        let base = if self.sharp && !self.in_async && self.kind_of(bits(array)) == Kind::Pointer {
             format!("((Cell*){})", self.expr(array, UNARY))
         } else {
             let base = self.expr(array, POSTFIX);
@@ -4730,6 +5057,7 @@ impl<'a> Writer<'a> {
         };
         let index = self
             .implied(Scalar::I32, index, false)
+            .filter(|text| !self.load_needs_bytes(index, text))
             .unwrap_or_else(|| self.value(index));
         format!("{base}[{index}]")
     }
@@ -4829,10 +5157,22 @@ impl<'a> Writer<'a> {
             return (text, 7);
         }
         let name = self.callee(callee);
-        (
-            format!("{name}({})", self.arguments(callee, args, 0)),
-            POSTFIX,
-        )
+        let call = format!("{name}({})", self.arguments(callee, args, 0));
+        if self.sharp
+            && matches!(
+                callee,
+                Callee::Builtin { path, .. }
+                    if matches!(
+                        path.as_str(),
+                        "System.Delegate.Combine"
+                            | "System.Delegate.Remove"
+                            | "System.Delegate.RemoveAll"
+                    )
+            )
+        {
+            return (format!("(ScriptDelegate){call}"), UNARY);
+        }
+        (call, POSTFIX)
     }
 
     /// Whether `callee` is a native whose result every program only ever tests for zero.
@@ -5087,7 +5427,7 @@ impl<'a> Writer<'a> {
             [target, passed @ ..] if name == "invoke_delegate" => {
                 if self.sharp {
                     let target_kind = self.kind_of(bits(target));
-                    let target_text = if is_delegate_kind(&target_kind) {
+                    let target_text = if is_delegate_kind(&target_kind, self.names) {
                         self.expr(target, POSTFIX)
                     } else {
                         let (operand, binds) = self.spelled(bits(target));
@@ -5212,7 +5552,27 @@ impl<'a> Writer<'a> {
             None
         };
         let value = match (name.strip_prefix("array_set_")?, cells) {
-            ("ref" | "u64" | "slots", [value]) => self.value(value),
+            ("ref" | "u64" | "slots", [value]) => {
+                let rhs = self.value(value);
+                if self.sharp {
+                    match elem_kind.as_ref() {
+                        Some(k) if is_one_cell_kind(k) => {
+                            let target_ty = self.kind_text(k);
+                            self.coerce_value(value, Some(k), &target_ty, rhs)
+                        }
+                        None if matches!(
+                            self.kind_of(bits(array)),
+                            Kind::Unknown | Kind::Pointer
+                        ) =>
+                        {
+                            self.coerce_value(value, Some(&Kind::Unknown), "Cell", rhs)
+                        }
+                        _ => rhs,
+                    }
+                } else {
+                    rhs
+                }
+            }
             ("u32", [value]) => match elem_kind.as_ref() {
                 Some(Kind::I32) => self.stored_for(Scalar::I32, value, true),
                 Some(Kind::U32 | Kind::Hash) => {
@@ -5557,6 +5917,14 @@ fn type_name(listed: &str, names: &Names, sharp: bool) -> String {
         Some(name) => name.to_owned(),
         None => spelled_name(listed),
     };
+    if sharp
+        && matches!(
+            name.as_str(),
+            "System.Delegate" | "System.MulticastDelegate"
+        )
+    {
+        return "ScriptDelegate".to_owned();
+    }
     match sharp.then(|| spell::keyword(&name)).flatten() {
         Some(keyword) => keyword.to_owned(),
         None => name,
@@ -5819,11 +6187,24 @@ fn reference(kind: &Kind) -> bool {
     matches!(kind, Kind::Object(_) | Kind::String | Kind::Array(_))
 }
 
+/// Whether `kind` is a 1-cell type eligible for C# cast coercion (never multi-cell `CellsN`/`Vector3`/`Handle`/multi-cell `Value`).
+fn is_one_cell_kind(kind: &Kind) -> bool {
+    match kind {
+        Kind::Aggregate(_) | Kind::Vector | Kind::Handle => false,
+        Kind::Value { cells, .. } => *cells == 1,
+        _ => true,
+    }
+}
+
 /// Whether `kind` is a delegate type spelled `ScriptDelegate` in true C#.
-fn is_delegate_kind(kind: &Kind) -> bool {
+fn is_delegate_kind(kind: &Kind, names: &Names) -> bool {
     matches!(
         kind,
-        Kind::Object(name) if matches!(name.as_str(), "System.Delegate" | "System.MulticastDelegate")
+        Kind::Object(name)
+            if matches!(
+                names.listed_type(name).unwrap_or(name.as_str()),
+                "System.Delegate" | "System.MulticastDelegate"
+            )
     )
 }
 

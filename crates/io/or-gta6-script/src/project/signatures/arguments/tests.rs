@@ -2193,3 +2193,229 @@ fn box_at_and_zero_bytes_do_not_lower_lowest_local_while_zero_bytes_clears_its_t
     assert_eq!(param(project, 0x40, 0), object(0xA1));
     assert_eq!(param(project, 0x50, 0), object(0xA2));
 }
+
+#[test]
+fn multi_cell_caller_args_merge_empty_stubs_and_virtual_slot_families() {
+    use crate::cfg::{Block, Cfg, Function, Terminator};
+    use crate::ir::{BinOp, Callee, Expr, Head, Returns, Scalar, Stmt, Var, VmType};
+
+    let make_fn = |at: u32, params: u32, stmts: Vec<Stmt>| Function {
+        head: Head {
+            value_types: Default::default(),
+            program: 1,
+            at,
+            name: format!("func_{at:06X}"),
+            returns: Returns::Void,
+            params,
+            locals: 4,
+            vars: BTreeMap::new(),
+            incomplete: None,
+        },
+        cfg: Cfg {
+            blocks: vec![Block {
+                at: None,
+                stmts,
+                term: Terminator::Return(None),
+            }],
+        },
+    };
+    let new_obj = |n: u64| {
+        let ty = invented(n);
+        Expr::NewObject(VmType {
+            name: ty.to_string(),
+            byte_size: 16,
+            flags: 0,
+            id: 0,
+        })
+    };
+    let call_local = |at: u32, args: Vec<Expr>| {
+        Stmt::Eval(Expr::Call {
+            callee: Callee::Local {
+                name: format!("func_{at:06X}"),
+                at,
+            },
+            returns: Some(0),
+            args,
+        })
+    };
+    let call_virtual = |ty_n: u64, slot: u32, args: Vec<Expr>| {
+        let ty_name = invented(ty_n).to_string();
+        Stmt::Eval(Expr::Call {
+            callee: Callee::Virtual {
+                class: ty_name.clone(),
+                method: format!("Method_{slot}"),
+                ty: ty_name,
+                slot,
+            },
+            returns: Some(0),
+            args,
+        })
+    };
+
+    // 0x10 (base stub) & 0x18 (derived stub) fill slot 5: take 3 cells (receiver + 2-cell Handle).
+    let vbase = make_fn(0x10, 3, vec![]);
+    let vderived = make_fn(0x18, 3, vec![]);
+
+    // 0x20: standalone empty helper taking 2 cells, called exclusively with a 2-cell Vector3.
+    let helper_vec = make_fn(0x20, 2, vec![]);
+
+    // 0x30: standalone helper called with BOTH a 2-cell GuidEmpty AND two separate 1-cell ints -> must NOT merge!
+    let mixed_callers = make_fn(0x30, 2, vec![]);
+
+    // 0x40: standalone helper called with 2-cell GuidEmpty, but body reads p0 as i32 -> must NOT merge!
+    let scalar_body = make_fn(
+        0x40,
+        2,
+        vec![Stmt::Assign {
+            target: Var::Local(0),
+            value: Expr::Binary {
+                op: BinOp::Add,
+                at: Kind::I32,
+                l: Box::new(Expr::cast(Scalar::I32, Expr::Var(Var::Param(0)))),
+                r: Box::new(Expr::Const(Const::i32(1))),
+            },
+        }],
+    );
+
+    // 0x50 (base stub) & 0x58 (derived comparing p1..p3 as Guid handle in body) fill slot 6:
+    // even with zero callers, base stub unifies with derived's body-grouped 2-cell Handle!
+    let vbase_unify = make_fn(0x50, 3, vec![]);
+    let vderived_unify = make_fn(
+        0x58,
+        3,
+        vec![Stmt::Eval(Expr::Call {
+            callee: Callee::Builtin {
+                ty: 3,
+                method: 1,
+                path: "System.Guid.op_Equality".to_owned(),
+            },
+            returns: Some(1),
+            args: vec![
+                Expr::Var(Var::Param(1)),
+                Expr::Var(Var::Param(2)),
+                Expr::Var(Var::Param(1)),
+                Expr::Var(Var::Param(2)),
+            ],
+        })],
+    );
+
+    let caller = make_fn(
+        0x100,
+        0,
+        vec![
+            call_virtual(0xC1, 5, vec![new_obj(0xC1), Expr::GuidEmpty]),
+            call_local(
+                0x20,
+                vec![Expr::Vector3(Box::new([
+                    Expr::Const(Const::i32(0)),
+                    Expr::Const(Const::i32(0)),
+                    Expr::Const(Const::i32(0)),
+                ]))],
+            ),
+            call_local(0x30, vec![Expr::GuidEmpty]),
+            call_local(
+                0x30,
+                vec![Expr::Const(Const::i32(1)), Expr::Const(Const::i32(2))],
+            ),
+            call_local(0x40, vec![Expr::GuidEmpty]),
+        ],
+    );
+
+    let mut project = Project::default();
+    let fns = [
+        vbase,
+        vderived,
+        helper_vec,
+        mixed_callers,
+        scalar_body,
+        vbase_unify,
+        vderived_unify,
+        caller,
+    ];
+    for f in &fns {
+        let first = first_read(f);
+        of_function_read(&mut project, f, first);
+    }
+    project.arguments.compiled.insert(1);
+    project.types.insert(
+        invented(0xC1),
+        TypeFacts {
+            base: Some(OBJECT),
+            slots: BTreeMap::from([(5, key(0x10)), (6, key(0x50))]),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        invented(0xC2),
+        TypeFacts {
+            base: Some(invented(0xC1)),
+            slots: BTreeMap::from([(5, key(0x18)), (6, key(0x58))]),
+            ..TypeFacts::default()
+        },
+    );
+    let project = solved(&mut project);
+
+    // Virtual slot 5: both base stub (0x10) and derived stub (0x18) merged cells [1..3] -> Handle, and slot_params agrees.
+    for at in [0x10, 0x18] {
+        let sig = &project.signatures[&key(at)];
+        assert_eq!(sig.params.len(), 2, "func_{at:06X}: {:?}", sig.params);
+        assert_eq!(sig.params[0].cells, 1);
+        assert_eq!(
+            sig.params[1],
+            Param {
+                kind: Kind::Handle,
+                cells: 2,
+            }
+        );
+    }
+    assert_eq!(
+        project.slot_parameters(invented(0xC1), 5).map(|p| &p[1]),
+        Some(&Param {
+            kind: Kind::Handle,
+            cells: 2,
+        })
+    );
+
+    // Standalone helper 0x20 merged cells [0..2] -> Vector.
+    assert_eq!(
+        project.signatures[&key(0x20)].params,
+        vec![Param {
+            kind: Kind::Vector,
+            cells: 2,
+        }]
+    );
+
+    // Mixed 2-cell + 1-cell callers (0x30) must NOT merge.
+    assert_eq!(project.signatures[&key(0x30)].params.len(), 2);
+    assert!(project.signatures[&key(0x30)]
+        .params
+        .iter()
+        .all(|p| p.cells == 1));
+
+    // Callee accessing sub-cell as scalar (0x40) must NOT merge.
+    assert_eq!(project.signatures[&key(0x40)].params.len(), 2);
+    assert!(project.signatures[&key(0x40)]
+        .params
+        .iter()
+        .all(|p| p.cells == 1));
+
+    // Virtual slot 6: empty base stub (0x50) unified with derived's body-grouped Handle (0x58).
+    for at in [0x50, 0x58] {
+        let sig = &project.signatures[&key(at)];
+        assert_eq!(sig.params.len(), 2, "func_{at:06X}: {:?}", sig.params);
+        assert_eq!(
+            sig.params[1],
+            Param {
+                kind: Kind::Handle,
+                cells: 2,
+            }
+        );
+    }
+    assert_eq!(
+        project.slot_parameters(invented(0xC1), 6).map(|p| &p[1]),
+        Some(&Param {
+            kind: Kind::Handle,
+            cells: 2,
+        })
+    );
+}

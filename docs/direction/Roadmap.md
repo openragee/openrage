@@ -7593,7 +7593,7 @@ each toast saying what its stand-in did.
 self-check as a rebake does, and a script's `open` of a folder waits for its rows.
 
 **Where it stands.** Done. A test build's configuration is a folder `openrage-test-…` under the
-temporary folder, which `src/state/tests/test_scratch.rs` removes as the process exits, a failed test's
+temporary folder, which `src/state/tests/support/scratch.rs` removes as the process exits, a failed test's
 included: a `TempDir` held in a static was never dropped, and nextest starts a process per test.
 `a_test_process_leaves_no_folder_in_the_temporary_folder_when_it_ends` runs two tests, one building
 the sample plugin guest, in a process whose temporary folder is its own and finds it empty after,

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
 
-use super::nothing_draws_over_what_it_belongs_to::{
+use crate::state::tests::support::layout::{
     a_texture_on_screen, app_context, areas_over_the_panels, default_and_narrow, draw_editor,
     editing, input, lines_and_the_rest, long_lines, painted, widgets, window, within, Panel,
 };

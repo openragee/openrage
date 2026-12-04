@@ -5,12 +5,12 @@
 
 use egui::accesskit::Role;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_front_door_on_screen::{a_first_launch, a_project};
 use crate::state::front_door::{Template, TOUR};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::front_door::{a_first_launch, a_project};
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 
@@ -56,7 +56,7 @@ fn the_project_menu_fits_the_smallest_window_and_keeps_the_rest_in_submenus() {
     let mut shell = a_window_with_a_project(dir.path());
     open_menu(&mut shell, "Project");
 
-    let rows: Vec<&super::frames_of_the_shell::Described> = shell
+    let rows: Vec<&crate::ui::tests::support::shell::Described> = shell
         .described
         .iter()
         .filter(|w| matches!(w.role, Role::Button | Role::CheckBox | Role::MenuItem))
@@ -211,7 +211,7 @@ fn the_tour_card_never_covers_the_buttons_the_step_is_about_in_the_smallest_wind
     let _serial = crate::ui::theme::serial();
     let mut shell = a_first_launch();
     commands::run_action(&mut shell.state, &shell.ctx.clone(), Action::TakeTour);
-    super::the_project_screens_on_screen::until(&mut shell, "the sample's problem", |s| {
+    crate::ui::tests::support::project_screens::until(&mut shell, "the sample's problem", |s| {
         !s.state.workbench.findings().is_empty()
     });
     shell.settled_sized(SMALLEST);

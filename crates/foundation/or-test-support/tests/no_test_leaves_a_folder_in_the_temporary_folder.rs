@@ -46,8 +46,12 @@ const ALLOWED: &[(&str, &str)] = &[
         "the scratch folder of a photograph run, which its drop guard removes however the run ends",
     ),
     (
-        "src/state/tests/test_scratch.rs",
+        "src/state/tests/support/scratch.rs",
         "the one scratch folder of a test process, removed as the process ends",
+    ),
+    (
+        "src/state/tests/test_scratch.rs",
+        "names the temporary folder only to say the scratch folder is under it",
     ),
     (
         "src/state/tests/a_self_check_keeps_to_itself.rs",

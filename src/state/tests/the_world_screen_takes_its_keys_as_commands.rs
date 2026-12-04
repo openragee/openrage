@@ -8,13 +8,12 @@ use glam::{Vec2, Vec3};
 use or_maps::changes::EntityChange;
 use or_world::gizmo::Mode;
 
-use super::the_map_screen_holds_a_session::save;
-use super::the_world_screen_edits_a_project::{
-    changes, click, errors, rested, session, undo, world,
-};
-use super::the_world_screen_has_a_manipulator::{button, frame, key, moved, selected, SIZE};
 use crate::state::panel_ids as ids;
 use crate::state::prefs::Game;
+use crate::state::tests::support::maps::save;
+use crate::state::tests::support::world::{
+    button, changes, click, errors, frame, key, moved, rested, selected, session, undo, world, SIZE,
+};
 use crate::state::workbench::{pose_of_picked, TypedPose};
 use crate::state::world_session::tests::{answered, seen_at, CHILD_MIDDLE};
 use crate::state::Workspace;

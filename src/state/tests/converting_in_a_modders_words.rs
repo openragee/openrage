@@ -15,13 +15,13 @@ use or_io::Generation;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8, TARGET_GEN9};
 use serde_json::Value;
 
-use super::converting_from_the_app::{
+use crate::state::convert_words;
+use crate::state::jobs::JobKind;
+use crate::state::tests::support::convert::{
     browsing, buttons, clis_entry, convert_from_the_menu, database, shown_report, staged,
     written_by_the_job,
 };
-use super::the_files_view_in_the_centre::{accessible, click, find, labels, node, settled};
-use crate::state::convert_words;
-use crate::state::jobs::JobKind;
+use crate::state::tests::support::files_view::{accessible, click, find, labels, node, settled};
 use crate::state::{AppState, DocumentId, Prefs};
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");
@@ -129,7 +129,7 @@ fn dropped_values_read_in_words(shard: usize) {
     }
     // Largest first, so that the shards that take every eighth file share the heavy ones.
     all.sort_by_key(|path| std::cmp::Reverse(std::fs::metadata(path).map_or(0, |m| m.len())));
-    for path in super::shards::take(all, shard) {
+    for path in crate::state::tests::support::shards::take(all, shard) {
         let bytes = std::fs::read(&path).expect("staged");
         for remap in [&with, &ParamRemap::default()] {
             let Ok(out) = or_cli::retarget_file(&file_name(&path), &bytes, remap) else {
@@ -157,7 +157,7 @@ fn dropped_values_read_in_words(shard: usize) {
 }
 
 mod every_value_the_staged_files_drop_reads_in_words_with_no_engine_path {
-    super::super::shards::shard_tests!(super::dropped_values_read_in_words);
+    crate::state::tests::support::shards::shard_tests!(super::dropped_values_read_in_words);
 }
 
 /// Bytes `path` converts to with no shader database, as the command writes them.

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use or_plugin::{Capability, Event, Manifest, Pick, Primitive, SettingValue, ABI_VERSION};
 
-use crate::state::a_plugin_asks_before_it_runs::built_sample;
+use crate::state::tests::support::plugins::built_sample;
 use crate::state::{AppState, Document, DocumentKind};
 
 use super::{Consent, InstalledPlugin};

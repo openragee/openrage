@@ -7,53 +7,14 @@
 //! `crates/domain/or-plugin/tests/the_sample_guest_runs_under_the_host.rs`
 //! also requires.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use or_plugin::{Capability, Manifest, ABI_VERSION};
 
 use crate::state::plugins::{Consent, InstalledPlugin};
+use crate::state::tests::support::plugins::built_sample;
 use crate::state::{AppState, Document, DocumentKind, EditMode};
-
-const WASM32: &str = "wasm32-unknown-unknown";
-
-/// The sample guest built with `features`, into its own directory under the test binary's target directory.
-pub(in crate::state) fn built_sample(features: &str, directory: &str) -> PathBuf {
-    built_plugin("or-plugin-sample", features, directory)
-}
-
-/// The plugin `package` of `plugins/` built with `features`, into its own directory under the test binary's target directory.
-pub(in crate::state) fn built_plugin(package: &str, features: &str, directory: &str) -> PathBuf {
-    let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
-    // ⚠ Under the test binary's own target directory (`target/debug/deps/<binary>`), never `$TEMP`:
-    // it is kept between runs, so a folder there would outlive the lane that built it.
-    let binary = std::env::current_exe().expect("the test binary's path");
-    let target_dir = (binary.ancestors().nth(3))
-        .expect("a target directory")
-        .join(directory);
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut build = Command::new(cargo);
-    build
-        .current_dir(&plugins)
-        .args(["build", "--release", "-p", package, "--target", WASM32]);
-    if !features.is_empty() {
-        build.args(["--features", features]);
-    }
-    let status = build
-        .arg("--target-dir")
-        .arg(&target_dir)
-        .status()
-        .expect("cargo runs");
-    assert!(
-        status.success(),
-        "the plugin `{package}` did not build for {WASM32}; if the target is missing, \
-         `rustup target add {WASM32}`"
-    );
-    target_dir
-        .join(WASM32)
-        .join(format!("release/{}.wasm", package.replace('-', "_")))
-}
 
 fn sample_guest() -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
@@ -165,7 +126,7 @@ fn authored_ydd(first: f32) -> Vec<u8> {
     .expect("a dictionary of one drawable saves")
 }
 
-pub(in crate::state) fn first_distance(doc: &Document) -> f32 {
+fn first_distance(doc: &Document) -> f32 {
     let crate::state::document::DocPayload::Resource(or_io::Asset::DrawableDict(dictionary)) =
         &doc.payload
     else {
@@ -197,7 +158,7 @@ fn bytes_plugin(id: &str) -> InstalledPlugin {
 }
 
 /// A state with `plugin` installed and `authored_ydd(100.0)` open at `path`, on the editor's own fuel.
-pub(in crate::state) fn state_with_ydd(plugin: &InstalledPlugin, path: PathBuf) -> AppState {
+fn state_with_ydd(plugin: &InstalledPlugin, path: PathBuf) -> AppState {
     let mut state = AppState::default();
     state.plugins.scanned = Some(vec![plugin.clone()]);
 

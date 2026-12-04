@@ -6,13 +6,13 @@ use or_io::codec::texture::{GrcTextureFormat, RgbaImage};
 use or_io::desc::ScalarValue;
 use or_test_support::{skip_corpus, Corpus};
 
-use super::an_edit_stays_where_it_was_made::{
-    drawable_with_a_material, edit_a_material, grid_row, open,
-};
 use crate::render::gpu_budget::{GpuTextureKey, GpuTextures};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::thumbnails::ThumbKey;
 use crate::render::viewport::{bound_texture, MeshCacheKey};
+use crate::state::tests::support::inspector::{
+    drawable_with_a_material, edit_a_material, grid_row, open,
+};
 use crate::state::textures::{textures_in, TextureListing};
 use crate::state::{
     AppState, DocPayload, Document, DocumentId, MeshSource, SkeletonSource, TextureSource,

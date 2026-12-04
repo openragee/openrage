@@ -7,7 +7,7 @@ use or_io::gta6::headerless::{read_drawable, read_drawable_head};
 
 use super::*;
 use crate::state::gta6_edit::tests::drawable_body;
-use crate::state::opening_an_rpf9_archive::settle;
+use crate::state::tests::support::rpf9::settle;
 use crate::state::textures::Texture;
 
 const V: u64 = 0x5000_0000;

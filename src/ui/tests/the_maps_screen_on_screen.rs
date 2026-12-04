@@ -5,79 +5,21 @@
 //!
 //! Read through AccessKit from whole frames of the shell, with the map files this file makes from the crate's samples.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use glam::{Quat, Vec3};
-use or_maps::sample::{map_file, types_file, Archetype, Entity};
 use or_world::gizmo::{Axis, Gizmo, Mode, View};
 
-use super::frames_of_the_shell::{key, names, shows, Shell};
-use super::the_front_door_on_screen::a_project;
-use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
 use crate::state::workbench::{Pick, PickKind};
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::front_door::a_project;
+use crate::ui::tests::support::project_screens::{centre_of, until};
+use crate::ui::tests::support::shell::{key, names, shows, Shell};
+use crate::ui::tests::support::task_screens::{a_maps_shell, at};
 
 const TALL: (u32, u32) = (1600, 1200);
-
-/// A map file placing two crates, one turned, and the type file declaring them.
-pub(super) fn the_files() -> (Vec<u8>, Vec<u8>) {
-    let map = map_file(
-        "harbour",
-        &[
-            Entity::at("prop_crate_a", [10.0, 20.0, 0.5], 1),
-            Entity {
-                yaw: 0.6,
-                ..Entity::at("prop_crate_b", [16.0, 20.0, 0.5], 2)
-            },
-        ],
-        ([8.0, 18.0, -1.0], [18.0, 22.0, 2.0]),
-    );
-    let types = types_file(
-        "harbour_types",
-        &[
-            Archetype::new("prop_crate_a", [-1.0; 3], [1.0; 3]),
-            Archetype::new("prop_crate_b", [-1.0; 3], [1.0; 3]),
-        ],
-    );
-    (map, types)
-}
-
-pub(super) fn write(path: &Path, body: &[u8]) -> PathBuf {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-    path.to_path_buf()
-}
-
-/// A shell on a map pack `harbour`, which holds the map file and the type file of `the_files` once the scan has read them.
-pub(super) fn a_maps_shell(dir: &Path) -> Shell {
-    let file = a_project(dir, "harbour", Template::Maps);
-    let mut shell = Shell::new(crate::state::ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    let (map, types) = the_files();
-    let drop = dir.join("drop");
-    shell.state.add_maps(vec![
-        write(&drop.join("harbour.ymap"), &map),
-        write(&drop.join("harbour_types.ytyp"), &types),
-    ]);
-    shell.state.active_workspace = Workspace::Map;
-    // The names the install gives are known to the index; a map file keeps only their hashes.
-    for name in ["prop_crate_a", "prop_crate_b"] {
-        shell
-            .state
-            .install
-            .name_index
-            .add(crate::state::name_index::NameIndexCategory::Model, name);
-    }
-    shell.settled();
-    until(&mut shell, "the maps", |s| {
-        s.state
-            .shown_scene()
-            .is_some_and(|scene| scene.placed.len() == 2)
-    });
-    shell
-}
 
 fn the_map_source(shell: &Shell) -> PathBuf {
     shell
@@ -198,10 +140,6 @@ fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
         pressed,
         modifiers: egui::Modifiers::NONE,
     }
-}
-
-fn at(p: glam::Vec2) -> egui::Pos2 {
-    egui::pos2(p.x, p.y)
 }
 
 #[test]

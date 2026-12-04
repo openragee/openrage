@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use or_io::container::rpf::{BodyForm, RpfArchive};
 
-use super::nested_archives_survive_a_save::{
+use crate::state::tests::support::archives::{
     archive, body, errors, nested, on_disk, open, save, Opened, EDITED,
 };
-use super::opening_a_ydd::node_at;
+use crate::state::tests::support::resources::node_at;
 use crate::state::AppState;
 
 /// Every file of `archive` and of each archive nested in it, decoded, by path.

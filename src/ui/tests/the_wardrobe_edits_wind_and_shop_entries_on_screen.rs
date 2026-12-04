@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use or_wardrobe::shop_edit;
 
-use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::{a_clothing_shell, key, names, shows, Shell};
+use crate::ui::tests::support::accessibility::mute;
+use crate::ui::tests::support::shell::{a_clothing_shell, key, names, shows, Shell};
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
 

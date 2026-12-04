@@ -12,9 +12,9 @@ use or_plugin::{Capability, Manifest, ABI_VERSION};
 use or_wardrobe::{Garment, Wardrobe};
 
 use super::{Consent, InstalledPlugin};
-use crate::state::a_plugin_asks_before_it_runs::built_sample;
 use crate::state::front_door::{NewProject, Template};
-use crate::state::importing_game_files_from_the_app::until;
+use crate::state::tests::support::imports::until;
+use crate::state::tests::support::plugins::built_sample;
 use crate::state::workbench::Fix;
 use crate::state::{AppState, Prefs};
 

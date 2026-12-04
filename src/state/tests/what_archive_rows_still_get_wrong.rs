@@ -6,15 +6,13 @@ use std::path::Path;
 
 use or_io::container::rpf::BodyForm;
 
-use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::nested_archives_survive_a_save::{archive, errors};
-use super::nothing_extracts_into_an_install::{files_under, run_to_completion};
-use super::opening_a_ydd::node_at;
-use super::two_readers_of_one_archive_across_a_save::install;
 use crate::platform::recycle_bin;
 use crate::state::extract_job::{ExtractStart, TypeFilter};
 use crate::state::os_drop::DropTarget;
 use crate::state::prefs::EditMode;
+use crate::state::tests::support::archives::{archive, errors, install, opened};
+use crate::state::tests::support::extraction::{files_under, run_to_completion};
+use crate::state::tests::support::resources::node_at;
 use crate::state::AppState;
 
 /// Every folder under `dir`, ending in `/`, and every file.

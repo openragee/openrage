@@ -5,11 +5,11 @@
 
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::{key, names, shows, Shell};
-use super::the_front_door_on_screen::{a_first_launch, a_project, click_on};
 use crate::state::front_door::Template;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::front_door::{a_first_launch, a_project, click_on};
+use crate::ui::tests::support::shell::{key, names, shows, Shell};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 
@@ -84,7 +84,7 @@ fn closing_a_project_with_a_change(dir: &std::path::Path) -> Shell {
     shell.settled_sized(SMALLEST);
     shell
         .state
-        .add_files_to_project(vec![super::the_project_screens_on_screen::write(
+        .add_files_to_project(vec![crate::ui::tests::support::project_screens::write(
             &folder.join("client.lua"),
             b"print('hello')",
         )]);

@@ -5,7 +5,7 @@ use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9Form, Rpf9S
 use or_io::gta6::anim::{AnimAt, AnimEdit, AnimResource, ClipPlay};
 use or_io::gta6::hash::name_hash32;
 
-use crate::state::opening_an_rpf9_archive::{said, settle};
+use crate::state::tests::support::rpf9::{said, settle};
 use crate::state::{AppState, Change, DocPayload, DocumentId, DocumentKind, ToastType};
 
 const SCALE: f32 = 0.5;

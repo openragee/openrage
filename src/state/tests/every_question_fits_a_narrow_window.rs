@@ -8,13 +8,13 @@ use std::time::Duration;
 use or_interchange::Scene;
 use or_io::gta5::File as _;
 
-use super::converting_from_the_app::{question_frame_on, question_labels};
-use super::every_write_asks_the_jobs_reading_it::exported;
 use crate::state::delete_prompt::{DeleteFrom, PendingDelete};
 use crate::state::extract_job::ExtractClash;
 use crate::state::gltf::{Asked, Import, ImportChoice};
 use crate::state::jobs::JobKind;
 use crate::state::payload_handlers::handler_for_payload;
+use crate::state::tests::support::convert::{question_frame_on, question_labels};
+use crate::state::tests::support::jobs::exported;
 use crate::state::{AppState, DocPayload, Prefs};
 
 fn told(state: &AppState, what: &str) -> bool {
@@ -138,7 +138,7 @@ fn convert_with_files_focused_and_nothing_chosen_says_to_choose_in_files() {
     let scratch = tempfile::tempdir().expect("a scratch folder");
     std::fs::write(scratch.path().join("notes.txt"), b"a note").expect("a file to list");
     let (mut state, _) =
-        super::converting_from_the_app::browsing(scratch.path(), &Default::default());
+        crate::state::tests::support::convert::browsing(scratch.path(), &Default::default());
     let ws = state.active_workspace;
     crate::ui::dock_commands::reveal(
         state.workspace_docks.get_mut(ws),
@@ -168,7 +168,7 @@ fn a_conversion_written_while_another_job_holds_the_slot_names_it_and_keeps_the_
         let scratch = tempfile::tempdir().expect("a scratch folder");
         holding_the_slot(&mut state, kind, scratch.path());
 
-        let bytes = super::converting_is_listed_and_asked_inside_its_panel::a_ytd_holding("paint")
+        let bytes = crate::state::tests::support::convert::a_ytd_holding("paint")
             .to_bytes()
             .expect("a Legacy .ytd saves");
         let made = or_cli::retarget_file("paint.ytd", &bytes, &Default::default());

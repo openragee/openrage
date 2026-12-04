@@ -13,9 +13,9 @@ use or_io::codec::texture::{decode_level, GrcTextureFormat, RgbaImage};
 use or_io::gta5::{GtaDrawable, PgDictionary};
 use or_io::Asset;
 
-use super::opening_a_ydd::finish_load;
-use super::the_project_workspace::{opened, png, row, until};
 use crate::state::document::{Document, DocumentId};
+use crate::state::tests::support::projects::{opened, png, row, until};
+use crate::state::tests::support::resources::finish_load;
 use crate::state::textures::{self, TextureListing};
 use crate::state::workbench::AssetState;
 use crate::state::{AppState, Prefs, TextureSource};

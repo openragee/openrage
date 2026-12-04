@@ -9,6 +9,7 @@ use or_io::container::rpf::crypto::NoOpCryptoProvider;
 use or_job::{Cancel, Step};
 
 use crate::state::jobs::{JobKind, Outcome};
+use crate::state::tests::support::jobs::{click, frame};
 use crate::state::{AppState, ExtractionResult, SaveResult};
 
 const ALL: [JobKind; 16] = [
@@ -183,57 +184,6 @@ fn every_kind_running(scratch: &Path) -> AppState {
         }),
     );
     state
-}
-
-/// Draws the status bar, returning each labelled widget and its centre.
-pub(in crate::state) fn frame(
-    ctx: &egui::Context,
-    state: &mut AppState,
-    events: Vec<egui::Event>,
-) -> Vec<(String, egui::Pos2)> {
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1280.0, 900.0),
-        )),
-        events,
-        ..Default::default()
-    };
-    let output = ctx.run_ui(input, |ui| crate::ui::panels::status_bar::draw(ui, state));
-    output
-        .platform_output
-        .accesskit_update
-        .map(|update| {
-            update
-                .nodes
-                .iter()
-                .filter_map(|(_, node)| {
-                    let b = node.bounds()?;
-                    let centre =
-                        egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
-                    let text = node.label().or_else(|| node.value())?;
-                    Some((text.to_string(), centre))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub(in crate::state) fn click(ctx: &egui::Context, state: &mut AppState, naming: &str) {
-    let shown = frame(ctx, state, Vec::new());
-    let at = shown
-        .iter()
-        .find(|(label, _)| label == naming)
-        .unwrap_or_else(|| panic!("nothing on screen is labelled `{naming}`: {shown:?}"))
-        .1;
-    let press = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    frame(ctx, state, vec![egui::Event::PointerMoved(at), press(true)]);
-    frame(ctx, state, vec![press(false)]);
 }
 
 fn poll_everything(state: &mut AppState) {

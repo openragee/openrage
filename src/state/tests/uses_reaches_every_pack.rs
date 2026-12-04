@@ -7,22 +7,19 @@
 use std::path::Path;
 
 use egui::PointerButton;
-use or_io::decl::File as _;
-use or_io::gta5::shared::Vec4V;
-use or_io::gta5::{PhBoundAny, PhBoundSphere};
-use or_io::meta::{MetaInstance, Value};
 use or_title::{ContentXml, DlcList, SetupData};
 
-use super::nested_archives_survive_a_save::archive;
-use super::uses_and_used_by_in_the_app::{
-    clis_set, cold, hashed, listed, opened_entries, placing, pso, types, Screen, PROPS,
-};
 use crate::state::document_io::empty_file_bytes_for_kind;
+use crate::state::tests::support::archives::archive;
+use crate::state::tests::support::uses::{
+    bound_spanning, clis_set, cold, listed, opened_entries, placing, plain_map, types, Screen,
+    PROPS,
+};
 use crate::state::DocumentKind;
 
 /// Where `testpack`'s `dlc1.rpf` sits in the install.
 const SUB_PACK: &str = "x64/dlcpacks/testpack/dlc1.rpf";
-pub(in crate::state) const MAPS: &str = "x64e.rpf/levels/gta5";
+const MAPS: &str = "x64e.rpf/levels/gta5";
 
 fn write(path: &Path, bytes: &[u8]) {
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
@@ -70,35 +67,10 @@ fn install_with_a_dlc() -> tempfile::TempDir {
     dir
 }
 
-/// `plain_map.ymap`, streaming from -100 to 100 on each axis.
-pub(in crate::state) fn plain_map() -> Vec<u8> {
-    let mut root = MetaInstance::new("CMapData");
-    root.set("name", hashed("plain_map"));
-    root.set("entities", Value::Array(Vec::new()));
-    root.set("streamingExtentsMin", Value::Vec3([-100.0; 3]));
-    root.set("streamingExtentsMax", Value::Vec3([100.0; 3]));
-    pso(&root)
-}
-
-/// A `.ybn` whose header box spans `min` to `max`.
-pub(in crate::state) fn bound_spanning(min: [f32; 3], max: [f32; 3]) -> Vec<u8> {
-    let mut sphere = PhBoundSphere::default();
-    sphere.base.bounding_box_max_xyz_margin_w = Vec4V {
-        x: max[0],
-        y: max[1],
-        z: max[2],
-        ..Default::default()
-    };
-    sphere.base.set_bounding_box_min(min);
-    PhBoundAny::PhBoundSphere(sphere)
-        .to_bytes()
-        .expect("a bound")
-}
-
 /// An install holding `plain_map.ymap`, no imap group naming it, and the three
 /// `.ybn` its stem names: one inside its streaming box, one outside it, and
 /// one that is no bound at all.
-pub(in crate::state) fn install_with_a_map() -> tempfile::TempDir {
+fn install_with_a_map() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("an install folder");
     let x64e = archive(&[
         ("levels/gta5/plain_map.ymap", &plain_map()),

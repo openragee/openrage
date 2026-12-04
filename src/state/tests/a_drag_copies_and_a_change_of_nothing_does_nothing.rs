@@ -5,19 +5,16 @@
 use egui::Modifiers;
 use egui::PointerButton::{Primary, Secondary};
 
-use super::a_right_click_or_a_drag_selects_its_row::frame_with;
-use super::copy_cut_and_paste::{forget_offered, names_under};
-use super::nested_archives_survive_a_save::{archive, errors};
-use super::opening_a_ydd::node_at;
-use super::the_files_view_in_the_centre::{
-    accessible, browsing, click, click_with, find, frame, in_the_listing, leaf_of, node, settled,
-};
-use super::two_readers_of_one_archive_across_a_save::install;
-use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
 use crate::platform::clipboard::fake;
 use crate::state::navigation::Location;
 use crate::state::panel_ids as ids;
 use crate::state::prefs::{keep_prefs_in_scoped, EditMode};
+use crate::state::tests::support::archives::{archive, ctrl_z, errors, install};
+use crate::state::tests::support::files_view::{
+    accessible, browsing, click, click_with, find, forget_offered, frame, frame_with,
+    in_the_listing, leaf_of, names_under, node, settled,
+};
+use crate::state::tests::support::resources::node_at;
 use crate::state::{AppState, DocPayload, DocumentId, RetailEditDecision};
 
 fn button(at: egui::Pos2, pressed: bool, modifiers: Modifiers) -> egui::Event {

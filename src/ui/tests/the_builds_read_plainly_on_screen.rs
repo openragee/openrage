@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_build_tab_on_screen::a_files_project;
+use crate::ui::tests::support::builds::a_files_project;
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 
@@ -55,7 +55,7 @@ fn a_running_build_is_stopped_from_the_tab_and_the_steps_behind_it_are_ticked() 
         disabled(&shell, "Edit build"),
         "Edit build… is offered while a build runs, as Remove build is not"
     );
-    super::the_wardrobe_operations_on_screen::click_on(&mut shell, "Cancel build");
+    crate::ui::tests::support::wardrobe::click_on(&mut shell, "Cancel build");
     assert!(
         shell.state.workbench.builds().is_stopping(),
         "Cancel build stopped nothing"

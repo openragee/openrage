@@ -4,11 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::{a_clothing_shell, names, shows, Shell};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::accessibility::mute;
+use crate::ui::tests::support::shell::{a_clothing_shell, names, shows, Shell};
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
 
@@ -129,7 +129,7 @@ fn clothes_dropped_where_the_pointer_is_become_garments_and_undo_is_a_click_away
 }
 
 /// A shell with the project `police` open, which links the pack of the project `brand`; the file of `brand` with it.
-pub(super) fn a_shell_with_a_linked_pack(dir: &Path) -> (Shell, PathBuf) {
+fn a_shell_with_a_linked_pack(dir: &Path) -> (Shell, PathBuf) {
     let mut brand = NewProject::new(Template::Clothing, dir.to_path_buf());
     brand.set_name("brand".into());
     let owner = brand.create().expect("the owner is made").file;

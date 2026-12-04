@@ -13,9 +13,9 @@ use or_source::sample::{drawable_dictionary, texture_dictionary};
 use or_wardrobe::follow::{follow, Led};
 use or_wardrobe::Garment;
 
-use super::importing_game_files_from_the_app::{imported, project, row, sources_of, until};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::os_drop::DropTarget;
+use crate::state::tests::support::imports::{imported, project, row, sources_of, until};
 use crate::state::workbench::{Choice, LastBuild, Missing, Question, Wanting};
 use crate::state::{AppState, Prefs};
 

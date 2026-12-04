@@ -3,78 +3,16 @@
 
 use std::time::{Duration, Instant};
 
-use super::opening_an_rpf9_archive::{
+use crate::state::jobs::JobKind;
+use crate::state::tests::support::rpf9::{
     le32, row_at, rows, rpf9_head, said, scanned, settle, written, zlib,
 };
-use crate::state::jobs::JobKind;
 use crate::state::{AppState, ToastType};
-
-/// The virtual section of a GTA VI bound: a composite of one geometry child, placed 10 m along X,
-/// that holds a triangle of 1 m legs and a capsule.
-pub(in crate::state) fn bound_body() -> Vec<u8> {
-    const V: u64 = 0x5000_0000;
-    let mut v = vec![0u8; 0x400];
-    let put =
-        |v: &mut Vec<u8>, at: usize, bytes: &[u8]| v[at..at + bytes.len()].copy_from_slice(bytes);
-    let floats = |v: &mut Vec<u8>, at: usize, xs: &[f32]| {
-        for (i, x) in xs.iter().enumerate() {
-            put(v, at + 4 * i, &x.to_le_bytes());
-        }
-    };
-    // The block map at 0x3E0, its 24 bytes inside the section: one virtual block.
-    put(&mut v, 0x08, &(V + 0x3E0).to_le_bytes());
-    v[0x3E8] = 1;
-    // The composite: type 6, its radius, box and centroid, one child.
-    v[0x10] = 6;
-    v[0x11] = 1;
-    floats(&mut v, 0x14, &[20.0]);
-    floats(&mut v, 0x20, &[11.0, 1.0, 1.0, 0.005]);
-    floats(&mut v, 0x30, &[-1.0, -1.0, -1.0]);
-    put(&mut v, 0x3C, &1u32.to_le_bytes());
-    floats(&mut v, 0x40, &[5.0, 0.5, 0.5]);
-    put(&mut v, 0x70, &(V + 0x100).to_le_bytes());
-    put(&mut v, 0x78, &(V + 0x110).to_le_bytes());
-    put(&mut v, 0x80, &(V + 0x110).to_le_bytes());
-    put(&mut v, 0x98, &[1, 0, 1, 0]);
-    put(&mut v, 0x100, &(V + 0x180).to_le_bytes());
-    // Its matrix: the three axes, then the origin.
-    floats(&mut v, 0x110, &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    floats(&mut v, 0x130, &[0.0, 0.0, 1.0, 0.0, 10.0, 0.0, 0.0, 0.0]);
-    // The geometry child at 0x180: type 5, its box, quantised vertices and two primitives.
-    let g = 0x180;
-    v[g + 0x10] = 5;
-    floats(&mut v, g + 0x20, &[1.0, 1.0, 1.0]);
-    put(&mut v, g + 0x88, &(V + 0x2E0).to_le_bytes());
-    floats(&mut v, g + 0x90, &[0.001, 0.001, 0.001]);
-    put(&mut v, g + 0xB0, &(V + 0x300).to_le_bytes());
-    put(&mut v, g + 0xD0, &3u32.to_le_bytes());
-    put(&mut v, g + 0xD4, &2u32.to_le_bytes());
-    let mut triangle = [0u8; 16];
-    triangle[..3].fill(0xFF);
-    triangle[4..10].copy_from_slice(&[0, 0, 1, 0, 2, 0]);
-    triangle[10..].fill(0xFF);
-    put(&mut v, 0x2E0, &triangle);
-    let mut capsule = [0u8; 16];
-    capsule[3] = 2;
-    capsule[4..8].copy_from_slice(&0.25f32.to_le_bytes());
-    capsule[8] = 1;
-    capsule[10..].fill(0xFF);
-    put(&mut v, 0x2F0, &capsule);
-    for (i, q) in [[0i16, 0, 0], [1000, 0, 0], [0, 1000, 0]]
-        .iter()
-        .enumerate()
-    {
-        for (a, x) in q.iter().enumerate() {
-            put(&mut v, 0x300 + 6 * i + 2 * a, &x.to_le_bytes());
-        }
-    }
-    v
-}
 
 #[test]
 fn the_cells_across_a_gta_vi_cell_s_borders_are_found_in_its_scan_as_a_job_and_open() {
-    use super::opening_an_rpf9_archive::navmesh_cell;
     use crate::state::jobs::Outcome;
+    use crate::state::tests::support::rpf9::navmesh_cell;
     let cell = |index: u32| {
         let mut v = navmesh_cell();
         v[0xC8..0xCC].copy_from_slice(&le32(index));

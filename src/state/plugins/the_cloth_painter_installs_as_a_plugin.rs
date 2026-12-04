@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use or_plugin::{Event, Widget};
 
 use super::{Consent, InstalledPlugin};
-use crate::state::a_plugin_asks_before_it_runs::built_plugin;
+use crate::state::tests::support::plugins::built_plugin;
 use crate::state::{AppState, Document, DocumentKind, EditMode};
 
 const ID: &str = "cloth-painter";

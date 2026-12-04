@@ -4,7 +4,9 @@
 //! ⚠ Built with `AppState::from_prefs` and a clothing project in a scratch folder, whose garments are real models and textures
 //! from the corpus, as the dressed ped's other cases are (`the_dressed_ped`).
 
-use super::the_dressed_ped::{fitted_dropping, staged_with_levels, until, Fitted};
+use crate::state::tests::support::dressed_ped::{
+    fitted_dropping, staged_with_levels, until, Fitted,
+};
 
 /// The id of the head prop the fixture's pack holds.
 fn the_hat(f: &Fitted) -> String {

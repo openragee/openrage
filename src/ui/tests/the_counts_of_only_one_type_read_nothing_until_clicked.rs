@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use or_io::container::rpf::RpfBuilder;
 
-use super::every_context_menu_draws_from_the_registry::{find, frame, in_files, shell, Drawn};
 use crate::state::{AppState, DocPayload, DocumentId, Prefs, RpfNodeId};
+use crate::ui::tests::support::menus::{find, frame, in_files, shell, Drawn};
 
 /// An unencrypted archive holding `bytes` as `path`.
 fn archive_of(path: &str, bytes: &[u8]) -> Vec<u8> {

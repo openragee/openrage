@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use super::destructive_file_operations_ask::node_at;
 use crate::state::document::{DocumentId, RpfNodeId};
 use crate::state::prefs::EditMode;
+use crate::state::tests::support::archives::node_at;
 use crate::state::{AppState, GateOutcome, RetailEditDecision};
 
 /// An install holding a shipped `update` folder, mounted as the app mounts one.

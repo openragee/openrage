@@ -1,9 +1,9 @@
 //! The words of the project screens, and the options the Build tab and the project settings offer, as they are drawn.
 
-use super::frames_of_the_shell::{names, shows};
-use super::the_project_screens_on_screen::{a_project_shell, until};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::project_screens::{a_project_shell, until};
+use crate::ui::tests::support::shell::{names, shows};
 
 /// The names of the widgets of a frame that are a rule's code: kebab-case, as `RULES` spells them.
 fn codes_drawn(names: &[String]) -> Vec<String> {
@@ -19,7 +19,7 @@ fn codes_drawn(names: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn the_clothing_content(shell: &super::frames_of_the_shell::Shell) -> String {
+fn the_clothing_content(shell: &crate::ui::tests::support::shell::Shell) -> String {
     (shell.state.project_carried.container.modules.iter())
         .find(|m| m.kind == or_project::ModuleKind::Clothing)
         .expect("a clothing content")
@@ -52,7 +52,7 @@ fn the_rules_window_says_each_rule_in_words_and_keeps_its_code_for_the_tooltip()
     );
 
     // The rules no reason mends are listed under a header that starts closed, at the foot of a list that scrolls.
-    let bounds = |shell: &super::frames_of_the_shell::Shell, name: &str| {
+    let bounds = |shell: &crate::ui::tests::support::shell::Shell, name: &str| {
         (shell.described.iter())
             .find(|w| w.name.as_deref().is_some_and(|n| n.starts_with(name)))
             .map(|w| w.bounds)

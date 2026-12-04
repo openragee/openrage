@@ -11,18 +11,17 @@ use or_io::gta5::{CrSkeletonData, Mat34V};
 use or_renderer::LineVertex;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8, TARGET_GEN9};
 
-use super::an_edit_stays_where_it_was_made::{texts, Inspector};
-use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
-use super::the_panels_around_the_viewer_take_both_targets::{a_list, Fixture, MODEL};
-use super::the_viewport_picks_what_it_draws::{picked, ray, Held, Holder, MIDDLE_OF_THE_BONE};
-use super::viewport_basics_for_inspecting_assets::{
-    click_in_the_row, opened, the_outline_shows, the_row_shows,
-};
 use crate::render::skeleton_lines::{BONE, SELECTED};
 use crate::render::viewport::bones;
 use crate::render::viewport::pick::select_under;
 use crate::state::bone_numbers::{skeleton_of, BoneAddress, BoneEdit};
 use crate::state::prefs::{load_prefs_from, Prefs};
+use crate::state::tests::support::animation::{a_clip_over_the_rig, rigged, CLIP};
+use crate::state::tests::support::inspector::{texts, Inspector};
+use crate::state::tests::support::picking::{picked, ray, Held, Holder, MIDDLE_OF_THE_BONE};
+use crate::state::tests::support::viewer::{
+    a_list, click_in_the_row, opened, the_outline_shows, the_row_shows, Fixture, MODEL,
+};
 use crate::state::Workspace;
 use crate::state::{AppState, DictPart, DocPayload, DocumentId, SelectionKey};
 use crate::ui::panels::viewport::layout::overlay_text;

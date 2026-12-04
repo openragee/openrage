@@ -513,7 +513,7 @@ fn a_drag_of_a_handle_draws_the_picked_entity_under_the_pointer_and_is_one_step_
 #[test]
 fn the_key_of_delete_pressed_while_gta_vis_view_holds_the_keyboard_takes_out_what_is_selected() {
     use super::keys::{frame, showing, OVER_THE_VIEW};
-    use crate::state::the_world_screen_has_a_manipulator::{button, key, moved};
+    use crate::state::tests::support::world::{button, key, moved};
 
     let _serial = crate::ui::theme::serial();
     let _english = crate::i18n::pin("en");
@@ -806,7 +806,7 @@ fn what_is_selected_is_changed_and_taken_out_only_where_its_maps_document_holds_
 fn a_handle_dragged_with_the_pointer_over_gta_vis_view_draws_the_entity_under_it_and_is_one_step_at_release(
 ) {
     use super::keys::{frame, showing};
-    use crate::state::the_world_screen_has_a_manipulator::{button, moved};
+    use crate::state::tests::support::world::{button, moved};
 
     let _serial = crate::ui::theme::serial();
     let _english = crate::i18n::pin("en");

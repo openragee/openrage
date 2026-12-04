@@ -6,8 +6,8 @@ use std::sync::Arc;
 use or_io::awc::AwcChunkKind;
 use or_io::container::rpf::{write_rpf9_resource, Rpf9Form};
 
-use super::an_awc_stream_opens_its_animation::{adat, stored_set};
-use super::opening_an_rpf9_archive::settle;
+use crate::state::tests::support::audio::{adat, stored_set};
+use crate::state::tests::support::rpf9::settle;
 use crate::state::*;
 
 fn chunk(state: &mut AppState, doc: DocumentId) -> Vec<u8> {

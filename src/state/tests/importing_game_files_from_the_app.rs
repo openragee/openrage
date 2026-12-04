@@ -4,112 +4,19 @@
 //! ⚠ Built with `AppState::from_prefs` and a project in a scratch folder: no install, no keys, and a
 //! worker for each import, scan and cook that a case waits on.
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::Path;
 
-use or_io::codec::texture::GrcTextureFormat;
-use or_io::decl::File;
-use or_io::gta5::gen8::GrcTexture;
-use or_io::gta5::PgDictionary;
-use or_project::{Container, Output, Project};
 use or_source::asset::{folder_name, AssetManifest, How};
 use or_source::game_import::Verdict;
 use or_source::textures;
-use or_title::Game;
 
-use super::every_add_lands_where_the_tree_shows_it::opened as open_folder;
-use super::nested_archives_survive_a_save::archive;
-use super::opening_a_ydd::{finish_load, node_at};
-use crate::state::workbench::{AssetRow, AssetState};
+use crate::state::tests::support::archives::{archive, opened as open_folder};
+use crate::state::tests::support::imports::{imported, project, row, until, write, ytd};
+use crate::state::tests::support::resources::{finish_load, node_at};
+use crate::state::workbench::AssetState;
 use crate::state::Workspace;
-use crate::state::{AppState, Prefs};
 
-pub(in crate::state) fn write(path: &Path, body: &[u8]) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-}
-
-/// A Legacy texture dictionary of one block-compressed texture, whose pixels `shade` decides.
-pub(in crate::state) fn ytd(name: &str, shade: u8) -> Vec<u8> {
-    let format = GrcTextureFormat::DXT1;
-    let texture = GrcTexture {
-        name: name.into(),
-        width: 16,
-        height: 16,
-        depth: 1,
-        mip_count: 1,
-        mip_stride: u16::try_from(format.gen8_mip_stride(16)).unwrap(),
-        format: format.to_raw_format(),
-        backing_store: vec![shade; format.total_size(16, 16, 1) as usize],
-        ..Default::default()
-    };
-    PgDictionary {
-        codes: vec![or_io::string_hash(name.as_bytes())],
-        entries: vec![Some(Box::new(texture))],
-        ..Default::default()
-    }
-    .to_bytes()
-    .unwrap()
-}
-
-/// An empty project in `dir/police_pack`, opened in a state, and the folder it is in.
-pub(in crate::state) fn project(dir: &Path) -> (AppState, PathBuf) {
-    let folder = dir.join("police_pack");
-    std::fs::create_dir_all(&folder).unwrap();
-    let mut container = Container::default();
-    container
-        .outputs
-        .push(Output::fivem_resource("fivem", "police_pack", &["files"]));
-    let file = folder.join("police_pack.openrage-proj");
-    Project::create(&file, &container, &[]).expect("a new project");
-    let mut state = AppState::from_prefs(Prefs::default());
-    state.documents.clear();
-    state.active_document = None;
-    state.load_project_from(file);
-    until(&mut state, "the first scan", |s| s.workbench.is_scanned());
-    (state, folder)
-}
-
-pub(in crate::state) fn until(state: &mut AppState, what: &str, done: impl Fn(&AppState) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        state.poll_workbench();
-        if done(state) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-/// Polls until the import that was started has ended and left its report.
-pub(in crate::state) fn imported(state: &mut AppState) {
-    until(state, "the import", |s| {
-        !s.workbench.imports.is_running() && s.workbench.imports.report().is_some()
-    });
-}
-
-pub(in crate::state) fn row<'a>(state: &'a AppState, name: &str) -> &'a AssetRow {
-    state
-        .workbench
-        .rows()
-        .iter()
-        .find(|row| row.name == name)
-        .unwrap_or_else(|| panic!("no asset named {name}: {:?}", state.workbench.rows()))
-}
-
-pub(in crate::state) fn sources_of(folder: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(folder.join("sources"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-pub(in crate::state) fn manifest_of(folder: &Path) -> AssetManifest {
+fn manifest_of(folder: &Path) -> AssetManifest {
     let text = std::fs::read_to_string(folder.join("asset.json")).expect("an asset.json");
     AssetManifest::parse(&text).expect("a manifest")
 }
@@ -151,22 +58,6 @@ fn an_archive_entry_is_imported_with_its_archive_path_and_the_archive_is_not_tou
         "an archive outside the game is not the game's: {:?}",
         manifest.origin
     );
-}
-
-/// A project, and an install mounted as Legacy at `dir/GTAV` that holds `x64/pack.rpf` of `a.ytd`.
-pub(in crate::state) fn project_and_install(dir: &Path) -> (AppState, PathBuf, PathBuf) {
-    let (mut state, folder) = project(dir);
-    let install = dir.join("GTAV");
-    write(
-        &install.join("x64/pack.rpf"),
-        &archive(&[("a.ytd", &ytd("road", 3))]),
-    );
-    state
-        .prefs
-        .game_paths
-        .set(Game::GtaVLegacy, Some(install.clone()));
-    state.prefs.active_game = Some(Game::GtaVLegacy);
-    (state, folder, install)
 }
 
 #[test]

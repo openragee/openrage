@@ -5,11 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::the_files_view_in_the_centre::{
-    accessible, click, click_with, find, frame, leaf_of, listed, settled,
-};
 use crate::state::jobs::JobKind;
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::files_view::{
+    accessible, click, click_with, find, frame, leaf_of, listed, settled,
+};
 use crate::state::{AppState, EditMode, Game, Prefs};
 
 const DEADLINE: Duration = Duration::from_secs(60);

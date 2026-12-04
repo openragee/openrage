@@ -1,55 +1,11 @@
 //! Every edit undoes in the document it was made in: undone, the document is what it opened as, and another is untouched.
 
-use std::sync::Arc;
-
 use egui::epaint::ClippedShape;
-use or_io::container::resource::Rsc7;
 use or_io::desc::ScalarValue;
 
-use super::nested_archives_survive_a_save::save;
-use crate::state::{AppState, DocPayload, Document, DocumentId, EditHistory, ResourceImage};
-
-/// A Legacy drawable whose resource image is all zeros, at `path`.
-pub(in crate::state) fn drawable(state: &mut AppState, path: &str) -> DocumentId {
-    let format = or_io::gta5::formats::format("ydr").expect(".ydr is declared");
-    let version = or_io::container::resource::ResourceType::Ydr
-        .read_versions()
-        .into_iter()
-        .find(|v| format.target_of_version(*v) == Ok(or_io::Generation::Gen8))
-        .expect("a Legacy .ydr version");
-    let seal = Rsc7::invent_single_chunk_seal(version, 0x4000).expect("a seal");
-    let data = vec![0; seal.total_size() as usize];
-    let image = ResourceImage {
-        virtual_size: data.len(),
-        data,
-        seal,
-    };
-    let id = state.alloc_doc_id();
-    let payload = DocPayload::Resource(or_io::Asset::Drawable(Default::default()));
-    let doc = Document::new(id, Some(path.into()), payload).with_resource(Some(Arc::new(image)));
-    state.documents.push(doc);
-    state.active_document = Some(id);
-    id
-}
-
-/// The `n`th field of `doc`'s described grid that takes a float, with its label.
-pub(in crate::state) fn float_field(
-    state: &AppState,
-    doc: DocumentId,
-    n: usize,
-) -> (String, or_editor::Edit) {
-    let doc = state.document(doc).expect("open");
-    let (pack, root) = crate::state::described_root(doc).expect("a drawable is described");
-    let image = doc.resource.as_ref().expect("an image");
-    let summary = or_editor::Summary::of(&pack, &root, image.view(), 0).expect("a summary");
-    summary
-        .rows
-        .iter()
-        .filter_map(|row| Some((row.label.clone(), row.edit?)))
-        .filter(|(_, edit)| matches!(edit.kind, or_editor::EditKind::F32))
-        .nth(n)
-        .expect("the grid offers that many floats")
-}
+use crate::state::tests::support::archives::save;
+use crate::state::tests::support::resources::{drawable, float_field};
+use crate::state::{AppState, DocumentId, EditHistory};
 
 fn history(state: &AppState, doc: DocumentId) -> &EditHistory {
     &state.document(doc).expect("open").history

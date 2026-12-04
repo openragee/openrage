@@ -10,7 +10,7 @@ use or_io::gta5::gen8::GrcInstanceData;
 use or_io::Asset;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8};
 
-use super::an_edit_stays_where_it_was_made::{open, texts, Inspector};
+use crate::state::tests::support::inspector::{open, texts, Inspector};
 use crate::state::{AppState, DictPart, DocPayload, Document, DocumentId, SelectionKey};
 use crate::ui::panels::inspector::{self, InspectorUiState};
 

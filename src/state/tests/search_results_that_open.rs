@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 use or_io::container::rpf::BodyForm;
 use or_io::container::NoOpCryptoProvider;
 
-use super::nested_archives_survive_a_save::archive;
 use crate::state::document::{DocumentId, RpfNodeId};
 use crate::state::extract_job::TypeFilter;
 use crate::state::navigation::{resolve_path, Arrival, Resolved};
 use crate::state::search_session::{SearchMode, SearchRequest};
+use crate::state::tests::support::archives::archive;
 use crate::state::Workspace;
 use crate::state::{AppState, DocPayload, DocumentKind, Game, Prefs};
 use crate::ui::panels::search::RESULTS;

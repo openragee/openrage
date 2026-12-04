@@ -5,13 +5,13 @@
 use egui::epaint::ClippedShape;
 use egui::Shape;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_front_door_on_screen::a_first_launch;
-use super::the_project_screens_on_screen::{a_project_shell, until};
 use crate::state::front_door::{NewProject, Step, Template};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::front_door::a_first_launch;
+use crate::ui::tests::support::project_screens::{a_project_shell, until};
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 
@@ -183,7 +183,7 @@ fn the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at
     drop(shell);
     // The Weapons screen, with no weapon picked and with one that has components.
     let weapons_dir = tempfile::tempdir().unwrap();
-    let mut weapons = super::the_weapons_screen_on_screen::a_weapons_shell(weapons_dir.path());
+    let mut weapons = crate::ui::tests::support::task_screens::a_weapons_shell(weapons_dir.path());
     screens.push((
         "the Weapons screen",
         drawn_in(&mut weapons, "en"),
@@ -203,7 +203,7 @@ fn the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at
     drop(weapons);
     // The Map screen, with nothing picked, with an entity picked (the Selection is its widest column of fields) and with an archetype.
     let maps_dir = tempfile::tempdir().unwrap();
-    let mut maps = super::the_maps_screen_on_screen::a_maps_shell(maps_dir.path());
+    let mut maps = crate::ui::tests::support::task_screens::a_maps_shell(maps_dir.path());
     screens.push((
         "the Map screen",
         drawn_in(&mut maps, "en"),
@@ -239,7 +239,7 @@ fn the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at
     // The Particle screen, with a pack of one file and the arrangement for a project, and the pack with nothing in it.
     let particles_dir = tempfile::tempdir().unwrap();
     let mut particles =
-        super::the_particle_screen_on_screen::a_particles_shell(particles_dir.path());
+        crate::ui::tests::support::task_screens::a_particles_shell(particles_dir.path());
     screens.push((
         "the Particle screen",
         drawn_in(&mut particles, "en"),
@@ -250,7 +250,7 @@ fn the_french_screens_clip_break_and_overflow_nothing_the_english_ones_do_not_at
     let mut empty = a_first_launch();
     empty
         .state
-        .load_project_from(super::the_front_door_on_screen::a_project(
+        .load_project_from(crate::ui::tests::support::front_door::a_project(
             empty_dir.path(),
             "sparks",
             Template::Particles,

@@ -13,8 +13,8 @@ use or_project::{Container, Module, Output};
 use super::super::builds::Builds;
 use super::super::findings::collect;
 use super::{read, Ask};
-use crate::state::a_plugin_asks_before_it_runs::built_sample;
 use crate::state::plugins::{Consent, InstalledPlugin};
+use crate::state::tests::support::plugins::built_sample;
 use crate::state::AppState;
 
 const WANTS: [Capability; 3] = [

@@ -388,7 +388,7 @@ mod tests {
     use crate::state::ThemeChoice;
     use crate::ui::commands::Action;
     use crate::ui::panels::settings::SettingsCategory;
-    use crate::ui::tests::frames_of_the_shell::{key, Shell};
+    use crate::ui::tests::support::shell::{key, Shell};
 
     /// The page asked for a key for `action`, and `pressed` pressed; the frame after it is the one read.
     fn capture(shell: &mut Shell, action: Action, pressed: egui::Key) {

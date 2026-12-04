@@ -4,116 +4,18 @@
 //! ⚠ Built with no window and no game: the install is the one `or-world-gta5` builds by hand for the conformance kit, and the
 //! project is made from the Maps template in a scratch folder.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use glam::Vec3;
-use or_maps::changes::{source_changes, EntityChange, SourceChanges};
+use or_maps::changes::EntityChange;
 
-use super::the_map_screen_holds_a_session::{said, save, sources};
-use super::the_wardrobe_workspace::bare;
-use crate::state::front_door::{NewProject, Template};
-use crate::state::workbench::pose_of_picked;
-use crate::state::world_session::tests::{
-    answered, at_rest, over_the_child, seen_at, Device, CHILD_MIDDLE,
+use crate::state::tests::support::maps::{save, sources};
+use crate::state::tests::support::world::{
+    changes, click, errors, pack, places, rested, session, stands_at, undo, world,
 };
-use crate::state::world_session::{ray_through, Picking, Selection, WorldSession};
-use crate::state::Workspace;
-use crate::state::{AppState, ToastType};
+use crate::state::workbench::pose_of_picked;
+use crate::state::world_session::tests::{answered, seen_at, CHILD_MIDDLE};
+use crate::state::world_session::Picking;
+use crate::state::AppState;
 use crate::ui::commands::{self, Action};
-use or_world::pick::Picked;
-
-const ASPECT: f32 = 4.0 / 3.0;
-
-/// The app with the hand-built install's world open and at rest over the first child, on the World screen; with a project of one empty maps content where `with_project`.
-pub(in crate::state) fn world(
-    dir: &Path,
-    with_project: bool,
-) -> (AppState, [tempfile::TempDir; 2]) {
-    let project = with_project.then(|| {
-        let mut draft = NewProject::new(Template::Maps, dir.to_path_buf());
-        draft.set_name("city".into());
-        draft.create().expect("the template makes a project").file
-    });
-    world_over(project)
-}
-
-/// [`world`], over the project at `project` where one is given.
-pub(in crate::state) fn world_over(project: Option<PathBuf>) -> (AppState, [tempfile::TempDir; 2]) {
-    let (session, key, folders) = over_the_child();
-    let mut state = bare();
-    if let Some(project) = project {
-        state.load_project_from(project);
-    }
-    (state.prefs.game_paths).set(key.game, Some(key.install.clone()));
-    state.prefs.active_game = Some(key.game);
-    state.world.hold(Box::new(session));
-    state.active_workspace = Workspace::World;
-    (state, folders)
-}
-
-pub(in crate::state) fn session(state: &mut AppState) -> &mut dyn WorldSession {
-    state.world.session().expect("the session is held")
-}
-
-/// The session at rest with its camera where it stands, and what it then hands a frame.
-pub(in crate::state) fn rested(state: &mut AppState) -> Arc<Selection> {
-    let eye = session(state).camera().position;
-    at_rest(session(state), eye, &mut Device::default())
-}
-
-/// Click what the view shows at `point` of the world, and what the session answers.
-pub(in crate::state) fn click(state: &mut AppState, point: Vec3) -> Arc<Picked> {
-    rested(state);
-    let session = session(state);
-    let (across, down) = seen_at(session, ASPECT, point);
-    let ray = ray_through(&session.camera(), ASPECT, across, down).expect("a view");
-    session.click(ray);
-    match answered(session) {
-        Picking::Picked(picked) => picked,
-        other => panic!("nothing was picked at {point}: {other:?}"),
-    }
-}
-
-/// Where each instance of `selection` stands.
-pub(in crate::state) fn places(selection: &Selection) -> Vec<Vec3> {
-    let instances = &selection.instances;
-    (0..instances.len())
-        .filter_map(|at| instances.position(at))
-        .collect()
-}
-
-pub(in crate::state) fn stands_at(selection: &Selection, at: Vec3) -> bool {
-    places(selection)
-        .iter()
-        .any(|place| place.distance(at) < 1e-3)
-}
-
-pub(in crate::state) fn errors(state: &AppState) -> Vec<String> {
-    said(state, ToastType::Error)
-}
-
-/// The folder of the project's maps content.
-pub(in crate::state) fn pack(state: &AppState) -> PathBuf {
-    let project = state.project_path.as_ref().expect("a project is open");
-    let stated = or_maps::store::Project::of(project, state.project_carried.container.clone());
-    stated
-        .expect("a maps content")
-        .folder()
-        .expect("its folder")
-}
-
-/// What the source `name` of the pack changed of the game's file it was made of.
-pub(in crate::state) fn changes(state: &AppState, name: &str) -> or_maps::changes::MapChanges {
-    match source_changes(&pack(state).join(name)).expect("the source compares") {
-        SourceChanges::Map(changes) => changes,
-        SourceChanges::Types(_) => panic!("{name} is a map file"),
-    }
-}
-
-pub(in crate::state) fn undo(state: &mut AppState) {
-    commands::run_action(state, &egui::Context::default(), Action::Undo);
-}
 
 #[test]
 fn a_turn_typed_again_and_again_is_drawn_as_typed_and_written_as_a_turn_alone() {

@@ -9,14 +9,13 @@ use std::path::Path;
 use or_wardrobe::edit::Edit;
 use or_wardrobe::query::SavedQuery;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_wardrobe_list_ergonomics_on_screen::{
-    id_at, idle, read, rows, run, type_into, with_jackets,
-};
-use super::the_wardrobe_operations_on_screen::{click_on, garments, until};
 use crate::platform::file_dialogs;
 use crate::ui::commands::Action;
 use crate::ui::panels::wardrobe::WardrobeUi;
+use crate::ui::tests::support::shell::{names, shows, Shell};
+use crate::ui::tests::support::wardrobe::{
+    click_on, garments, id_at, idle, read, rows, run, type_into, until, with_jackets,
+};
 use crate::ui::theme;
 
 /// Put `text` in the filter of the Wardrobe, as typing it would leave it.
@@ -266,7 +265,7 @@ fn a_garment_is_credited_in_the_asset_json_of_its_sources() {
     type_into(&mut shell, "Author of the sources", "Jane Doe");
     type_into(&mut shell, "Licence of the sources", "CC-BY-4.0");
     // Nothing is stated yet, so there is nothing to remove; and what Undo does not cover is said above the buttons.
-    let button = |shell: &super::frames_of_the_shell::Shell, name: &str| {
+    let button = |shell: &crate::ui::tests::support::shell::Shell, name: &str| {
         (shell.described.iter())
             .find(|w| w.name.as_deref() == Some(name))
             .cloned()
@@ -278,21 +277,23 @@ fn a_garment_is_credited_in_the_asset_json_of_its_sources() {
     until(&mut shell, "the credit", idle);
 
     let folder = shell.state.wardrobe_pack().unwrap().folder.clone();
-    let credited = |shell: &super::frames_of_the_shell::Shell| -> Vec<(String, serde_json::Value)> {
-        model_sources(shell)
-            .into_iter()
-            .filter(|m| m.ends_with(".drawables.src"))
-            .filter_map(|m| {
-                let text =
-                    std::fs::read_to_string(Path::new(&folder).join(&m).join("asset.json")).ok()?;
-                let json: serde_json::Value = serde_json::from_str(&text).ok()?;
-                json.get("credit")
-                    .filter(|c| !c.is_null())
-                    .cloned()
-                    .map(|c| (m, c))
-            })
-            .collect()
-    };
+    let credited =
+        |shell: &crate::ui::tests::support::shell::Shell| -> Vec<(String, serde_json::Value)> {
+            model_sources(shell)
+                .into_iter()
+                .filter(|m| m.ends_with(".drawables.src"))
+                .filter_map(|m| {
+                    let text =
+                        std::fs::read_to_string(Path::new(&folder).join(&m).join("asset.json"))
+                            .ok()?;
+                    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+                    json.get("credit")
+                        .filter(|c| !c.is_null())
+                        .cloned()
+                        .map(|c| (m, c))
+                })
+                .collect()
+        };
     let stated = credited(&shell);
     assert_eq!(
         stated.len(),

@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use egui::accesskit::Role;
 use winit::keyboard::{Key, KeyCode, PhysicalKey};
 
-use super::nested_archives_survive_a_save::archive;
 use crate::state::document::{DocumentId, RpfNodeId};
 use crate::state::navigation::{resolve_path, Resolved};
+use crate::state::tests::support::archives::archive;
 use crate::state::{AppState, DocPayload, DocumentKind, Game, Prefs};
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;

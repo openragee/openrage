@@ -13,15 +13,15 @@ use or_maps::sample::{map_file, types_file, Archetype, Entity};
 use or_project::acceptance::{Place, Seen, Sheet, SHEET};
 use or_project::{OutputKind, Target};
 
-use super::frames_of_the_shell::{key, names, shows, Shell};
-use super::the_build_tab_on_screen::{a_files_project, a_part};
-use super::the_front_door_on_screen::{a_first_launch, click_on};
-use super::the_project_screens_on_screen::{until, write};
 use crate::state::front_door::GuideDocument;
 use crate::state::workbench::{BuiltPart, BuiltSummary, LastBuild};
 use crate::ui::commands::{self, Action};
 use crate::ui::panels::guide;
 use crate::ui::panels::project::in_game::{sentence, silent, IN_STORY_MODE, LINK, ON_A_SERVER};
+use crate::ui::tests::support::builds::{a_files_project, a_part};
+use crate::ui::tests::support::front_door::{a_first_launch, click_on};
+use crate::ui::tests::support::project_screens::{until, write};
+use crate::ui::tests::support::shell::{key, names, shows, Shell};
 
 /// The id of the build the project of these tests declares.
 const OUTPUT: &str = "fivem";

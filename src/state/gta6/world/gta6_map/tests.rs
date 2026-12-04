@@ -4,8 +4,8 @@ use or_io::gta6::map::{Aabb, InstanceList};
 
 use super::*;
 use crate::state::document::MetaDocument;
-use crate::state::opening_an_rpf9_archive::{rpf9_head, scanned, written, zlib};
 use crate::state::rpf9_scan::body_path;
+use crate::state::tests::support::rpf9::{rpf9_head, scanned, written, zlib};
 use crate::state::workbench::{Pick, PickKind};
 
 const WORD: u64 = 0x0123_4567_89AB_CDEF;

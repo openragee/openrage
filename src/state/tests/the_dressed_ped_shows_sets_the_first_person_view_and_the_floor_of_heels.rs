@@ -12,8 +12,10 @@ use or_wardrobe::dress::Sets;
 use or_wardrobe::edit::Edit;
 use or_wardrobe::Ped;
 
-use super::the_dressed_ped::{first_mesh, fitted_dropping, staged, until, Fitted};
 use crate::render::viewport::CameraInputs;
+use crate::state::tests::support::dressed_ped::{
+    first_mesh, fitted_dropping, staged, until, Fitted,
+};
 use crate::state::workbench::AlternatesEdit;
 use crate::state::AppState;
 

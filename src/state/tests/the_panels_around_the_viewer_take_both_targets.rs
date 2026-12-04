@@ -5,125 +5,18 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use or_io::codec::texture::GrcTextureFormat;
-use or_io::decl::{Gen8, Gen9, Open};
-use or_io::gta5::particle::PtxEventEmitter;
-use or_io::gta5::{
-    gen8, gen9, DrawableTarget, FragDrawable, GrmShaderGroup, GtaFragType, PgDictionary, PtxFxList,
-    RmcDrawable,
-};
+use or_io::decl::{Gen8, Gen9};
 use or_particle_model::list;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN9};
 
 use crate::state::prefs::Prefs;
 use crate::state::selection_lookup::name_hash;
+use crate::state::tests::support::viewer::{a_fragment, a_list, Fixture, MODEL};
 use crate::state::textures::{
     texture_at, texture_for_selection, textures_in, TextureListing, TextureResolution,
     TextureSource, FRAGMENT_ENTRY_HASH,
 };
 use crate::state::{capabilities, AppState, DictPart, DocPayload, DocumentId, SelectionKey};
-
-/// The code the fixture's one model is keyed by.
-pub(in crate::state) const MODEL: u32 = 0x5EED_0002;
-
-/// What a target needs a fixture to say that its other half need not.
-pub(in crate::state) trait Fixture: DrawableTarget + Clone + 'static {
-    fn texture(name: &str) -> Self::Texture;
-    fn particles(list: PtxFxList<Self>) -> DocPayload;
-    fn fragment(fragment: GtaFragType<Self>) -> DocPayload;
-}
-
-impl Fixture for Gen8 {
-    fn texture(name: &str) -> gen8::GrcTexture {
-        gen8::GrcTexture {
-            name: name.to_string(),
-            width: 16,
-            height: 8,
-            format: GrcTextureFormat::DXT5.to_raw_format(),
-            ..Default::default()
-        }
-    }
-
-    fn particles(list: PtxFxList<Self>) -> DocPayload {
-        DocPayload::Resource(or_io::Asset::Particles(list))
-    }
-
-    fn fragment(fragment: GtaFragType<Self>) -> DocPayload {
-        DocPayload::Resource(or_io::Asset::Fragment(fragment))
-    }
-}
-
-impl Fixture for Gen9 {
-    fn texture(name: &str) -> gen9::GrcTextureG9 {
-        gen9::GrcTextureG9 {
-            name: name.to_string(),
-            width: 16,
-            height: 8,
-            format: Open::new(gen9::PixelFormat::Bc3UnormSrgb),
-            ..Default::default()
-        }
-    }
-
-    fn particles(list: PtxFxList<Self>) -> DocPayload {
-        DocPayload::Resource(or_io::Asset::ParticlesGen9(list))
-    }
-
-    fn fragment(fragment: GtaFragType<Self>) -> DocPayload {
-        DocPayload::Resource(or_io::Asset::FragmentGen9(fragment))
-    }
-}
-
-/// A dictionary holding the one texture `name`.
-fn dictionary_of<T: Fixture>(name: &str) -> PgDictionary<T::Texture> {
-    PgDictionary {
-        codes: vec![or_io::hash::string_hash_str(name)],
-        entries: vec![Some(Box::new(T::texture(name)))],
-        ..Default::default()
-    }
-}
-
-/// A drawable carrying the texture `texture` in its shader group's dictionary.
-// The struct update the lint asks for does not compile: both types hold private fields.
-#[allow(clippy::field_reassign_with_default)]
-fn drawable_with<T: Fixture>(texture: &str) -> RmcDrawable<T> {
-    let mut group = GrmShaderGroup::<T>::default();
-    group.texture_dictionary = Some(Box::new(dictionary_of::<T>(texture)));
-    let mut drawable = RmcDrawable::<T>::default();
-    drawable.shader_group = Some(Box::new(group));
-    drawable
-}
-
-/// An effect firing an emitter rule and a particle rule, a texture of its own and a model carrying another.
-pub(in crate::state) fn a_list<T: Fixture>() -> PtxFxList<T> {
-    let mut fx = PtxFxList::<T>::default();
-    assert!(list::add_effect(&mut fx, "fx"));
-    assert!(list::add_emitter_rule(&mut fx, "em"));
-    assert!(list::add_particle_rule(&mut fx, "pt"));
-    if let Some(effect) = list::effect_rules_mut(&mut fx).next() {
-        effect.timeline.events.push(Some(Box::new(PtxEventEmitter {
-            emitter_rule_name: "em".into(),
-            particle_rule_name: "pt".into(),
-            ..Default::default()
-        })));
-    }
-    fx.texture_dict = Some(Box::new(dictionary_of::<T>("spark")));
-    fx.model_dict = Some(Box::new(PgDictionary {
-        codes: vec![MODEL],
-        entries: vec![Some(Box::new(drawable_with::<T>("smoke")))],
-        ..Default::default()
-    }));
-    fx
-}
-
-/// A fragment whose common drawable carries the texture `smoke`.
-// The struct update the lint asks for does not compile: both types hold private fields.
-#[allow(clippy::field_reassign_with_default)]
-pub(in crate::state) fn a_fragment<T: Fixture>() -> GtaFragType<T> {
-    let mut common = FragDrawable::<T>::default();
-    common.base = drawable_with::<T>("smoke");
-    let mut fragment = GtaFragType::<T>::default();
-    fragment.base.common_drawable = Some(Box::new(common));
-    fragment
-}
 
 /// `check` run on the same particle file at each target, named by its edition.
 fn at_both_targets(mut check: impl FnMut(&str, DocPayload)) {

@@ -6,13 +6,13 @@ use or_io::decl::Gen8;
 use or_io::gta5::GtaDrawable;
 use or_test_support::{skip_corpus, Corpus};
 
-use super::an_edit_stays_where_it_was_made::open;
-use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
-use super::the_viewport_picks_what_it_draws::{a_triangle, Holder};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::skeleton_lines::build_pose_comparison;
 use crate::render::viewport::MeshCacheKey;
 use crate::state::prefs::{keep_prefs_in, load_prefs, Prefs};
+use crate::state::tests::support::animation::{a_clip_over_the_rig, rigged, CLIP};
+use crate::state::tests::support::inspector::open;
+use crate::state::tests::support::picking::{a_triangle, Holder};
 use crate::state::Workspace;
 use crate::state::{AppState, DocPayload, DocumentId, MeshSource, SkeletonSource};
 use crate::ui::panels::viewport::layout::overlay_text;
@@ -115,7 +115,7 @@ impl Settings {
     /// Every text the panel paints.
     fn words(&mut self, state: &mut AppState) -> Vec<String> {
         let shapes = self.frame(state, Vec::new()).shapes;
-        super::an_edit_stays_where_it_was_made::texts(&shapes)
+        crate::state::tests::support::inspector::texts(&shapes)
             .into_iter()
             .map(|(text, _)| text)
             .collect()

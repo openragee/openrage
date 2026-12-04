@@ -12,7 +12,6 @@
 //! the second.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use or_io::container::rpf::BodyForm;
 
@@ -20,6 +19,7 @@ use crate::state::document::{Document, DocumentId, RpfNodeId};
 use crate::state::extract_job::{ExtractStart, TypeFilter};
 use crate::state::prefs::EditMode;
 use crate::state::rpf_session::{RpfDocument, RpfEditSession};
+use crate::state::tests::support::extraction::{files_under, run_to_completion};
 use crate::state::{AppState, DocPayload, RetailEditDecision};
 
 /// An install as far as [`classify`](super::retail::classify) is concerned: a
@@ -62,42 +62,6 @@ fn state_holding_two_entries() -> (AppState, DocumentId, RpfNodeId) {
     doc.dirty = false;
     state.documents.push(doc);
     (state, doc_id, root)
-}
-
-/// Drive the per-frame tick until the worker's report has landed.
-///
-/// ⚠ Deliberately `poll_extract_job` rather than a test-only wait: the tick is
-/// where a result is supposed to arrive, so a job that finishes and never
-/// reaches it hangs here rather than passing.
-pub(in crate::state) fn run_to_completion(state: &mut AppState) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while state.bg.extract_jobs.is_running() {
-        state.poll_extract_job();
-        if Instant::now() > deadline {
-            panic!("the extraction never reported through the per-frame tick");
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
-pub(in crate::state) fn files_under(dir: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(next) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&next) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if let Ok(rel) = path.strip_prefix(dir) {
-                out.push(rel.to_string_lossy().replace('\\', "/"));
-            }
-        }
-    }
-    out.sort();
-    out
 }
 
 #[test]

@@ -17,10 +17,10 @@ use std::collections::BTreeMap;
 use egui::epaint::{ClippedShape, TextShape};
 use egui::{Color32, Rect, Rgba, Shape};
 
-use super::frames_of_the_shell::{key, Shell};
 use crate::state::{AppearancePrefs, ThemeChoice};
 use crate::ui::dock::Workspace;
 use crate::ui::panels::settings::SettingsCategory;
+use crate::ui::tests::support::shell::{key, Shell};
 use crate::ui::theme::{self, contrast, AA};
 
 /// What a graphic needs against its background.
@@ -312,7 +312,8 @@ fn painted(choice: ThemeChoice) -> Painted {
 
     // A project open: its workspaces with garments, problems and a failed file, and the questions it asks.
     let folder = tempfile::tempdir().expect("a scratch folder");
-    let mut project = super::the_project_screens_on_screen::a_project_shell(folder.path(), choice);
+    let mut project =
+        crate::ui::tests::support::project_screens::a_project_shell(folder.path(), choice);
     for workspace in [Workspace::Project, Workspace::Wardrobe] {
         project.state.active_workspace = workspace;
         pages.push((
@@ -322,7 +323,7 @@ fn painted(choice: ThemeChoice) -> Painted {
         ));
     }
     project.state.active_workspace = Workspace::Project;
-    for (title, ask) in super::the_project_screens_on_screen::the_questions(&project) {
+    for (title, ask) in crate::ui::tests::support::project_screens::the_questions(&project) {
         ask(&mut project);
         // ⚠ A question fades in, and a text mid-fade is not the colour it will be.
         for _ in 0..3 {

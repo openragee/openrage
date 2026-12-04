@@ -5,16 +5,16 @@
 //! to land: an operation that did nothing at all would pass the refusals alone.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use or_io::container::rpf::BodyForm;
 
-use super::nothing_extracts_into_an_install::files_under;
 use crate::platform::recycle_bin;
 use crate::state::delete_prompt::DeleteFrom;
 use crate::state::document::{Document, DocumentId, RpfNodeId};
 use crate::state::extract_job::{ExtractStart, TypeFilter};
 use crate::state::rpf_session::{RpfDocument, RpfEditSession};
+use crate::state::tests::support::archives::{child, node_at, session};
+use crate::state::tests::support::extraction::files_under;
 use crate::state::{AppState, DocPayload};
 
 /// A folder holding `files`, opened as Open Folder opens one.
@@ -78,37 +78,6 @@ fn archive_of(files: &[(&str, &[u8])]) -> (AppState, DocumentId, RpfNodeId) {
     doc.dirty = false;
     state.documents.push(doc);
     (state, doc_id, root)
-}
-
-fn session(state: &AppState, doc: DocumentId) -> &RpfEditSession {
-    match &state.document(doc).expect("the document").payload {
-        DocPayload::Rpf(rpf) => &rpf.session,
-        _ => panic!("an archive tree"),
-    }
-}
-
-fn child(state: &AppState, doc: DocumentId, folder: RpfNodeId, name: &str) -> Option<RpfNodeId> {
-    let session = session(state, doc);
-    session
-        .children_of(folder)
-        .into_iter()
-        .find(|&id| session.node(id).is_some_and(|n| n.name == name))
-}
-
-/// The row at `path`, each folder on the way scanned as the tree scans it.
-pub(in crate::state) fn node_at(state: &mut AppState, doc: DocumentId, path: &str) -> RpfNodeId {
-    let mut node = session(state, doc).root_id();
-    for name in path.split('/') {
-        state.request_expand(doc, node);
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while state.bg.expander.is_in_flight(doc, node) {
-            state.poll_expansions();
-            assert!(Instant::now() < deadline, "the tree's scan never finished");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        node = child(state, doc, node, name).unwrap_or_else(|| panic!("the tree has no {name}"));
-    }
-    node
 }
 
 fn read(path: &Path) -> Vec<u8> {

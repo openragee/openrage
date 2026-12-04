@@ -22,7 +22,7 @@ mod tests {
     use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
     use super::*;
-    use crate::state::opening_a_ydd::{finish_load, node_at, with_keys};
+    use crate::state::tests::support::resources::{finish_load, node_at, with_keys};
     use crate::state::{DocumentKind, LoadingState};
 
     /// The owner's report: this file, read through the tree, did not open.

@@ -9,8 +9,8 @@ use or_io::container::rpf::{Gta6Context, Gta6Entry, NameResolver, Rpf9Form};
 use or_io::gta6::hash::name_hash64;
 
 use super::*;
-use crate::state::opening_an_rpf9_archive::{headerless_rbm, said};
 use crate::state::rpf_session::RpfDocument;
+use crate::state::tests::support::rpf9::{headerless_rbm, said};
 use crate::state::{Document, ToastType};
 
 const REGISTRY_ID: u64 = 0xDEAD_BEEF_0200_0000;

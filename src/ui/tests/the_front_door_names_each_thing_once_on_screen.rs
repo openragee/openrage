@@ -3,10 +3,10 @@
 //!
 //! Read through AccessKit and the painted shapes of whole frames of the shell, in the smallest window the editor has and the default one.
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_front_door_on_screen::{a_first_launch, a_project};
 use crate::state::front_door::Template;
 use crate::state::ThemeChoice;
+use crate::ui::tests::support::front_door::{a_first_launch, a_project};
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 const SIZES: [(u32, u32); 2] = [SMALLEST, (1600, 900)];

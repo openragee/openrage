@@ -4,16 +4,13 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::a_change_on_disk_keeps_the_undo_steps_beside_it::{a_folder, marked};
-use super::copy_cut_and_paste::{forget_offered, names_under};
-use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::nested_archives_survive_a_save::{archive, errors, save};
-use super::opening_a_ydd::node_at;
-use super::the_files_view_in_the_centre::{accessible, frame};
-use super::two_readers_of_one_archive_across_a_save::install;
-use super::undo_from_files_acts_on_what_files_shows::name_of;
 use crate::platform::{clipboard::fake, recycle_bin};
 use crate::state::prefs::EditMode;
+use crate::state::tests::support::archives::{archive, errors, install, name_of, opened, save};
+use crate::state::tests::support::files_view::{
+    a_folder, accessible, forget_offered, frame, marked, names_under,
+};
+use crate::state::tests::support::resources::node_at;
 use crate::state::{AppState, DocPayload, DocumentId, EditHistory, RetailEditDecision, RpfNodeId};
 use crate::ui::commands;
 

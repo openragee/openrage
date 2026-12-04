@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use or_io::meta::Value;
 use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 
-use super::opening_a_ydd::{finish_load, node_at, with_keys};
+use crate::state::tests::support::resources::{finish_load, node_at, with_keys};
 use crate::state::Workspace;
 use crate::state::{AppState, DocPayload, DocumentId, DocumentKind};
 

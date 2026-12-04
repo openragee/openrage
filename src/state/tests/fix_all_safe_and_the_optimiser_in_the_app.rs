@@ -5,45 +5,16 @@
 
 use std::path::{Path, PathBuf};
 
-use or_io::authoring::TextureBuildOptions;
-use or_io::codec::texture::{GrcTextureFormat, RgbaImage};
 use or_io::decl::File;
-use or_io::gta5::gen8::GrcTexture;
-use or_io::gta5::texture_dict::gen8::PROCESSED;
 use or_io::gta5::PgDictionary;
 use or_source::game_import::{decompile, Facts};
 use or_wardrobe::{Component, Garment, Ped, Slot, Variation, Wardrobe};
 
-use super::the_wardrobe_workspace::{opened, until};
+use crate::state::tests::support::resources::ytd;
+use crate::state::tests::support::wardrobe::{opened, until};
 use crate::state::workbench::{Cut, Draft, Question};
 use crate::state::AppState;
 use crate::ui::commands::{self, Action};
-
-/// A `.ytd` of one texture of `width` by `height` that stores one mip.
-pub(in crate::state) fn ytd(name: &str, width: u32, height: u32) -> Vec<u8> {
-    let mut image = RgbaImage::new(width, height);
-    for y in 0..height {
-        for x in 0..width {
-            image.set_pixel(x, y, [(x * 3 % 256) as u8, (y * 5 % 256) as u8, 90, 255]);
-        }
-    }
-    let mut texture = GrcTexture {
-        name: name.to_string(),
-        resource_type_and_conversion_flags: PROCESSED,
-        ..Default::default()
-    };
-    let options = TextureBuildOptions {
-        mip_levels: Some(1),
-        allow_npot: true,
-        ..TextureBuildOptions::default()
-    };
-    texture
-        .set_pixels(GrcTextureFormat::DXT1, &image, &options)
-        .unwrap();
-    let mut dictionary = PgDictionary::<GrcTexture>::default();
-    dictionary.insert(texture);
-    dictionary.to_bytes().unwrap()
-}
 
 /// The opened project's pack, filled with two jackets pinned at one place, the first with a texture of 100 by 60 that stores one mip.
 fn a_pack_to_fix(dir: &Path) -> (AppState, PathBuf) {

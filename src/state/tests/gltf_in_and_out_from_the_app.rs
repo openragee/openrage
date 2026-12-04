@@ -10,11 +10,11 @@ use or_interchange::gltf::{self, Container};
 use or_interchange::{report_lines, ExtractOptions, ImportOptions, LodSelection, Scene};
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8, TARGET_GEN9};
 
-use super::the_files_view_in_the_centre::{leaf_of, listed};
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::MeshCacheKey;
 use crate::state::gltf::{Asked, Export, ExportChoice};
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::files_view::{leaf_of, listed};
 use crate::state::{AppState, DocumentId, EditMode, Game, Prefs, RpfNodeId};
 
 const MANIFEST: &str = env!("CARGO_MANIFEST_DIR");

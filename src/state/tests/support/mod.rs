@@ -1,0 +1,29 @@
+//! The builders, fixtures and drivers the tests of the state share, by what they stage.
+
+pub(crate) mod animation;
+pub(crate) mod archives;
+pub(crate) mod audio;
+pub(crate) mod compare;
+pub(crate) mod convert;
+pub(crate) mod corpus;
+pub(crate) mod dressed_ped;
+pub(crate) mod extraction;
+pub(crate) mod files_view;
+pub(crate) mod imports;
+pub(crate) mod inspector;
+pub(crate) mod jobs;
+pub(crate) mod layout;
+pub(crate) mod maps;
+pub(crate) mod picking;
+pub(crate) mod plugins;
+pub(crate) mod project_history;
+pub(crate) mod projects;
+pub(crate) mod resources;
+pub(crate) mod rpf9;
+pub(crate) mod scratch;
+pub(crate) mod shards;
+pub(crate) mod ttpf;
+pub(crate) mod uses;
+pub(crate) mod viewer;
+pub(crate) mod wardrobe;
+pub(crate) mod world;

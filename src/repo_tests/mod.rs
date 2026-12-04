@@ -6,4 +6,5 @@ pub(crate) mod doc_kinds;
 pub(crate) mod doc_target_sample;
 pub(crate) mod edition_strings;
 pub(crate) mod shell_budget;
+pub(crate) mod story_imports;
 pub(crate) mod suppressions;

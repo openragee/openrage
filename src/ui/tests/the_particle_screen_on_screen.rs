@@ -5,23 +5,17 @@
 //!
 //! Read through AccessKit from whole frames of the shell, with the particle lists this file makes from the editor's own calls.
 
-use std::path::{Path, PathBuf};
-
 use or_io::decl::Hash32;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_front_door_on_screen::{a_first_launch, a_project};
-use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
 use crate::state::SelectionKey;
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;
-
-/// A `.ypt` that holds the effects `effects`, each firing one emitter rule and one particle rule of its own.
-pub(super) fn a_ypt(name: &str, effects: &[&str]) -> Vec<u8> {
-    or_particle_model::sample::list_of(name, effects)
-}
+use crate::ui::tests::support::front_door::{a_first_launch, a_project};
+use crate::ui::tests::support::project_screens::{centre_of, until};
+use crate::ui::tests::support::shell::{names, shows, Shell};
+use crate::ui::tests::support::task_screens::{a_particles_shell, EFFECTS};
 
 /// Draw frames, polling what the workers left and the loads and saves the window finishes between frames, until `done`.
 fn until_finished(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {
@@ -43,12 +37,6 @@ fn until_finished(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) 
     }
 }
 
-fn write(path: &Path, body: &[u8]) -> PathBuf {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-    path.to_path_buf()
-}
-
 /// The place of the effect `name` among the effects of a list, which is the order of the hash of the name.
 fn place_of(name: &str, all: &[&str]) -> usize {
     let mut hashes: Vec<u32> = all.iter().map(|n| Hash32::of(n).get()).collect();
@@ -57,29 +45,6 @@ fn place_of(name: &str, all: &[&str]) -> usize {
         .iter()
         .position(|h| *h == Hash32::of(name).get())
         .expect("the effect is in the list")
-}
-
-const EFFECTS: [&str; 2] = ["fx_spark", "fx_smoke"];
-
-/// A shell on a particle pack `sparks`, which holds the file `fx_test` of `EFFECTS` once the scan has read it and its source is cooked.
-pub(super) fn a_particles_shell(dir: &Path) -> Shell {
-    let file = a_project(dir, "sparks", Template::Particles);
-    let mut shell = Shell::new(crate::state::ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    let dropped = write(
-        &dir.join("drop").join("fx_test.ypt"),
-        &a_ypt("fx_test", &EFFECTS),
-    );
-    shell.state.add_particles(vec![dropped]);
-    shell.state.active_workspace = Workspace::Particle;
-    shell.settled();
-    until(&mut shell, "the effects", |s| {
-        s.state
-            .particles_pack()
-            .and_then(|p| p.read.as_ref().ok())
-            .is_some_and(|read| read.effects().len() == EFFECTS.len())
-    });
-    shell
 }
 
 #[test]

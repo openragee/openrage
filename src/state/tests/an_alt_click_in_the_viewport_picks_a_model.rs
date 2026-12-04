@@ -3,8 +3,8 @@
 
 use glam::Vec3;
 
-use super::the_viewport_picks_what_it_draws::{a_triangle, camera, Holder};
 use crate::state::prefs::Prefs;
+use crate::state::tests::support::picking::{a_triangle, camera, Holder};
 use crate::state::{AppState, DocPayload};
 use crate::ui::panels::viewport::select_on_click;
 

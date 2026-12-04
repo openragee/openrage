@@ -7,17 +7,18 @@ use std::time::{Duration, Instant};
 
 use or_interchange::Scene;
 use or_io::gta5::shaders::shader_defs::ParamRemap;
-use or_io::gta5::{gen8::GrcTexture, File as _, PgDictionary};
+use or_io::gta5::File as _;
 
-use super::converting_from_the_app::{
-    browsing, convert_from_the_menu, question_frame, question_frame_on, question_labels,
-    question_rows, written_by_the_job,
-};
-use super::every_write_asks_the_jobs_reading_it::exported;
-use super::one_place_for_background_jobs::{click as click_in_the_list, frame as the_status_bar};
-use super::the_files_view_in_the_centre::{accessible, node};
 use crate::state::convert_words;
 use crate::state::jobs::{JobKind, Outcome};
+use crate::state::tests::support::convert::{
+    a_ytd_holding, browsing, convert_from_the_menu, question_frame, question_frame_on,
+    question_labels, question_rows, written_by_the_job,
+};
+use crate::state::tests::support::files_view::{accessible, node};
+use crate::state::tests::support::jobs::{
+    click as click_in_the_list, exported, frame as the_status_bar,
+};
 use crate::state::{AppState, DocPayload, Document, Prefs};
 use crate::ui::commands::{self, Action};
 use crate::ui::panels::file_prompts::QUESTION_WIDTH;
@@ -136,26 +137,6 @@ fn cancelling_an_exports_write_stops_it_and_never_stops_an_extraction() {
         "the write did not end as stopped: {:?}",
         state.jobs.ended()
     );
-}
-
-/// A Legacy `.ytd` of one texture called `name`, whose conversion drops a few words.
-pub(in crate::state) fn a_ytd_holding(name: &str) -> PgDictionary<GrcTexture> {
-    let mut dictionary = PgDictionary::<GrcTexture>::default();
-    dictionary.insert(GrcTexture {
-        name: name.to_string(),
-        width: 4,
-        height: 4,
-        depth: 1,
-        format: u32::from_le_bytes(*b"DXT1"),
-        mip_count: 1,
-        mip_stride: 8,
-        handle_index: 3,
-        extra_flags: 1,
-        stereo_rt_mode: 2,
-        backing_store: vec![0; 128],
-        ..Default::default()
-    });
-    dictionary
 }
 
 /// A Legacy `.ytd`, `paint`, open as the only document, with nothing selected.

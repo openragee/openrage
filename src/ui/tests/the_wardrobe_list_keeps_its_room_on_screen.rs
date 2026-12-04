@@ -3,13 +3,12 @@
 //!
 //! ⚠ A frame is drawn at the editor's size unless a test says otherwise, so what clicks does so at that size and what measures the smallest window only measures.
 
-use super::frames_of_the_shell::{a_clothing_shell, names, shows, Described, Shell};
-use super::the_wardrobe_list_ergonomics_on_screen::{
-    id_at, idle, read, rows, type_into, with_jackets,
-};
-use super::the_wardrobe_operations_on_screen::{click_on, put, until};
 use crate::state::workbench::Question;
 use crate::ui::panels::wardrobe::WardrobeUi;
+use crate::ui::tests::support::shell::{a_clothing_shell, names, shows, Described, Shell};
+use crate::ui::tests::support::wardrobe::{
+    click_on, id_at, idle, put, read, rows, type_into, until, with_jackets,
+};
 use crate::ui::theme;
 
 /// The smallest window the editor is made for.

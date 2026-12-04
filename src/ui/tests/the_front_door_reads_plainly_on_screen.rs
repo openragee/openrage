@@ -3,8 +3,8 @@
 //!
 //! Read through AccessKit and the painted text of whole frames of the shell, in the smallest window the editor has and the default one.
 
-use super::frames_of_the_shell::{names, shows};
-use super::the_front_door_on_screen::a_first_launch;
+use crate::ui::tests::support::front_door::a_first_launch;
+use crate::ui::tests::support::shell::{names, shows};
 
 const SMALLEST: (u32, u32) = (1280, 720);
 

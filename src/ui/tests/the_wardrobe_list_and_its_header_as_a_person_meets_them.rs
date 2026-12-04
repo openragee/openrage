@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use egui::epaint::ClippedShape;
 
-use super::frames_of_the_shell::{a_clothing_shell, names, shows, Shell};
 use crate::state::workbench::{Fix, Place};
+use crate::ui::tests::support::shell::{a_clothing_shell, names, shows, Shell};
 use crate::ui::theme;
 
 const C: &str = "mp_m_freemode_01_mp_m_demo";
@@ -66,7 +66,7 @@ fn bounds_containing(shell: &Shell, text: &str) -> egui::Rect {
 }
 
 fn bounds_of(shell: &Shell, name: &str) -> egui::Rect {
-    let named = |w: &&super::frames_of_the_shell::Described| {
+    let named = |w: &&crate::ui::tests::support::shell::Described| {
         w.name.as_deref().is_some_and(|n| n.starts_with(name))
     };
     // A row's hover tooltip says the row's words as a label, and shows once enough frames have passed under the pointer: the row is the one that is not a label

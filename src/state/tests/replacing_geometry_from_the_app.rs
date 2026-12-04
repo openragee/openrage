@@ -13,10 +13,10 @@ use or_io::gta5::GtaDrawable;
 use or_source::models::{self, Extraction};
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8};
 
-use super::importing_game_files_from_the_app::{imported, project, row, until};
-use super::opening_a_ydd::finish_load;
 use crate::render::meshes::build_meshes_for_active_document;
 use crate::render::viewport::MeshCacheKey;
+use crate::state::tests::support::imports::{imported, project, row, until};
+use crate::state::tests::support::resources::finish_load;
 use crate::state::workbench::{AssetState, Question};
 use crate::state::AppState;
 use crate::state::Workspace;

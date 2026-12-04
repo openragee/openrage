@@ -4,8 +4,8 @@
 
 use egui::accesskit::Role;
 
-use super::frames_of_the_shell::{Described, Shell, DENSE_KEYS, HANDLES};
 use crate::state::ThemeChoice;
+use crate::ui::tests::support::shell::{Described, Shell, DENSE_KEYS, HANDLES};
 use crate::ui::theme;
 
 fn named<'a>(

@@ -6,68 +6,15 @@
 use glam::{Vec2, Vec3};
 use or_world::gizmo::{Axis, Gizmo, Handle, View};
 
-use super::the_map_screen_holds_a_session::said;
-use super::the_world_screen_edits_a_project::{
-    click, errors, pack, places, rested, session, stands_at, undo, world,
+use crate::state::tests::support::maps::said;
+use crate::state::tests::support::world::{
+    button, errors, frame, moved, pack, places, rested, screen, selected, session, stands_at, undo,
+    STOOD,
 };
-use crate::state::world_session::tests::{answered, CHILD_MIDDLE};
+use crate::state::world_session::tests::answered;
 use crate::state::{AppState, ToastType};
-use crate::ui::panels::world_viewer::draw_view;
-
-pub(in crate::state) const SIZE: Vec2 = Vec2::new(800.0, 600.0);
-/// Where the first child of the hand-built ladder stands.
-const STOOD: Vec3 = Vec3::new(150.0, 0.0, 0.0);
 /// How far a place read back through a pixel may be from the place asked for, in metres.
 const NEAR: f32 = 0.02;
-
-/// One frame of the view over the whole of a window, with `events`.
-pub(in crate::state) fn frame(ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(SIZE.x, SIZE.y),
-        )),
-        events,
-        ..Default::default()
-    };
-    let _ = ctx.run_ui(input, |ui| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| draw_view(ui, state, None));
-    });
-}
-
-pub(in crate::state) fn button(at: Vec2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: egui::pos2(at.x, at.y),
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
-pub(in crate::state) fn moved(to: Vec2) -> egui::Event {
-    egui::Event::PointerMoved(egui::pos2(to.x, to.y))
-}
-
-pub(in crate::state) fn key(key: egui::Key) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: Some(key),
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
-/// The view as the frames above draw it.
-fn screen(state: &mut AppState) -> View {
-    View {
-        view_proj: session(state).camera().view_proj(SIZE.x / SIZE.y),
-        origin: Vec2::ZERO,
-        size: SIZE,
-    }
-}
 
 /// Press at `from`, and take the pointer to `to` with the button held.
 fn press_and_drag(ctx: &egui::Context, state: &mut AppState, from: Vec2, to: Vec2) {
@@ -80,20 +27,6 @@ fn press_and_drag(ctx: &egui::Context, state: &mut AppState, from: Vec2, to: Vec
 /// The shift the session's frame draws what is picked through.
 fn shift(state: &mut AppState) -> Option<glam::Mat4> {
     session(state).feed().expect("an open world").picked_shift()
-}
-
-/// The app over the hand-built world with a project open, the first child selected and one frame drawn, with the manipulator at it.
-pub(in crate::state) fn selected(
-    dir: &std::path::Path,
-) -> (AppState, egui::Context, Gizmo, [tempfile::TempDir; 2]) {
-    let (mut state, folders) = world(dir, true);
-    let picked = click(&mut state, CHILD_MIDDLE);
-    assert_eq!(picked.position, STOOD);
-    let ctx = egui::Context::default();
-    frame(&ctx, &mut state, Vec::new());
-    let view = screen(&mut state);
-    let gizmo = state.world_gizmo(&view).expect("a manipulator at it");
-    (state, ctx, gizmo, folders)
 }
 
 /// The arrow of `gizmo` that is longest on `view`, which a pointer follows best.

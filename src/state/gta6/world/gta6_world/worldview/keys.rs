@@ -7,7 +7,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::state::prefs::Game;
-use crate::state::the_world_screen_has_a_manipulator::{key, moved, SIZE};
+use crate::state::tests::support::world::{key, moved, SIZE};
 use crate::state::AppState;
 use crate::ui::panels::world_viewer::draw_view;
 

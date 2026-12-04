@@ -8,8 +8,8 @@ use or_particle_model::list;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8};
 use winit::keyboard::{Key, KeyCode, PhysicalKey};
 
-use super::an_edit_stays_where_it_was_made::{open, texts, Inspector};
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::inspector::{open, texts, Inspector};
 use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, SelectionKey};
 use crate::ui::commands;
 use crate::ui::panels::inspector::{self, ypt_steps, InspectorUiState};

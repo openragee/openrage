@@ -4,10 +4,10 @@
 use egui::accesskit::Role;
 use or_project::OutputKind;
 
-use super::frames_of_the_shell::{key, names, shows, Shell};
-use super::the_project_screens_on_screen::{a_project_shell, until};
 use crate::state::ThemeChoice;
 use crate::ui::commands::{self, Action};
+use crate::ui::tests::support::project_screens::{a_project_shell, until};
+use crate::ui::tests::support::shell::{key, names, shows, Shell};
 use crate::ui::theme;
 
 fn open_the_window(shell: &mut Shell) {

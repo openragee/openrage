@@ -8,16 +8,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::{Described, Shell};
 use crate::diagnostics::log_buffer::{BufferLayer, LogBuffer};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::shell::{Described, Shell};
 
 mod editing;
 mod formats;
 mod installs;
 
-pub(super) type Step = Result<(), String>;
+type Step = Result<(), String>;
 
 /// What a flow that cannot run here says first, so that it is recorded as skipped and not as failed.
 const SKIP: &str = "skip: ";
@@ -54,7 +54,7 @@ fn is_glyph(c: char) -> bool {
 }
 
 /// A person at the shell, and the record of what they did.
-pub(super) struct Flow {
+struct Flow {
     pub(super) shell: Shell,
     name: &'static str,
     clicks: u32,
@@ -325,7 +325,7 @@ impl Flow {
     pub(super) fn key(&mut self, key: egui::Key) {
         self.lines.push(format!("press {key:?}"));
         self.keys += 1;
-        self.frame(vec![super::frames_of_the_shell::key(key)]);
+        self.frame(vec![crate::ui::tests::support::shell::key(key)]);
         self.settle();
     }
 
@@ -467,7 +467,7 @@ impl Flow {
 }
 
 /// Run `flow` from a first launch and keep its record.
-pub(super) fn run(name: &'static str, flow: impl FnOnce(&mut Flow) -> Step) {
+fn run(name: &'static str, flow: impl FnOnce(&mut Flow) -> Step) {
     let _serial = crate::ui::theme::serial();
     log();
     let mut at = Flow::first_launch(name);
@@ -476,7 +476,7 @@ pub(super) fn run(name: &'static str, flow: impl FnOnce(&mut Flow) -> Step) {
 }
 
 /// The first file of the shared corpus with `extension`, or the skip that says there is none.
-pub(super) fn corpus(extension: &str) -> Result<PathBuf, String> {
+fn corpus(extension: &str) -> Result<PathBuf, String> {
     use or_test_support::{shared_corpus_root, Corpus, TARGET_GEN8};
     let root = shared_corpus_root(env!("CARGO_MANIFEST_DIR"));
     (Corpus::with_root(&root, extension)
@@ -493,7 +493,7 @@ pub(super) fn corpus(extension: &str) -> Result<PathBuf, String> {
 }
 
 /// The first file with `extension` among the metadata corpus, which is staged beside the shared one.
-pub(super) fn meta_corpus(extension: &str) -> Result<PathBuf, String> {
+fn meta_corpus(extension: &str) -> Result<PathBuf, String> {
     use or_test_support::{shared_corpus_root, Corpus};
     let root = shared_corpus_root(env!("CARGO_MANIFEST_DIR"));
     let meta = root.parent().map(|p| p.join("or-meta")).unwrap_or_default();

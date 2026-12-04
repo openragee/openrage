@@ -3,7 +3,7 @@
 
 use or_io::codec::texture::{decode_level, RgbaImage};
 
-use super::opening_a_ttpf::{open, pack, save_as, written, SIDE};
+use crate::state::tests::support::ttpf::{open, pack, save_as, written, SIDE};
 use crate::state::textures::TextureSource as Source;
 use crate::state::{AppState, DocPayload};
 

@@ -1,11 +1,11 @@
 //! Settings ▸ Keyboard shortcuts as a person meets it: a preset is picked from a named control and says how many commands it
 //! changes, and a key is refused to a second command only where both are read in one place.
 
-use super::frames_of_the_shell::Shell;
 use crate::state::ThemeChoice;
 use crate::ui::commands::Action;
 use crate::ui::panels::settings::SettingsCategory;
 use crate::ui::shortcuts::{self, presets};
+use crate::ui::tests::support::shell::Shell;
 use crate::ui::theme;
 
 /// A click in the Settings window, and the frames in which what it opened settles.
@@ -125,7 +125,7 @@ fn a_preset_is_picked_from_a_named_control_and_says_how_many_commands_it_changes
 }
 
 /// The button that drops every key chosen and the preset, as the last frame drew it.
-fn restore_all(shell: &Shell) -> &super::frames_of_the_shell::Described {
+fn restore_all(shell: &Shell) -> &crate::ui::tests::support::shell::Described {
     (shell.described.iter())
         .find(|widget| {
             widget.name.as_deref() == Some("Restore all defaults")

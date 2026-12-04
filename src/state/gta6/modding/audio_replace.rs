@@ -122,7 +122,7 @@ mod tests {
     use or_media::replace::XmaMarkers;
 
     use crate::state::jobs::{JobKind, Outcome};
-    use crate::state::opening_an_awc::opened;
+    use crate::state::tests::support::audio::opened;
     use crate::state::AppState;
 
     /// Waits out the audio job, then polls the jobs once, which says how it ended.
@@ -159,7 +159,7 @@ mod tests {
         record[0x0C..0x10].copy_from_slice(&samples.to_le_bytes());
         (record[0x1C], record[0x1D]) = (0, 1);
         let data = tone(samples as usize, 13);
-        crate::state::opening_a_gta_vi_awc::gta_vi(
+        crate::state::tests::support::audio::gta_vi(
             0xFF21,
             &[(0x0C01, vec![(0x55, data), (0x76, record)])],
         )
@@ -215,7 +215,7 @@ mod tests {
             (0xA3, vec![0; 16]),
             (0xBD, marker.collect()),
         ];
-        let bytes = crate::state::opening_a_gta_vi_awc::gta_vi(0xFF21, &[(0x0E01, chunks)]);
+        let bytes = crate::state::tests::support::audio::gta_vi(0xFF21, &[(0x0E01, chunks)]);
 
         let (dir, mut state, doc, _) = opened(&bytes);
         assert!(super::asks_markers(state.awc_file(doc).expect("open"), 0));

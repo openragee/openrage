@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use or_source::sample::drawable_dictionary;
 
-use super::importing_game_files_from_the_app::{imported, project, until};
-use super::the_project_workspace::opened;
+use crate::state::tests::support::imports::{imported, project, until};
+use crate::state::tests::support::projects::opened;
 use crate::state::Workspace;
 use crate::state::{AppState, Prefs};
 

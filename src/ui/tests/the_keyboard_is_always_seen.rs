@@ -4,9 +4,9 @@
 
 use egui::{Rect, Shape};
 
-use super::frames_of_the_shell::{key, Shell};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::shell::{key, Shell};
 use crate::ui::theme;
 
 /// Tabs a window is given to come back round to where it began.

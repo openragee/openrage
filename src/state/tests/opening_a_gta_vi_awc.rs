@@ -6,106 +6,10 @@
 
 use std::path::PathBuf;
 
-use super::opening_an_awc::{opened, three_streams, PACKET};
+use crate::state::tests::support::audio::{
+    gta_vi, le, opened, opus_packets, opus_single, opus_units, three_streams, PACKET,
+};
 use crate::state::{AppState, DocumentId};
-
-/// `count` Opus packets of one 20 ms frame, each a TOC byte and nonzero bytes.
-pub(in crate::state) fn opus_packets(toc: u8, count: usize) -> Vec<Vec<u8>> {
-    (0..count)
-        .map(|i| {
-            let mut p = vec![toc];
-            p.extend((0..40 + i % 30).map(|j| (j % 200 + 1) as u8));
-            p
-        })
-        .collect()
-}
-
-/// Packets as `u16` lengths and bytes in 2,048-byte packets, and the count each holds.
-fn opus_units(packets: &[Vec<u8>]) -> (Vec<u8>, Vec<u32>) {
-    let (mut data, mut counts, mut at) = (vec![0u8; PACKET], vec![0u32], 0);
-    for p in packets {
-        if at + 2 + p.len() > PACKET {
-            data.resize(data.len() + PACKET, 0);
-            counts.push(0);
-            at = 0;
-        }
-        let base = data.len() - PACKET + at;
-        data[base..base + 2].copy_from_slice(&(p.len() as u16).to_le_bytes());
-        data[base + 2..base + 2 + p.len()].copy_from_slice(p);
-        at += 2 + p.len();
-        *counts.last_mut().expect("a packet") += 1;
-    }
-    (data, counts)
-}
-
-fn le(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-/// A stream's chunks: each a kind byte and a payload.
-type Chunks = Vec<(u8, Vec<u8>)>;
-
-/// The samples per channel a stream of `frames` Opus frames states.
-fn per_channel(frames: usize) -> u32 {
-    960 * frames as u32 - 2000
-}
-
-/// A single Opus stream's chunks: its format record, its data, and a seek table of each
-/// packet's first sample and the last frame's.
-pub(in crate::state) fn opus_single(packets: &[Vec<u8>], channels: u8, loop_point: i32) -> Chunks {
-    let (data, counts) = opus_units(packets);
-    let step = 960 * u32::from(channels);
-    let samples = per_channel(packets.len());
-    let mut record = vec![0u8; 32];
-    record[0..4].copy_from_slice(&(samples * u32::from(channels)).to_le_bytes());
-    record[4..8].copy_from_slice(&loop_point.to_le_bytes());
-    record[8..10].copy_from_slice(&48_000u16.to_le_bytes());
-    record[12..16].copy_from_slice(&samples.to_le_bytes());
-    record[0x1C] = 11;
-    record[0x1D] = channels;
-    let mut seek = Vec::new();
-    let mut before = 0;
-    for n in counts {
-        seek.push(step * before);
-        before += n;
-    }
-    seek.push(step * (before - 1));
-    vec![(0x55, data), (0x76, record), (0xA3, le(&seek))]
-}
-
-/// A container in GTA VI's layout: flag bits 0 and 5, a word when bit 6 is set, the first-chunk
-/// index, `streams + 1` words, the stream and chunk tables, then payloads on 16-byte steps.
-pub(in crate::state) fn gta_vi(flags: u16, streams: &[(u32, Chunks)]) -> Vec<u8> {
-    let mut out = b"ADAT".to_vec();
-    out.extend(1u16.to_le_bytes());
-    out.extend(flags.to_le_bytes());
-    out.extend(le(&[streams.len() as u32, 0]));
-    if flags & 0x40 != 0 {
-        out.extend(le(&[0x1230]));
-    }
-    let mut first = 0u16;
-    for (_, chunks) in streams {
-        out.extend(first.to_le_bytes());
-        first += chunks.len() as u16;
-    }
-    out.extend(le(&vec![0x0BAD_F00D; streams.len() + 1]));
-    for (id, chunks) in streams {
-        out.extend(le(&[(chunks.len() as u32) << 29 | id]));
-    }
-    let table = out.len();
-    out.resize(table + usize::from(first) * 8, 0);
-    let data_offset = out.len() as u32;
-    out[12..16].copy_from_slice(&data_offset.to_le_bytes());
-    let mut word = table;
-    for (kind, bytes) in streams.iter().flat_map(|(_, c)| c) {
-        out.resize(out.len().next_multiple_of(16), 0);
-        let raw = u64::from(*kind) << 56 | (bytes.len() as u64) << 28 | out.len() as u64;
-        out[word..word + 8].copy_from_slice(&raw.to_le_bytes());
-        word += 8;
-        out.extend_from_slice(bytes);
-    }
-    out
-}
 
 /// A multi-channel container of two mono Opus channels in one block, each stating 9,600 samples.
 fn gta_vi_multi(a: &[Vec<u8>], b: &[Vec<u8>]) -> Vec<u8> {

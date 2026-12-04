@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::state::opening_an_rpf9_archive::{
+use crate::state::tests::support::rpf9::{
     headerless_rbm, row_at, rows, rpf9_head, said, scanned, settle, written, zlib, CHANGE_SET,
 };
 use crate::state::{AppState, ToastType};

@@ -11,12 +11,10 @@ use or_io::desc::{FieldRepr, ScalarValue};
 use or_io::gta5::{DrawableTarget, RmcDrawable};
 use or_test_support::{skip_corpus, Corpus};
 
-use super::an_edit_stays_where_it_was_made::Inspector;
-use super::every_edit_undoes::drawable;
-use super::nested_archives_survive_a_save::archive;
-use super::opening_a_ydd::{finish_load, node_at};
-use super::the_inspector_leads_with_a_summary::{drawn_by, leaf, other_spellings};
 use crate::state::prefs::{keep_prefs_in, load_prefs, Game, Prefs};
+use crate::state::tests::support::archives::archive;
+use crate::state::tests::support::inspector::{drawn_by, leaf, other_spellings, Inspector};
+use crate::state::tests::support::resources::{drawable, finish_load, node_at};
 use crate::state::{AppState, CloseAnswer, DictPart, DocumentId, SelectionKey};
 use crate::ui::panels::inspector::summary_at;
 
@@ -305,12 +303,12 @@ fn found_in(state: &mut AppState, path: &Path) -> Result<Vec<String>, String> {
 }
 
 fn default_views_read_in_words(shard: usize) {
-    let all = super::viewing_never_edits::one_file_of_every_kind();
+    let all = crate::state::tests::support::corpus::one_file_of_every_kind();
     if all.is_empty() {
         skip_corpus(WHAT, "no file of a kind the app opens is staged");
         return;
     }
-    let files = super::shards::take(all, shard);
+    let files = crate::state::tests::support::shards::take(all, shard);
     if files.is_empty() {
         return;
     }
@@ -340,7 +338,7 @@ fn default_views_read_in_words(shard: usize) {
 }
 
 mod every_corpus_kind_draws_each_hash_as_a_hash_and_no_format_code_schema_path_or_stride_in_a_default_view {
-    super::super::shards::shard_tests!(super::default_views_read_in_words);
+    crate::state::tests::support::shards::shard_tests!(super::default_views_read_in_words);
 }
 
 /// Whether `token` is a path in this repository: a source file, a document or a folder of the tree.
@@ -427,12 +425,12 @@ fn worded_wrongly_in(state: &mut AppState, path: &Path) -> Result<Vec<String>, S
 }
 
 fn default_views_state_nothing_twice(shard: usize) {
-    let all = super::viewing_never_edits::one_file_of_every_kind();
+    let all = crate::state::tests::support::corpus::one_file_of_every_kind();
     if all.is_empty() {
         skip_corpus(WHAT, "no file of a kind the app opens is staged");
         return;
     }
-    let files = super::shards::take(all, shard);
+    let files = crate::state::tests::support::shards::take(all, shard);
     if files.is_empty() {
         return;
     }
@@ -462,7 +460,7 @@ fn default_views_state_nothing_twice(shard: usize) {
 }
 
 mod every_corpus_kind_states_no_row_twice_counts_one_model_in_the_singular_and_names_no_repository_path_in_a_default_view {
-    super::super::shards::shard_tests!(super::default_views_state_nothing_twice);
+    crate::state::tests::support::shards::shard_tests!(super::default_views_state_nothing_twice);
 }
 
 /// The label of a row the declared grid keeps behind Show internals, in a described drawable.
@@ -787,7 +785,7 @@ fn a_metadata_files_format_code_shows_under_show_internals_and_not_before() {
             crate::ui::panels::meta_editor::draw(ui, state)
         }))
     };
-    for path in super::viewing_never_edits::one_file_of_every_kind() {
+    for path in crate::state::tests::support::corpus::one_file_of_every_kind() {
         state.clear_error();
         state.load_file(path.clone());
         let Ok(id) = finish_load(&mut state) else {

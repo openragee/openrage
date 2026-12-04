@@ -3,7 +3,8 @@
 //! byte-identical when every edit is a body that fits its entry's chunks, else through the GTA VI
 //! writer as a rebuilt archive, which the game refuses because only its maker can sign the table.
 //! Which of the two is planned on a worker before anything is written, and then written, as a job
-//! the list shows and stops, and a question before the save dialog says it.
+//! the list shows and stops, and a question before the save dialog says it. Save of an archive of
+//! the GTA VI install instead rebuilds it in place through the install's journal (`in_place`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
@@ -270,6 +271,8 @@ pub(in crate::state::rpf) struct TreeVerbsCache {
     planned: Arc<Mutex<PlannedList>>,
     asked: Arc<Mutex<Option<Plan>>>,
     held: Arc<Mutex<Option<Plan>>>,
+    in_place: Arc<Mutex<Vec<in_place::Ended>>>,
+    in_place_asked: Arc<Mutex<Option<DocumentId>>>,
 }
 
 #[cfg(test)]
@@ -660,6 +663,17 @@ fn plan_tree_with(
     keys: &GtaViKeys,
     tick: Tick<'_>,
 ) -> Result<Planned, String> {
+    let (writer, replaced, kept) = tree_writer(source, edits, keys)?;
+    plan_save_with(source, keys, &replaced, kept, writer, OPTIMAL_CAP, tick)
+}
+
+/// The writer that rebuilds the archive at `source` with `edits` made, the bodies it replaces, and
+/// why each other edit keeps the archive from being patched in place.
+fn tree_writer(
+    source: &Path,
+    edits: &[Edit],
+    keys: &GtaViKeys,
+) -> Result<(Rpf9ArchiveWriter, Vec<Replaced>, Vec<String>), String> {
     let wanted: BTreeSet<u64> = (edits.iter())
         .filter_map(|edit| match edit {
             Edit::Replace { at, .. } | Edit::Rename { at, .. } | Edit::Remove { at, .. } => {
@@ -709,7 +723,7 @@ fn plan_tree_with(
             }
         }
     }
-    plan_save_with(source, keys, &replaced, kept, writer, OPTIMAL_CAP, tick)
+    Ok((writer, replaced, kept))
 }
 
 impl AppState {
@@ -726,7 +740,12 @@ impl AppState {
     }
 
     /// Refuse a save of a GTA VI tree into the archive it was read from, saying why; true when refused.
+    /// An archive of the GTA VI install is saved in place instead, after its question, which is
+    /// true too since nothing is written yet.
     pub(in crate::state) fn refused_gta6_tree_in_place(&mut self, doc_id: DocumentId) -> bool {
+        if self.save_gta6_tree_in_place(doc_id) {
+            return true;
+        }
         let why = match self.document(doc_id).map(|d| &d.payload) {
             Some(DocPayload::Rpf(rpf)) => refused_tree(&rpf.session),
             _ => None,
@@ -918,6 +937,7 @@ impl AppState {
     /// Show the dialog of each save planned, and say how each save of a GTA VI tree ended.
     pub(in crate::state) fn poll_tree_saves(&mut self) {
         self.ask_where_planned_saves_go();
+        self.poll_in_place_saves();
         let done: Vec<_> = {
             let mut ended = lock(&self.gta6.rpf9.tree_verbs.ended);
             // A save of another app's document is left for that app's poll, as a plan is.
@@ -1002,6 +1022,8 @@ impl AppState {
 }
 
 mod adopt;
+
+pub(crate) mod in_place;
 
 pub(crate) mod plan_job;
 

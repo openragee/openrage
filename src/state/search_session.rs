@@ -120,6 +120,8 @@ pub struct SearchSession {
     pub selection: Selection,
     /// The install the hits were found in.
     pub root: Option<PathBuf>,
+    /// The kept index of the install, which answers without reading the install again.
+    pub index: super::search_index::IndexSession,
     /// What was searched for, as the user typed it.
     asked: String,
     rx: Option<Receiver<Message>>,
@@ -142,7 +144,7 @@ impl SearchSession {
         install_root: PathBuf,
         provider: Arc<dyn RpfCryptoProvider>,
     ) {
-        self.stop();
+        self.stop_search();
         let needle = match request.needle() {
             Ok(needle) => needle,
             Err(e) => {
@@ -171,6 +173,11 @@ impl SearchSession {
     /// quietly, so a cancelled whole-install search costs what it has spent
     /// so far and nothing more.
     pub fn stop(&mut self) {
+        self.stop_search();
+        self.index.stop_build();
+    }
+
+    fn stop_search(&mut self) {
         if let Some(cancel) = self.cancel.take() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -186,7 +193,7 @@ impl SearchSession {
                 hit.path.capacity() + hit.container.capacity() + vec_bytes(&hit.offsets) + preview
             })
             .sum();
-        vec_bytes(&self.hits) + hits + self.asked.capacity()
+        vec_bytes(&self.hits) + hits + self.asked.capacity() + self.index.held_bytes()
     }
 
     pub fn asked(&self) -> &str {
@@ -195,20 +202,23 @@ impl SearchSession {
 
     /// The search in flight, as the job list draws it.
     pub fn job(&self) -> Option<RunningJob> {
-        self.is_running().then(|| RunningJob {
-            kind: JobKind::Search,
-            doing: format!("Searching the install for {}", self.asked),
-            fraction: None,
-            detail: format!(
-                "{} file(s) looked at, {} hit(s)",
-                self.progress.files_seen, self.progress.hits
-            ),
-            stopping: false,
-        })
+        self.is_running()
+            .then(|| RunningJob {
+                kind: JobKind::Search,
+                doing: format!("Searching the install for {}", self.asked),
+                fraction: None,
+                detail: format!(
+                    "{} file(s) looked at, {} hit(s)",
+                    self.progress.files_seen, self.progress.hits
+                ),
+                stopping: false,
+            })
+            .or_else(|| self.index.job())
     }
 
     /// Drain whatever the worker has produced since the last frame; `true` once, when the search has finished.
     pub fn poll(&mut self) -> bool {
+        self.index.poll();
         let mut finished = false;
         if let Some(rx) = self.rx.as_ref() {
             loop {

@@ -67,7 +67,10 @@ How a subsystem works today and what it does not do.
 - [Shader_Definition_Database.md](features/Shader_Definition_Database.md): what a material's parameters are, extracted from an install.
 - [Dlc_Pack_Creation.md](features/Dlc_Pack_Creation.md): what a DLC pack states about itself and how OpenRage writes one.
 - [GTA_VI_Builds.md](features/GTA_VI_Builds.md): what OpenRage reads, edits, saves and refuses of a GTA VI build, Xbox Series or PlayStation 5, and how far each part was checked.
+- [GTA_VI_Characters.md](features/GTA_VI_Characters.md): how a GTA VI character is put together from the outfit kits of a build's ped catalogues, drawn in the viewport, pictured and exported, and what it does not do yet.
 - [GTA_VI_Mods.md](features/GTA_VI_Mods.md): how a GTA VI mod package is made, checked, installed as patched copies, reordered and taken out, what a stopped install leaves and how the next run repairs it, and what is refused.
 - [GTA_VI_World_Viewer.md](features/GTA_VI_World_Viewer.md): how the World screen mounts a GTA VI install, streams its maps and draws them.
+- [Cutscene_Playback.md](features/Cutscene_Playback.md): how a game's cutscenes are listed and one is played, its cast on their clips and its camera cut from shot to shot.
 - [GTA_V_World_Viewer.md](features/GTA_V_World_Viewer.md): how the World screen opens a GTA V install, what its panel shows, and what it does not draw yet.
 - [GTA_VI_Script_Decompiler.md](features/GTA_VI_Script_Decompiler.md): what is read of a compiled GTA VI script, the levels and passes of the source it decompiles to, the names lists, and what cannot be recovered.
+- [Search_Index.md](features/Search_Index.md): the search index kept for an install, what it holds, how it is built and updated, and how the Search panel and `openrage-cli` ask it.

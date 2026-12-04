@@ -98,7 +98,7 @@ enum Source {
     Gta6 {
         under: String,
         only: Option<PathBuf>,
-        args: gta6::Gta6PhotoArgs,
+        args: Box<gta6::Gta6PhotoArgs>,
     },
 }
 
@@ -166,7 +166,7 @@ fn options_from(args: &[String]) -> Result<Options, String> {
         let source = Source::Gta6 {
             under,
             only,
-            args: gta6_args,
+            args: Box::new(gta6_args),
         };
         return Ok(Options { source, out, size });
     }

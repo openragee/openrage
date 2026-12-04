@@ -16,7 +16,8 @@ or-transport.workspace = true
 # The io layer, and only that: this reads formats, it never mounts an
 # install. Naming the layer rather than a facade is what keeps the DLC overlay
 # ordering out of this crate's dependency tree.
-or-io.workspace = true
+or-io = { workspace = true, features = ["meta"] }
+thiserror.workspace = true
 glam.workspace = true
 
 [features]

@@ -58,6 +58,22 @@ Get the package for your system from [the latest release](https://github.com/ope
 - You need a game you own. OpenRage ships no game file.
 - Each package has a `.sha256` checksum beside it.
 
+### Updates
+
+- **The editor checks once a day** for a newer release on GitHub and shows a banner under the menu
+  bar: Update now, Release notes, Later. Settings ▸ About turns the check off, counts pre-releases
+  in, and has Check now. The check is on by default; nothing is downloaded until you press Update
+  now.
+- **Update now** is a job in the Jobs list, with progress and Stop. It downloads this system's
+  package, refuses it if it does not match its `.sha256`, unpacks it over the install and keeps
+  each replaced file as `*.old` until the next start. Restart now then opens the new version.
+- **`openrage-cli update --check`** says the current and latest versions and the package;
+  `openrage-cli update` installs it the same way. `--pre` counts pre-releases.
+- **Only the Windows `.zip` and the Linux `.tar.gz` are replaced in place.** A `.dmg`, a `.deb`, a
+  build from source and a folder that cannot be written get the banner and the release page only.
+- **Untested against a real release:** no published release has been updated through it yet, and
+  rolling back is renaming the `*.old` files back by hand.
+
 ## Quick start
 
 1. **Open a game.** The start page lists the installs it found. Add a game folder… takes any other.
@@ -253,12 +269,13 @@ openrage-cli meta to-xml peds.ymt peds.xml
 
 | To | Commands |
 |---|---|
-| Look inside | `inspect` `describe` `search` `depends` `names` `hash` `hashes` `formats` `versions` `analyse` `archives` `bounds` `channels` `gaps` |
+| Look inside | `inspect` `describe` `search` `index` `depends` `names` `hash` `hashes` `formats` `versions` `analyse` `archives` `bounds` `channels` `gaps` |
 | Convert | `convert` `meta` `texture` `mesh` `awc` `gfx` `script` `navmesh` `deflate` |
 | Work on archives | `rpf` `bulk` `dlc` `dlc-list` |
 | Work on GTA VI | `keys` `rpf9` `rpf9-diff` `ttpf` `model` `gta6-project` `gta6-save` `gta6-mission` |
 | Build content | `project` `wardrobe` `addonped` `weapons` `maps` `particles` `source` `world` |
 | Automate | `serve` `mcp` `photo` |
+| Keep OpenRage current | `update` |
 
 - `serve` answers other programs over NDJSON ([protocol](docs/reference/CLI_Server_Protocol.md)).
 - `mcp` gives an AI agent the same as tools ([install](docs/reference/MCP_Server.md#install)).

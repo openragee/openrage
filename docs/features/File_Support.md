@@ -41,12 +41,38 @@ a refused write raises, and the app reads the copy in place of the original. Whe
 changed the archive a copy was made from, the app names the copy in a warning, in the tree and in
 Settings, and refreshing it lists what of yours it would discard before it writes. Settings ▸ Editing
 ▸ Mods overlay says whether the game will read the overlay, from the plugin and ASI loader beside its
-executable, and names what to add and where; OpenRage downloads and installs nothing, and no run of
+executable, and names what to add and where; OpenRage downloads nothing, and no run of
 the game has confirmed a verdict. View ▸ Panels ▸ Mods lists the install's mods by kind (loose
 files, a DLC pack, an ASI plugin or loader, a script mod) in a load order kept per install:
 reordering two mods that write one path changes which one the app resolves it to, and Disable and
 Enable move a mod's folder between `mods` and `mods_`. The order is not yet written into the overlay
 the game reads. A project build can write an `.oiv`, and there is no `.oiv` installer.
+
+Every write the app makes into an install is a step of the install's journal, kept under
+`.openrage/journal/` in the install with the originals it replaced or took away: an overlay copy
+and its refresh, Disable and Enable of a mod, the ASI actions below, and each finished GTA VI
+`gta6 mod install` and uninstall. Each step writes its pending record before it moves anything, so
+one a crash cut short is put back the next time the journal opens, and an undo a crash cut short is
+finished. View ▸ Panels ▸ Install history, also the Mods panel's History button, lists the steps
+newest first with Undo and Undo back to here; `openrage-cli history` and `openrage-cli undo` (with
+`--to` a step) do the same from the command line. An undo refuses, by the step's name, when the
+file in place is not the one the step put there: its size and a digest are compared, and for a
+large archive the digest covers only its first and last mebibyte. A GTA VI install step is undone
+here only when it was made over no mods, by taking every mod out; any other is listed as not
+undoable, with the list to install again.
+
+For GTA V Legacy and Enhanced the Mods panel's ASI plugins section names the ASI loader beside the
+executable (`dinput8.dll`, `xinput1_4.dll`, `version.dll`, `winmm.dll` or `dsound.dll`), told by
+whether the DLL names `.asi` files and whether it is Ultimate ASI Loader, and says when the name is
+not one the title is known to load. It reads Script Hook V's version against the executable's build
+and says whether it is made for it. Every `.asi` in the game folder and its `scripts` folder is
+listed, enabled or disabled, with Enable and Disable, which move it to and from
+`.openrage/disabled-asi/`, Remove, and Install…, which copies a chosen `.asi` in; `openrage-cli asi`
+does the same with `list`, `enable`, `disable`, `install` and `remove`. OpenRage downloads nothing.
+The journal, the ASI actions and the copy's step are covered by tests on scratch folders; the
+loader and Script Hook V verdicts were not checked against real loader files, as none is installed
+on the machine they were written on, and no run of the game confirmed them.
+
 
 ## Plugins
 
@@ -133,7 +159,17 @@ folder's view offers the scan and the name harvest.
   offers; with the viewport's Parts box unticked the carrier's own mesh is drawn. A part's material
   holds no colour map: the game computes a weapon's colour from data no model holds, so Material
   shades a part by its normal map alone.
-- **Written.** Every write goes to a new file, never over what it read. A texture pack saves with a
+- **Written.** Every write goes to a new file, never over what it read, with one exception: Save of
+  an archive's tree opened from the GTA VI install set in Settings ▸ Games edits that archive in
+  place, as a rebuilt archive, which the game loads only through OpenRage's mod loader
+  (`or-loader`), so a warning says so before the first such save and its Don't show this again
+  keeps the choice. The rebuilt archive is written beside the original as `.openrage-new`, read back
+  through the RPF9 reader, and moved into place by the install's journal, which keeps the original
+  under `.openrage/journal/` for History to put back. The same warning offers a patched copy
+  instead, as does the tree's menu in Files with Save keeping the signature (patched copy)…, which
+  is the copy flow below unchanged; an archive outside a GTA VI install still refuses Save. The
+  in-place save is covered by a hermetic test on a synthetic archive; no game has been run with an
+  archive saved in place. A texture pack saves with a
   texture replaced, and an edit to a body saves as a loose file. A texture, a geometry, an
   animation and an audio stream are replaced from a file: a texture the pack codes is coded again
   where the encoder codes its mode, and a GTA VI XMA stream with a format record of its own is

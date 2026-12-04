@@ -8,6 +8,7 @@ mod overlay;
 mod overlay_loader;
 pub mod plugins;
 mod shortcuts;
+mod updates;
 mod window;
 
 use super::question;
@@ -168,7 +169,9 @@ impl SettingsCategory {
                 "shell",
                 "explorer",
             ],
-            Self::About => &["about", "version", "license", "credits"],
+            Self::About => &[
+                "about", "version", "license", "credits", "update", "updates", "upgrade", "release",
+            ],
         }
     }
 
@@ -223,7 +226,13 @@ impl SettingsCategory {
                 tr!("Register"),
                 tr!("Undo"),
             ],
-            Self::About => vec![tr!("Copy version info")],
+            Self::About => vec![
+                tr!("Copy version info"),
+                tr!("Check for updates"),
+                tr!("Include pre-releases"),
+                tr!("Check now"),
+                tr!("Show the update"),
+            ],
         }
     }
 }
@@ -521,6 +530,7 @@ fn draw_about_page(ui: &mut egui::Ui, state: &mut AppState) {
             .small()
             .weak(),
     );
+    updates::draw_updates_section(ui, state);
 }
 
 pub fn draw_keys_prompt_modal(ctx: &egui::Context, state: &mut AppState) {

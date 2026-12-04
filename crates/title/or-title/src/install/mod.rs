@@ -7,6 +7,7 @@ pub mod gta6_files;
 pub mod gta6_weather;
 pub mod materials;
 pub mod names;
+pub mod search_index;
 pub mod shader_defs;
 pub mod shaders;
 pub mod sky;

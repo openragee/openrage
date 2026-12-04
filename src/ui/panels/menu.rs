@@ -24,6 +24,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState) {
             });
         });
     });
+    super::update_banner::draw(ui, state);
 }
 
 /// What the Build control takes at the right of the bar while a project is open, which the workspace buttons leave clear: a build's name and the longest word of its state.

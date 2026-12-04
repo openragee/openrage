@@ -343,6 +343,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         return;
     }
     gizmo::paint(&painter, state, &screen);
+    super::gta6_cutscenes::paint_cast(&painter, state, &screen);
     let line = match (building, failed) {
         (Some(done), _) => tr!(
             "Indexing the GTA VI world: {percent} %",

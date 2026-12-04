@@ -3,6 +3,8 @@
 pub(crate) mod anim;
 pub(crate) mod audio;
 pub(crate) mod bodies;
+pub(crate) mod characters;
+pub(crate) mod cutscene;
 pub(crate) mod drawable;
 pub(crate) mod install;
 pub(crate) mod modding;

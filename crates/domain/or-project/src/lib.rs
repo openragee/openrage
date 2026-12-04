@@ -12,6 +12,7 @@
 
 pub mod acceptance;
 pub mod adopt;
+pub mod asi;
 pub mod build;
 pub mod built;
 pub mod check;
@@ -25,6 +26,7 @@ pub mod gta6;
 pub mod gta6_mod;
 mod gta6_mod_engine;
 pub mod gta6_mods;
+pub mod install_journal;
 mod left_out;
 pub mod links;
 pub mod lock;

@@ -337,6 +337,14 @@ pub fn is_ped_catalogue(virtual_section: &[u8]) -> bool {
     super::map::root_type(virtual_section) == Some(CATALOGUE)
 }
 
+/// Whether a PSO body's bytes name the catalogue's class and both its lists, as the always-loaded
+/// catalogue of a build is stored; its value tree reads with [`read_tree`].
+pub fn is_pso_catalogue(body: &[u8]) -> bool {
+    let holds =
+        |hash: u32| (body.windows(4)).any(|w| w == hash.to_le_bytes() || w == hash.to_be_bytes());
+    body.starts_with(b"PSIN") && holds(CATALOGUE) && holds(ASSET_LISTS) && holds(SET_LISTS)
+}
+
 /// The ped catalogue a headerless RBM resource holds, from its two inflated sections.
 pub fn open(virtual_section: &[u8], physical: &[u8]) -> Result<PedCatalogue> {
     let root = super::map::root_type(virtual_section).unwrap_or(0);

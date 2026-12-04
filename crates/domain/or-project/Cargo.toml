@@ -16,6 +16,8 @@ serde_json.workspace = true
 # The schema of a severity and an edition, which `wardrobe.json` states.
 schemars.workspace = true
 thiserror.workspace = true
+# What the install journal says when it puts back a step a crash cut short.
+tracing.workspace = true
 # The digest of a file a kind of content looks at, which the diff of two builds compares.
 sha2.workspace = true
 # The random bytes of the stable id of a thing a kind of content keeps.

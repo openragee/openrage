@@ -449,7 +449,9 @@ fn apply_in_place_and_package_installer_share_one_transactional_store() {
     // `gta6_mods::revert` restores the unified store back to pristine.
     revert(&root).expect("reverted");
     assert_eq!(std::fs::read(root.join("test.rpf")).unwrap(), archive());
-    assert!(!root.join(".openrage").exists());
+    // Only the install journal, which recorded the package install, stays.
+    assert!(!root.join(".openrage/originals").exists());
+    assert!(!root.join(".openrage/mods.json").exists());
 }
 
 #[test]

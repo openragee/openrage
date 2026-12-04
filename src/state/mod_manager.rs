@@ -11,6 +11,7 @@ use std::sync::Arc;
 use or_title::mods::{self, InstalledMod, ModPlace, Resolution, PARKED_DIR};
 use or_title::OVERLAY_DIR;
 
+use super::install_journal::InstallHistory;
 use super::prefs::save_prefs;
 use super::{AppState, GateOutcome};
 
@@ -33,6 +34,10 @@ pub struct ModManager {
     pub mods: Vec<InstalledMod>,
     pub resolution: Resolution,
     pub pending_move: Option<PendingModMove>,
+    /// The active install's journal, read when the History panel or a step asks.
+    pub history: Option<InstallHistory>,
+    /// The active install's ASI loader, Script Hook V and plugins.
+    pub asi: Option<or_project::asi::AsiReport>,
 }
 
 /// ⚠ Each install's order is read on its own: a value `serde` cannot parse fails the whole
@@ -74,6 +79,7 @@ impl AppState {
         mods::arrange(&mut found, saved);
         self.bg.mod_manager.resolution = mods::resolve(&found);
         self.bg.mod_manager.mods = found;
+        self.bg.mod_manager.asi = Some(or_project::asi::scan(&root));
         self.bg.mod_manager.root = Some(root);
     }
 
@@ -146,11 +152,18 @@ impl AppState {
             self.show_error_toast(why);
             return;
         }
-        let moved = (pending.to.parent())
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::rename(&pending.from, &pending.to));
+        let Some(mut journal) = self.open_install_journal(&root) else {
+            return;
+        };
+        let label = if pending.enable {
+            tr!("Enable mod {name}", name = pending.name)
+        } else {
+            tr!("Disable mod {name}", name = pending.name)
+        };
+        let moved = journal.move_path(&pending.from, &pending.to, &label);
+        drop(journal);
         match moved {
-            Ok(()) => {
+            Ok(_) => {
                 let (verb, place) = if pending.enable {
                     (tr!("Enabled"), OVERLAY_DIR)
                 } else {
@@ -170,7 +183,7 @@ impl AppState {
                 to = pending.to.display()
             )),
         }
-        self.refresh_mods();
+        self.after_install_write(&root);
     }
 
     /// Why `from` cannot move to `to` now, if it cannot.

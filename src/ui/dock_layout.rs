@@ -25,7 +25,7 @@ use crate::ui::panel_registry;
 pub const LAYOUT_SCHEMA: u32 = 3;
 
 /// The revision of a workspace's default arrangement a saved one must be of: one saved before it changed starts over, and the other workspaces keep theirs.
-const REVISIONS: [(Workspace, u32); 1] = [(Workspace::World, 1)];
+const REVISIONS: [(Workspace, u32); 1] = [(Workspace::World, 2)];
 
 fn revision(ws: Workspace) -> u32 {
     (REVISIONS.iter())

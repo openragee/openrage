@@ -104,6 +104,10 @@ fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
     while let Some(folder) = folders.pop() {
         for item in std::fs::read_dir(&folder).unwrap() {
             let path = item.unwrap().path();
+            // The install journal records each install and stays, as History lists it.
+            if path.ends_with(".openrage/journal") {
+                continue;
+            }
             if path.is_dir() {
                 folders.push(path);
             } else {

@@ -54,6 +54,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut RenderB
     match view_of(state.active_document().map(|d| d.kind())) {
         View::Files => panels::hierarchy::draw_files_view(ui, state, bridge),
         View::Text => panels::text_editor::draw(ui, state),
+        View::Metadata if panels::cutscene::is_cut(state) => {
+            panels::cutscene::draw_document(ui, state, bridge)
+        }
         View::Metadata => panels::meta_editor::draw(ui, state),
         View::StringTable => panels::gxt2_table::draw(ui, state),
         View::Comparison => panels::compare::draw(ui, state),

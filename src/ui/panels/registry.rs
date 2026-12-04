@@ -154,6 +154,12 @@ state_only_panel!(
     panels::mods::draw
 );
 state_only_panel!(
+    InstallHistory,
+    ids::INSTALL_HISTORY,
+    tr_key!("Install history"),
+    panels::install_history::draw
+);
+state_only_panel!(
     ProjectContent,
     ids::PROJECT,
     tr_key!("Project"),
@@ -226,6 +232,18 @@ rendering_panel!(
     ids::WORLD,
     tr_key!("World"),
     panels::world_viewer::draw_side
+);
+state_only_panel!(
+    Gta6Cutscenes,
+    panels::gta6_cutscenes::ID,
+    tr_key!("GTA VI cutscenes"),
+    panels::gta6_cutscenes::draw
+);
+rendering_panel!(
+    Characters,
+    ids::CHARACTERS,
+    tr_key!("Characters"),
+    panels::gta6_characters::draw
 );
 state_only_panel!(
     Effects,
@@ -332,6 +350,7 @@ static STATISTICS: Statistics = Statistics;
 static DOCUMENT: Document = Document;
 static HISTORY: History = History;
 static MODS: Mods = Mods;
+static INSTALL_HISTORY: InstallHistory = InstallHistory;
 static PROJECT: ProjectContent = ProjectContent;
 static ASSETS: Assets = Assets;
 static PROBLEMS: Problems = Problems;
@@ -346,9 +365,11 @@ static MAP_PLAN: MapPlan = MapPlan;
 static MAP_SCENE: MapScene = MapScene;
 static WORLD_VIEW: WorldView = WorldView;
 static WORLD: World = World;
+static GTA6_CUTSCENES: Gta6Cutscenes = Gta6Cutscenes;
 static EFFECTS: Effects = Effects;
 static COMMANDS: Commands = Commands;
 static PLUGINS: PluginsPanel = PluginsPanel;
+static CHARACTERS: Characters = Characters;
 
 pub fn register_builtin(registry: &mut PanelRegistry) {
     registry.register(&FILES);
@@ -368,6 +389,7 @@ pub fn register_builtin(registry: &mut PanelRegistry) {
     registry.register(&DOCUMENT);
     registry.register(&HISTORY);
     registry.register(&MODS);
+    registry.register(&INSTALL_HISTORY);
     registry.register(&PROJECT);
     registry.register(&ASSETS);
     registry.register(&PROBLEMS);
@@ -382,9 +404,11 @@ pub fn register_builtin(registry: &mut PanelRegistry) {
     registry.register(&MAP_SCENE);
     registry.register(&WORLD_VIEW);
     registry.register(&WORLD);
+    registry.register(&GTA6_CUTSCENES);
     registry.register(&EFFECTS);
     registry.register(&COMMANDS);
     registry.register(&PLUGINS);
+    registry.register(&CHARACTERS);
 }
 
 pub fn builtin() -> PanelRegistry {
@@ -403,7 +427,8 @@ mod tests {
         use crate::ui::dock::{Workspace, WorkspaceDocks};
 
         // Each panel no default layout docks, with what shows it.
-        const SHOWN_BY: [(PanelId, &str); 5] = [
+        const SHOWN_BY: [(PanelId, &str); 6] = [
+            (ids::INSTALL_HISTORY, "the History button of the Mods panel"),
             (ids::FILE_PREVIEW, "the eye button of Files"),
             (ids::STATISTICS, "Help ▸ Statistics"),
             (ids::COMMAND_LOG, "Automate ▸ Command log"),

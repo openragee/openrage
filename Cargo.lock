@@ -3074,6 +3074,7 @@ dependencies = [
  "or-io",
  "or-test-support",
  "or-transport",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3108,10 +3109,13 @@ dependencies = [
  "or-world-gta5",
  "or-world-gta6",
  "or-world-registry",
+ "semver",
  "serde",
  "serde_json",
  "sha1",
+ "sha2",
  "tempfile",
+ "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
  "zip",
@@ -3381,6 +3385,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.18",
+ "tracing",
  "zip",
 ]
 
@@ -3491,6 +3496,7 @@ name = "or-title"
 version = "0.2.0"
 dependencies = [
  "dirs",
+ "flate2",
  "or-io",
  "or-media",
  "or-test-support",

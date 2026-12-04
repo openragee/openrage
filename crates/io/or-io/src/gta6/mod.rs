@@ -15,7 +15,11 @@ pub use audio::links as audio_links;
 pub use audio::radio as audio_radio;
 pub mod bcpack;
 #[cfg(feature = "meta")]
+pub mod characters;
+#[cfg(feature = "meta")]
 pub mod constellations;
+#[cfg(feature = "meta")]
+pub mod cutscene;
 pub mod dialogue;
 pub mod hash;
 pub mod headerless;

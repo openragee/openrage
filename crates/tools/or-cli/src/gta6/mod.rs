@@ -1,6 +1,8 @@
 pub(crate) mod anim;
 pub(crate) mod anim_scene;
 pub(crate) mod bound_edits;
+pub(crate) mod character;
+pub(crate) mod cutscene;
 pub(crate) mod dlc;
 pub(crate) mod dlc_inspect;
 pub(crate) mod embedded_texture;

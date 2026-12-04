@@ -4176,7 +4176,7 @@ fn captured_outer_local_uses_addr_ref_in_outer_method_and_reads_back() {
         "{text}"
     );
     assert!(
-        text.contains("ScriptDelegate local_2 = () => local_0;"),
+        text.contains("ScriptDelegate local_2 = del(() => local_0);"),
         "{text}"
     );
     reparse::agrees_source_binding(
@@ -5051,4 +5051,51 @@ fn taken_kinds_positional_fallback_keeps_trailing_bool_and_reads_back() {
     assert!(text.contains("func_000300(p0, p1, true);"), "{text}");
     reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
         .expect("positional fallback trailing bool reads back");
+}
+
+#[test]
+fn a_typed_value_stored_through_a_pointer_goes_through_a_pointer_to_its_type() {
+    use crate::reparse;
+    let ty = "type_00000000000000CD";
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Pointer),
+        (Var::Local(1), Kind::Object(ty.to_owned())),
+    ]);
+    let mut data = VarInfo::new(Width::Cells);
+    data.kind = Kind::Value {
+        ty: ty.to_owned(),
+        cells: 3,
+    };
+    h.vars.insert(Var::Local(0), data);
+    h.locals = 5;
+    let body = vec![
+        simple(Stmt::StoreBytes {
+            addr: param(0),
+            offset: 0,
+            bytes: 24,
+            value: local(0),
+        }),
+        simple(Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: param(0),
+            offset: 0,
+            value: local(1),
+        }),
+        simple(Stmt::Store {
+            kind: StoreKind::U64,
+            addr: param(0),
+            offset: 0,
+            value: local(4),
+        }),
+    ];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let text = written_in(&f, &cx);
+    assert!(text.contains(&format!("*({ty}*)p0 = local_0;")), "{text}");
+    assert!(text.contains(&format!("*({ty}*)p0 = local_1;")), "{text}");
+    // A cell of no kind is still what an untyped pointer takes.
+    assert!(text.contains("*(Cell*)p0 = local_4;"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false)
+        .expect("a store through a typed pointer reads back");
 }

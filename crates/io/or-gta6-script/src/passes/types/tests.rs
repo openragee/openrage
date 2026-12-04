@@ -1539,3 +1539,62 @@ fn wide_kind_and_arg_reads_use_signatures_slot_results_and_cell_offset_alignment
     assert_eq!(kind_of(&f, Var::Param(0)), Kind::Bool);
     assert_eq!(kind_of(&f, Var::Param(2)), Kind::F32);
 }
+
+#[test]
+fn a_local_given_a_type_the_runtime_makes_of_a_handle_is_a_system_type() {
+    let runtime = |path: &str, args: Vec<Expr>| Expr::Call {
+        callee: Callee::Builtin {
+            path: path.to_owned(),
+            ty: 3,
+            method: 1,
+        },
+        args,
+        returns: Some(1),
+    };
+    let mut f = function(vec![
+        set(0, runtime("System.Type.GetTypeFromHandle", vec![param(0)])),
+        set(1, runtime("System.Enum.GetUnderlyingType", vec![local(0)])),
+        // A member the table states no one class of types nothing.
+        set(
+            2,
+            runtime("System.Type.GetGenericArguments", vec![local(0)]),
+        ),
+    ]);
+    let names = Names::default();
+    let options = Options::baseline()
+        .with(Pass::Kinds)
+        .with(Pass::Signs)
+        .with(Pass::Runtime);
+    let cx = Context::new(&names, Project::empty(), options);
+    run_in(&mut f, &cx, &mut Stats::default());
+
+    assert_eq!(kind_of(&f, Var::Local(0)), object("System.Type"));
+    assert_eq!(kind_of(&f, Var::Local(1)), object("System.Type"));
+    assert_eq!(kind_of(&f, Var::Local(2)), Kind::Unknown);
+}
+
+#[test]
+fn an_element_kept_from_an_array_of_ints_to_be_stored_back_is_an_int() {
+    let get = |index: Expr| intrinsic("array_get_i32", vec![param(0), index], 1);
+    let put = |index: Expr, value: Expr| {
+        Stmt::Eval(intrinsic("array_set_u32", vec![param(0), index, value], 0))
+    };
+    // `temp = a[i]; a[i] = a[j]; a[j] = temp;`, then an element kept to be read as a float.
+    let mut f = function(vec![
+        set(0, get(int(1))),
+        put(int(1), get(int(2))),
+        put(int(2), as_u32(local(0))),
+        set(1, get(int(3))),
+        used(vec![as_f32(local(1))]),
+    ]);
+    let names = Names::default();
+    run_in(
+        &mut f,
+        &kinded(&names, Project::empty()),
+        &mut Stats::default(),
+    );
+
+    assert_eq!(kind_of(&f, Var::Param(0)), Kind::Array(Box::new(Kind::I32)));
+    assert_eq!(kind_of(&f, Var::Local(0)), Kind::I32);
+    assert_eq!(kind_of(&f, Var::Local(1)), Kind::F32);
+}

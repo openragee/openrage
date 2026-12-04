@@ -298,9 +298,33 @@ impl Reader<'_> {
 
     fn pass(&self, flows: &[Flow]) -> Pass {
         let mut pass = Pass::default();
+        let places = &self.project.rows.calls.places;
         for flow in flows {
             let base = self.origin(&flow.function, &flow.base);
             let at = flow.offset;
+            // ⚠ A static function handed the address of a value held in place stores into that
+            // value's field: one more type the field may hold, whatever else the base may be.
+            if let (Origin::Param(cell), Does::Store(Some(values)), true) =
+                (&flow.base, &flow.does, at != u32::MAX)
+            {
+                let row = FieldFacts {
+                    offset: at,
+                    bytes: 8,
+                    kind: Kind::Unknown,
+                };
+                let handed = places.get(&(flow.function, *cell)).into_iter().flatten();
+                let untyped = matches!(base, Val::Any);
+                for ty in handed.filter(|_| untyped) {
+                    let Some(owner) = declarer(&self.project.types, *ty, &row) else {
+                        continue;
+                    };
+                    for value in values {
+                        if let Val::Of(rhs) = self.origin(&flow.function, value) {
+                            pass.flow_held.entry((owner, at)).or_default().insert(rhs);
+                        }
+                    }
+                }
+            }
             match (base, &flow.does) {
                 (Val::None, _) => {}
                 // An array's elements are written as elements, through what no field is.

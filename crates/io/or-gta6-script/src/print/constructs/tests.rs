@@ -457,7 +457,7 @@ fn an_expression_reads_as_its_construct_only_under_its_pass() {
         (
             Expr::sugar(ExprSugar::Lambda, own),
             Pass::Lambdas,
-            "func_00ED00",
+            "del(func_00ED00)",
             "&func_00ED00",
         ),
         (
@@ -558,7 +558,7 @@ void func_000040(Cell p0)
 {
     Cell local_0 = new type_00000000000000AB();
     local_0.f_8 = p0;
-    DEMO.USE((Cell p1) => DEMO.USE(local_0.f_8, p1));
+    DEMO.USE(del((Cell p1) => DEMO.USE(local_0.f_8, p1)));
 }
 ";
     assert_eq!(bound_in(&binder(), &one), expected);
@@ -566,29 +566,29 @@ void func_000040(Cell p0)
     // A body of a few statements is a block under the statement that binds it.
     let kept = simple(store(StoreKind::U64, param(0), 0x8, param(1)));
     let few = bound_body(vec![used(vec![param(1)]), kept]);
-    let block = "    DEMO.USE((Cell p1) =>
+    let block = "    DEMO.USE(del((Cell p1) =>
     {
         DEMO.USE(p1);
         local_0.f_8 = p1;
-    });
+    }));
 ";
     let text = bound_in(&binder(), &few);
     assert!(text.ends_with(&format!("{block}}}\n")), "{text}");
 
     // ⚠ A value that names a variable of the body's own is a block too: the block declares it.
     let scratch = bound_body(vec![used(vec![param(1), address(Var::Local(3), 0)])]);
-    let block = "    DEMO.USE((Cell p1) =>
+    let block = "    DEMO.USE(del((Cell p1) =>
     {
         Cell local_3 = 0;
         DEMO.USE(p1, addr(ref local_3));
-    });
+    }));
 ";
     let text = bound_in(&binder(), &scratch);
     assert!(text.ends_with(&format!("{block}}}\n")), "{text}");
 
     // With no body at hand, and with `lambdas` off, the delegate names the function.
     let names = Names::default();
-    let named = "\n    DEMO.USE(local_0.func_000200);\n";
+    let named = "\n    DEMO.USE(del(local_0.func_000200));\n";
     let cx = Context::new(&names, Project::empty(), Options::default());
     let alone = written_in(&binder(), &cx);
     assert!(alone.contains(named), "{alone}");
@@ -619,7 +619,7 @@ fn a_lambda_keeps_its_name_where_its_body_in_place_would_read_another_object() {
     let own = simple(assign(Var::Local(0), param(1)));
     let hides = bound_body(vec![own, used(vec![local(0), field()])]);
     assert!(sited(&binder(), &hides).is_empty());
-    let named = "\n    DEMO.USE(local_0.func_000200);\n";
+    let named = "\n    DEMO.USE(del(local_0.func_000200));\n";
     assert!(bound_in(&binder(), &hides).contains(named));
 
     // ⚠ A variable assigned twice holds two objects, and the body was bound to one of them.
@@ -1474,4 +1474,169 @@ fn enumerated() -> Sugar {
         step: None,
         after: Vec::new(),
     }
+}
+
+#[test]
+fn a_delegate_of_a_method_group_or_a_lambda_is_made_with_del_and_reads_back() {
+    use crate::reparse;
+    let delegate = VmType {
+        name: "System.Delegate".to_owned(),
+        byte_size: 32,
+        id: 0x8000_0002,
+        flags: 0,
+    };
+    let own = || Expr::FunctionRef {
+        program: 0x1122_3344,
+        at: 0x200,
+    };
+    // A delegate bound to nothing and kept: no delegate type of C# takes the group as it stands.
+    let bind = builtin("System.Delegate.Ctor", vec![local(1), int(0), own()]);
+    let parts = vec![
+        assign(Var::Local(1), Expr::NewObject(delegate)),
+        Stmt::Eval(bind),
+    ];
+    let passed = Expr::sugar(ExprSugar::Lambda, own());
+    let body = vec![
+        group(Group::Delegate, parts),
+        used(vec![local(1), local(1)]),
+        used(vec![passed]),
+    ];
+    let f = function_of(head(), body);
+    let names = Names::default();
+    let cx = at(&names, Level::Source);
+    let text = written_in(&f, &cx);
+    assert!(text.contains("local_1 = del(func_000200);"), "{text}");
+    assert!(text.contains("DEMO.USE(del(func_000200));"), "{text}");
+    reparse::agrees_source(&f, &text, cx.options, false).expect("a delegate made reads back");
+    // Another function's group is another statement.
+    let other = text.replace("local_1 = del(func_000200)", "local_1 = del(func_000204)");
+    assert!(
+        reparse::agrees_source(&f, &other, cx.options, false).is_err(),
+        "{other}"
+    );
+}
+
+#[test]
+fn a_class_cast_to_one_apart_from_it_goes_through_object() {
+    use crate::ir::TypeKey;
+    use crate::project::TypeFacts;
+    let (to, base, apart) = (TypeKey(0xA1), TypeKey(0xA2), TypeKey(0xA3));
+    let mut project = Project::default();
+    let class = |base: Option<TypeKey>| TypeFacts {
+        byte_size: 16,
+        base,
+        ..TypeFacts::default()
+    };
+    project.types.insert(to, class(Some(base)));
+    project.types.insert(base, class(None));
+    project.types.insert(apart, class(None));
+    let made = |key: TypeKey| {
+        Expr::NewObject(VmType {
+            name: key.to_string(),
+            byte_size: 16,
+            id: 9,
+            flags: 0,
+        })
+    };
+    let cast = |value: Expr| {
+        Expr::sugar(
+            ExprSugar::Convert,
+            intrinsic(&format!("cast<{to}>"), vec![value]),
+        )
+    };
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let h = kinds(&[(Var::Local(0), Kind::Object(apart.to_string()))]);
+    let said = |e: Expr| {
+        let mut out = String::new();
+        Writer::in_context(&mut out, &cx, &h).expr(&e, 0)
+    };
+    assert_eq!(
+        said(cast(made(apart))),
+        format!("({to})(object)new {apart}()")
+    );
+    assert_eq!(said(cast(local(0))), format!("({to})(object)local_0"));
+    // A base converts to what derives from it, as C# has it.
+    assert_eq!(said(cast(made(base))), format!("({to})new {base}()"));
+}
+
+#[test]
+fn a_byte_of_a_field_declared_a_truth_is_read_as_the_truth() {
+    use crate::ir::TypeKey;
+    use crate::project::TypeFacts;
+    use crate::reparse;
+    let owner = TypeKey(0xAB);
+    let mut project = Project::default();
+    project.types.insert(owner, TypeFacts::default());
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 0x21,
+            bytes: 1,
+            kind: Kind::Bool,
+        }],
+    );
+    let mut h = kinds(&[(Var::Param(0), Kind::Object(owner.to_string()))]);
+    h.params = 1;
+    let flag = || load(Scalar::U8, param(0), 0x21);
+    let unset = Expr::Binary {
+        op: BinOp::Eq,
+        at: Kind::I32,
+        l: Box::new(flag()),
+        r: Box::new(int(0)),
+    };
+    let body = vec![tree::Stmt::If {
+        cond: unset,
+        then: vec![used(vec![flag()])],
+        els: Vec::new(),
+    }];
+    let f = function_of(h, body);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("if (!p0.f_21)"), "{text}");
+    assert!(!text.contains("(byte)"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("a truth read of a field reads back");
+}
+
+#[test]
+fn an_element_of_an_array_of_an_enum_is_stored_as_a_value_of_the_enum() {
+    use crate::ir::TypeKey;
+    use crate::project::TypeFacts;
+    use crate::reparse;
+    let enum_ty = TypeKey(0xE2);
+    let mut project = Project::default();
+    project.types.insert(
+        enum_ty,
+        TypeFacts {
+            byte_size: 4,
+            flags: 0x08,
+            constants: vec![5],
+            ..TypeFacts::default()
+        },
+    );
+    let element = Kind::Value {
+        ty: enum_ty.to_string(),
+        cells: 1,
+    };
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Array(Box::new(element))),
+        (Var::Param(1), Kind::U32),
+    ]);
+    h.params = 2;
+    let set = |value: Expr| {
+        simple(Stmt::Eval(intrinsic(
+            "array_set_u32",
+            vec![param(0), int(1), value],
+        )))
+    };
+    let f = function_of(h, vec![set(param(1)), set(int(0))]);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains(&format!("p0[1] = ({enum_ty})p1;")), "{text}");
+    assert!(text.contains("p0[1] = 0;"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("an enum stored into an array reads back");
 }

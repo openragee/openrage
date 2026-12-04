@@ -692,3 +692,24 @@ fn unread_of(body: Vec<tree::Stmt>, lines: &str) -> Option<String> {
         Err(other) => panic!("{other}\nin:\n{lines}"),
     }
 }
+
+#[test]
+fn a_delegate_made_with_del_reads_as_what_it_is_made_of() {
+    let one = || vec![simple(set(Var::Local(0), p(0)))];
+    // `del(x)` states `x`, as a cast does.
+    assert_eq!(source_says(one(), "    local_0 = del(p0);\n"), Ok(true));
+    assert_eq!(source_says(one(), "    local_0 = del(p1);\n"), Ok(false));
+    // A lambda under it is the lambda, alone on its line or over a block.
+    let lambda = "    local_0 = del((Cell p1) => DEMO.USE(p1));\n";
+    assert_eq!(
+        unread_of(one(), lambda).as_deref(),
+        Some("a lambda written where it is bound")
+    );
+    let block = "    local_0 = del((Cell p1) =>\n    {\n        DEMO.USE(p1);\n    });\n";
+    assert_eq!(
+        unread_of(one(), block).as_deref(),
+        Some("a lambda written where it is bound")
+    );
+    let cached = "    local_0 = Global_28 ??= del(Global_20.func_000100);\n";
+    assert_eq!(source_says(one(), cached), Ok(false));
+}

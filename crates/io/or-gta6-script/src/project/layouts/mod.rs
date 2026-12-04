@@ -122,6 +122,8 @@ pub struct Calls {
     pub fields: BTreeMap<(FunctionKey, u32), BTreeSet<(TypeKey, u32)>>,
     /// Each parameter cell handed on whole to a parameter cell of another call.
     pub passes: BTreeSet<((FunctionKey, u32), (FunctionKey, u32))>,
+    /// The script value types some call hands each parameter cell the address of a local value of.
+    pub places: BTreeMap<(FunctionKey, u32), BTreeSet<TypeKey>>,
 }
 
 impl Calls {
@@ -134,6 +136,9 @@ impl Calls {
             self.fields.entry(cell).or_default().extend(fields);
         }
         self.passes.extend(from.passes);
+        for (cell, types) in from.places {
+            self.places.entry(cell).or_default().extend(types);
+        }
     }
 
     /// The bytes reached through each reference field of no proved type that is handed to a parameter, the parameters it is handed on to included.
@@ -1658,6 +1663,11 @@ impl Seen<'_> {
                 let Some(cell) = at else {
                     break;
                 };
+                if let Expr::AddrOf { var, cell: 0 } = uncast(arg) {
+                    if let Some(key) = self.value_locals.get(var) {
+                        calls.places.entry((to, cell)).or_default().insert(*key);
+                    }
+                }
                 let field = match uncast(arg) {
                     Expr::Var(var @ Var::Param(n))
                         if self.unchanged.contains(n) && !self.bases.contains_key(var) =>
@@ -4250,6 +4260,8 @@ fn settle_with<'a>(
     project.truths = plain.truths.clone();
     project.rows.made = plain.made.clone();
     project.rows.held = plain.held.clone();
+    // The ways in are read with the values each parameter is handed the address of.
+    project.rows.calls.places = plain.calls.places.clone();
     for fact in facts {
         match fact {
             Fact::Row(key, row) => note(project, *key, row.clone()),

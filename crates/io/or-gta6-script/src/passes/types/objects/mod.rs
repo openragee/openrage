@@ -478,6 +478,16 @@ impl Typing<'_> {
         Some(held(&self.lat(*array)))
     }
 
+    /// Whether a call reads four bytes from an array a variable holds as an array of `int`, where `kinds` is on.
+    pub(super) fn int_element(&self, callee: &Callee, args: &[Expr]) -> bool {
+        let [Expr::Var(array), _] = args else {
+            return false;
+        };
+        let read = matches!(callee, Callee::Intrinsic { name, .. } if name == "array_get_i32");
+        let ints = matches!(self.lat(*array), Lat::Is(Kind::Array(of)) if *of == Kind::I32);
+        self.around.kinds && read && ints
+    }
+
     /// What an element read whole from an array a field holds is, where the project's layout gives the field an array of references.
     pub(super) fn field_element(&self, value: &Expr) -> Option<Lat> {
         let Expr::Call { callee, args, .. } = value else {

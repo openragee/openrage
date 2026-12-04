@@ -243,6 +243,9 @@ enum Lit {
     F64,
 }
 
+/// The helper true C# makes a delegate of a method group or a lambda with: it states its operand.
+const DEL: &str = "del";
+
 /// What an expression states once its readings are taken off.
 #[derive(Clone, Debug)]
 enum Sk {
@@ -549,8 +552,9 @@ fn called(callee: Sk, mut args: Vec<Sk>) -> Sk {
         let reading = name
             .strip_prefix("as_")
             .is_some_and(|ty| Scalar::from_name(ty).is_some());
-        // `unchecked((int)0x89ABCDEF)` is true C#'s word for the bits of the cast it holds.
-        if reading || name == "float_bits" || name == "unchecked" {
+        // `unchecked((int)0x89ABCDEF)` is true C#'s word for the bits of the cast it holds, and
+        // `del(f)` its word for the delegate a method group or a lambda is made.
+        if reading || name == "float_bits" || name == "unchecked" || name == DEL {
             return args.remove(0);
         }
     }
@@ -1633,18 +1637,21 @@ impl<'a> Parser<'a> {
         Ok(unread("a lambda written where it is bound"))
     }
 
-    /// Whether a statement that binds a lambda starts here: `x = (..) =>` or `T x = (..) =>`.
+    /// Whether a statement that binds a lambda starts here: `x = (..) =>` or `T x = (..) =>`, the lambda under `del(` where true C# makes a delegate of it.
     fn bound_ahead(&self) -> bool {
         let mut ahead = self.clone();
         if ahead.declaration_ahead() && ahead.ty().is_err() {
             return false;
         }
-        matches!(ahead.tok, Tok::Ident(_))
+        let assigned = matches!(ahead.tok, Tok::Ident(_))
             && ahead.bump().is_ok()
             && ahead.is("=")
-            && ahead.bump().is_ok()
-            && ahead.is("(")
-            && ahead.lambda_ahead()
+            && ahead.bump().is_ok();
+        let made = assigned && ahead.word(DEL) && ahead.next_is("(");
+        if made && !(ahead.bump().is_ok() && ahead.bump().is_ok()) {
+            return false;
+        }
+        assigned && ahead.is("(") && ahead.lambda_ahead()
     }
 
     /// `x = (T a, U b) => value;` or `x = () => { .. };`: the variable given the lambda, the names of its parameters and its value, a block standing under the statement.
@@ -1659,7 +1666,15 @@ impl<'a> Parser<'a> {
         }
         self.expect("=")?;
         self.statements += 1;
+        let made = self.word(DEL) && self.next_is("(");
+        if made {
+            self.bump()?;
+            self.bump()?;
+        }
         let (lambda, block) = self.parse_lambda(depth)?;
+        if made {
+            self.expect(")")?;
+        }
         self.expect(";")?;
         Ok(Node {
             word: "",

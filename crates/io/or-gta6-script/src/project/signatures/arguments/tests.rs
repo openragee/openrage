@@ -2419,3 +2419,185 @@ fn multi_cell_caller_args_merge_empty_stubs_and_virtual_slot_families() {
         })
     );
 }
+
+/// The likely kind `project` holds of parameter cell `cell` of the function at `at`.
+fn likely(project: &Project, at: u32, cell: u32) -> Option<Kind> {
+    let held = project.likely.get(&key(at))?.get(&cell)?;
+    Some(held.kind.clone())
+}
+
+#[test]
+fn a_cell_most_callers_hand_objects_and_one_hands_anything_is_likely_of_their_nearest_type() {
+    let functions = [
+        takes(0x10, 1),
+        function(
+            "void",
+            0x100,
+            0,
+            &format!("func_000010({}); return;", new(0xC1)),
+        ),
+        function(
+            "void",
+            0x110,
+            0,
+            &format!("func_000010({}); return;", new(0xC2)),
+        ),
+        // What a native hands back may be anything: no proof is left of the cell.
+        function("void", 0x120, 0, "func_000010(Native.DEMO.GET(0)); return;"),
+    ];
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xC1, None), (0xC2, Some(0xC1))]);
+    let project = solved(&mut project);
+    assert_eq!(param(project, 0x10, 0), Kind::Pointer);
+    assert!(handed(project, 0x10).is_empty());
+    assert_eq!(likely(project, 0x10, 0), Some(object(0xC1)));
+
+    // The reading is written with the likely readings on, and taken back with them off.
+    let mut on = project.clone();
+    switched(&mut on, &Options::default());
+    assert_eq!(param(&on, 0x10, 0), object(0xC1));
+    assert!(handed(&on, 0x10).is_empty(), "no proof");
+    switched(&mut on, &Options::default().without(Pass::WidenedInts));
+    assert_eq!(param(&on, 0x10, 0), Kind::Pointer);
+    switched(&mut on, &Options::default());
+    assert_eq!(param(&on, 0x10, 0), object(0xC1));
+    // A typing of the calls starts from what the signatures prove.
+    by_calls(&mut on);
+    assert_eq!(param(&on, 0x10, 0), Kind::Pointer);
+    assert_eq!(likely(&on, 0x10, 0), Some(object(0xC1)));
+}
+
+#[test]
+fn a_cell_handed_a_plain_value_or_mostly_anything_has_no_likely_type() {
+    let made = |at: u32| format!("func_{at:06X}({}); return;", new(0xC1));
+    let functions = [
+        takes(0x10, 1),
+        takes(0x20, 1),
+        takes(0x30, 1),
+        function("void", 0x100, 0, &made(0x10)),
+        // A number other than zero is no reference.
+        function("void", 0x110, 0, "func_000010(5); return;"),
+        function("void", 0x120, 0, &made(0x20)),
+        // Two functions hand what may be anything, one an object.
+        function("void", 0x130, 0, "func_000020(Native.DEMO.GET(0)); return;"),
+        function("void", 0x140, 0, "func_000020(Native.DEMO.GET(1)); return;"),
+        function("void", 0x150, 0, &made(0x30)),
+        // The bytes of an `int`, loaded, are no reference either.
+        function("void", 0x160, 1, "func_000030(load_i32(p0, 0x8)); return;"),
+    ];
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xC1, None)]);
+    let project = solved(&mut project);
+    for at in [0x10, 0x20, 0x30] {
+        assert_eq!(likely(project, at, 0), None, "func_{at:06X}");
+    }
+}
+
+#[test]
+fn a_likely_type_is_handed_on_with_a_parameter_passed_on_as_it_came() {
+    let functions = [
+        function("void", 0x10, 1, "func_000020(p0); return;"),
+        takes(0x20, 1),
+        function(
+            "void",
+            0x100,
+            0,
+            &format!("func_000010({}); return;", new(0xC1)),
+        ),
+        function("void", 0x110, 0, "func_000010(Native.DEMO.GET(0)); return;"),
+    ];
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xC1, None)]);
+    let project = solved(&mut project);
+    assert_eq!(likely(project, 0x10, 0), Some(object(0xC1)));
+    assert_eq!(likely(project, 0x20, 0), Some(object(0xC1)));
+    assert_eq!(param(project, 0x20, 0), Kind::Pointer);
+}
+
+#[test]
+fn a_function_code_no_part_read_may_call_takes_a_likely_type_and_one_a_reference_is_taken_to_none()
+{
+    let made = |at: u32| format!("func_{at:06X}({}); return;", new(0xC1));
+    let functions = [
+        takes(0x10, 1),
+        takes(0x20, 1),
+        function("void", 0x100, 0, &made(0x10)),
+        function("void", 0x110, 0, &made(0x10)),
+        function("void", 0x120, 0, &made(0x20)),
+        function("void", 0x130, 0, &made(0x20)),
+        // A delegate of it may be called with anything.
+        function(
+            "void",
+            0x140,
+            0,
+            "Native.DEMO.USE(Vm.Function(0x00000001U, 0x000020)); return;",
+        ),
+    ];
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xC1, None)]);
+    // Code no part read names the first: one more caller that may hand it anything.
+    unseen(&mut project, 1, &[], Some(BTreeSet::from([key(0x10)])));
+    let project = solved(&mut project);
+    assert_eq!(param(project, 0x10, 0), Kind::Unknown);
+    assert_eq!(likely(project, 0x10, 0), Some(object(0xC1)));
+    assert_eq!(likely(project, 0x20, 0), None);
+}
+
+#[test]
+fn a_cell_handed_arrays_of_one_kind_is_likely_an_array_of_it() {
+    let functions = [
+        takes(0x10, 1),
+        function("void", 0x100, 1, "func_000010(load_u64(p0, 0x10)); return;"),
+        function("void", 0x110, 0, "func_000010(Native.DEMO.GET(0)); return;"),
+        function(
+            "void",
+            0x120,
+            0,
+            &format!("func_000100({}); return;", new(0xC1)),
+        ),
+    ];
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xC1, None), (0xA1, None)]);
+    let held = FieldFacts {
+        offset: 0x10,
+        bytes: 8,
+        kind: Kind::Array(Box::new(object(0xA1))),
+    };
+    project.fields.entry(invented(0xC1)).or_default().push(held);
+    let project = solved(&mut project);
+    assert_eq!(param(project, 0x100, 0), object(0xC1));
+    assert_eq!(
+        likely(project, 0x10, 0),
+        Some(Kind::Array(Box::new(object(0xA1))))
+    );
+}
+
+#[test]
+fn a_cell_three_functions_hand_objects_is_likely_of_their_type_however_many_hand_anything() {
+    let made = |at: u32| format!("func_{at:06X}({}); return;", new(0xC1));
+    let any = |at: u32| format!("func_{at:06X}(Native.DEMO.GET(0)); return;");
+    let mut functions = vec![takes(0x10, 1), takes(0x20, 1)];
+    for (n, callee) in [(3, 0x10), (2, 0x20)] {
+        for i in 0..n {
+            functions.push(function(
+                "void",
+                0x100 + callee * 0x100 + i * 0x10,
+                0,
+                &made(callee),
+            ));
+        }
+        for i in 0..5 {
+            functions.push(function(
+                "void",
+                0x180 + callee * 0x100 + i * 0x10,
+                0,
+                &any(callee),
+            ));
+        }
+    }
+    let mut project = parts(&functions);
+    classes(&mut project, &[(0xC1, None)]);
+    let project = solved(&mut project);
+    assert_eq!(likely(project, 0x10, 0), Some(object(0xC1)));
+    assert_eq!(likely(project, 0x20, 0), None);
+}

@@ -247,12 +247,28 @@ pub struct Project {
     /// The parameter cells `signatures::by_calls` adds to `widened`: every way into each, a call through a slot among them, hands a value widened as an `int` of its sign is; empty in a file written before it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub widened_by_calls: BTreeMap<FunctionKey, BTreeSet<u32>>,
+    /// The parameter cells the calls leave untyped that `signatures::likely_by_calls` reads a script type of, a likely reading `signatures::switched` writes into the signature or takes back; empty in a file written before it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub likely: BTreeMap<FunctionKey, BTreeMap<u32, Likely>>,
     /// The kind a natives list states each native's result is, by `signatures::native_key`, with the cells the list says its arguments fill, for `signatures::by_calls` to read; never in a file.
     #[serde(skip)]
     pub natives_stated: BTreeMap<u64, (Kind, u32)>,
     /// What `passes::classes::settle` kept of the programs' code so `classes::settle_again` can settle more members once layouts and signatures refine; never in a file.
     #[serde(skip)]
     pub classes_state: Option<super::passes::classes::SettleState>,
+}
+
+/// The likely kind of one parameter cell, beside the kind its signature proves.
+// ⚠ No proof: some call hands the cell what the code read says nothing of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Likely {
+    /// The nearest script type every argument of a known type is.
+    pub kind: Kind,
+    /// What the signature says of the cell without the reading.
+    pub prior: Kind,
+    /// Whether the signature holds `kind` now.
+    #[serde(default)]
+    pub applied: bool,
 }
 
 /// The parameter cells, results, slots and fields typed by what some way into them a natives list states: a grade of their own.

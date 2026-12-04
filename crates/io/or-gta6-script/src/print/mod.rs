@@ -2336,8 +2336,13 @@ impl<'a> Writer<'a> {
                     return (text, p);
                 }
             }
+            // ⚠ No delegate type of C# takes a method group of any shape: `del` makes the one a script holds of it.
             (ExprSugar::Lambda, Expr::FunctionRef { program, at }) => {
-                return (self.function_ref(*program, *at), POSTFIX);
+                let group = self.function_ref(*program, *at);
+                return match self.sharp {
+                    true => (format!("del({group})"), POSTFIX),
+                    false => (group, POSTFIX),
+                };
             }
             (ExprSugar::Coalesce, Expr::Select { then, els, .. }) => {
                 let lhs = bits(then);
@@ -2867,6 +2872,10 @@ impl<'a> Writer<'a> {
                 } else {
                     rhs
                 };
+                let place = match kind {
+                    StoreKind::Ref | StoreKind::U64 => self.through_typed(place, value),
+                    _ => place,
+                };
                 format!("{place} = {rhs}")
             }
             // Whole cells of a value as wide as the store are the field assigned.
@@ -2887,6 +2896,7 @@ impl<'a> Writer<'a> {
                         self.expr(value, 0)
                     );
                 }
+                let place = self.through_typed(place, value);
                 // C# types a bare `default` from the place it is assigned to.
                 let value = match bits(value) {
                     Expr::ZeroSlots(_) => "default".to_owned(),
@@ -3582,6 +3592,8 @@ impl<'a> Writer<'a> {
             } if self.sharp && self.options.on(Pass::Fields) => self
                 .load_reference_field(addr, *offset)
                 .unwrap_or(Kind::U64),
+            // The byte of a field the text names is the truth its class declares it.
+            Expr::Load { ty, addr, offset } if self.truth_named(*ty, addr, *offset) => Kind::Bool,
             Expr::Cast { to, .. } | Expr::Load { ty: to, .. } => to.kind(),
             Expr::Truth(_) | Expr::Unary { op: UnOp::Not, .. } => Kind::Bool,
             Expr::Binary { op, .. } if op.is_logical() => Kind::Bool,
@@ -3810,6 +3822,12 @@ impl<'a> Writer<'a> {
         field.is_some_and(|field| field.kind == Kind::Bool && field.bytes == 1)
     }
 
+    /// Whether a read of `ty` at `offset` from `addr` reads the byte of a field the text names that its class declares a `bool`.
+    fn truth_named(&self, ty: Scalar, addr: &Expr, offset: u32) -> bool {
+        let field = self.named_field(addr, offset, 1);
+        ty == Scalar::U8 && field.is_some_and(|field| field.kind == Kind::Bool)
+    }
+
     /// `e` as the condition of an `if` or a loop, in parentheses where it binds less tightly than `min`.
     fn cond(&mut self, e: &Expr, min: u8) -> String {
         if self.plain {
@@ -3884,7 +3902,8 @@ impl<'a> Writer<'a> {
                     );
                     return self.read_as(*ty, loaded, POSTFIX);
                 }
-                if self.reads_as_declared(*ty, addr, *offset) {
+                let declared = self.reads_as_declared(*ty, addr, *offset);
+                if declared || self.truth_named(*ty, addr, *offset) {
                     return (place, binds);
                 }
                 return self.read_as(*ty, place, binds);
@@ -4774,13 +4793,50 @@ impl<'a> Writer<'a> {
             .then(|| TypeKey::of_name(raw_to))
             .flatten()
             .and_then(|key| crate::project::types::enumeration(self.project, key))
-            .filter(|_| self.prints_non_primitive_switch(value))
+            // ⚠ `Hash("x")` is a cell to C#, whatever the number it stands for is.
+            .filter(|_| self.prints_non_primitive_switch(value) || operand.starts_with("Hash("))
             .map(|of| enum_underlying_keyword(&of.underlying));
+        let via = match via {
+            None if self.sharp && self.apart(raw_to, value) => Some("object"),
+            via => via,
+        };
         let text = match via {
             Some(via) => format!("({to})({via}){}", cast_wrap(via, operand, binds)),
             None => format!("({to}){}", cast_wrap(&to, operand, binds)),
         };
         (text, UNARY)
+    }
+
+    /// Whether `value` is an object of a class C# converts to the class `to` only through `object`: neither is the other, a base of it or an interface it states.
+    fn apart(&self, to: &str, value: &Expr) -> bool {
+        let from = match bits(value) {
+            Expr::NewObject(ty) => TypeKey::of_name(&ty.name),
+            inner => match self.kind_of(inner) {
+                Kind::Object(name) => TypeKey::of_name(&name),
+                _ => None,
+            },
+        };
+        let (Some(from), Some(to)) = (from, TypeKey::of_name(to)) else {
+            return false;
+        };
+        let class = |key: TypeKey| {
+            let facts = self.project.types.get(&key);
+            facts.is_some_and(|facts| !facts.is_value())
+        };
+        let reaches = |from: TypeKey, to: TypeKey| {
+            let mut at = Some(from);
+            for _ in 0..spell::MAX_BASES {
+                let Some(facts) = at.and_then(|key| self.project.types.get(&key)) else {
+                    break;
+                };
+                if at == Some(to) || facts.interfaces.contains(&to) {
+                    return true;
+                }
+                at = facts.base;
+            }
+            at == Some(to)
+        };
+        class(from) && class(to) && !reaches(from, to) && !reaches(to, from)
     }
 
     /// Whether `place`, a field reached from `addr` via `Expr::ByteOffset`, lives on the heap or in a static field (unfixed in C# so `&place` triggers CS0212 and must be written `addr(ref place)`).
@@ -5003,6 +5059,33 @@ impl<'a> Writer<'a> {
             }
         }
         (text, POSTFIX)
+    }
+
+    /// The type true C# knows `value` by where that is a type of its own and no cell: a struct, a handle, a reference.
+    fn own_type(&self, value: &Expr) -> Option<String> {
+        let inner = bits(value);
+        if let Expr::Var(var) = inner {
+            if let Some(handle) = self.handles.get(var) {
+                return Some(handle.clone());
+            }
+        }
+        let kind = self.kind_of(inner);
+        let own = match &kind {
+            Kind::Value { .. } | Kind::Vector | Kind::Handle | Kind::Aggregate(_) => true,
+            kind => reference(kind),
+        };
+        own.then(|| self.kind_text(&kind))
+    }
+
+    /// `place`, where it is what an untyped pointer points at, as what a pointer to the type of `value` does: `*(T*)p`, which takes a `T` as `*(Cell*)p` takes a cell.
+    fn through_typed(&self, place: String, value: &Expr) -> String {
+        let Some(pointer) = place.strip_prefix("*(Cell*)") else {
+            return place;
+        };
+        match self.own_type(value) {
+            Some(ty) => format!("*({ty}*){pointer}"),
+            None => place,
+        }
     }
 
     /// `value` as the low `to.bytes()` bytes a narrow store writes: under a cast unless its kind has that width.
@@ -5615,6 +5698,25 @@ impl<'a> Writer<'a> {
             ("slots", [_, _, ..]) if self.sharp => format!("({})", self.list(cells)),
             ("slots", [_, _, ..]) => format!("{{ {} }}", self.list(cells)),
             _ => return None,
+        };
+        // An element of an array of an enum takes a value of that enum, which no integer is to C#.
+        let of_enum = match elem_kind.as_ref() {
+            Some(Kind::Value { ty, .. }) => TypeKey::of_name(ty).and_then(|key| {
+                let of = crate::project::types::enumeration(self.project, key)?;
+                Some((
+                    key,
+                    self.type_name(ty),
+                    enum_underlying_keyword(&of.underlying),
+                ))
+            }),
+            _ => None,
+        };
+        let value = match (of_enum, cells) {
+            (Some((key, ty_name, via)), [stored]) => {
+                let read = name.strip_prefix("array_set_").and_then(Scalar::from_name);
+                self.enum_array_element(key, &ty_name, via, read, stored, value)
+            }
+            _ => value,
         };
         Some(format!("{} = {value}", self.element(array, index)))
     }

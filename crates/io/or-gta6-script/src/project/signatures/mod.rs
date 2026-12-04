@@ -464,6 +464,11 @@ pub(crate) fn record_param_hints(
 // ⚠ A plain kind is given only to a cell, a result or a slot result of no kind before, so what
 // is taken back is `Unknown` again, as a project built with the pass off holds.
 pub fn switched(project: &mut Project, options: &Options) {
+    // ⚠ A likely type may name a type outside its home that nothing else does.
+    let likely = options.on(Pass::WidenedInts) && options.on(Pass::Interproc);
+    if arguments::switch_likely(project, likely) && likely {
+        super::outside::close(project);
+    }
     let plain = !options.on(Pass::Interproc) || !options.on(Pass::CallKinds);
     if !plain && options.on(Pass::NativeTypes) {
         return;

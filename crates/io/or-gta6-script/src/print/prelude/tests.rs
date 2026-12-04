@@ -786,3 +786,58 @@ fn cell_tuple_equality_dictionary_entry_make_delegate_and_byte_offset_cell_are_d
         "byte_offset_cell must return Cell, not Cell*"
     );
 }
+
+#[test]
+fn a_cell_turns_into_a_type_an_array_or_a_delegate_and_cells_are_made_of_numbers_guids_and_bytes4()
+{
+    let mut used = Used::default();
+    used.read("Cells2 c2; Cells3 c3; Bytes4 b4;");
+    let text = prelude(&Names::default(), &used);
+    let cell_header = "public unsafe struct Cell\n{\n";
+    let start = text.find(cell_header).expect("Cell struct");
+    let rest = &text[start + cell_header.len()..];
+    let cell = &rest[..rest.find("\n}\n").unwrap_or(rest.len())];
+    let has = |body: &str, line: &str| body.lines().any(|l| l.trim() == line);
+
+    // A cell is turned into the classes a call asks for, which compares it with a `typeof` by `Type`'s own `==`.
+    for to in ["System.Type", "System.Array", "System.Delegate"] {
+        let line = format!("public static implicit operator {to}(Cell v) => default;");
+        assert!(has(cell, &line), "no `{line}` in Cell:\n{cell}");
+    }
+    // ⚠ No class is turned into a cell, and no `==` of a cell takes a class: `x = null` reaches a
+    // cell by `void*` alone.
+    let from_class = cell
+        .lines()
+        .any(|l| l.contains("operator Cell(System.") || l.contains("System.Type b)"));
+    assert!(!from_class, "{cell}");
+
+    for ty in ["Cells2", "Cells3"] {
+        let body = struct_body(&text, ty);
+        for from in ["int", "uint", "float", "Bytes4"] {
+            let line = format!("public static implicit operator {ty}({from} v) => default;");
+            assert!(has(body, &line), "no `{line}` in {ty}:\n{body}");
+        }
+        let line = format!("public static implicit operator Bytes4({ty} v) => default;");
+        assert!(has(body, &line), "no `{line}` in {ty}:\n{body}");
+    }
+    let two = struct_body(&text, "Cells2");
+    for line in [
+        "public static implicit operator Cells2(System.Guid v) => default;",
+        "public static implicit operator System.Guid(Cells2 v) => default;",
+        "public static implicit operator (System.Enum, System.Enum)(Cells2 v) => default;",
+    ] {
+        assert!(has(two, line), "no `{line}` in Cells2:\n{two}");
+    }
+    assert!(!struct_body(&text, "Cells3").contains("System.Guid"));
+
+    // A delegate value is written `del(...)`: a lambda or a method group of any shape is one.
+    assert!(
+        text.contains("    public static ScriptDelegate del(System.Delegate d) => default;\n"),
+        "{text}"
+    );
+
+    // A prelude with no `Bytes4` names none.
+    let bare = prelude(&Names::default(), &Used::default());
+    assert!(!bare.contains("public struct Bytes4\n"), "{bare}");
+    assert!(!struct_body(&bare, "Cells2").contains("Bytes4"));
+}

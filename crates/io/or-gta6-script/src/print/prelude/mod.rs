@@ -639,6 +639,7 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
     public static Cell byte_offset_cell(object a, int o) => default;
     public static object weak_reference(Cell target) => default;
     public static object weak_reference(object target) => default;
+    public static ScriptDelegate del(System.Delegate d) => default;
     public static ScriptDelegate make_delegate(object target, object fn) => default;
     public static ScriptDelegate make_delegate(object target, Cell fn) => default;
     public static ScriptDelegate make_delegate(Cell target, object fn) => default;
@@ -664,9 +665,25 @@ const HELPERS: &str = r#"    public static AnyEnumerator GetEnumerator(this obje
 /// never on the left (`(T, Other)`). That guarantees `x == default` has `T.==(T, T)` as the unique
 /// best match (identity on arg 1 beats every conversion; arg 2 ties on `default -> T`), while
 /// `a == b` still has an exact `(A, B)` match declared on `B`.
-fn cells_struct(out: &mut String, n: u32, own: &impl Fn(&str) -> bool) {
+// ⚠ A number is a cell, and a cell is read where a value of cells stands: the conversion from a
+// number says in one step what the two say. `Bytes4` is the word of four bytes a field of no
+// proved width is declared as, so a value of cells is stored in one and read from it.
+fn cells_struct(out: &mut String, n: u32, own: &impl Fn(&str) -> bool, bytes4: bool) {
     let ty = format!("Cells{n}");
     let _ = write!(out, "public struct {ty}\n{{\n{}", whole(&ty));
+    for number in ["int", "uint", "float"] {
+        let _ = writeln!(
+            out,
+            "    public static implicit operator {ty}({number} v) => default;"
+        );
+    }
+    if bytes4 {
+        let _ = writeln!(
+            out,
+            "    public static implicit operator {ty}(Bytes4 v) => default;\n    \
+             public static implicit operator Bytes4({ty} v) => default;"
+        );
+    }
     if (2..=8).contains(&n) {
         let tuple = vec!["Cell"; n as usize].join(", ");
         let _ = writeln!(
@@ -680,6 +697,12 @@ fn cells_struct(out: &mut String, n: u32, own: &impl Fn(&str) -> bool) {
         );
         out.push_str(
             "    public static implicit operator System.Collections.DictionaryEntry(Cells2 v) => default;\n",
+        );
+        // A `Guid` is sixteen bytes, as two cells are, and a pair of enum values is a cell each.
+        out.push_str(
+            "    public static implicit operator Cells2(System.Guid v) => default;\n    \
+             public static implicit operator System.Guid(Cells2 v) => default;\n    \
+             public static implicit operator (System.Enum, System.Enum)(Cells2 v) => default;\n",
         );
         for handle in HANDLES.iter().copied().filter(|handle| !own(handle)) {
             for op in ["==", "!="] {
@@ -771,6 +794,10 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     }
     // ⚠ A cell of no proved kind may hold an address: it is made of and turned into a pointer too.
     // ⚠ No `object` equality overload: `cell == null` would then be ambiguous with `void*`.
+    // ⚠ A cell that holds a reference is turned into a `Type`, an `Array` or a `Delegate` where
+    // one is asked for, which also compares it with a `typeof`, by `Type`'s own `==`. None is
+    // turned into a cell: `null` would then reach a cell by a pointer and by a class, and by
+    // neither (`CS0037`).
     let _ = write!(
         out,
         "public unsafe struct Cell\n{{\n{}    \
@@ -779,6 +806,9 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public object Current => default;\n    \
          public static implicit operator Cell(void* v) => default;\n    \
          public static implicit operator void*(Cell v) => default;\n    \
+         public static implicit operator System.Type(Cell v) => default;\n    \
+         public static implicit operator System.Array(Cell v) => default;\n    \
+         public static implicit operator System.Delegate(Cell v) => default;\n    \
          public static bool operator ==(Cell a, void* b) => default;\n    \
          public static bool operator !=(Cell a, void* b) => default;\n    \
          public static bool operator ==(void* a, Cell b) => default;\n    \
@@ -792,8 +822,9 @@ pub fn prelude(names: &Names, used: &Used) -> String {
     if !own("ScriptDelegate") {
         out.push_str("public delegate Cell ScriptDelegate(params object[] args);\n\n");
     }
+    let bytes4 = used.bytes.contains(&4);
     for n in &used.cells {
-        cells_struct(&mut out, *n, &own);
+        cells_struct(&mut out, *n, &own, bytes4);
     }
     for n in &used.bytes {
         let ty = format!("Bytes{n}");
@@ -964,7 +995,7 @@ pub fn prelude(names: &Names, used: &Used) -> String {
          public override int GetHashCode() => default;\n}\n\n",
     );
     if !used.cells.contains(&2) {
-        cells_struct(&mut out, 2, &own);
+        cells_struct(&mut out, 2, &own, bytes4);
     }
     out.push_str("public static unsafe class ScriptHelpers\n{\n");
     out.push_str(HELPERS);

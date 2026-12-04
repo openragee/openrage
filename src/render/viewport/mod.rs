@@ -46,6 +46,7 @@ pub(crate) use photo::lay_shadow;
 pub(crate) use posing::pose_uploads;
 pub(crate) use texture_upload::bound_texture;
 use texture_upload::upload_texture;
+pub use world::CpuTexture;
 pub use world_lights::LightsDrawn;
 
 /// Where a photograph's alpha comes from.

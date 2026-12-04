@@ -143,11 +143,11 @@ pub struct WorldSets {
     pub gone: (usize, usize),
 }
 
-impl super::WorldGpu {
+impl super::gta6::Gta6WorldGpu {
     /// How many entries each map and set holds now.
     pub(super) fn sets(&self) -> WorldSets {
         let missing = (self.models.values())
-            .filter(|slot| matches!(slot, super::Slot::Missing))
+            .filter(|slot| matches!(slot, super::gta6::Slot::Missing))
             .count();
         WorldSets {
             models: self.models.len(),
@@ -164,7 +164,7 @@ impl super::WorldGpu {
 impl super::RenderBridge {
     /// How many entries each of the world's maps and sets holds.
     pub fn world_sets(&self) -> WorldSets {
-        self.world.sets()
+        self.world.gta6.sets()
     }
 }
 

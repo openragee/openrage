@@ -28,8 +28,7 @@ use crate::find::{Asked, FindAnswer, FindAsk, FindGroup, Found, Group};
 use crate::kept::{self, Verdict};
 use crate::layers::{LayerAsk, LayerId, LayersAnswer};
 use crate::model::{
-    is_interior_key, AssetKey, Element, Feed, FeedName, Index, MapId, Moment, SwitchId, Switched,
-    TextureAsk,
+    is_interior_key, AssetKey, Element, Index, MapId, Moment, SwitchId, Switched, TextureAsk,
 };
 use crate::streaming::{NodeId, NodeState};
 
@@ -206,7 +205,6 @@ pub enum Rule {
     Streams,
     Policy,
     Models,
-    Frame,
     Draws,
     SessionBody,
     Named,
@@ -216,7 +214,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 23] = [
         Self::KeptLinks,
         Self::ChildNamesParent,
         Self::ParentUntilChildren,
@@ -234,7 +232,6 @@ impl Rule {
         Self::Streams,
         Self::Policy,
         Self::Models,
-        Self::Frame,
         Self::Draws,
         Self::SessionBody,
         Self::Named,
@@ -267,7 +264,6 @@ impl Rule {
             Self::Streams => "a_map_streams_from_inside_its_box_and_nothing_streams_from_nowhere",
             Self::Policy => "the_policy_states_every_level",
             Self::Models => "every_model_a_selection_draws_with_reads_whole",
-            Self::Frame => "the_look_feeds_numbers_at_every_hour",
             Self::Draws => "a_body_says_what_draws_each_of_its_nodes",
             Self::SessionBody => "a_sessions_body_stands_until_the_next_apply_and_no_longer",
             Self::Named => "a_node_is_named_by_an_address_that_names_it_alone",
@@ -1078,34 +1074,6 @@ fn models(fixture: &Fixture, scratch: &Path) -> Held {
     Ok(())
 }
 
-/// A feed that keeps whether every value handed to it was a number.
-struct Numbers(bool);
-
-impl Feed for Numbers {
-    fn set(&mut self, _: FeedName<'_>, value: &[f32]) {
-        self.0 &= value.iter().all(|number| number.is_finite());
-    }
-}
-
-fn frame(fixture: &Fixture, scratch: &Path) -> Held {
-    let opened = open(fixture, scratch)?;
-    let look = opened.install.look();
-    for hour in 0..24u8 {
-        let at = Moment {
-            hour: f32::from(hour),
-            weather: fixture.scene.weather,
-        };
-        let mut fed = Numbers(true);
-        look.frame(&at, &mut fed);
-        if !fed.0 {
-            return Err(format!(
-                "at {hour} h the look feeds by name a value that is no number"
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn draws(fixture: &Fixture, scratch: &Path) -> Held {
     let opened = open(fixture, scratch)?;
     let scene = &fixture.scene;
@@ -1748,7 +1716,6 @@ pub fn check(fixture: &Fixture, rule: Rule, scratch: &Path) -> Result<(), String
         Rule::Streams => streams_rule,
         Rule::Policy => policy,
         Rule::Models => models,
-        Rule::Frame => frame,
         Rule::Draws => draws,
         Rule::SessionBody => session_body,
         Rule::Named => named,
@@ -1803,7 +1770,6 @@ macro_rules! conformance_kit {
             a_map_streams_from_inside_its_box_and_nothing_streams_from_nowhere => Streams,
             the_policy_states_every_level => Policy,
             every_model_a_selection_draws_with_reads_whole => Models,
-            the_look_feeds_numbers_at_every_hour => Frame,
             a_body_says_what_draws_each_of_its_nodes => Draws,
             a_sessions_body_stands_until_the_next_apply_and_no_longer => SessionBody,
             a_node_is_named_by_an_address_that_names_it_alone => Named,

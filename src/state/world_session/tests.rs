@@ -13,8 +13,8 @@ use or_world::streaming::NodeState;
 
 use super::driven::{DrivenSession, OwnedKeys};
 use super::{
-    gta6, ray_through, Picking, Probed, ProbedBy, Reason, Selection, Standing, WorldKey,
-    WorldSession,
+    gta6, ray_through, DrivenWorldSession, Picking, Probed, ProbedBy, Reason, Selection, Standing,
+    WorldKey, WorldSession,
 };
 use crate::state::prefs::{Game, Prefs};
 use crate::state::AppState;

@@ -1,5 +1,5 @@
 //! GTA VI's world session: a shell over the viewer of `gta6_worldview`, which streams and selects
-//! with GTA VI's own streamer and is one value for the process.
+//! with GTA VI's own streamer and is held per `AppState` in `gta6::world::WorldSession`.
 //!
 //! ⚠ The World screen and the bridge draw GTA VI through that viewer themselves: this shell
 //! answers the seam's questions from it and hands the bridge no feed.
@@ -18,7 +18,8 @@ use or_world::sentence;
 use or_world::slots::OptionKind;
 
 use super::{
-    LaidTree, Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey, WorldSession,
+    DocumentWorldEdit, LaidTree, Picking, Reason, Standing, Unread, Waiting, WorldFeed, WorldKey,
+    WorldSession,
 };
 use crate::state::gta6_world::worldview::stream::pick::{restated, Found, Kind, PickError, Tinted};
 use crate::state::gta6_world::worldview::stream::{Laid, LaidBody, Rows, World};
@@ -167,7 +168,7 @@ impl WorldSession for Gta6Session {
     fn poll(&mut self) {
         self.take_answer();
         let mut viewer = viewer(&self.world);
-        viewer.open(&self.key.install);
+        viewer.open(self.key.game, &self.key.install);
         viewer.poll();
         // ⚠ After the open: a viewer opened on another install is made anew, with nothing picked.
         viewer.picked = self.tinted;
@@ -278,15 +279,6 @@ impl WorldSession for Gta6Session {
         self.open || self.settling
     }
 
-    // ⚠ By what the click's own thread read of the map: nothing is read here, which is asked every frame.
-    fn picked_takes_edits(&self) -> Result<(), or_world::sentence::Sentence> {
-        match self.kind {
-            Some(Kind::Listed) => Err(crate::state::gta6_world_edit::NO_RECORD),
-            Some(Kind::Interior) => Err(crate::state::gta6_world_edit::OF_AN_INTERIOR),
-            Some(Kind::Entity) | None => Ok(()),
-        }
-    }
-
     fn shift_picked(&mut self, shift: Option<glam::Mat4>) {
         // The rows a drag began over stay the ones its shift moves, whatever the selection says of what is picked meanwhile.
         let from = (self.shift.map(|(from, _)| from)).or(self.tinted.map(|tinted| tinted.rows));
@@ -295,6 +287,25 @@ impl WorldSession for Gta6Session {
             self.settling = false;
         }
         viewer(&self.world).picked_shift = self.shift;
+    }
+
+    fn document_edits(&self) -> Option<&dyn DocumentWorldEdit> {
+        Some(self)
+    }
+
+    fn document_edits_mut(&mut self) -> Option<&mut dyn DocumentWorldEdit> {
+        Some(self)
+    }
+}
+
+impl DocumentWorldEdit for Gta6Session {
+    // ⚠ By what the click's own thread read of the map: nothing is read here, which is asked every frame.
+    fn picked_takes_edits(&self) -> Result<(), or_world::sentence::Sentence> {
+        match self.kind {
+            Some(Kind::Listed) => Err(crate::state::gta6_world_edit::NO_RECORD),
+            Some(Kind::Interior) => Err(crate::state::gta6_world_edit::OF_AN_INTERIOR),
+            Some(Kind::Entity) | None => Ok(()),
+        }
     }
 
     fn renumbered_with(&self, path: &Path, parent: Option<u32>) -> Option<Vec<PathBuf>> {

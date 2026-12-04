@@ -699,3 +699,19 @@ fn the_rows_of_a_section_whose_tables_count_other_maps_are_refused() {
         }
     }
 }
+
+#[test]
+fn xbox_and_ps5_game_ids_produce_distinct_kept_paths_and_specs() {
+    let config = Path::new("config-root");
+    let root = Path::new("same-install-root");
+    assert_ne!(GAME, GAME_PS5);
+    assert_ne!(
+        world_for(GAME, root).identity(),
+        world_for(GAME_PS5, root).identity()
+    );
+    assert_ne!(
+        kept_at_for(GAME, config, root),
+        kept_at_for(GAME_PS5, config, root)
+    );
+    assert_eq!(kept_at(config, root), kept_at_for(GAME, config, root));
+}

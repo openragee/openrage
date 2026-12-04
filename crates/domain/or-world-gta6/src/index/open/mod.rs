@@ -17,18 +17,30 @@ use super::WorldIndex;
 
 /// What names the title in a kept file's head and in the kept file's name.
 pub const TITLE: &str = "gta6";
-/// The game, by the id its profile registers under.
+/// The Xbox Series game, by the id its profile registers under.
 pub const GAME: GameId = GameId("gta-vi");
+/// The PS5 game, by the id its profile registers under.
+pub const GAME_PS5: GameId = GameId("gta-vi-ps5");
 /// The folder of the configuration folder that held the index before the kept file every title shares.
 const OLD_FOLDER: &str = "gta6_world";
 
+fn world_for(game: GameId, root: &Path) -> WorldSpec {
+    WorldSpec::of(game, root)
+}
+
+#[cfg(test)]
 fn world(root: &Path) -> WorldSpec {
-    WorldSpec::of(GAME, root)
+    world_for(GAME, root)
+}
+
+/// Where the index of the `game` install at `root` is kept under the configuration folder `config`.
+pub fn kept_at_for(game: GameId, config: &Path, root: &Path) -> PathBuf {
+    kept::file_for(config, TITLE, &world_for(game, root))
 }
 
 /// Where the index of the install at `root` is kept under the configuration folder `config`.
 pub fn kept_at(config: &Path, root: &Path) -> PathBuf {
-    kept::file_for(config, TITLE, &world(root))
+    kept_at_for(GAME, config, root)
 }
 
 /// Where what a fresh game is taken to have is written under the configuration folder `config`: beside the kept index of every GTA VI install.
@@ -92,6 +104,27 @@ pub struct Opened {
     pub kept: Option<Report>,
 }
 
+/// The index of the `game` install at `root`: from the file kept under `config` where its inputs stand, with only the archives that changed read again, or with every archive read where `afresh`; `None` once `cancel` is set.
+pub fn open_for(
+    game: GameId,
+    root: &Path,
+    config: Option<&Path>,
+    keys: Option<&GtaViKeys>,
+    afresh: bool,
+    cancel: &Cancel,
+    progress: &Progress,
+) -> Result<Option<Opened>, IndexOpenError> {
+    open_through_for(
+        game,
+        &OnDisk,
+        root,
+        config,
+        keys,
+        afresh,
+        (cancel, progress),
+    )
+}
+
 /// The index of the install at `root`: from the file kept under `config` where its inputs stand, with only the archives that changed read again, or with every archive read where `afresh`; `None` once `cancel` is set.
 pub fn open(
     root: &Path,
@@ -101,10 +134,23 @@ pub fn open(
     cancel: &Cancel,
     progress: &Progress,
 ) -> Result<Option<Opened>, IndexOpenError> {
-    open_through(&OnDisk, root, config, keys, afresh, (cancel, progress))
+    open_for(GAME, root, config, keys, afresh, cancel, progress)
 }
 
+#[cfg(test)]
 pub(super) fn open_through(
+    disk: &dyn Disk,
+    root: &Path,
+    config: Option<&Path>,
+    keys: Option<&GtaViKeys>,
+    afresh: bool,
+    job: (&Cancel, &Progress),
+) -> Result<Option<Opened>, IndexOpenError> {
+    open_through_for(GAME, disk, root, config, keys, afresh, job)
+}
+
+pub(super) fn open_through_for(
+    game: GameId,
     disk: &dyn Disk,
     root: &Path,
     config: Option<&Path>,
@@ -119,9 +165,10 @@ pub(super) fn open_through(
             kept: None,
         }));
     };
-    let file = kept_at(config, root);
+    let file = kept_at_for(game, config, root);
     let fresh = settle_old(config, root);
     let install = Install::new(root, Some(&fresh), keys, job, disk);
+    let spec = world_for(game, root);
     let mut afresh = afresh;
     let (index, report) = loop {
         if afresh {
@@ -132,7 +179,7 @@ pub(super) fn open_through(
                 _ => {}
             }
         }
-        match kept::refresh_with(TITLE, &world(root), install.inputs(), &install, &file) {
+        match kept::refresh_with(TITLE, &spec, install.inputs(), &install, &file) {
             Ok(read) => break read,
             Err(WorldError::Cancelled) => return Ok(None),
             // ⚠ A kept file can read whole and hold sections that do not link, which no later

@@ -5,15 +5,16 @@ use std::collections::HashSet;
 use glam::Vec3;
 use or_world_gta6::index::ModelRef;
 
-use super::budget::{evicted, remember, Budgets, Idle};
-use super::{bucket_of, textures, Lod, Material, Mesh, Slot, WorldGpu};
+use super::budget::{evicted, remember, Budgets, Idle, WorldCost};
+use super::gta6::{bucket_of, Gta6WorldGpu, Lod, Material, Mesh, Slot};
+use super::textures;
 use crate::state::gta6_world::worldview::{Bucket, CpuMaterial, CpuModel};
 
 /// The most bytes of meshes a frame moves out of a page left with holes, and the most meshes it tries to.
 const MOVED_A_FRAME: u64 = 16 << 20;
 const TRIED_A_FRAME: u32 = 256;
 
-impl WorldGpu {
+impl Gta6WorldGpu {
     /// The material that draws one more mesh of this material in this bucket: one for every mesh on the device that names the same.
     pub(super) fn material(&mut self, cpu: &CpuMaterial, bucket: Bucket) -> u32 {
         let found = (self.material_of.get(cpu))
@@ -173,9 +174,9 @@ impl WorldGpu {
     }
 
     /// Take `model` off the device for the budgets, and tell the world's thread it left.
-    fn let_go(&mut self, model: ModelRef) {
+    fn let_go(&mut self, model: ModelRef, cost: &mut WorldCost) {
         self.forget(&model);
-        self.cost.evicted.0 += 1;
+        cost.evicted.0 += 1;
         remember(&mut self.gone.0, model);
         self.told.push((model, Some(false)));
         self.changes += 1;
@@ -185,7 +186,7 @@ impl WorldGpu {
     /// models the selection no longer holds first, and of models and of textures the farthest
     /// from `eye` first.
     // ponytail: where what the selection holds is alone over the budget, what of it is out of view is let go and read again; a smaller selection if a card that small shows it.
-    pub(super) fn evict(&mut self, budgets: &Budgets, frame: u64, eye: Vec3) {
+    pub(super) fn evict(&mut self, budgets: &Budgets, frame: u64, eye: Vec3, cost: &mut WorldCost) {
         if self.model_bytes > budgets.models_kept {
             let idle = (self.models.iter())
                 .filter_map(|(model, slot)| match slot {
@@ -205,7 +206,7 @@ impl WorldGpu {
                 })
                 .collect();
             for idle in evicted(idle, self.model_bytes - budgets.models_kept) {
-                self.let_go(idle.key);
+                self.let_go(idle.key, cost);
             }
         }
         let gone: HashSet<u64> = (self.textures.evict(budgets.textures_kept, frame, eye))
@@ -214,7 +215,7 @@ impl WorldGpu {
         if gone.is_empty() {
             return;
         }
-        self.cost.evicted.1 += gone.len() as u64;
+        cost.evicted.1 += gone.len() as u64;
         for key in &gone {
             remember(&mut self.gone.1, *key);
         }

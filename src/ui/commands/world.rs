@@ -40,7 +40,7 @@ pub(super) fn deletes(state: &AppState) -> Result<(), &'static str> {
     selected(state)?;
     let refused = (state.world.peek())
         .filter(|_| state.world_is_of_documents())
-        .and_then(|session| session.picked_takes_edits().err());
+        .and_then(|session| session.document_edits()?.picked_takes_edits().err());
     refused.map_or(Ok(()), |why| Err(crate::i18n::tr(why.key())))
 }
 

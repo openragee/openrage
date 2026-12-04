@@ -348,7 +348,14 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
     assert_eq!(state.workbench.maps.gta6.world_groups[0].len(), 3);
     let session = state.world.session().expect("a session");
     assert!(matches!(session.picking(), Picking::Nothing));
-    assert_eq!(session.laid_documents().len(), 3);
+    assert_eq!(
+        session
+            .document_edits()
+            .expect("document edits")
+            .laid_documents()
+            .len(),
+        3
+    );
     let bodies = made_up_viewer(&world).world().expect("a world").bodies();
     assert_eq!(bodies.read(MAP).expect("the map").entities.len(), 3);
     let named = bodies.read(CHILD).expect("the child").entities[0].parent;

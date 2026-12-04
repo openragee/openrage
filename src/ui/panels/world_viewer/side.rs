@@ -119,7 +119,9 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         Some(session) => (
             session.picking(),
             session.caps().has(Capability::Pick),
-            session.picked_document().is_some(),
+            session
+                .document_edits()
+                .is_some_and(|docs| docs.picked_document().is_some()),
         ),
         None => (Picking::Nothing, false, false),
     };

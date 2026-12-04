@@ -6,15 +6,14 @@
 use glam::{Vec2, Vec3};
 use or_renderer::FlyCamera;
 use or_world::caps::{Capability, WorldCaps};
-use or_world::contract::NodeName;
 use or_world::gizmo::{Mode, View};
 use or_world::pick::Picked;
 use or_world::slots::{Choices, OptionId, OptionKind, OptionValue};
-use or_world::streaming::Level;
 
 use super::super::log::grouped;
-use super::change::{change, turn_of, Typed};
+use super::change::{change, Typed};
 use super::keys as view_keys;
+pub use super::selection::{position_text, selection_lines};
 use super::{whole_window, Capture, Pose, CLEAN, VIEW_MIN};
 use crate::render::RenderBridge;
 use crate::state::prefs::Game;
@@ -166,96 +165,6 @@ pub fn looking_at(camera: &FlyCamera, picked: &Picked) -> FlyCamera {
     let mut camera = camera.clone();
     camera.position = Vec3::new(x, y, z) - camera.forward() * seen_from(radius);
     camera
-}
-
-/// A position as the script templates take a vector, to three decimals; as three numbers where the templates do not read.
-pub fn position_text(at: Vec3) -> String {
-    use or_world_gta5::script_text::ScriptForms;
-    // Read once: the section writes a position at every frame it draws.
-    static FORMS: std::sync::OnceLock<Option<ScriptForms>> = std::sync::OnceLock::new();
-    let forms = FORMS.get_or_init(|| ScriptForms::built_in().ok()).as_ref();
-    let written = forms.and_then(|forms| forms.form("lua")?.place(at, None, 3).ok());
-    written.unwrap_or_else(|| format!("{:.3}, {:.3}, {:.3}", at.x, at.y, at.z))
-}
-
-/// A level of detail by the name the game's own depth has.
-fn level_name(level: Level) -> &'static str {
-    match level {
-        Level::Hd => "HD",
-        Level::Lod => "LOD",
-        Level::Slod1 => "SLOD1",
-        Level::Slod2 => "SLOD2",
-        Level::Slod3 => "SLOD3",
-        Level::OrphanHd => "ORPHANHD",
-        Level::Slod4 => "SLOD4",
-    }
-}
-
-/// An archetype by its name where the title knows one, and by its hash.
-fn archetype_text(name: &NodeName) -> String {
-    let hash = match u32::try_from(name.archetype) {
-        Ok(hash) => format!("0x{hash:08X}"),
-        Err(_) => format!("0x{:016X}", name.archetype),
-    };
-    match &name.archetype_name {
-        Some(word) => format!("{word} ({hash})"),
-        None => hash,
-    }
-}
-
-/// What the Selection section says of `picked`, a line each.
-pub fn selection_lines(picked: &Picked) -> Vec<String> {
-    // ⚠ Rounded before it is written, and nought added: a number just under nought is not written as a nought with a minus.
-    let number = |n: f32| format!("{:.3}", (n * 1000.0).round() / 1000.0 + 0.0);
-    let (at, scale) = (picked.position, picked.scale);
-    // ⚠ The angles the Turn fields take: a line that read the rotation another way would say other numbers than a person types.
-    let [x, y, z] = turn_of(picked.rotation);
-    let degrees = |degrees: f32| format!("{:.2}", (degrees * 100.0).round() / 100.0 + 0.0);
-    let mut lines = vec![
-        tr!(
-            "Archetype: {archetype}",
-            archetype = archetype_text(&picked.name)
-        ),
-        tr!(
-            "Position: {x}, {y}, {z}",
-            x = number(at.x),
-            y = number(at.y),
-            z = number(at.z)
-        ),
-        tr!(
-            "Rotation about X, Y and Z: {x}°, {y}°, {z}°",
-            x = degrees(x),
-            y = degrees(y),
-            z = degrees(z)
-        ),
-        tr!(
-            "Scale: {x}, {y}, {z}",
-            x = number(scale.x),
-            y = number(scale.y),
-            z = number(scale.z)
-        ),
-        tr!("Level of detail: {level}", level = level_name(picked.level)),
-        tr!("Map file: {file}", file = picked.name.file),
-        tr!(
-            "Entity {place} of what the file places",
-            place = picked.name.place
-        ),
-    ];
-    if let Some((_, Some(parent))) = &picked.parent {
-        lines.push(tr!(
-            "Its far model: {archetype}, entity {place} of {file}",
-            archetype = archetype_text(parent),
-            place = parent.place,
-            file = parent.file
-        ));
-    }
-    for twin in &picked.twins {
-        lines.push(tr!(
-            "Placed here a second time: {address}",
-            address = twin.address
-        ));
-    }
-    lines
 }
 
 /// The keys the commands of the view are on as a person bound them, for the hints of the panel; a command with no key is left out.
@@ -594,10 +503,15 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     let (standing, caps, kinds) = (session.standing(), session.caps(), session.option_kinds());
     let (waiting, unread) = (session.waiting(), session.unread());
     let (mut hour, camera) = (session.hour(), session.camera());
-    let (weathers, mut weather, undrawn) =
-        (session.weathers(), session.weather(), session.undrawn());
+    let (weathers, mut weather, undrawn) = match session.contract_session() {
+        Some(driven) => (driven.weathers(), driven.weather(), driven.undrawn()),
+        None => (Vec::new(), 0, Undrawn::default()),
+    };
     let picking = session.picking();
-    let layers = (session.layers()).map(|layers| super::layers::Shown::of(layers));
+    let layers = session
+        .contract_session_mut()
+        .and_then(|driven| driven.layers())
+        .map(|layers| super::layers::Shown::of(layers));
     let mut show = None;
     let opened_with = session.key().options.clone();
     let refused = state.world_edit_refused();
@@ -845,8 +759,10 @@ pub fn draw_side(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
         return;
     };
     session.set_hour(hour);
-    if weather != session.weather() {
-        session.set_weather(weather);
+    if let Some(driven) = session.contract_session_mut() {
+        if weather != driven.weather() {
+            driven.set_weather(weather);
+        }
     }
     if let Some(pose) = go {
         let mut camera = session.camera();

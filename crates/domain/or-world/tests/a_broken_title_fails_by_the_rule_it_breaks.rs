@@ -32,7 +32,6 @@ fn breaks(fault: Fault) -> Rule {
         | Fault::ModelUnread
         | Fault::TextureUnread
         | Fault::ElementPastStride => Rule::Models,
-        Fault::HourNoNumber => Rule::Frame,
         Fault::DrawsShort => Rule::Draws,
         Fault::SessionBodyAfresh => Rule::SessionBody,
         Fault::NameShared | Fault::PickUnstated => Rule::Named,

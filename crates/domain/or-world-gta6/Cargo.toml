@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "GTA VI's world behind the world contract: its index with its kept file, mount binding, scan and states, the maps streamed around a camera and what of them draws, its interiors, its occluders, its material record, its lights' law, and its day's atmosphere, ephemeris, exposure, clouds, weather and wind"
+description = "GTA VI's WorldIndexer and pure world modules (index, streaming, interiors, occluders, materials, edits, day/atmosphere); full WorldTitle/WorldInstall registration awaits R71b"
 
 [dependencies]
 bytemuck.workspace = true

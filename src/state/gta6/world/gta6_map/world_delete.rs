@@ -185,11 +185,14 @@ impl AppState {
             return Ok(());
         };
         let picked = session.picking().picked().cloned();
-        let (Some(picked), Some((path, place))) = (picked, session.picked_document()) else {
+        let Some(docs) = session.document_edits() else {
+            return Ok(());
+        };
+        let (Some(picked), Some((path, place))) = (picked, docs.picked_document()) else {
             return Ok(());
         };
         // ⚠ Before its map's document is opened: a thing refused leaves no tab behind.
-        (session.picked_takes_edits()).map_err(|why| crate::i18n::tr(why.key()).to_string())?;
+        (docs.picked_takes_edits()).map_err(|why| crate::i18n::tr(why.key()).to_string())?;
         let doc = match self.meta_document_at(&path) {
             Some(doc) => doc,
             None => self.open_world_map(&path)?,
@@ -216,8 +219,8 @@ impl AppState {
         };
         let parent = lod_parent(&sections, place).map_err(|e| e.to_string())?;
         let parent = parent.map(|(name, _)| name);
-        let indexed =
-            (self.world.peek()).and_then(|session| session.renumbered_with(&path, parent));
+        let indexed = (self.world.peek())
+            .and_then(|session| session.document_edits()?.renumbered_with(&path, parent));
         let indexed = indexed.ok_or_else(|| {
             tr!("The world's index holds no row of this map, so the maps that name it are not known and the entity is not taken out").to_string()
         })?;

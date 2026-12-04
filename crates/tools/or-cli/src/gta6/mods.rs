@@ -8,9 +8,12 @@
 //!   `mod revert <build-root>`
 //!
 //! The mods folder is `<build-root>/mods` unless `--mods` names another. Apply writes the build's
-//! own archives unless `--out` names a folder to write the copies to; in place, the original of
-//! each archive is kept once as `<archive>.orp`, and the build follows the mods folder: a mod
-//! disabled or taken out has its rows taken out of the build again by the next apply.
+//! own archives unless `--out` names a folder to write the copies to; in place, it runs on the
+//! same transactional `.openrage/` patching, backup/restore, and verification engine in
+//! `or_project` as `openrage-cli gta6 mod`, keeping each original once under
+//! `.openrage/originals/` with a journal and SHA-256 verification. The build follows the mods
+//! folder: a mod disabled or taken out has its rows taken out of the build again by the next
+//! apply, and `mod revert` also restores any legacy `<archive>.orp` sidecars.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,9 +26,10 @@ usage:
   openrage-cli mod apply <build-root> [--mods <dir>] [--out <dir>] [--names <dir>] [--keys <snapshot>] [--exe <game.exe>]
   openrage-cli mod revert <build-root>
       (the mods folder is <build-root>/mods unless --mods names another; apply writes the build's
-       own archives, keeping each original once as <archive>.orp, unless --out names a folder to
-       write the copies to; a PlayStation 5 build's tables stay enciphered, so its mods wait on a
-       key snapshot for that build)";
+       own archives, keeping each original once under .openrage/originals/ with journaled
+       verification shared with `gta6 mod`, unless --out names a folder to write the copies to;
+       a PlayStation 5 build's tables stay enciphered, so its mods wait on a key snapshot for that
+       build)";
 
 fn usage(msg: &str) -> ExitCode {
     eprintln!("Error: {msg}");
@@ -156,8 +160,10 @@ fn apply_verb(
     }
     if report.written {
         println!("{}", crate::rpf::rpf9::patch::PATCHED);
-        ExitCode::SUCCESS
-    } else {
+    }
+    if report.is_refused() {
         ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }

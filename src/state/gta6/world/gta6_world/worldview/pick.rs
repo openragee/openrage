@@ -18,7 +18,9 @@ use super::Viewer;
 use crate::state::prefs::Game;
 use crate::state::rpf9_scan::{body_path, View};
 use crate::state::world_session::gta6::Gta6Session;
-use crate::state::world_session::{ray_through, Picking, WorldKey, WorldSession};
+use crate::state::world_session::{
+    ray_through, DocumentWorldEdit, Picking, WorldKey, WorldSession,
+};
 use crate::ui::panels::world_viewer::plain::selection_lines;
 
 pub(super) const TREE: u64 = 100;

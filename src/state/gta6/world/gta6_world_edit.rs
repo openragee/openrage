@@ -100,12 +100,14 @@ impl AppState {
             return Ok(());
         };
         let picking = session.picking();
-        let (Some(picked), Some((path, place))) = (picking.picked(), session.picked_document())
-        else {
+        let Some(docs) = session.document_edits() else {
+            return Ok(());
+        };
+        let (Some(picked), Some((path, place))) = (picking.picked(), docs.picked_document()) else {
             return Ok(());
         };
         // ⚠ Before its map's document is opened: a thing refused leaves no tab behind.
-        (session.picked_takes_edits()).map_err(|why| crate::i18n::tr(why.key()).to_string())?;
+        (docs.picked_takes_edits()).map_err(|why| crate::i18n::tr(why.key()).to_string())?;
         let doc = match self.meta_document_at(&path) {
             Some(doc) => doc,
             None => self.open_world_map(&path)?,
@@ -233,7 +235,10 @@ impl AppState {
         let Some(session) = self.world.session() else {
             return;
         };
-        let laid = session.laid_documents();
+        let Some(docs) = session.document_edits() else {
+            return;
+        };
+        let laid = docs.laid_documents();
         let mut watched = laid.clone();
         let edited = self.workbench.maps.gta6.world_document.clone();
         if let Some(path) = edited.filter(|path| !laid.iter().any(|(drawn, _)| drawn == path)) {
@@ -262,7 +267,12 @@ impl AppState {
             if stands || (tree.is_none() && !was_laid) {
                 continue;
             }
-            let Some(session) = self.world.session.as_deref_mut() else {
+            let Some(docs) = self
+                .world
+                .session
+                .as_deref_mut()
+                .and_then(|session| session.document_edits_mut())
+            else {
                 return;
             };
             let written = || {
@@ -275,7 +285,7 @@ impl AppState {
                 tree,
                 sections: &written,
             });
-            if let Err(why) = session.lay_document(&path, tree) {
+            if let Err(why) = docs.lay_document(&path, tree) {
                 refused.push(why);
             }
         }

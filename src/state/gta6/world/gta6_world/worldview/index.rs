@@ -5,15 +5,27 @@ use std::path::Path;
 
 use or_io::container::rpf::GtaViKeys;
 use or_job::{Cancel, Progress};
-use or_world_gta6::index::{IndexOpenError, Opened};
+use or_world::contract::GameId;
+use or_world_gta6::index::{IndexOpenError, Opened, GAME, GAME_PS5};
+
+use crate::state::prefs::Game;
 
 /// The key snapshot of this run, where one is found and reads.
 pub(crate) fn keys() -> Option<GtaViKeys> {
     or_world_gta6::index::keys(crate::state::prefs::config_root().as_deref())
 }
 
-/// [`or_world_gta6::index::open`] with the configuration folder and the key snapshot of this run.
+/// The world-contract game id for a GTA VI install (`GAME_PS5` for PS5, `GAME` for Xbox Series).
+pub(crate) fn game_id(game: Game) -> GameId {
+    match game {
+        Game::GtaVIPs5 => GAME_PS5,
+        _ => GAME,
+    }
+}
+
+/// [`or_world_gta6::index::open_for`] with the active `game`, configuration folder, and key snapshot of this run.
 pub fn open(
+    game: Game,
     root: &Path,
     afresh: bool,
     cancel: &Cancel,
@@ -21,7 +33,8 @@ pub fn open(
 ) -> Result<Option<Opened>, IndexOpenError> {
     let config = crate::state::prefs::config_root();
     let keys = keys();
-    or_world_gta6::index::open(
+    or_world_gta6::index::open_for(
+        game_id(game),
         root,
         config.as_deref(),
         keys.as_ref(),

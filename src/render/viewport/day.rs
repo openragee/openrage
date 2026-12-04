@@ -193,8 +193,11 @@ impl RenderBridge {
         let Some(session) = state.world.peek() else {
             return;
         };
+        let Some(driven) = session.contract_session() else {
+            return;
+        };
         self.refresh_sky_textures(state);
-        let (hour, weather) = (session.hour(), session.weather());
+        let (hour, weather) = (session.hour(), driven.weather());
         let data = state.install.clip_regions.timecycle();
         let key = (Arc::as_ptr(&data) as usize, hour.to_bits(), weather);
         if self.game_scene.world_day_key == Some(key) {
@@ -203,7 +206,7 @@ impl RenderBridge {
         self.game_scene.world_day_key = Some(key);
         // The day a drawable's viewport set is not the world's, and is worked out again when that viewport is shown.
         self.game_scene.day_key = None;
-        let named = session
+        let named = driven
             .weathers()
             .into_iter()
             .find(|kind| kind.id == weather);

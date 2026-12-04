@@ -307,7 +307,7 @@ fn within(rect: egui::Rect, [a, b]: [Vec2; 2]) -> bool {
 
 /// Take the item of a layer that is shown under the pixel `at`, or let go of the one taken where none is there; whether one was taken.
 pub(super) fn click(session: &mut dyn WorldSession, screen: &View, at: Vec2) -> bool {
-    let Some(layers) = session.layers() else {
+    let Some(layers) = session.contract_session_mut().and_then(|s| s.layers()) else {
         return false;
     };
     let picked = (layers.picture()).and_then(|picture| pick(picture, &layers.kinds, screen, at));
@@ -324,7 +324,10 @@ pub(super) fn paint_over(
     screen: &View,
     rect: egui::Rect,
 ) {
-    let Some(layers) = state.world_session().and_then(|session| session.layers()) else {
+    let Some(layers) = state
+        .world_session()
+        .and_then(|session| session.contract_session_mut()?.layers())
+    else {
         return;
     };
     if let Some(picture) = layers.picture() {
@@ -344,7 +347,9 @@ pub(super) fn paint_over(
 
 /// Show the layers a person chose in the section, where they changed what is shown.
 pub(super) fn show(state: &mut AppState, shown: Option<Vec<(LayerId, f32)>>) {
-    let layers = state.world_session().and_then(|session| session.layers());
+    let layers = state
+        .world_session()
+        .and_then(|session| session.contract_session_mut()?.layers());
     if let (Some(shown), Some(layers)) = (shown, layers) {
         layers.show(shown);
     }

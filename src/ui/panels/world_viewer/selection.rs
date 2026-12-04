@@ -2,14 +2,114 @@
 //! section `world_viewer_plain` draws, and what it asked for done once that panel holds nothing
 //! of the session.
 
+use glam::Vec3;
+use or_world::contract::NodeName;
 use or_world::gizmo::Mode;
+use or_world::pick::Picked;
+use or_world::streaming::Level;
 
-use super::change::Typed;
+use super::change::{turn_of, Typed};
 use super::plain::{looking_at, selection, selection_alone, Asked, ViewKeys};
 use crate::state::workbench::NoWorldEdit;
 use crate::state::world_session::Picking;
 use crate::state::AppState;
 use crate::ui::theme;
+
+/// A position as a vector literal, to three decimals; as three numbers where a coordinate is not finite.
+pub fn position_text(at: Vec3) -> String {
+    if !at.is_finite() {
+        return format!("{:.3}, {:.3}, {:.3}", at.x, at.y, at.z);
+    }
+    let number = |value: f32| {
+        let written = format!("{value:.3}");
+        match written.strip_prefix('-') {
+            Some(digits) if digits.bytes().all(|b| matches!(b, b'0' | b'.')) => digits.to_string(),
+            _ => written,
+        }
+    };
+    let [x, y, z] = at.to_array().map(number);
+    format!("vector3({x}, {y}, {z})")
+}
+
+/// A level of detail by the name the game's own depth has.
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Hd => "HD",
+        Level::Lod => "LOD",
+        Level::Slod1 => "SLOD1",
+        Level::Slod2 => "SLOD2",
+        Level::Slod3 => "SLOD3",
+        Level::OrphanHd => "ORPHANHD",
+        Level::Slod4 => "SLOD4",
+    }
+}
+
+/// An archetype by its name where the title knows one, and by its hash.
+fn archetype_text(name: &NodeName) -> String {
+    let hash = match u32::try_from(name.archetype) {
+        Ok(hash) => format!("0x{hash:08X}"),
+        Err(_) => format!("0x{:016X}", name.archetype),
+    };
+    match &name.archetype_name {
+        Some(word) => format!("{word} ({hash})"),
+        None => hash,
+    }
+}
+
+/// What the Selection section says of `picked`, a line each.
+pub fn selection_lines(picked: &Picked) -> Vec<String> {
+    // ⚠ Rounded before it is written, and nought added: a number just under nought is not written as a nought with a minus.
+    let number = |n: f32| format!("{:.3}", (n * 1000.0).round() / 1000.0 + 0.0);
+    let (at, scale) = (picked.position, picked.scale);
+    // ⚠ The angles the Turn fields take: a line that read the rotation another way would say other numbers than a person types.
+    let [x, y, z] = turn_of(picked.rotation);
+    let degrees = |degrees: f32| format!("{:.2}", (degrees * 100.0).round() / 100.0 + 0.0);
+    let mut lines = vec![
+        tr!(
+            "Archetype: {archetype}",
+            archetype = archetype_text(&picked.name)
+        ),
+        tr!(
+            "Position: {x}, {y}, {z}",
+            x = number(at.x),
+            y = number(at.y),
+            z = number(at.z)
+        ),
+        tr!(
+            "Rotation about X, Y and Z: {x}°, {y}°, {z}°",
+            x = degrees(x),
+            y = degrees(y),
+            z = degrees(z)
+        ),
+        tr!(
+            "Scale: {x}, {y}, {z}",
+            x = number(scale.x),
+            y = number(scale.y),
+            z = number(scale.z)
+        ),
+        tr!("Level of detail: {level}", level = level_name(picked.level)),
+        tr!("Map file: {file}", file = picked.name.file),
+        tr!(
+            "Entity {place} of what the file places",
+            place = picked.name.place
+        ),
+    ];
+    if let Some((_, Some(parent))) = &picked.parent {
+        lines.push(tr!(
+            "Its far model: {archetype}, entity {place} of {file}",
+            archetype = archetype_text(parent),
+            place = parent.place,
+            file = parent.file
+        ));
+    }
+    for twin in &picked.twins {
+        lines.push(tr!(
+            "Placed here a second time: {address}",
+            address = twin.address
+        ));
+    }
+    lines
+}
 
 /// The pose being typed for what is selected, kept between frames by a panel with sections of its own.
 #[derive(Default)]

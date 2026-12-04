@@ -1,5 +1,8 @@
 //! The titles whose world this build opens, listed once, and a registered game mapped onto the
 //! world core's id of it: the core has no edge to `or_title`, so this crate is where the two meet.
+//!
+//! GTA VI currently opens through `src/state/world_session/gta6.rs` until R71b registers a
+//! `WorldTitle` for `or-world-gta6`.
 
 use std::path::Path;
 

@@ -261,16 +261,32 @@ fn apply_in_place_keeps_the_original_once_and_restores_what_no_mod_names() {
     let report =
         apply(&root, &list, &keys(), &resolver(), &ApplyTarget::InPlace).expect("applied in place");
     assert!(report.written, "{}", report.lines.join("\n"));
-    let original = root.join(format!("test.rpf{BACKUP_SUFFIX}"));
+    assert!(!report.is_refused());
+    let original = root.join(".openrage/originals/test.rpf");
     assert_eq!(
         std::fs::read(&original).unwrap(),
         archive(),
-        "the original is kept once, as it was"
+        "the original is kept once under .openrage/originals, as it was"
+    );
+    assert!(
+        !root.join(format!("test.rpf{BACKUP_SUFFIX}")).exists(),
+        "no legacy .orp sidecar is written"
     );
     assert_eq!(
         read_back(&root.join("test.rpf"), 0),
         changed_body(),
         "the build's archive holds the mod"
+    );
+
+    // Re-applying the same enabled mods is idempotent and leaves the archive untouched.
+    let again =
+        apply(&root, &list, &keys(), &resolver(), &ApplyTarget::InPlace).expect("re-applied");
+    assert!(!again.written, "{}", again.lines.join("\n"));
+    assert!(!again.is_refused());
+    assert!(
+        again.lines.iter().any(|line| line.contains("unchanged")),
+        "{}",
+        again.lines.join("\n")
     );
 
     // The mod is taken out: the mods folder is the state, and the build follows it.
@@ -298,6 +314,7 @@ fn apply_in_place_keeps_the_original_once_and_restores_what_no_mod_names() {
         "the archive is its original again"
     );
     assert!(!original.exists(), "the kept original is taken back");
+    assert!(!root.join(".openrage").exists(), "the state dir is pruned");
     let _ = dir;
 }
 
@@ -313,7 +330,7 @@ fn revert_restores_every_kept_original() {
         &ApplyTarget::InPlace,
     )
     .expect("applied in place");
-    assert!(root.join(format!("test.rpf{BACKUP_SUFFIX}")).exists());
+    assert!(root.join(".openrage/originals/test.rpf").exists());
     let lines = revert(&root).expect("reverted");
     assert_eq!(
         std::fs::read(root.join("test.rpf")).unwrap(),
@@ -321,8 +338,8 @@ fn revert_restores_every_kept_original() {
         "the archive is its original again"
     );
     assert!(
-        !root.join(format!("test.rpf{BACKUP_SUFFIX}")).exists(),
-        "the kept original is taken back"
+        !root.join(".openrage").exists(),
+        "the kept original and state dir are taken back"
     );
     assert!(lines.iter().any(|line| line.contains("restored")));
     let again = revert(&root).expect("reverted again");
@@ -336,26 +353,127 @@ fn revert_restores_every_kept_original() {
 }
 
 #[test]
-fn apply_in_place_and_revert_refuse_when_package_installer_state_is_present() {
-    let (_dir, root, mods) = build_root(&archive());
-    write_mod(&mods, "zeta", "test.rpf/0", &changed_body());
-    let state_dir = root.join(".openrage");
-    std::fs::create_dir_all(&state_dir).unwrap();
-    std::fs::write(state_dir.join("mods.json"), b"{}").unwrap();
+fn revert_restores_legacy_orp_sidecars() {
+    let (_dir, root, _mods) = build_root(&archive());
+    let backup = root.join(format!("test.rpf{BACKUP_SUFFIX}"));
+    std::fs::write(&backup, archive()).unwrap();
+    std::fs::write(root.join("test.rpf"), b"previously-modded").unwrap();
 
-    let err = apply(
+    let lines = revert(&root).expect("legacy .orp reverted");
+    assert_eq!(
+        std::fs::read(root.join("test.rpf")).unwrap(),
+        archive(),
+        "the legacy .orp original is restored"
+    );
+    assert!(!backup.exists(), "the legacy .orp sidecar is removed");
+    assert!(lines.iter().any(|line| line.contains("restored")));
+}
+
+#[test]
+fn apply_in_place_migrates_legacy_orp_into_openrage_store() {
+    let (_dir, root, mods) = build_root(&archive());
+    let legacy = root.join(format!("test.rpf{BACKUP_SUFFIX}"));
+    std::fs::write(&legacy, archive()).unwrap();
+    std::fs::write(root.join("test.rpf"), b"previously-modded").unwrap();
+    write_mod(&mods, "zeta", "test.rpf/0", &changed_body());
+
+    let report = apply(
         &root,
         &list_mods(&mods).unwrap(),
         &keys(),
         &resolver(),
         &ApplyTarget::InPlace,
     )
-    .expect_err("in-place apply refuses while .openrage state exists");
-    assert!(err.to_string().contains(".openrage"), "{err}");
-    assert!(!root.join(format!("test.rpf{BACKUP_SUFFIX}")).exists());
+    .expect("applied over legacy .orp");
+    assert!(report.written, "{}", report.lines.join("\n"));
+    assert!(!legacy.exists(), "legacy .orp was migrated into .openrage");
+    assert_eq!(
+        std::fs::read(root.join(".openrage/originals/test.rpf")).unwrap(),
+        archive(),
+        "the pristine original from .orp is kept in .openrage/originals"
+    );
+    assert_eq!(read_back(&root.join("test.rpf"), 0), changed_body());
 
-    std::fs::write(root.join(format!("test.rpf{BACKUP_SUFFIX}")), b"original").unwrap();
-    let err = revert(&root).expect_err("revert refuses while .openrage state exists");
-    assert!(err.to_string().contains(".openrage"), "{err}");
-    assert!(root.join(format!("test.rpf{BACKUP_SUFFIX}")).exists());
+    revert(&root).expect("reverted");
+    assert_eq!(std::fs::read(root.join("test.rpf")).unwrap(), archive());
+    assert!(!root.join(".openrage").exists());
+}
+
+#[test]
+fn apply_in_place_and_package_installer_share_one_transactional_store() {
+    let (dir, root, mods) = build_root(&archive());
+    write_mod(&mods, "zeta", "test.rpf/0", &changed_body());
+    apply(
+        &root,
+        &list_mods(&mods).unwrap(),
+        &keys(),
+        &resolver(),
+        &ApplyTarget::InPlace,
+    )
+    .expect("applied in place");
+
+    // `gta6_mod::installed` sees what `gta6_mods::apply` installed in `.openrage/`.
+    let now = crate::gta6_mod::installed(&root).expect("reads unified state");
+    assert_eq!(now.order, ["zeta"]);
+    assert_eq!(now.archives, ["test.rpf"]);
+
+    // Switching to a `mod.json` package reuses the same pristine original without colliding.
+    let pkg_dir = dir.path().join("pkg-alpha");
+    let mut pkg_body = body();
+    pkg_body[0x20000 + 100..0x20000 + 4100].fill(b'b');
+    std::fs::create_dir_all(pkg_dir.join("bodies")).unwrap();
+    std::fs::write(pkg_dir.join("bodies/a.bin"), &pkg_body).unwrap();
+    let pkg = crate::gta6_mod::ModPackage {
+        name: "alpha".into(),
+        version: "1.0".into(),
+        author: "a test".into(),
+        about: String::new(),
+        files: vec![crate::gta6_mod::ModFile {
+            archive: "test.rpf".into(),
+            row: vec!["docs/a.txt".into()],
+            body: "bodies/a.bin".into(),
+        }],
+    };
+    pkg.write(&pkg_dir).unwrap();
+    let installed_report =
+        crate::gta6_mod::install(&root, &keys(), &[(pkg_dir, pkg)], &mut |_, _| true)
+            .expect("package installs over unified store");
+    assert_eq!(installed_report.patched, ["test.rpf"]);
+    assert_eq!(read_back(&root.join("test.rpf"), 0), pkg_body);
+    assert_eq!(
+        std::fs::read(root.join(".openrage/originals/test.rpf")).unwrap(),
+        archive(),
+        "the pristine original was never overwritten"
+    );
+
+    // `gta6_mods::revert` restores the unified store back to pristine.
+    revert(&root).expect("reverted");
+    assert_eq!(std::fs::read(root.join("test.rpf")).unwrap(), archive());
+    assert!(!root.join(".openrage").exists());
+}
+
+#[test]
+fn apply_refuses_unfit_rows_without_touching_the_build() {
+    let (_dir, root, mods) = build_root(&archive());
+    write_mod(&mods, "too-short", "test.rpf/0", b"wrong length");
+    let report = apply(
+        &root,
+        &list_mods(&mods).unwrap(),
+        &keys(),
+        &resolver(),
+        &ApplyTarget::InPlace,
+    )
+    .expect("refusal is reported");
+    assert!(!report.written);
+    assert!(report.is_refused());
+    assert!(
+        report
+            .lines
+            .iter()
+            .any(|line| line.contains("does not fit in place")),
+        "{}",
+        report.lines.join("\n")
+    );
+    assert_eq!(std::fs::read(root.join("test.rpf")).unwrap(), archive());
+    assert!(!root.join(".openrage").exists());
 }

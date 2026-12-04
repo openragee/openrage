@@ -16,6 +16,7 @@ use or_renderer::FlyCamera;
 use or_world_gta6::streaming_rules::FOCUS_JUMP_DISTANCE;
 
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
+use crate::state::prefs::Game;
 use crate::ui::panels::log::grouped;
 
 #[cfg(test)]
@@ -99,6 +100,8 @@ impl Drop for Build {
 
 /// What the world viewer holds.
 pub struct Viewer {
+    /// Which GTA VI target (`Game::GtaVI` or `Game::GtaVIPs5`) the install is opened as.
+    game: Game,
     /// The install it shows.
     root: Option<PathBuf>,
     pub index: Option<Arc<WorldIndex>>,
@@ -171,6 +174,7 @@ pub struct Viewer {
 impl Default for Viewer {
     fn default() -> Self {
         Self {
+            game: Game::GtaVI,
             root: None,
             index: None,
             world: None,
@@ -252,13 +256,14 @@ pub(crate) fn viewer(world: &crate::state::gta6::world::WorldSession) -> MutexGu
 }
 
 impl Viewer {
-    /// Show the install at `root`: its index is taken on a worker from the one kept, and the archives that changed since are read again.
-    pub fn open(&mut self, root: &Path) {
-        if self.root.as_deref() == Some(root) {
+    /// Show the `game` install at `root`: its index is taken on a worker from the one kept, and the archives that changed since are read again.
+    pub fn open(&mut self, game: Game, root: &Path) {
+        if self.root.as_deref() == Some(root) && self.game == game {
             return;
         }
         // What is enabled is a choice among one install's groups: another install starts at rest.
         *self = Self {
+            game,
             root: Some(root.to_path_buf()),
             camera: self.camera.clone(),
             lod_scale: self.lod_scale,
@@ -281,6 +286,7 @@ impl Viewer {
         let Some(root) = self.root.clone() else {
             return;
         };
+        let game = self.game;
         (self.index, self.world, self.models, self.failed) = (None, None, None, None);
         (self.have, self.world_restarts, self.unexplained) = (HashMap::new(), 0, 0);
         (self.shapes, self.picked, self.picked_shift) = (HashMap::new(), None, None);
@@ -322,7 +328,7 @@ impl Viewer {
                     )
                 };
                 let started = std::time::Instant::now();
-                let opened = index::open(&root, afresh, &cancel, &progress);
+                let opened = index::open(game, &root, afresh, &cancel, &progress);
                 let index_seconds = started.elapsed().as_secs_f32();
                 match opened {
                     Ok(Some(opened)) if opened.index.report.maps == 0 => no_game(),

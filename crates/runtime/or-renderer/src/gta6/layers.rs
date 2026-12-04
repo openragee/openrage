@@ -3,10 +3,13 @@
 
 use std::collections::BTreeMap;
 
+use or_io::gta6::texture_names::stem;
+use or_io::hash::string_hash_str;
+
 /// The dwords of a record.
-pub(crate) const RECORD: usize = 0xFD0 / 4;
+pub const RECORD: usize = 0xFD0 / 4;
 /// The layers of a material.
-pub(crate) const LAYERS: usize = 8;
+pub const LAYERS: usize = 8;
 
 /// The index or the layer of a row that is for every one.
 const EVERY: u8 = 255;
@@ -90,7 +93,7 @@ fn linear(srgb: f32) -> f32 {
 
 /// A row of a list: a value of four bytes by name, for one index and one layer or for every one.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Row {
+pub struct Row {
     pub name: u32,
     pub value: u32,
     pub index: u8,
@@ -99,7 +102,7 @@ pub(crate) struct Row {
 
 /// A row that names a texture by its 64-bit key.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TextureRow {
+pub struct TextureRow {
     pub name: u32,
     pub key: u64,
     pub index: u8,
@@ -108,7 +111,7 @@ pub(crate) struct TextureRow {
 
 /// The four lists a tile, a layer definition and a material each hold, sorted by name.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Rows {
+pub struct Rows {
     pub floats: Vec<Row>,
     pub colours: Vec<Row>,
     pub words: Vec<Row>,
@@ -116,13 +119,13 @@ pub(crate) struct Rows {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Definition {
+pub struct Definition {
     pub tile: u32,
     pub rows: Rows,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Material {
+pub struct Material {
     pub flags: u32,
     /// Each layer's definition, nought for a layer the material has not.
     pub layers: [u32; LAYERS],
@@ -133,7 +136,7 @@ pub(crate) struct Material {
 
 /// What the materials file holds, each map by its keys.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Layered {
+pub struct Layered {
     pub tiles: BTreeMap<u32, Rows>,
     pub definitions: BTreeMap<u32, Definition>,
     pub materials: BTreeMap<u32, Material>,
@@ -212,7 +215,7 @@ impl Layered {
     }
 
     /// The seven textures of layer `layer`, in the order the record numbers them.
-    pub(crate) fn textures(&self, material: &Material, layer: usize) -> [u64; 7] {
+    pub fn textures(&self, material: &Material, layer: usize) -> [u64; 7] {
         let of = |name, index| self.texture(material, layer, name, index);
         let alone = material.flags & 1 != 0;
         [
@@ -245,7 +248,7 @@ struct Layer {
 
 /// The metal share layer `layer` of `record` states as a float, where its flags do not take it
 /// from its tile's map.
-pub(crate) fn metal_share(record: &[u32], layer: usize) -> f32 {
+pub fn metal_share(record: &[u32], layer: usize) -> f32 {
     let stated = record.get((FLAGS + 16 * layer) / 4 + 2).copied();
     f32::from_bits(stated.unwrap_or(0)).clamp(0.0, 1.0)
 }
@@ -253,7 +256,7 @@ pub(crate) fn metal_share(record: &[u32], layer: usize) -> f32 {
 /// The record of `material`. `number` gives the number a pixel program picks the texture of a
 /// key by, and is asked for nought too. A value no row states is nought: the game takes it from
 /// a table of defaults, which answers nought for a name it has not.
-pub(crate) fn record(
+pub fn record(
     material: &Material,
     layered: &Layered,
     number: &mut dyn FnMut(u64) -> u32,
@@ -470,7 +473,7 @@ fn power(x: f32) -> f32 {
 
 /// The three dwords a colour is kept as: a dark shade, the colour and a light shade, each of
 /// linear values as bytes, red lowest. A colour with no alpha is three noughts.
-pub(crate) fn shades(colour: u32) -> [u32; 3] {
+pub fn shades(colour: u32) -> [u32; 3] {
     if colour <= 0x00FF_FFFF {
         return [0; 3];
     }
@@ -511,6 +514,25 @@ pub(crate) fn shades(colour: u32) -> [u32; 3] {
         packed(saturation, value, colour >> 24),
         packed(0.55 * saturation, 0.55 * value + 0.45, 255),
     ]
+}
+
+/// What the worker found: the materials file's maps, and each weapon part's material by the
+/// hash of the part's model name.
+#[derive(Debug, Default, PartialEq)]
+pub struct Index {
+    pub layered: Layered,
+    pub parts: BTreeMap<u32, u32>,
+}
+
+impl Index {
+    /// The material the weapon part named `name` wears, at whatever level of detail.
+    pub fn material_of(&self, name: &str) -> Option<&Material> {
+        let name = stem(name);
+        let base = ["_hi", "_mid"].iter().find_map(|l| name.strip_suffix(l));
+        let mut key = [Some(name.as_str()), base].into_iter().flatten();
+        let key = key.find_map(|name| self.parts.get(&string_hash_str(name)))?;
+        self.layered.materials.get(key)
+    }
 }
 
 #[cfg(test)]

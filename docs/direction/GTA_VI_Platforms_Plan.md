@@ -89,7 +89,7 @@ Read at `6b1dda52`. Each is a fact of one build written as a fact of the game.
 **Shaders.**
 
 - The Xbox package's reader is `crates/io/or-io/src/gta5/shaders/xdat.rs`, under GTA V's folder. The native front end's decoder and control-flow graph take plain words (`crates/io/or-gta6-shaders/src/rdna/decode.rs`, `crates/io/or-gta6-shaders/src/rdna/cfg.rs`), but its lowering takes a program record filled from offsets of that package, and `crates/io/or-gta6-shaders/src/rdna_bind/mod.rs` reads the package's binding list at fixed offsets.
-- The renderer hands a translated program what the console hands it: image descriptors in `src/render/gta6_meshlets/mod.rs` and the ray tracer's node layout in `crates/runtime/or-renderer/src/game_shaders/trace/arena.rs`. Whether another platform's programs read the same is not measured.
+- The renderer hands a translated program what the console hands it: image descriptors in `crates/runtime/or-renderer/src/gta6/meshlets.rs` and the ray tracer's node layout in `crates/runtime/or-renderer/src/game_shaders/trace/arena.rs`. Whether another platform's programs read the same is not measured.
 
 **Tests.** The install-gated suites take one build from `OPENRAGE_GTA6_BUILD`, each reading the variable itself, list every `.rpf` under it, and several assert figures measured on the Xbox build. The pack suite alone goes through `or_test_support::game_roots`, which already takes a list of folders.
 

@@ -436,8 +436,8 @@ fn vertex_data(slots: &[usize]) -> Vec<u8> {
 #[test]
 fn two_geometries_that_wear_one_effect_with_other_streams_are_each_drawn_by_the_pass_asked_for_theirs(
 ) {
-    use crate::render::gta6_meshlets::{meshlets_of, worn_by, Sources};
     use or_io::gta6::headerless::{Drawable, Geometry, Model, Palette, Shader};
+    use or_renderer::gta6::meshlets::{meshlets_of, worn_by, Sources};
     let dir = tempfile::tempdir().unwrap();
     let passes: Listed = &[(b"M\x01\x02\x03", b"P"), (b"M\x01\x02\x03\x06\x08", b"P")];
     let mut s = Shaders::default();
@@ -500,19 +500,20 @@ fn two_geometries_that_wear_one_effect_with_other_streams_are_each_drawn_by_the_
         map: &|_| Ok(None),
         layered: &|| None,
         lost: &lost,
+        unmade: &|why, effect| format!("{effect}: {why:?}"),
         ped: &|| None,
         tile: &|| None,
         skin_tones: &|| Ok(None),
         game_texture: &|_| Ok(None),
     };
-    let overrides = crate::render::gta6_overrides::Gta6DrawOverrides::default();
-    let mut terrain = crate::render::gta6_terrain::TerrainCache::default();
+    let overrides = or_renderer::gta6::overrides::Gta6DrawOverrides::default();
+    let mut terrain = or_renderer::gta6::terrain::TerrainCache::default();
     let mut awaited = false;
     let (meshlets, effects) = meshlets_of(
         &drawable,
         models,
         &sources,
-        crate::render::gta6_instances::IN_PLACE[0],
+        or_renderer::gta6::instances::IN_PLACE[0],
         &overrides,
         &mut terrain,
         &mut awaited,

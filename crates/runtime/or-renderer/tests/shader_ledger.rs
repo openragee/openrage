@@ -56,7 +56,7 @@ const LIGHT: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshle
 const SHADOW: &str =
     "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/frame_shadow.rs";
 const GROUND: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/ground.rs";
-const APP_FRAME_LIGHT: &str = "src/render/gta6_frame_light.rs";
+const GTA6_LIGHT: &str = "crates/runtime/or-renderer/src/gta6/frame_light.rs";
 const HAIR: &str = "crates/runtime/or-renderer/src/game_shaders/geometry/meshlets/hair.rs";
 /// The row that draws GTA VI's surfaces by its own programs.
 const SURFACES: &str = "R74o";
@@ -130,7 +130,7 @@ const LEDGER: &[Entry] = &[
         Kind::HostUtility,
     ),
     entry(
-        APP_FRAME_LIGHT,
+        GTA6_LIGHT,
         "TABLE_VERTEX",
         "a triangle over a whole target, by which the game's own program bakes a table",
         Kind::HostUtility,

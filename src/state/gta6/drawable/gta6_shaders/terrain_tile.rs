@@ -10,32 +10,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use or_io::container::rpf::{Gta6Mount, RpfArchive};
 use or_io::gta6::hash::name_hash64;
 use or_io::gta6::terrain_tile::{self, TileBounds, TileMaterial};
+use or_renderer::gta6::terrain::Tile;
 
 use crate::state::{AppState, ArchiveSource, DocPayload, Document, RpfNodeBacking, RpfNodeId};
-
-/// A terrain drawable's tile, and which of its cells the drawable is.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Tile {
-    pub bounds: TileBounds,
-    pub material: TileMaterial,
-    /// The drawable's cell, from 1, counted from the south-west.
-    pub cell: u32,
-}
-
-impl Tile {
-    /// The layers whose cell mask names the drawn cell, its bit counted from the south-west or
-    /// from the north-west, as body A counts its cells' boxes.
-    // ⚠ Which way the masks count is not read; the layers the cell draws come from its index map.
-    pub fn masked_layers(&self) -> Vec<usize> {
-        let at = self.cell.saturating_sub(1);
-        let (column, row) = (at % 8, at / 8);
-        let bits = (1u64 << at) | (1u64 << ((7 - row) * 8 + column));
-        (self.material.masks.iter().enumerate())
-            .filter(|(_, mask)| *mask & bits != 0)
-            .map(|(layer, _)| layer)
-            .collect()
-    }
-}
 
 /// Every tile whose bodies one archive of images holds.
 type Tiles = Arc<Vec<(TileBounds, TileMaterial)>>;

@@ -11,6 +11,7 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Role, Rpf9ZlibRun}
 use or_io::gta6::headerless::{self, Resource, Skeleton};
 use or_io::gta6::names::Labels;
 use or_io::gta6::texture_names::stem;
+use or_renderer::gta6::overrides::Part;
 
 /// The most of a part that is read: no model of a weapon nears it.
 const BODY_LIMIT: u64 = 256 << 20;
@@ -19,12 +20,6 @@ const LEVELS: [&str; 2] = ["_hi", "_mid"];
 /// What starts the name of a bone a part is placed on, and of the root bone of a part.
 const POINT: &str = "WAP_";
 const ROOT: &str = "AAP_";
-
-/// A part as read, with the matrix that takes its vertices to the weapon's frame.
-pub(crate) struct Part {
-    pub place: Mat4,
-    pub resource: Resource,
-}
 
 /// The parts each weapon's own records fit, by the weapon's model, where a run was given them.
 static STATED: std::sync::OnceLock<std::collections::HashMap<String, Vec<String>>> =

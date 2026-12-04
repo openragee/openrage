@@ -35,7 +35,7 @@ impl RenderBridge {
         let Some(was) = self.game_scene.key else {
             return false;
         };
-        let now = crate::render::gta6_maps::arrived();
+        let now = or_renderer::gta6::maps::arrived();
         let drawn = matches!(self.gta6.own, Some(Ok(_)));
         if !drawn || !came_in(was, key, self.gta6.decoding, self.gta6.maps.seen, now) {
             return false;

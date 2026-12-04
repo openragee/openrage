@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use crate::game_shaders::meshlets::Feed;
 use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
 use or_gta6_shaders::shading_pass::Gta6ShadingPass;
-use or_renderer::game_shaders::meshlets::Feed;
 
 /// The game's names of the buffers filled here.
 const IDS: u32 = 0x6437_8121;
@@ -56,15 +56,15 @@ const ROUGH: u8 = 0x8C;
 const CHROME: ([u8; 3], u8) = ([190, 190, 195], 0x18);
 
 /// The colour of each surface id of each model drawn, by the model's name, where a run gave them.
-pub(crate) type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
+pub type Painted = HashMap<String, Arc<Vec<[u8; 3]>>>;
 
 /// The finish of a surface as its paint record holds it: its metal at the two ends a map of
 /// the drawable mixes, then its roughness at the two, then its clear coat's strength and
 /// roughness, then its flake's amount, size and tilt, of 255.
-pub(crate) type Finish = [u8; 9];
+pub type Finish = [u8; 9];
 
 /// The finish of each surface id of each model drawn, where the build's tables state one.
-pub(crate) type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
+pub type Finished = HashMap<String, Arc<Vec<Option<Finish>>>>;
 
 /// The table of surface ids: each id names the record of its own number, from a base of nought.
 fn ids() -> Vec<u8> {
@@ -141,16 +141,24 @@ fn paints(colours: &[[u8; 3]], finishes: &[Option<Finish>], plain: (u8, u8)) -> 
     bytes
 }
 
+/// A model's name as its weapon document states it: without the ending its kind adds, and without its level of detail.
+pub fn model_name(name: &str) -> &str {
+    let stem = name.split('.').next().unwrap_or(name);
+    (stem.strip_suffix("_hi"))
+        .or_else(|| stem.strip_suffix("_mid"))
+        .unwrap_or(stem)
+}
+
 /// Fill what `pass` reads of a vehicle's paint from the colours `overrides` holds for the model
 /// named `name`; nothing where none is kept, which leaves each buffer as the editor leaves what
 /// only the game fills.
-pub(crate) fn fill(
+pub fn fill(
     pass: &Gta6ShadingPass,
     name: &str,
-    overrides: &super::gta6_overrides::Gta6DrawOverrides,
+    overrides: &super::overrides::Gta6DrawOverrides,
     feeds: &mut BTreeMap<(u32, u32), Feed>,
 ) {
-    let model = super::gta6_drawable::model_name(name).to_ascii_lowercase();
+    let model = model_name(name).to_ascii_lowercase();
     let Some(colours) = overrides.paint.as_ref().and_then(|all| all.get(&model)) else {
         return;
     };
@@ -171,7 +179,7 @@ pub(crate) fn fill(
             Filled::Zero(Some(DRAW)) if fed.header == Some(DRAW_STRIDE) => spread(&ids()),
             _ => continue,
         };
-        let bytes = super::gta6_meshlets::headed(fed.header, &bytes);
+        let bytes = super::meshlets::headed(fed.header, &bytes);
         feeds.insert((fed.group, fed.binding), Feed::Bytes(bytes));
     }
 }

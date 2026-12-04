@@ -100,7 +100,7 @@ pub fn build_meshes_for_active_document(state: &AppState) -> Vec<MeshUpload> {
 
 pub(crate) fn build_meshes_for_active_document_with(
     state: &AppState,
-    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    beside: Option<&[or_renderer::gta6::overrides::Part]>,
 ) -> Vec<MeshUpload> {
     if state.active_workspace == crate::state::Workspace::Animation {
         // A GTA VI animation draws the drawable picked for it, posed where it binds.

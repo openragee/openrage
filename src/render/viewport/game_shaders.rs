@@ -8,8 +8,9 @@ use or_renderer::ShadingMode;
 
 use super::state::Gta6MeshletState;
 use super::{MeshCacheKey, RenderBridge};
-use crate::render::gta6_overrides::{Gta6DrawOverrides, Gta6OverridesGuard, Gta6StudioGuard};
+use crate::render::gta6_overrides::{Gta6OverridesGuard, Gta6StudioGuard};
 use crate::state::AppState;
+use or_renderer::gta6::overrides::Gta6DrawOverrides;
 
 /// What the surfaces of the open drawable came to when prepared for the game's own passes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -474,10 +475,12 @@ impl RenderBridge {
         let was = report.and_then(|r| r.gta6.as_ref()).map(|(was, _)| *was);
         let building = self.gta6.building.is_some();
         let devices = (&*self.device, &*self.queue);
-        let traced = self
-            .gta6
-            .trace
-            .refresh(devices, self.renderer.gta6_scene(), state);
+        let traced = crate::render::gta6_trace::refresh(
+            &mut self.gta6.trace,
+            devices,
+            self.renderer.gta6_scene(),
+            state,
+        );
         let lighting = self.gta6.frame_light.refresh(
             devices,
             self.renderer.gta6_scene(),
@@ -569,8 +572,8 @@ impl RenderBridge {
         let by_cycles = crate::state::gta6_shaders::timecycle::timecycle(state)
             .is_some_and(|tables| super::gta6_day::lights(&tables, state.drivers.weather.state));
         let said = crate::render::gta6_shaded::said_of_own(said, self.gta6.own.as_ref(), by_cycles);
-        let said = self.gta6.trace.said(said);
-        let said = self.gta6.frame_light.said(said);
+        let said = crate::render::gta6_trace::said(&self.gta6.trace, said);
+        let said = crate::render::gta6_shaded::said_of_light(&self.gta6.frame_light, said);
         self.game_scene.report = Some(GameSceneReport {
             drawn,
             left_out,
@@ -584,7 +587,7 @@ impl RenderBridge {
         &mut self,
         read: impl FnOnce(
             &mut Gta6MeshletState,
-        ) -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
+        ) -> Option<Result<or_renderer::gta6::meshlets::Meshlets, String>>,
         kept: (usize, Vec<(String, String)>),
     ) -> (usize, Vec<(String, String)>) {
         let drew = matches!(self.gta6.own, Some(Ok(_)));
@@ -626,7 +629,7 @@ impl RenderBridge {
         &mut self,
         read: impl FnOnce(
             &mut Gta6MeshletState,
-        ) -> Option<Result<crate::render::gta6_meshlets::Meshlets, String>>,
+        ) -> Option<Result<or_renderer::gta6::meshlets::Meshlets, String>>,
     ) -> Option<Result<crate::render::gta6_shaded::Own, String>> {
         use or_renderer::game_shaders::meshlets::MeshletScene;
         // The drawable a worker builds for is the one asked about again, as it was read then
@@ -635,7 +638,7 @@ impl RenderBridge {
             None => {
                 self.renderer.set_gta6_scene(None);
                 // A map decoded from here on is bound by a later frame
-                self.gta6.maps.seen = crate::render::gta6_maps::arrived();
+                self.gta6.maps.seen = or_renderer::gta6::maps::arrived();
                 match read(&mut self.gta6)? {
                     Ok(meshlets) => meshlets,
                     Err(why) => return Some(Err(why)),

@@ -350,7 +350,7 @@ pub(crate) fn geometry_for_with(
     state: &crate::state::AppState,
     doc: &crate::state::Document,
     selection: crate::state::SelectionKey,
-    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    beside: Option<&[or_renderer::gta6::overrides::Part]>,
 ) -> Vec<MeshUpload> {
     use crate::state::capabilities::{self, GeometryRequest};
 

@@ -3397,6 +3397,8 @@ dependencies = [
  "image",
  "libloading",
  "naga",
+ "or-anim",
+ "or-gta6-shaders",
  "or-interchange",
  "or-io",
  "or-job",

@@ -11,6 +11,7 @@ use std::time::Duration;
 use or_io::container::rpf::{rpf9_scan::Rpf9BodyReader, Rpf9BodyKind, Rpf9Content};
 use or_io::gta6::ped_assets::{self, PedAssetList, PedTextures};
 use or_io::gta6::ped_catalogue::{self, PedCatalogue};
+use or_renderer::gta6::ped::Worn;
 
 use crate::state::rpf9_scan::{Ended, Row as ScanRow, Rpf9ScanDocument};
 
@@ -26,15 +27,6 @@ const LOOK: Duration = Duration::from_millis(50);
 pub(crate) struct Index {
     pub catalogues: Vec<PedCatalogue>,
     pub lists: Vec<PedAssetList>,
-}
-
-/// What the active GTA VI drawable joins to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Worn {
-    /// A worker still reads the index of its install.
-    Reading,
-    /// The state that wears it and its textures' keys; `None` where no state wears it.
-    Joined(Option<PedTextures>),
 }
 
 /// What the index makes of a body its scan found.
@@ -297,7 +289,7 @@ pub(crate) fn under(
     let root = root.to_path_buf();
     // On the maps' workers: the count of maps in moves once it is read, so a scene prepared
     // while it was read binds what it gives.
-    crate::render::gta6_maps::decode(move || {
+    or_renderer::gta6::maps::decode(move || {
         let index = Arc::new(build(&root));
         *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(index);
     });

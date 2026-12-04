@@ -36,7 +36,7 @@ pub(crate) struct Fallback {
 // of: a building's maps decoded here held its first own frame for tens of seconds.
 pub(crate) fn shaded_surfaces(
     state: &AppState,
-    session: &super::gta6_meshlets::MeshletSession,
+    session: &or_renderer::gta6::meshlets::MeshletSession,
     draws: &dyn Fn(&str) -> Result<(), String>,
 ) -> Option<Fallback> {
     let doc = state.active_document()?;
@@ -217,7 +217,7 @@ fn surface(geometry: &Geometry) -> Option<Surface> {
 /// parameter's +0x14 hash; the key of one a worker still decodes is added to `decoding`.
 fn material(
     state: &AppState,
-    session: &super::gta6_meshlets::MeshletSession,
+    session: &or_renderer::gta6::meshlets::MeshletSession,
     selection: Option<crate::state::SelectionKey>,
     shader: &Shader,
     effect: String,
@@ -252,7 +252,7 @@ fn material(
                 let Some(key) = key else {
                     continue;
                 };
-                let stored = || super::gta6_maps::stored(state, selection, key);
+                let stored = || super::gta6_meshlets::decoder(state, selection, key);
                 match session.decoded(key, stored) {
                     Ok(Some(image)) => {
                         material.textures.insert(name, Image::clone(&image));
@@ -350,6 +350,24 @@ pub(crate) fn said(status: &Status, drawn: usize, total: usize) -> String {
         ));
     }
     said
+}
+
+/// `said` with where the scene last drawn stands with the lighting passes.
+pub(crate) fn said_of_light(
+    light: &or_renderer::gta6::frame_light::FrameLightState,
+    said: String,
+) -> String {
+    use or_renderer::gta6::frame_light::Stood;
+    let line = match (light.stood(), light.given_up()) {
+        (Some(Stood::Lit), _) => tr!("Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind").to_owned(),
+        (Some(Stood::Refused), Some(why)) => tr!(
+            "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}",
+            why = why,
+        ),
+        (Some(_), _) => tr!("GTA VI's lighting programs are being prepared: the model is drawn as Material until they are").to_owned(),
+        (None, _) => return said,
+    };
+    format!("{said}\n{line}")
 }
 
 /// How a drawable's own mesh and pixel programs came out.

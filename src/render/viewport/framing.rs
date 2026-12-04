@@ -13,7 +13,7 @@ pub fn compute_active_doc_bounds(state: &AppState) -> Option<(Vec3, f32)> {
 
 pub(crate) fn compute_active_doc_bounds_with(
     state: &AppState,
-    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    beside: Option<&[or_renderer::gta6::overrides::Part]>,
 ) -> Option<(Vec3, f32)> {
     let doc = state.active_document()?;
     let request = crate::state::capabilities::GeometryRequest {
@@ -30,7 +30,7 @@ pub(crate) fn compute_active_doc_bounds_with(
 /// What Frame selection frames: the selected model or geometry, else what Frame all frames.
 pub(crate) fn compute_selection_bounds_with(
     state: &AppState,
-    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    beside: Option<&[or_renderer::gta6::overrides::Part]>,
 ) -> Option<(Vec3, f32)> {
     selected_part_sphere(state).or_else(|| compute_active_doc_bounds_with(state, beside))
 }

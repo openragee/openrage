@@ -104,8 +104,7 @@ type WheelTable = std::collections::HashMap<String, Vec<crate::render::gta6_draw
 /// Where the build's wheel models are kept.
 const WHEELS_UNDER: &str = "levels/americas/vehicles/vehicles_wheels/";
 
-type FinishTable =
-    std::collections::HashMap<String, Vec<Option<crate::render::gta6_paint::Finish>>>;
+type FinishTable = std::collections::HashMap<String, Vec<Option<or_renderer::gta6::paint::Finish>>>;
 type SurfaceTable = std::collections::HashMap<String, Vec<[u8; 3]>>;
 
 /// The tables a `--surfaces` file holds: `{ "<model>": [[r, g, b], ...] }`, a colour for each
@@ -638,7 +637,7 @@ fn photograph_kits(
         let beside: Vec<_> = (parts[1..].iter())
             .filter_map(|(model, _)| drawable_at(model))
             .filter(|resource| !is_origin_attached_prop(resource))
-            .map(|resource| crate::state::gta6_weapon_parts::Part {
+            .map(|resource| or_renderer::gta6::overrides::Part {
                 place: glam::Mat4::IDENTITY,
                 resource,
             })
@@ -646,7 +645,7 @@ fn photograph_kits(
         if let Some(base_pose) = pose.as_ref() {
             let has_heels = parts
                 .iter()
-                .any(|(m, _)| crate::render::gta6_ped_pose::is_high_heel_shoe(&m.name));
+                .any(|(m, _)| or_renderer::gta6::ped_pose::is_high_heel_shoe(&m.name));
             if has_heels {
                 let mut foot_sole_z: Option<f32> = None;
                 let mut shoe_sole_z: Option<f32> = None;
@@ -659,7 +658,7 @@ fn photograph_kits(
                     let lower = dr.name.to_ascii_lowercase();
                     if lower.starts_with("feet_") && lower.contains("nude") {
                         foot_sole_z = Some(dr.box_min[2]);
-                    } else if crate::render::gta6_ped_pose::is_high_heel_shoe(&lower) {
+                    } else if or_renderer::gta6::ped_pose::is_high_heel_shoe(&lower) {
                         shoe_sole_z = Some(dr.box_min[2]);
                     }
                 }

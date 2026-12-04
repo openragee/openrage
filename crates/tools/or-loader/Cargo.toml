@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The OpenRage mod loader: a winmm proxy that rides into the engine's process beside victory.exe, patches the GTA VI packfile device's open-by-name slot, and serves loose mods from the build's mods folder"
+description = "The OpenRage mod loader: cross-platform OpenRage Mod Standard (OML v1) core and Windows runtime hooks for RAGE titles"
 
 [[bin]]
 name = "openrage-loader"
@@ -16,10 +16,15 @@ path = "src/main.rs"
 name = "or_loader"
 crate-type = ["cdylib", "rlib"]
 
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",

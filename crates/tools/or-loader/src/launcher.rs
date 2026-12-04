@@ -1,8 +1,5 @@
-//! The loader's launcher: starts the engine with the hook DLL injected, so no import of the
-//! engine is impersonated and no folder beside it changes. Everything after the engine's own
-//! name is passed to it as given.
-//!
-//!   openrage-loader --game <dir> [VICTORY_ARGS...]   names the build's folder for the hook too
+//! Windows launcher: starts the host engine (`victory.exe` or `--engine <exe>`) suspended,
+//! injects `or_loader.dll` before the first instruction executes, and forwards its exit code.
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -19,53 +16,69 @@ pub(crate) fn main() {
     let mut args = std::env::args_os();
     let _ = args.next();
     let mut game_dir: Option<PathBuf> = None;
+    let mut engine_override: Option<PathBuf> = None;
     let mut rest: Vec<String> = Vec::new();
     while let Some(arg) = args.next() {
         if arg == "--game" {
             game_dir = args.next().map(PathBuf::from);
+        } else if arg == "--engine" {
+            engine_override = args.next().map(PathBuf::from);
         } else {
             rest.push(arg.to_string_lossy().into_owned());
         }
     }
-    let code = run(game_dir.as_deref(), &rest);
+    let code = run(game_dir.as_deref(), engine_override.as_deref(), &rest);
     std::process::exit(code as i32);
 }
 
-/// Start the engine beside this exe with the hook injected, and answer its exit code.
-fn run(game_dir: Option<&Path>, args: &[String]) -> u32 {
+/// Start `engine_override` (or `victory.exe` beside this executable) with `or_loader.dll` injected.
+fn run(game_dir: Option<&Path>, engine_override: Option<&Path>, args: &[String]) -> u32 {
     let Some(own) = std::env::current_exe().ok() else {
         return 2;
     };
     let Some(folder) = own.parent().map(Path::to_path_buf) else {
         return 2;
     };
-    let engine = folder.join("victory.exe");
+    let engine = engine_override
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| folder.join("victory.exe"));
     let dll = folder.join("or_loader.dll");
-    if !engine.is_file() || !dll.is_file() {
+    if !engine.is_file() {
         eprintln!(
-            "openrage-loader: victory.exe and or_loader.dll must sit beside it, in {}",
+            "openrage-loader: host executable not found at {}",
+            engine.display()
+        );
+        return 2;
+    }
+    if !dll.is_file() {
+        eprintln!(
+            "openrage-loader: or_loader.dll must sit beside openrage-loader.exe in {}",
             folder.display()
         );
         return 2;
     }
 
-    // The child inherits this environment, so the hook finds the build's folder in it.
     if let Some(dir) = game_dir {
+        std::env::set_var("OPENRAGE_GAME_DIR", dir);
         std::env::set_var("VICTORY_GAME_DIR", dir);
     }
 
-    // The command line the engine is given: its own name, then everything as given.
     let mut line = format!("\"{}\"", engine.display());
     for arg in args {
         line.push(' ');
-        line.push_str(arg);
+        if arg.contains([' ', '\t']) && !(arg.starts_with('"') && arg.ends_with('"')) {
+            line.push('"');
+            line.push_str(arg);
+            line.push('"');
+        } else {
+            line.push_str(arg);
+        }
     }
     let mut wide: Vec<u16> = line.encode_utf16().chain([0]).collect();
 
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-    // The current directory the engine starts in, kept alive over the call that reads it.
     let dir = game_dir.map(to_wide);
     let created = unsafe {
         CreateProcessW(
@@ -88,7 +101,6 @@ fn run(game_dir: Option<&Path>, args: &[String]) -> u32 {
         return 2;
     }
 
-    // The hook DLL, loaded into the engine before its first instruction runs.
     if !unsafe { inject(info.hProcess, &dll) } {
         eprintln!("openrage-loader: the hook DLL did not go in; the engine runs without it");
     }
@@ -103,12 +115,10 @@ fn run(game_dir: Option<&Path>, args: &[String]) -> u32 {
     }
 }
 
-/// A wide, NUL-ended copy of `path`.
 fn to_wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
-/// Load `dll` into `process` by a remote LoadLibraryW of its path.
 unsafe fn inject(process: *mut core::ffi::c_void, dll: &Path) -> bool {
     let wide = to_wide(dll);
     let bytes = wide.len() * 2;

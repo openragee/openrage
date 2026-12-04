@@ -1,6 +1,6 @@
 # GTA VI mods
 
-How a GTA VI mod package is made, checked, installed into an install, put in another order and taken out again, what an install that is stopped half way leaves and how the next run repairs it, and what is refused.
+How a GTA VI static mod package is made, checked, installed into an install, put in another order and taken out again, what an install that is stopped half way leaves and how the next run repairs it, and what is refused. For the unified runtime and static OpenRage Mod Standard (`openrage-mod/1`), which natively recognizes `openrage-gta6-mod` manifests alongside runtime `data/`, `stream/`, and `files/` layers, see [Mod_Standard.md](../reference/Mod_Standard.md).
 
 The code is `crates/domain/or-project/src/gta6_mod.rs`; the `gta6 mod` verbs are `crates/tools/or-cli/src/gta6/package.rs`, and the app's part is the Mods panel (`src/ui/panels/mods_gta6.rs`, `src/state/gta6/modding/mod_package/mod.rs`, `src/state/gta6/modding/mod_package_install/mod.rs`). What this page says an install does was watched on 2026-11-29 in a rehearsal over copies of a build's archives in a scratch folder, described [at its end](#how-this-was-checked).
 

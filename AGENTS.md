@@ -551,6 +551,10 @@ The module table and the app's traps are in
   the plugin boundary, both read by tests.
 - [MCP_Server.md](docs/reference/MCP_Server.md): `openrage-cli mcp`, the server an AI
   agent drives OpenRage through, how a client is given it, and its tools.
+- [Mod_Standard.md](docs/reference/Mod_Standard.md) and
+  [Mod_Loader_Architecture.md](docs/direction/Mod_Loader_Architecture.md): the
+  `openrage-mod/1` standard, comparative mod-loader analysis, cross-platform
+  evaluation, and `or-loader` runtime hooks.
 - [README.md](README.md), [plugins/README.md](plugins/README.md),
   [tools/cw-compare/README.md](tools/cw-compare/README.md),
   [assets/logos/README.md](assets/logos/README.md), and the corpus and

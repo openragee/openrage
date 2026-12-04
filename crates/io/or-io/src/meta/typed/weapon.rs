@@ -54,9 +54,9 @@ macro_rules! meta_union {
                 Err(format!("a `{}` is none of the types of a `{}`", inst.type_name, stringify!($name)))
             }
 
-            fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String> {
+            fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>, saving: Saved<'_>) -> Result<Value, String> {
                 let written = match self {
-                    $(Self::$variant(v) => v.write_element(was, sibling)?,)*
+                    $(Self::$variant(v) => v.write_element(was, sibling, saving)?,)*
                 };
                 // An element of an array of pointers is behind a pointer, whichever way the record would be placed.
                 Ok(match written {

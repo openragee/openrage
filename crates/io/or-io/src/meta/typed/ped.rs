@@ -146,7 +146,7 @@ impl Member for Anchor {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if Self::read(slot).ok() == Some(*self) {
             return Ok(());
         }
@@ -436,7 +436,7 @@ impl File for CPedVariationInfo {
         save_root(
             Self::EXTENSION,
             self.broken(),
-            self.write(),
+            self.write(None),
             &self.carry,
             self.reshaped(),
         )
@@ -486,7 +486,7 @@ impl File for CCreatureMetaData {
             .arrival
             .as_deref()
             .is_none_or(|a| a.format == SourceFormat::Rbf);
-        let root = self.write().and_then(|typed| match rbf {
+        let root = self.write(None).and_then(|typed| match rbf {
             true => ped_rbf::to_tags(&typed, "CCreatureMetaData", self.carry.tags.as_deref()),
             false => Ok(typed),
         });
@@ -569,7 +569,7 @@ mod tests {
         let copy = drawables[0].clone();
         drawables.push(copy);
         info.restate_counts();
-        info.write()
+        info.write(None)
             .expect("a copy of a held element needs no schema");
 
         // ⚠ Built from nothing: the family's types are declared in `ped_types`, so no snapshot is wanted.

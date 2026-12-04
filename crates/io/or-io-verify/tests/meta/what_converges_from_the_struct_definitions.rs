@@ -202,11 +202,16 @@ fn with_no_schema_the_structure_comes_from_the_documents_type_table() {
 
         assert_eq!(read(&converged.bytes).type_name, "CMapData");
         let mut diags = DecodeGaps::lenient();
-        let (_, layout) =
+        let (root, layout) =
             parse_meta_binary_full(&empty, &converged.bytes, &mut diags).expect("reads");
         let err = canonical::import(&empty, b"<CNotAThing/>", format, Some(&layout))
             .expect_err("a root no table declares");
         assert!(err.to_string().contains("CNotAThing"), "{format:?}: {err}");
+        let tables = or_io::meta::binary::type_tables::of_layout(&layout);
+        let xml = canonical::export(&root, &layout).expect("exports");
+        let typed = canonical::import_typed_by_tables(&empty, &tables, xml.as_bytes(), format)
+            .unwrap_or_else(|e| panic!("{format:?}: typed by the tables alone: {e}"));
+        assert_eq!(read(&typed).type_name, "CMapData", "{format:?}");
         let xml = br#"<CMapData><notAMember value="1"/></CMapData>"#;
         let err = canonical::import(&empty, xml, format, Some(&layout))
             .expect_err("a member no table declares");

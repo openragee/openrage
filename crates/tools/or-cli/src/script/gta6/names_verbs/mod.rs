@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use or_io::gta6::script::cfg::Terminator;
-use or_io::gta6::script::ir::{Callee, Const, Expr, Kind};
-use or_io::gta6::script::lift;
-use or_io::gta6::script::names::search::{self, Budget, Search, Targets};
-use or_io::gta6::script::names::words;
-use or_io::gta6::script::program::Program;
-use or_io::gta6::script::{Names, Project};
+use or_gta6_script::cfg::Terminator;
+use or_gta6_script::ir::{Callee, Const, Expr, Kind};
+use or_gta6_script::lift;
+use or_gta6_script::names::search::{self, Budget, Search, Targets};
+use or_gta6_script::names::words;
+use or_gta6_script::program::Program;
+use or_gta6_script::{Names, Project};
 use serde_json::json;
 
 mod rank;
@@ -310,9 +310,9 @@ fn names_rank(asked: &Asked) -> Result<String, String> {
             super::bind(&mut names, program);
         }
         let programs: Vec<Program> = read.into_iter().map(|(_, p)| p).collect();
-        let options = or_io::gta6::script::Options::default();
+        let options = or_gta6_script::Options::default();
         let derived =
-            or_io::gta6::script::names::slots::derive(&mut names, &programs, &project, &options);
+            or_gta6_script::names::slots::derive(&mut names, &programs, &project, &options);
         super::super::note(&format!("slots: {derived}"));
         let lines = rank::Lines::of(&programs, &project);
         let next = AtomicUsize::new(0);

@@ -2993,6 +2993,7 @@ dependencies = [
  "or-content",
  "or-depends",
  "or-editor",
+ "or-gta6-script",
  "or-interchange",
  "or-io",
  "or-job",
@@ -3085,6 +3086,7 @@ dependencies = [
  "or-anim",
  "or-content",
  "or-depends",
+ "or-gta6-script",
  "or-interchange",
  "or-io",
  "or-job",
@@ -3151,6 +3153,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "or-gta6-script"
+version = "0.2.0"
+dependencies = [
+ "or-io",
+ "or-test-support",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
 name = "or-interchange"
 version = "0.2.0"
 dependencies = [
@@ -3210,6 +3226,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "foldhash 0.2.0",
+ "or-gta6-script",
  "or-io",
  "or-test-support",
  "rayon",

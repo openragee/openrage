@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use or_io::gta6::script::program::FunctionRow;
-use or_io::gta6::script::{decode, opcode, Level};
+use or_gta6_script::program::FunctionRow;
+use or_gta6_script::{decode, opcode, Level};
 
 use super::*;
 use crate::state::capabilities::FormatCapabilities;

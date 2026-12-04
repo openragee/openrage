@@ -41,12 +41,9 @@ pub use save::codec as save_codec;
 pub use save::crypto as save_crypto;
 pub use save::stats as save_stats;
 pub use save::story as save_story;
+pub mod script_bodies;
 #[cfg(feature = "meta")]
 pub mod skin_tones;
-// Its natives list is GTA V's `NativeDb`, which `gta5` builds.
-#[cfg(feature = "gta5")]
-pub mod script;
-pub mod script_bodies;
 pub mod slice_sources;
 #[cfg(feature = "meta")]
 pub mod terrain_tile;

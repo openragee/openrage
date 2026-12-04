@@ -276,14 +276,12 @@ not (
       | test(/^container::rpf::rpf9::gta6_extract::tests::the_real_executable_opens/)
       | test(/^gta6::headerless::write::geometry::cut::palette_tests::/)
       | test(/^gta6::headerless::write::geometry::per_geometry::build_tests::/)
-      | test(/^gta6::script::native_addresses::tests::the_users_listings/)
       | test(/^gta6::anim::tests::write_in_extent::single_key_edits_of_the_build_s_clips_that_fit_their_blocks$/)
       | test(/^gta6::anim::tests::clip_signature_build::/)
       | test(/^gta6::anim::tests::motion_loop::on_the_build::/)
       | test(/^gta6::bcpack::encode::tests::coded_bodies_of_the_build_code_again_to_their_own_blocks$/)
       | test(/^gta6::headerless::tests::filter_signature_build::/)
       | test(/^gta5::texture_dict::tests::/)
-      | test(/^gta6::script::exec::corpus::/)
       | test(/^gta6::accel::.*::slow::/)
       | test(/^gta6::ttpf::tests::envelope::a_2d_texture_of_a_playstation_5_build/)
       | test(/^gta6::ttpf::tests::author::coded_textures_of_the_xbox_build/)
@@ -307,9 +305,14 @@ not (
   | binary_id(=or-io::gta6_shader_packs)
   | binary_id(=or-io::gta6_shader_names)
   | binary_id(=or-io::gta6_chunk_table)
-  | binary_id(=or-io::gta6_compiled_scripts)
-  | binary_id(=or-io::gta6_compiled_listing)
-  | binary_id(=or-io::gta6_compiled_assemble)
+  | (binary_id(=or-gta6-script) & (
+      test(/^native_addresses::tests::the_users_listings/)
+      | test(/^exec::corpus::/)
+    ))
+  | binary_id(=or-gta6-script::gta6_compiled_scripts)
+  | binary_id(=or-gta6-script::gta6_compiled_listing)
+  | binary_id(=or-gta6-script::gta6_compiled_assemble)
+  | binary_id(=or-gta6-script::gta6_script_refuses_hostile_input)
   | binary_id(=or-io::gta6_container_write)
   | binary_id(=or-io::gta6_dependencies)
   | binary_id(=or-io::gta6_form_h_rows)
@@ -335,7 +338,6 @@ not (
   | binary_id(=or-io::gta6_string_hashes)
   | binary_id(=or-io::gta6_patch_in_place)
   | binary_id(=or-io::gta6_rpf9_toc_roundtrips_through_encrypt)
-  | binary_id(=or-io::gta6_script_refuses_hostile_input)
   | binary_id(=or-io-verify::a_save_pads_a_chain_the_size_word_cannot_state)
   | binary_id(=or-io-verify::bounds)
   | binary_id(=or-io-verify::clip_dict)
@@ -677,7 +679,7 @@ test-group = 'gta6-packs'
 # The GTA VI script suites over a folder run every function of the user's listings through the passes on eight threads
 # of their own. No run of them is timed yet, so they are held to forty-five minutes, and start first.
 [[profile.all.overrides]]
-filter = 'test(/^gta6::script::exec::corpus::/)'
+filter = 'binary_id(=or-gta6-script) & test(/^exec::corpus::/)'
 threads-required = 8
 slow-timeout = { period = "60s", terminate-after = 45 }
 priority = 100

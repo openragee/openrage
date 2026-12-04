@@ -3,20 +3,20 @@
 //! ⚠ The body is the inflated plaintext an archive's content cipher yields (`rpf9 extract`), not
 //! the stored entry. A native is named only from the user's own lifted listings (`--listings`, or
 //! the table a run with them cached); no name is shipped. An instruction's mnemonic is the one
-//! `script disasm` prints: both read the instruction set of `or_io::gta6::script::opcode`.
+//! `script disasm` prints: both read the instruction set of `or_gta6_script::opcode`.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_io::gta6::script::compiled::disasm;
-use or_io::gta6::script::compiled::edit::{
+use or_gta6_script::compiled::disasm;
+use or_gta6_script::compiled::edit::{
     disasm_function, replace_function, set_native_call, Layout, Replaced,
 };
-use or_io::gta6::script::compiled::Compiled;
-use or_io::gta6::script::compiled_write::{set_float, set_int};
-use or_io::gta6::script::native_addresses::NativeAddresses;
+use or_gta6_script::compiled::Compiled;
+use or_gta6_script::compiled_write::{set_float, set_int};
+use or_gta6_script::native_addresses::NativeAddresses;
 
 use super::{failed, misused, note, printed};
 

@@ -16,7 +16,7 @@ list.
 | Layer | Directory | Crates | Holds |
 |---|---|---|---|
 | foundation | `crates/foundation/` | or-job, or-test-support, or-transport | building blocks that know no file format |
-| io | `crates/io/` | or-io, or-io-macros, or-io-verify, or-kraken, or-media | GTA V's containers, descriptions, canonical writer and `#[record]` declarations, and the decoders for the audio and video in them |
+| io | `crates/io/` | or-gta6-script, or-io, or-io-macros, or-io-verify, or-kraken, or-media | GTA V's containers, descriptions, canonical writer and `#[record]` declarations, the GTA VI script decompiler, and the decoders for the audio and video in them |
 | title | `crates/title/` | or-title | where the bytes live: editions, archives, DLC order, the VFS |
 | domain | `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle-model, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-world-registry | the models of what is edited |
 | runtime | `crates/runtime/` | or-anim, or-simulation, or-renderer | what is evaluated, simulated or drawn |
@@ -502,7 +502,6 @@ their fields: a name says the role a field was measured to play, and nothing the
 | `gta6::ui_tree` | an RBF0 document as a strict element tree |
 | `gta6::ped_catalogue` | a ped catalogue's asset kits and set kits, typed from the value tree by member name |
 | `gta6::mission_tables`, `gta6::script_bodies` | a script body's mission state tables, found by its block table; the script archives' opaque bodies, stated and never read |
-| `gta6::script` | a script as readable source, from a compiled program (`program`, `decode`, `lift`) or from a lifted listing (`listing`), through the passes `options` names to `print` and `emit`; `compiled` is the plain instruction listing of the same bytes ([GTA_VI_Script_Decompiler.md](../features/GTA_VI_Script_Decompiler.md)) |
 | `gta6::save` | the three save containers: a story save as an owned value, a record read, a packed copy refused |
 | `gta6::save_codec`, `gta6::save_crypto`, `gta6::save_stats` | a console story save's file `0` opened and saved through its cipher, LZ4 and tag, and file `1` restated; its stats read by key |
 | `gta6::save_story` | a story save's player blocks read and edited: items and cash by place, unlocks, character flags, physique, completed content, discoveries |
@@ -512,6 +511,13 @@ their fields: a name says the role a field was measured to play, and nothing the
 it to that description and to nothing a game wrote. A member a typed reader of `gta6::map` or
 `gta6::anim_scene` uses is checked against the body's own class table first, and a body that states
 another layout is refused and stays the generic tree.
+
+**or-gta6-script.** GTA VI's script bytecode decoder, lifter, IR analysis passes, decompiler,
+disassembler, assembler and compiled-program patch writer: a script as readable source, from a
+compiled program (`program`, `decode`, `lift`) or from a lifted listing (`listing`), through the
+passes `options` names to `print` and `emit`; `compiled` is the plain instruction listing of the
+same bytes ([GTA_VI_Script_Decompiler.md](../features/GTA_VI_Script_Decompiler.md)). Extracted from
+`or-io` so crates that only read or write RAGE file formats do not compile the script decompiler.
 
 **or-io-macros** is `#[record]`: one declaration makes the owned struct, its raw
 layout, its description and its view, with the layout proved at compile time.

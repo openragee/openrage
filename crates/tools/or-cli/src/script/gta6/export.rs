@@ -12,10 +12,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use or_io::gta6::script::print::{self, prelude::Used};
-use or_io::gta6::script::program::Program;
-use or_io::gta6::script::project::index;
-use or_io::gta6::script::{Names, Options, Pass, Project, Stats, CONSTRUCTS};
+use or_gta6_script::print::{self, prelude::Used};
+use or_gta6_script::program::Program;
+use or_gta6_script::project::index;
+use or_gta6_script::{Names, Options, Pass, Project, Stats, CONSTRUCTS};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -279,7 +279,7 @@ pub fn exported(
             super::super::note(&line);
         },
     );
-    let lift_index = or_io::gta6::script::lift::Index::of(&project);
+    let lift_index = or_gta6_script::lift::Index::of(&project);
     // The `async` methods programs call across each other: what each shows, then what all agree on,
     // before any is written.
     let shown = largest_first(
@@ -306,10 +306,10 @@ pub fn exported(
         names.roles.extend(one);
     }
     project.outside.asyncs.methods =
-        or_io::gta6::script::passes::async_await::agreed(&shown, unshown, &project);
-    project.outside.asyncs.twins = or_io::gta6::script::passes::async_await::twins(&shown);
+        or_gta6_script::passes::async_await::agreed(&shown, unshown, &project);
+    project.outside.asyncs.twins = or_gta6_script::passes::async_await::twins(&shown);
     project.outside.asyncs.iterators =
-        or_io::gta6::script::passes::async_await::iterators_unseen(&shown, unshown, &project);
+        or_gta6_script::passes::async_await::iterators_unseen(&shown, unshown, &project);
     write(
         PROJECT_FILE,
         &index::save(&project).map_err(|e| e.to_string())?,
@@ -319,11 +319,11 @@ pub fn exported(
         "project: `{PROJECT_FILE}`, the project of them all, which every source was decompiled with"
     )];
     more.extend(asks.said.iter().cloned());
-    let conventions = or_io::gta6::script::print::conventions(&options, &names, &more);
+    let conventions = or_gta6_script::print::conventions(&options, &names, &more);
     write(CONVENTIONS_FILE, conventions.as_bytes())?;
     // Every slot name the sources are written with, as a names list another run reads.
     if !names.methods.is_empty() {
-        let slots = or_io::gta6::script::names::slots::table(&names);
+        let slots = or_gta6_script::names::slots::table(&names);
         write(SLOTS_FILE, slots.as_bytes())?;
     }
 
@@ -757,7 +757,7 @@ fn table(programs: usize, failed: usize, alone: usize, classes: usize, s: &Stats
 fn first(
     bytes: &[u8],
     tables: &index::Tables,
-    lift_index: &or_io::gta6::script::lift::Index,
+    lift_index: &or_gta6_script::lift::Index,
 ) -> Result<(Parsed, Option<Project>), String> {
     let mut program = Program::read(bytes).map_err(|e| e.to_string())?;
     let part = index::of_program_in_program(&mut program, tables, lift_index);
@@ -986,10 +986,10 @@ pub(super) fn built(
 ) -> (Project, Vec<Result<Stated, String>>) {
     let size = |body: &Body| body.bytes.len();
     // Share one worker pool across tables, first reading and every typed reading.
-    or_io::gta6::script::par::pooled(threads, || {
+    or_gta6_script::par::pooled(threads, || {
         // The first pass: what the programs state of each other, then what the code of each shows.
         let tables = index::tables(bodies.iter().map(|body| body.bytes.as_slice()));
-        let table_index = or_io::gta6::script::lift::Index::of(tables.project());
+        let table_index = or_gta6_script::lift::Index::of(tables.project());
         let counted = Counted::new("first reading", bodies.len(), said);
         let firsts = in_pool_largest_first(bodies, size, |body| {
             let one = guarded(|| first(&body.bytes, &tables, &table_index));
@@ -1024,15 +1024,15 @@ pub(super) fn built(
             parts.push(index::unread_entry(&programs));
         }
         let mut project = index::merge(parts);
-        if options.on(or_io::gta6::script::Pass::NativeTypes) {
-            or_io::gta6::script::project::signatures::state_natives(&mut project, names);
+        if options.on(or_gta6_script::Pass::NativeTypes) {
+            or_gta6_script::project::signatures::state_natives(&mut project, names);
         }
         // What the code shows through the variables and receivers the whole project types.
-        if options.on(or_io::gta6::script::Pass::FieldLayouts) {
+        if options.on(or_gta6_script::Pass::FieldLayouts) {
             for pass in READINGS {
                 let counted = Counted::new(pass, bodies.len(), said);
                 let reading = index::for_reading(&project);
-                let reading_index = or_io::gta6::script::lift::Index::of(&reading);
+                let reading_index = or_gta6_script::lift::Index::of(&reading);
                 let typed = in_pool_largest_first(bodies, size, |body| {
                     let one = guarded(|| {
                         index::typed_part_with_index(
@@ -1060,9 +1060,9 @@ pub(super) fn built(
         if unread {
             index::left_unread(&mut project);
         }
-        or_io::gta6::script::project::signatures::switched(&mut project, options);
+        or_gta6_script::project::signatures::switched(&mut project, options);
         let held = parsed.iter().filter_map(|one| one.as_ref().ok());
-        let derived = or_io::gta6::script::names::slots::derive(
+        let derived = or_gta6_script::names::slots::derive(
             names,
             held.map(|k| &k.program),
             &project,
@@ -1166,7 +1166,7 @@ fn in_pool_largest_first<I: Sync, T: Send>(
     let mut order: Vec<usize> = (0..items.len()).collect();
     // Stable, so that items of one size keep their own order.
     order.sort_by_key(|n| Reverse(items.get(*n).map_or(0, &size)));
-    let done = or_io::gta6::script::par::map(order.clone(), |n| items.get(n).map(&each));
+    let done = or_gta6_script::par::map(order.clone(), |n| items.get(n).map(&each));
     let mut placed: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
     for (n, result) in order.iter().zip(done) {
         if let Some(place) = placed.get_mut(*n) {

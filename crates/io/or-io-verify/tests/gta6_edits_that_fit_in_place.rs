@@ -45,6 +45,7 @@ use std::time::{Duration, Instant};
 
 use flate2::write::{DeflateEncoder, ZlibEncoder};
 use flate2::{Compression, Decompress, FlushDecompress, Status};
+use or_gta6_script::compiled::Compiled;
 use or_io::container::rpf::gta6_chunk_table::{entry_chunks, Chunk};
 use or_io::container::rpf::gta6_patch::{
     harder_deflate, harder_margin, optimal_deflate, HARDER_BOUND, OPTIMAL_CAP as WRITER_CAP,
@@ -64,7 +65,6 @@ use or_io::gta6::headerless::{
 };
 use or_io::gta6::mission_tables::Body as MissionBody;
 use or_io::gta6::other_bodies::{Gta6HeightGrid, Gta6HeightMap, OtherBody};
-use or_io::gta6::script::compiled::Compiled;
 use or_io::meta::binary::hash_index::title_names;
 use or_io::meta::binary::pso::table_strings::write_adding_strings;
 use or_io::meta::binary::rbm::gta6 as headerless_meta;

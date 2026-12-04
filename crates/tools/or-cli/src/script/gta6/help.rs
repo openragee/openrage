@@ -1,6 +1,6 @@
 //! What `script --help` prints, for every game the command reads.
 
-use or_io::gta6::script::{Level, Profile};
+use or_gta6_script::{Level, Profile};
 
 use super::lists::{LABELS, NAMES_FOLDER};
 

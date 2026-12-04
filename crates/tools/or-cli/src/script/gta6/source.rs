@@ -8,9 +8,9 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use or_gta6_script::program::Program;
 use or_io::container::rpf::{Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, RPF9_MAGIC};
 use or_io::gta6::hash::name_hash64;
-use or_io::gta6::script::program::Program;
 
 use crate::rpf::rpf9::{build_archives, entry_matches, load_keys, load_resolver};
 

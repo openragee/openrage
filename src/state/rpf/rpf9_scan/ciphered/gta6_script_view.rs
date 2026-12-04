@@ -4,8 +4,8 @@
 //! and by address without one; it runs on the load worker, never the UI thread.
 
 use crate::state::document::{DocPayload, TextDocument};
-use or_io::gta6::script::compiled::{disasm, Compiled};
-use or_io::gta6::script::native_addresses::NativeAddresses;
+use or_gta6_script::compiled::{disasm, Compiled};
+use or_gta6_script::native_addresses::NativeAddresses;
 
 /// The listing of `bytes` as text, or `None` when they are no compiled program or their code does not decode.
 pub(crate) fn script_payload(bytes: &[u8]) -> Option<DocPayload> {

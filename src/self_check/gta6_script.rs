@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use or_io::gta6::script::program::{ImportRow, Program};
-use or_io::gta6::script::Level;
+use or_gta6_script::program::{ImportRow, Program};
+use or_gta6_script::Level;
 
 use super::{draw_unit, Report};
 use crate::state::{AppState, DocPayload, DocumentKind, Gta6ScriptDocument};

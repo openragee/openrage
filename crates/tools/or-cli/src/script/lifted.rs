@@ -14,14 +14,14 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use or_io::gta5::script::natives::NativeDb;
-use or_io::gta6::script::listing::Listing;
-use or_io::gta6::script::names::declared_natives;
-use or_io::gta6::script::project::index;
-use or_io::gta6::script::{
+use or_gta6_script::listing::Listing;
+use or_gta6_script::names::declared_natives;
+use or_gta6_script::project::index;
+use or_gta6_script::{
     decompile_listing, Context, DecompileError, Level, Names, Options, Pass, Profile, Project,
     Stats, CONSTRUCTS,
 };
+use or_io::gta5::script::natives::NativeDb;
 
 /// What this command reads and what it does not, for the help and for a file that is no text.
 const WHAT_IS_READ: &str = "`script lifted` reads a lifted listing, the text another decompiler \

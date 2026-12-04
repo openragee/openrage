@@ -18,13 +18,11 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_io::gta6::script::ir::{FunctionKey, TypeKey};
-use or_io::gta6::script::opcode::{self, Act};
-use or_io::gta6::script::program::{FunctionRow, MethodRow, Program, TypeRow};
-use or_io::gta6::script::project::index;
-use or_io::gta6::script::{
-    decode, lift, Context, Level, Names, Options, Pass, Profile, Project, Stats,
-};
+use or_gta6_script::ir::{FunctionKey, TypeKey};
+use or_gta6_script::opcode::{self, Act};
+use or_gta6_script::program::{FunctionRow, MethodRow, Program, TypeRow};
+use or_gta6_script::project::index;
+use or_gta6_script::{decode, lift, Context, Level, Names, Options, Pass, Profile, Project, Stats};
 use serde_json::{json, Value};
 
 mod export;
@@ -554,7 +552,7 @@ fn one(verb: Verb, asked: &Asked) -> Result<String, String> {
                 None => held(asked)?,
             };
             if let Some(project) = held.project.as_mut() {
-                or_io::gta6::script::project::signatures::switched(project, &options(asked));
+                or_gta6_script::project::signatures::switched(project, &options(asked));
             }
             if let Some(unread) = &held.unread {
                 super::note(&format!("note: {unread}"));
@@ -1404,7 +1402,7 @@ fn before_legend(mut text: String, lines: &str, conventions: Option<&str>) -> St
             let mut insert = String::with_capacity(gap.len() + lines.len() + 64);
             insert.push_str(gap);
             insert.push_str(lines);
-            insert.push_str(&or_io::gta6::script::print::conventions_line(file));
+            insert.push_str(&or_gta6_script::print::conventions_line(file));
             text.replace_range(facts_end..legend_range.end, &insert);
         }
         None => {
@@ -1551,18 +1549,16 @@ pub(super) fn across_with(
     options: Options,
     index: &lift::Index,
 ) -> Option<(
-    or_io::gta6::script::passes::async_await::Across,
-    or_io::gta6::script::passes::names::across::Roles,
+    or_gta6_script::passes::async_await::Across,
+    or_gta6_script::passes::names::across::Roles,
 )> {
     let program = lift::read_with(bytes, index).ok()?;
     let cx = Context::new(names, project, options);
     let (mut unit, steps, _) = lift::unit_in_with(&program, &program.functions, &cx, None, index);
-    let roles = or_io::gta6::script::passes::names::across::Roles::of(&unit, &cx);
-    let unlifted =
-        or_io::gta6::script::passes::async_await::unlifted_names(&program, project, &unit);
-    let twins = or_io::gta6::script::passes::async_await::twins_of(&program, project, &unit);
-    let mut facts =
-        or_io::gta6::script::passes::async_await::across(&mut unit, &steps, unlifted, &cx);
+    let roles = or_gta6_script::passes::names::across::Roles::of(&unit, &cx);
+    let unlifted = or_gta6_script::passes::async_await::unlifted_names(&program, project, &unit);
+    let twins = or_gta6_script::passes::async_await::twins_of(&program, project, &unit);
+    let mut facts = or_gta6_script::passes::async_await::across(&mut unit, &steps, unlifted, &cx);
     facts.twins = twins;
     Some((facts, roles))
 }

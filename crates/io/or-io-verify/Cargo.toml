@@ -29,6 +29,7 @@ rayon.workspace = true
 # The metadata suites, `tests/meta/`, the target sample's `from_png`, and the
 # retarget suite's remap, built from the corpus's `.fxc`, and the GTA VI suite, `tests/ttpf.rs`.
 or-io = { workspace = true, features = ["authoring", "meta", "fxc", "gta6", "made-up"] }
+or-gta6-script.workspace = true
 # Scratch folders the tests remove when they end, a failed test's too.
 tempfile.workspace = true
 

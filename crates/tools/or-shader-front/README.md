@@ -7,5 +7,6 @@ One call translates one shader, through a thin C shim. The C++ is compiled by th
 - Layer: tools; `or-shader-tool` is its caller.
 - Start at [src/lib.rs](src/lib.rs).
 - Tests: `just test-crate or-shader-front`.
+- GTA VI's Rust front ends are not here: [or-gta6-shaders](../../io/or-gta6-shaders/README.md).
 - The translator's licence: [LICENSE-third-party.md](../../../LICENSE-third-party.md).
 - Reference: [Crate_Reference.md](../../../docs/reference/Crate_Reference.md#tool-crates).

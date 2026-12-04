@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use or_gta6_shaders::dxil::ShaderKind;
+use or_gta6_shaders::rdna::{self, Options, Pair, Program};
+use or_gta6_shaders::rdna_corpus::Corpus;
 use or_io::gta5::shaders::sgd5::Sgd5File;
-use or_shader_front::dxil::ShaderKind;
-use or_shader_front::rdna::{self, Options, Pair, Program};
-use or_shader_front::rdna_corpus::Corpus;
 
 const VERTEX_BANK: usize = 0;
 const GEOMETRY_BANK: usize = 2;

@@ -27,6 +27,7 @@ members = [
     "crates/io/or-io",
     "crates/io/or-io-macros",
     "crates/io/or-gta6-script",
+    "crates/io/or-gta6-shaders",
     "crates/io/or-kraken",
     "crates/io/or-io-verify",
     # Every audio and video codec OpenRage decodes in its own Rust, behind one
@@ -207,6 +208,7 @@ memchr = "2"
 or-io = { path = "crates/io/or-io" }
 or-io-macros = { path = "crates/io/or-io-macros" }
 or-gta6-script = { path = "crates/io/or-gta6-script" }
+or-gta6-shaders = { path = "crates/io/or-gta6-shaders" }
 or-kraken = { path = "crates/io/or-kraken" }
 or-media = { path = "crates/io/or-media" }
 or-job = { path = "crates/foundation/or-job" }
@@ -350,6 +352,8 @@ or-job.workspace = true
 # (io) and mounts installs (title). Every other crate names one.
 or-io = { workspace = true, features = ["awc", "fxc", "gfx", "gta6", "meta", "rayon", "rel"] }
 or-gta6-script = { workspace = true, features = ["rayon"] }
+# GTA VI's programs translated for the Shaded view: the passes, what feeds each binding, and the kept translations.
+or-gta6-shaders.workspace = true
 # Every audio and video decode, behind one interface: the `.awc` panel and the `.bik` preview.
 or-media.workspace = true
 or-title.workspace = true

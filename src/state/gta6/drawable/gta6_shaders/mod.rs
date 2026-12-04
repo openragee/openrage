@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use or_cli::{
-    gta6_drawing_pass_at, gta6_held_streams, gta6_view_passes, translate_gta6_program, Gta6Program,
-    Gta6ShadingPass,
-};
+use or_gta6_shaders::program::translate_gta6_program;
+use or_gta6_shaders::program::Gta6Program;
+use or_gta6_shaders::shading_pass::drawing_pass_at as gta6_drawing_pass_at;
+use or_gta6_shaders::shading_pass::held_streams as gta6_held_streams;
+use or_gta6_shaders::shading_pass::view_passes as gta6_view_passes;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::container::rpf::{read_rpf9_body, rpf9_platform_of, Rpf9BodyKind, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5Effect, Sgd5File, Sgd5Program, Sgd5Table};
 use or_io::gta5::shaders::sgd5_pack::{pack_effect, vertex_pixel_passes};
@@ -288,7 +290,7 @@ impl Running {
             Arc::clone(&running.ended),
         );
         if let Some(folder) = kept_folder() {
-            or_cli::gta6_kept::keep_translations_in(folder.join("translations"));
+            or_gta6_shaders::rdna_bind::kept::keep_translations_in(folder.join("translations"));
         }
         std::thread::spawn(move || {
             // A panic still ends the job, or the Shaded button says Translating for ever.
@@ -327,7 +329,8 @@ fn kept_effect(archive: &Path, hash: u32) -> Option<PathBuf> {
 /// The effect a session before this one kept in `kept`, as a container of that one effect.
 fn read_kept(archive: &Path, kept: &Path) -> Option<Arc<ShaderSource>> {
     let bytes = std::fs::read(kept).ok()?;
-    let (base, file) = (or_cli::gta6_kept::decode_containers(&bytes)?.into_iter()).next()?;
+    let (base, file) =
+        (or_gta6_shaders::rdna_bind::kept::decode_containers(&bytes)?.into_iter()).next()?;
     Some(Arc::new(ShaderSource {
         archive: archive.to_path_buf(),
         base,
@@ -363,7 +366,7 @@ fn keep_effect(source: &ShaderSource, effect: &Sgd5Effect, kept: &Path) {
     };
     // Beside its place, then moved there: a session that reads it never sees half a file.
     let partial = kept.with_extension(format!("{}.part", std::process::id()));
-    let bytes = or_cli::gta6_kept::encode_containers(&[(source.base, &file)]);
+    let bytes = or_gta6_shaders::rdna_bind::kept::encode_containers(&[(source.base, &file)]);
     let written = (kept.parent().map_or(Ok(()), std::fs::create_dir_all))
         .and_then(|()| std::fs::write(&partial, bytes))
         .and_then(|()| std::fs::rename(&partial, kept));
@@ -615,7 +618,7 @@ fn shading_passes<T: Translate>(
     };
     let parameters = &effect.parameters;
     let listed = gta6_view_passes(&source.file, effect);
-    let techniques = or_cli::gta6_view_techniques(&source.file, effect);
+    let techniques = or_gta6_shaders::shading_pass::view_techniques(&source.file, effect);
     let pair_at = |at: (usize, usize)| {
         (listed.iter().copied()).find(|(first, pixel)| (first.at, pixel.at) == at)
     };
@@ -917,7 +920,7 @@ fn merge(s: &mut Shaders, found: Found) -> (usize, usize) {
 /// program with its reason, each constant buffer layout by its program's key and place.
 fn pack_of(s: &Shaders) -> GamePack {
     let mut manifest = SpirvPack::new(Production {
-        translator: or_cli::DXIL_FRONT.to_string(),
+        translator: or_gta6_shaders::dxil::DXIL_FRONT.to_string(),
         legalizer: String::new(),
     });
     let mut modules = HashMap::new();

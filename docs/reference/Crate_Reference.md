@@ -16,7 +16,7 @@ list.
 | Layer | Directory | Crates | Holds |
 |---|---|---|---|
 | foundation | `crates/foundation/` | or-job, or-test-support, or-transport | building blocks that know no file format |
-| io | `crates/io/` | or-gta6-script, or-io, or-io-macros, or-io-verify, or-kraken, or-media | GTA V's containers, descriptions, canonical writer and `#[record]` declarations, the GTA VI script decompiler, and the decoders for the audio and video in them |
+| io | `crates/io/` | or-gta6-script, or-gta6-shaders, or-io, or-io-macros, or-io-verify, or-kraken, or-media | GTA V's containers, descriptions, canonical writer and `#[record]` declarations, the GTA VI script decompiler, the front ends that translate GTA VI's shader programs, and the decoders for the audio and video in them |
 | title | `crates/title/` | or-title | where the bytes live: editions, archives, DLC order, the VFS |
 | domain | `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle-model, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-world-registry | the models of what is edited |
 | runtime | `crates/runtime/` | or-anim, or-simulation, or-renderer | what is evaluated, simulated or drawn |
@@ -38,8 +38,8 @@ lists the edges.
   pointing up, which is why `crates/title/or-title/tests/adding_a_title.rs`
   stops one call short of `or_editor::Summary`.
 - **Edges that look wrong.** None points up the chain since `or-test-support`
-  dropped `or-io` (P64, #334). One tool depends on another: `or-cli` on `or-shader-front`,
-  whose Rust front ends translate a GTA VI program for `rpf scan-shaders` and for the app's Shaded. The app depends on `or-cli` (its
+  dropped `or-io` (P64, #334). One tool depends on another: `or-shader-tool` on `or-shader-front`,
+  the DXBC shim, behind its `native-front` feature. The app depends on `or-cli` (its
   `or_cli::run` is all of `src/cli_main.rs`; `openrage-cli photo` draws with the
   editor's renderer, so it starts the `openrage` beside it as `openrage --photo`,
   `src/photo/mod.rs`, rather than `or-cli` depending on a renderer) and on `or-shader-tool`, which
@@ -518,6 +518,22 @@ compiled program (`program`, `decode`, `lift`) or from a lifted listing (`listin
 passes `options` names to `print` and `emit`; `compiled` is the plain instruction listing of the
 same bytes ([GTA_VI_Script_Decompiler.md](../features/GTA_VI_Script_Decompiler.md)). Extracted from
 `or-io` so crates that only read or write RAGE file formats do not compile the script decompiler.
+
+**or-gta6-shaders** turns GTA VI's shader programs into naga IR, in Rust. `dxil` reads a
+container that holds bitcode. `rdna` reads GTA VI's Xbox programs, which ship as native
+GPU code: `decode` the instruction words (its opcode numbers are `opcodes`, generated
+from Mesa's table, MIT, and listed in `LICENSE-third-party.md`), `cfg` the control-flow
+graph, `sym` where each scalar register's value came from, and `to_naga` the lowering of
+a pixel, vertex, mesh or compute program, which refuses by name (`NotTranslated`) what it
+does not model. `rdna_bind` joins each resource of a translated module to the binding
+record its package lists and to the name the effect container's table gives the register,
+and refuses by name (`Unbound`) a program the renderer has nothing to give. Every test of
+`rdna` assembles its input from the encodings' field layouts and none reads a game file.
+`program` takes one program through the front end its payload needs, and `shading_pass` and
+`frame_pass` translate, feed and link the passes the app's Shaded draws a model and lights a
+frame with. The crate depends on `or-io`'s `gta6` feature; `or-cli`, `or-shader-tool` (its
+`device-check` feature) and the app depend on it, and it holds no C++: the DXBC shim stays in
+`or-shader-front`.
 
 **or-io-macros** is `#[record]`: one declaration makes the owned struct, its raw
 layout, its description and its view, with the layout proved at compile time.
@@ -2749,18 +2765,6 @@ build without it has no C++ and every call says so. `BindingLayout` (always
 compiled) says where each register binds, and the shim places it. `or-shader-tool`
 turns `native` on behind its `native-front` feature, so the editor's own build holds
 no C++.
-
-Three modules of it are Rust and always compiled, and write naga IR. `dxil` reads a
-container that holds bitcode. `rdna` reads GTA VI's Xbox programs, which ship as native
-GPU code: `decode` the instruction words (its opcode numbers are `opcodes`, generated
-from Mesa's table, MIT, and listed in `LICENSE-third-party.md`), `cfg` the control-flow
-graph, `sym` where each scalar register's value came from, and `to_naga` the lowering of
-a pixel, vertex, mesh or compute program, which refuses by name (`NotTranslated`) what it
-does not model. `rdna_bind` joins each resource of a translated module to the binding
-record its package lists and to the name the effect container's table gives the register,
-and refuses by name (`Unbound`) a program the renderer has nothing to give. Every test of
-`rdna` assembles its input from the encodings' field layouts and none reads a game file.
-For these the crate depends on `or-io`'s `gta6` feature, and `or-cli` depends on the crate.
 
 **or-loader** implements the OpenRage Mod Standard (`openrage-mod/1`, [Mod_Standard.md](Mod_Standard.md)) and its runtime mod loader ([Mod_Loader_Architecture.md](../direction/Mod_Loader_Architecture.md)). `crates/tools/or-loader/src/core/` is pure cross-platform Rust with no OS dependencies (manifest parsing with legacy `openrage-gta6-mod` and LML `install.xml` fallback, target gating, Kahn topological load-order resolution, indexed O(1) VFS over `data/`, `stream/`, and `files/`, Scaleform `.gfx`/`.swf` validation and PS5-to-Xbox symbol rewriting, root-preserving path rewriting, and `oml-report.json`). `crates/tools/or-loader/src/win/` holds the Windows `or_loader.dll` runtime hooks (`fiPackfile` vtable with `Size64` and `GetFileSize`, Scaleform `URLBuilder::BuildURL` vtable, and build-independent Win32/DirectStorage PE32+ IAT + COM hooks). `crates/tools/or-loader/src/main.rs` builds `openrage-loader`, providing cross-platform `check <game-dir>` validation on every OS and suspended DLL injection (`--game`, `--engine`) on Windows.
 

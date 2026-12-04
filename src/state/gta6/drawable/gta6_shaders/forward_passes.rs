@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use or_cli::Gta6ShadingPass;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta5::shaders::sgd5::{Sgd5Program, Sgd5Table};
 
 use super::translator::Translate;
@@ -36,7 +36,7 @@ pub(super) fn in_technique<T: Translate>(
         return Ok(pass);
     };
     let placed = |pass: Gta6ShadingPass, pixel: &Sgd5Program| {
-        or_cli::gta6_in_technique(pass, name, &pixel.name)
+        or_gta6_shaders::shading_pass::in_technique(pass, name, &pixel.name)
     };
     // Made from the last, so that each holds the one after it.
     let mut later = None;
@@ -57,7 +57,9 @@ pub(super) fn in_technique<T: Translate>(
 mod tests {
     use std::collections::BTreeSet;
 
-    use or_cli::{Gta6Blend, Gta6Faces, Gta6Factor};
+    use or_gta6_shaders::rdna_bind::forward::Blend as Gta6Blend;
+    use or_gta6_shaders::rdna_bind::forward::Faces as Gta6Faces;
+    use or_gta6_shaders::rdna_bind::forward::Factor as Gta6Factor;
 
     use super::*;
 
@@ -73,7 +75,7 @@ mod tests {
     struct Lit;
 
     fn lit_pass() -> Gta6ShadingPass {
-        let stage = || or_cli::Gta6Stage {
+        let stage = || or_gta6_shaders::rdna_bind::shading::Stage {
             approximations: Default::default(),
             module: Arc::new(wgpu::naga::Module::default()),
             feeds: Vec::new(),

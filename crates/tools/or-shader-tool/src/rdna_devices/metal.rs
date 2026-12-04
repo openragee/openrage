@@ -5,10 +5,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use naga::ShaderStage;
-use or_renderer::game_shaders::pipeline::{entry_of, vertex_streams};
-use or_shader_front::rdna_bind::budget::{
+use or_gta6_shaders::rdna_bind::budget::{
     self, Bound, Budget, Fitted, METAL_BUFFERS, METAL_VERTEX_BUFFERS,
 };
+use or_renderer::game_shaders::pipeline::{entry_of, vertex_streams};
 
 use super::{groups, needs, Stages};
 use crate::device_check::one_line;

@@ -1,7 +1,7 @@
 //! Where each binding a program declares goes in the module, and what it is called: one bind group
 //! per stage, bindings numbered densely in `PSV0` order, named by the game where the caller knows.
 
-use or_io::gta5::shaders::spirv_pack::{Binding, BindingClass};
+use or_io::gta5::shaders::spirv_pack::Binding;
 use or_io::hash::string_hash_str;
 
 use super::container::{Psv, PsvResourceKind};
@@ -173,16 +173,6 @@ fn letter(class: ResourceClass) -> char {
         ResourceClass::Sampler => 's',
         ResourceClass::Srv => 't',
         ResourceClass::Uav | ResourceClass::UavCounter => 'u',
-    }
-}
-
-fn binding_class(class: ResourceClass) -> BindingClass {
-    match class {
-        ResourceClass::Cbv => BindingClass::Cbv,
-        ResourceClass::Sampler => BindingClass::Sampler,
-        ResourceClass::Srv => BindingClass::Srv,
-        ResourceClass::Uav => BindingClass::Uav,
-        ResourceClass::UavCounter => BindingClass::UavCounter,
     }
 }
 
@@ -414,7 +404,7 @@ impl BindingPlan {
             .map(|binding| Binding {
                 name: binding.name.clone(),
                 kind: kind_word(&binding.planned).to_string(),
-                class: binding_class(binding.register.class),
+                class: binding.register.class,
                 register: binding.register.index,
                 set: binding.group,
                 binding: binding.binding,

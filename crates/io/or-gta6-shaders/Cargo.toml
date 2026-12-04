@@ -1,0 +1,32 @@
+[package]
+name = "or-gta6-shaders"
+description = "GTA VI's shader programs to naga IR: the DXIL and native-code front ends, the binder, and the passes a renderer is handed"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+# `rdna_cache` says where it keeps a translation as lowered rather than optimised.
+tracing.workspace = true
+# The DXIL front end writes naga IR and the pack manifest's reflection types.
+# `serialize` and `deserialize` are how `rdna_cache` keeps a translated module on disk.
+# The WGSL writer prints a translated module for a person to read (`rpf scan-shading --wgsl`).
+naga = { workspace = true, features = ["serialize", "deserialize", "wgsl-out"] }
+serde.workspace = true
+bincode.workspace = true
+flate2.workspace = true
+# The content hash a cached translation and a kept program are named by.
+sha1.workspace = true
+# `gta6` reads the XDAT payload a GTA VI program carries where bitcode would be.
+or-io = { workspace = true, features = ["gta6"] }
+
+[dev-dependencies]
+# The ledger a test that needs the user's own build says it checked nothing in.
+or-test-support.workspace = true
+tempfile.workspace = true
+# The tests write each translated module with every writer a device of wgpu compiles one with.
+naga = { workspace = true, features = ["spv-out", "wgsl-out", "msl-out", "hlsl-out"] }

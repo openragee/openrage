@@ -14,7 +14,7 @@ The owner's further words of that day, which this plan is built on:
 
 Four words carry the rule through this document:
 
-- **A game program** is a vertex, pixel, mesh or compute stage translated from the user's install by `or-shader-front` and `or-shader-tool` and run through `crates/runtime/or-renderer/src/game_shaders/`.
+- **A game program** is a vertex, pixel, mesh or compute stage translated from the user's install by `or-shader-front` and `or-shader-tool`, or for GTA VI by `or-gta6-shaders`, and run through `crates/runtime/or-renderer/src/game_shaders/`.
 - **The host** is what moves data and schedules work and decides no pixel's colour: device pages, the texture pool, culling, occlusion, budgets, the order of draws, render targets, the order of passes.
 - **The feed** is every value a game program reads: constants by name, textures by sampler name, vertex streams by semantic, the buffers the game sets for a draw.
 - **An overlay** is what the editor draws that no game draws: the grid, lines, the manipulator, the mark of a pick, the layers. Overlays draw after the game's frame and stay OpenRage's own.

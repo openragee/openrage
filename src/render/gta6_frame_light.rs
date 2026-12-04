@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use or_cli::{Gta6Feed as Filled, Gta6Lights, Gta6Stage as Stage, Gta6Table};
+use or_gta6_shaders::frame_pass::Gta6Table;
+use or_gta6_shaders::rdna_bind::lighting::Lights as Gta6Lights;
+use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
+use or_gta6_shaders::rdna_bind::shading::Stage;
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program, Sgd5Table};
 use or_renderer::game_shaders::meshlets::{
@@ -145,11 +148,11 @@ fn feeds(stage: &Stage, out: &mut BTreeMap<(u32, u32), Feed>) {
             Filled::Frame(frame) => Feed::Frame(super::gta6_meshlets::frame_feed(*frame)),
             // Skin's tone table and an object's record, at rest: no ped is told from another.
             Filled::SkinTones => Feed::Bytes(headed(
-                &or_cli::gta6_ped_skin::SkinToneRecord::AT_REST.bytes(),
+                &or_gta6_shaders::rdna_bind::ped_skin::SkinToneRecord::AT_REST.bytes(),
             )),
-            Filled::ObjectData => {
-                Feed::Bytes(headed(&or_cli::gta6_ped_layers::object_data_at_rest()))
-            }
+            Filled::ObjectData => Feed::Bytes(headed(
+                &or_gta6_shaders::rdna_bind::ped_layers::object_data_at_rest(),
+            )),
             _ => continue,
         };
         out.insert((fed.group, fed.binding), feed);
@@ -181,7 +184,7 @@ fn programs(archive: &Path) -> Result<Programs, String> {
                 effect: effect.clone(),
             })
         };
-        let standard = match or_cli::gta6_frame_programs(&container, 0) {
+        let standard = match or_gta6_shaders::frame_pass::gta6_frame_programs(&container, 0) {
             Ok(programs) => programs,
             Err(refusal) => {
                 why = refusal;
@@ -190,20 +193,22 @@ fn programs(archive: &Path) -> Result<Programs, String> {
         };
         let mut kinds = BTreeMap::new();
         for kind in LIT_KINDS {
-            let [_, pixel] = or_cli::gta6_frame_programs(&container, kind as usize)?;
+            let [_, pixel] =
+                or_gta6_shaders::frame_pass::gta6_frame_programs(&container, kind as usize)?;
             kinds.insert(kind, read(pixel)?);
         }
         let mut tables = Vec::new();
         for table in [Gta6Table::Falloff, Gta6Table::EnvironmentFit] {
-            let program = or_cli::gta6_table_program(&container, table)?;
+            let program = or_gta6_shaders::frame_pass::gta6_table_program(&container, table)?;
             tables.push((table, read(program)?));
         }
         let step = |name: &str| -> Result<Program, String> {
-            let program = or_cli::gta6_step_program(&container, name)?;
+            let program = or_gta6_shaders::frame_pass::gta6_step_program(&container, name)?;
             read((program, &program.variables))
         };
         let pass = |name: &str| -> Result<[Program; 2], String> {
-            let [vertex, pixel] = or_cli::gta6_post_programs(&container, name)?;
+            let [vertex, pixel] =
+                or_gta6_shaders::frame_pass::gta6_post_programs(&container, name)?;
             Ok([read(vertex)?, read(pixel)?])
         };
         return Ok(Programs {
@@ -214,8 +219,8 @@ fn programs(archive: &Path) -> Result<Programs, String> {
             cascades: step(CASCADES)?,
             range: [step(RANGE[0])?, step(RANGE[1])?, step(RANGE[2])?],
             meter: [step(METER[0])?, step(METER[1])?],
-            exposure: pass(or_cli::GTA6_EXPOSURE_PASS)?,
-            tone: pass(or_cli::GTA6_TONE_PASS)?,
+            exposure: pass(or_gta6_shaders::frame_pass::EXPOSURE_PASS)?,
+            tone: pass(or_gta6_shaders::frame_pass::TONE_PASS)?,
         });
     }
     Err(why)
@@ -224,7 +229,7 @@ fn programs(archive: &Path) -> Result<Programs, String> {
 /// The pass that lights the pixels of `kind`, translated, linked and guarded.
 fn stages_of(programs: &Programs, kind: u32, hardware: bool) -> Result<FrameLightStages, String> {
     let (vertex, pixel) = (&programs.vertex, &programs.kinds[&kind]);
-    let pass = or_cli::translate_gta6_frame_pass(
+    let pass = or_gta6_shaders::frame_pass::translate_gta6_frame_pass(
         &vertex.container,
         &pixel.container,
         [&vertex.table, &pixel.table],
@@ -246,8 +251,11 @@ fn stages_of(programs: &Programs, kind: u32, hardware: bool) -> Result<FrameLigh
 /// The steps that meter, expose and tone the lit frame, each translated.
 fn tone_stages(programs: &Programs, hardware: bool) -> Result<FrameToneStages, String> {
     let counts = |program: &Program| -> Result<FrameComputeStages, String> {
-        let stage =
-            or_cli::translate_gta6_compute_step(&program.container, &program.table, hardware)?;
+        let stage = or_gta6_shaders::frame_pass::translate_gta6_compute_step(
+            &program.container,
+            &program.table,
+            hardware,
+        )?;
         let mut fed = BTreeMap::new();
         feeds(&stage, &mut fed);
         Ok(FrameComputeStages {
@@ -256,7 +264,7 @@ fn tone_stages(programs: &Programs, hardware: bool) -> Result<FrameToneStages, S
         })
     };
     let draws = |[vertex, pixel]: &[Program; 2]| -> Result<FrameDrawStages, String> {
-        let pass = or_cli::translate_gta6_draw_step(
+        let pass = or_gta6_shaders::frame_pass::translate_gta6_draw_step(
             &vertex.container,
             &pixel.container,
             [&vertex.table, &pixel.table],
@@ -292,7 +300,7 @@ fn table_stages(programs: &Programs, hardware: bool) -> Result<FrameTableStages,
         };
         let mut producer = wgpu::naga::front::wgsl::parse_str(TABLE_VERTEX)
             .map_err(|e| e.emit_to_string(TABLE_VERTEX))?;
-        let stage = or_cli::translate_gta6_table_pass(
+        let stage = or_gta6_shaders::frame_pass::translate_gta6_table_pass(
             &mut producer,
             &program.container,
             &program.table,

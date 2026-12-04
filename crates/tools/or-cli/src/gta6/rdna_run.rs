@@ -13,9 +13,9 @@ use std::sync::{mpsc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use naga::valid::{Capabilities, ValidationFlags, Validator};
-use or_shader_front::rdna::{self, Options, Program};
-use or_shader_front::rdna_cache::{Cache, Cached, Key};
-use or_shader_front::rdna_corpus::Corpus;
+use or_gta6_shaders::rdna::{self, Options, Program};
+use or_gta6_shaders::rdna_cache::{Cache, Cached, Key};
+use or_gta6_shaders::rdna_corpus::Corpus;
 use serde::{Deserialize, Serialize};
 
 use crate::gta6::rdna_backends::{self as backends, fold, panic_text};

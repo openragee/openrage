@@ -2994,6 +2994,7 @@ dependencies = [
  "or-depends",
  "or-editor",
  "or-gta6-script",
+ "or-gta6-shaders",
  "or-interchange",
  "or-io",
  "or-job",
@@ -3087,6 +3088,7 @@ dependencies = [
  "or-content",
  "or-depends",
  "or-gta6-script",
+ "or-gta6-shaders",
  "or-interchange",
  "or-io",
  "or-job",
@@ -3095,7 +3097,6 @@ dependencies = [
  "or-particle-model",
  "or-particles",
  "or-project",
- "or-shader-front",
  "or-source",
  "or-test-support",
  "or-title",
@@ -3161,6 +3162,22 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
+name = "or-gta6-shaders"
+version = "0.2.0"
+dependencies = [
+ "bincode",
+ "flate2",
+ "naga",
+ "or-io",
+ "or-test-support",
+ "serde",
+ "sha1",
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
@@ -3383,17 +3400,8 @@ dependencies = [
 name = "or-shader-front"
 version = "0.2.0"
 dependencies = [
- "bincode",
  "cc",
- "flate2",
- "naga",
- "or-io",
- "or-test-support",
- "serde",
- "sha1",
- "tempfile",
  "thiserror 2.0.18",
- "tracing",
 ]
 
 [[package]]
@@ -3404,6 +3412,7 @@ dependencies = [
  "image",
  "naga",
  "or-cli",
+ "or-gta6-shaders",
  "or-interchange",
  "or-io",
  "or-renderer",

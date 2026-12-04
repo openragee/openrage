@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use or_cli::{Gta6Feed as Filled, Gta6ShadingPass};
+use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
+use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta6::headerless::{Drawable, Model};
 use or_renderer::game_shaders::meshlets::{Feed, MeshletSurface};
 
@@ -84,9 +85,9 @@ pub(super) fn pose_surface(
 }
 
 /// Pack the part feeds of each stage buffer merged to fit a device budget into one buffer at
-/// `merged.at`, matching `or_shader_front::rdna_bind::budget::within`.
+/// `merged.at`, matching `or_gta6_shaders::rdna_bind::budget::within`.
 pub(super) fn merge_feeds(
-    merged: &[or_cli::Gta6MergedBuffer],
+    merged: &[or_gta6_shaders::rdna_bind::budget::Merged],
     feeds: &mut BTreeMap<(u32, u32), Feed>,
 ) {
     for group in merged {

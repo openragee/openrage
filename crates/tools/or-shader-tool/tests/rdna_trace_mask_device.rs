@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3, Vec4};
+use or_gta6_shaders::rdna_bind::walk_file::{shadow_walk, WALKS};
 use or_io::gta6::accel::{walk_lane, Hit, Ray, Triangle};
 use or_renderer::game_shaders::meshlets::light_for;
 use or_renderer::game_shaders::trace::{
     cast_of, query, Frame, PixelView, SceneArena, TracedMask, View, WalkModule,
 };
-use or_shader_front::rdna_bind::walk_file::{shadow_walk, WALKS};
 use wgpu::util::DeviceExt;
 
 const SIZE: (u32, u32) = (64, 48);

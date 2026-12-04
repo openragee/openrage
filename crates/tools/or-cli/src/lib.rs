@@ -60,12 +60,6 @@ pub use dlc::{create_dlc_pack, dlc_pack_of_folder, dlc_refusals};
 pub use gta6::anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
 pub use gta6::export::carry_images as gta6_carry_images;
 pub use gta6::export::{scene as gta6_scene, Names as Gta6Names};
-pub use gta6::frame_pass::{
-    gta6_frame_programs, gta6_post_programs, gta6_step_program, gta6_table_program,
-    translate_gta6_compute_step, translate_gta6_draw_step, translate_gta6_frame_pass,
-    translate_gta6_table_pass, Gta6FramePass, Gta6Table, Lights as Gta6Lights,
-    EXPOSURE_PASS as GTA6_EXPOSURE_PASS, LIT_KINDS as GTA6_LIT_KINDS, TONE_PASS as GTA6_TONE_PASS,
-};
 pub use gta6::import::geometry::{replace_gta6_geometry, GeometryReplace};
 pub use gta6::import::{replace_gta6_mesh, replace_gta6_mesh_with};
 pub use gta6::map_entity::place::{
@@ -75,28 +69,7 @@ pub use gta6::map_entity::place::{
 pub use gta6::map_entity::{archetype_named as gta6_archetype_named, template as gta6_template};
 pub use gta6::model::{replace_gta6_model, ModelLods, ModelReplace};
 pub use gta6::name_pool::listing as gta6_name_pool;
-pub use gta6::shading::Frame as Gta6Frame;
-pub use gta6::shading::{
-    drawing_pass as gta6_drawing_pass, drawing_pass_at as gta6_drawing_pass_at, gta6_kept,
-    held_streams as gta6_held_streams, is_gta6_shading_pass, mesh_streams as gta6_mesh_streams,
-    translate_gta6_mesh_stage, translate_gta6_pixel_stage, translate_gta6_shading,
-    view_passes as gta6_view_passes, Fed as Gta6Fed, Feed as Gta6Feed, Gta6PixelStage,
-    Gta6ShadingPass, MergedBuffer as Gta6MergedBuffer, MergedPart as Gta6MergedPart,
-    Stage as Gta6Stage,
-};
-pub use gta6::shading::{
-    in_technique as gta6_in_technique, view_techniques as gta6_view_techniques, Faces as Gta6Faces,
-};
-pub use gta6::shading::{is_gta6_forward_pass, Blend as Gta6Blend, Factor as Gta6Factor};
-pub use gta6::translate::{translate_gta6_program, Gta6Program, Gta6Refusal, DXIL_FRONT};
 pub use mesh::{export_scene, replace_mesh, Exported};
-pub use or_shader_front::rdna_bind::instances::{
-    InstanceRecord as Gta6InstanceRecord, IDENTITY as GTA6_IN_PLACE,
-};
-pub use or_shader_front::rdna_bind::ped_layers as gta6_ped_layers;
-pub use or_shader_front::rdna_bind::ped_skin as gta6_ped_skin;
-pub use or_shader_front::rdna_bind::shading::LAYER_TILE_ENTRIES as GTA6_LAYER_TILE_ENTRIES;
-pub use or_shader_front::rdna_bind::terrain as gta6_terrain;
 pub use project::resource::check_resource_folder;
 pub use project::server::{check_build_against, check_server_folder, BuildCheck, BuildConcerns};
 pub use retarget::{retarget_file, Retargeted, CONVERTED as RETARGETED};

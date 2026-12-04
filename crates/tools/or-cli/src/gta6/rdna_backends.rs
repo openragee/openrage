@@ -121,7 +121,7 @@ fn msl(module: &naga::Module, info: &ModuleInfo) -> Result<(), String> {
 
 /// `module` as WGSL, which is also what `--program` prints.
 pub(crate) fn wgsl(module: &naga::Module, info: &ModuleInfo) -> Result<String, String> {
-    use or_shader_front::rdna_bind::walk_file::{holds_ray_query, NO_WGSL_OF_A_QUERY};
+    use or_gta6_shaders::rdna_bind::walk_file::{holds_ray_query, NO_WGSL_OF_A_QUERY};
     // naga's WGSL writer stops the process on a ray query rather than refusing it.
     if holds_ray_query(module) {
         return Err(NO_WGSL_OF_A_QUERY.to_owned());

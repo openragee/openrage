@@ -132,7 +132,7 @@ publication (R66g, R66h).
 | Directory | Crates |
 |---|---|
 | `crates/foundation/` | or-job, or-test-support, or-transport |
-| `crates/io/` | or-gta6-script, or-io, or-io-macros, or-io-verify, or-kraken, or-media |
+| `crates/io/` | or-gta6-script, or-gta6-shaders, or-io, or-io-macros, or-io-verify, or-kraken, or-media |
 | `crates/title/` | or-title |
 | `crates/domain/` | or-addonped, or-content, or-depends, or-editor, or-interchange, or-maps, or-particle-model, or-particles, or-plugin, or-project, or-source, or-wardrobe, or-weapons, or-world, or-world-gta5, or-world-gta6, or-world-registry |
 | `crates/runtime/` | or-anim, or-renderer, or-simulation |

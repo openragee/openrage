@@ -10964,7 +10964,7 @@ material that fell back with its reason; and a translated module staged in a com
 
 [↑ checklist](#phase-12--one-world-for-every-title)
 
-**What.** A bake that drives the Rust front end of `crates/tools/or-shader-front/src/dxil/` over
+**What.** A bake that drives the Rust front end of `crates/io/or-gta6-shaders/src/dxil/` over
 Enhanced's two containers into a pack of the same manifest, and Enhanced's profile over it
 ([brief](Unified_World_Plan.md#the-programs-of-gta-v-enhanced-r71g)).
 

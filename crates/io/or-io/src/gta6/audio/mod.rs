@@ -2,4 +2,5 @@
 
 pub mod data;
 pub mod links;
+pub mod name_pool;
 pub mod radio;

@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use or_cli::DependencyIndex;
+use or_depends::DependencyIndex;
 use or_io::container::resource::{Compression, ResourceEnvelope as _, Rsc7};
 use or_io::container::rpf::crypto::{NoOpCryptoProvider, RpfCryptoProvider};
 use or_io::container::rpf::RpfArchive;

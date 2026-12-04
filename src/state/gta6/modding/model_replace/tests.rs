@@ -127,11 +127,11 @@ fn body() -> Rpf9Sections {
 /// The scene a GTA VI export makes of `s`.
 fn exported(s: &Rpf9Sections) -> Scene {
     let d = drawable_read(s, Rpf9Role::Drawable, None).expect("the drawable reads");
-    let names = or_cli::Gta6Names {
+    let names = or_gta6_interchange::export::Names {
         effect: &|hash| format!("hash_{hash:08X}"),
         texture: &|key| format!("hash_{key:016X}"),
     };
-    or_cli::gta6_scene(&d, None, "tri", false, &names)
+    or_gta6_interchange::export::scene(&d, None, "tri", false, &names)
 }
 
 /// [`body`] as a loose resource file in `dir`.

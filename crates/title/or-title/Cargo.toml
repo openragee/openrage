@@ -8,6 +8,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The fetch of the natives lists a user asks for, which is the crate's one use of the network.
+download-natives = ["dep:ureq"]
+
 [dependencies]
 # Archives and the crypto that opens them, with the executable mapped and the
 # key scan spread across threads; `gta6` is the scan the GTA VI mount finds its
@@ -23,6 +27,8 @@ zip.workspace = true
 serde_json.workspace = true
 # The platform's configuration directory.
 dirs.workspace = true
+# `natives::download_natives` fetches the natives lists, only when asked and only behind `download-natives`.
+ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 
 # Steam and the Rockstar launcher name an install in the registry.
 [target.'cfg(windows)'.dependencies]

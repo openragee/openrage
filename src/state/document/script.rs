@@ -7,7 +7,7 @@ use super::DocPayload;
 
 /// Where the app and `openrage-cli script download-natives` keep the downloaded natives database.
 pub fn natives_dir() -> Option<PathBuf> {
-    crate::state::prefs::config_root().map(|root| or_cli::natives_dir(&root))
+    crate::state::prefs::config_root().map(|root| or_title::natives::natives_dir(&root))
 }
 
 /// The downloaded natives database, empty when none was downloaded or it does not read.
@@ -18,7 +18,7 @@ fn downloaded_natives() -> or_io::gta5::script::natives::NativeDbSet {
     let Some(dir) = natives_dir() else {
         return Default::default();
     };
-    or_cli::downloaded_natives(&dir).unwrap_or_else(|e| {
+    or_title::natives::downloaded_natives(&dir).unwrap_or_else(|e| {
         tracing::warn!("{e}");
         Default::default()
     })
@@ -58,10 +58,11 @@ impl ScriptDocument {
                 ),
             )
         } else {
-            or_cli::script_provenance(program, names)
+            or_io::gta5::script::printed::provenance(program, names)
         };
-        let (text, _clean) = or_cli::script_listing(program, db.as_ref(), &sentence, true)?;
-        let source = or_cli::script_source(program, db.as_ref(), &sentence)?;
+        let (text, _clean) =
+            or_io::gta5::script::printed::listing(program, db.as_ref(), &sentence, true)?;
+        let source = or_io::gta5::script::printed::source(program, db.as_ref(), &sentence)?;
         Ok(Self {
             listing: text.lines().map(str::to_owned).collect(),
             source: ropey::Rope::from_str(&source),

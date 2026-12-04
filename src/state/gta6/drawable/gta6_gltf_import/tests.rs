@@ -193,11 +193,11 @@ fn a_gltf_replaces_a_gta_vi_drawable_s_geometry_as_a_step_that_undoes_and_saves(
     // The drawable's own glTF, a fourth vertex and a second triangle added.
     let drawable = read_drawable(&sections.virtual_section, Some(&sections.physical))
         .expect("the drawable reads");
-    let names = or_cli::Gta6Names {
+    let names = or_gta6_interchange::export::Names {
         effect: &|hash| format!("hash_{hash:08X}"),
         texture: &|key| format!("hash_{key:016X}"),
     };
-    let mut scene = or_cli::gta6_scene(&drawable, None, "tri", false, &names);
+    let mut scene = or_gta6_interchange::export::scene(&drawable, None, "tri", false, &names);
     let p = &mut scene.objects[0].meshes[0].primitives[0];
     p.positions.push([-1.0, -1.0, -1.0]);
     p.normals.push([0.0, 0.0, 1.0]);
@@ -264,11 +264,11 @@ fn a_mesh_without_normals_at_another_count_is_refused_until_the_fill_is_ticked_a
     // A fourth vertex, and no normals at all.
     let drawable = read_drawable(&sections.virtual_section, Some(&sections.physical))
         .expect("the drawable reads");
-    let names = or_cli::Gta6Names {
+    let names = or_gta6_interchange::export::Names {
         effect: &|hash| format!("hash_{hash:08X}"),
         texture: &|key| format!("hash_{key:016X}"),
     };
-    let mut scene = or_cli::gta6_scene(&drawable, None, "tri", false, &names);
+    let mut scene = or_gta6_interchange::export::scene(&drawable, None, "tri", false, &names);
     let p = &mut scene.objects[0].meshes[0].primitives[0];
     p.positions.push([-1.0, -1.0, -1.0]);
     p.uvs[0].push([1.0, 1.0]);

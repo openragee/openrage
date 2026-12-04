@@ -19,7 +19,7 @@ use or_gta6_shaders::rdna_corpus::Corpus;
 use serde::{Deserialize, Serialize};
 
 use crate::gta6::rdna_backends::{self as backends, fold, panic_text};
-use crate::gta6::rdna_limits as limits;
+use or_job::memory as limits;
 
 pub(crate) const TRANSLATED: &str = "translated";
 /// Translated to a module naga's validator refuses: a fault of the lowering, never of the program.

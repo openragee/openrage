@@ -39,7 +39,8 @@ pub(crate) fn staged(target: &str, remap: &ParamRemap) -> Option<PathBuf> {
     files.sort_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX));
     let report = |path: &Path, remap: &ParamRemap| {
         let bytes = std::fs::read(path).ok()?;
-        let out = or_cli::retarget_file(&path.to_string_lossy(), &bytes, remap).ok()?;
+        let out =
+            or_io::gta5::retarget::retarget_file(&path.to_string_lossy(), &bytes, remap).ok()?;
         Some(out.report)
     };
     files.into_iter().find(|path| {

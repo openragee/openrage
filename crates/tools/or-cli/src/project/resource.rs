@@ -60,7 +60,7 @@ fn limits_of(stated: Option<&String>) -> Result<BTreeMap<String, u64>, Failure> 
 }
 
 /// What the rules find in the resource `folder`, the install at `game` asked about each name the folder lacks.
-pub fn check_resource_folder(
+pub(crate) fn check_resource_folder(
     folder: &Path,
     game: Option<&Path>,
     keys: Option<&str>,
@@ -75,7 +75,7 @@ pub fn check_resource_folder(
     };
     let mounted = index.as_ref().map(|index| Mounted {
         catalogue: &index.catalogue,
-        archetypes: index.archetypes(),
+        archetypes: &index.archetypes,
     });
     let options = Options {
         limits,
@@ -113,3 +113,7 @@ pub fn check_resource(args: &[String]) -> Result<ExitCode, Failure> {
         ExitCode::SUCCESS
     })
 }
+
+#[cfg(test)]
+#[path = "resource_tests.rs"]
+mod tests;

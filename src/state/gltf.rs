@@ -3,7 +3,7 @@
 //! written or the model changes.
 //!
 //! ⚠ Each goes through the call `openrage-cli mesh export|import` makes,
-//! `or_cli::export_scene` and `or_cli::replace_mesh`, so the app and the
+//! `or_interchange::export_scene` and `or_interchange::replace_mesh`, so the app and the
 //! command cannot report a file differently.
 
 use std::path::{Path, PathBuf};
@@ -99,7 +99,7 @@ pub enum Asked {
 }
 
 pub(super) enum Worked {
-    Export(Result<or_cli::Exported, String>),
+    Export(Result<or_interchange::Exported, String>),
     Import(Result<(Box<DocPayload>, ImportReport), String>),
 }
 
@@ -227,7 +227,8 @@ fn imported(
         fill_missing: choice.fill_missing,
         keep_skinning: choice.keep_skinning,
     };
-    let (saved, report) = or_cli::replace_mesh(name, bytes, choice.entry, &scene, &options)?;
+    let (saved, report) =
+        or_interchange::replace_mesh(name, bytes, choice.entry, &scene, &options)?;
     Ok((Box::new(handler.open(Path::new(name), &saved)?), report))
 }
 
@@ -462,7 +463,7 @@ impl AppState {
                     Box::new(move |_| {
                         if let Some(gta6) = gta6 {
                             let made = (gta6.scene(&stem, choice.every_lod))
-                                .map(|scene| or_cli::Exported {
+                                .map(|scene| or_interchange::Exported {
                                     scene,
                                     entries: Vec::new(),
                                 })
@@ -477,8 +478,13 @@ impl AppState {
                             },
                             textures: choice.textures,
                         };
-                        let made =
-                            or_cli::export_scene(&name, &bytes, &stem, choice.entry, &options);
+                        let made = or_interchange::export_scene(
+                            &name,
+                            &bytes,
+                            &stem,
+                            choice.entry,
+                            &options,
+                        );
                         Some(Worked::Export(made))
                     }),
                 )

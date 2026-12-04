@@ -27,6 +27,8 @@ pub mod shared;
 pub mod skeleton;
 pub mod text;
 pub mod texture_dict;
+#[cfg(all(feature = "gen9", feature = "texture-decode"))]
+pub mod texture_listing;
 pub mod vehicle_recording;
 pub mod waypoint_recording;
 

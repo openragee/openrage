@@ -45,7 +45,7 @@ pub(crate) fn building(scratch: &Path) -> (AppState, PathBuf) {
 pub(crate) fn made(names: &[&str]) -> Converted {
     let file = |name: &&str| ConvertedFile {
         name: name.to_string(),
-        outcome: Ok(or_cli::Retargeted {
+        outcome: Ok(or_io::gta5::retarget::Retargeted {
             from: Generation::Gen8,
             to: Generation::Gen9,
             bytes: b"converted".to_vec(),

@@ -2,7 +2,7 @@
 //! a worker, and what it loses waits on Convert or Cancel before anything is
 //! written.
 //!
-//! ⚠ Each file goes through `or_cli::retarget_file`, the call
+//! ⚠ Each file goes through `or_io::gta5::retarget::retarget_file`, the call
 //! `openrage-cli convert retarget` makes, so the app and the command cannot
 //! report a file differently.
 
@@ -30,7 +30,7 @@ const ONLY: &str =
 /// One file of a conversion: as the other edition lays it out, or why it was refused.
 pub struct ConvertedFile {
     pub name: String,
-    pub outcome: Result<or_cli::Retargeted, String>,
+    pub outcome: Result<or_io::gta5::retarget::Retargeted, String>,
 }
 
 /// A finished conversion, waiting on Convert or Cancel.
@@ -152,7 +152,7 @@ impl Conversions {
 
 impl Converted {
     /// Each file that converted, with what it became.
-    pub fn made(&self) -> impl Iterator<Item = (&str, &or_cli::Retargeted)> {
+    pub fn made(&self) -> impl Iterator<Item = (&str, &or_io::gta5::retarget::Retargeted)> {
         (self.files.iter())
             .filter_map(|file| Some((file.name.as_str(), file.outcome.as_ref().ok()?)))
     }
@@ -235,7 +235,7 @@ pub struct FileReport {
 
 /// Whether a file called `name` is of a kind a conversion takes.
 fn takes(name: &str) -> bool {
-    or_cli::RETARGETED.contains(&extension_of(name).as_str())
+    or_io::gta5::retarget::CONVERTED.contains(&extension_of(name).as_str())
 }
 
 /// The edition a row's own resource version names, when the row is a file a conversion takes.
@@ -402,7 +402,8 @@ impl AppState {
                 let report = or_job::run(inputs, &cancel, &progress, |(name, source)| {
                     progress.now_on(name.clone());
                     let outcome = (source.read()).and_then(|bytes| {
-                        or_cli::retarget_file(&name, &bytes, &remap).map_err(|e| e.to_string())
+                        or_io::gta5::retarget::retarget_file(&name, &bytes, &remap)
+                            .map_err(|e| e.to_string())
                     });
                     let step = match &outcome {
                         Ok(out) => Step::Done(out.bytes.len() as u64),

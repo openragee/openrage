@@ -19,6 +19,7 @@ pub mod audio;
 pub mod census;
 pub mod export;
 pub mod gta6_refs;
+pub mod index;
 pub mod resolve;
 pub mod rules;
 
@@ -28,5 +29,6 @@ pub(crate) use or_world_gta5::test_fixtures::tests_support;
 
 pub use census::{Census, Coverage, PhysicsRivals, TextureSources};
 pub use export::{export, ExportError, Exported, MANIFEST};
+pub use index::DependencyIndex;
 pub use resolve::{DependencySet, Edge, Found, Resolver};
 pub use rules::{Derivable, Rule, Stated, RULES};

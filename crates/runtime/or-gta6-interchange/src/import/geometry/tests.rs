@@ -125,11 +125,11 @@ fn body() -> Rpf9Sections {
 /// The scene `rpf scan-export` makes of `s`, written as a `.glb` and read back.
 fn through_gltf(s: &Rpf9Sections) -> Scene {
     let drawable = drawable_of(s, Rpf9Role::Drawable, None).expect("the drawable reads");
-    let names = crate::gta6::export::Names {
+    let names = crate::export::Names {
         effect: &|hash| format!("hash_{hash:08X}"),
         texture: &|key| format!("hash_{key:016X}"),
     };
-    let scene = crate::gta6::export::scene(&drawable, None, "tri", false, &names);
+    let scene = crate::export::scene(&drawable, None, "tri", false, &names);
     let files = gltf::write(&scene, "tri", Container::Glb);
     gltf::read::load(Path::new("tri.glb"), &files.primary).expect("the .glb reads")
 }

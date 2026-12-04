@@ -2993,6 +2993,7 @@ dependencies = [
  "or-content",
  "or-depends",
  "or-editor",
+ "or-gta6-interchange",
  "or-gta6-script",
  "or-gta6-shaders",
  "or-interchange",
@@ -3087,6 +3088,7 @@ dependencies = [
  "or-anim",
  "or-content",
  "or-depends",
+ "or-gta6-interchange",
  "or-gta6-script",
  "or-gta6-shaders",
  "or-interchange",
@@ -3112,7 +3114,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "tracing-subscriber",
- "ureq",
  "zip",
 ]
 
@@ -3151,6 +3152,23 @@ name = "or-editor"
 version = "0.2.0"
 dependencies = [
  "or-io",
+]
+
+[[package]]
+name = "or-gta6-interchange"
+version = "0.2.0"
+dependencies = [
+ "flate2",
+ "or-anim",
+ "or-interchange",
+ "or-io",
+ "or-job",
+ "or-media",
+ "or-test-support",
+ "or-title",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -3411,7 +3429,6 @@ dependencies = [
  "glam",
  "image",
  "naga",
- "or-cli",
  "or-gta6-shaders",
  "or-interchange",
  "or-io",
@@ -3483,6 +3500,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
+ "ureq",
  "winreg",
  "zip",
 ]

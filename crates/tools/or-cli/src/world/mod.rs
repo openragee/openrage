@@ -14,6 +14,7 @@ use std::process::ExitCode;
 
 use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::{DecodeGaps, ErrorMode, MetaInstance};
+pub(crate) use or_world_gta5::name_or_hash;
 use or_world_gta5::{
     archetypes::ArchetypeIndex, content_flags, extents, map_data::MapData, map_types::MapTypes,
     validate, MapGroup,
@@ -1008,21 +1009,6 @@ fn cmd_create(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// A map or archetype name, or the number it hashes to when the name is unrecoverable.
-///
-/// ⚠ Most map and archetype names in an install do not survive as strings, so
-/// a tool that only took names could not address most of the world.
-pub(crate) fn name_or_hash(text: &str) -> u32 {
-    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        if hex.len() == 8 {
-            if let Ok(hash) = u32::from_str_radix(hex, 16) {
-                return hash;
-            }
-        }
-    }
-    or_io::string_hash(text.as_bytes())
 }
 
 fn set_hash(root: &mut MetaInstance, key: u32, hash: u32) {

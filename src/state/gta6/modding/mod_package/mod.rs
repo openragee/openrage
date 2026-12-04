@@ -67,7 +67,7 @@ pub(crate) struct Gta6Mods {
     pub(crate) question: Option<super::mod_package_install::Apply>,
     pub(super) running: Option<Arc<Running>>,
     /// The rows the installed packages changed, as the last comparison with the kept originals found them.
-    pub(crate) changes: Option<or_cli::Gta6ModChanges>,
+    pub(crate) changes: Option<or_project::gta6_mod::changes::Changes>,
 }
 
 impl crate::state::panel_state::PanelState for Gta6Mods {
@@ -87,7 +87,7 @@ pub(super) enum Ended {
         restored: usize,
     },
     /// The archives the installed packages changed were compared with their kept originals.
-    Compared(or_cli::Gta6ModChanges),
+    Compared(or_project::gta6_mod::changes::Changes),
     /// The job was stopped.
     Stopped,
     /// The job was refused, saying why.

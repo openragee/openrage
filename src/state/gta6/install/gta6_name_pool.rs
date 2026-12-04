@@ -16,7 +16,7 @@ pub(in crate::state) fn payload(
     if !matches!(find.kind, Rpf9BodyKind::Zlib(run) if run.content == Rpf9Content::Other) {
         return None;
     }
-    let names = or_cli::gta6_name_pool(bytes)?;
+    let names = or_io::gta6::audio::name_pool::listing(bytes)?;
     Some(crate::state::document_io::text_payload(
         path,
         names.into_bytes(),

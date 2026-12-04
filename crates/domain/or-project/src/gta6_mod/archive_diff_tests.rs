@@ -1,12 +1,14 @@
 //! Hermetic checks of `rpf9-diff` on archives laid out by hand and enciphered under a synthetic
 //! white-box key, so no game byte is involved; the last test is install-gated.
 
+use std::fs::File;
 use std::io::Cursor;
+use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::rpf9_fixture::{archive, keys, Body};
 use or_io::container::rpf::{Rpf9ArchiveWriter, GTA6_SNAPSHOT_ENV};
 use or_io::gta6::hash::name_hash64;
+use or_io::test_fixtures::rpf9_fixture::{archive, keys, Body};
 
 const NAMES: [&str; 11] = [
     "keep.bin",

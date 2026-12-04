@@ -6,7 +6,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use or_cli::{Gta6BulkExport, Gta6BulkRoot, Gta6BulkSummary};
+use or_gta6_interchange::bulk::{
+    BulkExport as Gta6BulkExport, BulkRoot as Gta6BulkRoot, BulkSummary as Gta6BulkSummary,
+};
 use or_io::container::rpf::gta6_kinds::Gta6Kind;
 use or_io::container::rpf::{RpfVersion, RPF9_MAGIC};
 use or_job::{Cancel, Progress, Report, Snapshot};
@@ -277,7 +279,7 @@ fn exported(
     let started = Instant::now();
     let run = rpf9_table::keys(rpf9).and_then(|keys| {
         let names = rpf9_table::resolver();
-        or_cli::gta6_bulk_export(roots, ask, &keys, &names, cancel, progress)
+        or_gta6_interchange::bulk::run(roots, ask, &keys, &names, cancel, progress)
     });
     let summary = run.unwrap_or_else(|why| Gta6BulkSummary {
         failures: vec![why],

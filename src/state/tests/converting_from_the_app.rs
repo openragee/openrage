@@ -48,7 +48,7 @@ fn a_drawable_converts_from_its_menu_and_its_report_equals_the_clis() {
             .collect();
         // The call both make: the command prints each value as the declarations name it, the app words the same ones.
         let made = std::fs::read(&path).expect("staged");
-        let made = or_cli::retarget_file(&name, &made, &remap).expect("it converts");
+        let made = or_io::gta5::retarget::retarget_file(&name, &made, &remap).expect("it converts");
         let printed: Vec<String> = made.report.0.iter().map(ToString::to_string).collect();
         assert_eq!(
             printed, clis_drops,

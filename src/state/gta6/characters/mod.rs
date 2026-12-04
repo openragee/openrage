@@ -16,8 +16,8 @@ use or_io::gta6::ped_assets::{self, drawable_word, PedAssetList, PedTextures};
 use or_io::gta6::ped_catalogue::{PedCatalogue, SetMember};
 
 use crate::state::gta6_shaders::ped_assets as index;
-use crate::state::gta6_weapon_parts::Part;
 use crate::state::{AppState, DocumentId, Gta6Model};
+use or_renderer::gta6::overrides::Part;
 
 /// Where a build keeps the models of its peds' parts.
 const MODELS_UNDER: &str = "packs/base/models/";

@@ -72,7 +72,7 @@ moves it to another level. Its first lines say which of the two it ran.
 
 At `source`, `--profile` says which readings are written. `source`, the default, also writes the
 likely readings: a reading of a value's bits or of its use (`floats`, `tests`, `hash-values`,
-`widened-ints`), a slot's name read from its shape or its interface's order (`slot-likely`), a variable's name
+`widened-ints`), a parameter's type read from most of its calls (`likely-params`), a slot's name read from its shape or its interface's order (`slot-likely`), a variable's name
 derived from what it is handed, given or used as (`role-names`, `native-params`, `stated-roles`,
 `across-names`, `shape-names`), a variable of an
 iterator's or an `async` method's frame handed whole to calls taken to be filled by them, as the

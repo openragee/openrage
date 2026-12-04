@@ -3181,8 +3181,9 @@ impl Round<'_> {
                 continue;
             }
             let alike = arrays.windows(2).all(|pair| pair[0] == pair[1]);
-            // As many say as do not, or enough that all agreeing by chance is unlikely.
-            let enough = |known: usize| known >= unknown.max(1) || known >= LIKELY_ENOUGH;
+            // ⚠ A call that says nothing may hand a sibling of the type the others agree on: so many
+            // more must say than do not.
+            let enough = |known: usize| known >= 1 && known >= unknown * LIKELY_ENOUGH;
             let kind = match (objects, arrays.len()) {
                 (0, known) if enough(known) && alike => arrays.pop(),
                 (known, 0) if enough(known) => resolved(project, &all)
@@ -3708,10 +3709,10 @@ pub(super) fn switch_likely(project: &mut Project, on: bool) -> bool {
 
 /// The most rounds [`likely_by_calls`] reads the cells again with what the round before read.
 const LIKELY_ROUNDS: usize = 8;
-/// The arguments of a known type, each from another function or of another making, that say what a cell is likely of however many calls hand it what may be anything.
-const LIKELY_ENOUGH: usize = 3;
+/// How many arguments of a known type a cell needs for each call that hands it what may be anything, to be likely of their type.
+const LIKELY_ENOUGH: usize = 4;
 
-/// Notes in `project.likely` the script type each parameter cell the calls left untyped is likely of: the nearest type every argument of a known type is, or the one kind of array they all are, where no fewer of the functions that call it hand it such an argument than hand it what may be anything, or [`LIKELY_ENOUGH`] do.
+/// Notes in `project.likely` the script type each parameter cell the calls left untyped is likely of: the nearest type every argument of a known type is, or the one kind of array they all are, where [`LIKELY_ENOUGH`] times as many of the functions that call it hand it such an argument as hand it what may be anything.
 // ⚠ A likely reading, never a proof: some call hands the cell what the code read says nothing
 // of. No signature is written here: `switched` writes these, or takes them back, by the passes on.
 // A function a slot holds, one some way into which no call shows and a cell its own function

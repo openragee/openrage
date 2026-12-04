@@ -116,10 +116,11 @@ pub enum Pass {
     ClosureBodies,
     CallKinds,
     FieldLayouts,
+    LikelyParams,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 82] = [
+    pub const ALL: [Pass; 83] = [
         Pass::Values,
         Pass::Escape,
         Pass::Forward,
@@ -202,6 +203,7 @@ impl Pass {
         Pass::ClosureBodies,
         Pass::CallKinds,
         Pass::FieldLayouts,
+        Pass::LikelyParams,
     ];
 
     /// The four passes `decompile` has always run.
@@ -292,6 +294,7 @@ impl Pass {
             Pass::ClosureBodies => "closure-bodies",
             Pass::CallKinds => "call-kinds",
             Pass::FieldLayouts => "field-layouts",
+            Pass::LikelyParams => "likely-params",
         }
     }
 
@@ -424,6 +427,7 @@ impl Pass {
                 | Pass::AcrossNames
                 | Pass::ShapeNames
                 | Pass::WidenedInts
+                | Pass::LikelyParams
                 | Pass::FilledLocals
                 | Pass::FieldRefs
                 | Pass::Inlined

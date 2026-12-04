@@ -2420,6 +2420,16 @@ fn multi_cell_caller_args_merge_empty_stubs_and_virtual_slot_families() {
     );
 }
 
+/// `count` functions from `from` on, each handing the function at `callee` an object of `class` it makes.
+fn makers(callee: u32, class: u64, from: u32, count: u32) -> Vec<String> {
+    (0..count)
+        .map(|i| {
+            let body = format!("func_{callee:06X}({}); return;", new(class));
+            function("void", from + i * 0x10, 0, &body)
+        })
+        .collect()
+}
+
 /// The likely kind `project` holds of parameter cell `cell` of the function at `at`.
 fn likely(project: &Project, at: u32, cell: u32) -> Option<Kind> {
     let held = project.likely.get(&key(at))?.get(&cell)?;
@@ -2445,6 +2455,8 @@ fn a_cell_most_callers_hand_objects_and_one_hands_anything_is_likely_of_their_ne
         // What a native hands back may be anything: no proof is left of the cell.
         function("void", 0x120, 0, "func_000010(Native.DEMO.GET(0)); return;"),
     ];
+    let mut functions = functions.to_vec();
+    functions.extend(makers(0x10, 0xC1, 0x200, 3));
     let mut project = parts(&functions);
     classes(&mut project, &[(0xC1, None), (0xC2, Some(0xC1))]);
     let project = solved(&mut project);
@@ -2457,7 +2469,7 @@ fn a_cell_most_callers_hand_objects_and_one_hands_anything_is_likely_of_their_ne
     switched(&mut on, &Options::default());
     assert_eq!(param(&on, 0x10, 0), object(0xC1));
     assert!(handed(&on, 0x10).is_empty(), "no proof");
-    switched(&mut on, &Options::default().without(Pass::WidenedInts));
+    switched(&mut on, &Options::default().without(Pass::LikelyParams));
     assert_eq!(param(&on, 0x10, 0), Kind::Pointer);
     switched(&mut on, &Options::default());
     assert_eq!(param(&on, 0x10, 0), object(0xC1));
@@ -2506,6 +2518,8 @@ fn a_likely_type_is_handed_on_with_a_parameter_passed_on_as_it_came() {
         ),
         function("void", 0x110, 0, "func_000010(Native.DEMO.GET(0)); return;"),
     ];
+    let mut functions = functions.to_vec();
+    functions.extend(makers(0x10, 0xC1, 0x200, 3));
     let mut project = parts(&functions);
     classes(&mut project, &[(0xC1, None)]);
     let project = solved(&mut project);
@@ -2533,6 +2547,8 @@ fn a_function_code_no_part_read_may_call_takes_a_likely_type_and_one_a_reference
             "Native.DEMO.USE(Vm.Function(0x00000001U, 0x000020)); return;",
         ),
     ];
+    let mut functions = functions.to_vec();
+    functions.extend(makers(0x10, 0xC1, 0x200, 2));
     let mut project = parts(&functions);
     classes(&mut project, &[(0xC1, None)]);
     // Code no part read names the first: one more caller that may hand it anything.
@@ -2556,6 +2572,12 @@ fn a_cell_handed_arrays_of_one_kind_is_likely_an_array_of_it() {
             &format!("func_000100({}); return;", new(0xC1)),
         ),
     ];
+    let mut functions = functions.to_vec();
+    for at in [0x200, 0x210, 0x220] {
+        let body = "func_000010(load_u64(p0, 0x10)); return;";
+        functions.push(function("void", at, 1, body));
+        functions.extend(makers(at, 0xC1, at + 0x100, 1));
+    }
     let mut project = parts(&functions);
     classes(&mut project, &[(0xC1, None), (0xA1, None)]);
     let held = FieldFacts {
@@ -2573,27 +2595,15 @@ fn a_cell_handed_arrays_of_one_kind_is_likely_an_array_of_it() {
 }
 
 #[test]
-fn a_cell_three_functions_hand_objects_is_likely_of_their_type_however_many_hand_anything() {
-    let made = |at: u32| format!("func_{at:06X}({}); return;", new(0xC1));
-    let any = |at: u32| format!("func_{at:06X}(Native.DEMO.GET(0)); return;");
+fn a_cell_is_likely_of_a_type_where_four_times_as_many_functions_hand_objects_as_hand_anything() {
+    let any = |callee: u32, at: u32| {
+        let body = format!("func_{callee:06X}(Native.DEMO.GET(0)); return;");
+        function("void", at, 0, &body)
+    };
     let mut functions = vec![takes(0x10, 1), takes(0x20, 1)];
-    for (n, callee) in [(3, 0x10), (2, 0x20)] {
-        for i in 0..n {
-            functions.push(function(
-                "void",
-                0x100 + callee * 0x100 + i * 0x10,
-                0,
-                &made(callee),
-            ));
-        }
-        for i in 0..5 {
-            functions.push(function(
-                "void",
-                0x180 + callee * 0x100 + i * 0x10,
-                0,
-                &any(callee),
-            ));
-        }
+    for (count, callee, from) in [(8, 0x10, 0x1000), (7, 0x20, 0x2000)] {
+        functions.extend(makers(callee, 0xC1, from, count));
+        functions.extend((0..2).map(|i| any(callee, from + 0x800 + i * 0x10)));
     }
     let mut project = parts(&functions);
     classes(&mut project, &[(0xC1, None)]);

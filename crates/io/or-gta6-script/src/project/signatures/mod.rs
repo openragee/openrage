@@ -465,7 +465,7 @@ pub(crate) fn record_param_hints(
 // is taken back is `Unknown` again, as a project built with the pass off holds.
 pub fn switched(project: &mut Project, options: &Options) {
     // ⚠ A likely type may name a type outside its home that nothing else does.
-    let likely = options.on(Pass::WidenedInts) && options.on(Pass::Interproc);
+    let likely = options.on(Pass::LikelyParams) && options.on(Pass::Interproc);
     if arguments::switch_likely(project, likely) && likely {
         super::outside::close(project);
     }

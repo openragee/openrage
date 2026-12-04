@@ -65,6 +65,13 @@ Ported from CodeX with the permission of its authors.
 | `crates/io/or-io/data/gtavi_xboxsx_magic.dat` | The masked key snapshot of the Xbox Series build 1.0.2.1, read out of the user's own `game_scarlett_master.exe` by `gta6_extract`. Masked under the executable's own cipher-table region, so it opens only with that executable (D18). |
 | `crates/io/or-io/data/gtavi_ps5_magic.dat` | The same for the PlayStation 5 build 1.0.2.1, read out of the user's own `eboot.bin`, an unencrypted SELF container around the game's ELF. |
 
+## GTA VI names: SparkIV, GTA6_NameLists and GTA6-StringsDatabase
+
+| Where | What |
+|---|---|
+| `assets/gta6_names/vocabulary.txt` | 486,309 GTA VI archive entry names contributed from the name tables of [SparkIV](https://github.com/reditec/SparkIV) (`data/names/gtavi`), with permission. They combine names resolved by reditec and SparkIV contributors, the GTA6_NameLists by **Midget**, and the [GTA6-StringsDatabase](https://github.com/OpenVI-CE-Team/GTA6-StringsDatabase) by the **OpenVI-CE team** (used by SparkIV with written permission from **i64_re**). |
+| `assets/gta6_script_names/names-text.tsv`, the rows whose `sources` start with `SparkIV name tables` | 64,591 hashed script strings from the same tables, with the same credits; each row's `sources` names SparkIV's status for it and the lists it comes from. |
+
 ## GTA VI native signatures: modpapi/scripthook-vi
 
 | Where | What |

@@ -2,7 +2,7 @@
 //! and, with the `gta6` feature, the 64-bit string hash. Schema names hash literally and are not here.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 
 use crate::meta::binary::hash_index::{default_hash_index, HashIndex};
 use crate::meta::instance::value::HashedString;
@@ -10,8 +10,9 @@ use crate::meta::instance::value::HashedString;
 /// Longest text a document's own string may be to name a hash value.
 const NAME_LEN: usize = 256;
 
+/// The names of one hash index, each under the hashes a data value has for it.
 #[derive(Debug, Default)]
-struct Names {
+pub(crate) struct Names {
     by32: HashMap<u32, String>,
     by64: HashMap<u64, String>,
 }
@@ -29,28 +30,21 @@ impl Names {
     }
 }
 
-/// The names `index` carries, worked out once for each index the process makes.
-// ⚠ Hashing every name of an index twice costs far more than reading a small document.
-fn of_index(index: &'static HashIndex) -> &'static Names {
-    static MADE: Mutex<Vec<(usize, &'static Names)>> = Mutex::new(Vec::new());
-    let key = std::ptr::from_ref(index) as usize;
-    let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((_, names)) = made.iter().find(|(made, _)| *made == key) {
-        return names;
+impl Names {
+    /// The names `index` carries, which [`HashIndex::data_names`] works out once for each index.
+    // ⚠ Hashing every name of an index twice costs far more than reading a small document.
+    pub(crate) fn of_index(index: &HashIndex) -> Self {
+        // ⚠ Names that differ in case alone hash alike here, and the first added names the hash. An
+        // index holds its names in an order of its own, so they are added sorted: every index that
+        // holds the same spellings, and every run, takes the same one.
+        let mut held: Vec<&str> = index.names().collect();
+        held.sort_unstable();
+        let mut names = Names::default();
+        for name in held {
+            names.add(name);
+        }
+        names
     }
-    // ⚠ Names that differ in case alone hash alike here, and the first added names the hash. An
-    // index holds its names in an order of its own, so they are added sorted: every index that
-    // holds the same spellings, and every run, takes the same one.
-    let mut held: Vec<&str> = index.names().collect();
-    held.sort_unstable();
-    let mut names = Names::default();
-    for name in held {
-        names.add(name);
-    }
-    // At most one for each of the few indexes the process makes, each held to its end.
-    let names: &'static Names = Box::leak(Box::new(names));
-    made.push((key, names));
-    names
 }
 
 #[derive(Debug)]
@@ -74,7 +68,7 @@ impl DataNames {
     /// The names the tree's hash index carries.
     pub(crate) fn of_tree() -> Self {
         Self {
-            tree: of_index(default_hash_index()),
+            tree: default_hash_index().data_names(),
             own: Names::default(),
         }
     }
@@ -172,8 +166,19 @@ mod tests {
                 (2, "zqname".to_string()),
                 (3, "ZQNAME".to_string()),
             ]);
-            let names = of_index(Box::leak(Box::new(index)));
-            assert_eq!(names.by32[&hash], "ZQNAME");
+            assert_eq!(index.data_names().by32[&hash], "ZQNAME");
         }
+    }
+
+    #[test]
+    fn a_name_added_to_an_index_is_among_its_data_names() {
+        let held = |index: &HashIndex, name: &str| {
+            let hash = crate::string_hash(name.as_bytes());
+            index.data_names().by32.contains_key(&hash)
+        };
+        let index = HashIndex::default().with_pairs([(1, "zqfirst".to_string())]);
+        assert!(held(&index, "zqfirst"));
+        let index = index.with_pairs([(2, "zqsecond".to_string())]);
+        assert!(held(&index, "zqsecond"));
     }
 }

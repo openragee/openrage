@@ -153,7 +153,7 @@ impl File for CAlternateVariations {
         save_root_as(
             Self::EXTENSION,
             self.broken(),
-            self.write(),
+            self.write(None),
             &self.carry,
             self.reshaped(),
             Some(&xml),
@@ -189,7 +189,7 @@ impl File for FirstPersonAlternateData {
         save_root_as(
             Self::EXTENSION,
             None,
-            self.write(),
+            self.write(None),
             &self.carry,
             reshaped,
             Some(&xml),

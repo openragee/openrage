@@ -9,10 +9,8 @@
 //! and an untouched save is the tree's own save.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::fmt;
 use std::ops::{Deref, DerefMut};
-use std::rc::Rc;
 
 use crate::decl::{File, HasOrigin, Origin};
 use crate::decl::{Vec2, Vec3, Vec4};
@@ -70,7 +68,7 @@ fn expected<T>(what: &str, found: &Value) -> Result<T, String> {
 /// only when it changed, in the slot's own shape.
 trait Member: Sized {
     fn read(value: &Value) -> Result<Self, String>;
-    fn write(&self, slot: &mut Value) -> Result<(), String>;
+    fn write(&self, slot: &mut Value, saving: Saved<'_>) -> Result<(), String>;
 }
 
 impl Member for u32 {
@@ -86,7 +84,7 @@ impl Member for u32 {
         u32::try_from(wide).map_err(|_| format!("{wide} does not fit a u32"))
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if Self::read(slot).ok() == Some(*self) {
             return Ok(());
         }
@@ -110,8 +108,8 @@ macro_rules! narrow_member {
                 <$t>::try_from(wide).map_err(|_| format!("{wide} does not fit a {}", stringify!($t)))
             }
 
-            fn write(&self, slot: &mut Value) -> Result<(), String> {
-                u32::from(*self).write(slot)
+            fn write(&self, slot: &mut Value, saving: Saved<'_>) -> Result<(), String> {
+                u32::from(*self).write(slot, saving)
             }
         }
 
@@ -120,9 +118,9 @@ macro_rules! narrow_member {
                 <Self as Member>::read(value)
             }
 
-            fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String> {
+            fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>, saving: Saved<'_>) -> Result<Value, String> {
                 let mut value = was.or(sibling).cloned().unwrap_or(Value::UInt(0));
-                self.write(&mut value)?;
+                self.write(&mut value, saving)?;
                 Ok(value)
             }
         }
@@ -136,9 +134,14 @@ impl Element for u32 {
         <Self as Member>::read(value)
     }
 
-    fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String> {
+    fn write_element(
+        &self,
+        was: Option<&Value>,
+        sibling: Option<&Value>,
+        saving: Saved<'_>,
+    ) -> Result<Value, String> {
         let mut value = was.or(sibling).cloned().unwrap_or(Value::UInt(0));
-        self.write(&mut value)?;
+        self.write(&mut value, saving)?;
         Ok(value)
     }
 }
@@ -154,7 +157,7 @@ impl Member for i32 {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if Self::read(slot).ok() == Some(*self) {
             return Ok(());
         }
@@ -176,8 +179,8 @@ macro_rules! narrow_signed_member {
                 <$t>::try_from(wide).map_err(|_| format!("{wide} does not fit an {}", stringify!($t)))
             }
 
-            fn write(&self, slot: &mut Value) -> Result<(), String> {
-                i32::from(*self).write(slot)
+            fn write(&self, slot: &mut Value, saving: Saved<'_>) -> Result<(), String> {
+                i32::from(*self).write(slot, saving)
             }
         }
     )*};
@@ -195,7 +198,7 @@ impl Member for f32 {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if Self::read(slot).is_ok_and(|v| v.to_bits() == self.to_bits()) {
             return Ok(());
         }
@@ -214,7 +217,7 @@ impl Member for bool {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if Self::read(slot).ok() == Some(*self) {
             return Ok(());
         }
@@ -243,7 +246,7 @@ impl Member for Vec3 {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         let xyz = [self.x, self.y, self.z];
         match slot {
             Value::Vec3(v) => {
@@ -267,9 +270,14 @@ impl Element for Vec3 {
         <Self as Member>::read(value)
     }
 
-    fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String> {
+    fn write_element(
+        &self,
+        was: Option<&Value>,
+        sibling: Option<&Value>,
+        saving: Saved<'_>,
+    ) -> Result<Value, String> {
         let mut value = was.or(sibling).cloned().unwrap_or(Value::Vec3([0.0; 3]));
-        self.write(&mut value)?;
+        self.write(&mut value, saving)?;
         Ok(value)
     }
 }
@@ -282,7 +290,7 @@ impl Member for Vec2 {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         let xy = [self.x, self.y];
         match slot {
             Value::Vec2(v) if same_bits(v, &xy) => {}
@@ -305,7 +313,7 @@ impl Member for Vec4 {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         let xyzw = [self.x, self.y, self.z, self.w];
         match slot {
             Value::Vec4(v) if same_bits(v, &xyzw) => {}
@@ -327,7 +335,7 @@ impl Member for HashedString {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if Self::read(slot).is_ok_and(|h| h.hash == self.hash) {
             return Ok(());
         }
@@ -350,7 +358,7 @@ impl Member for String {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, _: Saved<'_>) -> Result<(), String> {
         if !matches!(slot, Value::String(s) if s == self) {
             *slot = Value::String(self.clone());
         }
@@ -361,7 +369,12 @@ impl Member for String {
 /// One element of a typed array: `was` is the element it replaces, `sibling` the array's first.
 trait Element: Sized {
     fn read_element(value: &Value) -> Result<Self, String>;
-    fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String>;
+    fn write_element(
+        &self,
+        was: Option<&Value>,
+        sibling: Option<&Value>,
+        saving: Saved<'_>,
+    ) -> Result<Value, String>;
 }
 
 impl Element for HashedString {
@@ -369,9 +382,14 @@ impl Element for HashedString {
         <Self as Member>::read(value)
     }
 
-    fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String> {
+    fn write_element(
+        &self,
+        was: Option<&Value>,
+        sibling: Option<&Value>,
+        saving: Saved<'_>,
+    ) -> Result<Value, String> {
         let mut value = was.or(sibling).cloned().unwrap_or(Value::Null);
-        self.write(&mut value)?;
+        self.write(&mut value, saving)?;
         Ok(value)
     }
 }
@@ -381,7 +399,12 @@ impl Element for String {
         <Self as Member>::read(value)
     }
 
-    fn write_element(&self, _: Option<&Value>, _: Option<&Value>) -> Result<Value, String> {
+    fn write_element(
+        &self,
+        _: Option<&Value>,
+        _: Option<&Value>,
+        _: Saved<'_>,
+    ) -> Result<Value, String> {
         Ok(Value::String(self.clone()))
     }
 }
@@ -391,9 +414,14 @@ impl Element for f32 {
         <Self as Member>::read(value)
     }
 
-    fn write_element(&self, was: Option<&Value>, sibling: Option<&Value>) -> Result<Value, String> {
+    fn write_element(
+        &self,
+        was: Option<&Value>,
+        sibling: Option<&Value>,
+        saving: Saved<'_>,
+    ) -> Result<Value, String> {
         let mut value = was.or(sibling).cloned().unwrap_or(Value::Float(0.0));
-        self.write(&mut value)?;
+        self.write(&mut value, saving)?;
         Ok(value)
     }
 }
@@ -417,11 +445,11 @@ impl<E: Element> Member for Vec<E> {
         }
     }
 
-    fn write(&self, slot: &mut Value) -> Result<(), String> {
+    fn write(&self, slot: &mut Value, saving: Saved<'_>) -> Result<(), String> {
         match slot {
             Value::ByteArray(was) => {
                 let byte = |(i, e): (usize, &E)| {
-                    let value = e.write_element(None, None)?;
+                    let value = e.write_element(None, None, saving)?;
                     let byte = u32::read(&value).ok().and_then(|b| u8::try_from(b).ok());
                     byte.ok_or_else(|| {
                         format!("element {i}: expected a byte, found {}", shape(&value))
@@ -449,7 +477,7 @@ impl<E: Element> Member for Vec<E> {
             .iter()
             .enumerate()
             .map(|(i, e)| {
-                e.write_element(was.get(i), was.first())
+                e.write_element(was.get(i), was.first(), saving)
                     .map_err(|why| format!("element {i}: {why}"))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -485,15 +513,16 @@ fn put<T: Member + PartialEq>(
     value: &T,
     init: T,
     arrived: bool,
+    saving: Saved<'_>,
 ) -> Result<(), String> {
     let key = literal_string_hash(name.as_bytes());
     match inst.fields.iter_mut().find(|(n, _)| name_hash(n) == key) {
-        Some((_, slot)) => value.write(slot),
+        Some((_, slot)) => value.write(slot, saving),
         None if arrived && *value == init => Ok(()),
         // ⚠ A text document has no type table that lacks a member: it states the members it has, and a member set on one is stated.
         None if arrived && weapon_types::is_text_type(&inst.type_name) => {
             let mut slot = Value::Null;
-            value.write(&mut slot)?;
+            value.write(&mut slot, saving)?;
             inst.fields.push((name.to_string(), slot));
             Ok(())
         }
@@ -503,7 +532,7 @@ fn put<T: Member + PartialEq>(
         )),
         None => {
             let mut slot = Value::Null;
-            value.write(&mut slot)?;
+            value.write(&mut slot, saving)?;
             inst.fields.push((name.to_string(), slot));
             Ok(())
         }
@@ -624,22 +653,9 @@ struct Arrival {
     format: SourceFormat,
 }
 
-thread_local! {
-    /// The types of the world document this thread is saving, which a record built in it is conformed to.
-    static SAVING: RefCell<Option<Rc<world_types::Saving>>> = const { RefCell::new(None) };
-}
-
-/// Runs `write` with every record built here conformed to `saving`.
-fn while_saving<R>(saving: &Rc<world_types::Saving>, write: impl FnOnce() -> R) -> R {
-    struct Restore(Option<Rc<world_types::Saving>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            SAVING.with(|saving| *saving.borrow_mut() = self.0.take());
-        }
-    }
-    let _restore = Restore(SAVING.with(|held| held.replace(Some(Rc::clone(saving)))));
-    write()
-}
+/// The types of the world document a write is part of the save of, which a record built in it is conformed to; none
+/// where a record is written outside such a save.
+type Saved<'a> = Option<&'a world_types::Saving>;
 
 /// What a record holds besides its typed members: the tree it was read from,
 /// whether its array held it behind a pointer and, on a root, the arrival.
@@ -673,12 +689,12 @@ impl Carry {
     /// The tree to write the typed members into, and whether it is the one the
     /// record arrived as. A record moved to another type, or built here, is
     /// conformed to the schema's `type_name`, so no member of a type it left survives.
-    fn instance(&self, type_name: &str) -> Result<(MetaInstance, bool), String> {
+    fn instance(&self, type_name: &str, saving: Saved<'_>) -> Result<(MetaInstance, bool), String> {
         match &self.instance {
             Some(inst) if self.arrived_as(type_name) => {
                 let mut inst = (**inst).clone();
                 // ⚠ A copy from another file carries that file's tree, which this document may state no class for.
-                if let Some(saving) = SAVING.with(|saving| saving.borrow().clone()) {
+                if let Some(saving) = saving {
                     saving.conform_carried(&mut inst)?;
                 }
                 Ok((inst, true))
@@ -689,7 +705,7 @@ impl Carry {
                     .cloned()
                     .unwrap_or_else(|| MetaInstance::new(type_name));
                 inst.type_name = type_name.to_string();
-                match SAVING.with(|saving| saving.borrow().clone()) {
+                match saving {
                     // ⚠ The class is the document's own, so a member it lacks cannot be held, as in a record that arrived.
                     Some(saving) => {
                         saving.conform(&mut inst)?;
@@ -787,14 +803,14 @@ macro_rules! meta_record {
                 })
             }
 
-            fn write_as(&self, type_name: &str) -> Result<(MetaInstance, bool), String> {
-                let (mut inst, arrived) = self.carry.instance(type_name)?;
-                $(put(&mut inst, $member, &self.$field, meta_init!($($init)?), arrived)?;)*
+            fn write_as(&self, type_name: &str, saving: Saved<'_>) -> Result<(MetaInstance, bool), String> {
+                let (mut inst, arrived) = self.carry.instance(type_name, saving)?;
+                $(put(&mut inst, $member, &self.$field, meta_init!($($init)?), arrived, saving)?;)*
                 Ok((inst, arrived))
             }
 
-            fn write(&self) -> Result<MetaInstance, String> {
-                self.write_as($type_name).map(|(inst, _)| inst)
+            fn write(&self, saving: Saved<'_>) -> Result<MetaInstance, String> {
+                self.write_as($type_name, saving).map(|(inst, _)| inst)
             }
         }
 
@@ -818,8 +834,8 @@ macro_rules! meta_record {
                 }
             }
 
-            fn write(&self, slot: &mut Value) -> Result<(), String> {
-                let inst = Box::new(self.write()?);
+            fn write(&self, slot: &mut Value, saving: Saved<'_>) -> Result<(), String> {
+                let inst = Box::new(self.write(saving)?);
                 match slot {
                     Value::Pointer(p) => *p = Some(inst),
                     other => *other = Value::Struct(inst),
@@ -839,8 +855,9 @@ macro_rules! meta_record {
                 &self,
                 was: Option<&Value>,
                 sibling: Option<&Value>,
+                saving: Saved<'_>,
             ) -> Result<Value, String> {
-                let inst = Box::new(self.write()?);
+                let inst = Box::new(self.write(saving)?);
                 let pointer = self
                     .carry
                     .pointer
@@ -890,9 +907,9 @@ macro_rules! meta_derived {
                 })
             }
 
-            fn write(&self) -> Result<MetaInstance, String> {
-                let (mut inst, arrived) = self.base.write_as($type_name)?;
-                $(put(&mut inst, $member, &self.$field, meta_init!($($init)?), arrived)?;)*
+            fn write(&self, saving: Saved<'_>) -> Result<MetaInstance, String> {
+                let (mut inst, arrived) = self.base.write_as($type_name, saving)?;
+                $(put(&mut inst, $member, &self.$field, meta_init!($($init)?), arrived, saving)?;)*
                 Ok(inst)
             }
         }
@@ -943,7 +960,7 @@ macro_rules! meta_any {
         impl $name {
             /// The value tree this element saves as, behind a pointer when it arrived behind one.
             pub fn to_value(&self) -> Result<Value, Error> {
-                self.write_element(None, None).map_err(|why| Error::Invalid {
+                self.write_element(None, None, None).map_err(|why| Error::Invalid {
                     what: concat!("a `", stringify!($base), "` element").to_string(),
                     why,
                 })
@@ -967,10 +984,10 @@ macro_rules! meta_any {
                 Err(format!("a `{}` is not a `{}`", inst.type_name, stringify!($base)))
             }
 
-            fn write(&self) -> Result<MetaInstance, String> {
+            fn write(&self, saving: Saved<'_>) -> Result<MetaInstance, String> {
                 match self {
-                    $(Self::$derived(d) => d.write(),)*
-                    Self::Base(b) => b.write(),
+                    $(Self::$derived(d) => d.write(saving),)*
+                    Self::Base(b) => b.write(saving),
                 }
             }
 
@@ -1004,8 +1021,9 @@ macro_rules! meta_any {
                 &self,
                 was: Option<&Value>,
                 sibling: Option<&Value>,
+                saving: Saved<'_>,
             ) -> Result<Value, String> {
-                let inst = Box::new(self.write()?);
+                let inst = Box::new(self.write(saving)?);
                 let behind_pointer = |v: &Value| matches!(v, Value::Pointer(_));
                 let pointer = self
                     .carry
@@ -1491,7 +1509,7 @@ fn save_root_as(
 fn build_world_instance(
     ext: &'static str,
     broken: Option<Broken>,
-    write: impl Fn() -> Result<MetaInstance, String>,
+    write: impl Fn(Saved<'_>) -> Result<MetaInstance, String>,
     carry: &Carry,
     reshaped: bool,
 ) -> Result<MetaInstance, Error> {
@@ -1503,7 +1521,7 @@ fn build_world_instance(
     }
     let arrival = carry.arrival.as_deref();
     if let (Some(arrival), false) = (arrival, reshaped) {
-        let root = write();
+        let root = write(None);
         let copied = match (&root, &arrival.layout) {
             (Ok(root), Some(layout)) => world_types::first_class_unstated(layout, root).is_some(),
             (Err(_), Some(layout)) => world_types::judges(layout),
@@ -1525,8 +1543,8 @@ fn build_world_instance(
             }
         }
     }
-    let saving = Rc::new(world_types::Saving::of(arrival));
-    while_saving(&saving, write)
+    let saving = world_types::Saving::of(arrival);
+    write(Some(&saving))
         .and_then(|root| saving.refuse_what_has_no_place(&root).map(|()| root))
         .map_err(|why| Error::Save { ext, why })
 }
@@ -1538,7 +1556,7 @@ fn build_world_instance(
 fn save_world_root(
     ext: &'static str,
     broken: Option<Broken>,
-    write: impl Fn() -> Result<MetaInstance, String>,
+    write: impl Fn(Saved<'_>) -> Result<MetaInstance, String>,
     carry: &Carry,
     mut reshaped: bool,
 ) -> Result<Vec<u8>, Error> {
@@ -1550,7 +1568,7 @@ fn save_world_root(
     }
     let arrival = carry.arrival.as_deref();
     if let (Some(arrival), false) = (arrival, reshaped) {
-        let root = write();
+        let root = write(None);
         // ⚠ A record copied from another file is `reshaped` to no caller: it carries a tree of its own class, which the
         // layout this file arrived with may not state, and that layout then has no place for it.
         let copied = match (&root, &arrival.layout) {
@@ -1586,8 +1604,8 @@ fn save_world_root(
         }
         reshaped = true;
     }
-    let saving = Rc::new(world_types::Saving::of(arrival));
-    let root = while_saving(&saving, write)
+    let saving = world_types::Saving::of(arrival);
+    let root = write(Some(&saving))
         .and_then(|root| saving.refuse_what_has_no_place(&root).map(|()| root))
         .map_err(|why| Error::Save { ext, why })?;
     let built = Arrival {
@@ -1781,7 +1799,7 @@ impl CMapData {
         build_world_instance(
             Self::EXTENSION,
             broken,
-            || self.write(),
+            |saving: Saved<'_>| self.write(saving),
             &self.carry,
             reshaped,
         )
@@ -1800,7 +1818,7 @@ impl CMapTypes {
         build_world_instance(
             Self::EXTENSION,
             broken,
-            || self.write(),
+            |saving: Saved<'_>| self.write(saving),
             &self.carry,
             reshaped,
         )
@@ -1821,7 +1839,7 @@ impl File for CMapData {
             .or_else(|| map_records::broken(self).map(Broken::MapRecords));
         let reshaped = self.entities.iter().any(CEntityDefAny::reshaped)
             || map_records::holds_a_record_built_here(self);
-        let write = || self.write();
+        let write = |saving: Saved<'_>| self.write(saving);
         save_world_root(Self::EXTENSION, broken, write, &self.carry, reshaped)
     }
 }
@@ -1842,7 +1860,7 @@ impl File for CMapTypes {
                 || matches!(a, CBaseArchetypeDefAny::CMloArchetypeDef(mlo)
                     if interior::holds_a_record_built_here(mlo))
         });
-        let write = || self.write();
+        let write = |saving: Saved<'_>| self.write(saving);
         save_world_root(Self::EXTENSION, broken, write, &self.carry, reshaped)
     }
 }
@@ -1881,9 +1899,15 @@ impl File for CScenarioPointRegion {
                 .any(|c| built_here(&c.carry, "CScenarioChain"));
         // ⚠ No class of a region is declared in code, so one built from nothing is saved against the installed schema.
         if self.carry.arrival.is_none() {
-            return save_root(Self::EXTENSION, broken, self.write(), &self.carry, reshaped);
+            return save_root(
+                Self::EXTENSION,
+                broken,
+                self.write(None),
+                &self.carry,
+                reshaped,
+            );
         }
-        let write = || self.write();
+        let write = |saving: Saved<'_>| self.write(saving);
         save_world_root(Self::EXTENSION, broken, write, &self.carry, reshaped)
     }
 }
@@ -1895,7 +1919,7 @@ mod tests {
     #[test]
     fn an_unchanged_member_leaves_its_slot_as_it_was() {
         let mut slot = Value::Int(-1);
-        u32::MAX.write(&mut slot).unwrap();
+        u32::MAX.write(&mut slot, None).unwrap();
         assert_eq!(slot, Value::Int(-1));
 
         let mut slot = Value::Vec4([1.0, 2.0, 3.0, f32::from_bits(0x7fc0_0001)]);
@@ -1904,7 +1928,7 @@ mod tests {
             y: 2.0,
             z: 3.0,
         }
-        .write(&mut slot)
+        .write(&mut slot, None)
         .unwrap();
         let Value::Vec4(v) = slot else { panic!() };
         assert_eq!(v[3].to_bits(), 0x7fc0_0001);
@@ -1915,7 +1939,7 @@ mod tests {
         });
         let before = slot.clone();
         HashedString::new("prop_bench_01a")
-            .write(&mut slot)
+            .write(&mut slot, None)
             .unwrap();
         assert_eq!(slot, before);
     }

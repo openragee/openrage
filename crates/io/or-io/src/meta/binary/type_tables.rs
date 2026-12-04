@@ -7,7 +7,6 @@
 //! none after.
 
 use std::borrow::Cow;
-use std::sync::OnceLock;
 
 use crate::meta::binary::hash_index::default_hash_index;
 use crate::meta::binary::layout::{ContainerLayout, MetaLayout};
@@ -21,20 +20,6 @@ use crate::meta::schema::{
     ArrayKind, BitsetStorage, EnumDef, EnumValue, Field, FieldHint, FieldType, PointerPolicy,
     SchemaLibrary, StringKind, StructDef,
 };
-
-/// What an install's type tables state, read once for the process.
-static INSTALLED: OnceLock<SchemaLibrary> = OnceLock::new();
-
-/// Install `library`, built from an install's documents, as the source an import
-/// with no donor falls back to; the first installation stands.
-pub fn install(library: SchemaLibrary) {
-    let _ = INSTALLED.set(library);
-}
-
-/// The library [`install`] installed.
-pub fn installed() -> Option<&'static SchemaLibrary> {
-    INSTALLED.get()
-}
 
 /// Every struct and enum the type table `layout` was read with states.
 pub fn of_layout(layout: &MetaLayout) -> SchemaLibrary {

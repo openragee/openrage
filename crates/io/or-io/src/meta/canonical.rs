@@ -52,9 +52,32 @@ pub fn import(
     write_meta_binary(format, Some(&layout), &instance)
 }
 
+/// [`import`] with no donor, typed by `library` and then by `tables`, what an install's type tables state.
+pub fn import_typed_by_tables(
+    library: &SchemaLibrary,
+    tables: &SchemaLibrary,
+    xml: &[u8],
+    format: BinaryFormat,
+) -> Result<Vec<u8>> {
+    let typed = type_tables::extend(library, tables);
+    let (instance, layout) = import_tree_typed(library, typed, xml, format, None)?;
+    write_meta_binary(format, Some(&layout), &instance)
+}
+
 /// The value tree and synthesised layout `xml` imports as.
 pub fn import_tree(
     library: &SchemaLibrary,
+    xml: &[u8],
+    format: BinaryFormat,
+    donor: Option<&MetaLayout>,
+) -> Result<(MetaInstance, MetaLayout)> {
+    import_tree_typed(library, typed_by(library, donor), xml, format, donor)
+}
+
+/// [`import_tree`], with `typed` standing for what `library` and the type tables behind it declare.
+fn import_tree_typed(
+    library: &SchemaLibrary,
+    typed: Cow<'_, SchemaLibrary>,
     xml: &[u8],
     format: BinaryFormat,
     donor: Option<&MetaLayout>,
@@ -67,7 +90,6 @@ pub fn import_tree(
         };
         return Ok((instance, layout));
     }
-    let typed = typed_by(library, donor);
     if typed.structs.is_empty() {
         return Err(MetaError::Other(no_definitions(format)));
     }
@@ -77,8 +99,8 @@ pub fn import_tree(
     Ok((instance, layout))
 }
 
-/// `library` with what `donor`'s type table and the installed
-/// [`type_tables`] state that it does not declare; the snapshot wins.
+/// `library` with what `donor`'s type table states that it does not declare;
+/// the snapshot wins.
 pub fn typed_by<'a>(
     library: &'a SchemaLibrary,
     donor: Option<&MetaLayout>,
@@ -88,9 +110,6 @@ pub fn typed_by<'a>(
     // is typed as `typed::world_types` declares it, which is what a typed save of that donor lays the class out as.
     if matches!(donor.map(|d| &d.container), Some(ContainerLayout::Pso(pso)) if !pso.is_gta_vi()) {
         type_tables::fill(&mut tables, crate::meta::typed::world_types::declared());
-    }
-    if let Some(install) = type_tables::installed() {
-        type_tables::fill(&mut tables, install);
     }
     type_tables::extend(library, &tables)
 }
@@ -451,12 +470,10 @@ fn converge_typed(
 /// can.
 ///
 /// ⚠ **The schema snapshot is gitignored**, so a clean checkout has struct
-/// definitions only from a donor's type table or an installed install's.
+/// definitions only from a donor's type table or an install's
+/// ([`import_typed_by_tables`]).
 pub fn unavailable(library: &SchemaLibrary, format: BinaryFormat) -> Option<String> {
-    (format != BinaryFormat::Rbf
-        && library.structs.is_empty()
-        && type_tables::installed().is_none())
-    .then(|| no_definitions(format))
+    (format != BinaryFormat::Rbf && library.structs.is_empty()).then(|| no_definitions(format))
 }
 
 fn no_definitions(format: BinaryFormat) -> String {

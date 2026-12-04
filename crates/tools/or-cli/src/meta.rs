@@ -445,8 +445,8 @@ fn cmd_from_xml(args: &[String]) -> Result<ExitCode, String> {
                         crate::search::resolve_game_root(opts.game.clone()).map_err(|why| {
                             format!("{e}; no install to read type tables from: {why}")
                         })?;
-                    install_type_tables(&game_root);
-                    or_io::meta::canonical::import(schema(), &xml, format, None)
+                    let tables = read_type_tables(&game_root);
+                    or_io::meta::canonical::import_typed_by_tables(schema(), &tables, &xml, format)
                         .map_err(|e| e.to_string())?
                 }
                 Err(e) => return Err(e.to_string()),
@@ -497,13 +497,13 @@ fn write_like(
     Err(format!("{first}; {why}"))
 }
 
-/// Install what the type tables of every metadata file in `game_root` state,
-/// for an import nothing else can type.
+/// What the type tables of every metadata file in `game_root` state, for an
+/// import nothing else can type.
 ///
 /// ⚠ **A crawl of the whole install**, minutes on a retail one, so it runs
 /// only once an import has failed for want of a definition. Where two files
 /// state one type differently, the first read stands.
-fn install_type_tables(game_root: &Path) {
+fn read_type_tables(game_root: &Path) -> or_io::meta::SchemaLibrary {
     use or_io::meta::binary::type_tables;
     use or_title::install::crawl::{self, ControlFlow};
 
@@ -541,7 +541,7 @@ fn install_type_tables(game_root: &Path) {
     for warning in &warnings {
         eprintln!("warning: {warning}");
     }
-    type_tables::install(library);
+    library
 }
 
 fn cmd_rewrite(args: &[String]) -> Result<ExitCode, String> {

@@ -2,11 +2,14 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::meta::binary::pso::data_names;
 use crate::meta::schema::{consistent_struct_short_name, SchemaLibrary};
 
 #[derive(Debug, Default)]
 pub struct HashIndex {
     map: HashMap<u32, String>,
+    /// What [`HashIndex::data_names`] made of `map`, emptied by whatever adds a name.
+    data_names: OnceLock<data_names::Names>,
 }
 
 impl HashIndex {
@@ -18,6 +21,7 @@ impl HashIndex {
 
     /// Add the names of `library` for the hashes nothing held names yet.
     pub fn add_library(&mut self, library: &SchemaLibrary) {
+        self.data_names.take();
         let mut names: Vec<(&str, bool)> =
             Vec::with_capacity(library.structs.len() * 8 + library.enums.len() * 4);
         for s in library.structs.values() {
@@ -53,6 +57,7 @@ impl HashIndex {
     /// a title's own schema outranks what we know without one, and [`insert`]
     /// is first-wins.
     pub fn with_public_names(mut self) -> Self {
+        self.data_names.take();
         for name in crate::meta::binary::public_names::all() {
             insert(&mut self.map, name);
         }
@@ -63,6 +68,7 @@ impl HashIndex {
     /// by hashing the name. First-wins, so an answer already in the index — a
     /// title's own schema, the public names — is never overwritten.
     pub fn with_pairs(mut self, pairs: impl IntoIterator<Item = (u32, String)>) -> Self {
+        self.data_names.take();
         for (hash, name) in pairs {
             self.map.entry(hash).or_insert(name);
         }
@@ -97,6 +103,12 @@ impl HashIndex {
     /// Every name the index holds, once per hash it is filed under.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.map.values().map(String::as_str)
+    }
+
+    /// The names of the index under the hashes of GTA VI's data values, worked out once.
+    pub(crate) fn data_names(&self) -> &data_names::Names {
+        self.data_names
+            .get_or_init(|| data_names::Names::of_index(self))
     }
 
     pub fn len(&self) -> usize {

@@ -226,6 +226,6 @@ impl File for CWeaponComponentInfoBlob {
     }
 
     fn to_bytes(&self) -> Result<Vec<u8>, Error> {
-        save_text(self.write())
+        save_text(self.write(None))
     }
 }

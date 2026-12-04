@@ -321,7 +321,8 @@ fn an_entity_taken_out_from_the_world_screen_renumbers_each_map_that_names_its_m
     // Delete: the index names the two other maps, a worker reads them from the archive, and each takes the removal.
     state.delete_world_selection();
     assert_eq!(errors(&state), Vec::<String>::new());
-    assert!(state.world_removal_runs() || state.documents.len() == 3);
+    // ⚠ A worker that has ended and is not yet polled no longer runs, so the job itself is what is asked for.
+    assert!(state.workbench.maps.gta6.world_removal.is_some() || state.documents.len() == 3);
     until(&mut state, &world, "the removal", |state| {
         !state.world_removal_runs() && state.workbench.maps.gta6.world_removal.is_none()
     });

@@ -261,8 +261,8 @@ fn a_file_written_before_cells_were_kept_still_reads() {
 
 #[test]
 fn typed_part_param_hints_feed_signatures_and_revert_with_native_types_off() {
-    use or_io::gta5::script::natives::{NativeDb, NativeName, NativeParam};
     use crate::project::{Param, Signature, TypeFacts};
+    use or_io::gta5::script::natives::{NativeDb, NativeName, NativeParam};
 
     let key = |at: u32| FunctionKey::new(1, at);
     let ty = |n: u64| TypeKey(0x0000_0001_0000_0000 | n);

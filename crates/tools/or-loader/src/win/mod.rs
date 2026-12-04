@@ -21,6 +21,7 @@ use crate::core::report::{HookStatus, LoaderReport};
 use crate::core::vfs::VfsIndex;
 
 mod files_iat;
+mod local_device;
 mod log;
 mod mem;
 mod packfile;
@@ -145,6 +146,7 @@ fn wait_and_patch() {
         }
     }
     hooks.push(scaleform::install(base));
+    hooks.extend(local_device::install(base, measured));
     hooks.extend(files_iat::install(base, measured));
 
     if let Some(ref vfs) = vfs {

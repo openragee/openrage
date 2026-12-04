@@ -44,12 +44,12 @@ pub fn parse_game_file_path(raw: &str, game_dir: &Path) -> Option<GameFilePath> 
         } else {
             return None;
         }
-    } else if let Some((drive, rest)) = split_virtual_xbox_drive(&stripped_norm) {
-        // Xbox GDK titles under Victory/Kelvaroq address the game root on `G:\` (or `g:/`).
+    } else if let Some((prefix_raw, rest)) = split_virtual_xbox_drive(&stripped_norm) {
+        // Xbox GDK titles address the game root on `G:\`, `D:\`, or RAGE's `xg:\` / `xd:\` prefixes.
         let prefix = if uses_backslash {
-            format!("{drive}:\\")
+            format!("{prefix_raw}:\\")
         } else {
-            format!("{drive}:/")
+            format!("{prefix_raw}:/")
         };
         (prefix, rest)
     } else if !stripped_norm.starts_with('/') && !stripped_norm.contains(':') {
@@ -89,14 +89,15 @@ pub fn rewrite_with_root(parsed: &GameFilePath, mod_rel_from_game_dir: &str) -> 
     format!("{}{}", parsed.root_prefix, body)
 }
 
-/// Virtual title-package drive letters mapped to the build root by Xbox GDK runtimes (`G:`, `D:`).
-fn split_virtual_xbox_drive(path: &str) -> Option<(char, &str)> {
-    let bytes = path.as_bytes();
-    if bytes.len() >= 3 && bytes[1] == b':' && bytes[2] == b'/' {
-        let drive = bytes[0] as char;
-        if drive.eq_ignore_ascii_case(&'G') || drive.eq_ignore_ascii_case(&'D') {
-            return Some((drive, &path[3..]));
-        }
+/// Virtual title-package drive prefixes mapped to the build root by Xbox GDK / RAGE (`G:`, `D:`, `xg:`, `xd:`).
+fn split_virtual_xbox_drive(path: &str) -> Option<(&str, &str)> {
+    let (prefix, rest) = path.split_once(":/")?;
+    if prefix.eq_ignore_ascii_case("g")
+        || prefix.eq_ignore_ascii_case("d")
+        || prefix.eq_ignore_ascii_case("xg")
+        || prefix.eq_ignore_ascii_case("xd")
+    {
+        return Some((prefix, rest));
     }
     None
 }
@@ -138,6 +139,14 @@ mod tests {
         assert_eq!(
             rewrite_with_root(&parsed, "mods/dualsense/files/data/ttdb/ui/platform.ttpf"),
             r"G:\mods\dualsense\files\data\ttdb\ui\platform.ttpf"
+        );
+
+        let xg = parse_game_file_path(r"xg:\data\ttdb\ui\platform.ttpf", game)
+            .expect("xg: RAGE Xbox prefix parsed");
+        assert_eq!(xg.relative, "data/ttdb/ui/platform.ttpf");
+        assert_eq!(
+            rewrite_with_root(&xg, "mods/dualsense/files/data/ttdb/ui/platform.ttpf"),
+            r"xg:\mods\dualsense\files\data\ttdb\ui\platform.ttpf"
         );
 
         let host = parse_game_file_path(r"\\?\K:\Games\gtavi\movies\Intro.BK2", game)

@@ -881,6 +881,7 @@ pub fn view(project: &Project, program: u32) -> Project {
         },
         slots_typed: project.slots_typed.iter().copied().filter(reads).collect(),
         widened_by_calls: cut(&project.widened_by_calls, reads),
+        likely: cut(&project.likely, reads),
         natives_stated: BTreeMap::new(),
         classes_state: None,
     }

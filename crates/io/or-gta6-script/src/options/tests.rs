@@ -31,6 +31,7 @@ fn the_exact_profile_turns_off_every_likely_reading_and_names_itself() {
         Pass::HashValues,
         Pass::SlotLikely,
         Pass::WidenedInts,
+        Pass::LikelyParams,
         Pass::RoleNames,
         Pass::NativeParams,
         Pass::StatedRoles,

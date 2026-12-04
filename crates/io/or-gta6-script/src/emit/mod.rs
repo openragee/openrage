@@ -741,6 +741,10 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                 )
             });
         let class_body_start = out.len();
+        // The public members of the class's own that are not static, each with whether it is written to.
+        let mut public_sigs: Vec<(OverrideSig, bool)> = Vec::new();
+        let mut bare_constructor =
+            sharp && cx.options.on(Pass::Modifiers) && lacks_bare_constructor(class, &methods);
         for method in methods {
             // A lambda's body written where it is bound is no member to write again.
             let at = method.function.head.at;
@@ -751,6 +755,10 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
             let part = print::indexer_part(class, method, cx);
             if matches!(part, print::IndexerPart::Setter) {
                 continue;
+            }
+            if bare_constructor && print::member_rank(method) > CONSTRUCTOR_RANK {
+                bare_constructor = false;
+                emit_bare_constructor(&mut out, &name, depth + 1, &mut written);
             }
             if std::mem::replace(&mut written, true) {
                 out.push('\n');
@@ -899,6 +907,11 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
             if sharp {
                 if let Some(parsed) = parse_override_info(&out[start..end]) {
                     if !parsed.is_static && !parsed.already_qualified {
+                        if word == Some("public ") {
+                            let set = |line: &str| line.trim_start().starts_with("set");
+                            let written = out[start..end].lines().any(set);
+                            public_sigs.push((parsed.sig.clone(), written));
+                        }
                         match parsed.dispatch {
                             MemberDispatch::Virtual => {
                                 class_info.virtual_sigs.insert(parsed.sig);
@@ -921,6 +934,9 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                 override_sig,
             });
         }
+        if bare_constructor {
+            emit_bare_constructor(&mut out, &name, depth + 1, &mut written);
+        }
         if sharp && cx.options.on(Pass::Modifiers) {
             emit_synthetic_operators(
                 &mut out,
@@ -931,6 +947,17 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
                 class_body_start,
                 &mut written,
             );
+        }
+        if sharp
+            && cx.options.on(Pass::Modifiers)
+            && !matches!(class.kind, ClassKind::Interface | ClassKind::Enum)
+        {
+            let listed: Vec<String> = (class.interfaces.iter())
+                .map(|key| types::display(cx.project, cx.names, *key))
+                .filter(|shown| !declared.values().any(|name| name == shown))
+                .collect();
+            let stubs = runtime_interface_stubs(&listed, &out[class_body_start..], &public_sigs);
+            emit_interface_stubs(&mut out, &stubs, depth + 1, &mut written);
         }
         emitted_classes.insert(class.key, class_info);
         work.push(Work::Close(depth));
@@ -976,6 +1003,339 @@ fn written_source(unit: &Unit, cx: &Context<'_>, stats: &Stats) -> (String, bool
     let legend = print::legend(&cx.options, cx.names, &out[..at], &out[at..]);
     out.insert_str(at, &legend);
     (out, wrapped)
+}
+
+/// Where [`print::member_rank`] stands a constructor.
+const CONSTRUCTOR_RANK: u8 = 1;
+
+/// Whether `class` is written as a C# class with constructors that all take arguments: C# then gives it none without, which an object initialiser and a derived class's constructor call.
+// ⚠ A struct always has one, and a constructor with no body is a comment and declares nothing.
+fn lacks_bare_constructor(class: &Class, methods: &[&Method]) -> bool {
+    if matches!(
+        class.kind,
+        ClassKind::Struct | ClassKind::Interface | ClassKind::Enum
+    ) {
+        return false;
+    }
+    let mut declared = (methods.iter())
+        .filter(|method| {
+            print::written_role(method) == Role::Constructor
+                && method.function.head.incomplete.is_none()
+        })
+        .peekable();
+    // The receiver is the first parameter of a constructor.
+    declared.peek().is_some() && declared.all(|method| method.function.head.params > 1)
+}
+
+/// Writes the constructor without arguments of the class `name`: no function of the program, so it is said so and has no body to read back.
+fn emit_bare_constructor(out: &mut String, name: &str, depth: usize, written: &mut bool) {
+    if std::mem::replace(written, true) {
+        out.push('\n');
+    }
+    indent(out, depth);
+    let _ = writeln!(out, "internal {name}() // no function of the program");
+    indent(out, depth);
+    out.push_str("{\n");
+    indent(out, depth);
+    out.push_str("}\n");
+}
+
+/// An interface of the runtime: its name, the interfaces it holds, and its members as a class implements each for it alone.
+// ⚠ `{I}` is the interface as the member names it, `$0` and `$1` its arguments. A member that ends
+// with `=` is one read and written; a name with no `(` is a property.
+type RuntimeInterface = (
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+);
+
+/// The interfaces of the runtime a class of a script lists, which C# asks every member of.
+const RUNTIME_INTERFACES: &[RuntimeInterface] = &[
+    ("System.IDisposable", &[], &["void {I}.Dispose()"]),
+    (
+        "System.IComparable",
+        &[],
+        &["int {I}.CompareTo(object obj)"],
+    ),
+    (
+        "System.Runtime.CompilerServices.IAsyncStateMachine",
+        &[],
+        &[
+            "void {I}.MoveNext()",
+            "void {I}.SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine stateMachine)",
+        ],
+    ),
+    (
+        "System.Collections.IEnumerable",
+        &[],
+        &["System.Collections.IEnumerator {I}.GetEnumerator()"],
+    ),
+    (
+        "System.Collections.IEnumerator",
+        &[],
+        &[
+            "object {I}.Current",
+            "bool {I}.MoveNext()",
+            "void {I}.Reset()",
+        ],
+    ),
+    (
+        "System.Collections.IDictionaryEnumerator",
+        &["System.Collections.IEnumerator"],
+        &[
+            "System.Collections.DictionaryEntry {I}.Entry",
+            "object {I}.Key",
+            "object {I}.Value",
+        ],
+    ),
+    (
+        "System.Collections.ICollection",
+        &["System.Collections.IEnumerable"],
+        &[
+            "int {I}.Count",
+            "bool {I}.IsSynchronized",
+            "object {I}.SyncRoot",
+            "void {I}.CopyTo(System.Array array, int index)",
+        ],
+    ),
+    (
+        "System.Collections.IList",
+        &["System.Collections.ICollection"],
+        &[
+            "object {I}.this[int index]=",
+            "bool {I}.IsFixedSize",
+            "bool {I}.IsReadOnly",
+            "int {I}.Add(object value)",
+            "void {I}.Clear()",
+            "bool {I}.Contains(object value)",
+            "int {I}.IndexOf(object value)",
+            "void {I}.Insert(int index, object value)",
+            "void {I}.Remove(object value)",
+            "void {I}.RemoveAt(int index)",
+        ],
+    ),
+    (
+        "System.Collections.IDictionary",
+        &["System.Collections.ICollection"],
+        &[
+            "object {I}.this[object key]=",
+            "bool {I}.IsFixedSize",
+            "bool {I}.IsReadOnly",
+            "System.Collections.ICollection {I}.Keys",
+            "System.Collections.ICollection {I}.Values",
+            "void {I}.Add(object key, object value)",
+            "void {I}.Clear()",
+            "bool {I}.Contains(object key)",
+            "System.Collections.IDictionaryEnumerator {I}.GetEnumerator()",
+            "void {I}.Remove(object key)",
+        ],
+    ),
+    (
+        "System.Collections.Generic.IEnumerable<$0>",
+        &["System.Collections.IEnumerable"],
+        &["System.Collections.Generic.IEnumerator<$0> {I}.GetEnumerator()"],
+    ),
+    (
+        "System.Collections.Generic.IEnumerator<$0>",
+        &["System.IDisposable", "System.Collections.IEnumerator"],
+        &["$0 {I}.Current"],
+    ),
+    (
+        "System.Collections.Generic.ICollection<$0>",
+        &["System.Collections.Generic.IEnumerable<$0>"],
+        &[
+            "int {I}.Count",
+            "bool {I}.IsReadOnly",
+            "void {I}.Add($0 item)",
+            "void {I}.Clear()",
+            "bool {I}.Contains($0 item)",
+            "void {I}.CopyTo($0[] array, int arrayIndex)",
+            "bool {I}.Remove($0 item)",
+        ],
+    ),
+    (
+        "System.Collections.Generic.IList<$0>",
+        &["System.Collections.Generic.ICollection<$0>"],
+        &[
+            "$0 {I}.this[int index]=",
+            "int {I}.IndexOf($0 item)",
+            "void {I}.Insert(int index, $0 item)",
+            "void {I}.RemoveAt(int index)",
+        ],
+    ),
+    (
+        "System.Collections.Generic.IReadOnlyCollection<$0>",
+        &["System.Collections.Generic.IEnumerable<$0>"],
+        &["int {I}.Count"],
+    ),
+    (
+        "System.Collections.Generic.IReadOnlyList<$0>",
+        &["System.Collections.Generic.IReadOnlyCollection<$0>"],
+        &["$0 {I}.this[int index]"],
+    ),
+    (
+        "System.Collections.Generic.IDictionary<$0, $1>",
+        &["System.Collections.Generic.ICollection<System.Collections.Generic.KeyValuePair<$0, $1>>"],
+        &[
+            "$1 {I}.this[$0 key]=",
+            "System.Collections.Generic.ICollection<$0> {I}.Keys",
+            "System.Collections.Generic.ICollection<$1> {I}.Values",
+            "void {I}.Add($0 key, $1 value)",
+            "bool {I}.ContainsKey($0 key)",
+            "bool {I}.Remove($0 key)",
+            "bool {I}.TryGetValue($0 key, out $1 value)",
+        ],
+    ),
+    (
+        "System.Collections.Generic.IReadOnlyDictionary<$0, $1>",
+        &["System.Collections.Generic.IReadOnlyCollection<System.Collections.Generic.KeyValuePair<$0, $1>>"],
+        &[
+            "$1 {I}.this[$0 key]",
+            "System.Collections.Generic.IEnumerable<$0> {I}.Keys",
+            "System.Collections.Generic.IEnumerable<$1> {I}.Values",
+            "bool {I}.ContainsKey($0 key)",
+            "bool {I}.TryGetValue($0 key, out $1 value)",
+        ],
+    ),
+];
+
+/// The name of the interface `shown` before its arguments, and each argument; `None` for one whose brackets do not close.
+fn interface_parts(shown: &str) -> Option<(&str, Vec<&str>)> {
+    let Some(open) = shown.find('<') else {
+        return Some((shown, Vec::new()));
+    };
+    let inner = shown[open + 1..].strip_suffix('>')?;
+    let (mut args, mut depth, mut start) = (Vec::new(), 0usize, 0);
+    for (at, byte) in inner.bytes().enumerate() {
+        match byte {
+            b'<' | b'(' | b'[' => depth += 1,
+            b'>' | b')' | b']' => depth = depth.checked_sub(1)?,
+            b',' if depth == 0 => {
+                args.push(inner[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    args.push(inner[start..].trim());
+    Some((&shown[..open], args))
+}
+
+/// `pattern` of [`RUNTIME_INTERFACES`] with `args` where it names the interface's arguments.
+fn with_arguments(pattern: &str, args: &[&str]) -> String {
+    let mut text = pattern.to_owned();
+    for (n, arg) in args.iter().enumerate() {
+        text = text.replace(&format!("${n}"), arg);
+    }
+    text
+}
+
+/// Whether `body`, the members of a class written so far, implements `member` for the interface `iface` alone.
+fn implements_alone(body: &str, iface: &str, member: &str) -> bool {
+    let named = format!("{iface}.{member}");
+    body.match_indices(&named).any(|(at, _)| {
+        let before = body[..at].bytes().next_back();
+        let after = body[at + named.len()..].bytes().next();
+        let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+        !before.is_some_and(|byte| word(byte) || byte == b'.') && !after.is_some_and(word)
+    })
+}
+
+/// The members C# asks a class for by each interface of the runtime among `listed` and by those it holds, each implemented for its interface alone; none where `body` implements it so already.
+// ⚠ A public member of the class's own with the member's name, parameters and result as written
+// fills it and none is written; one that differs in any of them, or that the head read here does
+// not tell from it, leaves it asked for. A member implemented for its interface alone stands
+// beside the class's own of the same name and never against it.
+fn runtime_interface_stubs(
+    listed: &[String],
+    body: &str,
+    own: &[(OverrideSig, bool)],
+) -> Vec<String> {
+    let mut stubs = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut open: Vec<String> = listed.iter().rev().cloned().collect();
+    while let Some(shown) = open.pop() {
+        // ⚠ A pointer is no argument of a generic type.
+        if shown.contains('*') || !seen.insert(shown.clone()) {
+            continue;
+        }
+        let Some((name, args)) = interface_parts(&shown) else {
+            continue;
+        };
+        let found = RUNTIME_INTERFACES.iter().find(|(pattern, ..)| {
+            interface_parts(pattern)
+                .is_some_and(|(held, slots)| held == name && slots.len() == args.len())
+        });
+        let Some((pattern, bases, members)) = found else {
+            continue;
+        };
+        let iface = with_arguments(pattern, &args);
+        for member in *members {
+            let (member, written) = match member.strip_suffix('=') {
+                Some(member) => (member, true),
+                None => (*member, false),
+            };
+            let head = with_arguments(member, &args).replace("{I}", &iface);
+            let after = member.split_once("{I}.").map_or("", |(_, after)| after);
+            let short = after.split(['(', '[']).next().unwrap_or(after);
+            if implements_alone(body, &iface, short) || implements_alone(body, &shown, short) {
+                continue;
+            }
+            let asked = parse_override_info(&head).map(|parsed| parsed.sig);
+            let filled = asked.is_some_and(|asked| {
+                (own.iter()).any(|(sig, set)| *sig == asked && (*set || !written))
+            });
+            if filled {
+                continue;
+            }
+            stubs.push(match (after.starts_with("this["), written) {
+                (true, true) => format!("{head} {{ get => throw null; set => throw null; }}"),
+                (true, false) => format!("{head} {{ get => throw null; }}"),
+                (false, _) => format!("{head} => throw null;"),
+            });
+        }
+        for base in bases.iter().rev() {
+            open.push(with_arguments(base, &args));
+        }
+    }
+    stubs
+}
+
+/// Writes `stubs`, the members a class implements for the interfaces of the runtime alone, under a comment that says they are no functions of the program.
+// ⚠ An indexer's accessors stand on lines of their own: a member of one line ends with `;`
+// wherever the file's text is read by its lines.
+fn emit_interface_stubs(out: &mut String, stubs: &[String], depth: usize, written: &mut bool) {
+    if stubs.is_empty() {
+        return;
+    }
+    if std::mem::replace(written, true) {
+        out.push('\n');
+    }
+    let said = "no functions of the program: what the interfaces of the runtime ask for";
+    out.push_str(&print::comment(said, depth));
+    for stub in stubs {
+        indent(out, depth);
+        match stub.split_once(" { ") {
+            Some((head, accessors)) => {
+                out.push_str(&print::laid(head, depth));
+                out.push('\n');
+                indent(out, depth);
+                out.push_str("{\n");
+                let accessors = accessors.trim_end_matches(" }");
+                for accessor in accessors.split_inclusive(';') {
+                    indent(out, depth + 1);
+                    out.push_str(accessor.trim());
+                    out.push('\n');
+                }
+                indent(out, depth);
+                out.push_str("}\n");
+            }
+            None => {
+                out.push_str(&print::laid(stub, depth));
+                out.push('\n');
+            }
+        }
+    }
 }
 
 /// One emitted class member recorded for post-emission override verification and `implied-this`.

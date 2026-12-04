@@ -144,6 +144,7 @@ fn the_exact_profile_leaves_the_likely_readings_off_and_the_rest_on() {
     assert!(!exact.on(Pass::Floats) && !exact.on(Pass::Tests) && !exact.on(Pass::HashValues));
     assert!(!exact.on(Pass::SlotLikely) && exact.on(Pass::SlotNames));
     assert!(!exact.on(Pass::WidenedInts) && exact.on(Pass::Interproc));
+    assert!(!exact.on(Pass::LikelyParams));
     assert!(!exact.on(Pass::FilledLocals) && !exact.on(Pass::FieldRefs));
     assert!(!exact.on(Pass::Inlined));
     assert!(exact.on(Pass::Foreach) && exact.level == Level::Source);
@@ -162,7 +163,7 @@ fn the_exact_profile_leaves_the_likely_readings_off_and_the_rest_on() {
         .lines()
         .filter(|line| line.contains("likely:"))
         .count();
-    assert_eq!(marked, 13, "{listed}");
+    assert_eq!(marked, 14, "{listed}");
 }
 
 #[test]

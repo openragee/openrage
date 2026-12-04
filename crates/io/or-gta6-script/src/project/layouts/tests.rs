@@ -2232,3 +2232,117 @@ fn stack_value_local_u64_store_resolves_enumerator_f0_to_this() {
         Some(Kind::U64)
     );
 }
+
+#[test]
+fn a_store_through_a_static_functions_parameter_handed_a_value_locals_address_is_held_by_the_values_field(
+) {
+    use crate::class::Role;
+    use crate::ir::VarInfo;
+    use crate::project::{Member, Signature};
+
+    const DICT: TypeKey = TypeKey(0x0A0A_0000_0000_0086);
+    const ENUM: TypeKey = TypeKey(0x0A0A_0000_0000_0087);
+    const ALONE: TypeKey = TypeKey(0x0A0A_0000_0000_0088);
+
+    let mut project = classes();
+    project.types.insert(
+        DICT,
+        TypeFacts {
+            byte_size: 48,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    for ty in [ENUM, ALONE] {
+        project.types.insert(
+            ty,
+            TypeFacts {
+                byte_size: 32,
+                flags: 0x04,
+                ..TypeFacts::default()
+            },
+        );
+    }
+    let member = |owner: TypeKey| Member {
+        owner,
+        role: Role::Method,
+        is_static: false,
+        slot: None,
+    };
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x40), member(DICT));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x50), member(ENUM));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x70), member(ALONE));
+    // The constructors are functions of no type: a pointer and the dictionary every call hands.
+    for at in [0x60, 0x80] {
+        let signature = Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Pointer,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Object(DICT.to_string()),
+                    cells: 1,
+                },
+            ],
+            ..Signature::default()
+        };
+        project
+            .signatures
+            .insert(FunctionKey::new(PROGRAM, at), signature);
+    }
+
+    // `Dictionary.GetEnumerator`: a zeroed `Enumerator` on the stack, filled by the call handed its address.
+    let addr_e = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let mut get_enum = function(
+        0x40,
+        vec![
+            Stmt::ZeroBytes {
+                addr: addr_e.clone(),
+                bytes: 32,
+            },
+            Stmt::Eval(call_of(0x60, vec![addr_e, param(0)])),
+        ],
+    );
+    let mut e_info = VarInfo::new(Width::Cells);
+    e_info.kind = Kind::Value {
+        ty: ENUM.to_string(),
+        cells: 4,
+    };
+    get_enum.head.vars.insert(Var::Local(0), e_info);
+    let filled = |at: u32| function(at, vec![store(StoreKind::Ref, param(0), 0, param(1))]);
+    let reads = |at: u32| {
+        let through = load(Scalar::U64, param(0), 0);
+        function(
+            at,
+            vec![set(Var::Local(0), load(Scalar::I32, through, 0x18))],
+        )
+    };
+
+    // `ALONE` is read through alike, and no call hands its address to the function that stores.
+    let functions = [
+        get_enum,
+        reads(0x50),
+        filled(0x60),
+        reads(0x70),
+        filled(0x80),
+    ];
+    let project = read_thrice(project, &functions);
+    assert_eq!(
+        project.field(ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+    assert_eq!(
+        project.field(ALONE, 0).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+}

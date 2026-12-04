@@ -7,7 +7,7 @@
 
 use crate::ir::Kind;
 
-use self::Answer::{Text, F32, F64, I16, I32, I64, I8, U16, U32, U64, U8};
+use self::Answer::{Is, Text, F32, F64, I16, I32, I64, I8, U16, U32, U64, U8};
 use self::Form::{Get, Method, New, Open, OpenGet, OpenSet, Set, Static, StaticGet};
 
 /// One set of overloads of a member.
@@ -41,11 +41,11 @@ pub(super) struct Type {
     pub members: &'static [(&'static str, Form)],
     /// The members every public overload of which returns `bool`.
     pub truths: &'static [&'static str],
-    /// The members every public overload of which returns the one number or string stated.
+    /// The members every public overload of which returns the one number, string or class stated.
     pub results: &'static [(&'static str, Answer)],
 }
 
-/// What every public overload of a member returns, where that is a number or a string.
+/// What every public overload of a member returns, where that is a number, a string or an object of one class of the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
     I8,
@@ -60,6 +60,8 @@ pub(super) enum Answer {
     F64,
     /// A reference to a `string`.
     Text,
+    /// A reference to an object of the library's class named.
+    Is(&'static str),
 }
 
 impl Answer {
@@ -76,6 +78,7 @@ impl Answer {
             Answer::F32 => Kind::F32,
             Answer::F64 => Kind::F64,
             Answer::Text => Kind::String,
+            Answer::Is(class) => Kind::Object(class.to_owned()),
         }
     }
 }
@@ -177,7 +180,7 @@ pub(super) fn truth(path: &str, args: usize) -> bool {
 }
 
 /// The kind a call of the member `path` with `args` arguments yields, where it is of an overload the table holds and every public overload of that member returns that kind.
-// ⚠ A value of several cells, an object of a type and an enum are no kind stated here.
+// ⚠ A value of several cells, an object of a type a script declares and an enum are no kind stated here.
 pub(super) fn result(path: &str, args: usize) -> Option<Kind> {
     if truth(path, args) {
         return Some(Kind::Bool);
@@ -195,6 +198,12 @@ pub(super) fn result(path: &str, args: usize) -> Option<Kind> {
 fn answers(form: Form) -> bool {
     !matches!(form, Form::Set | Form::OpenSet | Form::New(_))
 }
+
+/// The class a type's handle is made an object of.
+const TYPE: &str = "System.Type";
+
+/// The class of a task that yields nothing.
+const TASK: &str = "System.Threading.Tasks.Task";
 
 /// The members of a whole number.
 const WHOLE: &[(&str, Form)] = &[
@@ -260,7 +269,11 @@ pub(super) const TYPES: &[Type] = &[
             ("ToString", Open(&[0])),
         ],
         truths: &["Equals", "ReferenceEquals"],
-        results: &[("GetHashCode", I32), ("ToString", Text)],
+        results: &[
+            ("GetHashCode", I32),
+            ("ToString", Text),
+            ("GetType", Is(TYPE)),
+        ],
     },
     // The class every value type derives from: its members are handed the value boxed.
     Type {
@@ -360,6 +373,11 @@ pub(super) const TYPES: &[Type] = &[
             ("get_Name", Text),
             ("get_FullName", Text),
             ("get_Namespace", Text),
+            ("GetType", Is(TYPE)),
+            ("GetTypeFromHandle", Is(TYPE)),
+            ("GetElementType", Is(TYPE)),
+            ("GetEnumUnderlyingType", Is(TYPE)),
+            ("get_BaseType", Is(TYPE)),
         ],
     },
     Type {
@@ -551,6 +569,7 @@ pub(super) const TYPES: &[Type] = &[
             ("ToString", Text),
             ("Format", Text),
             ("GetName", Text),
+            ("GetUnderlyingType", Is(TYPE)),
         ],
     },
     Type {
@@ -567,6 +586,7 @@ pub(super) const TYPES: &[Type] = &[
         ],
         truths: &[],
         results: &[
+            ("get_Shared", Is("System.Random")),
             ("Next", I32),
             ("NextDouble", F64),
             ("NextInt64", I64),
@@ -1360,7 +1380,11 @@ pub(super) const TYPES: &[Type] = &[
             "get_IsCompletedSuccessfully",
             "get_IsFaulted",
         ],
-        results: &[("get_Id", I32)],
+        results: &[
+            ("get_Id", I32),
+            ("get_CompletedTask", Is(TASK)),
+            ("Delay", Is(TASK)),
+        ],
     },
     Type {
         name: "System.Threading.Tasks.Task_1",

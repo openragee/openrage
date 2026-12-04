@@ -299,7 +299,7 @@ fn put_in(user: &str, name: &str, value: &str) -> Option<String> {
     if !(opens && closes) {
         return None;
     }
-    if cast && value.contains(" => ") {
+    if cast && value.contains(" => ") && !value.starts_with("del(") {
         Some(format!("{before}({value}){after}"))
     } else {
         Some(format!("{before}{value}{after}"))
@@ -529,10 +529,10 @@ impl Writer<'_> {
             (params, value)
         };
         Some(match value {
-            Some(value) => format!("({params}) => {value}"),
+            Some(value) => format!("del(({params}) => {value})"),
             None => {
                 let pad = "    ".repeat(self.depth + indent);
-                format!("({params}) =>\n{pad}{{\n{text}{pad}}}")
+                format!("del(({params}) =>\n{pad}{{\n{text}{pad}}})")
             }
         })
     }
@@ -605,12 +605,12 @@ impl Writer<'_> {
             (params, value)
         };
         match value {
-            Some(value) => self.line(indent, &format!("{name} = ({params}) => {value};")),
+            Some(value) => self.line(indent, &format!("{name} = del(({params}) => {value});")),
             None => {
-                self.line(indent, &format!("{name} = ({params}) =>"));
+                self.line(indent, &format!("{name} = del(({params}) =>"));
                 self.line(indent, "{");
                 self.out.push_str(&text);
-                self.line(indent, "};");
+                self.line(indent, "});");
             }
         }
         true
@@ -703,7 +703,7 @@ impl Writer<'_> {
             closures::Cache::Global(var) => self.var(var),
             closures::Cache::Field { load, .. } => self.expr(load, 2),
         };
-        let keeps = format!("{cache} ??= {delegate}");
+        let keeps = format!("{cache} ??= del({delegate})");
         if taker.is_none() {
             self.line(indent, &format!("{keeps};"));
         }
@@ -1047,7 +1047,7 @@ impl Writer<'_> {
     }
 
     /// Formats one element of a `new Enum[] { ... }` initialiser so C# does not reject `uint`/`int`/`Cell` elements with CS0266/CS0030.
-    fn enum_array_element(
+    pub(super) fn enum_array_element(
         &mut self,
         enum_key: TypeKey,
         ty_name: &str,
@@ -1056,6 +1056,10 @@ impl Writer<'_> {
         elem_val: &Expr,
         item: String,
     ) -> String {
+        // What the element's own assignment already wrote of the enum stands.
+        if item.starts_with(&format!("({ty_name})")) {
+            return item;
+        }
         if let Some(c) = spell::folded(bits(elem_val)) {
             let masked = elem_scalar.map_or(c.bits, |s| reread(s, &c).bits);
             if self.options.on(Pass::Enums) {
@@ -1119,12 +1123,17 @@ impl Writer<'_> {
             Expr::FunctionRef { program, at } if *program == self.head.program => {
                 let function = self.function_ref(*program, *at);
                 match is_zero(bound) {
-                    true => format!("{name} = {function}"),
-                    false => format!("{name} = {}.{function}", self.expr(bits(bound), POSTFIX)),
+                    true => format!("{name} = del({function})"),
+                    false => {
+                        format!(
+                            "{name} = del({}.{function})",
+                            self.expr(bits(bound), POSTFIX)
+                        )
+                    }
                 }
             }
             _ => match self.method_group(bound, function) {
-                Some(group) => format!("{name} = {group}"),
+                Some(group) => format!("{name} = del({group})"),
                 None => {
                     let ty_name = self.type_name(&ty.name);
                     if self.sharp && ty_name == "ScriptDelegate" {

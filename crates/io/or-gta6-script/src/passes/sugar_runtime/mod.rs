@@ -31,9 +31,9 @@ pub fn truth(path: &str, args: usize) -> bool {
     table::truth(path, args)
 }
 
-/// The kind a call of the runtime's member `path` with `args` arguments yields, where its library declares every public overload of that member to return it: a truth, a number or a string.
+/// The kind a call of the runtime's member `path` with `args` arguments yields, where its library declares every public overload of that member to return it: a truth, a number, a string or an object of one class of the library.
 // ⚠ As `truth`: only where the user's list names the call rightly. A member whose overloads
-// return objects, values of several cells or enums states none.
+// return objects of several classes, values of several cells or enums states none.
 pub fn result(path: &str, args: usize) -> Option<Kind> {
     table::result(path, args)
 }

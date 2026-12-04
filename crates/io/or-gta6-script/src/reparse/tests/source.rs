@@ -302,7 +302,7 @@ fn a_lambda_written_where_it_is_bound_reads_as_its_parameters_and_its_body() {
     let value = lambda_body(vec![call]);
     lambda_holds(
         &value,
-        "DEMO.USE((Cell p1) => DEMO.USE(local_0.f_8, p1));",
+        "DEMO.USE(del((Cell p1) => DEMO.USE(local_0.f_8, p1)));",
         &[
             ("(Cell p1) =>", "(Cell p2) =>"),
             ("(Cell p1) =>", "(Cell p1, Cell p2) =>"),
@@ -324,7 +324,7 @@ fn a_lambda_written_where_it_is_bound_reads_as_its_parameters_and_its_body() {
     let block = lambda_body(vec![used(p(1)), kept]);
     lambda_holds(
         &block,
-        "DEMO.USE((Cell p1) =>\n",
+        "DEMO.USE(del((Cell p1) =>\n",
         &[
             ("local_0.f_8 = p1;", "local_0.f_10 = p1;"),
             ("        local_0.f_8 = p1;\n", ""),
@@ -415,8 +415,8 @@ fn what_a_group_makes_is_written_where_the_next_statement_reads_it_alone() {
     let handed = function(vec![bound(), used(local(1))]);
     reads_back_alone(
         &handed,
-        "DEMO.USE(p0.func_000080);",
-        "DEMO.USE(p1.func_000080);",
+        "DEMO.USE(del(p0.func_000080));",
+        "DEMO.USE(del(p1.func_000080));",
     );
     // Read again further on, the variable keeps its statement.
     let twice = function(vec![bare(), stored(p(0)), used(local(1))]);
@@ -542,7 +542,7 @@ fn a_single_use_block_lambda_inlines_into_its_call_and_reads_back() {
     // Make local_2 single-use right in the next call so `in-place` inlines the block lambda.
     binds.body.push(used(local(2)));
     let (text, read) = bound_read(&binds, &lambda, None);
-    assert!(text.contains("DEMO.USE((Cell p1) =>"), "{text}");
+    assert!(text.contains("DEMO.USE(del((Cell p1) =>"), "{text}");
     assert!(!text.contains("local_2 = ("), "{text}");
     assert_eq!(read, Ok(()), "{text}");
     // Dropping a statement inside the inlined block lambda is detected as differing.

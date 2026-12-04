@@ -16,7 +16,7 @@ use super::{
 };
 
 /// The base types a name is looked for on: no hierarchy is that deep, and a ring of bases must end.
-const MAX_BASES: usize = 64;
+pub(super) const MAX_BASES: usize = 64;
 
 /// The C# keyword of a .NET primitive type, by the name a program states for it.
 // A table of the language's own words: it holds no name of the game.

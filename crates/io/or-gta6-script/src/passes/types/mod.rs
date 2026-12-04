@@ -2094,6 +2094,9 @@ impl Typing<'_> {
             if self.scalar_arrays() && !(self.flow(cfg) && self.fill(cfg)) {
                 return false;
             }
+            if self.int_elements(cfg) && !self.flow(cfg) {
+                return false;
+            }
             self.defaults(cfg);
             self.flags(cfg);
             if self.dereferenced() && !self.flow(cfg) {
@@ -2122,6 +2125,28 @@ impl Typing<'_> {
             {
                 self.known
                     .insert(var, Lat::Is(Kind::Array(Box::new(scalar.kind()))));
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Gives each variable nothing types past 32 bits of either sign, every value of which is four bytes read from an array held as an array of `int`, that `int`; `true` when any took it.
+    // ⚠ Never over a kind the variable's own reads give it: a float's four bytes are read from
+    // an array as an `int`'s are, and an array only read is held as one of `int`.
+    fn int_elements(&mut self, cfg: &cfg::Cfg) -> bool {
+        let mut read: HashMap<Var, bool> = HashMap::new();
+        each_def(cfg, &mut |target, value| {
+            let element =
+                matches!(value, Expr::Call { callee, args, .. } if self.int_element(callee, args));
+            *read.entry(target).or_insert(true) &= element;
+        });
+        let mut changed = false;
+        for (var, _) in read.into_iter().filter(|(_, every)| *every) {
+            // ⚠ Not a parameter: its caller gives it a value too.
+            let own = self.typed(var) && !matches!(var, Var::Param(_));
+            if own && matches!(self.lat(var), Lat::None | Lat::Int32) {
+                self.known.insert(var, Lat::Is(Kind::I32));
                 changed = true;
             }
         }

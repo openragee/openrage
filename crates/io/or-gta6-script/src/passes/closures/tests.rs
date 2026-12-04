@@ -822,7 +822,7 @@ fn a_cached_instance_delegate_folds_to_field_coalesce_and_reads_back() {
     let mut text = String::new();
     print::function_in(&mut text, &f, &cx);
     assert!(
-        text.contains("local_3 = p0.f_28 ??= p0.func_000400;"),
+        text.contains("local_3 = p0.f_28 ??= del(p0.func_000400);"),
         "{text}"
     );
     reparse::agrees_source(&f, &text, cx.options, false)

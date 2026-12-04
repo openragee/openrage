@@ -223,6 +223,10 @@ class type_0123456789ABCDEF : type_00000000000000AA
         f_8 = p1;
     }
 
+    internal type_0123456789ABCDEF() // no function of the program
+    {
+    }
+
     internal Cell func_000080 => (int)f_8;
 
     internal Cell func_0000A0
@@ -557,7 +561,7 @@ static partial class program_1234ABCD
     {
         Cell local_0 = new type_00000000000000BB();
         local_0.f_8 = p0;
-        return (Cell p1) => shared.func_00A1B2(local_0.f_8, p1);
+        return del((Cell p1) => shared.func_00A1B2(local_0.f_8, p1));
     }
 }
 
@@ -573,7 +577,7 @@ class type_00000000000000BB // a closure
     let off = unworded().without(Pass::Lambdas);
     let text = file(&binding(), &names, &project, off).text;
     assert!(
-        text.contains("\n        return local_0.func_0000E0;\n"),
+        text.contains("\n        return del(local_0.func_0000E0);\n"),
         "{text}"
     );
     let member = "\n    void func_0000E0(Cell p1)\n    {\n        \
@@ -595,7 +599,7 @@ class type_00000000000000BB // a closure
     twice.functions.push(Method::free(names_it));
     let text = file(&twice, &names, &project, unworded()).text;
     assert!(
-        text.contains("\n        return local_0.func_0000E0;\n"),
+        text.contains("\n        return del(local_0.func_0000E0);\n"),
         "{text}"
     );
     assert!(text.contains("\n    void func_0000E0(Cell p1)\n"), "{text}");
@@ -1398,6 +1402,10 @@ fn duplicate_interface_methods_qualify_explicitly_without_modifiers_and_reparse(
         text.contains("\n    public virtual void Add(Cell p1) // func_000150\n"),
         "{text}"
     );
+    // The program's own members: the stubs of the runtime's interfaces are none of them.
+    let stub = |line: &&str| line.ends_with("=> throw null;");
+    assert!(text.lines().any(|line| stub(&line)), "{text}");
+    let text: String = text.lines().filter(|line| !stub(line)).collect();
     assert!(
         !text.contains("ICollection.CopyTo")
             && !text.contains("IEnumerator.get_Current")
@@ -2643,5 +2651,295 @@ fn indexer_disambiguates_duplicate_get_item_and_unpaired_set_item_and_reparses()
     assert!(
         members_read.iter().all(Result::is_ok),
         "{members_read:?}\n{text}"
+    );
+}
+
+#[test]
+fn a_class_whose_constructors_all_take_arguments_is_given_one_without_and_reads_back() {
+    use crate::reparse::{agrees_file, unfiled};
+    let (names, project) = (Names::default(), Project::default());
+    let made = |at: u32, params: u32| {
+        let body = vec![store(StoreKind::I32, 0x8, p(params - 1))];
+        member(
+            Role::Constructor,
+            false,
+            function(at, params, Returns::Void, body),
+        )
+    };
+    let method = |at: u32| {
+        member(
+            Role::Method,
+            false,
+            function(at, 1, Returns::Void, Vec::new()),
+        )
+    };
+    // Constructors of arguments alone, then a method: the one without stands between them.
+    let mut argued = class(0x7A, ClassKind::Class);
+    argued.methods = vec![method(0x40), made(0x30, 2), made(0x20, 3)];
+    // Constructors alone: it closes the class.
+    let mut closed = class(0x7B, ClassKind::Closure);
+    closed.methods = vec![made(0x50, 2)];
+    // One that declares its own, a struct, and a class with none are given none.
+    let mut own = class(0x7C, ClassKind::Class);
+    own.methods = vec![made(0x60, 2), made(0x68, 1)];
+    let mut value = class(0x7D, ClassKind::Struct);
+    value.methods = vec![made(0x70, 2)];
+    let mut plain = class(0x7E, ClassKind::Class);
+    plain.methods = vec![method(0x80)];
+    let free = function(0x08, 0, Returns::Void, Vec::new());
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![argued, closed, own, value, plain],
+        functions: vec![Method::free(free.clone())],
+        front: None,
+    };
+    let options = Options::default();
+    let text = file(&unit, &names, &project, options).text;
+    let bare = |key: u32| {
+        format!(
+            "    internal type_00000000000000{key:02X}() // no function of the program\n    {{\n    }}\n"
+        )
+    };
+    let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
+    let order = [
+        "type_000000000000007A(Cell p1) // func_000030".to_owned(),
+        bare(0x7A),
+        "void func_000040()".to_owned(),
+    ];
+    assert!(
+        order.windows(2).all(|pair| at(&pair[0]) < at(&pair[1])),
+        "{text}"
+    );
+    assert_eq!(text.matches(&bare(0x7A)).count(), 1, "{text}");
+    assert!(text.contains(&format!("\n{}}}\n", bare(0x7B))), "{text}");
+    for key in [0x7C, 0x7D, 0x7E] {
+        let head = format!("type_00000000000000{key:02X}() // no function");
+        assert!(!text.contains(&head), "{text}");
+    }
+    // It is no function of the program: the file reads back as before, and it stands in what follows the program's class.
+    let read = agrees_file(&text, &names, &[&free], options, &project).expect("the file reads");
+    assert!(read.iter().all(Result::is_ok), "{read:?}\n{text}");
+    let parts = unfiled(&text).expect("the file reads");
+    assert!(parts.rest.contains(&bare(0x7A)), "{text}");
+    assert!(!parts.members.contains("no function of the program"));
+
+    // With `modifiers` off no member says who reaches it, and none is written for the compiler.
+    let old = file(&unit, &names, &project, unworded()).text;
+    assert!(!old.contains("no function of the program"), "{old}");
+}
+
+#[test]
+fn the_members_a_runtime_interface_asks_for_are_implemented_for_it_alone_once_each() {
+    let listed = [
+        "System.Collections.Generic.IDictionary<HashString, (int, int)>".to_owned(),
+        "System.Collections.IList".to_owned(),
+        "System.Collections.Generic.IEnumerable<void*>".to_owned(),
+        "IScriptFace".to_owned(),
+    ];
+    // What the class implements for an interface alone is not written again.
+    let body = "    void System.Collections.IList.Clear() // func_000010\n    {\n    }\n\
+                \x20   void Clear() // func_000020\n    {\n    }\n";
+    let stubs = runtime_interface_stubs(&listed, body, &[]);
+    let has = |line: &str| stubs.iter().filter(|stub| *stub == line).count();
+    let pair = "System.Collections.Generic.KeyValuePair<HashString, (int, int)>";
+    for line in [
+        // The interface's own members, with its arguments where it names them.
+        "(int, int) System.Collections.Generic.IDictionary<HashString, (int, int)>.this[HashString key] \
+         { get => throw null; set => throw null; }"
+            .to_owned(),
+        "bool System.Collections.Generic.IDictionary<HashString, (int, int)>.TryGetValue(HashString key, \
+         out (int, int) value) => throw null;"
+            .to_owned(),
+        // Those of each interface it holds, down to the last.
+        format!("void System.Collections.Generic.ICollection<{pair}>.Add({pair} item) => throw null;"),
+        format!(
+            "System.Collections.Generic.IEnumerator<{pair}> System.Collections.Generic.IEnumerable<{pair}>\
+             .GetEnumerator() => throw null;"
+        ),
+        "int System.Collections.IList.Add(object value) => throw null;".to_owned(),
+        "object System.Collections.IList.this[int index] { get => throw null; set => throw null; }"
+            .to_owned(),
+        "void System.Collections.ICollection.CopyTo(System.Array array, int index) => throw null;"
+            .to_owned(),
+        // One two interfaces hold is written once.
+        "System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => throw null;"
+            .to_owned(),
+    ] {
+        assert_eq!(has(&line), 1, "{line}\n{stubs:#?}");
+    }
+    assert_eq!(
+        has("void System.Collections.IList.Clear() => throw null;"),
+        0
+    );
+    // An interface of a pointer and one no list of the runtime holds are left as they are.
+    assert!(!stubs.iter().any(|stub| stub.contains('*')), "{stubs:#?}");
+    assert!(
+        !stubs.iter().any(|stub| stub.contains("IScriptFace")),
+        "{stubs:#?}"
+    );
+    let mut sorted = stubs.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), stubs.len(), "{stubs:#?}");
+
+    // A read-only indexer has a getter alone.
+    let read = runtime_interface_stubs(
+        &["System.Collections.Generic.IReadOnlyList<int>".to_owned()],
+        "",
+        &[],
+    );
+    let indexer =
+        "int System.Collections.Generic.IReadOnlyList<int>.this[int index] { get => throw null; }";
+    assert!(read.iter().any(|stub| stub == indexer), "{read:#?}");
+}
+
+#[test]
+fn a_class_that_lists_a_runtime_interface_writes_its_members_after_its_own_and_reads_back() {
+    use crate::reparse::{agrees_file, unfiled};
+    let ilist = TypeKey(0xBB10_0000_0000_0001);
+    let mut names = Names::default();
+    names
+        .types
+        .insert(ilist.0, "System.Collections.IList".to_owned());
+    let project = Project::default();
+    let mut listing = class(0x7A, ClassKind::Class);
+    listing.interfaces = vec![ilist];
+    listing.methods = vec![member(
+        Role::Method,
+        false,
+        function(0x40, 1, Returns::Void, Vec::new()),
+    )];
+    // An interface a script declares asks for nothing here, and neither does a class that lists none.
+    let mut face = class(0x7B, ClassKind::Interface);
+    face.interfaces = vec![ilist];
+    let plain = class(0x7C, ClassKind::Class);
+    let free = function(0x08, 0, Returns::Void, Vec::new());
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![listing, face, plain],
+        functions: vec![Method::free(free.clone())],
+        front: None,
+    };
+    let options = Options::default();
+    let text = file(&unit, &names, &project, options).text;
+    let said = "    // no functions of the program: what the interfaces of the runtime ask for\n";
+    assert_eq!(text.matches(said).count(), 1, "{text}");
+    // Whichever of the runtime's types the file's `using` lines shorten.
+    let flat = text.replace("System.Collections.", "");
+    let at = |what: &str| flat.find(what).unwrap_or(usize::MAX);
+    let order = [
+        "void func_000040()",
+        said,
+        "    object IList.this[int index]\n    {\n        get => throw null;\n        set => throw null;\n    }\n",
+        "    bool IList.IsFixedSize => throw null;\n",
+        "    void IList.RemoveAt(int index) => throw null;\n",
+        "    int ICollection.Count => throw null;\n",
+        "    IEnumerator IEnumerable.GetEnumerator() => throw null;\n}\n",
+    ];
+    assert!(
+        order.windows(2).all(|pair| at(pair[0]) < at(pair[1])),
+        "{text}"
+    );
+    let read = agrees_file(&text, &names, &[&free], options, &project).expect("the file reads");
+    assert!(read.iter().all(Result::is_ok), "{read:?}\n{text}");
+    let parts = unfiled(&text).expect("the file reads");
+    assert!(parts.rest.contains(said), "{text}");
+
+    let old = file(&unit, &names, &project, unworded()).text;
+    assert!(!old.contains("throw null"), "{old}");
+}
+
+#[test]
+fn a_public_member_of_the_same_name_parameters_and_result_fills_what_an_interface_asks_for() {
+    let method = |ret: &str, name: &str, params: &[&str]| OverrideSig::Method {
+        ret: ret.to_owned(),
+        name: name.to_owned(),
+        params: params.iter().map(|ty| (*ty).to_owned()).collect(),
+    };
+    let property = |ret: &str, name: &str| OverrideSig::Property {
+        ret: ret.to_owned(),
+        name: name.to_owned(),
+    };
+    let indexer = |set: bool| {
+        let sig = OverrideSig::Indexer {
+            ret: "object".to_owned(),
+            params: vec!["int".to_owned()],
+        };
+        (sig, set)
+    };
+    let listed = ["System.Collections.IList".to_owned()];
+    let own = [
+        (method("void", "Clear", &[]), false),
+        (method("void", "RemoveAt", &["int"]), false),
+        (property("int", "Count"), false),
+        // Another result, other parameters and an indexer never written to fill nothing.
+        (method("Cell", "Contains", &["object"]), false),
+        (method("void", "Insert", &["int", "Cell"]), false),
+        (property("Cell", "IsReadOnly"), false),
+        indexer(false),
+    ];
+    let stubs = runtime_interface_stubs(&listed, "", &own);
+    let has = |line: &str| stubs.iter().any(|stub| stub == line);
+    for filled in [
+        "void System.Collections.IList.Clear() => throw null;",
+        "void System.Collections.IList.RemoveAt(int index) => throw null;",
+        "int System.Collections.ICollection.Count => throw null;",
+    ] {
+        assert!(!has(filled), "{filled}\n{stubs:#?}");
+    }
+    for asked in [
+        "bool System.Collections.IList.Contains(object value) => throw null;",
+        "void System.Collections.IList.Insert(int index, object value) => throw null;",
+        "bool System.Collections.IList.IsReadOnly => throw null;",
+        "object System.Collections.IList.this[int index] { get => throw null; set => throw null; }",
+        "System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => throw null;",
+    ] {
+        assert!(has(asked), "{asked}\n{stubs:#?}");
+    }
+    // One written to fills an indexer read and written.
+    let stubs = runtime_interface_stubs(&listed, "", &[indexer(true)]);
+    assert!(
+        !stubs.iter().any(|stub| stub.contains("this[")),
+        "{stubs:#?}"
+    );
+
+    // A class whose own members fill every one writes none, and no comment over them.
+    let project = Project::default();
+    let idisposable = TypeKey(0xBB20_0000_0000_0001);
+    let mut names_listed = Names::default();
+    names_listed
+        .types
+        .insert(idisposable.0, "System.IDisposable".to_owned());
+    names_listed
+        .functions
+        .insert(FunctionKey::new(PROGRAM, 0x40), "Dispose".to_owned());
+    let mut disposed = class(0x7A, ClassKind::Class);
+    disposed.interfaces = vec![idisposable];
+    let mut dispose = member(
+        Role::Method,
+        false,
+        function(0x40, 1, Returns::Void, Vec::new()),
+    );
+    dispose.slot = Some(4);
+    disposed.methods = vec![dispose];
+    let unit = Unit {
+        program: PROGRAM,
+        imports: Vec::new(),
+        classes: vec![disposed],
+        functions: Vec::new(),
+        front: None,
+    };
+    let text = file(&unit, &names_listed, &project, Options::default()).text;
+    assert!(text.contains("public virtual void Dispose()"), "{text}");
+    assert!(!text.contains("throw null"), "{text}");
+    assert!(!text.contains("no functions of the program"), "{text}");
+    // Under no name of its own the member fills nothing, and the interface's is written.
+    names_listed.functions.clear();
+    let text = file(&unit, &names_listed, &project, Options::default()).text;
+    assert!(
+        text.contains("IDisposable.Dispose() => throw null;"),
+        "{text}"
     );
 }

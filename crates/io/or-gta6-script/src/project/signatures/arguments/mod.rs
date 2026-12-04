@@ -370,7 +370,9 @@ struct Gathered {
     prior: Kind,
     /// Some call hands it what may be anything.
     spoiled: bool,
-    /// What each call hands it, by the function that makes the call.
+    /// The functions some call of which hands it what may be anything.
+    vague: usize,
+    /// What each call hands it, by the function that makes the call; beside `spoiled`, what the calls that say hand it.
     from: Vec<(FunctionKey, Source)>,
 }
 
@@ -382,6 +384,8 @@ pub struct Arguments {
     read: BTreeMap<FunctionKey, Calls>,
     /// Once they have: what every call hands each cell that may be typed by the calls.
     cells: BTreeMap<(FunctionKey, u32), Gathered>,
+    /// Once they have: what the calls read hand each open cell of a function some way into which no call shows, where no slot holds it and no reference is taken to it: for the likely reading alone.
+    dim: BTreeMap<(FunctionKey, u32), Gathered>,
     /// The functions some way into which is no call read code makes.
     blind: BTreeSet<FunctionKey>,
     /// Functions blind only because of proved instance delegate binds: cell 0 is closed and typed as an object, while cells >= 1 stay blind.
@@ -1341,8 +1345,8 @@ impl<'f> Reading<'f> {
         let sent = sent.into_iter().map(|((to, cell), (from, spoiled))| Sent {
             to,
             cell,
-            // What may be anything says nothing more.
-            from: if spoiled { BTreeSet::new() } else { from },
+            // ⚠ Kept beside what may be anything: only the likely reading rests on them then.
+            from,
             spoiled,
         });
         Calls {
@@ -1548,7 +1552,7 @@ fn open_cell(project: &Project, key: &FunctionKey, cell: u32) -> Option<Kind> {
 // A function a slot holds takes what its whole line is handed, where `open_lines` keeps the line.
 pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, shared: &Shared) {
     let read = std::mem::take(&mut project.arguments.read);
-    project.arguments.tabled.clear();
+    let tabled = std::mem::take(&mut project.arguments.tabled);
     let changed: BTreeSet<(FunctionKey, u32)> = (read.iter())
         .flat_map(|(key, calls)| calls.changed.iter().map(|cell| (*key, *cell)))
         .collect();
@@ -1594,6 +1598,14 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
             raw_taken.extend(waits.taken.iter().copied());
         }
     }
+    // The functions a slot may run or a delegate may call: no call that names one says what its
+    // parameters are handed, even as a likely reading.
+    let mut unnamed: BTreeSet<FunctionKey> = raw_taken.clone();
+    unnamed.extend(delegate_bound.iter().copied());
+    unnamed.extend(open.values().flat_map(|waits| waits.taken.iter().copied()));
+    unnamed.extend(shared.roots().keys().copied());
+    unnamed.extend(tabled);
+    unnamed.extend(foreign.iter().map(|(_, _, key)| *key));
     let receiver_only_open: BTreeSet<FunctionKey> = delegate_bound
         .into_iter()
         .filter(|key| {
@@ -1695,6 +1707,7 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
             Gathered {
                 prior,
                 spoiled,
+                vague: usize::from(spoiled),
                 from,
             },
         );
@@ -1708,6 +1721,7 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         (open && all).then(|| priors.get(&(*root, cell)).cloned())?
     };
     let mut cells: BTreeMap<(FunctionKey, u32), Gathered> = BTreeMap::new();
+    let mut dim: BTreeMap<(FunctionKey, u32), Gathered> = BTreeMap::new();
     let gather = |cells: &mut BTreeMap<(FunctionKey, u32), Gathered>,
                   to: FunctionKey,
                   cell: u32| {
@@ -1727,6 +1741,20 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
         });
         true
     };
+    // ⚠ A way in no call shows counts as one more function that hands what may be anything.
+    let dimly = |to: FunctionKey, cell: u32| -> Option<Gathered> {
+        let named = blind.contains(&to)
+            && !unnamed.contains(&to)
+            && compiled.contains(&to.program())
+            && !members.contains_key(&to);
+        let prior = open_cell(facts, &to, cell).filter(|_| named)?;
+        Some(Gathered {
+            prior,
+            spoiled: true,
+            vague: 1,
+            from: Vec::new(),
+        })
+    };
     // What a call goes to, by what its cells are gathered under: a function, or the least function of each kept line it may run.
     let targets = |to: To| -> Vec<FunctionKey> {
         match to {
@@ -1743,13 +1771,20 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
     for (caller, calls) in read {
         for sent in calls.sent {
             for to in targets(sent.to) {
-                if !gather(&mut cells, to, sent.cell) {
-                    continue;
-                }
-                let Some(held) = cells.get_mut(&(to, sent.cell)) else {
+                let held = match gather(&mut cells, to, sent.cell) {
+                    true => cells.get_mut(&(to, sent.cell)),
+                    false => match (dim.contains_key(&(to, sent.cell)), sent.to) {
+                        (true, _) => dim.get_mut(&(to, sent.cell)),
+                        (false, To::Function(_)) => dimly(to, sent.cell)
+                            .map(|held| dim.entry((to, sent.cell)).or_insert(held)),
+                        (false, To::Slot(_)) => None,
+                    },
+                };
+                let Some(held) = held else {
                     continue;
                 };
                 held.spoiled |= sent.spoiled;
+                held.vague += usize::from(sent.spoiled);
                 held.from
                     .extend(sent.from.iter().cloned().map(|source| (caller, source)));
             }
@@ -1768,20 +1803,17 @@ pub(super) fn settle(project: &mut Project, open: &BTreeMap<FunctionKey, Open>, 
                     if gather(&mut cells, to, cell) {
                         if let Some(held) = cells.get_mut(&(to, cell)) {
                             held.spoiled = true;
+                            held.vague += 1;
                         }
                     }
                 }
             }
         }
     }
-    for held in cells.values_mut() {
-        if held.spoiled {
-            held.from.clear();
-        }
-    }
     project.arguments = Arguments {
         read: BTreeMap::new(),
         cells,
+        dim,
         blind,
         receiver_only_open,
         compiled: BTreeSet::new(),
@@ -2903,7 +2935,9 @@ impl Round<'_> {
             Source::Param(n) => match (self.receiver(caller, *n), self.at(caller, *n)) {
                 (Some(owner), _) => object(owner),
                 (None, Some(cell)) => self.typed.get(&Node::Cell(cell.0, cell.1)).cloned(),
-                (None, None) => self.stated(caller, *n),
+                // ⚠ Only a likely reading types a cell no round may: the rounds hold none here.
+                (None, None) => (self.stated(caller, *n))
+                    .or_else(|| self.typed.get(&Node::Cell(*caller, *n)).cloned()),
             },
             Source::Result(key) => match self.arguments.results.contains_key(key) {
                 true => self.typed.get(&Node::Result(*key)).cloned(),
@@ -3015,8 +3049,10 @@ impl Round<'_> {
     /// Notes what `held` says `node` is handed, each source read in the code of the function that holds it.
     fn gather(&self, graph: &mut Graph, node: Node, held: &Gathered) {
         let mine = graph.found.entry(node).or_default();
+        // What the calls that say hand a cell some call hands anything proves nothing of it.
         if held.spoiled {
             graph.vague.insert(node);
+            return;
         }
         for (caller, source) in &held.from {
             match self.value(caller, source) {
@@ -3088,6 +3124,78 @@ impl Round<'_> {
                 }
             }
         }
+    }
+
+    /// The script type, or the array of one, each open parameter cell of a function no slot holds is likely of, by what the calls that say hand it: `typed` holds what the rounds proved and what the likely round before read.
+    fn likely(&self) -> BTreeMap<(FunctionKey, u32), Kind> {
+        let project = self.project;
+        let arguments = self.arguments;
+        let object = |kind: &Kind| object_kind(project, kind).is_some();
+        let mut read = BTreeMap::new();
+        for (place, held) in arguments.cells.iter().chain(&arguments.dim) {
+            let (key, cell) = *place;
+            let shut = arguments.members.contains_key(&key)
+                || arguments.receiver_only_open.contains(&key)
+                || arguments.changed.contains(place)
+                || self.receiver(&key, cell).is_some()
+                || open_cell(project, &key, cell).is_none();
+            if shut {
+                continue;
+            }
+            let mut all = Found::default();
+            // The arrays handed: two kinds of array are no kind, and an array is no object.
+            let mut arrays: Vec<Kind> = Vec::new();
+            let (mut objects, mut unknown) = (0usize, held.vague);
+            let mut refuted = false;
+            for (caller, source) in &held.from {
+                if let Some(array @ Kind::Array(_)) = self.kind_of(caller, source) {
+                    arrays.push(array);
+                    continue;
+                }
+                match self.value(caller, source) {
+                    // ⚠ A value of a plain kind, or one widened as one, is no reference.
+                    Value::Known(found, width) => {
+                        let kind = found.kind.as_ref();
+                        refuted |= width.is_some() || kind.is_some_and(|kind| !object(kind));
+                        objects += usize::from(kind.is_some());
+                        all.join(&found);
+                    }
+                    Value::Nodes(nodes) => {
+                        for node in nodes {
+                            match self.typed.get(&node) {
+                                Some(kind) if object(kind) => {
+                                    objects += 1;
+                                    all.join(&Found::of(kind.clone()));
+                                }
+                                Some(array @ Kind::Array(_)) => arrays.push(array.clone()),
+                                Some(_) => refuted = true,
+                                None => unknown += 1,
+                            }
+                        }
+                    }
+                    Value::Vague => unknown += 1,
+                }
+            }
+            // A constant other than null is neither.
+            if refuted || all.dead || !holds(&Kind::Pointer, &all) {
+                continue;
+            }
+            let alike = arrays.windows(2).all(|pair| pair[0] == pair[1]);
+            // ⚠ A call that says nothing may hand a sibling of the type the others agree on: so many
+            // more must say than do not.
+            let enough = |known: usize| known >= 1 && known >= unknown * LIKELY_ENOUGH;
+            let kind = match (objects, arrays.len()) {
+                (0, known) if enough(known) && alike => arrays.pop(),
+                (known, 0) if enough(known) => resolved(project, &all)
+                    .and_then(|kind| object_kind(project, &kind))
+                    .map(|ty| Kind::Object(ty.to_string())),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                read.insert(*place, kind);
+            }
+        }
+        read
     }
 
     /// Whether the project states, before this typing, one plain kind of what every function of the kept line under `root` hands back through its slot.
@@ -3372,6 +3480,7 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
     if !project.arguments.settled {
         return;
     }
+    unlikely(project);
     let mut arguments = std::mem::take(&mut project.arguments);
     for (key, cells) in std::mem::take(&mut project.handed) {
         for cell in cells {
@@ -3560,6 +3669,109 @@ fn typed_by_calls(project: &mut Project, fields: bool) {
         ..arguments
     };
     fill_slot_widths(project);
+    // ⚠ Only over fields settled for the last time: a likely type read through a field stands
+    // with the field.
+    if fields {
+        likely_by_calls(project);
+    }
+}
+
+/// Takes every likely kind back out of the signatures, and forgets them.
+fn unlikely(project: &mut Project) {
+    switch_likely(project, false);
+    project.likely.clear();
+}
+
+/// Writes each likely kind of `project.likely` into its signature where the signature still says what it did, or with `on` off takes back each one written; returns whether a signature changed.
+pub(super) fn switch_likely(project: &mut Project, on: bool) -> bool {
+    let mut changed = false;
+    for (key, cells) in &mut project.likely {
+        let Some(held) = project.signatures.get_mut(key) else {
+            continue;
+        };
+        for (cell, likely) in cells {
+            let param = param_at(held, *cell).and_then(|n| held.params.get_mut(n));
+            let Some(param) = param.filter(|param| param.cells == 1) else {
+                continue;
+            };
+            let kind = match (on, likely.applied) {
+                (true, false) if param.kind == likely.prior => &likely.kind,
+                (false, true) if param.kind == likely.kind => &likely.prior,
+                _ => continue,
+            };
+            param.kind = kind.clone();
+            likely.applied = on;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The most rounds [`likely_by_calls`] reads the cells again with what the round before read.
+const LIKELY_ROUNDS: usize = 8;
+/// How many arguments of a known type a cell needs for each call that hands it what may be anything, to be likely of their type.
+const LIKELY_ENOUGH: usize = 4;
+
+/// Notes in `project.likely` the script type each parameter cell the calls left untyped is likely of: the nearest type every argument of a known type is, or the one kind of array they all are, where [`LIKELY_ENOUGH`] times as many of the functions that call it hand it such an argument as hand it what may be anything.
+// ⚠ A likely reading, never a proof: some call hands the cell what the code read says nothing
+// of. No signature is written here: `switched` writes these, or takes them back, by the passes on.
+// A function a slot holds, one some way into which no call shows and a cell its own function
+// writes are left as they are.
+fn likely_by_calls(project: &mut Project) {
+    unlikely(project);
+    if !project.arguments.settled {
+        return;
+    }
+    let arguments = std::mem::take(&mut project.arguments);
+    let live = live(project, &arguments);
+    // What the rounds proved, as the signatures now hold it.
+    let mut proved: BTreeMap<Node, Kind> = BTreeMap::new();
+    for (function, cells) in &project.handed {
+        let Some(held) = project.signatures.get(function) else {
+            continue;
+        };
+        for at in cells {
+            if let Some(param) = param_at(held, *at).and_then(|n| held.params.get(n)) {
+                proved.insert(Node::Cell(*function, *at), param.kind.clone());
+            }
+        }
+    }
+    for function in &project.returned {
+        if let Some(held) = project.signatures.get(function) {
+            proved.insert(Node::Result(*function), held.result.clone());
+        }
+    }
+    let mut likely: BTreeMap<(FunctionKey, u32), Kind> = BTreeMap::new();
+    for _ in 0..LIKELY_ROUNDS {
+        let mut typed = proved.clone();
+        typed.extend(
+            (likely.iter()).map(|((key, cell), kind)| (Node::Cell(*key, *cell), kind.clone())),
+        );
+        let round = Round {
+            project,
+            arguments: &arguments,
+            typed: &typed,
+            fields: true,
+            live: &live,
+        };
+        let next = round.likely();
+        if next == likely {
+            break;
+        }
+        likely = next;
+    }
+    for ((key, cell), kind) in likely {
+        let Some(prior) = open_cell(project, &key, cell) else {
+            continue;
+        };
+        let held = crate::project::Likely {
+            kind,
+            prior,
+            applied: false,
+        };
+        project.likely.entry(key).or_default().insert(cell, held);
+    }
+    project.arguments = arguments;
 }
 
 /// Fills `project.slot_widths` across every closed virtual slot line whose members all prove a compatible non-float plain return widening.
@@ -3843,10 +4055,17 @@ pub(crate) fn explain(project: &Project, key: FunctionKey, cell: u32) -> Vec<Str
         arguments.blind.contains(&key),
         project.widened.get(&key)
     )];
-    let Some(held) = at.and_then(|at| arguments.cells.get(&at)) else {
+    let held = at.and_then(|at| arguments.cells.get(&at));
+    let Some(held) = held.or_else(|| arguments.dim.get(&(key, cell))) else {
         return said;
     };
-    said.push(format!("prior {:?}, spoiled {}", held.prior, held.spoiled));
+    said.push(format!(
+        "prior {:?}, spoiled {}, by {} function(s); likely {:?}",
+        held.prior,
+        held.spoiled,
+        held.vague,
+        project.likely.get(&key).and_then(|cells| cells.get(&cell))
+    ));
     for (caller, source) in &held.from {
         let value = match round.value(caller, source) {
             Value::Known(found, width) => format!(

@@ -130,6 +130,19 @@ impl Gathered {
         ));
     }
 
+    /// One more draw of `mesh`, which lies in buffers of its own, once for each of the instances `run`.
+    pub(super) fn draw_alone(&mut self, mesh: Arc<WorldMesh>, run: std::ops::Range<u32>) {
+        let material = mesh.material();
+        let key = (material.bucket(), 0, (u32::MAX, u32::MAX), material.key());
+        self.keyed.push((
+            key,
+            WorldDraw {
+                mesh,
+                instances: run,
+            },
+        ));
+    }
+
     /// Hand the frame to the renderer: its draws in the order the renderer sends most of them together, over the instances `laid`, and the marks of the places `picked` of them. How many draws it handed.
     pub(super) fn hand(mut self, on: On<'_>, laid: &[WorldInstance], picked: &[u32]) -> usize {
         let (renderer, device, queue) = on;

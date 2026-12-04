@@ -12,6 +12,8 @@ mod budget;
 mod gta5_shaded;
 #[path = "world_gta6.rs"]
 mod gta6;
+#[path = "world_gta6_cast.rs"]
+mod gta6_cast;
 #[path = "world_host.rs"]
 mod host;
 #[path = "world_kept.rs"]

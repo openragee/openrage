@@ -21,10 +21,11 @@ The Characters panel (`src/ui/panels/gta6_characters.rs`) is a tab beside the Ga
 - Search matches a kit's name and its category's; the ped type and the preset filters keep the kits of one sex, or the kits a chosen character wears.
 - Assemble replaces the character with the outfit or kit picked, Add adds it. Each part lists its kit and category, whether it is covered or cut, Swap for another kit of its category, its three tints where its kit has a palette, and Remove.
 - The parts are read on a worker and drawn as one figure: the largest part's model opens as a tab, and the viewport draws every part in place of its mesh, in Solid, Material and Shaded, each part's textures from the asset lists as the ped photographs take them (`src/state/gta6/characters/mod.rs`).
+- A clip played in the Animation workspace on the anchor's tab poses every part: each part's geometries are skinned to the anchor's skeleton through the part's own skeleton, bone by bone name, as `merge_scenes` joins them for the glTF (`skinned_parts` in `src/render/gta6_drawable/mod.rs`). A geometry whose bones the anchor's skeleton does not hold, or an ancestor of them, stays at bind pose.
 - Save PNG writes the viewport's last frame. Export glTF writes the parts drawn as one glTF binary, each part's scene from the GTA VI export merged onto one skeleton by bone name, with the textures an open pack holds.
 - Save keeps the kits as JSON under `gta6_characters` in the configuration folder, by their hashes and states and chosen tints, never game bytes; Load takes one back.
 
-`assemble_character` takes plain kit or outfit ids and the build's catalogues, asset lists and models, so another screen can put a character together without the panel.
+`assemble_character` takes plain kit or outfit ids and the build's catalogues, asset lists and models, so another screen can put a character together without the panel: the GTA VI cutscenes panel puts each character of a cutscene's cast together with it and poses it by its clip in the World view ([Cutscene_Playback.md](Cutscene_Playback.md)).
 
 ## Command
 
@@ -32,7 +33,7 @@ The Characters panel (`src/ui/panels/gta6_characters.rs`) is a tab beside the Ga
 
 ## What is not done
 
-- No clip plays on the assembled character: a clip poses the anchor's own mesh, and the parts stay at bind pose, as a weapon's parts do.
+- A clip poses the parts only on the anchor's own tab, and only by the anchor's skeleton: a part skinned to a bone that skeleton lacks follows that bone's nearest ancestor it holds. The posed character was not checked on screen against a build.
 - Skin under clothes is hidden only where the catalogue's hide masks say so; the body is not stitched into one seamless mesh, and the head's shape tags and extra assets are not applied.
 - Hair and beards draw as the meshes their kits name; the strand hair the ped photographs build is not drawn here.
 - The panel, the viewport drawing, the picture, the glTF and the command were written without a run against a build: none of them was checked on the Xbox Series or PlayStation 5 build, and the reading of the always-loaded PSO catalogue through the generic catalogue reader is untested.

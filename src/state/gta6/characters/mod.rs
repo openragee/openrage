@@ -2,8 +2,8 @@
 //! catalogues and asset lists the ped index reads, the ped models under the build's models folder,
 //! and the parts an assembly reads, drawn as one figure in place of the anchor document's mesh.
 //!
-//! ⚠ The parts are drawn at bind pose: a clip plays on the anchor's own mesh alone, as it does on
-//! a weapon's.
+//! A clip played on the anchor poses every part: each is skinned to the anchor's skeleton through
+//! its own, by bone name.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -185,6 +185,12 @@ impl CharacterSession {
             .map(|(at, _)| at)
             .collect()
     }
+}
+
+/// The skeleton each part of the character shown is skinned to, while `doc` is its anchor.
+pub(crate) fn skeletons_of(state: &AppState, doc: DocumentId) -> Option<&[Option<Skeleton>]> {
+    let shown = state.characters.shown.as_ref()?;
+    (shown.anchor == doc).then_some(shown.skeletons.as_slice())
 }
 
 /// The parts the character shown is drawn as, while `doc` is its anchor.
@@ -647,7 +653,7 @@ fn name_row(gta6: &crate::state::gta6::session::Gta6Session, row: &mut KitRow) {
 
 /// The bodies of `parts` read: each found part's drawable placed where it stands on the ped, the
 /// largest the anchor its document is opened on.
-fn read_parts(parts: &[WornPart]) -> Result<ReadParts, String> {
+pub(crate) fn read_parts(parts: &[WornPart]) -> Result<ReadParts, String> {
     let mut read = ReadParts {
         anchor: Gta6Model {
             name: String::new(),

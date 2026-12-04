@@ -68,13 +68,8 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-# `update` asks GitHub for the releases and downloads one, only when asked.
-ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
-# `update`: a release's tag against this build's version, its package's checksum, and its Windows zip unpacked.
-semver = "1"
-sha2.workspace = true
-thiserror.workspace = true
-zip = { workspace = true, features = ["deflate-flate2"] }
+# `update`: the newest release and the files it replaces.
+or-update.workspace = true
 
 [dev-dependencies]
 # Hand-built GTA V installs, maps and type files for the world and maps verb tests.

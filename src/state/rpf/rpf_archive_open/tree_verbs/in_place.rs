@@ -349,7 +349,7 @@ mod tests {
         assert!(state.prefs.skip_gta6_in_place_warning);
         finished(&mut state);
         assert!(
-            crate::state::opening_an_rpf9_archive::said(
+            crate::state::tests::support::rpf9::said(
                 &state,
                 ToastType::Success,
                 &["source.rpf", "saved in place", "mod loader", "journal"]
@@ -417,7 +417,7 @@ mod tests {
         );
         finished(&mut state);
         assert!(
-            crate::state::opening_an_rpf9_archive::said(
+            crate::state::tests::support::rpf9::said(
                 &state,
                 ToastType::Success,
                 &["copy.rpf", "is a patched copy"]

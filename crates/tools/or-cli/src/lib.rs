@@ -50,7 +50,7 @@ mod serve;
 mod source;
 mod texture;
 mod ttpf;
-pub mod update;
+mod update;
 mod verify;
 mod wardrobe;
 mod weapons;

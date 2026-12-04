@@ -1,5 +1,5 @@
 //! The editor's updater: a check at most once a day on a worker, the notice of a newer release, and its
-//! install as a job, all through `or_cli::update`, the code `openrage-cli update` runs.
+//! install as a job, all through `or_update`, which `openrage-cli update` runs too.
 //!
 //! ⚠ Nothing is downloaded until the person presses Update now, and a test build or a self-check
 //! never reaches the network.
@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
-use or_cli::update::{self, Manual, Release, UpdateError};
 use or_job::{Cancel, Progress};
+use or_update::{self as update, Manual, Release, UpdateError};
 
 use super::jobs::{JobKind, Outcome, RunningJob, Then};
 use super::{AfterClose, AppState};

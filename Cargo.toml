@@ -17,6 +17,7 @@ members = [
     # No internal dependencies but each other's. Nothing here knows about a
     # game, a file format or an editor.
     "crates/foundation/or-job",
+    "crates/foundation/or-update",
     "crates/foundation/or-test-support",
     "crates/foundation/or-transport",
 
@@ -213,6 +214,7 @@ or-gta6-shaders = { path = "crates/io/or-gta6-shaders" }
 or-kraken = { path = "crates/io/or-kraken" }
 or-media = { path = "crates/io/or-media" }
 or-job = { path = "crates/foundation/or-job" }
+or-update = { path = "crates/foundation/or-update" }
 or-test-support = { path = "crates/foundation/or-test-support" }
 or-transport = { path = "crates/foundation/or-transport" }
 or-anim = { path = "crates/runtime/or-anim" }
@@ -352,6 +354,8 @@ or-world-registry.workspace = true
 # on `or-cli`, to host the `openrage-cli` binary; `or-job` keeps the job model
 # out of that edge.
 or-job.workspace = true
+# The newest release, its package and the files it replaces, which the updater and `openrage-cli update` share.
+or-update.workspace = true
 # Every layer the app spans: it opens archives and reads every declared format
 # (io) and mounts installs (title). Every other crate names one.
 or-io = { workspace = true, features = ["awc", "fxc", "gfx", "gta6", "meta", "rayon", "rel"] }

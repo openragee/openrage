@@ -5,6 +5,7 @@
 
 pub mod anim;
 pub mod bulk;
+pub mod character;
 pub mod export;
 pub mod import;
 pub mod model;

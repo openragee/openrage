@@ -465,7 +465,7 @@ impl AppState {
             .map_or_else(|| "character".into(), |s| s.to_string_lossy().into_owned());
         let effect = |hash| crate::state::gta6_resource::effect_name(&self.gta6.bodies, hash);
         let texture = |key| crate::state::gta6_resource::texture_name(&self.gta6, key);
-        let names = or_cli::Gta6Names {
+        let names = or_gta6_interchange::export::Names {
             effect: &effect,
             texture: &texture,
         };
@@ -475,7 +475,13 @@ impl AppState {
             else {
                 continue;
             };
-            let mut scene = or_cli::gta6_scene(drawable, skeleton.as_ref(), &stem, false, &names);
+            let mut scene = or_gta6_interchange::export::scene(
+                drawable,
+                skeleton.as_ref(),
+                &stem,
+                false,
+                &names,
+            );
             let mut textures = Vec::new();
             let keys = (drawable.shaders.iter()).flat_map(|s| s.texture_keys.iter().flatten());
             for key in keys {
@@ -489,10 +495,10 @@ impl AppState {
                     textures.push((name, found.texture.into_owned()));
                 }
             }
-            or_cli::gta6_carry_images(&mut scene, &textures);
+            or_gta6_interchange::export::carry_images(&mut scene, &textures);
             scenes.push(scene);
         }
-        let scene = or_cli::gta6_merge_scenes(scenes, &stem);
+        let scene = or_gta6_interchange::character::merge_scenes(scenes, &stem);
         let files =
             or_interchange::gltf::write(&scene, &stem, or_interchange::gltf::Container::Glb);
         std::fs::write(path, files.primary).map_err(|e| e.to_string())
@@ -688,7 +694,7 @@ fn read_parts(parts: &[WornPart]) -> Result<ReadParts, String> {
 /// The drawable `model` is, or the first its dictionary holds, with the skeleton it is skinned to.
 fn read_drawable(model: &Gta6Model) -> Option<(Option<Skeleton>, Resource)> {
     let file = std::fs::File::open(&model.archive).ok()?;
-    or_cli::gta6_read_part_drawable(&file, model.offset)
+    or_gta6_interchange::character::read_part_drawable(&file, model.offset)
 }
 
 #[cfg(test)]

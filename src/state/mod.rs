@@ -813,10 +813,3 @@ impl Default for AppState {
 
 #[cfg(test)]
 pub(crate) mod tests;
-#[cfg(test)]
-pub(crate) use tests::{
-    a_plugin_asks_before_it_runs, an_awc_stream_opens_its_animation,
-    importing_game_files_from_the_app, nested_archives_survive_a_save, opening_a_gta_vi_awc,
-    opening_a_gta_vi_body, opening_a_ttpf, opening_a_ydd, opening_an_awc, opening_an_rpf9_archive,
-    reopening_a_built_pack_from_the_app, test_scratch, the_world_screen_has_a_manipulator,
-};

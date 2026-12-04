@@ -9,7 +9,7 @@ use or_io::gta6::headerless::{
     read_dictionary, read_dictionary_model, write_dictionary, DictionaryModel, Entry, ModelTexture,
 };
 
-use crate::state::opening_an_rpf9_archive::settle;
+use crate::state::tests::support::rpf9::settle;
 use crate::state::texture_edit::TextureEdit;
 use crate::state::textures::{legacy_dictionary, TextureSource};
 use crate::state::{AppState, DocumentId};

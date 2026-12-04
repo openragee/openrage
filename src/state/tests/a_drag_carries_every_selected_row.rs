@@ -3,12 +3,11 @@
 
 use egui::PointerButton::Primary;
 
-use super::a_right_click_or_a_drag_selects_its_row::frame_with;
-use super::copy_cut_and_paste::names_under;
-use super::nested_archives_survive_a_save::errors;
-use super::the_files_view_in_the_centre::{accessible, browsing, find, leaf_of, node};
-use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::archives::{ctrl_z, errors};
+use crate::state::tests::support::files_view::{
+    accessible, browsing, find, frame_with, leaf_of, names_under, node,
+};
 use crate::state::AppState;
 use crate::ui::panels::hierarchy::{ui_state, RENAME_TRIGGER_DELAY};
 

@@ -1,9 +1,9 @@
 //! The front door at the windows people use: the start page's chips and recent cards, and the New project dialog, drawn at 1600×900,
 //! 1100×800 and 700×600 and read through AccessKit.
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_front_door_on_screen::{a_first_launch, click_on};
 use crate::state::front_door::{Step, Template};
+use crate::ui::tests::support::front_door::{a_first_launch, click_on};
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 /// A wide window, a laptop and a narrow one, in points.
 const WINDOWS: [(u32, u32); 3] = [(1600, 900), (1100, 800), (700, 600)];
@@ -25,7 +25,7 @@ fn settle(shell: &mut Shell, size: (u32, u32)) {
 }
 
 /// The widget AccessKit called `name`, inside the dialog while it is on screen: the screen behind it has a Back button of its own.
-fn widget<'a>(shell: &'a Shell, name: &str) -> &'a super::frames_of_the_shell::Described {
+fn widget<'a>(shell: &'a Shell, name: &str) -> &'a crate::ui::tests::support::shell::Described {
     let inside = dialog_rect(shell).map(|rect| rect.expand(1.0));
     (shell.described.iter())
         .find(|w| {

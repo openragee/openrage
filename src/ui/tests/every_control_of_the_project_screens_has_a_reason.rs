@@ -7,15 +7,13 @@ use std::collections::BTreeMap;
 
 use egui::accesskit::Role;
 
-use super::frames_of_the_shell::Shell;
-use super::the_maps_screen_on_screen::a_maps_shell;
-use super::the_particle_screen_on_screen::a_particles_shell;
-use super::the_project_screens_on_screen::{a_project_shell, the_questions, until};
-use super::the_weapons_screen_on_screen::a_weapons_shell;
 use crate::state::workbench::Question;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;
+use crate::ui::tests::support::project_screens::{a_project_shell, the_questions, until};
+use crate::ui::tests::support::shell::Shell;
+use crate::ui::tests::support::task_screens::{a_maps_shell, a_particles_shell, a_weapons_shell};
 
 const DOC: &str = include_str!("../../../docs/direction/Workbench_UX_Design.md");
 const SECTION: &str = "## Control inventory";

@@ -4,31 +4,12 @@
 //! defragments it while an extraction reads it, and an archive row not yet
 //! expanded extracts whole.
 
-use std::path::Path;
-
 use or_io::container::rpf::BodyForm;
 
-use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::nested_archives_survive_a_save::{archive, body, errors, nested, on_disk, save};
-use super::opening_a_ydd::node_at;
-use super::two_readers_of_one_archive_across_a_save::{install, save_alone};
-use crate::state::document::DocumentId;
-use crate::state::AppState;
-
-/// `files` written into a new folder `mods`, opened with Open Folder.
-pub(in crate::state) fn folder_of(
-    root: &Path,
-    files: &[(&str, Vec<u8>)],
-) -> (AppState, DocumentId) {
-    let folder = root.join("mods");
-    std::fs::create_dir_all(&folder).expect("the folder");
-    for (name, bytes) in files {
-        std::fs::write(folder.join(name), bytes).expect("an archive");
-    }
-    let mut state = AppState::new();
-    let doc = opened(&mut state, &folder);
-    (state, doc)
-}
+use crate::state::tests::support::archives::{
+    archive, body, errors, install, nested, on_disk, save, save_alone,
+};
+use crate::state::tests::support::resources::node_at;
 
 /// ⚠ `b.rpf` is saved alone first, so its save reopens `n.rpf` from the file
 /// it wrote, without `f.txt`, while `c.rpf` still reads `f.txt` at the entry

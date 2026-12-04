@@ -5,11 +5,11 @@
 //! ⚠ Read through AccessKit from whole frames of the shell; the file dialogs are the stand-ins of a test build, which answer
 //! with the path a case names.
 
-use super::every_control_has_a_name_a_screen_reader_can_speak::mute;
-use super::frames_of_the_shell::{key, names, shows, Shell};
-use super::the_wardrobe_operations_on_screen::{a_shell_with_two_jackets, click_on, put, until};
 use crate::platform::file_dialogs;
 use crate::ui::commands::{self, Action};
+use crate::ui::tests::support::accessibility::mute;
+use crate::ui::tests::support::shell::{key, names, shows, Shell};
+use crate::ui::tests::support::wardrobe::{a_shell_with_two_jackets, click_on, put, until};
 use crate::ui::theme;
 
 /// The narrowest window the dialogs are held to, in points.

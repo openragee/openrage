@@ -7,15 +7,15 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::frames_of_the_shell::{key, names, Described, Shell};
-use super::the_front_door_on_screen::{a_first_launch, a_project, waits_for};
-use super::the_project_screens_on_screen::{
-    a_project_shell, centre_of, click_nearest, right_click_on, the_questions, until,
-};
 use crate::state::front_door::{NewProject, Step, Template};
 use crate::state::ThemeChoice;
 use crate::ui::commands;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::front_door::{a_first_launch, a_project, waits_for};
+use crate::ui::tests::support::project_screens::{
+    a_project_shell, centre_of, click_nearest, right_click_on, the_questions, until,
+};
+use crate::ui::tests::support::shell::{key, names, Described, Shell};
 
 const RECORD: &str = include_str!("screens_before_the_table_of_task_screens.txt");
 const SMALLEST: (u32, u32) = (1280, 720);

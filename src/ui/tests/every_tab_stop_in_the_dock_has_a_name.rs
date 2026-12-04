@@ -5,10 +5,10 @@
 //! ⚠ egui_dock allocates a splitter and a tab bar's own buttons with no widget
 //! info, so AccessKit knows them only as something that takes the keyboard.
 
-use super::every_control_has_a_name_a_screen_reader_can_speak::speakable;
-use super::frames_of_the_shell::{key, Shell};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::accessibility::speakable;
+use crate::ui::tests::support::shell::{key, Shell};
 use crate::ui::theme;
 
 /// Tabs a window is given to come back round to where it began.

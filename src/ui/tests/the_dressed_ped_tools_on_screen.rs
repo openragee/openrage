@@ -3,8 +3,8 @@
 //!
 //! ⚠ Read through AccessKit from whole frames of the shell and clicked where the names are.
 
-use super::frames_of_the_shell::{names, shows};
-use super::the_wardrobe_operations_on_screen::{
+use crate::ui::tests::support::shell::{names, shows};
+use crate::ui::tests::support::wardrobe::{
     a_shell_with_two_jackets, click_on, garments, put, until,
 };
 use crate::ui::theme;
@@ -48,7 +48,7 @@ fn hide_hair_states_the_scale_staged_hats_state_for_a_hat_only_and_undo_takes_it
     shell.state.show_garment(&module, hat.clone());
     shell.settled();
     click_on(&mut shell, "Behaviour");
-    let scale = |shell: &super::frames_of_the_shell::Shell| {
+    let scale = |shell: &crate::ui::tests::support::shell::Shell| {
         (shell.state.wardrobe_pack())
             .and_then(|p| p.read.as_ref().ok())
             .and_then(|read| read.wardrobe.garment(&hat).and_then(hair::scale_of))

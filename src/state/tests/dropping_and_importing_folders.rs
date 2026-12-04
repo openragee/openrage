@@ -7,8 +7,8 @@
 
 use or_source::game_import::Verdict;
 
-use super::importing_game_files_from_the_app::{imported, project, sources_of, write, ytd};
 use crate::state::jobs::JobKind;
+use crate::state::tests::support::imports::{imported, project, sources_of, write, ytd};
 
 #[test]
 fn an_import_cancelled_the_moment_it_starts_loses_no_file_whatever_it_had_reached() {

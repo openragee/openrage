@@ -12,7 +12,8 @@ use std::time::Duration;
 use or_wardrobe::edit::Edit;
 use or_wardrobe::Wardrobe;
 
-use super::the_wardrobe_workspace::{bare, drop_files, garments, opened, until, C};
+use crate::state::tests::support::files_view::drop_files;
+use crate::state::tests::support::wardrobe::{bare, garments, opened, until, C};
 use crate::state::workbench::{Finding, Fix, Question};
 use crate::state::AppState;
 use crate::state::Workspace;
@@ -499,8 +500,8 @@ fn a_click_on_an_earlier_history_row_that_removes_an_imports_sources_asks_first(
     use or_source::asset::folder_name;
     use or_source::textures;
 
-    use super::importing_game_files_from_the_app::ytd;
-    use super::the_project_history::{a_project, until, write};
+    use crate::state::tests::support::imports::ytd;
+    use crate::state::tests::support::project_history::{a_project, until, write};
 
     let dir = tempfile::tempdir().unwrap();
     let (mut state, file) = a_project(dir.path());

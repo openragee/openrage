@@ -401,7 +401,7 @@ mod tests {
     use or_io::gta6::headerless::Border;
 
     use super::*;
-    use crate::state::opening_an_rpf9_archive::{
+    use crate::state::tests::support::rpf9::{
         navmesh_cell, row_at, rows, rpf9_head, scanned, settle, written, zlib,
     };
 

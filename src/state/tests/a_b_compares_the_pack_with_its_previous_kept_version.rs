@@ -3,7 +3,7 @@
 //!
 //! ⚠ Built from real models and textures of the corpus, as the dressed ped's own cases are; a machine without them skips, and says so.
 
-use super::the_dressed_ped::{fitted_from, staged, until};
+use crate::state::tests::support::dressed_ped::{fitted_from, staged, until};
 
 #[test]
 fn before_wears_the_pack_as_it_was_before_its_latest_change_and_b_wears_it_as_it_is() {

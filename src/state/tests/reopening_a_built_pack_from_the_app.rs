@@ -6,76 +6,15 @@
 
 use std::path::{Path, PathBuf};
 
-use or_project::{
-    build_all, BatchBuilt, BuildOptions, Container, Cook, Module, Output, OutputKind, Project,
-};
+use or_project::OutputKind;
 use or_wardrobe::edit::Watch;
 
-use super::importing_game_files_from_the_app::until;
 use crate::state::jobs::{JobKind, Outcome, Then};
 use crate::state::os_drop::{plan, DropAction, DropTarget};
+use crate::state::tests::support::imports::until;
+use crate::state::tests::support::projects::a_built_pack;
 use crate::state::workbench::{destination, Question};
 use crate::state::{AppState, Prefs};
-
-const HANDLING: &[u8] = b"<?xml version=\"1.0\"?>\n<CHandlingDataMgr/>\n";
-
-/// The pack file a build of two jackets and a handling file wrote as `kind`: a `dlc.rpf`, or the `.oiv` package.
-pub(crate) fn a_built_pack(root: &Path, kind: OutputKind) -> PathBuf {
-    // ⚠ The project is a folder of its own: a build is refused into the project's folder or inside it.
-    let dir = &root.join("source");
-    let pack = dir.join("source_pack");
-    or_wardrobe::edit::create(&pack, "demo").unwrap();
-    let drop = dir.join("drop");
-    std::fs::create_dir_all(&drop).unwrap();
-    let c = "mp_m_freemode_01_mp_m_demo";
-    for n in 0..2 {
-        let tag = format!("jacket{n}");
-        let ydd = format!("{c}^jbib_00{n}_u.ydd");
-        let ytd = format!("{c}^jbib_diff_00{n}_a_uni.ytd");
-        std::fs::write(drop.join(ydd), or_source::sample::drawables_of(&tag)).unwrap();
-        std::fs::write(drop.join(ytd), or_source::sample::textures_of(&tag)).unwrap();
-    }
-    or_wardrobe::edit::add_clothes(&pack, &[drop]).unwrap();
-    // A file a clothing pack does not read, registered under a type, which a reopened project keeps under `files/`.
-    let extension = if kind == OutputKind::OivPackage {
-        "oiv"
-    } else {
-        "rpf"
-    };
-    let handling = dir.join("data/handling.meta");
-    std::fs::create_dir_all(handling.parent().unwrap()).unwrap();
-    std::fs::write(&handling, HANDLING).unwrap();
-    let mut files = Module::files("files");
-    files
-        .set_file_type("data/handling.meta", Some("HANDLING_FILE"))
-        .unwrap();
-    let container = Container {
-        modules: vec![Module::clothing("wardrobe", "source_pack"), files],
-        outputs: vec![Output::of(kind, "out", "demo", &["wardrobe", "files"])],
-    };
-    let file = dir.join("demo.openrage-proj");
-    Project::create(&file, &container, &[handling]).unwrap();
-    let plans = or_wardrobe::plans(&Project::load(&file).unwrap(), "out").unwrap();
-    let out = root.join("built");
-    let cook = |source: &Path, scratch: &Path| {
-        or_source::cook::cook_source(source, scratch).map_err(or_source::cook::sentences)
-    };
-    let BatchBuilt {
-        built,
-        error: stopped,
-    } = build_all(
-        &plans,
-        &out,
-        &BuildOptions::default().with_cook(&cook as &Cook),
-    );
-    assert!(stopped.is_none(), "{stopped:?}");
-    std::fs::read_dir(&built[0].folder)
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|x| x == extension))
-        .unwrap_or_else(|| panic!("no .{extension} in {}", built[0].folder.display()))
-}
 
 fn asked_about(state: &AppState) -> Option<&Question> {
     state

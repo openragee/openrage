@@ -3,12 +3,11 @@
 
 use or_io::container::rpf::BodyForm;
 
-use super::super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save};
-use super::super::opening_a_ydd::{finish_load, node_at};
-use super::super::two_readers_of_one_archive_across_a_save::install;
 use super::*;
 use crate::platform::{clipboard::fake, recycle_bin};
 use crate::state::prefs::EditMode;
+use crate::state::tests::support::archives::{archive, body, errors, install, on_disk, save};
+use crate::state::tests::support::resources::{finish_load, node_at};
 use crate::state::RetailEditDecision;
 
 fn root_of(state: &AppState, doc: DocumentId) -> RpfNodeId {

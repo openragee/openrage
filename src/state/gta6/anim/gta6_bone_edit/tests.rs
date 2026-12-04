@@ -8,7 +8,7 @@ use or_io::gta6::headerless::{read_drawable, read_skeleton};
 
 use super::*;
 use crate::state::gta6_edit::tests::drawable_body;
-use crate::state::opening_an_rpf9_archive::settle;
+use crate::state::tests::support::rpf9::settle;
 
 const V: u64 = 0x5000_0000;
 /// Where the body's skeleton record, its bones, their inverse binds and their locals lie.

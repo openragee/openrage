@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use or_io::decl::Gen8;
 use or_io::gta5::CrClipDictionary;
 
-use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
 use crate::state::prefs::Prefs;
+use crate::state::tests::support::animation::{a_clip_over_the_rig, rigged, CLIP};
 use crate::state::{AppState, DocPayload, DocumentId, MeshSource, SkeletonSource};
 
 fn open(state: &mut AppState, path: &str, payload: DocPayload) -> DocumentId {

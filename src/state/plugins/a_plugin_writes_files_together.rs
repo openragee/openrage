@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use or_plugin::{Capability, FileWrite, Manifest, Transaction, ABI_VERSION};
 
 use super::{Consent, InstalledPlugin};
-use crate::state::a_plugin_asks_before_it_runs::built_sample;
-use crate::state::importing_game_files_from_the_app::project;
+use crate::state::tests::support::imports::project;
+use crate::state::tests::support::plugins::built_sample;
 use crate::state::{AppState, Document, DocumentKind};
 
 const ID: &str = "writer";

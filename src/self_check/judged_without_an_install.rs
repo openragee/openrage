@@ -1,7 +1,7 @@
 //! A self-check passes on a machine that found no GTA V install, which is every CI runner and every Mac.
 
 use super::{run_removing, Options};
-use crate::state::test_scratch::run_with_a_temporary_folder_of_its_own;
+use crate::state::tests::support::scratch::run_with_a_temporary_folder_of_its_own;
 
 /// Set for the process that runs the self-check the next test starts a process for.
 const COMPLETES_HERE: &str = "OPENRAGE_TEST_SELF_CHECK_COMPLETES_HERE";

@@ -8,15 +8,13 @@
 
 use or_io::container::rpf::BodyForm;
 
-use super::a_moved_or_deleted_archive_row_leaves_nothing_behind::folder_of;
-use super::converting_from_the_app::written_by_the_job;
-use super::every_write_asks_the_jobs_reading_it::{all_there, building, made, BUILD};
-use super::nested_archives_survive_a_save::errors;
-use super::no_save_replaces_a_file_a_job_reads::{ended, named, shipped};
-use super::opening_a_ydd::node_at;
 use crate::state::compare::Ended;
 use crate::state::extract_job::TypeFilter;
 use crate::state::jobs::JobKind;
+use crate::state::tests::support::archives::{errors, folder_of};
+use crate::state::tests::support::convert::written_by_the_job;
+use crate::state::tests::support::jobs::{all_there, building, ended, made, named, shipped, BUILD};
+use crate::state::tests::support::resources::node_at;
 
 /// ⚠ A job reading one file of a folder holds back the files an extraction writes beside it.
 #[test]

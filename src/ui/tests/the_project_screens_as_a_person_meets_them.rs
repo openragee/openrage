@@ -10,12 +10,12 @@ use std::path::Path;
 use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_project_screens_on_screen::{a_project_shell, until};
-use super::the_wardrobe_operations_on_screen::a_shell_with_two_jackets;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::project_screens::{a_project_shell, until};
+use crate::ui::tests::support::shell::{names, shows, Shell};
+use crate::ui::tests::support::wardrobe::a_shell_with_two_jackets;
 use crate::ui::theme;
 
 const SMALL: (u32, u32) = (1280, 720);
@@ -78,11 +78,11 @@ fn a_pack_shell(dir: &Path) -> Shell {
     for n in 0..3 {
         let model = or_source::sample::drawables_of(&format!("jacket {n}"));
         let texture = or_source::sample::textures_of(&format!("texture {n}"));
-        dropped.push(super::the_project_screens_on_screen::write(
+        dropped.push(crate::ui::tests::support::project_screens::write(
             &dir.join("drop").join(format!("{c}^jbib_{n:03}_u.ydd")),
             &model,
         ));
-        dropped.push(super::the_project_screens_on_screen::write(
+        dropped.push(crate::ui::tests::support::project_screens::write(
             &dir.join("drop")
                 .join(format!("{c}^jbib_diff_{n:03}_a_uni.ytd")),
             &texture,
@@ -392,7 +392,7 @@ fn the_question_before_going_back_over_an_import_counts_what_it_deletes_in_plain
         }
         shell.draw_sized(
             size,
-            vec![super::frames_of_the_shell::key(egui::Key::Escape)],
+            vec![crate::ui::tests::support::shell::key(egui::Key::Escape)],
         );
         shell.settled_sized(size);
         assert!(shell.state.workbench.asking.is_none(), "Escape closes it");

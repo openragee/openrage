@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use or_project::OutputKind;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_project_screens_on_screen::{until, write};
 use crate::state::front_door::{NewProject, Template};
 use crate::state::workbench::LastBuild;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;
+use crate::ui::tests::support::project_screens::{until, write};
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 const OUTPUT: &str = "fivem";
 const SMALLEST: (u32, u32) = (1280, 720);
@@ -202,7 +202,7 @@ fn the_check_of_a_build_is_in_sentences_with_no_markup_no_engine_type_and_no_fil
 
 /// The Builds window over a Files project that declares a singleplayer DLC too, in the smallest window.
 fn the_builds_window_with_a_dlc(dir: &Path) -> Shell {
-    let mut shell = super::the_build_tab_on_screen::a_files_project(dir);
+    let mut shell = crate::ui::tests::support::builds::a_files_project(dir);
     shell
         .state
         .add_build_taking(

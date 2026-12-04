@@ -14,8 +14,8 @@ use or_io::container::rpf::RpfArchive;
 use or_title::{build_mounted_game, ArchiveDevice, DlcCutoff, FileDevice, GtaInstall};
 use or_world_gta5::Via;
 
-use super::nested_archives_survive_a_save::archive;
-use super::uses_reaches_every_pack::{bound_spanning, plain_map};
+use crate::state::tests::support::archives::archive;
+use crate::state::tests::support::uses::{bound_spanning, plain_map};
 
 /// Bytes a padded bound holds past its header, which no box needs.
 const PADDING: usize = 100_000;

@@ -10,8 +10,8 @@ use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::PgDictionary;
 use or_io::Asset;
 
-use super::opening_a_ydd::{finish_load, node_at};
 use crate::state::document::DocumentId;
+use crate::state::tests::support::resources::{finish_load, node_at};
 use crate::state::texture_resolution::{resolve, ResolutionRule};
 use crate::state::{AppState, DocumentKind, Prefs};
 

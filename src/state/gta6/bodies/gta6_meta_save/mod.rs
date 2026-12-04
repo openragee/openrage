@@ -120,7 +120,7 @@ mod tests {
     use or_io::container::rpf::{read_rpf9_body, GtaViKeys, Rpf9Sections};
     use or_io::meta::Value;
 
-    use crate::state::opening_an_rpf9_archive::{
+    use crate::state::tests::support::rpf9::{
         headerless_rbm, row_at, rows, rpf9_head, said, scanned, settle, written, zlib,
     };
     use crate::state::{AppState, DocPayload, DocumentId, ToastType};

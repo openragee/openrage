@@ -6,13 +6,12 @@ use std::time::{Duration, Instant};
 
 use or_io::container::rpf::BodyForm;
 
-use super::a_rename_on_disk_waits_for_the_extraction_reading_it::{
-    counted, sub_of_unopened_archives,
-};
-use super::nested_archives_survive_a_save::errors;
-use super::nothing_extracts_into_an_install::{files_under, run_to_completion};
-use super::opening_a_ydd::node_at;
 use crate::state::extract_job::{ExtractStart, TypeFilter};
+use crate::state::tests::support::archives::errors;
+use crate::state::tests::support::extraction::{
+    counted, files_under, run_to_completion, sub_of_unopened_archives,
+};
+use crate::state::tests::support::resources::node_at;
 use crate::state::{AppState, DocumentId, RpfNodeId};
 
 fn told(state: &AppState, what: &str) -> bool {
@@ -94,7 +93,7 @@ fn an_undo_writing_under_an_extraction_still_opening_its_rows_waits_for_it() {
 /// file under the rows named, refuses the move to `mods_` that `no_job_reads` would let go ahead.
 #[test]
 fn a_mod_does_not_move_under_an_extraction_still_opening_its_rows() {
-    use super::every_add_lands_where_the_tree_shows_it::opened;
+    use crate::state::tests::support::archives::opened;
     use crate::state::{EditMode, Game};
     let dir = tempfile::tempdir().expect("a scratch directory");
     let sub = dir.path().join("mods").join("sub");

@@ -283,7 +283,7 @@ pub(in crate::state) mod tests {
     use or_io::container::rpf::{read_rpf9_body, Rpf9Form, Rpf9Sections};
 
     use super::EditedSave;
-    use crate::state::opening_an_rpf9_archive::{
+    use crate::state::tests::support::rpf9::{
         navmesh_cell, row_at, rows, rpf9_head, said, scanned, settle, written, zlib,
     };
     use crate::state::{AppState, DocPayload, Document, DocumentKind, ToastType};
@@ -354,7 +354,7 @@ pub(in crate::state) mod tests {
         let dir = tempfile::tempdir().expect("a scratch directory");
         let mut bytes = rpf9_head(1, 0x1A0);
         bytes.resize(0x1010, 0);
-        bytes.extend(zlib(&crate::state::opening_a_gta_vi_body::bound_body()));
+        bytes.extend(zlib(&crate::state::tests::support::rpf9::bound_body()));
         let mut state = AppState::new();
         let doc = scanned(&mut state, written(dir.path(), &bytes));
         state.open_scanned_body(doc, row_at(&rows(&state, doc), 0x1010));

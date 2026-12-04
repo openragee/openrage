@@ -9,9 +9,8 @@ use std::time::{Duration, Instant};
 use or_io::awc::wav::wav_from_pcm16;
 use or_io::awc::{AwcFile, AwcKey};
 
-use super::opening_a_gta_vi_awc::{gta_vi, opus_packets, opus_single};
-use super::opening_an_awc::{opened, ramp};
 use crate::state::jobs::{JobKind, Outcome};
+use crate::state::tests::support::audio::{gta_vi, opened, opus_packets, opus_single, ramp};
 use crate::state::AppState;
 
 /// Waits out the Opus job, then polls the jobs once, which says how it ended.
@@ -108,7 +107,7 @@ fn an_opus_stream_plays_exports_and_is_replaced_on_a_worker_the_list_stops() {
 
 #[test]
 fn a_scanned_container_s_replaced_stream_is_saved_by_save_as_as_the_container_rewritten() {
-    use super::opening_an_rpf9_archive::{row_at, rows, rpf9_head, scanned, settle, written};
+    use crate::state::tests::support::rpf9::{row_at, rows, rpf9_head, scanned, settle, written};
 
     let dir = tempfile::tempdir().expect("a scratch directory");
     let mut bytes = rpf9_head(1, 0x1A0);

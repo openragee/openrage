@@ -3,38 +3,20 @@
 
 use egui::PointerButton::{Primary, Secondary};
 use or_io::desc::ScalarValue;
-use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+use winit::keyboard::{Key, KeyCode};
 
-use super::destructive_file_operations_ask::node_at;
-use super::every_edit_undoes::{drawable, float_field};
-use super::the_files_view_in_the_centre::{
-    accessible, click, click_with, find, frame, leaf_of, settled, submenu,
-};
 use crate::state::navigation::Location;
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::archives::{
+    an_archive, ctrl_z, name_of, node_at, press, rename_with_f2, type_name,
+};
+use crate::state::tests::support::files_view::{
+    accessible, click, click_with, find, frame, leaf_of, settled, submenu,
+};
+use crate::state::tests::support::resources::{drawable, float_field};
 use crate::state::Workspace;
-use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, Prefs, RpfNodeId};
+use crate::state::{AppState, DocumentId, Prefs, RpfNodeId};
 use crate::ui::commands;
-use crate::ui::shortcuts;
-
-/// `key` as winit hands it over, run through the registry as the key dispatcher runs a press.
-fn press(state: &mut AppState, ctx: &egui::Context, key: Key, code: KeyCode, mods: ModifiersState) {
-    let code = PhysicalKey::Code(code);
-    let action = shortcuts::action_for_press(&key, code, mods, false, &state.prefs)
-        .expect("the key is bound");
-    commands::run_action(state, ctx, action);
-}
-
-pub(in crate::state) fn ctrl_z(state: &mut AppState, ctx: &egui::Context) {
-    let z = Key::Character("z".into());
-    press(
-        state,
-        ctx,
-        z,
-        KeyCode::KeyZ,
-        crate::ui::shortcuts::PRIMARY_STATE,
-    );
-}
 
 fn ctrl_y(state: &mut AppState, ctx: &egui::Context) {
     let y = Key::Character("y".into());
@@ -50,14 +32,6 @@ fn ctrl_y(state: &mut AppState, ctx: &egui::Context) {
 /// The steps `doc`'s history holds done.
 fn steps(state: &AppState, doc: DocumentId) -> usize {
     state.document(doc).expect("open").history.done().len()
-}
-
-pub(in crate::state) fn name_of(state: &AppState, doc: DocumentId, row: RpfNodeId) -> String {
-    match state.document(doc).map(|d| &d.payload) {
-        Some(DocPayload::Rpf(rpf)) => rpf.session.node(row).map(|n| n.name.clone()),
-        _ => None,
-    }
-    .unwrap_or_default()
 }
 
 /// A drawable with one edit active in Model, and a click of `button` on `tree`'s row `row` in Files beside it.
@@ -92,40 +66,6 @@ fn a_click_in_files_beside_an_edited_model(
         "the click took the model off screen"
     );
     (ctx, model)
-}
-
-/// `name` typed over the name being edited in place, and Enter.
-fn type_name(ctx: &egui::Context, state: &mut AppState, name: &str) {
-    frame(ctx, state, Vec::new());
-    frame(ctx, state, Vec::new());
-    frame(ctx, state, vec![egui::Event::Text(name.into())]);
-    let enter = egui::Event::Key {
-        key: egui::Key::Enter,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    frame(ctx, state, vec![enter]);
-}
-
-pub(in crate::state) fn rename_with_f2(ctx: &egui::Context, state: &mut AppState, name: &str) {
-    let f2 = Key::Named(NamedKey::F2);
-    press(state, ctx, f2, KeyCode::F2, ModifiersState::empty());
-    type_name(ctx, state, name);
-}
-
-/// An archive holding `notes.txt`, none of it on disk.
-pub(in crate::state) fn an_archive(state: &mut AppState) -> (DocumentId, RpfNodeId) {
-    let archive = state.new_empty_document(DocumentKind::Rpf);
-    let Some(DocPayload::Rpf(rpf)) = state.document_mut(archive).map(|d| &mut d.payload) else {
-        panic!("an empty archive document holds an archive");
-    };
-    let root = rpf.session.root_id();
-    let notes = (rpf.session)
-        .add_file_copy(root, "notes.txt", b"a note".to_vec())
-        .expect("a file in the archive");
-    (archive, notes)
 }
 
 /// ⚠ Files lists a second archive with an edit of its own, above the one renamed in.

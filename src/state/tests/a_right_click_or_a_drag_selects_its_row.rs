@@ -3,34 +3,13 @@
 
 use egui::PointerButton::{Primary, Secondary};
 
-use super::the_files_view_in_the_centre::{
-    accessible, browsing, click_with, find, frame, labels, leaf_of, node, settled,
-};
-use super::undo_from_files_acts_on_what_files_shows::{
-    an_archive, ctrl_z, name_of, rename_with_f2,
-};
 use crate::state::navigation::Location;
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::archives::{an_archive, ctrl_z, name_of, rename_with_f2};
+use crate::state::tests::support::files_view::{
+    accessible, browsing, click_with, find, frame, frame_with, leaf_of, node, settled,
+};
 use crate::state::{AppState, Prefs, SelectionKey};
-
-/// One frame of the dock and then of what crosses the window's edge, as the app draws them.
-pub(in crate::state) fn frame_with(
-    ctx: &egui::Context,
-    state: &mut AppState,
-    input: egui::RawInput,
-) -> Vec<(String, egui::Pos2)> {
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1600.0, 900.0),
-        )),
-        ..input
-    };
-    labels(&ctx.run_ui(input, |ui| {
-        crate::ui::dock::draw(ui, state, None);
-        crate::ui::os_drop::draw(ui.ctx(), state);
-    }))
-}
 
 /// A press on `from`, a move past egui's drag threshold, and a release where it ended.
 fn drag(ctx: &egui::Context, state: &mut AppState, from: egui::Pos2) {

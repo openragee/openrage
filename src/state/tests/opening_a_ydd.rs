@@ -4,8 +4,7 @@
 //! ⚠ The shipped case is install-gated: the archives a user browses are the
 //! only honest input for the tree's expansion and nested archives.
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
 
 use or_io::container::resource::{ResourceEnvelope, Rsc7};
 use or_io::decl::Aligned;
@@ -13,69 +12,9 @@ use or_io::desc::{Image, Record, Value};
 use or_io::Generation;
 use or_test_support::{skip_corpus, Corpus};
 
-use crate::state::document::{DocumentId, RpfNodeId};
-use crate::state::{AppState, DocPayload, DocumentKind, LoadingState, RpfOutputMode};
-
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(120);
-    while !done() {
-        assert!(Instant::now() < deadline, "{what} did not finish");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-pub(in crate::state) fn with_keys(root: &Path) -> AppState {
-    let mut state = AppState::default();
-    state.keys.start_extraction(root.join("GTA5.exe"));
-    wait_until("the key extraction", || state.keys.poll().is_some());
-    assert!(
-        state.keys.has_keys(),
-        "no keys: {:?}",
-        state.keys.extraction.last_error
-    );
-    state
-}
-
-/// The node `path` names under the game root, each archive on the way expanded as the tree does.
-pub(in crate::state) fn node_at(state: &mut AppState, game: DocumentId, path: &str) -> RpfNodeId {
-    let mut node = match &state.document(game).expect("the game root").payload {
-        DocPayload::Rpf(rpf) => rpf.session.root_id(),
-        _ => unreachable!("the game root is an archive document"),
-    };
-    for name in path.split('/') {
-        state.request_expand(game, node);
-        wait_until("the tree's expansion", || {
-            state.poll_expansions();
-            !state.bg.expander.is_in_flight(game, node)
-        });
-        let DocPayload::Rpf(rpf) = &state.document(game).expect("the game root").payload else {
-            unreachable!("the game root is an archive document");
-        };
-        node = rpf
-            .session
-            .children_of(node)
-            .into_iter()
-            .find(|id| {
-                rpf.session
-                    .node(*id)
-                    .is_some_and(|n| n.name.eq_ignore_ascii_case(name))
-            })
-            .unwrap_or_else(|| panic!("{path}: the tree has no {name}"));
-    }
-    node
-}
-
-/// The document a finished load left active, or the error it reported.
-pub(in crate::state) fn finish_load(state: &mut AppState) -> Result<DocumentId, String> {
-    wait_until("the load", || {
-        state.poll_load_result();
-        state.io_queue.load_receiver.is_none()
-    });
-    match &state.loading {
-        LoadingState::Error(message) => Err(message.clone()),
-        _ => Ok(state.active_document.expect("the load left a document")),
-    }
-}
+use crate::state::document::DocumentId;
+use crate::state::tests::support::resources::{finish_load, node_at};
+use crate::state::{AppState, DocPayload, DocumentKind, RpfOutputMode};
 
 /// `path` opened through the tree's open action, or the error the app reported.
 fn open_from_tree(state: &mut AppState, game: DocumentId, path: &str) -> Result<(), String> {

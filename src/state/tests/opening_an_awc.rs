@@ -4,135 +4,14 @@
 //! ⚠ Every container here is built by hand, so nothing under test produced
 //! the bytes it is checked against.
 
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use or_io::awc::wav::{read_wav, wav_from_pcm16};
 use or_io::awc::{AwcFile, AwcKey};
 use or_media::Codec;
 
-use crate::audio::{AudioOut, Heard, NullSink};
-use crate::state::{AppState, DocumentId, DocumentKind, LoadingState};
-
-const PCM_ID: u32 = 0x0BAD_F00D & 0x1FFF_FFFF;
-const ADPCM_ID: u32 = 0x0123_4567;
-const MP3_ID: u32 = 0x0765_4321;
-
-/// One stream as the builder lays it out: a 20-byte `format` and a `data`.
-struct Built {
-    id: u32,
-    codec: u8,
-    rate: u16,
-    samples: u32,
-    data: Vec<u8>,
-}
-
-pub(in crate::state) fn ramp(samples: u32) -> Vec<u8> {
-    (0..samples as i32)
-        .flat_map(|i| (((i * 137) % 20000 - 10000) as i16).to_le_bytes())
-        .collect()
-}
-
-/// A PCM16 stream, an ADPCM stream and an MP3 stream, each chunk 16-aligned
-/// with non-zero filler between them so a rewrite that zeroes padding shows.
-fn container(streams: &[Built]) -> Vec<u8> {
-    let tables = 16 + streams.len() * 4 + streams.len() * 2 * 8;
-    let mut out = vec![0u8; tables];
-    out[0..4].copy_from_slice(b"ADAT");
-    out[4..6].copy_from_slice(&1u16.to_le_bytes());
-    out[6..8].copy_from_slice(&0xFF00u16.to_le_bytes());
-    out[8..12].copy_from_slice(&(streams.len() as u32).to_le_bytes());
-    out[12..16].copy_from_slice(&(tables as u32).to_le_bytes());
-    let mut entries = Vec::new();
-    for (i, s) in streams.iter().enumerate() {
-        let head = s.id | (2 << 29);
-        out[16 + i * 4..20 + i * 4].copy_from_slice(&head.to_le_bytes());
-        let mut format = vec![0u8; 20];
-        format[0..4].copy_from_slice(&s.samples.to_le_bytes());
-        format[4..8].copy_from_slice(&(-1i32).to_le_bytes());
-        format[8..10].copy_from_slice(&s.rate.to_le_bytes());
-        format[19] = s.codec;
-        for (kind, payload) in [(0xFAu8, format), (0x55u8, s.data.clone())] {
-            while !out.len().is_multiple_of(16) {
-                out.push(0xEE);
-            }
-            let raw = (out.len() as u64) | ((payload.len() as u64) << 28) | ((kind as u64) << 56);
-            entries.push(raw);
-            out.extend_from_slice(&payload);
-        }
-    }
-    let table_at = 16 + streams.len() * 4;
-    for (i, raw) in entries.iter().enumerate() {
-        out[table_at + i * 8..table_at + i * 8 + 8].copy_from_slice(&raw.to_le_bytes());
-    }
-    out
-}
-
-pub(in crate::state) fn three_streams() -> Vec<u8> {
-    container(&[
-        Built {
-            id: PCM_ID,
-            codec: 0,
-            rate: 32000,
-            samples: 100,
-            data: ramp(100),
-        },
-        Built {
-            id: ADPCM_ID,
-            codec: 4,
-            rate: 24000,
-            samples: 9,
-            data: vec![0x10, 0, 0, 0, 0x12, 0x34, 0x56, 0x78],
-        },
-        Built {
-            id: MP3_ID,
-            codec: 7,
-            rate: 32000,
-            samples: 1152,
-            data: vec![0xFF, 0xFB, 0x88, 0xC4, 0, 0, 0, 0],
-        },
-    ])
-}
-
-fn open(state: &mut AppState, path: PathBuf) -> DocumentId {
-    state.load_file(path);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while state.io_queue.load_receiver.is_some() && Instant::now() < deadline {
-        state.poll_load_result();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(
-        matches!(state.loading, LoadingState::Idle),
-        "the load did not finish: {}",
-        state.error_dialog.message
-    );
-    let doc = state
-        .active_document
-        .expect("the .awc opened as a document");
-    assert_eq!(
-        state.document(doc).map(|d| d.kind()),
-        Some(DocumentKind::Awc)
-    );
-    doc
-}
-
-fn quiet(state: &mut AppState) -> Heard {
-    let sink = NullSink::default();
-    let heard = Arc::clone(&sink.heard);
-    state.audio = AudioOut::new(Box::new(sink));
-    heard
-}
-
-pub(in crate::state) fn opened(bytes: &[u8]) -> (tempfile::TempDir, AppState, DocumentId, Heard) {
-    let dir = tempfile::tempdir().expect("a scratch directory");
-    let path = dir.path().join("sounds.awc");
-    std::fs::write(&path, bytes).expect("the container is written");
-    let mut state = AppState::new();
-    let heard = quiet(&mut state);
-    let doc = open(&mut state, path);
-    (dir, state, doc, heard)
-}
+use crate::state::tests::support::audio::{open, opened, quiet, ramp, three_streams, PACKET};
+use crate::state::{AppState, DocumentId};
 
 #[test]
 fn a_stream_the_app_cannot_encode_is_refused_by_name() {
@@ -274,8 +153,6 @@ fn written(state: &AppState, doc: DocumentId) -> Vec<u8> {
         _ => panic!("not an .awc document"),
     }
 }
-
-pub(in crate::state) const PACKET: usize = 2048;
 const ADPCM_PACKET_SAMPLES: usize = 4088;
 
 fn sine(hz: f64, amplitude: f64, rate: f64, samples: usize) -> Vec<u8> {

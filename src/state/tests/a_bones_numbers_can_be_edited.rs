@@ -13,12 +13,12 @@ use or_io::gta5::{
 use or_io::Asset;
 use or_test_support::{skip_corpus, Corpus, TARGET_GEN8, TARGET_GEN9};
 
-use super::an_edit_stays_where_it_was_made::{open, texts, Inspector};
-use super::nested_archives_survive_a_save::save;
-use super::the_animation_preview_draws_what_its_sources_hold::{a_clip_over_the_rig, rigged, CLIP};
 use crate::state::bone_numbers::{
     bone_selected, euler_degrees, skeleton_of, BoneAddress, BoneEdit,
 };
+use crate::state::tests::support::animation::{a_clip_over_the_rig, rigged, CLIP};
+use crate::state::tests::support::archives::save;
+use crate::state::tests::support::inspector::{open, texts, Inspector};
 use crate::state::textures::FRAGMENT_ENTRY_HASH;
 use crate::state::Workspace;
 use crate::state::{

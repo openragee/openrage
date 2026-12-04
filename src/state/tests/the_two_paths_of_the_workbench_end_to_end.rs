@@ -12,12 +12,11 @@ use or_test_support::skip_corpus;
 use or_wardrobe::measure::{measure, Measure};
 use or_wardrobe::Wardrobe;
 
-use super::fix_all_safe_and_the_optimiser_in_the_app::ytd;
-use super::importing_game_files_from_the_app::{imported, row};
-use super::opening_a_ydd::finish_load;
-use super::the_dressed_ped::until;
 use crate::state::front_door::{NewProject, Template};
 use crate::state::os_drop::DropTarget;
+use crate::state::tests::support::dressed_ped::until;
+use crate::state::tests::support::imports::{imported, row};
+use crate::state::tests::support::resources::{finish_load, ytd};
 use crate::state::workbench::{AssetState, LastBuild};
 use crate::state::Workspace;
 use crate::state::{AppState, DocumentKind, Prefs};

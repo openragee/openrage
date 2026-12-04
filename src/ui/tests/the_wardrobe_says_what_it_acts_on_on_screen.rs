@@ -5,11 +5,10 @@
 
 use egui::epaint::ClippedShape;
 
-use super::frames_of_the_shell::{a_clothing_shell, names, shows, Described, Shell};
-use super::the_wardrobe_list_ergonomics_on_screen::{
-    id_at, idle, read, rows, type_into, with_jackets,
+use crate::ui::tests::support::shell::{a_clothing_shell, names, shows, Described, Shell};
+use crate::ui::tests::support::wardrobe::{
+    click_on, id_at, idle, read, rows, type_into, until, with_jackets,
 };
-use super::the_wardrobe_operations_on_screen::{click_on, until};
 use crate::ui::theme;
 
 /// The smallest window the editor is made for.

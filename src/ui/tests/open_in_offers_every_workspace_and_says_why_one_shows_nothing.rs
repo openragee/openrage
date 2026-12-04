@@ -1,10 +1,10 @@
 //! Open in offers every workspace: a workspace is a layout and not a kind of content, so none is greyed, and one that cannot show
 //! the content says in a sentence why, under its name and again when it is pressed.
 
-use super::frames_of_the_shell::{names, shows};
-use super::the_project_screens_on_screen::{a_project_shell, click_nearest, right_click_on};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::project_screens::{a_project_shell, click_nearest, right_click_on};
+use crate::ui::tests::support::shell::{names, shows};
 
 #[test]
 fn every_workspace_of_open_in_can_be_pressed_and_the_one_that_shows_nothing_says_why() {

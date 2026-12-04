@@ -5,7 +5,7 @@
 use or_source::asset::folder_name;
 use or_source::textures;
 
-use super::importing_game_files_from_the_app::{imported, project, sources_of, write, ytd};
+use crate::state::tests::support::imports::{imported, project, sources_of, write, ytd};
 use crate::state::toasts::ToastAction;
 use crate::state::AppState;
 

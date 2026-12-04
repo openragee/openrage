@@ -10,39 +10,19 @@ use std::time::{Duration, Instant};
 
 use or_io::container::rpf::BodyForm;
 
-use super::a_moved_or_deleted_archive_row_leaves_nothing_behind::folder_of;
-use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save, EDITED};
-use super::opening_a_ydd::{finish_load, node_at};
 use crate::state::document::{DocumentId, TextDocument};
-use crate::state::document_io::empty_file_bytes_for_kind;
 use crate::state::jobs::JobKind;
 use crate::state::save_destination::SaveDestination;
-use crate::state::{AppState, DocPayload, DocumentKind};
-
-const DEADLINE: Duration = Duration::from_secs(60);
-pub(in crate::state) const CONVERSION: &str = "conversion of prop.ydr";
-
-pub(in crate::state) fn running(state: &AppState, kind: JobKind) -> bool {
-    (state.running_jobs().iter()).any(|job| job.kind == kind)
-}
-
-/// Tick the jobs until the one of `kind` has ended.
-pub(in crate::state) fn ended(state: &mut AppState, kind: JobKind) {
-    let until = Instant::now() + DEADLINE;
-    while running(state, kind) {
-        assert!(Instant::now() < until, "the {kind:?} job never ended");
-        state.poll_jobs();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-pub(in crate::state) fn named(state: &AppState, job: &str) -> bool {
-    errors(state).iter().any(|e| e.contains(job))
-}
+use crate::state::tests::support::archives::{
+    archive, body, errors, folder_of, on_disk, opened, save, EDITED,
+};
+use crate::state::tests::support::jobs::{ended, named, running, shipped, DEADLINE};
+use crate::state::tests::support::resources::{finish_load, node_at};
+use crate::state::{AppState, DocPayload};
+const CONVERSION: &str = "conversion of prop.ydr";
 
 /// Wait for a save on a worker, if one started.
-pub(in crate::state) fn written(state: &mut AppState) {
+fn written(state: &mut AppState) {
     let until = Instant::now() + DEADLINE;
     while state.io_queue.save_receiver.is_some() {
         assert!(Instant::now() < until, "the save never finished");
@@ -52,7 +32,7 @@ pub(in crate::state) fn written(state: &mut AppState) {
 }
 
 /// `doc` edited to hold `bytes`.
-pub(in crate::state) fn edit(state: &mut AppState, doc: DocumentId, bytes: &[u8]) {
+fn edit(state: &mut AppState, doc: DocumentId, bytes: &[u8]) {
     let doc = state.document_mut(doc).expect("the document is open");
     match &mut doc.payload {
         DocPayload::Hex(hex) => hex.bytes = bytes.to_vec(),
@@ -61,19 +41,8 @@ pub(in crate::state) fn edit(state: &mut AppState, doc: DocumentId, bytes: &[u8]
     doc.mark_edited();
 }
 
-/// `a.rpf`: a drawable to convert, two texts to compare and a note to edit.
-pub(in crate::state) fn shipped() -> Vec<u8> {
-    let ydr = empty_file_bytes_for_kind(DocumentKind::Ydr).expect("a blank drawable");
-    archive(&[
-        ("prop.ydr", &ydr),
-        ("a.txt", b"left"),
-        ("b.txt", b"right"),
-        ("notes.txt", b"shipped"),
-    ])
-}
-
 /// `a.rpf` in a folder opened in the app, with its drawable being converted: the state, the folder's tree and the archive's path.
-pub(in crate::state) fn converting(root: &Path) -> (AppState, DocumentId, PathBuf) {
+fn converting(root: &Path) -> (AppState, DocumentId, PathBuf) {
     let (mut state, tree) = folder_of(root, &[("a.rpf", shipped())]);
     let prop = node_at(&mut state, tree, "a.rpf/prop.ydr");
     state.convert_rows(tree, vec![prop]);
@@ -86,7 +55,7 @@ pub(in crate::state) fn converting(root: &Path) -> (AppState, DocumentId, PathBu
 }
 
 /// `a.rpf`'s note edited and its tree saved, while a job reads `a.rpf`.
-pub(in crate::state) fn save_the_note(state: &mut AppState, tree: DocumentId) {
+fn save_the_note(state: &mut AppState, tree: DocumentId) {
     let notes = node_at(state, tree, "a.rpf/notes.txt");
     state
         .update_rpf_entry_bytes(tree, notes, EDITED.to_vec())
@@ -95,7 +64,7 @@ pub(in crate::state) fn save_the_note(state: &mut AppState, tree: DocumentId) {
 }
 
 /// Whether the archive at `path` still holds what it was written with.
-pub(in crate::state) fn kept(path: &Path) -> bool {
+fn kept(path: &Path) -> bool {
     std::fs::read(path).ok() == Some(shipped())
 }
 

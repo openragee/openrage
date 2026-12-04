@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use or_io::container::RpfArchive;
 
-use super::nested_archives_survive_a_save::archive;
 use crate::state::rpf_session::RpfEditSession;
+use crate::state::tests::support::archives::archive;
 use crate::state::{ArchiveSource, RpfNodeBacking};
 
 /// An archive of `n` drawables, each in a folder of its own.

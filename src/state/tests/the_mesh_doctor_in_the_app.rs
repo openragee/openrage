@@ -12,7 +12,7 @@ use or_source::models::{self, Extraction};
 use or_test_support::{Corpus, TARGET_GEN8};
 use or_wardrobe::{Component, Garment, Ped, Slot, Wardrobe};
 
-use super::the_wardrobe_workspace::{opened, until};
+use crate::state::tests::support::wardrobe::{opened, until};
 use crate::state::AppState;
 use crate::ui::commands::{self, Action};
 

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use or_io::decl::{Gen8, Gen9};
 
-use super::the_panels_around_the_viewer_take_both_targets::{a_fragment, a_list, Fixture};
+use crate::state::tests::support::viewer::{a_fragment, a_list, Fixture};
 use crate::state::textures::{textures_in, TextureListing};
 use crate::state::Workspace;
 use crate::state::{AppState, DocPayload, Prefs};
@@ -15,7 +15,7 @@ use crate::ui::panels::timeline::NOT_SIMULATED;
 
 /// What a probe of one control found: whether it is greyed, and every text a hover painted that a
 /// frame with the pointer away did not, so a line painted all the time is not a hover text.
-pub(in crate::state) struct Control {
+struct Control {
     pub(in crate::state) disabled: bool,
     said: BTreeSet<String>,
 }
@@ -28,7 +28,7 @@ impl Control {
 
 /// One frame of `draw` at `time`: the centre and greyed state of the control labelled `label`, and
 /// how many times each text was painted.
-pub(in crate::state) fn frame(
+fn frame(
     ctx: &egui::Context,
     draw: fn(&mut egui::Ui, &mut AppState),
     state: &mut AppState,
@@ -73,11 +73,7 @@ pub(in crate::state) fn frame(
 }
 
 /// The control labelled `label` in what `draw` paints, found with the pointer away, then hovered for long enough for a tooltip.
-pub(in crate::state) fn control(
-    draw: fn(&mut egui::Ui, &mut AppState),
-    state: &mut AppState,
-    label: &str,
-) -> Control {
+fn control(draw: fn(&mut egui::Ui, &mut AppState), state: &mut AppState, label: &str) -> Control {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut found = None;

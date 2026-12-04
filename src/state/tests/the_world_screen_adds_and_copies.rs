@@ -15,8 +15,8 @@ use or_maps::facts::cooked;
 use or_world::gizmo::View;
 use or_world::pick::Picked;
 
-use super::the_map_screen_holds_a_session::{said, save};
-use super::the_world_screen_edits_a_project::{
+use crate::state::tests::support::maps::{said, save};
+use crate::state::tests::support::world::{
     click, errors, pack, places, rested, session, stands_at, undo, world,
 };
 use crate::state::workbench::{pose_of_picked, COPY_ASIDE};

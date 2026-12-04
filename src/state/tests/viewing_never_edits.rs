@@ -4,10 +4,11 @@
 //! it.** The ` *` of a modified document is one; what saving it writes, asked
 //! before the first frame and after the last, is the other.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::opening_a_ydd::finish_load;
 use crate::state::prefs::Game;
+use crate::state::tests::support::corpus::one_file_of_every_kind;
+use crate::state::tests::support::resources::finish_load;
 use crate::state::Workspace;
 use crate::state::{AppState, CloseAnswer, DocumentId};
 use crate::ui::dock::Tab;
@@ -16,36 +17,6 @@ const WHAT: &str = "opening a file of every kind and drawing every panel modifie
 
 /// Frames per arrangement: egui lays some widgets out only on the second.
 const FRAMES: usize = 3;
-
-/// The smallest staged file of each extension the app opens, per target, from the shared and the metadata corpus.
-pub(in crate::state) fn one_file_of_every_kind() -> Vec<PathBuf> {
-    let meta = or_test_support::owned_corpus_origin(
-        "or-meta",
-        env!("CARGO_MANIFEST_DIR"),
-        "OPENRAGE_META_CORPUS",
-        "binary",
-    );
-    let size = |path: &PathBuf| std::fs::metadata(path).map_or(u64::MAX, |m| m.len());
-    let mut files = Vec::new();
-    for ext in crate::state::kinds::openable_extensions() {
-        for corpus in [
-            or_test_support::Corpus::new(env!("CARGO_MANIFEST_DIR"), ext),
-            or_test_support::Corpus::with_root(meta.path(), ext),
-        ] {
-            for target in or_test_support::KNOWN_TARGETS {
-                files.extend(
-                    corpus
-                        .clone()
-                        .target(target)
-                        .find()
-                        .into_iter()
-                        .min_by_key(size),
-                );
-            }
-        }
-    }
-    files
-}
 
 /// What saving `id` now would write, or why it would not.
 fn saved(state: &mut AppState, id: DocumentId) -> Result<Vec<u8>, String> {
@@ -130,7 +101,7 @@ fn viewing_modifies_nothing(shard: usize) {
         or_test_support::skip_corpus(WHAT, "no file of a kind the app opens is staged");
         return;
     }
-    let files = super::shards::take(all, shard);
+    let files = crate::state::tests::support::shards::take(all, shard);
     if files.is_empty() {
         return;
     }
@@ -157,5 +128,5 @@ fn viewing_modifies_nothing(shard: usize) {
 }
 
 mod opening_a_file_of_every_kind_and_drawing_every_panel_modifies_no_document {
-    super::super::shards::shard_tests!(super::viewing_modifies_nothing);
+    crate::state::tests::support::shards::shard_tests!(super::viewing_modifies_nothing);
 }

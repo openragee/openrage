@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use or_weapons::Weapons;
 
-use super::the_project_history::{open, until, write};
 use crate::state::front_door::{NewProject, Template};
+use crate::state::tests::support::project_history::{open, until, write};
 use crate::state::AppState;
 
 const PISTOL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

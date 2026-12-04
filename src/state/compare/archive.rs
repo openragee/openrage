@@ -284,7 +284,7 @@ mod tests {
     use or_io::container::NoOpCryptoProvider;
 
     use super::*;
-    use crate::state::nested_archives_survive_a_save::archive as archive_bytes;
+    use crate::state::tests::support::archives::archive as archive_bytes;
 
     /// The two archives `a.rpf` and `b.rpf`, which differ in one entry, compared with `stop` as given.
     fn compared(stop: bool) -> Ended {

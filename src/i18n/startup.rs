@@ -3,7 +3,7 @@
 //! The list of languages is read once per process, so the check runs a launch in a process of its own.
 
 use crate::state::prefs::{keep_prefs_in, save_prefs, Prefs};
-use crate::state::test_scratch::run_with_a_temporary_folder_of_its_own;
+use crate::state::tests::support::scratch::run_with_a_temporary_folder_of_its_own;
 use crate::state::AppState;
 
 const LAUNCH: &str = "OPENRAGE_I18N_STARTUP_LAUNCH";

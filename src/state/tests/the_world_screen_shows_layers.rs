@@ -11,9 +11,8 @@ use or_world::gizmo::View;
 use or_world::layers::{LayerAsk, LayerId};
 use or_world_gta5::layers::{MAP_BOXES, ROAD_LINKS, ROAD_NODES};
 
-use super::the_world_screen_edits_a_project::{session, world};
-use super::the_world_screen_has_a_manipulator::{button, frame, moved, SIZE};
 use crate::hand_built::layers::{NODES, REGION};
+use crate::state::tests::support::world::{button, frame, moved, session, world, SIZE};
 use crate::state::world_session::layers::{LayerPicture, SCREEN_MOST};
 use crate::state::world_session::Picking;
 use crate::state::AppState;

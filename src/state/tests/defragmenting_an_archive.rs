@@ -1,13 +1,12 @@
 //! Defragmenting an archive from the explorer: a size preview, a gated write and the one-time `.bak`.
 
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
-use or_io::container::rpf::{RpfArchive, RpfBuilder, RpfEntry};
+use or_io::container::rpf::RpfArchive;
 
 use crate::state::document::{DocumentId, RpfNodeId};
 use crate::state::prefs::EditMode;
+use crate::state::tests::support::archives::{fragmented, settle};
 use crate::state::{AppState, DocPayload, PendingRetailEdit, RetailEditDecision};
 
 /// Every file's decoded bytes, by path.
@@ -20,43 +19,6 @@ fn contents(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     }
     out.sort();
     out
-}
-
-/// An archive whose largest file was moved to the end, leaving a hole where it was.
-pub(in crate::state) fn fragmented() -> Vec<u8> {
-    let mut bytes = RpfBuilder::default()
-        .insert_with("a.bin", vec![0xA5; 8192], false)
-        .expect("add")
-        .insert_with("dir/b.txt", b"compressible ".repeat(400), true)
-        .expect("add")
-        .insert_with("c.bin", vec![0x5A; 1000], false)
-        .expect("add")
-        .to_bytes()
-        .expect("save");
-
-    let mut archive = RpfArchive::from_bytes(bytes.clone()).expect("opens");
-    let moved = archive
-        .entries
-        .iter_mut()
-        .find_map(|e| match e {
-            RpfEntry::Binary(b) if b.uncompressed_size == 8192 => Some(b),
-            _ => None,
-        })
-        .expect("a.bin");
-    let at = moved.file_offset as usize;
-    let body = bytes[at..at + 8192].to_vec();
-    let end = bytes.len().next_multiple_of(512);
-    bytes.resize(end, 0);
-    bytes.extend_from_slice(&body);
-    bytes.resize(bytes.len().next_multiple_of(512), 0);
-    moved.file_offset = end as u64;
-
-    // An `Open` archive's entry table is plain, straight after the 16-byte header.
-    let mut toc = Cursor::new(&mut bytes[16..]);
-    for entry in &archive.entries {
-        entry.write(&mut toc).expect("entry");
-    }
-    bytes
 }
 
 /// The document `path` lies under, with `path` as an unopened archive node under its root.
@@ -77,15 +39,6 @@ fn with_archive(state: &mut AppState, path: &Path) -> (DocumentId, RpfNodeId) {
         .add_unopened_disk_archive(root, name.to_string(), path.to_path_buf())
         .expect("the archive's node");
     (doc_id, node)
-}
-
-pub(in crate::state) fn settle(state: &mut AppState) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while state.bg.defrag.is_running() {
-        state.poll_defrag();
-        assert!(Instant::now() < deadline, "the defragment never reported");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 #[test]

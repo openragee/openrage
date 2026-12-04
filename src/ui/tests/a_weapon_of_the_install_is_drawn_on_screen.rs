@@ -14,11 +14,11 @@ use or_test_support::{game_roots, skip_install, GAME_ROOT_ENV};
 use or_title::game::Game;
 use or_title::{build_mounted_game, DlcCutoff, GtaInstall};
 
-use super::the_front_door_on_screen::a_project;
-use super::the_project_screens_on_screen::until;
-use super::the_weapons_screen_on_screen::write;
 use crate::state::front_door::Template;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::front_door::a_project;
+use crate::ui::tests::support::project_screens::until;
+use crate::ui::tests::support::task_screens::write;
 
 const WHAT: &str = "a_weapon_of_the_install_is_imported_and_its_assembled_view_is_read";
 
@@ -87,7 +87,7 @@ fn a_weapon_of_the_install_is_imported_and_its_assembled_view_is_read() {
     }
 
     let file = a_project(dir.path(), "arsenal", Template::Weapons);
-    let mut shell = super::frames_of_the_shell::Shell::new(crate::state::ThemeChoice::Dark);
+    let mut shell = crate::ui::tests::support::shell::Shell::new(crate::state::ThemeChoice::Dark);
     shell.state.load_project_from(file);
     shell.state.add_weapons(dropped);
     shell.state.active_workspace = Workspace::Weapons;

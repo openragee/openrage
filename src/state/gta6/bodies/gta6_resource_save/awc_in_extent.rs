@@ -93,7 +93,6 @@ mod tests {
 
     use super::{as_read, laid};
     use crate::state::document::{DocumentId, RpfNodeId};
-    use crate::state::opening_a_gta_vi_awc::gta_vi;
     use crate::state::rpf9_scan::{body_path, scanned_body, View};
     use crate::state::rpf_archive_open::gta6_session::{self, Reading};
     use crate::state::rpf_archive_open::tree_open::{leave, name, row_of};
@@ -104,6 +103,7 @@ mod tests {
     };
     use crate::state::rpf_node::ArchiveSource;
     use crate::state::rpf_session::{RpfDocument, RpfEditSession};
+    use crate::state::tests::support::audio::gta_vi;
     use crate::state::{AppState, DocPayload, Document, RpfNodeBacking, ToastType};
 
     const DOC: DocumentId = crate::state::DocumentId(9_700);

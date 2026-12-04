@@ -11,13 +11,15 @@ use std::time::{Duration, Instant, SystemTime};
 use or_io::container::rpf::crypto::ExeFingerprint;
 use or_io::container::{Gta5Keys, KeysCache};
 
-use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::opening_a_ydd::{finish_load, node_at};
-use super::opening_an_awc::three_streams;
-use super::the_files_view_in_the_centre::{accessible, click_with, find, frame, leaf_of, settled};
 use crate::audio::{AudioSink, NullSink};
 use crate::platform::{clipboard, recycle_bin};
 use crate::state::panel_ids as ids;
+use crate::state::tests::support::archives::opened;
+use crate::state::tests::support::audio::three_streams;
+use crate::state::tests::support::files_view::{
+    accessible, click_with, find, frame, leaf_of, settled,
+};
+use crate::state::tests::support::resources::{finish_load, node_at};
 use crate::state::{
     config_root, real_config_root, AppState, DocPayload, DocumentKind, ExtractionResult, Game,
     Prefs,

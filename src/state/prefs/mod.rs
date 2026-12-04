@@ -1022,7 +1022,7 @@ fn test_config_root() -> Option<PathBuf> {
     if let Some(here) = CONFIG_ROOT_HERE.with(|here| here.borrow().clone()) {
         return Some(here);
     }
-    super::test_scratch::root()
+    crate::state::tests::support::scratch::root()
 }
 
 #[cfg(not(test))]
@@ -1045,7 +1045,8 @@ fn prefs_root() -> Option<PathBuf> {
         return Some(here);
     }
     let thread = std::thread::current().id();
-    super::test_scratch::root().map(|scratch| scratch.join(format!("prefs-{thread:?}")))
+    crate::state::tests::support::scratch::root()
+        .map(|scratch| scratch.join(format!("prefs-{thread:?}")))
 }
 
 #[cfg(not(test))]

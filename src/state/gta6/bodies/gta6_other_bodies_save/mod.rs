@@ -48,7 +48,7 @@ mod tests {
 
     use or_io::gta6::other_bodies::Gta6HeightMap;
 
-    use crate::state::opening_an_rpf9_archive::{
+    use crate::state::tests::support::rpf9::{
         row_at, rows, rpf9_head, scanned, settle, written, zlib,
     };
     use crate::state::{AppState, DocPayload, DocumentKind};

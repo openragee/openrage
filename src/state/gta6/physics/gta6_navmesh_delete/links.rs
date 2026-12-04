@@ -170,7 +170,7 @@ mod tests {
     use or_io::gta6::headerless::{read_navmesh, SpecialLink};
 
     use super::*;
-    use crate::state::opening_an_rpf9_archive::navmesh_cell;
+    use crate::state::tests::support::rpf9::navmesh_cell;
 
     fn cell() -> NavMesh {
         read_navmesh(&navmesh_cell()).expect("the cell reads")

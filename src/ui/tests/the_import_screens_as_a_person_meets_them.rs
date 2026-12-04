@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use egui::epaint::ClippedShape;
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_project_screens_on_screen::a_project_shell;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::project_screens::a_project_shell;
+use crate::ui::tests::support::shell::{names, shows, Shell};
 use crate::ui::theme;
 
 /// The two sizes of the window the screens are judged at: the real minimum and a common one.
@@ -19,7 +19,7 @@ const SMALL: (u32, u32) = (1280, 720);
 const LARGE: (u32, u32) = (1600, 900);
 
 fn write(path: &Path, body: &[u8]) -> PathBuf {
-    super::the_project_screens_on_screen::write(path, body)
+    crate::ui::tests::support::project_screens::write(path, body)
 }
 
 /// Every text the frames painted, with the rectangle it fills.

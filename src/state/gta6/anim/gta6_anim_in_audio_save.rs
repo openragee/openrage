@@ -65,8 +65,8 @@ mod tests {
     use or_io::awc::AwcChunkKind;
     use or_io::container::rpf::write_rpf9_resource;
 
-    use crate::state::an_awc_stream_opens_its_animation::{adat, stored_set};
-    use crate::state::opening_an_rpf9_archive::{said, settle};
+    use crate::state::tests::support::audio::{adat, stored_set};
+    use crate::state::tests::support::rpf9::{said, settle};
     use crate::state::{AppState, DocPayload, DocumentId, ToastType};
 
     fn chunk(state: &mut AppState, doc: DocumentId) -> Vec<u8> {

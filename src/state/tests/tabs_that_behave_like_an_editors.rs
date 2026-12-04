@@ -8,11 +8,10 @@ use std::time::{Duration, Instant};
 
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
-use super::nested_archives_survive_a_save::archive;
-use super::opening_a_ydd::{finish_load, node_at};
-use super::two_readers_of_one_archive_across_a_save::install;
 use crate::state::document::{DocumentId, RpfNodeId, TextDocument};
 use crate::state::navigation::Arrival;
+use crate::state::tests::support::archives::{archive, install};
+use crate::state::tests::support::resources::{finish_load, node_at};
 use crate::state::Workspace;
 use crate::state::{AppState, DocPayload, DocumentKind, Prefs};
 use crate::ui::{commands, shortcuts};

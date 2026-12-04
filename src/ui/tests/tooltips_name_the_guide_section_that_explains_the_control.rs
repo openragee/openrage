@@ -1,10 +1,10 @@
 //! A control the Workbench guide explains says which section does in its tooltip, and Shift+F1 with the pointer on it opens the guide there.
 
 use super::super::guide_links::CHECK_ON_THE_PED;
-use super::frames_of_the_shell::Shell;
-use super::the_project_screens_on_screen::{a_project_shell, centre_of};
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
+use crate::ui::tests::support::project_screens::{a_project_shell, centre_of};
+use crate::ui::tests::support::shell::Shell;
 
 /// Shift+F1 pressed with the pointer at `at`.
 fn shift_f1_over(shell: &mut Shell, at: egui::Pos2) {

@@ -244,10 +244,10 @@ mod tests {
 
     #[test]
     fn a_first_entry_of_no_stated_end_opens_and_extracts_as_its_bytes_to_the_next_row() {
-        use crate::state::opening_an_rpf9_archive::{
+        use crate::state::rpf9_scan::{body_path, extracted_body, scan_origin, View};
+        use crate::state::tests::support::rpf9::{
             row_at, rows, rpf9_head, scanned, settle, written, zlib,
         };
-        use crate::state::rpf9_scan::{body_path, extracted_body, scan_origin, View};
         use crate::state::{AppState, DocPayload};
 
         // Bytes no detector starts on: 0xA7 begins a DEFLATE block of the reserved type.
@@ -303,9 +303,7 @@ mod tests {
     fn a_nested_archive_extracts_from_its_header_to_the_end_of_its_names() {
         use std::time::{Duration, Instant};
 
-        use crate::state::opening_an_rpf9_archive::{
-            row_at, rows, rpf9_head, scanned, written, zlib,
-        };
+        use crate::state::tests::support::rpf9::{row_at, rows, rpf9_head, scanned, written, zlib};
         use crate::state::AppState;
 
         const NESTED: u64 = 0x1000;

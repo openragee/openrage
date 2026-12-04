@@ -7,9 +7,7 @@ use or_io::gta6::headerless::{read_drawable, Resource};
 
 use super::*;
 use crate::state::gta6_edit::tests::drawable_body;
-use crate::state::opening_an_rpf9_archive::{
-    row_at, rows, rpf9_head, scanned, settle, written, zlib,
-};
+use crate::state::tests::support::rpf9::{row_at, rows, rpf9_head, scanned, settle, written, zlib};
 use crate::state::DocPayload;
 
 /// Where the body's one shader lies, and its record's length.

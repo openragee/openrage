@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::{a_clothing_shell, names, shows, Shell};
+use crate::ui::tests::support::shell::{a_clothing_shell, names, shows, Shell};
 use crate::ui::theme;
 
 fn until(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {

@@ -6,9 +6,8 @@ use or_io::container::rpf::{read_rpf9_body, Rpf9Sections};
 use or_io::gta6::headerless::read_bound;
 
 use super::*;
-use crate::state::opening_a_gta_vi_body::bound_body;
-use crate::state::opening_an_rpf9_archive::{
-    row_at, rows, rpf9_head, scanned, settle, written, zlib,
+use crate::state::tests::support::rpf9::{
+    bound_body, row_at, rows, rpf9_head, scanned, settle, written, zlib,
 };
 /// The sphere child's centre, and where its record lies in the body.
 const CENTRE: [f32; 3] = [0.25, -0.5, 1.0];

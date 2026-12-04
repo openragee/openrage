@@ -10,8 +10,9 @@ use std::path::Path;
 
 use egui::accesskit::Role;
 
-use super::opening_a_ydd::finish_load;
 use crate::state::prefs::Game;
+use crate::state::tests::support::inspector::{drawn_by, leaf, other_spellings};
+use crate::state::tests::support::resources::finish_load;
 use crate::state::{AppState, CloseAnswer, DocumentId};
 
 const WHAT: &str = "the default inspector of every corpus kind";
@@ -24,37 +25,6 @@ fn drawn(state: &mut AppState) -> Vec<(Role, String)> {
     drawn_by(state, |ui, state| {
         crate::ui::panels::inspector::draw(ui, state)
     })
-}
-
-/// Every text `draw` lays out over three frames: its role and its words.
-pub(in crate::state) fn drawn_by(
-    state: &mut AppState,
-    draw: impl Fn(&mut egui::Ui, &mut AppState),
-) -> Vec<(Role, String)> {
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let mut texts = Vec::new();
-    // egui lays some widgets out only on the second frame.
-    for frame in 0..3 {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(900.0, 8000.0),
-            )),
-            time: Some(f64::from(frame) / 60.0),
-            ..Default::default()
-        };
-        let output = ctx.run_ui(input, |ui| draw(ui, state));
-        if let Some(update) = output.platform_output.accesskit_update {
-            texts = (update.nodes.iter())
-                .filter_map(|(_, node)| {
-                    let text = node.label().or_else(|| node.value())?;
-                    Some((node.role(), text.to_string()))
-                })
-                .collect();
-        }
-    }
-    texts
 }
 
 /// The names of the fields an owned value keeps to itself, in every type `doc`'s format reaches, that no type shows.
@@ -88,15 +58,6 @@ fn internal_names(state: &AppState, doc: DocumentId) -> BTreeSet<String> {
         }
     }
     kept.difference(&shown).cloned().collect()
-}
-
-/// A grid label's own field: `Base > LodGroup > LodDistances [0]` is `LodDistances`.
-pub(in crate::state) fn leaf(label: &str) -> &str {
-    let last = label.rsplit(" > ").next().unwrap_or(label);
-    match last.rsplit_once(" [") {
-        Some((name, index)) if index.ends_with(']') => name,
-        _ => last,
-    }
 }
 
 /// What in `texts` is a vft word, a reference count, an address or a field the owned value keeps to itself.
@@ -169,12 +130,12 @@ fn node_paths(node: &or_editor::Node, at: &or_editor::PackPath) -> Vec<or_editor
 }
 
 fn the_default_inspector_shows_no_internals(shard: usize) {
-    let all = super::viewing_never_edits::one_file_of_every_kind();
+    let all = crate::state::tests::support::corpus::one_file_of_every_kind();
     if all.is_empty() {
         or_test_support::skip_corpus(WHAT, "no file of a kind the app opens is staged");
         return;
     }
-    let files = super::shards::take(all, shard);
+    let files = crate::state::tests::support::shards::take(all, shard);
     if files.is_empty() {
         return;
     }
@@ -201,7 +162,9 @@ fn the_default_inspector_shows_no_internals(shard: usize) {
 }
 
 mod no_vtable_word_count_or_pointer_shows_in_the_default_inspector_of_any_corpus_kind {
-    super::super::shards::shard_tests!(super::the_default_inspector_shows_no_internals);
+    crate::state::tests::support::shards::shard_tests!(
+        super::the_default_inspector_shows_no_internals
+    );
 }
 
 /// The key a dictionary's first entry is selected by, or a drawable's first shader's effect.
@@ -227,28 +190,6 @@ fn a_hash_in(
         }
         _ => None,
     }
-}
-
-/// Each text that writes `hash` another way than `0x` and eight digits: with `#`, `hash_`, bare, unpadded, in lower case or in decimal.
-pub(in crate::state) fn other_spellings(texts: &[(Role, String)], hash: u32) -> Vec<String> {
-    let one = format!("0x{hash:08X}");
-    let others = [
-        format!("{hash:08X}"),
-        format!("{hash:08x}"),
-        format!("{hash:X}"),
-        format!("{hash:x}"),
-        hash.to_string(),
-    ];
-    (texts.iter())
-        .filter(|(role, _)| *role != Role::TextRun)
-        .filter(|(_, text)| {
-            let rest = text.replace(&one, "");
-            rest.split(|c: char| !c.is_ascii_alphanumeric())
-                .map(|word| word.trim_start_matches("0x").trim_start_matches("0X"))
-                .any(|word| others.iter().any(|other| word == other))
-        })
-        .map(|(_, text)| text.clone())
-        .collect()
 }
 
 #[test]

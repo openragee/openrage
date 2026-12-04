@@ -3,72 +3,14 @@
 //! two texts line up side by side; each comparison opens as a tab of its own.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use or_io::meta::{MetaInstance, Value};
 
-use super::opening_a_ydd::node_at;
-use crate::state::compare::{By, Change, Comparison, FieldChange, Found};
+use crate::state::compare::{By, Change, Found};
 use crate::state::jobs::JobKind;
-use crate::state::{AppState, DocPayload, DocumentId, DocumentKind, Prefs, RpfNodeId};
-use crate::ui::commands::{self, Action, Target};
-
-pub(in crate::state) fn state() -> AppState {
-    AppState::from_prefs(Prefs::default())
-}
-
-/// The command `action` on `row` of `doc`, as the row's menu offers it.
-pub(in crate::state) fn command(
-    state: &AppState,
-    action: Action,
-    doc: DocumentId,
-    row: RpfNodeId,
-) -> commands::Command {
-    let target = Target::rows(state, doc, vec![row], false).expect("a row of an open tree");
-    commands::on(state, action, target).expect("a command that acts on a row")
-}
-
-/// Run `action` on `row` of `doc` from its menu, and wait for the comparison it starts.
-pub(in crate::state) fn run(state: &mut AppState, action: Action, doc: DocumentId, row: RpfNodeId) {
-    let command = command(state, action, doc, row);
-    assert_eq!(command.enabled, Ok(()), "{action:?} is not offered");
-    commands::run(state, &egui::Context::default(), &command);
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while state
-        .running_jobs()
-        .iter()
-        .any(|job| job.kind == JobKind::Compare)
-    {
-        assert!(Instant::now() < deadline, "the comparison did not end");
-        state.poll_jobs();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-/// The comparison the active tab shows, and its tab's title.
-pub(in crate::state) fn shown(state: &AppState) -> (Comparison, String) {
-    let doc = state.active_document().expect("a document is active");
-    assert_eq!(
-        doc.kind(),
-        DocumentKind::Compare,
-        "the active tab is not a comparison"
-    );
-    assert!(
-        state.tab_order().contains(&doc.id),
-        "the comparison has no tab"
-    );
-    let DocPayload::Compare(compared) = &doc.payload else {
-        unreachable!("a comparison's payload");
-    };
-    (compared.clone(), state.tab_title(doc))
-}
-
-pub(in crate::state) fn fields(compared: &Comparison) -> (By, Vec<FieldChange>) {
-    match &compared.found {
-        Found::Fields { by, changes, .. } => (*by, changes.clone()),
-        other => panic!("not compared field by field: {other:?}"),
-    }
-}
+use crate::state::tests::support::compare::{command, fields, run, shown, state};
+use crate::state::tests::support::resources::node_at;
+use crate::ui::commands::{self, Action};
 
 /// The field a record goes by, as the comparison matches records: its first hash or text.
 fn key_of(record: &MetaInstance) -> Option<usize> {
@@ -278,7 +220,7 @@ fn a_dictionary() -> Option<(
 }
 
 /// An unencrypted archive holding `files`, written at `path`.
-pub(in crate::state) fn archive(path: &Path, files: &[(&str, &[u8])]) {
+fn archive(path: &Path, files: &[(&str, &[u8])]) {
     use or_io::container::rpf::RpfBuilder;
     let mut builder = RpfBuilder::default();
     for (inner, bytes) in files {

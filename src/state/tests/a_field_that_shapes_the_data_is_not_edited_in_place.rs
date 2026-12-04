@@ -12,9 +12,9 @@ use or_io::desc::{FieldRepr, Pack, PackType};
 use or_io::gta5::formats::Format;
 use or_io::gta5::{gen8::GrcTexture, File as _, PgDictionary};
 
-use super::opening_a_ydd::finish_load;
 use crate::state::document::{DocPayload, Document};
 use crate::state::prefs::Game;
+use crate::state::tests::support::resources::finish_load;
 use crate::state::textures::TextureSource;
 use crate::state::{AppState, CloseAnswer};
 

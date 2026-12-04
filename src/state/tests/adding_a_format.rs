@@ -130,7 +130,7 @@ fn synthetic_summary(payload: &DocPayload, _selection: crate::state::SelectionKe
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Rung {
+enum Rung {
     Detected,
     Named,
     Opens,

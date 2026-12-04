@@ -3641,8 +3641,8 @@ A menu is as wide as its widest row in every language but English
 ## The src/ code-line gate
 
 What the app crate's own suites hold about its size and shape:
-`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs` and `src/state/tests/mod.rs`, each a
-`#[cfg(test)]` module run by `cargo test --bin openrage`.
+`src/repo_tests/shell_budget.rs`, `src/repo_tests/suppressions.rs`, `src/repo_tests/story_imports.rs` and
+`src/state/tests/mod.rs`, each a `#[cfg(test)]` module run by `cargo test --bin openrage`.
 
 ### No file in src/ is over 900 code lines
 
@@ -3711,6 +3711,14 @@ field: it finds a panel's surface, not every field of it.
   has a caller, the panels a plugin that stays loaded adds. A sweep intersects what `cargo check -p openrage --bins` and
   `--tests` report dead, and still misses a field read only through a derived
   `Debug` and a live call graph nobody feeds data into.
+
+### A story test module shares code through support
+
+The app's tests are modules named for what they hold, under `src/state/tests/` and `src/ui/tests/`.
+What two of them share (a builder, a fixture, a driver of real frames) lives in
+`src/state/tests/support/` or `src/ui/tests/support/`, a file for each thing staged. A story module
+is a private `mod` that imports from `support` and from the code under test; nothing in `src/` names
+an item of another story module (`no_story_test_module_is_imported_by_another_module`).
 
 Splits the gate does not require are [R13](../direction/Roadmap.md#r13-step-5-shrink-the-shell)'s.
 

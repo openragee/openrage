@@ -5,63 +5,16 @@
 //! for each scan, edit and build that a case waits on.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use or_project::Module;
 use or_wardrobe::edit::Edit;
 
 use crate::state::front_door::{NewProject, Template};
 use crate::state::workbench::Place;
-use crate::state::{AppState, Prefs};
+use crate::state::AppState;
 
-pub(in crate::state) const C: &str = "mp_m_freemode_01_mp_m_t";
-
-pub(in crate::state) fn write(path: &Path, body: &[u8]) -> PathBuf {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-    path.to_path_buf()
-}
-
-/// A state with nothing open, as `from_prefs` makes one.
-pub(in crate::state) fn bare() -> AppState {
-    let mut state = AppState::from_prefs(Prefs::default());
-    state.documents.clear();
-    state.active_document = None;
-    state
-}
-
-/// A clothing project made the way the template makes it, opened in a state.
-pub(in crate::state) fn opened(dir: &Path) -> (AppState, PathBuf) {
-    let mut draft = NewProject::new(Template::Clothing, dir.to_path_buf());
-    draft.set_name("tshirts".into());
-    let created = draft.create().expect("the template makes a project");
-    let mut state = bare();
-    state.load_project_from(created.file.clone());
-    (state, created.file)
-}
-
-/// Polls the workbench until `done`, which a worker's answer makes true.
-pub(in crate::state) fn until(state: &mut AppState, what: &str, done: impl Fn(&AppState) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        state.poll_workbench();
-        if done(state) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-/// The garments of the content shown, as the last scan read them.
-pub(in crate::state) fn garments(state: &AppState) -> usize {
-    state
-        .wardrobe_pack()
-        .and_then(|p| p.read.as_ref().ok())
-        .map_or(0, |read| read.wardrobe.garments.len())
-}
-
-pub(in crate::state) use super::dropped_files::drop_files;
+use crate::state::tests::support::files_view::drop_files;
+use crate::state::tests::support::wardrobe::{bare, until, C};
 
 /// Every file under `dir` with the bytes it holds, to say that nothing was written there.
 fn held(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {

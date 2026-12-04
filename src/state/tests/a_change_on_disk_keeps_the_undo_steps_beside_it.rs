@@ -1,36 +1,12 @@
 //! A rename, move or delete of a file on disk leaves the history of the install or folder it is
 //! in as it was, so the steps recorded inside its archives still undo.
 
-use std::path::Path;
-
 use or_io::container::rpf::BodyForm;
 
-use super::every_add_lands_where_the_tree_shows_it::opened;
-use super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save};
-use super::opening_a_ydd::node_at;
-use super::undo_from_files_acts_on_what_files_shows::name_of;
-use crate::platform::recycle_bin;
+use crate::state::tests::support::archives::{archive, body, errors, name_of, on_disk, save};
+use crate::state::tests::support::files_view::{a_folder, marked};
+use crate::state::tests::support::resources::node_at;
 use crate::state::{AppState, DocPayload, DocumentId, EditHistory};
-
-/// `files` written under `root/mods` and opened with Open Folder, with `root/bin` this thread's Recycle Bin.
-pub(in crate::state) fn a_folder(root: &Path, files: &[(&str, &[u8])]) -> (AppState, DocumentId) {
-    let mods = root.join("mods");
-    for (path, bytes) in files {
-        let path = mods.join(path);
-        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folders");
-        std::fs::write(&path, bytes).expect("a file");
-    }
-    let bin = root.join("bin");
-    std::fs::create_dir_all(&bin).expect("the bin");
-    recycle_bin::fake::use_bin(&bin);
-    let mut state = AppState::new();
-    let doc = opened(&mut state, &mods);
-    (state, doc)
-}
-
-pub(in crate::state) fn marked(state: &AppState, doc: DocumentId) -> bool {
-    state.document(doc).is_some_and(|d| d.dirty)
-}
 
 #[derive(Debug, Clone, Copy)]
 enum OnDisk {

@@ -12,10 +12,10 @@ use crate::render::meshes::{drawable_parts, Material, MeshUpload};
 use crate::render::viewport::pick::{select_under, Ray};
 use crate::render::viewport::CameraInputs;
 use crate::state::prefs::{load_prefs_from, save_prefs_to, Prefs};
-use crate::state::{AppState, DocPayload, DocumentId, SelectionKey};
+use crate::state::tests::support::viewer::{opened, the_outline_shows};
+use crate::state::{AppState, SelectionKey};
 use crate::ui::commands::Action;
 use crate::ui::shortcuts::{action_for, ShortcutMods};
-use crate::ui::theme;
 
 /// How far from the face it looks at the camera stands, beyond the near plane's 0.05.
 const AWAY: f32 = 0.1;
@@ -24,7 +24,7 @@ const AWAY: f32 = 0.1;
 type Part = ((usize, usize), MeshUpload);
 
 /// The first staged file of `extension` and `target` that `drawn` finds something in.
-pub(in crate::state) fn staged<T>(
+fn staged<T>(
     extension: &str,
     target: &str,
     drawn: impl Fn(&or_io::Asset) -> Option<T>,
@@ -40,7 +40,7 @@ pub(in crate::state) fn staged<T>(
 }
 
 /// What a drawable's first level of detail draws, where that is two geometries or more.
-pub(in crate::state) fn two_or_more(asset: &or_io::Asset) -> Option<Vec<Part>> {
+fn two_or_more(asset: &or_io::Asset) -> Option<Vec<Part>> {
     let parts = match asset {
         or_io::Asset::Drawable(d) => drawable_parts(&d.base, 0, None),
         or_io::Asset::DrawableGen9(d) => drawable_parts(&d.base, 0, None),
@@ -98,7 +98,7 @@ fn a_face_in_sight(parts: &[Part], target: (usize, usize)) -> Option<(Vec3, Vec3
 }
 
 /// The last geometry drawn, and one of its faces in sight.
-pub(in crate::state) fn the_last_in_sight(parts: &[Part]) -> Option<((usize, usize), Vec3, Vec3)> {
+fn the_last_in_sight(parts: &[Part]) -> Option<((usize, usize), Vec3, Vec3)> {
     let target = parts.last()?.0;
     let (centre, normal) = a_face_in_sight(parts, target)?;
     Some((target, centre, normal))
@@ -127,82 +127,6 @@ fn box_centre<T: Material>(
     let slot = or_io::codec::mesh::aabb_slot_of(model.geometries.len(), geometry).expect("a box");
     let b = &model.aabbs[slot];
     (Vec3::new(b.min.x, b.min.y, b.min.z) + Vec3::new(b.max.x, b.max.y, b.max.z)) * 0.5
-}
-
-/// Whether the Outline, drawn too short to show every row unscrolled, shows a row labelled `label`
-/// once it has settled.
-pub(in crate::state) fn the_outline_shows(state: &mut AppState, label: &str) -> bool {
-    the_outline_settles_with(state, |screen, output| {
-        let update = output.platform_output.accesskit_update?;
-        Some(update.nodes.iter().any(|(_, node)| {
-            let centre = node
-                .bounds()
-                .map(|b| egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
-            node.label().is_some_and(|text| text.contains(label))
-                && centre.is_some_and(|at| screen.contains(at))
-        }))
-    })
-}
-
-/// Whether the Outline, settled as above, shows a row labelled `label` in the colour of a selected
-/// row; egui does not tell a screen reader which row of a list is selected.
-pub(in crate::state) fn the_outline_selects(state: &mut AppState, label: &str) -> bool {
-    // The palette it compares with is the process's: a theme test must not flip it between the draw and the read
-    let _serial = crate::ui::theme::serial();
-    /// The colour of the last section of the text `shape` paints that holds `label`, which is the
-    /// row's label after its icon, where the text is on the screen.
-    fn colour_of(shape: &egui::Shape, label: &str, screen: egui::Rect) -> Option<egui::Color32> {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes
-                .iter()
-                .find_map(|shape| colour_of(shape, label, screen)),
-            egui::Shape::Text(text)
-                if text.galley.text().contains(label) && screen.contains(text.pos) =>
-            {
-                text.galley.job.sections.last().map(|s| s.format.color)
-            }
-            _ => None,
-        }
-    }
-    the_outline_settles_with(state, |screen, output| {
-        let colour = (output.shapes.iter()).find_map(|c| colour_of(&c.shape, label, screen));
-        Some(colour == Some(theme::ACCENT_TEXT.get()))
-    })
-}
-
-/// Draws the Outline for forty frames on a screen too short to show every row unscrolled, and
-/// answers what `judge` said of the last frame it judged.
-fn the_outline_settles_with(
-    state: &mut AppState,
-    mut judge: impl FnMut(egui::Rect, egui::FullOutput) -> Option<bool>,
-) -> bool {
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 70.0));
-    let mut shown = false;
-    for frame in 0..40 {
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(f64::from(frame) / 30.0),
-            ..Default::default()
-        };
-        let output = ctx.run_ui(input, |ui| {
-            crate::ui::panels::hierarchy::draw_outline(ui, state)
-        });
-        if let Some(judged) = judge(screen, output) {
-            shown = judged;
-        }
-    }
-    shown
-}
-
-pub(in crate::state) fn opened(
-    path: &std::path::Path,
-    asset: or_io::Asset,
-) -> (AppState, DocumentId) {
-    let mut state = AppState::from_prefs(Prefs::default());
-    let doc = state.insert_document(path.to_path_buf(), DocPayload::Resource(asset), None, None);
-    (state, doc)
 }
 
 #[test]
@@ -267,63 +191,6 @@ fn a_click_selects_the_geometry_under_the_cursor_in_the_outline_f_frames_it_and_
     save_prefs_to(&file, &state.prefs);
     let restarted = AppState::from_prefs(load_prefs_from(&file));
     assert_eq!(restarted.prefs.viewport.shading, ShadingMode::Shaded);
-}
-
-/// Whether the viewport's row of controls, drawn at the default window size, shows `text`.
-pub(in crate::state) fn the_row_shows(state: &mut AppState, text: &str) -> bool {
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    (the_row(&ctx, state, Vec::new()).iter()).any(|(shown, _)| shown.contains(text))
-}
-
-/// One frame of the viewport's row of controls at the default window size, given `events`: what
-/// it shows, and where.
-fn the_row(
-    ctx: &egui::Context,
-    state: &mut AppState,
-    events: Vec<egui::Event>,
-) -> Vec<(String, egui::Pos2)> {
-    let rect = egui::Rect::from_min_size(egui::pos2(300.0, 40.0), egui::vec2(800.0, 500.0));
-    let input = egui::RawInput {
-        events,
-        ..Default::default()
-    };
-    let output = ctx.run_ui(input, |ui| {
-        crate::ui::panels::viewport::drawable_row::draw(ui, rect, rect.top() + 36.0, state)
-    });
-    let nodes = output.platform_output.accesskit_update.map(|u| u.nodes);
-    (nodes.unwrap_or_default().iter())
-        .filter_map(|(_, node)| {
-            let shown = node.value().or(node.label())?;
-            let b = node.bounds()?;
-            let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
-            Some((shown.to_string(), at))
-        })
-        .collect()
-}
-
-/// Click the control the viewport's row labels `label`, as a pointer does; whether there is one.
-pub(in crate::state) fn click_in_the_row(state: &mut AppState, label: &str) -> bool {
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let shown = the_row(&ctx, state, Vec::new());
-    let Some(at) = (shown.into_iter()).find_map(|(text, at)| text.contains(label).then_some(at))
-    else {
-        return false;
-    };
-    let press = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    the_row(
-        &ctx,
-        state,
-        vec![egui::Event::PointerMoved(at), press(true)],
-    );
-    the_row(&ctx, state, vec![press(false)]);
-    true
 }
 
 /// Every rectangle a frame painted or laid a labelled widget out in.
@@ -400,27 +267,4 @@ fn the_overlays_leave_the_axis_gizmo_clear_and_fit_a_narrow_viewport() {
             }
         }
     }
-}
-
-/// How many rows of the Outline, drawn on a screen tall enough to show every one, are labelled `label`.
-pub(in crate::state) fn the_outline_rows_labelled(state: &mut AppState, label: &str) -> usize {
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 4000.0));
-    let mut rows = 0;
-    for frame in 0..6 {
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(f64::from(frame) / 30.0),
-            ..Default::default()
-        };
-        let output = ctx.run_ui(input, |ui| {
-            crate::ui::panels::hierarchy::draw_outline(ui, state)
-        });
-        let nodes = output.platform_output.accesskit_update.map(|u| u.nodes);
-        rows = (nodes.into_iter().flatten())
-            .filter(|(_, node)| node.label().is_some_and(|text| text.contains(label)))
-            .count();
-    }
-    rows
 }

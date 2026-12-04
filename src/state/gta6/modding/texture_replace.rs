@@ -5,7 +5,7 @@
 use or_io::authoring::{FormatChoice, TextureBuildOptions};
 use or_io::codec::texture::{decode_level, RgbaImage};
 
-use crate::state::opening_a_ttpf::{open, pack_of, save_as, written, SIDE};
+use crate::state::tests::support::ttpf::{open, pack_of, save_as, written, SIDE};
 use crate::state::textures::TextureSource;
 use crate::state::{AppState, DocPayload};
 

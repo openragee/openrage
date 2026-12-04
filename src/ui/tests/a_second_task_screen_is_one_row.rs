@@ -6,11 +6,11 @@
 use or_project::{Module, ModuleKind};
 
 use super::super::task_screens::{with_a_second_row, TaskScreen};
-use super::frames_of_the_shell::Shell;
-use super::the_front_door_on_screen::{a_first_launch, a_project};
 use crate::state::front_door::Template;
 use crate::ui::commands::Action;
 use crate::ui::dock::{Tab, Workspace};
+use crate::ui::tests::support::front_door::{a_first_launch, a_project};
+use crate::ui::tests::support::shell::Shell;
 
 const OTHER: &str = "Only widget content is shown in the Animation workspace";
 

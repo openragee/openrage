@@ -4,72 +4,13 @@
 //! Read through AccessKit from whole frames of the shell, with the weapon files this file writes (a document of the shape the game's weapon
 //! metadata has, with names of its own).
 
-use std::path::{Path, PathBuf};
-
-use super::frames_of_the_shell::{key, names, shows, Shell};
-use super::the_front_door_on_screen::{a_project, click_on, waits_for};
-use super::the_project_screens_on_screen::{centre_of, until};
 use crate::state::front_door::cards::read_card;
 use crate::state::front_door::Template;
 use crate::ui::dock::Workspace;
-
-const WEAPONS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<CWeaponInfoBlob>
-  <Infos>
-    <Item>
-      <Infos>
-        <Item type="CWeaponInfo">
-          <Name>WEAPON_TESTPISTOL</Name>
-          <Model>w_pi_testpistol</Model>
-          <Slot>SLOT_PISTOL</Slot>
-          <Group>GROUP_PISTOL</Group>
-          <Damage value="26.0" />
-          <ClipSize value="12" />
-          <AimingInfo ref="PISTOL_AIM" />
-          <AttachPoints>
-            <Item>
-              <AttachBone>WAPClip</AttachBone>
-              <Components>
-                <Item><Name>COMPONENT_TESTPISTOL_CLIP_01</Name><Default value="true" /></Item>
-              </Components>
-            </Item>
-          </AttachPoints>
-        </Item>
-        <Item type="CWeaponInfo">
-          <Name>WEAPON_TESTRIFLE</Name>
-          <Model>w_ar_testrifle</Model>
-          <Group>GROUP_RIFLE</Group>
-          <Damage value="40.0" />
-        </Item>
-      </Infos>
-    </Item>
-  </Infos>
-  <Name>TEST</Name>
-</CWeaponInfoBlob>"#;
-
-pub(super) fn write(path: &Path, body: &[u8]) -> PathBuf {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-    path.to_path_buf()
-}
-
-/// A shell on a weapon pack `arsenal`, which holds the two weapons of `WEAPONS` once the scan has read them.
-pub(super) fn a_weapons_shell(dir: &Path) -> Shell {
-    let file = a_project(dir, "arsenal", Template::Weapons);
-    let mut shell = Shell::new(crate::state::ThemeChoice::Dark);
-    shell.state.load_project_from(file);
-    let dropped = write(&dir.join("drop").join("weapons.meta"), WEAPONS.as_bytes());
-    shell.state.add_weapons(vec![dropped]);
-    shell.state.active_workspace = Workspace::Weapons;
-    shell.settled();
-    until(&mut shell, "the weapons", |s| {
-        s.state
-            .weapons_pack()
-            .and_then(|p| p.read.as_ref().ok())
-            .is_some_and(|read| read.model.weapons.len() == 2)
-    });
-    shell
-}
+use crate::ui::tests::support::front_door::{a_project, click_on, waits_for};
+use crate::ui::tests::support::project_screens::{centre_of, until};
+use crate::ui::tests::support::shell::{key, names, shows, Shell};
+use crate::ui::tests::support::task_screens::{a_weapons_shell, write, WEAPONS};
 
 #[test]
 fn a_weapon_pack_opens_on_the_weapons_screen_and_shows_in_content_the_strip_and_the_start_page_through_the_table(

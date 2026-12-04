@@ -3,68 +3,23 @@
 //!
 //! Read through AccessKit from whole frames of the shell, and clicked where the names are.
 
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::frames_of_the_shell::{names, shows, Shell};
 use crate::platform::file_dialogs;
-use crate::state::front_door::{NewProject, Template};
+use crate::state::front_door::Template;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
-
-/// A shell with nothing open: the start page is what a first launch shows.
-pub(super) fn a_first_launch() -> Shell {
-    let mut shell = Shell::new(ThemeChoice::Dark);
-    shell.state.documents.clear();
-    shell.state.active_document = None;
-    shell.state.active_workspace = Workspace::Browse;
-    shell.settled();
-    shell
-}
-
-/// Draw frames until `text` is on screen; the cards of the start page are read on a worker.
-pub(super) fn waits_for(shell: &mut Shell, text: &str) {
-    let until = Instant::now() + Duration::from_secs(30);
-    while !shows(shell, text) {
-        assert!(
-            Instant::now() < until,
-            "`{text}` never came on screen: {:?}",
-            names(shell)
-        );
-        std::thread::sleep(Duration::from_millis(10));
-        shell.draw(Vec::new());
-    }
-}
+use crate::ui::tests::support::front_door::{a_first_launch, a_project, click_on, waits_for};
+use crate::ui::tests::support::shell::{names, shows, Shell};
 
 /// Draw frames until the project the dialog is making on a worker has opened.
-pub(super) fn until_the_project_opens(shell: &mut Shell) {
+fn until_the_project_opens(shell: &mut Shell) {
     let until = Instant::now() + Duration::from_secs(30);
     while shell.state.project_path.is_none() {
         assert!(Instant::now() < until, "the project was never made");
         std::thread::sleep(Duration::from_millis(5));
         shell.draw(Vec::new());
     }
-}
-
-/// Click the widget named exactly `name`, or with `name` in its name when none is named so.
-pub(super) fn click_on(shell: &mut Shell, name: &str) {
-    let widget = shell
-        .described
-        .iter()
-        .find(|w| w.name.as_deref() == Some(name))
-        .or_else(|| {
-            (shell.described.iter()).find(|w| w.name.as_deref().is_some_and(|n| n.contains(name)))
-        })
-        .unwrap_or_else(|| panic!("nothing is named `{name}`: {:?}", names(shell)));
-    let at = widget.bounds.center();
-    shell.click(at);
-    shell.settled();
-}
-
-pub(super) fn a_project(dir: &Path, name: &str, template: Template) -> PathBuf {
-    let mut draft = NewProject::new(template, dir.to_path_buf());
-    draft.set_name(name.to_string());
-    draft.create().expect("a project").file
 }
 
 #[test]

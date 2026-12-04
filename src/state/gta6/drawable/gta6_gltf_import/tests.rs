@@ -7,7 +7,7 @@ use or_io::gta6::headerless::{Geometry, Resource};
 
 use super::*;
 use crate::state::gltf::{Asked, Model as GltfModel};
-use crate::state::opening_an_rpf9_archive::settle;
+use crate::state::tests::support::rpf9::settle;
 
 const V: u64 = 0x5000_0000;
 const P: u64 = 0x6000_0000;

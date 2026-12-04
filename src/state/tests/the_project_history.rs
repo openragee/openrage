@@ -4,76 +4,26 @@
 //! ⚠ Built with `AppState::from_prefs` and a project in a scratch folder: no install, no keys, and a
 //! worker for each scan and import that a case waits on.
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::Duration;
 
 use or_source::asset::folder_name;
 use or_source::textures;
 use serde_json::Value;
 
-use super::importing_game_files_from_the_app::{imported, ytd};
-use crate::state::front_door::{NewProject, Template};
 use crate::state::project::ProjectDocument;
+use crate::state::tests::support::imports::{imported, ytd};
+use crate::state::tests::support::project_history::{
+    a_project, builds, members, open, script, until, write,
+};
+use crate::state::AppState;
 use crate::state::Workspace;
-use crate::state::{AppState, Prefs};
 use crate::ui::commands::{self, Action};
 
-pub(in crate::state) fn write(path: &Path, body: &[u8]) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-}
-
-pub(in crate::state) fn until(state: &mut AppState, what: &str, done: impl Fn(&AppState) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        state.poll_workbench();
-        if done(state) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-/// The Files project `harbor` in `dir`, opened in a state, and its project file.
-pub(in crate::state) fn a_project(dir: &Path) -> (AppState, PathBuf) {
-    let mut draft = NewProject::new(Template::Files, dir.to_path_buf());
-    draft.set_name("harbor".into());
-    let file = draft.create().expect("a project").file;
-    (open(&file), file)
-}
-
-pub(in crate::state) fn open(file: &Path) -> AppState {
-    let mut state = AppState::from_prefs(Prefs::default());
-    state.documents.clear();
-    state.active_document = None;
-    state.load_project_from(file.to_path_buf());
-    until(&mut state, "the first scan", |s| s.workbench.is_scanned());
-    state
-}
-
 /// Save the project where it is and read the file back.
-pub(in crate::state) fn saved(state: &mut AppState, file: &Path) -> Vec<u8> {
+fn saved(state: &mut AppState, file: &Path) -> Vec<u8> {
     assert!(state.save_active_project(|_| None));
     std::fs::read(file).expect("the project file")
-}
-
-pub(in crate::state) fn script(folder: &Path, name: &str) -> PathBuf {
-    let path = folder.join(name);
-    write(&path, name.as_bytes());
-    path
-}
-
-pub(in crate::state) fn members(state: &AppState) -> Vec<String> {
-    (state.project_carried.members.iter())
-        .map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned())
-        .collect()
-}
-
-pub(in crate::state) fn builds(state: &AppState) -> Vec<String> {
-    (state.project_carried.container.outputs.iter())
-        .map(|o| o.id.clone())
-        .collect()
 }
 
 #[test]

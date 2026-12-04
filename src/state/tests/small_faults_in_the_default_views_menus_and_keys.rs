@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 
 use egui::{PointerButton, Rect};
 
-use super::nothing_draws_over_what_it_belongs_to::{app_context, input, widgets, window};
-use super::opening_a_ydd::finish_load;
-use super::the_files_view_in_the_centre::{
+use crate::state::panel_ids as ids;
+use crate::state::tests::support::files_view::{
     accessible, browsing, click, click_with, find, frame, leaf_of, run, settled,
 };
-use super::the_inspector_leads_with_a_summary::drawn_by;
-use crate::state::panel_ids as ids;
+use crate::state::tests::support::inspector::drawn_by;
+use crate::state::tests::support::layout::{app_context, input, widgets, window};
+use crate::state::tests::support::resources::finish_load;
 use crate::state::{AppState, DocumentId, Prefs};
 
 /// `name`'s row in the Files tree, which has its icon before the name, right-clicked, and the menu it opens.
@@ -128,7 +128,7 @@ fn delete_pressed_with_several_rows_selected_says_why_nothing_was_deleted() {
     crate::ui::dock_commands::reveal(state.workspace_docks.get_mut(ws), ids::FILES);
     state.selection.select(
         doc,
-        crate::state::SelectionKey::ArchiveNode(super::the_files_view_in_the_centre::node(
+        crate::state::SelectionKey::ArchiveNode(crate::state::tests::support::files_view::node(
             &state,
             doc,
             "notes.txt",
@@ -136,7 +136,7 @@ fn delete_pressed_with_several_rows_selected_says_why_nothing_was_deleted() {
     );
     state.selection.toggle(
         doc,
-        crate::state::SelectionKey::ArchiveNode(super::the_files_view_in_the_centre::node(
+        crate::state::SelectionKey::ArchiveNode(crate::state::tests::support::files_view::node(
             &state, doc, "big.bin",
         )),
     );
@@ -321,7 +321,7 @@ fn a_tab_menu_closes_when_a_load_leaves_the_document_it_belonged_to() {
 
 /// A Legacy drawable of no corpus holding one model, active.
 fn a_drawable_of_one_model(state: &mut AppState) -> DocumentId {
-    let doc = super::every_edit_undoes::drawable(state, "probe.ydr");
+    let doc = crate::state::tests::support::resources::drawable(state, "probe.ydr");
     let document = state.document_mut(doc).expect("open");
     let drawable = crate::state::drawable_mut(&mut document.payload, 0).expect("a Legacy drawable");
     drawable.lod_group.lods[0].models.push(Box::new(

@@ -10,96 +10,27 @@ use std::time::{Duration, Instant};
 use or_editor::MAX_ELEMENTS;
 use or_io::container::{Gta5Keys, Gta5RetailCryptoProvider, RpfCryptoProvider};
 use or_io::decl::Gen8;
-use or_io::gta5::bounds::build::{self, BoundMesh};
-use or_io::gta5::bounds::{PhBoundAny, PhMaterialMgrId};
+use or_io::gta5::bounds::build::{self};
+use or_io::gta5::bounds::PhBoundAny;
 use or_io::gta5::gen8::GrcTexture;
 use or_io::gta5::{
     AtMap, AtMapEntry, CrAnimDictionary, CrAnimation, CrBlockStream, CrClipDictionary, File as _,
-    GrmModel, GrmShaderGroup, GtaDrawable, PgDictionary, RmcLod,
+    GrmShaderGroup, GtaDrawable, PgDictionary,
 };
 use or_test_support::{skip_install, GAME_ROOT_ENV};
 
-use super::comparing_two_files::{command, fields, run, shown, state};
-use super::defragmenting_an_archive::{fragmented, settle};
-use super::nested_archives_survive_a_save::archive as archive_bytes;
-use super::opening_a_ydd::{node_at, with_keys};
-use super::what_a_comparison_still_missed::install_roots;
 use crate::state::compare::{By, Change, Comparison};
 use crate::state::document_io::serialize_archive_records;
 use crate::state::jobs::JobKind;
 use crate::state::prefs::RpfOutputMode;
+use crate::state::tests::support::archives::{archive as archive_bytes, fragmented, settle};
+use crate::state::tests::support::compare::{
+    command, compare_files, drawable, fields, install_roots, quad_mesh, row, rows, run, saved,
+    shown, state, with_models, write, Row,
+};
+use crate::state::tests::support::resources::{node_at, with_keys};
 use crate::state::{AppState, DocPayload, DocumentKind};
 use crate::ui::commands::Action;
-
-/// A changed field as the tab lists it: where, which field, how, and both values.
-pub(in crate::state) type Row = (String, String, Change, String, String);
-
-pub(in crate::state) fn row(
-    record: &str,
-    field: &str,
-    change: Change,
-    left: &str,
-    right: &str,
-) -> Row {
-    let text = |s: &str| s.to_string();
-    (text(record), text(field), change, text(left), text(right))
-}
-
-pub(in crate::state) fn rows(comparison: &Comparison) -> Vec<Row> {
-    let (_, changes) = fields(comparison);
-    (changes.into_iter())
-        .map(|c| (c.record, c.field, c.change, c.left, c.right))
-        .collect()
-}
-
-/// `a` and `b`, files of a scratch folder, compared from their rows' menus: the tab that opens.
-pub(in crate::state) fn compare_files(a: (&str, &[u8]), b: (&str, &[u8])) -> (Comparison, String) {
-    let dir = tempfile::tempdir().expect("a scratch folder");
-    std::fs::write(dir.path().join(a.0), a.1).expect("the first file");
-    std::fs::write(dir.path().join(b.0), b.1).expect("the second file");
-    let mut state = state();
-    state.open_folder(dir.path().to_path_buf());
-    let folder = state.active_document.expect("the folder opens");
-    let (left, right) = (
-        node_at(&mut state, folder, a.0),
-        node_at(&mut state, folder, b.0),
-    );
-    run(&mut state, Action::SelectForCompare, folder, left);
-    run(&mut state, Action::CompareWithSelected, folder, right);
-    shown(&state)
-}
-
-pub(in crate::state) fn drawable(name: &str, distance: f32, radius: f32) -> GtaDrawable<Gen8> {
-    let mut d = GtaDrawable::<Gen8>::default();
-    d.base.name = name.to_string();
-    d.base.lod_group.lod_distances[0] = distance;
-    d.base.lod_group.bounds_sphere.center_and_radius.w = radius;
-    d
-}
-
-pub(in crate::state) fn saved(d: &GtaDrawable<Gen8>) -> Vec<u8> {
-    d.to_bytes().expect("a drawable saves")
-}
-
-/// A drawable whose first level of detail holds one model for each of `flags`.
-pub(in crate::state) fn with_models(flags: &[u8]) -> Vec<u8> {
-    let models = (flags.iter())
-        .map(|&flags| {
-            let model = GrmModel::<Gen8> {
-                flags,
-                ..Default::default()
-            };
-            Box::new(model)
-        })
-        .collect();
-    let mut d = GtaDrawable::<Gen8>::default();
-    d.base.lod_group.lods[0] = RmcLod {
-        models,
-        ..Default::default()
-    }
-    .into();
-    saved(&d)
-}
 
 #[test]
 fn two_drawables_compared_from_their_declared_fields_differ_in_each_changed_field_with_both_values()
@@ -310,23 +241,6 @@ fn a_blob_that_changes_length_is_one_row_and_not_also_a_row_for_its_run() {
             "{left:?} -> {right:?}"
         );
     }
-}
-
-/// A quad whose two triangles are of the materials `surface` names, the second being `last`.
-pub(in crate::state) fn quad_mesh(surface: [u8; 2], last: [u16; 3]) -> BoundMesh {
-    let corner = |x: f32, y: f32| [x, y, 0.0];
-    let mut mesh = BoundMesh::new(
-        vec![
-            corner(0.0, 0.0),
-            corner(1.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 1.0),
-        ],
-        vec![[0, 1, 2], last],
-    );
-    mesh.materials = vec![PhMaterialMgrId::default(); 2];
-    mesh.triangle_materials = surface.to_vec();
-    mesh
 }
 
 /// A `.ybn` of one geometry over [`quad_mesh`], whose header states `flags`.
@@ -594,12 +508,6 @@ fn a_comparison_waits_for_a_defragment_of_an_archive_it_reads() {
     run(&mut state, Action::CompareWithSelected, folder, a);
     let (compared, _) = shown(&state);
     assert_eq!(compared.summary(), "by entry, 4 differences");
-}
-
-/// An unencrypted archive written at `path`, with the folders above it.
-fn write(path: &std::path::Path, files: &[(&str, &[u8])]) {
-    std::fs::create_dir_all(path.parent().expect("a folder")).expect("its folder");
-    std::fs::write(path, archive_bytes(files)).expect("the archive");
 }
 
 #[test]

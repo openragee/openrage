@@ -3,11 +3,11 @@
 
 use or_project::OutputKind;
 
-use super::frames_of_the_shell::{names, shows};
-use super::the_project_screens_on_screen::a_project_shell;
 use crate::state::ThemeChoice;
 use crate::ui::dock::Workspace;
 use crate::ui::panels::registry::ids;
+use crate::ui::tests::support::project_screens::a_project_shell;
+use crate::ui::tests::support::shell::{names, shows};
 use crate::ui::theme;
 
 #[test]
@@ -24,7 +24,7 @@ fn a_click_on_a_step_of_the_history_goes_back_to_it_and_a_click_on_a_later_one_g
         .workspace_docks
         .reveal(Workspace::Project, ids::HISTORY);
     shell.settled();
-    let builds = |shell: &super::frames_of_the_shell::Shell| {
+    let builds = |shell: &crate::ui::tests::support::shell::Shell| {
         shell.state.project_carried.container.outputs.len()
     };
     let with = builds(&shell);
@@ -54,7 +54,7 @@ fn a_click_on_a_step_of_the_history_goes_back_to_it_and_a_click_on_a_later_one_g
     assert_eq!(builds(&shell), with, "and forward again");
 }
 
-fn click_on(shell: &mut super::frames_of_the_shell::Shell, name: &str) {
+fn click_on(shell: &mut crate::ui::tests::support::shell::Shell, name: &str) {
     let widget = (shell.described.iter())
         .find(|w| w.name.as_deref() == Some(name))
         .unwrap_or_else(|| panic!("nothing is named `{name}`: {:?}", names(shell)));

@@ -4,7 +4,7 @@
 use or_io::desc::ScalarValue;
 use or_test_support::skip_corpus;
 
-use super::an_edit_stays_where_it_was_made::{
+use crate::state::tests::support::inspector::{
     drawable_with_a_material, grid_row, open, texts, Inspector,
 };
 use crate::state::{AppState, DocPayload, DocumentId, SelectionKey};

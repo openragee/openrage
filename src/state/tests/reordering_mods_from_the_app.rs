@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use super::nested_archives_survive_a_save::errors;
 use crate::state::mod_manager::PendingModMove;
 use crate::state::prefs::{load_prefs_from, save_prefs_to};
+use crate::state::tests::support::archives::errors;
 use crate::state::{AppState, EditMode, Game};
 
 const SHARED: &str = "x64a.rpf/levels/gta5/props.ydr";

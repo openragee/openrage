@@ -11,19 +11,20 @@ use or_io::desc::{FieldRepr, Image, Pack};
 use or_io::gta5::bounds::build;
 use or_io::gta5::bounds::PhBoundAny;
 use or_io::gta5::{File as _, GrmGeometry, GrmModel, GtaDrawable, RmcLod, SpdAABB};
-use or_test_support::{game_roots, skip_corpus, Corpus};
+use or_test_support::{skip_corpus, Corpus};
 use or_title::game::Game;
-use or_title::install::discovery::{discover_installs, DiscoveredInstall, DiscoverySource};
+use or_title::install::discovery::{DiscoveredInstall, DiscoverySource};
 
-use super::comparing_every_resource_and_archive::{compare_files, quad_mesh, row, rows, saved};
-use super::comparing_two_files::{command, run, shown, state};
-use super::defragmenting_an_archive::{fragmented, settle};
-use super::nested_archives_survive_a_save::archive as archive_bytes;
-use super::opening_a_ydd::node_at;
 use crate::render::bound_meshes::shapes::composite;
 use crate::state::compare::Change;
 use crate::state::jobs::JobKind;
 use crate::state::prefs::EditMode;
+use crate::state::tests::support::archives::{archive as archive_bytes, fragmented, settle};
+use crate::state::tests::support::compare::{
+    command, compare_files, install_roots_told_else_found, quad_mesh, row, rows, run, saved, shown,
+    state,
+};
+use crate::state::tests::support::resources::node_at;
 use crate::state::{document_io, DocumentKind, RetailEditDecision};
 use crate::ui::commands::Action;
 
@@ -128,7 +129,7 @@ fn a_difference_in_the_last_part_of_a_bound_nested_past_the_outlines_limit_is_fo
 
 #[test]
 fn two_archives_holding_a_changed_resource_find_the_fields_that_changed_inside_it() {
-    use super::comparing_every_resource_and_archive::drawable;
+    use crate::state::tests::support::compare::drawable;
     let same = saved(&drawable("same", 1.0, 1.0));
     let one = |name: &str, distance: f32| saved(&drawable(name, distance, 2.0));
     let left = archive_bytes(&[
@@ -181,7 +182,7 @@ fn an_archive_whose_changed_resource_was_not_read_whole_says_so() {
     let wrap = |flags: &[u8]| {
         archive_bytes(&[(
             "models/long.ydr",
-            &super::comparing_every_resource_and_archive::with_models(flags),
+            &crate::state::tests::support::compare::with_models(flags),
         )])
     };
     let (compared, _) = compare_files(("a.rpf", &wrap(&run)), ("b.rpf", &wrap(&edited)));
@@ -499,27 +500,6 @@ fn no_staged_file_holds_an_untyped_trailing_run_in_the_physical_segment() {
         "no untyped trailing run was seen: the measure reads nothing"
     );
     assert_eq!(physical, 0, "{where_:?}");
-}
-
-/// The install roots a test reads: those `told` names, else those `found` says the app finds.
-pub(in crate::state) fn install_roots_told_else_found(
-    told: Vec<PathBuf>,
-    found: impl FnOnce() -> Vec<DiscoveredInstall>,
-) -> Vec<PathBuf> {
-    if !told.is_empty() {
-        return told;
-    }
-    let gta5 = |install: &DiscoveredInstall| {
-        install.game == Game::GtaVLegacy || install.game == Game::GtaVEnhanced
-    };
-    (found().into_iter().filter(gta5))
-        .map(|install| install.install_dir)
-        .collect()
-}
-
-/// The installs an install-gated test reads, `OPENRAGE_GAME_ROOT` or none named and then the app's own discovery.
-pub(in crate::state) fn install_roots() -> Vec<PathBuf> {
-    install_roots_told_else_found(game_roots(), discover_installs)
 }
 
 #[test]

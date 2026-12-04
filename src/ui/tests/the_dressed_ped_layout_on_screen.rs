@@ -3,9 +3,9 @@
 //!
 //! ⚠ Read through AccessKit from whole frames of the shell, where each widget was drawn.
 
-use super::frames_of_the_shell::{names, shows, Shell};
-use super::the_wardrobe_operations_on_screen::{a_shell_with_two_jackets, click_on, until};
 use crate::state::workbench::AlternatesEdit;
+use crate::ui::tests::support::shell::{names, shows, Shell};
+use crate::ui::tests::support::wardrobe::{a_shell_with_two_jackets, click_on, until};
 use crate::ui::theme;
 
 /// The smallest window the editor allows, in points.

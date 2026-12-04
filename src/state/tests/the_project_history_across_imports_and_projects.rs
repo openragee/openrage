@@ -8,9 +8,11 @@ use std::path::{Path, PathBuf};
 use or_source::asset::folder_name;
 use or_source::textures;
 
-use super::importing_game_files_from_the_app::ytd;
-use super::the_project_history::{a_project, builds, members, open, script, until, write};
 use crate::state::project::ProjectDocument;
+use crate::state::tests::support::imports::ytd;
+use crate::state::tests::support::project_history::{
+    a_project, builds, members, open, script, until, write,
+};
 use crate::state::AppState;
 
 /// The source `name.ytd` becomes in the project of `folder`.

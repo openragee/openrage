@@ -9,11 +9,11 @@ use or_io::gta6::hash::name_hash64;
 use or_io::meta::Value;
 
 use super::*;
-use crate::state::opening_an_rpf9_archive::said;
 use crate::state::rpf9_scan::{body_path, View};
 use crate::state::rpf_archive_open::tree_verbs::tests::{
     rbm_section, source, synthetic_keys, table_form_pso, PSO, RESOURCE,
 };
+use crate::state::tests::support::rpf9::said;
 use crate::state::{MetaDocument, ToastType};
 
 /// The mount of `bytes` and the start of its entry `name`.

@@ -7,10 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::the_map_screen_holds_a_session::{
+use crate::state::tests::support::maps::{
     differing, folder, harbour, move_to, said, save, sources, HARBOUR,
 };
-use super::the_wardrobe_workspace::until;
+use crate::state::tests::support::wardrobe::until;
 use crate::state::workbench::{ConcernKind, Place, Question, Severity};
 use crate::state::Workspace;
 use crate::state::{AppState, ToastType};

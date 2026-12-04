@@ -1,47 +1,14 @@
 //! A save leaves nothing else reading the archive it replaced at the old
 //! file's offsets: neither a file moved out of it nor an extraction from it.
 
-use std::path::Path;
-
 use or_io::container::rpf::BodyForm;
 
-use super::nested_archives_survive_a_save::{archive, body, errors, on_disk, save, EDITED};
-use super::nothing_extracts_into_an_install::run_to_completion;
-use super::opening_a_ydd::{finish_load, node_at};
-use crate::state::document::{DocumentId, RpfNodeId, TextDocument};
 use crate::state::extract_job::{ExtractStart, TypeFilter};
-use crate::state::save_destination::SaveDestination;
-use crate::state::{AppState, DocPayload, DocumentKind};
-
-/// `archives` written into `root`, opened as an install's tree.
-pub(in crate::state) fn install(
-    root: &Path,
-    archives: &[(&str, Vec<u8>)],
-) -> (AppState, DocumentId) {
-    for (name, bytes) in archives {
-        std::fs::write(root.join(name), bytes).expect("the archive is written");
-    }
-    let mut state = AppState::new();
-    state.open_game_root(root.to_path_buf());
-    let tree = state
-        .documents
-        .iter()
-        .find(|d| d.kind() == DocumentKind::GameRoot)
-        .expect("the install's tree")
-        .id;
-    (state, tree)
-}
-
-/// `entry` edited in its tab and saved back into its archive, which saves that archive alone.
-pub(in crate::state) fn save_alone(state: &mut AppState, tree: DocumentId, entry: RpfNodeId) {
-    state.open_rpf_entry(tree, entry);
-    let tab = finish_load(state).expect("the entry opens");
-    let edited = state.document_mut(tab).expect("the entry's tab");
-    edited.payload = DocPayload::Text(TextDocument::decode(EDITED));
-    edited.mark_edited();
-    assert!(state.save_active_document());
-    state.choose_save_destination(SaveDestination::Archive);
-}
+use crate::state::tests::support::archives::{
+    archive, body, errors, install, on_disk, save, save_alone, EDITED,
+};
+use crate::state::tests::support::extraction::run_to_completion;
+use crate::state::tests::support::resources::node_at;
 
 /// ⚠ `moved.bin` is read by nothing before the saves, so no read cache holds
 /// it, and once `a.rpf` is written without it, the entry it was listed at is

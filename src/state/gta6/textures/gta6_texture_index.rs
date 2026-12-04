@@ -436,7 +436,7 @@ fn dictionary_textures(
 fn unheld_material_keys(
     state: &AppState,
     doc: &Document,
-    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    beside: Option<&[or_renderer::gta6::overrides::Part]>,
 ) -> Vec<u64> {
     let DocPayload::Gta6Drawable(resource) = &doc.payload else {
         return Vec::new();
@@ -475,7 +475,7 @@ impl AppState {
     /// drawable.
     pub(crate) fn try_open_texture_pack_with(
         &mut self,
-        beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+        beside: Option<&[or_renderer::gta6::overrides::Part]>,
     ) -> bool {
         let opened = self.take_opened_texture_packs();
         self.ask_for_texture_packs(beside);
@@ -493,7 +493,7 @@ impl AppState {
     /// nothing open holds.
     pub(crate) fn wants_texture_packs(
         &self,
-        beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+        beside: Option<&[or_renderer::gta6::overrides::Part]>,
     ) -> bool {
         (self.active_document())
             .is_some_and(|doc| !unheld_material_keys(self, doc, beside).is_empty())
@@ -540,7 +540,7 @@ impl AppState {
     }
 
     /// Have workers open the packs the active drawable's missing maps are in, each once.
-    fn ask_for_texture_packs(&mut self, beside: Option<&[crate::state::gta6_weapon_parts::Part]>) {
+    fn ask_for_texture_packs(&mut self, beside: Option<&[or_renderer::gta6::overrides::Part]>) {
         // A drawable that asked and closed reopens under another id, so its folder is walked again.
         let (documents, asked) = (&self.documents, self.gta6_finders.texture_packs.asked.len());
         (self.gta6_finders.texture_packs.asked)

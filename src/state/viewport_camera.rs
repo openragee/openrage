@@ -48,7 +48,7 @@ impl AppState {
     pub(crate) fn step_viewport_camera_with(
         &mut self,
         inputs: CameraInputs,
-        framed_beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+        framed_beside: Option<&[or_renderer::gta6::overrides::Part]>,
     ) -> &OrbitCamera {
         // The Wardrobe dresses a ped that is no document, with a camera of its own.
         if self.active_workspace == crate::state::Workspace::Wardrobe {

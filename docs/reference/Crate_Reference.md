@@ -2531,6 +2531,19 @@ surface draws as Material with that reason. The app opens a card two backends
 hold under Vulkan with no code of its own: an instance ranks adapters by their
 kind and lists Vulkan's first.
 
+`gta6` is what a host hands the renderer of a GTA VI model its own programs draw.
+`gta6::meshlets` makes a drawable's geometries into surfaces with what fills each
+binding (`meshlets_of`, from the `Sources` a host gives it): the record of a layered
+material (`layers`), a vehicle's paint (`paint`), a ped's component and skin (`ped`),
+a terrain tile (`terrain`), the records of instances (`instances`) and the pose a ped
+is skinned by (`ped_pose`). `hair` makes guide strands into ribbons, `frame_light` and
+`trace` hold across frames where the game's lighting passes and the traced sun's mask
+stand, and `maps` is the pool a map is decoded on. None of it knows a document or
+where an install lies: the app finds what the active document shows, reads a ped's
+skeleton, clip and hair from the install's archives and names the archive whose effect
+container `frame_light` reads its programs from (`src/render/gta6_meshlets.rs` and the
+files beside it), and words what a person reads of where a pass stands.
+
 ### An entity drawn as the game draws it, and a world in the frame
 
 [R74d](../direction/Roadmap.md#r74d-an-entity-drawn-as-the-game-draws-it) and [R74e](../direction/Roadmap.md#r74e-the-gta-v-world-g-buffer-and-shadows-by-the-programs-of-the-game) draw the GTA V Legacy world in Shaded by the game's own programs, fed and not altered: one indexed draw for each mesh of each entity in each view of the frame, by the technique the game's rule gives its material. Their modules:
@@ -2823,7 +2836,7 @@ values and the canonical writer.
 
 `src/main.rs` runs `app::run()`, or the headless self-check with
 `--self-check`; `src/app/` drives the editor and the settings window over one
-`SharedGpu`, `src/render/` bridges the scene to `or-renderer` (and `src/render/game_scene/mod.rs` makes the open drawable the surfaces Shaded mode draws, and `src/render/dressed.rs` holds what the Wardrobe hands the viewport to draw for a ped that is no document),
+`SharedGpu`, `src/render/` bridges the scene to `or-renderer` (and `src/render/game_scene/mod.rs` makes the open drawable the surfaces Shaded mode draws, and `src/render/dressed.rs` holds what the Wardrobe hands the viewport to draw for a ped that is no document, and `src/render/gta6_meshlets.rs` finds what the active GTA VI document shows for the renderer's `gta6` to make into surfaces),
 `src/platform/` holds file dialogs, drag and drop, file associations, the
 Recycle Bin, the clipboard's file list and the probe for the libraries the app
 loads on Linux,

@@ -14,14 +14,14 @@ use or_io::container::rpf::{
     rpf9_scan::Rpf9BodyReader, seal_rpf9_scan, unseal_rpf9_scan, Rpf9BodyKind, Rpf9Content,
 };
 use or_io::gta6::hash::name_hash64;
-use or_io::gta6::texture_names::stem;
-use or_io::hash::string_hash_str;
 use or_io::meta::{MetaInstance, Value};
 
-use crate::render::gta6_layers::{Definition, Layered, Material, Row, Rows, TextureRow, LAYERS};
 use crate::state::gta6_texture_index::{put, stat, stated};
 use crate::state::rpf9_kept::word;
 use crate::state::rpf9_scan::{Ended, Row as ScanRow, Rpf9ScanDocument};
+use or_renderer::gta6::layers::{
+    Definition, Index, Layered, Material, Row, Rows, TextureRow, LAYERS,
+};
 
 /// The version of what this file keeps of an index: a change to it takes another.
 const VERSION: u64 = 1;
@@ -55,25 +55,6 @@ const LAYER: u32 = 0xAADE_B53E;
 /// A weapon part's model, by the hash of its name, and its material's key.
 const PART_MODEL: u32 = 0x873E_F899;
 const PART_MATERIAL: u32 = 0x72F5_E33E;
-
-/// What the worker found: the materials file's maps, and each weapon part's material by the
-/// hash of the part's model name.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct Index {
-    pub layered: Layered,
-    pub parts: BTreeMap<u32, u32>,
-}
-
-impl Index {
-    /// The material the weapon part named `name` wears, at whatever level of detail.
-    pub(crate) fn material_of(&self, name: &str) -> Option<&Material> {
-        let name = stem(name);
-        let base = ["_hi", "_mid"].iter().find_map(|l| name.strip_suffix(l));
-        let mut key = [Some(name.as_str()), base].into_iter().flatten();
-        let key = key.find_map(|name| self.parts.get(&string_hash_str(name)))?;
-        self.layered.materials.get(key)
-    }
-}
 
 /// The member of `instance` its schema names by `hash`.
 // ⚠ By the hash and by any name that hashes to it, case kept: a member's name is its hash only until a
@@ -400,7 +381,7 @@ pub(crate) fn worn_as(
 /// index that serves it is read; none for a drawable that wears no layered material.
 pub(in crate::state) fn tile_keys(
     state: &crate::state::AppState,
-    beside: Option<&[crate::state::gta6_weapon_parts::Part]>,
+    beside: Option<&[or_renderer::gta6::overrides::Part]>,
 ) -> Vec<u64> {
     // Each drawable the view draws wears its own: a weapon's parts in place of the weapon.
     let mut keys = Vec::new();

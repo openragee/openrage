@@ -120,7 +120,7 @@ pub(crate) struct Gta6MeshletState {
     pub(super) pipelines: or_renderer::game_shaders::meshlets::MeshletPipelines,
     /// The active GTA VI drawable while a worker still builds a pass of its own programs: asked
     /// for again each frame, and the surfaces of that pass drawn as Material until then.
-    pub(super) building: Option<crate::render::gta6_meshlets::Meshlets>,
+    pub(super) building: Option<or_renderer::gta6::meshlets::Meshlets>,
     /// Whether a worker still decodes a map of the active GTA VI drawable: its surfaces draw with
     /// the blank texel there, and it is read again once a map comes in.
     pub(super) decoding: bool,
@@ -136,17 +136,17 @@ pub(crate) struct Gta6MeshletState {
     /// Whether the graphics device sits on a hardware adapter rather than a software fallback.
     pub(crate) hardware_adapter: bool,
     /// Explicit per-draw overrides (paint, finish, beside parts, ped pose, hair, skin preset, studio).
-    pub(crate) overrides: crate::render::gta6_overrides::Gta6DrawOverrides,
+    pub(crate) overrides: or_renderer::gta6::overrides::Gta6DrawOverrides,
     /// Per-bridge meshlet session state (awaited programs, device-lost effects, decoded textures).
-    pub(crate) session: crate::render::gta6_meshlets::MeshletSession,
+    pub(crate) session: or_renderer::gta6::meshlets::MeshletSession,
     /// Per-bridge GTA VI deferred lighting and tone-mapping pass state.
-    pub(crate) frame_light: crate::render::gta6_frame_light::FrameLightState,
+    pub(crate) frame_light: or_renderer::gta6::frame_light::FrameLightState,
     /// Per-bridge GTA VI traced sun-mask state.
-    pub(crate) trace: crate::render::gta6_trace::TraceState,
+    pub(crate) trace: or_renderer::gta6::trace::TraceState<crate::render::gta6_trace::Of>,
     /// Cached bounding box of the last measured GTA VI drawable.
     pub(super) shaded_cache: crate::render::gta6_shaded::ShadedCache,
     /// Cached 512×512 terrain layer slices keyed by source image address.
-    pub(super) terrain_cache: crate::render::gta6_terrain::TerrainCache,
+    pub(super) terrain_cache: or_renderer::gta6::terrain::TerrainCache,
 }
 
 impl Gta6MeshletState {

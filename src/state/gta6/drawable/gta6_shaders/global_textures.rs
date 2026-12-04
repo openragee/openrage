@@ -53,7 +53,7 @@ pub(crate) fn under(
     read.insert(key, Arc::clone(&slot));
     let archive = root.join(ARCHIVE);
     // On the maps' workers: the count of maps in moves once it is read, so the scene binds it.
-    crate::render::gta6_maps::decode(move || {
+    or_renderer::gta6::maps::decode(move || {
         let found = volume_in(&archive, name);
         if let Some(volume) = &found {
             tracing::info!(

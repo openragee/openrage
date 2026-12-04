@@ -68,7 +68,7 @@ pub(crate) type Passes = Vec<Candidate>;
 
 /// The pass a geometry is drawn by, or why the renderer cannot be handed one; `None` before a job
 /// has translated it.
-pub(crate) type Shading = Option<Result<Arc<Gta6ShadingPass>, String>>;
+pub(crate) type Shading = or_renderer::gta6::meshlets::Shading;
 
 /// An effect by the hash of its name, with the streams a geometry that wears it holds
 /// ([`gta6_held_streams`]): what a pass is picked by.

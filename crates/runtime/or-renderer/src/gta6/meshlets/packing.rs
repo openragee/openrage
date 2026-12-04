@@ -2,17 +2,17 @@
 
 use std::collections::BTreeMap;
 
+use crate::game_shaders::meshlets::{Feed, MeshletSurface};
 use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
 use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta6::headerless::{Drawable, Model};
-use or_renderer::game_shaders::meshlets::{Feed, MeshletSurface};
 
 use super::{bytes_of, headed, MATRICES};
 
 /// Have `surface`, drawn by `pass`, stand where `placement` puts it, a row-major 3x4 matrix: its
 /// object's matrix and each bone's at rest are that one. A surface in place is left as it is.
 pub(super) fn stand(pass: &Gta6ShadingPass, surface: &mut MeshletSurface, placement: [f32; 12]) {
-    if placement == crate::render::gta6_instances::IN_PLACE[0] {
+    if placement == crate::gta6::instances::IN_PLACE[0] {
         return;
     }
     let mut rows = [0f32; 16];
@@ -56,7 +56,7 @@ pub(super) fn pose_surface(
     surface: &mut MeshletSurface,
     drawable: &Drawable,
     model: &Model,
-    pose: &crate::render::gta6_ped_pose::PedPose,
+    pose: &crate::gta6::ped_pose::PedPose,
 ) {
     let feeds = || pass.mesh.feeds.iter().chain(&pass.pixel.feeds);
     if !feeds().any(|fed| fed.feed == Filled::Bones) {

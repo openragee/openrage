@@ -6,7 +6,7 @@ use std::sync::Arc;
 use or_renderer::game_shaders::meshlets::{Feed, MeshletSurface};
 
 use super::*;
-use crate::render::gta6_meshlets::Meshlets;
+use or_renderer::gta6::meshlets::Meshlets;
 
 /// A stage shaped as a lowered mesh program is: one triangle about the middle of the view.
 const MESH: &str = "

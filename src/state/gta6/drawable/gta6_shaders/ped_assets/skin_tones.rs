@@ -200,7 +200,7 @@ fn under(
     read_.insert(root.to_path_buf(), Arc::clone(&slot));
     let root = root.to_path_buf();
     // On the maps' workers: the count of maps in moves once they are read, so the scene binds them.
-    crate::render::gta6_maps::decode(move || {
+    or_renderer::gta6::maps::decode(move || {
         let started = std::time::Instant::now();
         let tones = read(&root);
         tracing::info!(

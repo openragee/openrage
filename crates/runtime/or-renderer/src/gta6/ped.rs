@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::game_shaders::mesh::Image;
+use crate::game_shaders::meshlets::Feed;
 use or_gta6_shaders::rdna_bind::ped_layers::{
     component_map, ComponentBuffer, Map, ObjectData, EXTRA_CULL, EXTRA_CULL_STRIDE,
     OBJECT_DATA_EXTRA_OFFSET, PALETTE,
@@ -15,13 +17,18 @@ use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
 use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta6::ped_assets::PedTextures;
 use or_io::gta6::skin_tones::SkinTones;
-use or_renderer::game_shaders::mesh::Image;
-use or_renderer::game_shaders::meshlets::Feed;
 
-use crate::state::gta6_shaders::ped_assets::Worn;
+/// What a GTA VI drawable joins to as a ped's part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Worn {
+    /// A worker still reads the index of its install.
+    Reading,
+    /// The state that wears it and its textures' keys; `None` where no state wears it.
+    Joined(Option<PedTextures>),
+}
 
 /// Whether `pass` is fed anything of a ped's component.
-pub(crate) fn reads_a_component(pass: &Gta6ShadingPass) -> bool {
+pub fn reads_a_component(pass: &Gta6ShadingPass) -> bool {
     let mut feeds = pass.mesh.feeds.iter().chain(&pass.pixel.feeds);
     feeds.any(|fed| matches!(fed.feed, Filled::PedComponent | Filled::PedTexture(_)))
 }
@@ -37,7 +44,7 @@ fn reads_extra_cull(pass: &Gta6ShadingPass) -> bool {
 
 /// The join a surface `pass` draws is fed from: `asked`, kept in `held` from the first pass fed of
 /// a component on. While a worker reads the index `decoding` is set and no join is given.
-pub(crate) fn joined_for<'h>(
+pub fn joined_for<'h>(
     pass: &Gta6ShadingPass,
     held: &'h mut Option<Option<Worn>>,
     asked: &dyn Fn() -> Option<Worn>,
@@ -67,7 +74,7 @@ pub(crate) fn joined_for<'h>(
 // ⚠ A component with a wrinkle map is fed as one with none: the number the game then sets to
 // have its pixel program sample the map is not read, and the map only deepens the folds of a
 // face that moves.
-pub(crate) fn fill(
+pub fn fill(
     pass: &Gta6ShadingPass,
     joined: Option<&PedTextures>,
     map: &mut dyn FnMut(u64) -> Option<Arc<Image>>,
@@ -105,7 +112,7 @@ pub(crate) fn fill(
                     };
                     let mut buf = vec![0u8; EXTRA_CULL_STRIDE];
                     buf[..mask.len()].copy_from_slice(&mask);
-                    Feed::Bytes(super::gta6_meshlets::headed(fed.header, &buf))
+                    Feed::Bytes(super::meshlets::headed(fed.header, &buf))
                 }
                 Filled::ObjectData if cull_mask.is_some() => {
                     let prefix = if fed.header.is_some() { 16 } else { 0 };
@@ -114,7 +121,7 @@ pub(crate) fn fill(
                         Some(Feed::Bytes(existing)) if existing.len() >= at_extra + 4 => {
                             existing.clone()
                         }
-                        _ => super::gta6_meshlets::headed(fed.header, &ObjectData::AT_REST.bytes()),
+                        _ => super::meshlets::headed(fed.header, &ObjectData::AT_REST.bytes()),
                     };
                     bytes[at_extra..at_extra + 4].copy_from_slice(&0i32.to_le_bytes());
                     Feed::Bytes(bytes)
@@ -165,7 +172,7 @@ pub(crate) fn fill(
 /// Feed the skin tone table and the object record of a pass that reads the table with `tones`
 /// as the game builds them for `preset`, or the fallback preset when `preset` is 0.
 /// `None` where no skin tones are loaded leaves the records at rest.
-pub(crate) fn fill_skin(
+pub fn fill_skin(
     pass: &Gta6ShadingPass,
     tones: Option<&SkinTones>,
     preset: u32,
@@ -220,7 +227,7 @@ pub(crate) fn fill_skin(
             Filled::ObjectData => record.bytes(),
             _ => continue,
         };
-        let filled = Feed::Bytes(super::gta6_meshlets::headed(fed.header, &bytes));
+        let filled = Feed::Bytes(super::meshlets::headed(fed.header, &bytes));
         feeds.insert((fed.group, fed.binding), filled);
     }
 }

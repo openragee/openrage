@@ -8,18 +8,18 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::game_shaders::meshlets::{
+    self, Feed, FrameComputeStages, FrameDrawStages, FrameLightPass, FrameLightStages,
+    FrameLightTables, FrameTableStages, FrameTone, FrameToneStages, MeshletScene, TableStages,
+    LIT_KINDS,
+};
+use crate::game_shaders::trace;
 use or_gta6_shaders::frame_pass::Gta6Table;
 use or_gta6_shaders::rdna_bind::lighting::Lights as Gta6Lights;
 use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
 use or_gta6_shaders::rdna_bind::shading::Stage;
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program, Sgd5Table};
-use or_renderer::game_shaders::meshlets::{
-    self, Feed, FrameComputeStages, FrameDrawStages, FrameLightPass, FrameLightStages,
-    FrameLightTables, FrameTableStages, FrameTone, FrameToneStages, MeshletScene, TableStages,
-    LIT_KINDS,
-};
-use or_renderer::game_shaders::trace;
 
 /// The bytes one effect container is read to.
 const CONTAINER_LIMIT: u64 = 1 << 30;
@@ -85,7 +85,7 @@ const METER: [&str; 2] = [
 /// Where the GTA VI deferred lighting and tone-mapping passes stand across frames, owned by
 /// [`super::RenderBridge`].
 #[derive(Default)]
-pub(crate) struct FrameLightState {
+pub struct FrameLightState {
     programs: Option<Slot<Programs>>,
     tables: Option<Slot<FrameLightTables>>,
     tone: Option<Slot<FrameTone>>,
@@ -106,7 +106,7 @@ pub(crate) struct FrameLightState {
 
 /// Where a scene stands with the lighting passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stood {
+pub enum Stood {
     Preparing,
     Lit,
     Refused,
@@ -140,12 +140,12 @@ fn made_before<T>(slot: &Slot<T>) -> Result<Arc<T>, String> {
 /// What fills each binding of `stage`, into `out`: a binding with no feed is noughts.
 fn feeds(stage: &Stage, out: &mut BTreeMap<(u32, u32), Feed>) {
     for fed in &stage.feeds {
-        let headed = |bytes: &[u8]| super::gta6_meshlets::headed(fed.header, bytes);
+        let headed = |bytes: &[u8]| super::meshlets::headed(fed.header, bytes);
         let feed = match &fed.feed {
             Filled::Stated(bytes) => Feed::Bytes(headed(bytes)),
             Filled::Zero(_) if fed.header.is_some() => Feed::Bytes(headed(&[])),
             Filled::Blank | Filled::White => Feed::Textures(vec![None]),
-            Filled::Frame(frame) => Feed::Frame(super::gta6_meshlets::frame_feed(*frame)),
+            Filled::Frame(frame) => Feed::Frame(super::meshlets::frame_feed(*frame)),
             // Skin's tone table and an object's record, at rest: no ped is told from another.
             Filled::SkinTones => Feed::Bytes(headed(
                 &or_gta6_shaders::rdna_bind::ped_skin::SkinToneRecord::AT_REST.bytes(),
@@ -318,7 +318,7 @@ fn table_stages(programs: &Programs, hardware: bool) -> Result<FrameTableStages,
 impl FrameLightState {
     /// Whether the scene last drawn is not lit by the passes, still built or refused: a picture
     /// taken then shows it as Material.
-    pub(crate) fn awaits(&self) -> bool {
+    pub fn awaits(&self) -> bool {
         !self.settled
     }
 
@@ -328,24 +328,20 @@ impl FrameLightState {
         self.given_up = Some(said);
     }
 
-    /// `said` with where the scene last drawn stands with the lighting passes.
-    pub(crate) fn said(&self, said: String) -> String {
-        let line = match (self.stood, &self.given_up) {
-            (Some(Stood::Lit), _) => tr!("Lit by GTA VI's own lighting programs, translated: one each for the standard, clear coat, emissive, translucent and skin kinds, and the standard one for every other kind").to_owned(),
-            (Some(Stood::Refused), Some(why)) => tr!(
-                "GTA VI's lighting programs did not prepare, so the model is drawn as Material: {why}",
-                why = why.as_str(),
-            ),
-            (Some(_), _) => tr!("GTA VI's lighting programs are being prepared: the model is drawn as Material until they are").to_owned(),
-            (None, _) => return said,
-        };
-        format!("{said}\n{line}")
+    /// Where the scene last drawn stands with the lighting passes; `None` where none was drawn.
+    pub fn stood(&self) -> Option<Stood> {
+        self.stood
+    }
+
+    /// Why no scene is handed a pass any more.
+    pub fn given_up(&self) -> Option<&str> {
+        self.given_up.as_deref()
     }
 
     /// Advance the passes for this frame of `scene`: whether where it stands with them moved, which
     /// the Shaded line says. `hardware` says whether the drawing adapter is hardware rather than
     /// software.
-    pub(crate) fn refresh(
+    pub fn refresh(
         &mut self,
         devices: (&wgpu::Device, &wgpu::Queue),
         scene: Option<&MeshletScene>,

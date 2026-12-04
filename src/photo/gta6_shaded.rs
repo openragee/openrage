@@ -69,7 +69,7 @@ fn settle_shaded(
             bridge.start_decoding_gta6(state);
             decoding_started = true;
         }
-        if crate::render::gta6_maps::pending() > 0 {
+        if or_renderer::gta6::maps::pending() > 0 {
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
@@ -79,7 +79,7 @@ fn settle_shaded(
             decoding_started = false;
             continue;
         }
-        let maps = crate::render::gta6_maps::pending() == 0;
+        let maps = or_renderer::gta6::maps::pending() == 0;
         let programs_ready = !bridge.awaits_gta6_programs();
         let light_ready = !bridge.awaits_gta6_light();
         if drawn && maps && programs_ready && light_ready {
@@ -113,7 +113,7 @@ fn settle_shaded(
     if !settled {
         tracing::warn!(
             packs_opening = state.texture_packs_opening(),
-            maps_pending = crate::render::gta6_maps::pending(),
+            maps_pending = or_renderer::gta6::maps::pending(),
             awaits_programs = bridge.awaits_gta6_programs(),
             awaits_light = bridge.awaits_gta6_light(),
             "Shaded photo did not settle before the time limit"

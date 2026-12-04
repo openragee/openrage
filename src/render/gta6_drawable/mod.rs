@@ -15,6 +15,7 @@ use or_io::gta6::headerless::{
     material_key, Bound, BoundChild, ChildBound, Drawable, Geometry, Model, ParameterValue,
     Primitive, Resource, Skeleton, Vertices,
 };
+use or_renderer::gta6::paint::model_name;
 use or_renderer::MeshVertex;
 
 use super::bound_meshes::{
@@ -25,8 +26,8 @@ use super::debug_channel::DebugChannel;
 use super::meshes::{face_normals, MeshUpload};
 use crate::state::capabilities::GeometryRequest;
 use crate::state::gta6_resource::{drawable_of, texture_name};
-use crate::state::gta6_weapon_parts::Part;
 use crate::state::{AppState, DocPayload, DocumentId};
+use or_renderer::gta6::overrides::Part;
 
 mod wheels;
 pub(crate) use wheels::{wheel_parts, wheels, Wheel};
@@ -178,14 +179,6 @@ fn layer_colours(drawable: &Drawable, lod: usize) -> Vec<Option<&Vec<[f32; 4]>>>
                 .map(|(_, values)| values)
         })
         .collect()
-}
-
-/// A model's name as its weapon document states it: without the ending its kind adds, and without its level of detail.
-pub(crate) fn model_name(name: &str) -> &str {
-    let stem = name.split('.').next().unwrap_or(name);
-    (stem.strip_suffix("_hi"))
-        .or_else(|| stem.strip_suffix("_mid"))
-        .unwrap_or(stem)
 }
 
 fn linear(srgb: u8) -> f32 {

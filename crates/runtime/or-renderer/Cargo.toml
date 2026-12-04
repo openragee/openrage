@@ -59,6 +59,10 @@ image = { workspace = true, features = ["png"] }
 or-io = { workspace = true, features = ["gta6"] }
 # The workers that build a GTA VI pass: no more at once than the machine spares.
 or-job.workspace = true
+# GTA VI's translated passes and what the binder says fills each binding of one, which `gta6` fills.
+or-gta6-shaders.workspace = true
+# The pose a standing clip holds a GTA VI ped's skeleton in, which `gta6::ped_pose` skins by.
+or-anim = { workspace = true, features = ["gta6"] }
 # A mesh as the core's model holds it, the game's own vertex bytes with their layout, which the store puts on the device as they are.
 or-world.workspace = true
 # The record a model of GTA V carries, each mesh's shader as its file states it, which the renderer's GTA V module reads.

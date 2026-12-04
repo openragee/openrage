@@ -75,7 +75,7 @@ fn opened() -> AppState {
 #[test]
 fn a_geometry_the_pack_draws_nothing_of_is_left_out_before_its_material_is_made() {
     let state = opened();
-    let session = crate::render::gta6_meshlets::MeshletSession::default();
+    let session = or_renderer::gta6::meshlets::MeshletSession::default();
     let made = std::cell::Cell::new(0);
     let refused = |_: &str| {
         made.set(made.get() + 1);

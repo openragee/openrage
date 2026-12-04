@@ -9,10 +9,34 @@ use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
 use or_gta6_shaders::rdna_bind::terrain::{self as terrain, DefaultTexture, Terrain};
 use or_gta6_shaders::shading_pass::Gta6ShadingPass;
 use or_io::gta6::terrain_tile as tile_data;
+use or_io::gta6::terrain_tile::{TileBounds, TileMaterial};
 
-use crate::state::gta6_shaders::terrain_tile::Tile;
-use or_renderer::game_shaders::mesh::Image;
-use or_renderer::game_shaders::meshlets::Feed;
+use crate::game_shaders::mesh::Image;
+use crate::game_shaders::meshlets::Feed;
+
+/// A terrain drawable's tile, and which of its cells the drawable is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tile {
+    pub bounds: TileBounds,
+    pub material: TileMaterial,
+    /// The drawable's cell, from 1, counted from the south-west.
+    pub cell: u32,
+}
+
+impl Tile {
+    /// The layers whose cell mask names the drawn cell, its bit counted from the south-west or
+    /// from the north-west, as body A counts its cells' boxes.
+    // ⚠ Which way the masks count is not read; the layers the cell draws come from its index map.
+    pub fn masked_layers(&self) -> Vec<usize> {
+        let at = self.cell.saturating_sub(1);
+        let (column, row) = (at % 8, at / 8);
+        let bits = (1u64 << at) | (1u64 << ((7 - row) * 8 + column));
+        (self.material.masks.iter().enumerate())
+            .filter(|(_, mask)| *mask & bits != 0)
+            .map(|(layer, _)| layer)
+            .collect()
+    }
+}
 
 /// The one texel of `texture`.
 fn image(texture: DefaultTexture) -> Image {
@@ -102,7 +126,7 @@ fn cell_layers(indices: Option<&Image>, weights: Option<&Image>, cell: u32) -> O
 /// Cached 512×512 terrain layer slices keyed by the source image's address, owned by
 /// [`super::RenderBridge`].
 #[derive(Default)]
-pub(crate) struct TerrainCache {
+pub struct TerrainCache {
     kept: std::collections::HashMap<usize, (Arc<Image>, Arc<Image>)>,
 }
 
@@ -118,7 +142,7 @@ fn layer_slice(cache: &mut TerrainCache, image: &Arc<Image>) -> Arc<Image> {
     let level = match (image.width, image.height) {
         (w, h) if (w, h) == (side, side) => None,
         (w, h) if w > side && w == h && w.is_power_of_two() => {
-            let levels = or_renderer::game_shaders::mips::chain(w, h, &image.rgba, image.srgb);
+            let levels = crate::game_shaders::mips::chain(w, h, &image.rgba, image.srgb);
             levels
                 .into_iter()
                 .find(|(w, _, _)| *w == side)
@@ -190,7 +214,7 @@ fn layer_arrays(
 
 fn bytes(header: Option<u32>, words: &[u32]) -> Feed {
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    Feed::Bytes(super::gta6_meshlets::headed(header, &bytes))
+    Feed::Bytes(super::meshlets::headed(header, &bytes))
 }
 
 /// Whether `pass` is fed any of a terrain tile's buffers or textures.

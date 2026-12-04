@@ -6,7 +6,7 @@ use or_renderer::game_shaders::meshlets::{Feed, MeshletSurface};
 use or_renderer::{MeshDraw, MeshVertex, OrbitCamera};
 
 use super::*;
-use crate::render::gta6_meshlets::Meshlets;
+use or_renderer::gta6::meshlets::Meshlets;
 
 /// A stage shaped as a lowered mesh program is: no vertex buffer, three corners a thread and an
 /// instance a meshlet. One triangle on the ground about the place its constant states.

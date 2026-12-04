@@ -19,7 +19,7 @@ pub struct GeometryRequest<'a> {
 
     pub entry: Option<usize>,
 
-    pub beside: Option<&'a [crate::state::gta6_weapon_parts::Part]>,
+    pub beside: Option<&'a [or_renderer::gta6::overrides::Part]>,
 }
 
 pub type InspectorFn = fn(&mut egui::Ui, &mut AppState, DocumentId, Option<SelectionKey>);

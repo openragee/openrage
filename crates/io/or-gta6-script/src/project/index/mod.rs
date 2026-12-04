@@ -207,6 +207,122 @@ pub fn typed_part_with_index(
     typed_part_inner(bytes, tables, project, full, names, Some(index))
 }
 
+/// Whether `f` has an untyped 1-cell parameter in `full` and calls a named native or a callee
+/// with stated-grade signature facts, so running `passes::types` with `names` + `Pass::NativeTypes`
+/// can infer additional stated parameter kinds.
+fn needs_stated_types(f: &cfg::Function, full: &Project, names: &Names) -> bool {
+    if f.head.params == 0 {
+        return false;
+    }
+    let own = FunctionKey::new(f.head.program, f.head.at);
+    let has_open_param = full
+        .signatures
+        .get(&own)
+        .filter(|sig| signatures::settled(sig))
+        .is_some_and(|sig| {
+            sig.params
+                .iter()
+                .any(|param| param.cells == 1 && param.kind == Kind::Unknown)
+        });
+    if !has_open_param {
+        return false;
+    }
+    let program = f.head.program;
+    let expr_needs = |top: &Expr| -> bool {
+        let mut found = false;
+        top.walk(&mut |e| {
+            if found {
+                return;
+            }
+            let Expr::Call { callee, .. } = e else {
+                return;
+            };
+            match callee {
+                Callee::Native { hash, rva, .. } => {
+                    let h = match *hash {
+                        0 => names.native_hashes.get(rva).copied().unwrap_or(0),
+                        h => h,
+                    };
+                    if h != 0 && names.native_signature(h).is_some() {
+                        found = true;
+                    }
+                }
+                Callee::Local { .. } | Callee::Import { .. } => {
+                    if let Some(key) = signatures::key_of(program, callee) {
+                        if full.stated.cells.contains_key(&key)
+                            || full.stated.results.contains(&key)
+                        {
+                            found = true;
+                        }
+                    }
+                }
+                Callee::Virtual { ty, slot, .. } => {
+                    if let Some(key) = TypeKey::of_name(ty).and_then(|ty| full.slot(ty, *slot)) {
+                        if full.stated.cells.contains_key(&key) || full.stated.slots.contains(&key)
+                        {
+                            found = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        });
+        found
+    };
+    for block in &f.cfg.blocks {
+        for stmt in &block.stmts {
+            let mut hit = false;
+            stmt.each_expr(&mut |top| {
+                if !hit && expr_needs(top) {
+                    hit = true;
+                }
+            });
+            if hit {
+                return true;
+            }
+        }
+        if let Some(e) = block.term.expr() {
+            if expr_needs(e) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// A list of `(cell, kind)` parameter hints inferred from one typed function.
+type ParamHints = Vec<(u32, Kind)>;
+
+/// Runs the `typed_part` passes on one lowered function, returning the proved typed function plus
+/// newly inferred proved and stated 1-cell parameter hints.
+fn type_function_for_part(
+    mut f: cfg::Function,
+    cx: &Context<'_>,
+    stated_cx: Option<&Context<'_>>,
+    project: &Project,
+    full: &Project,
+    names: &Names,
+) -> (cfg::Function, ParamHints, ParamHints) {
+    let mut stats = Stats::default();
+    passes::values::run_in(&mut f, cx, &mut stats);
+    let mut f_stated = stated_cx
+        .filter(|_| needs_stated_types(&f, full, names))
+        .map(|_| f.clone());
+    passes::interproc::run(&mut f, cx, &mut stats);
+    passes::types::run_in(&mut f, cx, &mut stats);
+    let proved_hints = signatures::typed_param_hints(&f, project);
+    let stated_hints = match (f_stated.as_mut(), stated_cx) {
+        (Some(f_stated), Some(scx)) => {
+            let mut stated_stats = Stats::default();
+            passes::interproc::run(f_stated, scx, &mut stated_stats);
+            passes::types::run_in(f_stated, scx, &mut stated_stats);
+            signatures::typed_param_hints(f_stated, full)
+        }
+        _ => Vec::new(),
+    };
+    (f, proved_hints, stated_hints)
+}
+
 fn typed_part_inner(
     bytes: &[u8],
     tables: &Tables,
@@ -223,6 +339,8 @@ fn typed_part_inner(
         .with(Pass::Interproc)
         .with(Pass::CallKinds);
     let cx = Context::new(&empty, project, options);
+    let has_stated = names.natives_typed() || !full.stated.is_empty();
+    let stated_cx = has_stated.then(|| Context::new(names, full, options.with(Pass::NativeTypes)));
     let mut part = Project::default();
     // Lifted as the decompiler lifts the program: what one function settles of a slot sizes the rest.
     let lifted = match index {
@@ -239,25 +357,33 @@ fn typed_part_inner(
             break;
         }
         let typed = crate::par::map(run, |lifted| {
-            let mut f = lifted.function;
-            let mut stats = Stats::default();
-            passes::values::run_in(&mut f, &cx, &mut stats);
-            passes::interproc::run(&mut f, &cx, &mut stats);
-            passes::types::run_in(&mut f, &cx, &mut stats);
-            f
+            type_function_for_part(
+                lifted.function,
+                &cx,
+                stated_cx.as_ref(),
+                project,
+                full,
+                names,
+            )
         });
-        for f in typed {
+        for (f, proved_hints, stated_hints) in typed {
+            let key = FunctionKey::new(f.head.program, f.head.at);
             layouts::of_typed_function_stated(&mut part, &f, project, full, names);
+            signatures::record_param_hints(&mut part, key, proved_hints, false);
+            signatures::record_param_hints(&mut part, key, stated_hints, true);
         }
     }
     Ok(part)
 }
 
 /// Settles the fields of `project` again with what the parts [`typed_part`] read show.
-pub fn refine(project: &mut Project, parts: Vec<Project>) {
+pub fn refine(project: &mut Project, mut parts: Vec<Project>) {
+    let (proved_hints, stated_hints) = signatures::take_param_hints(&mut parts);
     layouts::refine(project, parts);
+    signatures::revert_param_hints(project);
     // ⚠ After the fields: a field read through an object of a known type is of the type they now say.
     signatures::by_calls(project);
+    signatures::apply_param_hints(project, proved_hints, stated_hints);
     layouts::settle_again(project);
     layouts::apply_stated_fields(project);
     passes::classes::settle_again(project);

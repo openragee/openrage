@@ -343,7 +343,9 @@ fn script_helpers_avoid_void_pointer_vs_object_ambiguity_for_cell() {
         "store_f32_slots(object at, int offset, void*",
         "initialize_from_constant(void*",
         "byte_offset(void*",
+        "byte_offset_cell(void*",
         "weak_reference(void*",
+        "make_delegate(void*",
         "box<T>(void*",
         "box_at<T>(void*",
         "VirtualFunction(void*",
@@ -718,5 +720,69 @@ fn handle_cells2_entity_handle_conversions_and_script_delegate_are_declared() {
         text.lines()
             .any(|l| l == "public delegate Cell ScriptDelegate(params object[] args);"),
         "missing ScriptDelegate declaration in:\n{text}"
+    );
+}
+
+#[test]
+fn cell_tuple_equality_dictionary_entry_make_delegate_and_byte_offset_cell_are_declared() {
+    let mut used = Used::default();
+    used.read("Cells2 c2; Cells3 c3;");
+    let text = prelude(&Names::default(), &used);
+    let default_text = prelude(&Names::default(), &Used::default());
+
+    // 1. Cell tuple == / != operators in both operand orders.
+    let cell_header = "public unsafe struct Cell\n{\n";
+    let start = text.find(cell_header).expect("Cell struct");
+    let rest = &text[start + cell_header.len()..];
+    let cell_body = &rest[..rest.find("\n}\n").unwrap_or(rest.len())];
+    for line in [
+        "    public static bool operator ==((Cell, Cell) a, Cell b) => default;",
+        "    public static bool operator !=((Cell, Cell) a, Cell b) => default;",
+        "    public static bool operator ==(Cell a, (Cell, Cell) b) => default;",
+        "    public static bool operator !=(Cell a, (Cell, Cell) b) => default;",
+    ] {
+        assert!(
+            cell_body.lines().any(|l| l == line),
+            "no line `{line}` in Cell:\n{cell_body}"
+        );
+    }
+
+    // 2. Cells2 <-> System.Collections.DictionaryEntry conversions (both explicit and fallback Cells2, never Cells3).
+    for cells2_body in [
+        struct_body(&text, "Cells2"),
+        struct_body(&default_text, "Cells2"),
+    ] {
+        for line in [
+            "    public static implicit operator Cells2(System.Collections.DictionaryEntry v) => default;",
+            "    public static implicit operator System.Collections.DictionaryEntry(Cells2 v) => default;",
+        ] {
+            assert!(
+                cells2_body.lines().any(|l| l == line),
+                "no line `{line}` in Cells2:\n{cells2_body}"
+            );
+        }
+    }
+    assert!(
+        !struct_body(&text, "Cells3").contains("DictionaryEntry"),
+        "Cells3 must not declare DictionaryEntry conversions"
+    );
+
+    // 3. make_delegate safe 2x2 (object|Cell, object|Cell) overloads and 4. byte_offset_cell safe overloads.
+    for line in [
+        "    public static ScriptDelegate make_delegate(object target, object fn) => default;",
+        "    public static ScriptDelegate make_delegate(object target, Cell fn) => default;",
+        "    public static ScriptDelegate make_delegate(Cell target, object fn) => default;",
+        "    public static ScriptDelegate make_delegate(Cell target, Cell fn) => default;",
+        "    public static Cell byte_offset_cell(Cell a, int o) => default;",
+        "    public static Cell byte_offset_cell(object a, int o) => default;",
+    ] {
+        assert!(
+            text.lines().any(|l| l == line),
+            "no line `{line}` in:\n{text}"
+        );
+    }
+    assert!(
+        !text.contains("Cell* byte_offset_cell"),
+        "byte_offset_cell must return Cell, not Cell*"
     );
 }

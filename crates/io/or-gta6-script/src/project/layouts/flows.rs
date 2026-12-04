@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{declarer, object_of, waits, Project, MAX_BASES};
+use super::{declarer, holder, object_of, waits, Project, MAX_BASES};
 use crate::ir::{FunctionKey, Kind, TypeKey};
 use crate::project::{signatures, FieldFacts, TypeFacts};
 
@@ -161,8 +161,8 @@ struct Pass {
     put: BTreeMap<(TypeKey, u32), BTreeSet<Val>>,
     /// What the stores through a base of no known type put at each offset, where what they put is known; `u32::MAX` for those at an offset no constant gives.
     blind_put: BTreeMap<u32, BTreeSet<Val>>,
-    /// The script class types stored into a value type's reference fields (for `holder` when reached through).
-    value_held: BTreeMap<(TypeKey, u32), BTreeSet<TypeKey>>,
+    /// The script class types stored into class and value-type reference fields (for `holder` when reached through).
+    flow_held: ValueHeld,
 }
 
 /// One reading of the flows against a settled project and what the fields hold so far.
@@ -171,6 +171,8 @@ struct Reader<'a> {
     /// The fields typed by calls on what they hold: of that type whatever is stored.
     called: &'a BTreeMap<(TypeKey, u32), TypeKey>,
     held: &'a BTreeMap<(TypeKey, u32), Val>,
+    /// Fields resolved by `holder` from `initial_held`, `flow_held`, and `reached` on prior passes.
+    reached_held: &'a BTreeMap<(TypeKey, u32), TypeKey>,
 }
 
 impl Reader<'_> {
@@ -230,8 +232,12 @@ impl Reader<'_> {
             }
             Origin::Field(of, offset) => match self.origin(function, of) {
                 Val::None => Val::None,
-                Val::Any | Val::Array(..) | Val::Place(_) => Val::Any,
-                Val::Of(ty) if project.types.get(&ty).is_some_and(|f| f.parameters > 0) => Val::Any,
+                Val::Any | Val::Array(..) | Val::Place(None) => Val::Any,
+                Val::Of(ty) | Val::Place(Some(ty))
+                    if project.types.get(&ty).is_some_and(|f| f.parameters > 0) =>
+                {
+                    Val::Any
+                }
                 Val::Of(ty) => {
                     let row = FieldFacts {
                         offset: *offset,
@@ -244,10 +250,36 @@ impl Reader<'_> {
                     if let Some(called) = self.called.get(&(owner, *offset)) {
                         return Val::Of(*called);
                     }
-                    self.held
+                    match self.held.get(&(owner, *offset)).copied() {
+                        Some(Val::Any) | None => self
+                            .reached_held
+                            .get(&(owner, *offset))
+                            .copied()
+                            .map_or(Val::Any, Val::Of),
+                        Some(Val::None) => self
+                            .reached_held
+                            .get(&(owner, *offset))
+                            .copied()
+                            .map_or(Val::None, Val::Of),
+                        Some(val) => val,
+                    }
+                }
+                Val::Place(Some(ty)) => {
+                    let row = FieldFacts {
+                        offset: *offset,
+                        bytes: 8,
+                        kind: Kind::Pointer,
+                    };
+                    let Some(owner) = declarer(&project.types, ty, &row) else {
+                        return Val::Any;
+                    };
+                    if let Some(called) = self.called.get(&(owner, *offset)) {
+                        return Val::Of(*called);
+                    }
+                    self.reached_held
                         .get(&(owner, *offset))
                         .copied()
-                        .unwrap_or(Val::Any)
+                        .map_or(Val::Any, Val::Of)
                 }
             },
         }
@@ -284,7 +316,7 @@ impl Reader<'_> {
                     if let Some(owner) = declarer(&self.project.types, ty, &row) {
                         for value in values {
                             if let Val::Of(rhs) = self.origin(&flow.function, value) {
-                                pass.value_held.entry((owner, at)).or_default().insert(rhs);
+                                pass.flow_held.entry((owner, at)).or_default().insert(rhs);
                             }
                         }
                     }
@@ -329,6 +361,13 @@ impl Reader<'_> {
                             };
                             let put = self.put(&flow.function, values);
                             pass.put.entry((owner, at)).or_default().insert(put);
+                            if let Some(values) = values {
+                                for value in values {
+                                    if let Val::Of(rhs) = self.origin(&flow.function, value) {
+                                        pass.flow_held.entry((owner, at)).or_default().insert(rhs);
+                                    }
+                                }
+                            }
                         }
                         Does::Cover(bytes) => {
                             let end = u64::from(at) + u64::from(*bytes);
@@ -410,10 +449,13 @@ fn open(
 /// Resolved field kinds keyed by owning type and byte offset.
 pub type FieldKinds = BTreeMap<(TypeKey, u32), Kind>;
 
-/// Class types observed stored into value-type reference fields, keyed by owning type and byte offset.
+/// Class types observed stored into class and value-type reference fields, keyed by owning type and byte offset.
 pub type ValueHeld = BTreeMap<(TypeKey, u32), BTreeSet<TypeKey>>;
 
-/// The least typing of the reference fields of `candidates`, the fields no call types, that every flow agrees with, and the class types stored into value-type reference fields.
+/// Maximum byte offset reached through each untyped reference field.
+pub type Reached = BTreeMap<(TypeKey, u32), u64>;
+
+/// The least typing of the reference fields of `candidates`, the fields no call types, that every flow agrees with, and the class types stored into reference fields.
 // ⚠ Each field starts holding no object and takes in what each pass finds stored, so a pass
 // only ever widens what a field holds or shuts it: the passes end, and what they end on agrees
 // with every flow, read with the types it gives.
@@ -423,17 +465,26 @@ pub fn solve(
     unread: &BTreeSet<u32>,
     called: &BTreeMap<(TypeKey, u32), TypeKey>,
     candidates: &BTreeSet<(TypeKey, u32)>,
+    reached: &Reached,
+    initial_held: &ValueHeld,
 ) -> (FieldKinds, ValueHeld) {
     let mut held: BTreeMap<(TypeKey, u32), Val> =
         candidates.iter().map(|place| (*place, Val::None)).collect();
+    let mut reached_held: BTreeMap<(TypeKey, u32), TypeKey> = BTreeMap::new();
+    let mut flow_held: ValueHeld = BTreeMap::new();
     for _ in 0..PASSES {
         let reader = Reader {
             project,
             called,
             held: &held,
+            reached_held: &reached_held,
         };
         let pass = reader.pass(flows);
+        for (place, types) in &pass.flow_held {
+            flow_held.entry(*place).or_default().extend(types);
+        }
         let mut next = BTreeMap::new();
+        let mut next_reached_held = BTreeMap::new();
         for place in candidates {
             let value = match open(project, &pass, unread, place.0, place.1) {
                 // ⚠ A store through a base of no type at an offset no constant gives may put
@@ -447,15 +498,33 @@ pub fn solve(
                 }
                 false => Val::Any,
             };
+            if value.kind().is_none() {
+                if let Some(&end) = reached.get(place) {
+                    let resolved = match (initial_held.get(place), flow_held.get(place)) {
+                        (Some(a), Some(b)) => {
+                            let mut both = a.clone();
+                            both.extend(b);
+                            holder(project, &both, end)
+                        }
+                        (Some(a), None) => holder(project, a, end),
+                        (None, Some(b)) => holder(project, b, end),
+                        (None, None) => None,
+                    };
+                    if let Some(ty) = resolved {
+                        next_reached_held.insert(*place, ty);
+                    }
+                }
+            }
             next.insert(*place, value);
         }
-        if next == held {
+        if next == held && next_reached_held == reached_held {
             let solved = (held.into_iter())
                 .filter_map(|(place, value)| Some((place, value.kind()?)))
                 .collect();
-            return (solved, pass.value_held);
+            return (solved, flow_held);
         }
         held = next;
+        reached_held = next_reached_held;
     }
     (BTreeMap::new(), BTreeMap::new())
 }

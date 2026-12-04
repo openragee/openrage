@@ -16,6 +16,15 @@ use super::{placement, Writer};
 /// The flag of a type that is abstract: with no base, an interface.
 const ABSTRACT: u32 = 0x2_0000;
 
+/// Whether `body` contains any `yield` statement, making the method an iterator block in C#.
+fn has_yield(body: &[tree::Stmt]) -> bool {
+    let mut yields = false;
+    tree::each_sugar(body, &mut |sugar| {
+        yields |= matches!(sugar, tree::Sugar::Yield { .. });
+    });
+    yields
+}
+
 /// Whether every `return` of a value in `body` hands back `back`: a method of a task then returns nothing else.
 fn only_hands_back(body: &[tree::Stmt], back: &Expr) -> bool {
     // An explicit stack: a body nests as deep as its listing does.
@@ -79,6 +88,8 @@ impl Writer<'_> {
         if let Some(reason) = &head.incomplete {
             return self.unread_function(reason);
         }
+        let is_iterator = self.options.on(Pass::Iterators) && has_yield(body);
+        self.in_async = method.is_async || is_iterator;
         let listed = self.function_name(head.program, head.at, &head.name);
         let waits = if method.is_async && self.sharp {
             "async "
@@ -90,11 +101,13 @@ impl Writer<'_> {
             // ⚠ Only a machine that gives its task a value proves a `Task<T>`: one that gives it
             // none may be of a method of no task, which the head cannot tell.
             if let async_await::AsyncResult::TaskOf([value]) = async_await::result(body) {
-                let ty = match self.kind_of(value) {
-                    Kind::Unknown => "Cell".to_owned(),
-                    kind => self.kind_text(&kind),
+                let kind = self.kind_of(value);
+                let ty = match &kind {
+                    Kind::Unknown | Kind::Pointer => "Cell".to_owned(),
+                    kind => self.kind_text(kind),
                 };
                 self.task = Some(format!("Task<{ty}>"));
+                self.task_kind = Some(kind);
             } else if self
                 .back
                 .as_ref()

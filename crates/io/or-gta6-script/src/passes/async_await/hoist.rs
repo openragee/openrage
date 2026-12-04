@@ -14,7 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::class::{Class, Field, Method, Unit};
 use crate::ir::{
-    Callee, Const, Expr, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, Var, VarInfo, Width,
+    Callee, Const, Expr, ExprSugar, FunctionKey, Head, Kind, Scalar, Stmt, StoreKind, TypeKey, Var,
+    VarInfo, Width,
 };
 use crate::tree::{self, Sugar};
 use crate::{Context, Pass, Project};
@@ -1045,6 +1046,14 @@ fn hoisted_from(
     }
     let mut whole = whole;
     whole.head = copy_head;
+    refine_hoisted_kinds(
+        &mut whole.body,
+        &mut whole.head,
+        &slots,
+        &given,
+        machine,
+        filling.project,
+    );
     let own: BTreeSet<Var> = (slots.iter().map(|slot| slot.var))
         .filter(|var| !handed.contains(var))
         .collect();
@@ -1069,6 +1078,1005 @@ fn hoisted_from(
         unset,
         zeroed: Vec::new(),
     })
+}
+
+/// Bitmask of `VmType::flags` / `TypeFacts::flags` marking a value type held in place.
+const VALUE_FLAGS: u32 = 0x1C;
+/// Canonical managed root object name.
+const SYSTEM_OBJECT: &str = "System.Object";
+/// Maximum propagation rounds across chains of hoisted locals.
+const REFINE_ROUNDS: usize = 8;
+
+fn is_managed_ref(kind: &Kind) -> bool {
+    matches!(kind, Kind::Object(_) | Kind::Array(_) | Kind::String)
+}
+
+/// A reference to script object type `key`, where the project proves it is no value type.
+fn object_of(project: &Project, key: TypeKey) -> Option<Kind> {
+    let facts = project
+        .types
+        .get(&key)
+        .filter(|_| key.builtin().is_none())?;
+    (!facts.is_value()).then(|| Kind::Object(key.to_string()))
+}
+
+/// The managed reference kind of `this` (`Var::Param(0)`) for an instance method of a reference class.
+fn receiver_object(head: &Head, machine: Machine, project: &Project) -> Option<Kind> {
+    if machine == Machine::Param || head.params == 0 {
+        return None;
+    }
+    let own = FunctionKey::new(head.program, head.at);
+    let member = project.members.get(&own)?;
+    if member.is_static {
+        return None;
+    }
+    object_of(project, member.owner)
+}
+
+/// Strips 64-bit identity casts and expression sugar around a variable.
+fn unwrapped_var(mut e: &Expr) -> Option<Var> {
+    loop {
+        match e {
+            Expr::Var(var) => return Some(*var),
+            Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: inner,
+            }
+            | Expr::Sugar { e: inner, .. } => e = inner,
+            _ => return None,
+        }
+    }
+}
+
+/// One visible item visited by [`each_shown`].
+enum Shown<'a> {
+    Stmt(&'a Stmt, Option<TypeKey>),
+    Expr(&'a Expr),
+}
+
+/// Walks every visible simple statement and expression in `body` (skipping `Sugar::Hidden` and `Await`/`Yield` suspend & resume blocks).
+fn each_shown<'a>(body: &'a [tree::Stmt], f: &mut impl FnMut(Shown<'a>)) {
+    let mut work: Vec<&'a [tree::Stmt]> = vec![body];
+    while let Some(list) = work.pop() {
+        for stmt in list {
+            match stmt {
+                tree::Stmt::Simple(s) => f(Shown::Stmt(s, None)),
+                tree::Stmt::If { cond, then, els } => {
+                    f(Shown::Expr(cond));
+                    work.push(els);
+                    work.push(then);
+                }
+                tree::Stmt::While { cond, body } | tree::Stmt::DoWhile { body, cond } => {
+                    f(Shown::Expr(cond));
+                    work.push(body);
+                }
+                tree::Stmt::For {
+                    init,
+                    cond,
+                    step,
+                    body,
+                } => {
+                    if let Some(s) = init.as_deref() {
+                        f(Shown::Stmt(s, None));
+                    }
+                    if let Some(cond) = cond {
+                        f(Shown::Expr(cond));
+                    }
+                    if let Some(s) = step.as_deref() {
+                        f(Shown::Stmt(s, None));
+                    }
+                    work.push(body);
+                }
+                tree::Stmt::Switch { value, cases } => {
+                    f(Shown::Expr(value));
+                    for case in cases {
+                        work.push(&case.body);
+                    }
+                }
+                tree::Stmt::Return(Some(e)) => f(Shown::Expr(e)),
+                tree::Stmt::Return(None)
+                | tree::Stmt::Break
+                | tree::Stmt::Continue
+                | tree::Stmt::Goto(_)
+                | tree::Stmt::Label(_)
+                | tree::Stmt::Unreachable => {}
+                tree::Stmt::Sugar(sugar) => {
+                    if !matches!(**sugar, Sugar::Hidden(_)) {
+                        let parts = sugar.parts();
+                        let field_owner = match &**sugar {
+                            Sugar::Group {
+                                kind: tree::Group::Field { owner },
+                                ..
+                            } => Some(*owner),
+                            _ => None,
+                        };
+                        for s in parts.simples {
+                            f(Shown::Stmt(s, field_owner));
+                        }
+                        for e in parts.exprs {
+                            f(Shown::Expr(e));
+                        }
+                        if !matches!(**sugar, Sugar::Await { .. } | Sugar::Yield { .. }) {
+                            work.extend(parts.bodies);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whether `addr` is rooted at `Expr::AddrOf { var, .. }` (directly or through constant byte offsets / 64-bit casts / sugar).
+fn addr_of_var(mut e: &Expr, target: Var) -> bool {
+    loop {
+        match e {
+            Expr::AddrOf { var, .. } => return *var == target,
+            Expr::ByteOffset { addr, .. }
+            | Expr::Cast {
+                to: Scalar::I64 | Scalar::U64,
+                e: addr,
+            }
+            | Expr::Sugar { e: addr, .. } => e = addr,
+            _ => return false,
+        }
+    }
+}
+
+/// Whether visible code in `body` mutates `var` through its address (`Store`/`StoreBytes`/`ZeroBytes`/`StepI32`/`StoreF32Slots`).
+fn mutated_via_addr(body: &[tree::Stmt], var: Var) -> bool {
+    let mut mutated = false;
+    each_shown(body, &mut |item| {
+        if let Shown::Stmt(
+            Stmt::Store { addr, .. }
+            | Stmt::StoreBytes { addr, .. }
+            | Stmt::ZeroBytes { addr, .. }
+            | Stmt::StepI32 { addr, .. }
+            | Stmt::StoreF32Slots { addr, .. },
+            _,
+        ) = item
+        {
+            mutated |= addr_of_var(addr, var);
+        }
+    });
+    mutated
+}
+
+/// Whether an expression performs raw pointer arithmetic or an unsugared load through `var`.
+fn expr_has_raw_ptr_op(top: &Expr, var: Var) -> bool {
+    let mut open: Vec<(&Expr, bool)> = vec![(top, false)];
+    while let Some((e, in_field)) = open.pop() {
+        match e {
+            Expr::Sugar {
+                kind: ExprSugar::Field { .. },
+                e: inner,
+            } => open.push((inner, true)),
+            Expr::Sugar { e: inner, .. } => open.push((inner, in_field)),
+            Expr::ByteOffset { addr, offset } => {
+                if unwrapped_var(addr) == Some(var) {
+                    return true;
+                }
+                open.push((addr, false));
+                open.push((offset, false));
+            }
+            Expr::Load { addr, .. } | Expr::LoadBytes { addr, .. } => {
+                if !in_field && unwrapped_var(addr) == Some(var) {
+                    return true;
+                }
+                open.push((addr, false));
+            }
+            Expr::Call { callee, args, .. } => {
+                if matches!(callee, Callee::Intrinsic { name, .. } if name == "byte_offset")
+                    && args.first().and_then(unwrapped_var) == Some(var)
+                {
+                    return true;
+                }
+                for arg in args {
+                    open.push((arg, false));
+                }
+            }
+            Expr::Cell { base: inner, .. }
+            | Expr::Cast { e: inner, .. }
+            | Expr::Truth(inner)
+            | Expr::Unary { e: inner, .. }
+            | Expr::ExtractBytes { value: inner, .. }
+            | Expr::NewArray { len: inner, .. }
+            | Expr::VirtualFunctionRef {
+                receiver: inner, ..
+            } => open.push((inner, false)),
+            Expr::Binary { l, r, .. } => {
+                open.push((l, false));
+                open.push((r, false));
+            }
+            Expr::Select { cond, then, els } => {
+                open.push((cond, false));
+                open.push((then, false));
+                open.push((els, false));
+            }
+            Expr::Cells(items) => {
+                for item in items {
+                    open.push((item, false));
+                }
+            }
+            Expr::Vector3(items) => {
+                for item in items.iter() {
+                    open.push((item, false));
+                }
+            }
+            Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::GuidEmpty
+            | Expr::AddrOf { .. }
+            | Expr::ZeroSlots(_)
+            | Expr::NewObject(_)
+            | Expr::FunctionRef { .. }
+            | Expr::BuiltinFunctionRef { .. }
+            | Expr::StringConstant { .. }
+            | Expr::BuiltinGlobal(_) => {}
+        }
+    }
+    false
+}
+
+/// Whether visible code in `body` uses `var` for raw pointer arithmetic or unsugared pointer loads/stores.
+fn has_raw_ptr_op(body: &[tree::Stmt], var: Var) -> bool {
+    let mut raw = false;
+    each_shown(body, &mut |item| {
+        if raw {
+            return;
+        }
+        match item {
+            Shown::Stmt(stmt, field_owner) => {
+                if field_owner.is_none() {
+                    if let Stmt::Store { addr, .. }
+                    | Stmt::StoreBytes { addr, .. }
+                    | Stmt::ZeroBytes { addr, .. }
+                    | Stmt::StepI32 { addr, .. }
+                    | Stmt::StoreF32Slots { addr, .. } = stmt
+                    {
+                        if unwrapped_var(addr) == Some(var) {
+                            raw = true;
+                            return;
+                        }
+                    }
+                }
+                stmt.each_expr(&mut |e| raw |= expr_has_raw_ptr_op(e, var));
+            }
+            Shown::Expr(e) => raw |= expr_has_raw_ptr_op(e, var),
+        }
+    });
+    raw
+}
+
+/// Classification of an expression assigned to a hoisted 8-byte local.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RhsKind {
+    /// Null literal (`Const { bits: 0, .. }`) or self-assignment: compatible with any managed reference.
+    Null,
+    /// Proved managed reference (`Kind::Object(_)`, `Kind::Array(_)`, or `Kind::String`).
+    Managed(Kind),
+    /// Untyped 64-bit cell (`Kind::Unknown` var, untyped call, untyped 8-byte load): boxes to `object`.
+    Cell,
+    /// A `Kind::Pointer`-typed variable/value (may resolve in a later round if another hoisted local).
+    Pointer,
+    /// Non-managed value (scalar, struct/aggregate, non-zero constant, or raw address `AddrOf`/`ByteOffset`).
+    Conflict,
+}
+
+/// Common managed supertype of two managed reference kinds.
+fn join_managed(a: &Kind, b: &Kind, project: &Project) -> Kind {
+    if a == b {
+        return a.clone();
+    }
+    if let (Kind::Object(na), Kind::Object(nb)) = (a, b) {
+        if let (Some(ka), Some(kb)) = (TypeKey::of_name(na), TypeKey::of_name(nb)) {
+            if project.is_a(ka, kb) {
+                return b.clone();
+            }
+            if project.is_a(kb, ka) {
+                return a.clone();
+            }
+        }
+    }
+    Kind::Object(SYSTEM_OBJECT.to_owned())
+}
+
+/// Most specific common class of two object use-site requirements; `None` if unrelated.
+fn meet_object(a: &Kind, b: &Kind, project: &Project) -> Option<Kind> {
+    if a == b {
+        return Some(a.clone());
+    }
+    let (Kind::Object(na), Kind::Object(nb)) = (a, b) else {
+        return None;
+    };
+    let (ka, kb) = (TypeKey::of_name(na)?, TypeKey::of_name(nb)?);
+    if project.is_a(ka, kb) {
+        Some(a.clone())
+    } else if project.is_a(kb, ka) {
+        Some(b.clone())
+    } else {
+        None
+    }
+}
+
+fn join_rhs(a: RhsKind, b: RhsKind, project: &Project) -> RhsKind {
+    match (a, b) {
+        (RhsKind::Null, x) | (x, RhsKind::Null) => x,
+        (RhsKind::Conflict, _) | (_, RhsKind::Conflict) => RhsKind::Conflict,
+        (RhsKind::Pointer, _) | (_, RhsKind::Pointer) => RhsKind::Pointer,
+        (RhsKind::Cell, _) | (_, RhsKind::Cell) => RhsKind::Cell,
+        (RhsKind::Managed(ka), RhsKind::Managed(kb)) => {
+            RhsKind::Managed(join_managed(&ka, &kb, project))
+        }
+    }
+}
+
+fn classify_stated(kind: &Kind) -> RhsKind {
+    if is_managed_ref(kind) {
+        RhsKind::Managed(kind.clone())
+    } else if *kind == Kind::Pointer {
+        RhsKind::Pointer
+    } else if *kind == Kind::Unknown {
+        RhsKind::Cell
+    } else {
+        RhsKind::Conflict
+    }
+}
+
+/// Classifies an assignment RHS expression `e` for `target`.
+#[allow(clippy::too_many_arguments)]
+fn classify_rhs(
+    e: &Expr,
+    target: Var,
+    head: &Head,
+    machine: Machine,
+    param_objects: &BTreeMap<Var, Kind>,
+    project: &Project,
+    depth: u32,
+) -> RhsKind {
+    if depth > 16 {
+        return RhsKind::Cell;
+    }
+    match e {
+        Expr::Cast {
+            to: Scalar::I64 | Scalar::U64,
+            e: inner,
+        } => classify_rhs(
+            inner,
+            target,
+            head,
+            machine,
+            param_objects,
+            project,
+            depth + 1,
+        ),
+        Expr::Cast { .. } => RhsKind::Conflict,
+        Expr::Sugar { kind, e: inner } => match kind {
+            ExprSugar::Field { owner } => {
+                let offset = match &**inner {
+                    Expr::Load {
+                        ty: Scalar::U64,
+                        offset,
+                        ..
+                    }
+                    | Expr::LoadBytes {
+                        offset, bytes: 8, ..
+                    } => Some(*offset),
+                    _ => None,
+                };
+                if let Some(field) = offset
+                    .and_then(|off| project.field(*owner, off))
+                    .filter(|field| field.bytes == 8)
+                {
+                    return classify_stated(&field.kind);
+                }
+                classify_rhs(
+                    inner,
+                    target,
+                    head,
+                    machine,
+                    param_objects,
+                    project,
+                    depth + 1,
+                )
+            }
+            ExprSugar::NullConditional => match &**inner {
+                Expr::Select { then, .. } => classify_rhs(
+                    then,
+                    target,
+                    head,
+                    machine,
+                    param_objects,
+                    project,
+                    depth + 1,
+                ),
+                _ => classify_rhs(
+                    inner,
+                    target,
+                    head,
+                    machine,
+                    param_objects,
+                    project,
+                    depth + 1,
+                ),
+            },
+            ExprSugar::Coalesce => match &**inner {
+                Expr::Select { then, els, .. } => {
+                    let a = classify_rhs(
+                        then,
+                        target,
+                        head,
+                        machine,
+                        param_objects,
+                        project,
+                        depth + 1,
+                    );
+                    let b = classify_rhs(
+                        els,
+                        target,
+                        head,
+                        machine,
+                        param_objects,
+                        project,
+                        depth + 1,
+                    );
+                    join_rhs(a, b, project)
+                }
+                _ => classify_rhs(
+                    inner,
+                    target,
+                    head,
+                    machine,
+                    param_objects,
+                    project,
+                    depth + 1,
+                ),
+            },
+            _ => classify_rhs(
+                inner,
+                target,
+                head,
+                machine,
+                param_objects,
+                project,
+                depth + 1,
+            ),
+        },
+        Expr::Const(c) => {
+            if c.bits == 0 && !c.kind.is_float() && c.kind != Kind::Bool {
+                RhsKind::Null
+            } else {
+                RhsKind::Conflict
+            }
+        }
+        Expr::Var(var) => {
+            if *var == target {
+                return RhsKind::Null;
+            }
+            if let Some(info) = head.vars.get(var) {
+                if is_managed_ref(&info.kind) {
+                    return RhsKind::Managed(info.kind.clone());
+                }
+                if *var == Var::Param(0) {
+                    if let Some(recv) = receiver_object(head, machine, project) {
+                        return RhsKind::Managed(recv);
+                    }
+                }
+                if let Some(kind) = param_objects.get(var) {
+                    return RhsKind::Managed(kind.clone());
+                }
+                return classify_stated(&info.kind);
+            }
+            if *var == Var::Param(0) {
+                if let Some(recv) = receiver_object(head, machine, project) {
+                    return RhsKind::Managed(recv);
+                }
+            }
+            if let Some(kind) = param_objects.get(var) {
+                return RhsKind::Managed(kind.clone());
+            }
+            if let Var::Global {
+                program,
+                offset,
+                statics,
+            } = *var
+            {
+                let stated = project
+                    .programs
+                    .get(&program)
+                    .and_then(|info| match statics {
+                        true => info.statics.get(&offset),
+                        false => info.globals.get(&offset),
+                    });
+                let seen = project
+                    .cell(program, offset, statics)
+                    .filter(|cell| cell.bytes == 8)
+                    .map(|cell| &cell.kind);
+                if let Some(kind) = stated.or(seen) {
+                    return classify_stated(kind);
+                }
+            }
+            RhsKind::Cell
+        }
+        Expr::NewObject(ty) => RhsKind::Managed(Kind::Object(ty.name.clone())),
+        Expr::NewArray { ty, .. } => {
+            let element = match ty.flags & VALUE_FLAGS != 0 {
+                true => Kind::Value {
+                    ty: ty.name.clone(),
+                    cells: ty.byte_size.div_ceil(8).max(1),
+                },
+                false => Kind::Object(ty.name.clone()),
+            };
+            RhsKind::Managed(Kind::Array(Box::new(element)))
+        }
+        Expr::StringConstant { .. } => RhsKind::Managed(Kind::String),
+        Expr::Select { then, els, .. } => {
+            let a = classify_rhs(
+                then,
+                target,
+                head,
+                machine,
+                param_objects,
+                project,
+                depth + 1,
+            );
+            let b = classify_rhs(
+                els,
+                target,
+                head,
+                machine,
+                param_objects,
+                project,
+                depth + 1,
+            );
+            join_rhs(a, b, project)
+        }
+        Expr::Load {
+            ty: Scalar::U64,
+            addr,
+            offset,
+        }
+        | Expr::LoadBytes {
+            addr,
+            offset,
+            bytes: 8,
+        } => {
+            if let RhsKind::Managed(Kind::Object(owner_name)) = classify_rhs(
+                addr,
+                target,
+                head,
+                machine,
+                param_objects,
+                project,
+                depth + 1,
+            ) {
+                if let Some(field) = TypeKey::of_name(&owner_name)
+                    .and_then(|owner| project.field(owner, *offset))
+                    .filter(|field| field.bytes == 8)
+                {
+                    return classify_stated(&field.kind);
+                }
+            }
+            RhsKind::Cell
+        }
+        Expr::Load { .. } | Expr::LoadBytes { .. } => RhsKind::Conflict,
+        Expr::Call {
+            callee,
+            args,
+            returns,
+        } => {
+            if let Callee::Intrinsic { name, ty, .. } = callee {
+                if name == "array_get_u64" && args.len() == 2 {
+                    if let RhsKind::Managed(Kind::Array(elem)) = classify_rhs(
+                        &args[0],
+                        target,
+                        head,
+                        machine,
+                        param_objects,
+                        project,
+                        depth + 1,
+                    ) {
+                        if is_managed_ref(&elem) {
+                            return RhsKind::Managed(*elem);
+                        }
+                    }
+                }
+                if matches!(name.as_str(), "box" | "box_at") {
+                    return RhsKind::Managed(Kind::Object(SYSTEM_OBJECT.to_owned()));
+                }
+                if matches!(name.as_str(), "array_element_address" | "byte_offset") {
+                    return RhsKind::Conflict;
+                }
+                if let Some(inner) = ["try_cast<", "cast<"]
+                    .iter()
+                    .find_map(|stem| name.strip_prefix(stem))
+                    .and_then(|rest| rest.strip_suffix('>'))
+                {
+                    if let Some(kind) = TypeKey::of_name(inner).and_then(|k| object_of(project, k))
+                    {
+                        return RhsKind::Managed(kind);
+                    }
+                }
+                if matches!(name.as_str(), "cast" | "try_cast") {
+                    if let Some(vm_ty) = ty {
+                        if vm_ty.flags & VALUE_FLAGS == 0 {
+                            return RhsKind::Managed(Kind::Object(vm_ty.name.clone()));
+                        }
+                    }
+                }
+            }
+            if returns.is_none_or(|r| r == 1) {
+                let result = match callee {
+                    Callee::Local { at, .. } => project
+                        .signatures
+                        .get(&FunctionKey::new(head.program, *at))
+                        .filter(|sig| sig.returns == 1)
+                        .map(|sig| &sig.result),
+                    Callee::Import { program, at, .. } => project
+                        .signatures
+                        .get(&FunctionKey::new(*program, *at))
+                        .filter(|sig| sig.returns == 1)
+                        .map(|sig| &sig.result),
+                    Callee::Virtual { ty, slot, .. } => TypeKey::of_name(ty).and_then(|key| {
+                        project.slot_result(key, *slot).or_else(|| {
+                            let func = project.slot(key, *slot)?;
+                            project
+                                .signatures
+                                .get(&func)
+                                .filter(|sig| sig.returns == 1)
+                                .map(|sig| &sig.result)
+                        })
+                    }),
+                    _ => None,
+                };
+                if let Some(result) = result {
+                    return classify_stated(result);
+                }
+            }
+            RhsKind::Cell
+        }
+        Expr::AddrOf { .. }
+        | Expr::ByteOffset { .. }
+        | Expr::Truth(_)
+        | Expr::Unary { .. }
+        | Expr::Binary { .. }
+        | Expr::Vector3(_)
+        | Expr::GuidEmpty
+        | Expr::ZeroSlots(_)
+        | Expr::Cells(_) => RhsKind::Conflict,
+        Expr::Cell { .. }
+        | Expr::ExtractBytes { .. }
+        | Expr::FunctionRef { .. }
+        | Expr::BuiltinFunctionRef { .. }
+        | Expr::VirtualFunctionRef { .. }
+        | Expr::BuiltinGlobal(_) => RhsKind::Cell,
+    }
+}
+
+/// Concrete managed object class proved by visible field accesses or virtual/instance calls on `var`.
+fn use_site_object(body: &[tree::Stmt], var: Var, head: &Head, project: &Project) -> Option<Kind> {
+    let mut found: Option<Kind> = None;
+    let mut conflict = false;
+    let mut note = |kind: Kind| {
+        if conflict {
+            return;
+        }
+        match &found {
+            None => found = Some(kind),
+            Some(prev) => match meet_object(prev, &kind, project) {
+                Some(narrower) => found = Some(narrower),
+                None => conflict = true,
+            },
+        }
+    };
+    let scan_expr = |top: &Expr, note: &mut dyn FnMut(Kind)| {
+        top.walk(&mut |e| match e {
+            Expr::Sugar {
+                kind: ExprSugar::Field { owner },
+                e: inner,
+            } => {
+                let through = matches!(
+                    &**inner,
+                    Expr::Load { addr, .. } | Expr::LoadBytes { addr, .. }
+                        if unwrapped_var(addr) == Some(var)
+                );
+                if through {
+                    if let Some(kind) = object_of(project, *owner) {
+                        note(kind);
+                    }
+                }
+            }
+            Expr::Call { callee, args, .. }
+                if args.first().and_then(unwrapped_var) == Some(var) =>
+            {
+                let kind = match callee {
+                    Callee::Virtual { ty, .. } => {
+                        TypeKey::of_name(ty).and_then(|k| object_of(project, k))
+                    }
+                    Callee::Local { at, .. } => project
+                        .members
+                        .get(&FunctionKey::new(head.program, *at))
+                        .filter(|m| !m.is_static)
+                        .and_then(|m| object_of(project, m.owner)),
+                    Callee::Import { program, at, .. } => project
+                        .members
+                        .get(&FunctionKey::new(*program, *at))
+                        .filter(|m| !m.is_static)
+                        .and_then(|m| object_of(project, m.owner)),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    note(kind);
+                }
+            }
+            _ => {}
+        });
+    };
+    each_shown(body, &mut |item| match item {
+        Shown::Stmt(stmt, field_owner) => {
+            if let Some(owner) = field_owner {
+                let through = matches!(
+                    stmt,
+                    Stmt::Store { addr, .. } | Stmt::StoreBytes { addr, .. }
+                        if unwrapped_var(addr) == Some(var)
+                );
+                if through {
+                    if let Some(kind) = object_of(project, owner) {
+                        note(kind);
+                    }
+                }
+            }
+            stmt.each_expr(&mut |e| scan_expr(e, &mut note));
+        }
+        Shown::Expr(e) => scan_expr(e, &mut note),
+    });
+    (!conflict).then_some(found).flatten()
+}
+
+/// Promotes hoisted 8-byte locals whose state-machine field stayed `Kind::Pointer` or `Kind::Unknown`
+/// to the concrete managed reference type proved by their assignments (such as `this`, managed locals,
+/// `NewObject`, `NewArray`, `StringConstant`, or typed calls/fields) or managed use sites.
+fn refine_hoisted_kinds(
+    body: &mut Vec<tree::Stmt>,
+    head: &mut Head,
+    slots: &[Slot],
+    given: &[(u32, Var, usize, u32)],
+    machine: Machine,
+    project: &Project,
+) {
+    // Candidate hoisted 8-byte locals that started as `Kind::Pointer` or `Kind::Unknown`.
+    let candidates: Vec<(Var, bool)> = slots
+        .iter()
+        .filter(|slot| {
+            slot.bytes == 8
+                && matches!(slot.var, Var::Local(_))
+                && !given.iter().any(|(at, _, _, _)| *at == slot.offset)
+        })
+        .filter_map(|slot| {
+            let kind = &head.vars.get(&slot.var)?.kind;
+            match kind {
+                Kind::Pointer if !mutated_via_addr(body, slot.var) => Some((slot.var, true)),
+                Kind::Unknown if !slot.addressed => Some((slot.var, false)),
+                _ => None,
+            }
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+
+    // For `Machine::Param`, infer read-only object classes on `Kind::Pointer` hoisted parameters
+    // from their managed use sites so hoisted locals assigned from them (e.g. `local_x = p0`) get typed.
+    let mut param_objects: BTreeMap<Var, Kind> = BTreeMap::new();
+    if machine == Machine::Param {
+        for slot in slots {
+            if slot.bytes == 8
+                && matches!(slot.var, Var::Param(_))
+                && head
+                    .vars
+                    .get(&slot.var)
+                    .is_some_and(|info| info.kind == Kind::Pointer)
+                && !has_raw_ptr_op(body, slot.var)
+            {
+                if let Some(kind) = use_site_object(body, slot.var, head, project) {
+                    param_objects.insert(slot.var, kind);
+                }
+            }
+        }
+    }
+
+    let candidate_set: BTreeSet<Var> = candidates.iter().map(|(var, _)| *var).collect();
+    let mut promoted: BTreeSet<Var> = BTreeSet::new();
+
+    // Propagate concrete managed types from visible assignments to fixed point.
+    let propagate = |body: &[tree::Stmt], head: &mut Head, promoted: &mut BTreeSet<Var>| -> bool {
+        let mut any = false;
+        for _ in 0..REFINE_ROUNDS {
+            let mut assigned: BTreeMap<Var, Vec<RhsKind>> = BTreeMap::new();
+            each_shown(body, &mut |item| {
+                let Shown::Stmt(stmt, _) = item else {
+                    return;
+                };
+                match stmt {
+                    Stmt::Assign { target, value } if candidate_set.contains(target) => {
+                        let rhs =
+                            classify_rhs(value, *target, head, machine, &param_objects, project, 0);
+                        assigned.entry(*target).or_default().push(rhs);
+                    }
+                    Stmt::AssignMany { targets, values } => {
+                        for (target, value) in targets.iter().zip(values) {
+                            if candidate_set.contains(target) {
+                                let rhs = classify_rhs(
+                                    value,
+                                    *target,
+                                    head,
+                                    machine,
+                                    &param_objects,
+                                    project,
+                                    0,
+                                );
+                                assigned.entry(*target).or_default().push(rhs);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            });
+            let mut changed = false;
+            for (var, _) in &candidates {
+                if promoted.contains(var) {
+                    continue;
+                }
+                let Some(kinds) = assigned.get(var) else {
+                    continue;
+                };
+                let mut combined = RhsKind::Null;
+                for k in kinds {
+                    combined = join_rhs(combined, k.clone(), project);
+                }
+                if let RhsKind::Managed(kind) = combined {
+                    if let Some(info) = head.vars.get_mut(var) {
+                        info.kind = kind;
+                        promoted.insert(*var);
+                        changed = true;
+                        any = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        any
+    };
+
+    propagate(body, head, &mut promoted);
+
+    // For hoisted locals that STILL hold `Kind::Pointer` and have no raw pointer ops or conflicting
+    // assignments, fall back to managed use-site class inference or `System.Object` when safe.
+    let mut use_promoted = false;
+    for &(var, was_pointer) in &candidates {
+        if !was_pointer || promoted.contains(&var) || has_raw_ptr_op(body, var) {
+            continue;
+        }
+        let mut has_conflict = false;
+        let mut has_pointer = false;
+        let mut has_managed = false;
+        let mut has_any = false;
+        let mut all_null = true;
+        each_shown(body, &mut |item| {
+            let Shown::Stmt(stmt, _) = item else {
+                return;
+            };
+            match stmt {
+                Stmt::Assign { target, value } if *target == var => {
+                    has_any = true;
+                    match classify_rhs(value, var, head, machine, &param_objects, project, 0) {
+                        RhsKind::Null => {}
+                        RhsKind::Managed(_) => {
+                            has_managed = true;
+                            all_null = false;
+                        }
+                        RhsKind::Cell => all_null = false,
+                        RhsKind::Pointer => {
+                            has_pointer = true;
+                            all_null = false;
+                        }
+                        RhsKind::Conflict => {
+                            has_conflict = true;
+                            all_null = false;
+                        }
+                    }
+                }
+                Stmt::AssignMany { targets, values } => {
+                    for (target, value) in targets.iter().zip(values) {
+                        if *target == var {
+                            has_any = true;
+                            match classify_rhs(
+                                value,
+                                var,
+                                head,
+                                machine,
+                                &param_objects,
+                                project,
+                                0,
+                            ) {
+                                RhsKind::Null => {}
+                                RhsKind::Managed(_) => {
+                                    has_managed = true;
+                                    all_null = false;
+                                }
+                                RhsKind::Cell => all_null = false,
+                                RhsKind::Pointer => {
+                                    has_pointer = true;
+                                    all_null = false;
+                                }
+                                RhsKind::Conflict => {
+                                    has_conflict = true;
+                                    all_null = false;
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        });
+        if has_conflict || has_pointer {
+            continue;
+        }
+        if let Some(kind) = use_site_object(body, var, head, project) {
+            if let Some(info) = head.vars.get_mut(&var) {
+                info.kind = kind;
+                promoted.insert(var);
+                use_promoted = true;
+            }
+        } else if has_managed || (has_any && all_null) {
+            if let Some(info) = head.vars.get_mut(&var) {
+                info.kind = Kind::Object(SYSTEM_OBJECT.to_owned());
+                promoted.insert(var);
+                use_promoted = true;
+            }
+        }
+    }
+    if use_promoted {
+        propagate(body, head, &mut promoted);
+    }
+
+    // Retype zero-constant assignments to promoted managed locals as `null` (`Const { bits: 0, kind: Kind::Pointer }`)
+    // so the C# printer emits `local_x = null;` instead of `local_x = 0;`.
+    if !promoted.is_empty() {
+        each_part(
+            body,
+            &mut |stmt, hidden| {
+                if hidden {
+                    return;
+                }
+                let retype_null = |target: Var, value: &mut Expr| {
+                    if promoted.contains(&target) {
+                        if let Expr::Const(c) = value {
+                            if c.bits == 0
+                                && !c.kind.is_float()
+                                && c.kind != Kind::Bool
+                                && c.kind != Kind::Pointer
+                            {
+                                c.kind = Kind::Pointer;
+                            }
+                        }
+                    }
+                };
+                match stmt {
+                    Stmt::Assign { target, value } => retype_null(*target, value),
+                    Stmt::AssignMany { targets, values } => {
+                        for (target, value) in targets.iter().zip(values.iter_mut()) {
+                            retype_null(*target, value);
+                        }
+                    }
+                    _ => {}
+                }
+            },
+            &mut |_, _| {},
+        );
+    }
 }
 
 /// The copy of `f` with the fields `slots` names read as their variables, and the variable its hidden code reaches the machine by; `None` where code the source wrote reaches the machine otherwise.
@@ -1279,6 +2287,10 @@ impl Hoisted {
             let value = match (&kind, slot.bytes > 8) {
                 (Kind::Value { .. } | Kind::Aggregate(_) | Kind::Vector | Kind::Handle, _)
                 | (_, true) => Expr::ZeroSlots(slot.bytes.div_ceil(8)),
+                (Kind::Object(_) | Kind::Array(_) | Kind::String, false) => Expr::Const(Const {
+                    bits: 0,
+                    kind: Kind::Pointer,
+                }),
                 _ => Expr::Const(Const { bits: 0, kind }),
             };
             inits.push(tree::Stmt::Simple(Stmt::Assign {

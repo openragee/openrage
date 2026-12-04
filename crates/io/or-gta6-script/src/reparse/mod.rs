@@ -531,6 +531,14 @@ fn called(callee: Sk, mut args: Vec<Sk>) -> Sk {
         // `addr(ref x)` is true C#'s fixed-safe spelling for `&x` of a global, field or array element.
         return args.remove(0);
     }
+    if let (Sk::Name(name), 2) = (&callee, args.len()) {
+        if name == "make_delegate" {
+            return made("ScriptDelegate".to_owned(), args);
+        }
+        if name == "byte_offset_cell" {
+            return call("byte_offset", args);
+        }
+    }
     if let (Sk::Name(name), 1) = (&callee, args.len()) {
         if let Some(ty) = name
             .strip_prefix("try_cast<")
@@ -3012,6 +3020,9 @@ impl Held<'_> {
         // The user's name for a `type_` hash a list names, as the printer writes it, its arguments
         // joined as the reader joins them.
         let name = self.names.listed_type(listed).unwrap_or(listed);
+        if self.sharp() && matches!(name, "System.Delegate" | "System.MulticastDelegate") {
+            return "ScriptDelegate".to_owned();
+        }
         match self.sharp().then(|| keyword(name)).flatten() {
             Some(keyword) => keyword.to_owned(),
             None => name.replace(", ", ","),
@@ -3030,7 +3041,7 @@ impl Held<'_> {
                 format!("{}.{}", self.type_name(ty), self.called_name(callee))
             }
             Callee::Builtin { path, .. } => match path.rsplit_once('.') {
-                Some((owner, member)) => format!("{}.{member}", self.type_name(owner)),
+                Some((owner, member)) => format!("{}.{member}", keyword(owner).unwrap_or(owner)),
                 None => listed,
             },
             Callee::Intrinsic { .. } => {
@@ -3338,7 +3349,11 @@ impl Held<'_> {
             return Ok(None);
         }
         // What follows the place is what the field takes.
-        let value = match self.simple(store, d)? {
+        let first = match self.simple(store, d)? {
+            Sk::Op(EITHER, mut items) if !items.is_empty() => items.remove(0),
+            other => other,
+        };
+        let value = match first {
             Sk::Op("=", mut pair) if pair.len() == 2 => pair.remove(1),
             _ => return Ok(None),
         };
@@ -3579,13 +3594,33 @@ impl Held<'_> {
             ),
             Expr::Call { callee, args, .. } => self.call(callee, args, d)?,
             Expr::Load { ty, addr, offset } => {
-                self.place_of(addr, *offset, false, Some(ty.bytes()), d)?
+                let place = self.place_of(addr, *offset, false, Some(ty.bytes()), d)?;
+                if self.sharp() {
+                    let loaded = call(
+                        "load_bytes",
+                        vec![self.sk(addr, d)?, num(*offset), num(ty.bytes())],
+                    );
+                    Sk::Op(EITHER, vec![place, loaded])
+                } else {
+                    place
+                }
             }
             Expr::LoadBytes {
                 addr,
                 offset,
                 bytes,
-            } if bytes.is_multiple_of(8) => self.place_of(addr, *offset, false, Some(*bytes), d)?,
+            } if bytes.is_multiple_of(8) => {
+                let place = self.place_of(addr, *offset, false, Some(*bytes), d)?;
+                if self.sharp() {
+                    let loaded = call(
+                        "load_bytes",
+                        vec![self.sk(addr, d)?, num(*offset), num(*bytes)],
+                    );
+                    Sk::Op(EITHER, vec![place, loaded])
+                } else {
+                    place
+                }
+            }
             Expr::LoadBytes {
                 addr,
                 offset,
@@ -4281,7 +4316,16 @@ impl Held<'_> {
                     Some(to) => self.stored(to, value, d)?,
                     None => self.sk(value, d)?,
                 };
-                assign(place, value)
+                let assigned = assign(place, value.clone());
+                if self.sharp() {
+                    let stored = call(
+                        "store_bytes",
+                        vec![self.sk(addr, d)?, num(*offset), num(kind.bytes()), value],
+                    );
+                    Sk::Op(EITHER, vec![assigned, stored])
+                } else {
+                    assigned
+                }
             }
             // Whole cells of a value as wide as the store are the field assigned.
             Stmt::StoreBytes {
@@ -4291,7 +4335,17 @@ impl Held<'_> {
                 value,
             } if bytes.is_multiple_of(8) && cells_of(value, self.head) == Some(bytes / 8) => {
                 let place = self.place_of(addr, *offset, true, Some(*bytes), d)?;
-                assign(place, self.sk(value, d)?)
+                let value = self.sk(value, d)?;
+                let assigned = assign(place, value.clone());
+                if self.sharp() {
+                    let stored = call(
+                        "store_bytes",
+                        vec![self.sk(addr, d)?, num(*offset), num(*bytes), value],
+                    );
+                    Sk::Op(EITHER, vec![assigned, stored])
+                } else {
+                    assigned
+                }
             }
             Stmt::StoreBytes {
                 addr,
@@ -4322,7 +4376,19 @@ impl Held<'_> {
             },
             Stmt::StepI32 { addr, offset, down } => {
                 let mark = if *down { "--" } else { "++" };
-                Sk::Op(mark, vec![self.place_of(addr, *offset, true, Some(4), d)?])
+                let stepped = Sk::Op(mark, vec![self.place_of(addr, *offset, true, Some(4), d)?]);
+                if self.sharp() {
+                    let at = self.sk(addr, d)?;
+                    let loaded = call("load_bytes", vec![at.clone(), num(*offset), num(4)]);
+                    let op = if *down { "-" } else { "+" };
+                    let stored = call(
+                        "store_bytes",
+                        vec![at, num(*offset), num(4), binary(op, loaded, num(1))],
+                    );
+                    Sk::Op(EITHER, vec![stepped, stored])
+                } else {
+                    stepped
+                }
             }
             Stmt::Eval(e) => match self.assignment(e, d)? {
                 Some(assigned) => assigned,
@@ -5157,6 +5223,11 @@ impl Held<'_> {
             (BinOp::Sub, true) => Sk::Op("--", vec![place]),
             _ => assign(place.clone(), binary(op.symbol(), place, self.sk(r, d)?)),
         };
+        let stated = if self.sharp() && !owned && matches!(part, Stmt::Store { .. }) {
+            Sk::Op(EITHER, vec![stated, self.simple(part, d)?])
+        } else {
+            stated
+        };
         Ok(Some(Node::held("", vec![stated], Vec::new())))
     }
 
@@ -5203,7 +5274,22 @@ impl Held<'_> {
             Stmt::StoreBytes { value, .. } => self.sk(value, d)?,
             _ => return Ok(None),
         };
-        Ok(Some(Node::held("", vec![assign(place, value)], Vec::new())))
+        let assigned = assign(place, value.clone());
+        let sk = if self.sharp() {
+            let bytes = match store {
+                Stmt::Store { kind, .. } => kind.bytes(),
+                Stmt::StoreBytes { bytes, .. } => *bytes,
+                _ => unreachable!(),
+            };
+            let stored = call(
+                "store_bytes",
+                vec![self.sk(addr, d)?, num(offset), num(bytes), value],
+            );
+            Sk::Op(EITHER, vec![assigned, stored])
+        } else {
+            assigned
+        };
+        Ok(Some(Node::held("", vec![sk], Vec::new())))
     }
 
     /// A source construct: its keyword and its blocks where its parts say what to write.

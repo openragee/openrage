@@ -4292,7 +4292,7 @@ fn delegate_spelling_invoke_and_event_casts_read_back() {
     let text = written_in(&f, &cx);
     assert!(text.contains("ScriptDelegate p0"), "{text}");
     assert!(
-        text.contains("ScriptDelegate local_0 = System.Delegate.Combine(p0, p3);"),
+        text.contains("ScriptDelegate local_0 = (ScriptDelegate)System.Delegate.Combine(p0, p3);"),
         "{text}"
     );
     assert!(text.contains("p0(p1);"), "{text}");
@@ -4610,4 +4610,445 @@ fn indexer_on_object_receiver_stays_method_call_and_reads_back() {
     assert!(text.contains("Cell local_0 = p0.get_Item(p1);"), "{text}");
     reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
         .expect("get_Item on object receiver reads back");
+}
+
+#[test]
+fn listed_delegate_type_make_delegate_and_combine_cast_read_back() {
+    use crate::reparse;
+    let listed_key = TypeKey(0xDE1E_0000_0000_0001);
+    let listed_name = listed_key.to_string();
+    let mut names = Names::default();
+    names
+        .types
+        .insert(listed_key.0, "System.Delegate".to_owned());
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(listed_name.clone())),
+        (Var::Param(1), Kind::Object("System.Object".to_owned())),
+        (Var::Param(2), Kind::I32),
+        (Var::Local(0), Kind::Object(listed_name.clone())),
+        (Var::Local(1), Kind::Object(listed_name.clone())),
+        (Var::Local(2), Kind::Unknown),
+    ]);
+    h.params = 3;
+    h.locals = 3;
+    let delegate_ty = VmType {
+        name: listed_name,
+        byte_size: 32,
+        id: 9,
+        flags: 0,
+    };
+    let make_del = tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+        kind: tree::Group::Delegate,
+        parts: vec![
+            assign(Var::Local(0), Expr::NewObject(delegate_ty)),
+            Stmt::Eval(Expr::Call {
+                callee: Callee::Builtin {
+                    path: "System.Delegate.Ctor".to_owned(),
+                    ty: 9,
+                    method: 0,
+                },
+                args: vec![
+                    local(0),
+                    param(1),
+                    Expr::BuiltinFunctionRef { ty: 1, method: 2 },
+                ],
+                returns: Some(0),
+            }),
+        ],
+    }));
+    let remove_call = Expr::Call {
+        callee: Callee::Builtin {
+            path: "System.Delegate.Remove".to_owned(),
+            ty: 1,
+            method: 2,
+        },
+        args: vec![param(0), local(0)],
+        returns: Some(1),
+    };
+    let invoke = intrinsic("invoke_delegate", vec![param(0), param(2)]);
+    let get_item = Expr::sugar(
+        ExprSugar::Property,
+        Expr::Call {
+            callee: Callee::Virtual {
+                class: listed_key.to_string(),
+                method: "get_Item".to_owned(),
+                ty: listed_key.to_string(),
+                slot: 4,
+            },
+            args: vec![param(0), param(2)],
+            returns: Some(1),
+        },
+    );
+    let f = function_of(
+        h,
+        vec![
+            make_del,
+            simple(assign(Var::Local(1), remove_call)),
+            simple(Stmt::Eval(invoke)),
+            simple(assign(Var::Local(2), get_item)),
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![local(0), local(1), local(2)],
+            ))),
+        ],
+    );
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("ScriptDelegate p0"), "{text}");
+    assert!(
+        text.contains("ScriptDelegate local_0 = make_delegate(p1, BuiltinFunction(1, 2));"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "ScriptDelegate local_1 = (ScriptDelegate)System.Delegate.Remove(p0, local_0);"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("p0(p2);"), "{text}");
+    assert!(text.contains("p0.get_Item(p2)"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("listed System.Delegate, make_delegate, and Remove cast read back");
+}
+
+#[test]
+fn double_cast_avoided_and_generalized_one_cell_coercions_read_back() {
+    use crate::project::{FieldFacts, Param, Signature, TypeFacts};
+    use crate::reparse;
+    let owner = TypeKey(0xAA00_0000_0000_0001);
+    let held = TypeKey(0xAA00_0000_0000_0002);
+    let mut names = Names::default();
+    names.types.insert(owner.0, "Holder".to_owned());
+    names.types.insert(held.0, "MyClass".to_owned());
+    let mut project = Project::default();
+    project.types.insert(
+        owner,
+        TypeFacts {
+            byte_size: 0x20,
+            home: 0x1122_3344,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        held,
+        TypeFacts {
+            byte_size: 0x10,
+            home: 0x1122_3344,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        owner,
+        vec![FieldFacts {
+            offset: 8,
+            bytes: 8,
+            kind: Kind::Object(held.to_string()),
+        }],
+    );
+    let callee_key = FunctionKey::new(0x1122_3344, 0x200);
+    project.signatures.insert(
+        callee_key,
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Object(held.to_string()),
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Object("System.Object".to_owned()),
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Pointer,
+                    cells: 1,
+                },
+            ],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let self_key = FunctionKey::new(0x1122_3344, 0x40);
+    project.signatures.insert(
+        self_key,
+        Signature {
+            params: Vec::new(),
+            returns: 1,
+            result: Kind::Object(held.to_string()),
+        },
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(owner.to_string())),
+        (Var::Param(1), Kind::Object("System.Object".to_owned())),
+        (Var::Param(2), Kind::Unknown),
+        (Var::Param(3), Kind::Pointer),
+        (Var::Param(4), Kind::Object(held.to_string())),
+        (
+            Var::Param(5),
+            Kind::Array(Box::new(Kind::Object(held.to_string()))),
+        ),
+        (Var::Local(0), Kind::Pointer),
+        (Var::Local(1), Kind::Object("System.Object".to_owned())),
+        (Var::Local(2), Kind::Object(held.to_string())),
+        (Var::Local(3), Kind::Object(held.to_string())),
+    ]);
+    h.params = 6;
+    h.locals = 4;
+    h.returns = Returns::Cell;
+    let coalesce = Expr::sugar(
+        ExprSugar::Coalesce,
+        Expr::Select {
+            cond: Box::new(param(1)),
+            then: Box::new(param(1)),
+            els: Box::new(param(4)),
+        },
+    );
+    let field_store = tree::Stmt::Sugar(Box::new(tree::Sugar::Group {
+        kind: tree::Group::Field { owner },
+        parts: vec![Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: param(0),
+            offset: 8,
+            value: coalesce,
+        }],
+    }));
+    let arr_set = Stmt::Eval(intrinsic("array_set_ref", vec![param(5), int(0), param(2)]));
+    let call_local = Stmt::Eval(Expr::Call {
+        callee: Callee::Local {
+            at: 0x200,
+            name: "func_000200".to_owned(),
+        },
+        args: vec![param(2), param(3), param(4)],
+        returns: Some(0),
+    });
+    let f = function_of(
+        h,
+        vec![
+            field_store,
+            simple(assign(Var::Local(0), param(1))),
+            simple(assign(Var::Local(1), param(3))),
+            simple(assign(Var::Local(2), param(3))),
+            simple(assign(Var::Local(3), constant_of(0, Kind::Pointer))),
+            simple(arr_set),
+            simple(call_local),
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![local(0), local(1), local(2), local(3)],
+            ))),
+            tree::Stmt::Return(Some(param(2))),
+        ],
+    );
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    // Double-cast is avoided: single `(MyClass)(p1 ?? p4)`, never `((MyClass)(Cell)...)`.
+    assert!(text.contains("p0.f_8 = (MyClass)(p1 ?? p4);"), "{text}");
+    assert!(!text.contains("(Cell)(p1 ?? p4)"), "{text}");
+    assert!(text.contains("void* local_0 = (void*)(Cell)p1;"), "{text}");
+    assert!(
+        text.contains("object local_1 = (object)(Cell)p3;"),
+        "{text}"
+    );
+    assert!(
+        text.contains("MyClass local_2 = (MyClass)(object)(Cell)p3;"),
+        "{text}"
+    );
+    assert!(text.contains("MyClass local_3 = null;"), "{text}");
+    assert!(text.contains("p5[0] = (MyClass)(object)p2;"), "{text}");
+    assert!(
+        text.contains("func_000200((MyClass)(object)p2, (object)(Cell)p3, p4);"),
+        "{text}"
+    );
+    assert!(text.contains("return (MyClass)(object)p2;"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("generalized 1-cell coercions read back");
+}
+
+#[test]
+fn async_method_avoids_unsafe_pointers_and_reads_back() {
+    use crate::class::{Method, Role};
+    use crate::reparse;
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Pointer),
+        (Var::Local(0), Kind::Unknown),
+    ]);
+    h.params = 1;
+    h.locals = 1;
+    h.returns = Returns::Void;
+    let body = vec![
+        simple(Stmt::StoreBytes {
+            addr: address(Var::Local(0), 0),
+            offset: 8,
+            bytes: 16,
+            value: Expr::ZeroSlots(2),
+        }),
+        simple(Stmt::Eval(native(
+            "USE",
+            vec![
+                load(Scalar::I32, address(Var::Local(0), 0), 8),
+                Expr::ByteOffset {
+                    addr: Box::new(param(0)),
+                    offset: Box::new(int(0x10)),
+                },
+                address(Var::Local(0), 0),
+            ],
+        ))),
+    ];
+    let func = function_of(h, body);
+    let m = Method {
+        function: func.clone(),
+        role: Role::Method,
+        is_static: true,
+        is_async: true,
+        slot: None,
+        overrides: false,
+    };
+    let names = Names::default();
+    let project = Project::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let mut text = String::new();
+    method(&mut text, &m, None, 0, &cx);
+    assert!(text.contains("async void func_000040(Cell p0)"), "{text}");
+    assert!(!text.contains("void*"), "{text}");
+    assert!(!text.contains("->"), "{text}");
+    assert!(!text.contains('&'), "{text}");
+    assert!(
+        text.contains("store_bytes(addr(ref local_0), 0x8, 16, default(Cells2));"),
+        "{text}"
+    );
+    assert!(
+        text.contains("(int)load_bytes(addr(ref local_0), 0x8, 4)"),
+        "{text}"
+    );
+    assert!(text.contains("byte_offset_cell(p0, 16)"), "{text}");
+    reparse::agrees_source_named(&func, &text, cx.options, &project, &names)
+        .expect("safe async emission reads back");
+}
+
+#[test]
+fn non_pointer_field_arrow_and_byte_offset_use_helpers_and_read_back() {
+    use crate::project::{FieldFacts, TypeFacts};
+    use crate::reparse;
+    let outer = TypeKey(0xBB00_0000_0000_0001);
+    let inner = TypeKey(0xBB00_0000_0000_0002);
+    let mut project = Project::default();
+    project.types.insert(
+        outer,
+        TypeFacts {
+            byte_size: 0x300,
+            home: 0x1122_3344,
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        inner,
+        TypeFacts {
+            byte_size: 0x100,
+            home: 0x1122_3344,
+            ..TypeFacts::default()
+        },
+    );
+    project.fields.insert(
+        outer,
+        vec![FieldFacts {
+            offset: 8,
+            bytes: 8,
+            kind: Kind::Object(inner.to_string()),
+        }],
+    );
+    let mut h = kinds(&[
+        (Var::Param(0), Kind::Object(outer.to_string())),
+        (Var::Local(0), Kind::I32),
+    ]);
+    h.params = 1;
+    h.locals = 1;
+    let field_ref = || {
+        Expr::sugar(
+            ExprSugar::Field { owner: outer },
+            load(Scalar::U64, param(0), 8),
+        )
+    };
+    let f = function_of(
+        h,
+        vec![
+            simple(assign(Var::Local(0), load(Scalar::I32, field_ref(), 0x28))),
+            simple(Stmt::Store {
+                kind: StoreKind::I32,
+                addr: field_ref(),
+                offset: 0x28,
+                value: local(0),
+            }),
+            simple(Stmt::Eval(native(
+                "USE",
+                vec![Expr::ByteOffset {
+                    addr: Box::new(field_ref()),
+                    offset: Box::new(int(0x238)),
+                }],
+            ))),
+        ],
+    );
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(!text.contains("->"), "{text}");
+    assert!(
+        text.contains("int local_0 = (int)load_bytes(p0.f_8, 0x28, 4);"),
+        "{text}"
+    );
+    assert!(
+        text.contains("store_bytes(p0.f_8, 0x28, 4, local_0);"),
+        "{text}"
+    );
+    assert!(text.contains("byte_offset(p0.f_8, 568)"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("non-pointer field arrow and byte_offset read back");
+}
+
+#[test]
+fn taken_kinds_positional_fallback_keeps_trailing_bool_and_reads_back() {
+    use crate::project::{Param, Signature};
+    use crate::reparse;
+    let mut project = Project::default();
+    let target_key = FunctionKey::new(0x1122_3344, 0x300);
+    project.signatures.insert(
+        target_key,
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Unknown,
+                    cells: 2,
+                },
+                Param {
+                    kind: Kind::I32,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Bool,
+                    cells: 1,
+                },
+            ],
+            returns: 0,
+            result: Kind::Unknown,
+        },
+    );
+    let mut h = head();
+    h.params = 2;
+    h.vars.insert(Var::Param(0), VarInfo::new(Width::Cells));
+    let mut p1_info = VarInfo::new(Width::Cell);
+    p1_info.kind = Kind::I32;
+    h.vars.insert(Var::Param(1), p1_info);
+    let call = Stmt::Eval(Expr::Call {
+        callee: Callee::Local {
+            at: 0x300,
+            name: "func_000300".to_owned(),
+        },
+        args: vec![param(0), param(1), int(1)],
+        returns: Some(0),
+    });
+    let f = function_of(h, vec![simple(call)]);
+    let names = Names::default();
+    let cx = Context::new(&names, &project, Options::default());
+    let text = written_in(&f, &cx);
+    assert!(text.contains("func_000300(p0, p1, true);"), "{text}");
+    reparse::agrees_source_named(&f, &text, cx.options, &project, &names)
+        .expect("positional fallback trailing bool reads back");
 }

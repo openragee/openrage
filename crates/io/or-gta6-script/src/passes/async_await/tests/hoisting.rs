@@ -491,3 +491,279 @@ fn zero_unset_initializes_unset_fields_and_round_trips_back() {
     let back = made.back_of(&made.whole).expect("back");
     assert!(runs_as(&back, &step));
 }
+
+#[test]
+fn a_pointer_this_field_hoists_as_the_owners_object_kind() {
+    use crate::class::Role;
+    use crate::ir::{FunctionKey, TypeKey, VarInfo, Width};
+    use crate::project::{Member, TypeFacts};
+
+    let owner = TypeKey(0x1111_2222_3333_4444);
+    let owner_kind = Kind::Object(owner.to_string());
+
+    // Build a joined async kick-off that copies `p0` (`this`) into machine field `0x18` (`<>4__this`)
+    // AND also uses `p0` directly so `0x18` hoists to a local (`local_n = p0`) rather than eliding.
+    let calls = CALLS.replace(
+        "store_ref(Vm.Address(locals, 0), 0x18, p1);",
+        "store_ref(Vm.Address(locals, 0), 0x18, p0);",
+    );
+    assert_ne!(calls, CALLS);
+    let names = Names::default();
+    let options = Options::baseline().with(Pass::Await);
+    let cx = Context::new(&names, Project::empty(), options);
+    let mut kick = joined(two(&calls), &cx).remove(1);
+    kick.body.insert(
+        0,
+        tree::Stmt::Simple(Stmt::Eval(Expr::Call {
+            callee: Callee::Native {
+                namespace: Some("DEMO".to_owned()),
+                name: "USE".to_owned(),
+                hash: 4,
+                rva: 4,
+            },
+            args: vec![Expr::Var(Var::Param(0))],
+            returns: Some(0),
+        })),
+    );
+    let at = kick
+        .body
+        .iter()
+        .position(|stmt| {
+            matches!(
+                stmt,
+                tree::Stmt::Simple(Stmt::Store {
+                    offset: 0x18,
+                    value: Expr::Var(Var::Param(0)),
+                    ..
+                })
+            )
+        })
+        .expect("this copied into machine field 0x18");
+    let machine = Machine::Local(Var::Local(0));
+    let given = [(0x18, Var::Param(0), at, 8)];
+    let pointer_fields = vec![
+        Field {
+            offset: 0x18,
+            bytes: 8,
+            kind: Kind::Pointer,
+            is_static: false,
+        },
+        Field {
+            offset: 0x20,
+            bytes: 8,
+            kind: Kind::Unknown,
+            is_static: false,
+        },
+    ];
+
+    // Variant 1: `p0` is typed as `Kind::Object(Owner)` in `head.vars`.
+    let mut with_head_var = kick.clone();
+    with_head_var.head.vars.insert(
+        Var::Param(0),
+        VarInfo {
+            width: Width::Cell,
+            kind: owner_kind.clone(),
+            name: None,
+            single: true,
+        },
+    );
+    let made = hoisted(
+        &with_head_var,
+        machine,
+        &pointer_fields,
+        &given,
+        &[],
+        &BTreeMap::new(),
+        Filled::proved(Project::empty()),
+    )
+    .expect("hoisted");
+    let hoisted_this = made
+        .whole
+        .body
+        .iter()
+        .find_map(|stmt| match stmt {
+            tree::Stmt::Simple(Stmt::Assign {
+                target: var @ Var::Local(_),
+                value: Expr::Var(Var::Param(0)),
+            }) => Some(*var),
+            _ => None,
+        })
+        .expect("<>4__this hoisted into a local assigned from p0");
+    assert_eq!(
+        made.whole
+            .head
+            .vars
+            .get(&hoisted_this)
+            .map(|info| &info.kind),
+        Some(&owner_kind),
+        "<>4__this must hoist as Kind::Object(Owner), never Kind::Pointer"
+    );
+    assert!(runs_as(
+        &made.back_of(&made.whole).expect("back"),
+        &with_head_var
+    ));
+
+    // Variant 2: `p0` is absent from `head.vars`, resolved via `project.members` + `project.types`.
+    let mut project = Project::default();
+    project.types.insert(
+        owner,
+        TypeFacts {
+            byte_size: 0x18,
+            flags: 0,
+            ..TypeFacts::default()
+        },
+    );
+    project.members.insert(
+        FunctionKey::new(kick.head.program, kick.head.at),
+        Member {
+            owner,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+    let made = hoisted(
+        &kick,
+        machine,
+        &pointer_fields,
+        &given,
+        &[],
+        &BTreeMap::new(),
+        Filled::proved(&project),
+    )
+    .expect("hoisted with project receiver");
+    let hoisted_this = made
+        .whole
+        .body
+        .iter()
+        .find_map(|stmt| match stmt {
+            tree::Stmt::Simple(Stmt::Assign {
+                target: var @ Var::Local(_),
+                value: Expr::Var(Var::Param(0)),
+            }) => Some(*var),
+            _ => None,
+        })
+        .expect("<>4__this hoisted into a local assigned from p0");
+    assert_eq!(
+        made.whole
+            .head
+            .vars
+            .get(&hoisted_this)
+            .map(|info| &info.kind),
+        Some(&owner_kind),
+        "<>4__this must hoist as Kind::Object(Owner) via project.members"
+    );
+    assert!(runs_as(&made.back_of(&made.whole).expect("back"), &kick));
+}
+
+#[test]
+fn pointer_hoisted_locals_promote_from_managed_inits_while_raw_pointers_stay_pointer() {
+    use crate::ir::{Const, VmType};
+
+    let (_, f, machine) = untangled(&in_line());
+    let (mut step, _) = put_back(f, machine.expect("the machine is proved"));
+    let obj_ty = VmType {
+        name: "type_AABBCCDDEEFF0011".to_owned(),
+        byte_size: 0x18,
+        id: 7,
+        flags: 0,
+    };
+    // Insert stores into three `Kind::Pointer` machine fields:
+    // - 0x28: assigned `NewObject(obj_ty)` and later cleared with `0` -> promotes to `Kind::Object(obj_ty)`
+    // - 0x30: assigned `StringConstant` -> promotes to `Kind::String`
+    // - 0x38: assigned `AddrOf { local_1 }` (genuine raw pointer) -> stays `Kind::Pointer`
+    step.body.insert(
+        0,
+        tree::Stmt::Simple(Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: Expr::Var(Var::Param(0)),
+            offset: 0x28,
+            value: Expr::NewObject(obj_ty.clone()),
+        }),
+    );
+    step.body.insert(
+        1,
+        tree::Stmt::Simple(Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: Expr::Var(Var::Param(0)),
+            offset: 0x28,
+            value: Expr::Const(Const {
+                bits: 0,
+                kind: Kind::I32,
+            }),
+        }),
+    );
+    step.body.insert(
+        2,
+        tree::Stmt::Simple(Stmt::Store {
+            kind: StoreKind::Ref,
+            addr: Expr::Var(Var::Param(0)),
+            offset: 0x30,
+            value: Expr::StringConstant {
+                program: 1,
+                offset: 0x10,
+            },
+        }),
+    );
+    step.body.insert(
+        3,
+        tree::Stmt::Simple(Stmt::Store {
+            kind: StoreKind::U64,
+            addr: Expr::Var(Var::Param(0)),
+            offset: 0x38,
+            value: Expr::AddrOf {
+                var: Var::Local(1),
+                cell: 0,
+            },
+        }),
+    );
+    let mut step_fields = fields();
+    for offset in [0x28, 0x30, 0x38] {
+        step_fields.push(Field {
+            offset,
+            bytes: 8,
+            kind: Kind::Pointer,
+            is_static: false,
+        });
+    }
+    let made = hoisted(
+        &step,
+        Machine::Param,
+        &step_fields,
+        &[],
+        &[0x18],
+        &BTreeMap::from([(0x18, 8)]),
+        Filled::proved(Project::empty()),
+    )
+    .expect("hoisted");
+
+    let target_at = |idx: usize| match &made.whole.body[idx] {
+        tree::Stmt::Simple(Stmt::Assign { target, .. }) => *target,
+        other => panic!("expected Assign at {idx}, got {other:?}"),
+    };
+    let obj_var = target_at(0);
+    let str_var = target_at(2);
+    let ptr_var = target_at(3);
+    assert_eq!(
+        made.whole.head.vars.get(&obj_var).map(|i| &i.kind),
+        Some(&Kind::Object(obj_ty.name))
+    );
+    // The clearing `0` constant on the promoted managed local is retyped to `null` (`Kind::Pointer`).
+    assert!(matches!(
+        &made.whole.body[1],
+        tree::Stmt::Simple(Stmt::Assign {
+            target,
+            value: Expr::Const(Const { bits: 0, kind: Kind::Pointer }),
+        }) if *target == obj_var
+    ));
+    assert_eq!(
+        made.whole.head.vars.get(&str_var).map(|i| &i.kind),
+        Some(&Kind::String)
+    );
+    assert_eq!(
+        made.whole.head.vars.get(&ptr_var).map(|i| &i.kind),
+        Some(&Kind::Pointer)
+    );
+    let back = made.back_of(&made.whole).expect("back");
+    assert!(runs_as(&back, &step));
+}

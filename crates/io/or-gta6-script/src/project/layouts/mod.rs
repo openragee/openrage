@@ -1327,7 +1327,7 @@ impl Seen<'_> {
                     break key;
                 }
                 Expr::Load {
-                    ty: Scalar::U64,
+                    ty: Scalar::U64 | Scalar::I64,
                     addr: under,
                     offset: at,
                 } if self.project.is_some() && through.len() < CHAIN => {
@@ -1668,7 +1668,7 @@ impl Seen<'_> {
                     Expr::Var(var) if !self.bases.contains_key(var) => (self.copies.get(var))
                         .and_then(|(base, at)| Some((*self.bases.get(base)?, *at))),
                     Expr::Load {
-                        ty: Scalar::U64,
+                        ty: Scalar::U64 | Scalar::I64,
                         addr,
                         offset,
                     } => match self.place(addr, *offset, 8) {
@@ -1697,7 +1697,7 @@ impl Seen<'_> {
     /// Notes that the field `e` loads whole, where it loads one, holds a reference.
     fn reference(&mut self, e: &Expr) {
         if let Expr::Load {
-            ty: Scalar::U64,
+            ty: Scalar::U64 | Scalar::I64,
             addr,
             offset,
         } = e
@@ -2079,6 +2079,98 @@ impl Seen<'_> {
         }
     }
 
+    /// Whether an 8-byte store at `offset` from `addr` targets a value-type field (stack value local,
+    /// value receiver, or value-array element).
+    fn is_value_store(&self, addr: &Expr, offset: u32) -> bool {
+        self.value_local_place(addr, offset, 8).is_some()
+            || self
+                .place(addr, offset, 8)
+                .is_some_and(|(key, at, links, _)| {
+                    links.is_empty()
+                        && key != UNTYPED
+                        && self.values.contains(&key)
+                        && at >= self.start(key)
+                })
+    }
+
+    /// Classifies a non-zero `StoreKind::U64` RHS written into a value-type field:
+    /// `Some(true)` when proved to be a class/array reference, `Some(false)` when it may flow one,
+    /// and `None` when it is not a reference flow.
+    fn value_u64_ref(&self, value: &Expr) -> Option<bool> {
+        let project = self.project?;
+        let origins = self.origins(value, 0)?;
+        if origins.is_empty() {
+            return None;
+        }
+        let numeric = |kind: &Kind| matches!(kind, Kind::I64 | Kind::U64 | Kind::F64);
+        let var_numeric = match peel_ref(value) {
+            Expr::Var(var) => self
+                .head
+                .vars
+                .get(var)
+                .is_some_and(|info| numeric(&info.kind)),
+            _ => false,
+        };
+        if var_numeric {
+            return None;
+        }
+        let function = FunctionKey::new(self.head.program, self.head.at);
+        let mut proved = false;
+        let mut possible = false;
+        for origin in &origins {
+            if held_type(project, &function, origin).is_some() {
+                proved = true;
+                possible = true;
+                continue;
+            }
+            match origin {
+                Origin::Array(..) => {
+                    proved = true;
+                    possible = true;
+                }
+                Origin::Param(cell) => {
+                    let is_num = project.signatures.get(&function).is_some_and(|sig| {
+                        signatures::param_at(sig, *cell)
+                            .and_then(|n| sig.params.get(n))
+                            .is_some_and(|p| p.cells == 1 && numeric(&p.kind))
+                    });
+                    if !is_num {
+                        possible = true;
+                    }
+                }
+                Origin::Result(key) => {
+                    let is_num = project.signatures.get(key).is_some_and(|sig| {
+                        signatures::settled(sig) && sig.returns == 1 && numeric(&sig.result)
+                    });
+                    if !is_num {
+                        possible = true;
+                    }
+                }
+                Origin::Field(of, at) => {
+                    let is_num = match &**of {
+                        Origin::Typed(base) => project
+                            .field(*base, *at)
+                            .is_some_and(|f| f.bytes == 8 && numeric(&f.kind)),
+                        _ => false,
+                    };
+                    if !is_num {
+                        possible = true;
+                    }
+                }
+                Origin::Typed(ty) => {
+                    if !project.types.get(ty).is_some_and(TypeFacts::is_value) {
+                        possible = true;
+                    }
+                }
+                Origin::Element(_) => {
+                    possible = true;
+                }
+                Origin::Null | Origin::Any => {}
+            }
+        }
+        possible.then_some(proved)
+    }
+
     fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Store {
@@ -2098,7 +2190,15 @@ impl Seen<'_> {
                     }
                     self.truth(addr, *offset, truth);
                 }
-                if matches!(kind, StoreKind::U64) && !zero {
+                let value_ref = if matches!(kind, StoreKind::U64)
+                    && !zero
+                    && self.is_value_store(addr, *offset)
+                {
+                    self.value_u64_ref(value)
+                } else {
+                    None
+                };
+                if matches!(kind, StoreKind::U64) && !zero && value_ref.is_none() {
                     self.covering_store(addr, *offset, 8);
                     if let Some((key, at, links, false)) = self.place(addr, *offset, 8) {
                         if links.is_empty() && key != UNTYPED && at >= self.start(key) {
@@ -2133,6 +2233,15 @@ impl Seen<'_> {
                         match is_del {
                             true => Kind::Object(DELEGATE.to_owned()),
                             false => Kind::Pointer,
+                        }
+                    }
+                    // Stack-struct reference stores have no GC write barrier and compile to `StoreKind::U64`.
+                    StoreKind::U64 if value_ref.is_some() => {
+                        self.held_as(addr, *offset, value);
+                        self.reference_store(addr, *offset, value);
+                        match value_ref == Some(true) {
+                            true => Kind::Pointer,
+                            false => Kind::Unknown,
                         }
                     }
                     // Eight zero bytes clear a reference as well as a number.
@@ -3984,8 +4093,16 @@ fn settle_core(
             note_array_elem(&mut elems_by_owner, (owner, *offset), *elem);
         }
     }
-    let (solved, value_held) = flows::solve(known, flows, unread, &called, &open);
-    for (place, types) in value_held {
+    let (solved, flow_held) = flows::solve(
+        known,
+        flows,
+        unread,
+        &called,
+        &open,
+        &through.reached,
+        &held,
+    );
+    for (place, types) in flow_held {
         held.entry(place).or_default().extend(types);
     }
     for (owner, fields) in &mut settled {

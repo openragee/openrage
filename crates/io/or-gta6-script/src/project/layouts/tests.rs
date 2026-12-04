@@ -1888,3 +1888,347 @@ fn invoke_delegate_does_not_mark_field_raw_dereferenced() {
     assert_eq!(kind(0x10), Some(Kind::Object("System.Object".to_owned())));
     assert_eq!(kind(0x18), Some(Kind::Object("System.Object".to_owned())));
 }
+
+#[test]
+fn class_field_resolves_via_flow_held_when_unread_contains_max() {
+    use crate::class::Role;
+    use crate::project::{Member, Signature};
+
+    const DICT: TypeKey = TypeKey(0x0A0A_0000_0000_0070);
+    const OWNER: TypeKey = TypeKey(0x0A0A_0000_0000_0071);
+    const UNREACHED: TypeKey = TypeKey(0x0A0A_0000_0000_0072);
+
+    let mut project = classes();
+    project.types.insert(
+        DICT,
+        TypeFacts {
+            byte_size: 48,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    for ty in [OWNER, UNREACHED] {
+        project.types.insert(
+            ty,
+            TypeFacts {
+                byte_size: 16,
+                base: Some(TypeKey(0x8000_0000)),
+                ..TypeFacts::default()
+            },
+        );
+    }
+    let member = |owner: TypeKey| Member {
+        owner,
+        role: Role::Method,
+        is_static: false,
+        slot: None,
+    };
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x40), member(OWNER));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x50), member(OWNER));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x60), member(UNREACHED));
+
+    // `OWNER.Ctor(this, dict)`: stores `param(1)` into class field `this.f_8` before `param(1)` is typed.
+    let owner_ctor = function(0x40, vec![store(StoreKind::Ref, param(0), 8, param(1))]);
+    // `OWNER.Read(this)`: dereferences `(*this.f_8).f_18` through an `I64` load.
+    let owner_read = function(
+        0x50,
+        vec![set(
+            Var::Local(0),
+            load(Scalar::I32, load(Scalar::I64, param(0), 8), 0x18),
+        )],
+    );
+    // `UNREACHED.Ctor(this, dict)`: stores `param(1)` into `this.f_8`, never dereferenced.
+    let unreached_ctor = function(0x60, vec![store(StoreKind::Ref, param(0), 8, param(1))]);
+
+    project.rows.unread.insert(u32::MAX);
+    let mut project = read_thrice(project, &[owner_ctor, owner_read, unreached_ctor]);
+    project.rows.unread.insert(u32::MAX);
+    assert_eq!(
+        project.field(OWNER, 8).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+
+    let ctor_sig = Signature {
+        params: vec![
+            Param {
+                kind: Kind::Pointer,
+                cells: 1,
+            },
+            Param {
+                kind: Kind::Object(DICT.to_string()),
+                cells: 1,
+            },
+        ],
+        ..Signature::default()
+    };
+    project
+        .signatures
+        .insert(FunctionKey::new(PROGRAM, 0x40), ctor_sig.clone());
+    project
+        .signatures
+        .insert(FunctionKey::new(PROGRAM, 0x60), ctor_sig);
+
+    settle_again(&mut project);
+
+    assert_eq!(
+        project.field(OWNER, 8).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+    assert_eq!(
+        project.field(UNREACHED, 8).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+}
+
+#[test]
+fn transitive_class_to_value_field_chain_resolves_inside_flows_solve_with_unread_max() {
+    use crate::class::Role;
+    use crate::ir::{Returns, VarInfo, Width};
+    use crate::project::{Member, Signature};
+
+    const DICT: TypeKey = TypeKey(0x0A0A_0000_0000_0073);
+    const KEYS: TypeKey = TypeKey(0x0A0A_0000_0000_0074);
+    const KEY_ENUM: TypeKey = TypeKey(0x0A0A_0000_0000_0075);
+
+    let mut project = classes();
+    project.types.insert(
+        DICT,
+        TypeFacts {
+            byte_size: 48,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        KEYS,
+        TypeFacts {
+            byte_size: 16,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        KEY_ENUM,
+        TypeFacts {
+            byte_size: 32,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    let member = |owner: TypeKey| Member {
+        owner,
+        role: Role::Method,
+        is_static: false,
+        slot: None,
+    };
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x40), member(KEYS));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x50), member(KEYS));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x60), member(KEYS));
+    project
+        .members
+        .insert(FunctionKey::new(PROGRAM, 0x70), member(KEY_ENUM));
+
+    // `KEYS.Ctor(this, dict)`: stores `param(1)` into `this.f_8`.
+    let keys_ctor = function(0x40, vec![store(StoreKind::Ref, param(0), 8, param(1))]);
+    // `KEYS.Count(this)`: dereferences `(*this.f_8).f_18`, placing `(KEYS, 8)` in `reached`.
+    let keys_count = function(
+        0x50,
+        vec![set(
+            Var::Local(0),
+            load(Scalar::I32, load(Scalar::U64, param(0), 8), 0x18),
+        )],
+    );
+    // `KEYS.GetEnumerator(this)`: copies `this.f_8` into stack value local `e.f_0` via `StoreKind::U64`.
+    let addr_e = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let mut keys_get_enum = function(
+        0x60,
+        vec![
+            Stmt::ZeroBytes {
+                addr: addr_e.clone(),
+                bytes: 32,
+            },
+            store(
+                StoreKind::U64,
+                addr_e.clone(),
+                0,
+                load(Scalar::U64, param(0), 8),
+            ),
+        ],
+    );
+    keys_get_enum.head.returns = Returns::Cells;
+    let mut e_info = VarInfo::new(Width::Cells);
+    e_info.kind = Kind::Value {
+        ty: KEY_ENUM.to_string(),
+        cells: 4,
+    };
+    keys_get_enum.head.vars.insert(Var::Local(0), e_info);
+    keys_get_enum.cfg.blocks[0].term = Terminator::Return(Some(Expr::LoadBytes {
+        addr: Box::new(addr_e),
+        offset: 0,
+        bytes: 32,
+    }));
+    // `KEY_ENUM.MoveNext(this)`: dereferences `(*this.f_0).f_18`, placing `(KEY_ENUM, 0)` in `reached`.
+    let enum_move = function(
+        0x70,
+        vec![set(
+            Var::Local(0),
+            load(Scalar::I32, load(Scalar::U64, param(0), 0), 0x18),
+        )],
+    );
+
+    project.rows.unread.insert(u32::MAX);
+    let mut project = read_thrice(project, &[keys_ctor, keys_count, keys_get_enum, enum_move]);
+    project.rows.unread.insert(u32::MAX);
+    assert_eq!(
+        project.field(KEYS, 8).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+    assert_eq!(
+        project.field(KEY_ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Pointer)
+    );
+
+    // Once `KEYS.Ctor` param(1) is typed as `DICT`, one `settle_again` resolves `KEYS.f_8` on
+    // pass 1 and transitively resolves `KEY_ENUM.f_0` on pass 2 inside `flows::solve`.
+    project.signatures.insert(
+        FunctionKey::new(PROGRAM, 0x40),
+        Signature {
+            params: vec![
+                Param {
+                    kind: Kind::Pointer,
+                    cells: 1,
+                },
+                Param {
+                    kind: Kind::Object(DICT.to_string()),
+                    cells: 1,
+                },
+            ],
+            ..Signature::default()
+        },
+    );
+
+    settle_again(&mut project);
+
+    assert_eq!(
+        project.field(KEYS, 8).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+    assert_eq!(
+        project.field(KEY_ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+}
+
+#[test]
+fn stack_value_local_u64_store_resolves_enumerator_f0_to_this() {
+    use crate::class::Role;
+    use crate::ir::{Returns, VarInfo, Width};
+    use crate::project::Member;
+
+    const DICT: TypeKey = TypeKey(0x0A0A_0000_0000_0076);
+    const ENUM: TypeKey = TypeKey(0x0A0A_0000_0000_0077);
+
+    let mut project = classes();
+    project.types.insert(
+        DICT,
+        TypeFacts {
+            byte_size: 48,
+            base: Some(TypeKey(0x8000_0000)),
+            ..TypeFacts::default()
+        },
+    );
+    project.types.insert(
+        ENUM,
+        TypeFacts {
+            byte_size: 32,
+            flags: 0x04,
+            ..TypeFacts::default()
+        },
+    );
+    project.members.insert(
+        FunctionKey::new(PROGRAM, 0x40),
+        Member {
+            owner: DICT,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+    project.members.insert(
+        FunctionKey::new(PROGRAM, 0x50),
+        Member {
+            owner: ENUM,
+            role: Role::Method,
+            is_static: false,
+            slot: None,
+        },
+    );
+
+    // `Dictionary.GetEnumerator`: stores `this` into stack value local `e.f_0` via `StoreKind::U64`
+    // (no GC write barrier on stack structs) and a constant `u64` into `e.f_8`.
+    let addr_e = Expr::AddrOf {
+        var: Var::Local(0),
+        cell: 0,
+    };
+    let mut get_enum = function(
+        0x40,
+        vec![
+            Stmt::ZeroBytes {
+                addr: addr_e.clone(),
+                bytes: 32,
+            },
+            store(StoreKind::U64, addr_e.clone(), 0, param(0)),
+            store(StoreKind::U64, addr_e.clone(), 8, int(7)),
+        ],
+    );
+    get_enum.head.returns = Returns::Cells;
+    let mut e_info = VarInfo::new(Width::Cells);
+    e_info.kind = Kind::Value {
+        ty: ENUM.to_string(),
+        cells: 4,
+    };
+    get_enum.head.vars.insert(Var::Local(0), e_info);
+    get_enum.cfg.blocks[0].term = Terminator::Return(Some(Expr::LoadBytes {
+        addr: Box::new(addr_e),
+        offset: 0,
+        bytes: 32,
+    }));
+
+    // `Enumerator.MoveNext`: dereferences `(*this.f_0).f_18` through an `I64` load, and writes a
+    // plain `u64` constant to `this.f_8` (which must remain `Kind::U64`, not a reference).
+    let move_next = function(
+        0x50,
+        vec![
+            set(
+                Var::Local(0),
+                load(Scalar::I32, load(Scalar::I64, param(0), 0), 0x18),
+            ),
+            store(StoreKind::U64, param(0), 8, int(7)),
+        ],
+    );
+
+    let project = read_thrice(project, &[get_enum, move_next]);
+    assert_eq!(
+        project.field(ENUM, 0).map(|f| f.kind.clone()),
+        Some(Kind::Object(DICT.to_string()))
+    );
+    assert_eq!(
+        project.field(ENUM, 8).map(|f| f.kind.clone()),
+        Some(Kind::U64)
+    );
+}

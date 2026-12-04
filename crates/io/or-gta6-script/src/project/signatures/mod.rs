@@ -37,6 +37,7 @@ mod sites;
 
 #[cfg(test)]
 pub(crate) use arguments::census;
+pub(crate) use arguments::{apply_param_hints, revert_param_hints, take_param_hints};
 pub use arguments::{by_calls, by_calls_before_fields, Arguments};
 use shared::Shared;
 pub(crate) use sites::native_key;
@@ -412,6 +413,53 @@ pub const STATED_SAID: &str = "a place the natives' line of a header names as st
                                word, which says nothing of the cell above 32 bits, and no proof; off with --no \
                                native-types";
 
+/// Extracts newly inferred 1-cell parameter kinds from `f.head.vars` for slots that are currently
+/// 1-cell `Kind::Unknown` in `base.signatures`.
+pub(crate) fn typed_param_hints(f: &cfg::Function, base: &Project) -> Vec<(u32, Kind)> {
+    let own = FunctionKey::new(f.head.program, f.head.at);
+    let Some(sig) = base.signatures.get(&own).filter(|sig| settled(sig)) else {
+        return Vec::new();
+    };
+    let mut cell = 0u32;
+    let mut raw: Vec<(u32, Kind)> = Vec::new();
+    let mut needs_named_guard = false;
+    for param in &sig.params {
+        if param.cells == 1 && param.kind == Kind::Unknown {
+            let kind = own_kind(&f.head, cell);
+            if kind != Kind::Unknown {
+                needs_named_guard |= matches!(kind, Kind::Object(_) | Kind::Array(_));
+                raw.push((cell, kind));
+            }
+        }
+        let Some(next) = cell.checked_add(param.cells) else {
+            break;
+        };
+        cell = next;
+    }
+    if !needs_named_guard {
+        return raw;
+    }
+    let changed = sites::changed(f);
+    let copied = copied_params(f);
+    raw.retain(|(cell, kind)| {
+        let named = matches!(kind, Kind::Object(_) | Kind::Array(_));
+        !(named && (changed.contains(cell) || copied.contains(cell)))
+    });
+    raw
+}
+
+/// Records extracted 1-cell parameter hints for `key` into `part` (`stated == true` records into `part.stated.cells` too).
+pub(crate) fn record_param_hints(
+    part: &mut Project,
+    key: FunctionKey,
+    hints: Vec<(u32, Kind)>,
+    stated: bool,
+) {
+    for (cell, kind) in hints {
+        arguments::record_param_hint(part, key, cell, kind, stated);
+    }
+}
+
 /// Takes back what [`by_calls`] typed that `options` turn off: every plain kind and every widening it proved with `interproc` off, and every kind that rests on a natives list's word with `native-types` off; objects stay.
 // ⚠ A plain kind is given only to a cell, a result or a slot result of no kind before, so what
 // is taken back is `Unknown` again, as a project built with the pass off holds.
@@ -422,6 +470,7 @@ pub fn switched(project: &mut Project, options: &Options) {
     }
     let stated = std::mem::take(&mut project.stated);
     let mut handed = std::mem::take(&mut project.handed);
+    let mut reverted_cells: BTreeMap<FunctionKey, BTreeSet<u32>> = BTreeMap::new();
     for (key, cells) in &mut handed {
         let said = stated.cells.get(key);
         let Some(held) = project.signatures.get_mut(key) else {
@@ -436,12 +485,50 @@ pub fn switched(project: &mut Project, options: &Options) {
             let gone = plain || said.is_some_and(|said| said.contains(cell));
             if gone {
                 param.kind = Kind::Unknown;
+                reverted_cells.entry(*key).or_default().insert(*cell);
             }
             !gone
         });
     }
     handed.retain(|_, cells| !cells.is_empty());
     project.handed = handed;
+    // Revert any parameter cell typed on a natives list's word outside `handed` (e.g., inferred by
+    // `passes::types` with `Pass::NativeTypes` during `typed_part` or propagated across a slot line).
+    for (key, cells) in &stated.cells {
+        let Some(held) = project.signatures.get_mut(key) else {
+            continue;
+        };
+        for cell in cells {
+            let param = param_at(held, *cell).and_then(|n| held.params.get_mut(n));
+            if let Some(param) =
+                param.filter(|param| param.cells == 1 && param.kind != Kind::Unknown)
+            {
+                param.kind = Kind::Unknown;
+                reverted_cells.entry(*key).or_default().insert(*cell);
+            }
+        }
+    }
+    for (key, cells) in &reverted_cells {
+        if let Some(params) = project.slot_params.get_mut(key) {
+            for cell in cells {
+                let mut at = 0u32;
+                for param in params.iter_mut() {
+                    if at == *cell && param.cells == 1 {
+                        param.kind = Kind::Unknown;
+                        break;
+                    }
+                    at = at.saturating_add(param.cells);
+                    if at > *cell {
+                        break;
+                    }
+                }
+            }
+            if params.iter().all(|param| param.kind == Kind::Unknown) {
+                project.slot_params.remove(key);
+            }
+        }
+    }
+    arguments::clear_stated_hints(project);
     let returned = std::mem::take(&mut project.returned);
     for key in returned {
         let held = project.signatures.get_mut(&key);

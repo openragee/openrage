@@ -26,7 +26,11 @@ pub mod gta6_mount;
 #[cfg(feature = "gta6")]
 pub mod gta6_navigation_rows;
 #[cfg(feature = "gta6")]
+pub mod gta6_out_name;
+#[cfg(feature = "gta6")]
 pub mod gta6_patch;
+#[cfg(feature = "gta6")]
+pub mod gta6_query;
 #[cfg(feature = "gta6")]
 pub mod gta6_rpf;
 #[cfg(feature = "gta6")]

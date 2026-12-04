@@ -14,10 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use glam::Vec3;
-use or_cli::{
-    gta6_archetype_named, gta6_entity_edit, gta6_template, Gta6Archetypes, Gta6EntityEdit,
-    Gta6Extents, Gta6Placement,
-};
 use or_io::container::rpf::{
     read_rpf9_body, Rpf9BodyKind, Rpf9ScanFind, Rpf9Sections, Rpf9ZlibRun,
 };
@@ -27,6 +23,10 @@ use or_io::gta6::map::{self, MapBody};
 use or_io::meta::binary::MetaLayout;
 use or_io::meta::MetaInstance;
 use or_job::{Cancel, Progress};
+use or_world_gta6::edit::entities::{
+    archetype_named, gta6_entity_edit, template, Gta6Archetypes, Gta6EntityEdit, Gta6Extents,
+    Gta6Placement,
+};
 
 use crate::state::document::MetaDocument;
 use crate::state::edit_history::{Change, Swap};
@@ -375,8 +375,8 @@ impl AppState {
             self.show_error_toast(tr!("No scanned GTA VI map is shown."));
             return;
         };
-        let asked = (gta6_archetype_named(typed, m, &archetypes))
-            .and_then(|(name, word, _)| Ok((name, word, gta6_template(m, word)?)));
+        let asked = (archetype_named(typed, m, &archetypes))
+            .and_then(|(name, word, _)| Ok((name, word, template(m, word)?)));
         let (name, word, template) = match asked {
             Ok(asked) => asked,
             Err(why) => return self.show_error_toast(why),

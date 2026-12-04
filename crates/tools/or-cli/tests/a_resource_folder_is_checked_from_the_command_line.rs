@@ -99,8 +99,7 @@ fn what_is_printed_is_the_report_as_text_and_with_the_flag_the_same_report_as_da
     std::fs::remove_file(folder.join("data/notes.meta")).unwrap();
     put(&folder, "stream/readme.txt", b"how to install\n");
     std::fs::remove_file(folder.join("stream/harbour_crate.ydd")).unwrap();
-    let report = or_cli::check_resource_folder(&folder, None, None, Default::default())
-        .expect("a folder is read");
+    let report = or_project::resource::check(&folder, &Default::default());
     assert_eq!(report.findings.len(), 3, "{:#?}", report.findings);
 
     let (passed, as_text) = printed(&[text(&folder)]);

@@ -28,7 +28,7 @@ pub struct Names<'a> {
 /// The scene `rpf scan-export` writes of the drawable `bytes` hold, a read of `resource`: its own,
 /// its fragment's, or the dictionary entry `entry` keys; its effects named by `effects` and its
 /// texture keys by the names the body states, else `hash_` and the hash.
-pub(crate) fn export(
+pub fn export(
     resource: &Rpf9Resource,
     bytes: &[u8],
     signature: Rpf9Signature,
@@ -45,7 +45,7 @@ pub(crate) fn export(
 /// [`export`], each texture the drawable embeds or one of `packs` holds carried as an image where
 /// `packs` is given.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn export_textured(
+pub fn export_textured(
     resource: &Rpf9Resource,
     bytes: &[u8],
     signature: Rpf9Signature,
@@ -126,24 +126,8 @@ pub(crate) fn export_textured(
     Ok(scene)
 }
 
-/// The `--textures <pack.ttpf|folder>` a textured export takes, and the other words.
-pub(crate) fn split_textures(args: &[String]) -> Result<(Option<PathBuf>, Vec<String>), String> {
-    match args.iter().position(|a| a == "--textures") {
-        Some(i) => {
-            let path = args
-                .get(i + 1)
-                .ok_or("--textures needs a .ttpf texture pack or a folder of them")?;
-            let path = PathBuf::from(path);
-            let mut rest = args.to_vec();
-            rest.drain(i..i + 2);
-            Ok((Some(path), rest))
-        }
-        None => Ok((None, args.to_vec())),
-    }
-}
-
 /// The pack at `path`, or each `.ttpf` directly in the folder `path` is, in name order.
-pub(crate) fn open_packs(path: &Path) -> Result<Vec<TexturePack>, String> {
+pub fn open_packs(path: &Path) -> Result<Vec<TexturePack>, String> {
     let paths = match path.is_dir() {
         false => vec![path.to_path_buf()],
         true => {

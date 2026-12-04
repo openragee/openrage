@@ -352,6 +352,14 @@ pub fn target_of_bytes(ext: &str, bytes: &[u8]) -> Result<Generation, Error> {
     format.target_of_version(version)
 }
 
+/// The target the RSC7 version of `bytes` names for the extension of `path`, never the install it came from; Legacy when it names none.
+pub fn target_of_path(path: &std::path::Path, bytes: &[u8]) -> Generation {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .and_then(|ext| target_of_bytes(ext, bytes).ok())
+        .unwrap_or(Generation::Gen8)
+}
+
 /// Why a format's validation refused a built image: its own error type, boxed.
 type Refusal = Box<dyn std::error::Error + Send + Sync>;
 

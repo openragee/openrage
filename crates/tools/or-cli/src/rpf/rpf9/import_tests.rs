@@ -118,7 +118,7 @@ fn exported(source: &Path, out: &Path) {
         jobs: 1,
         ..BulkExport::default()
     };
-    let summary = super::super::export::run(
+    let summary = or_gta6_interchange::bulk::run(
         &roots,
         &ask,
         &fixture::keys(),

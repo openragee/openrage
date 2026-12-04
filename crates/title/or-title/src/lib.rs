@@ -13,6 +13,7 @@ pub mod gta5;
 pub mod gta6_mount;
 pub mod install;
 pub mod mods;
+pub mod natives;
 pub mod oiv;
 pub mod schema;
 pub mod vfs;

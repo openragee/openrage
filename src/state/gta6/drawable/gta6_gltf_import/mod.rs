@@ -132,10 +132,20 @@ impl Gta6Import {
             if cancel.is_set() {
                 return Err(String::new());
             }
-            sections = or_cli::replace_gta6_model(&sections, role, earlier, &how(*code, *asked))?.0;
+            sections = or_gta6_interchange::model::replace_gta6_model(
+                &sections,
+                role,
+                earlier,
+                &how(*code, *asked),
+            )?
+            .0;
         }
-        let (written, mut lines) =
-            or_cli::replace_gta6_model(&sections, role, &scene, &how(self.code, choice))?;
+        let (written, mut lines) = or_gta6_interchange::model::replace_gta6_model(
+            &sections,
+            role,
+            &scene,
+            &how(self.code, choice),
+        )?;
         let dropped = scene.dropped.iter();
         lines.extend(dropped.map(|held| tr!("not carried: {held}", held = held)));
         let checks = tr!("This checks the body's bytes. It does not test that GTA VI loads them.");
@@ -183,13 +193,13 @@ fn resource_of(s: &Rpf9Sections, role: Rpf9Role) -> Result<Resource, String> {
 }
 
 /// How the app replaces drawable `code`'s meshes as `choice` asks.
-fn how(code: Option<u32>, choice: Choice) -> or_cli::ModelReplace {
-    or_cli::ModelReplace {
+fn how(code: Option<u32>, choice: Choice) -> or_gta6_interchange::model::ModelReplace {
+    or_gta6_interchange::model::ModelReplace {
         entry: code,
         fill_missing: choice.fill,
         lods: match choice.lower_lods {
-            true => or_cli::ModelLods::Replaced,
-            false => or_cli::ModelLods::Left,
+            true => or_gta6_interchange::model::ModelLods::Replaced,
+            false => or_gta6_interchange::model::ModelLods::Left,
         },
     }
 }
@@ -338,8 +348,13 @@ pub(in crate::state) fn edited_save(
                 edit(role, sections)?;
                 let role = role.ok_or_else(|| tr!("The body's role is not known.").to_string())?;
                 for (code, scene, choice) in &held {
-                    *sections =
-                        or_cli::replace_gta6_model(sections, role, scene, &how(*code, *choice))?.0;
+                    *sections = or_gta6_interchange::model::replace_gta6_model(
+                        sections,
+                        role,
+                        scene,
+                        &how(*code, *choice),
+                    )?
+                    .0;
                 }
                 Ok(())
             });

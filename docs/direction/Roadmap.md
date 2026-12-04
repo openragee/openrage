@@ -1851,7 +1851,7 @@ it, what places it; either opens.
 
 **Where it stands.** Done. A row of Files or of the Files view whose file is a model (`.ydr`,
 `.yft`) or a map (`.ymap`) offers Uses, and a model's row Placed by
-(`src/ui/panels/hierarchy/uses.rs`). Uses lists what `or_cli::DependencyIndex::uses` resolves the
+(`src/ui/panels/hierarchy/uses.rs`). Uses lists what `or_depends::DependencyIndex::uses` resolves the
 file to use, the call `openrage-cli depends of` makes, which now takes an asset path as `export`
 does: the declaring `.ytyp`, the texture dictionaries and the ones they fall through to, the
 collision, the clip dictionary and the high-detail companions, the file itself aside, each beside
@@ -4373,8 +4373,8 @@ fragment, with the report [R38](#r38-mesh-interchange) writes shown before anyth
 `.ydd` or `.yft`, and a model's tab and its row in the Outline offer on the open document; the
 palette and a key export what the focused panel has selected, else the active document, and import
 over the active document. Each is worked out as a glTF job in the jobs list (`src/state/gltf.rs`)
-through the calls `openrage-cli mesh export|import` makes, `or_cli::export_scene` and
-`or_cli::replace_mesh`. The export's question shows what glTF carries of the model and each line of
+through the calls `openrage-cli mesh export|import` makes, `or_interchange::export_scene` and
+`or_interchange::replace_mesh`. The export's question shows what glTF carries of the model and each line of
 R38's report, and offers the drawable of a `.ydd` or `.yft`, every level of detail, the model's own
 textures, and `.glb` or `.gltf`; its Export… asks where with Export as…'s dialog, and the edit gate
 is asked at the write, which is refused where the gate would ask about the game as shipped, as
@@ -6210,7 +6210,7 @@ selection's menu when every row is one; the palette and a key act on the focused
 selection, and on the open document where it has none ([R55d](#r55d-what-converting-still-gets-wrong-after-r55c)).
 Its label, Convert to Enhanced… or Convert to Legacy…, follows each file's own version.
 The conversion is a background job with its progress and a Cancel that stops between files
-(`src/state/convert.rs`), through `or_cli::retarget_file`, the call
+(`src/state/convert.rs`), through `or_io::gta5::retarget::retarget_file`, the call
 `openrage-cli convert retarget` makes, respelling parameters through the shader database the app
 loaded. Before anything is written a question lists each value the other edition has no field
 for, in words and from the same values the command reports, or why a file is refused, and says
@@ -8127,10 +8127,10 @@ it. The layout and census are in
 
 The app opens a `.ysc` as `DocumentKind::Registered(ResourceType::Ysc)` through a read-only
 `PayloadHandler` whose payload is a `ScriptDocument`: the listing `openrage-cli script disasm`
-prints, from the one `or_cli::script_listing`, headed by that sentence, which the inspector also
+prints, from the one `or_io::gta5::script::printed::listing`, headed by that sentence, which the inspector also
 states above it (`a_script_opens_as_its_listing_and_says_why_natives_are_hashes`, and the
 self-check's script unit), and the source `openrage-cli script decompile` prints
-(`or_cli::script_source`), which the text workspace shows
+(`or_io::gta5::script::printed::source`), which the text workspace shows
 ([R63](#r63-the-script-disassembler-and-the-natives-database)). The app supplies no natives list, so every native shows by hash. The
 declared `#[record]` form is still owed once a corpus is staged (OD-YSC).
 

@@ -55,37 +55,6 @@ mod world;
 #[cfg(test)]
 pub(crate) use or_world_gta5::test_fixtures::world_fixture;
 
-pub use depends::DependencyIndex;
-pub use dlc::{create_dlc_pack, dlc_pack_of_folder, dlc_refusals};
-pub use gta6::anim::{replace_gta6_animation, AnimReplace as Gta6AnimReplace};
-pub use gta6::export::carry_images as gta6_carry_images;
-pub use gta6::export::{scene as gta6_scene, Names as Gta6Names};
-pub use gta6::import::geometry::{replace_gta6_geometry, GeometryReplace};
-pub use gta6::import::{replace_gta6_mesh, replace_gta6_mesh_with};
-pub use gta6::map_entity::place::{
-    gta6_entity_edit, EditEntitiesError, Gta6Archetypes, Gta6EntityEdit, Gta6EntityEdited,
-    Gta6Extents, Gta6Placement,
-};
-pub use gta6::map_entity::{archetype_named as gta6_archetype_named, template as gta6_template};
-pub use gta6::model::{replace_gta6_model, ModelLods, ModelReplace};
-pub use gta6::name_pool::listing as gta6_name_pool;
-pub use mesh::{export_scene, replace_mesh, Exported};
-pub use project::resource::check_resource_folder;
-pub use project::server::{check_build_against, check_server_folder, BuildCheck, BuildConcerns};
-pub use retarget::{retarget_file, Retargeted, CONVERTED as RETARGETED};
-pub use rpf::rpf9::export::{
-    run as gta6_bulk_export, BulkExport as Gta6BulkExport, BulkRoot as Gta6BulkRoot,
-    BulkSummary as Gta6BulkSummary, Tally as Gta6BulkTally,
-};
-pub use rpf::rpf9_diff::installed::{
-    changes as gta6_mod_changes, Change as Gta6ModChange, Changes as Gta6ModChanges,
-};
-pub use script::listing as script_listing;
-pub use script::provenance as script_provenance;
-pub use script::source as script_source;
-pub use script::{download_natives, downloaded_natives, natives_dir};
-pub use texture::export_pngs;
-
 /// The target a file's own RSC7 version names, never the install it came from; Legacy when it names none.
 fn target_of(path: &std::path::Path, data: &[u8]) -> or_io::Generation {
     path.extension()

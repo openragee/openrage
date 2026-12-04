@@ -41,3 +41,51 @@ fn an_index_past_the_removed_entity_still_names_the_same_entity_in_its_map_and_a
     assert_eq!(named, 2);
     assert_eq!(after.entities[2].id, before.entities[3].id);
 }
+
+#[test]
+fn a_new_entity_of_an_archetype_named_takes_the_defaults_its_map_types_state() {
+    // The Map screen's New: the archetype by its name, the record the verb starts from, the edit.
+    use or_io::gta6::map::ArchetypeClass;
+    /// `LODTYPES_DEPTH_ORPHANHD`.
+    const ORPHAN_HD: u8 = 5;
+    let s = map_of(MAP, &[], &[entity(1, ORPHAN_HD, -1), lod_entity(2, 1)]);
+    let Ok(MapBody::Data(m)) = map::open(&s.virtual_section, &s.physical) else {
+        panic!("a map");
+    };
+    let archetypes = Gta6Archetypes::from([(
+        WORD,
+        archetype(ArchetypeClass::Base, WORD, 0xAAAA_0001, 300.0),
+    )]);
+    let named = archetype_named("0xAAAA0001", &m, &archetypes).expect("known");
+    assert_eq!(named, (0xAAAA_0001, WORD, true));
+    let template = template(&m, WORD).expect("a record");
+    assert_eq!(template, 0, "the first HD or ORPHANHD one");
+    let at = Gta6Placement {
+        position: [4.0, 5.0, 6.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale_xy: 1.0,
+        scale_z: 1.0,
+    };
+    let edit = Gta6EntityEdit::New {
+        template,
+        name: named.0,
+        word: named.1,
+        at,
+    };
+    let done = gta6_entity_edit(&s, &[], &edit, &archetypes).expect("added");
+    let read = |s: &Rpf9Sections| match map::open(&s.virtual_section, &s.physical) {
+        Ok(MapBody::Data(m)) => m,
+        _ => panic!("a map"),
+    };
+    let e = &read(&done.map).entities[2];
+    assert_eq!((e.archetype_word, e.archetype_name), (WORD, 0xAAAA_0001));
+    assert_eq!(e.position, [4.0, 5.0, 6.0]);
+    // −1 is where the archetype's stream distance applies, and the extents reach it.
+    assert_eq!(
+        (e.lod_dist, e.lod_level, e.num_children),
+        (-1.0, ORPHAN_HD, 0)
+    );
+    assert_eq!(done.extents, Gta6Extents::Grown);
+    let grown = read(&done.map).streaming_extents;
+    assert_eq!(grown.max, [304.0, 305.0, 306.0]);
+}

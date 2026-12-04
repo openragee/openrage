@@ -1131,7 +1131,7 @@ fn convert(
                 match signature.role() {
                     Some(Rpf9Role::Drawable | Rpf9Role::DrawableWithBound) => {
                         let bytes = body()?.1;
-                        let scene = crate::gta6::export::export(
+                        let scene = or_gta6_interchange::export::export(
                             &resource, &bytes, signature, None, false, None, stem,
                         )?;
                         let files = gltf::write(&scene, stem, Container::Glb);
@@ -1150,9 +1150,10 @@ fn convert(
                             return Ok(false);
                         }
                         let dir = out_dir.join(stem);
-                        super::ttpf::export_dictionary(dict, &dir, false).inspect_err(|_| {
-                            let _ = fs::remove_dir(&dir);
-                        })?;
+                        or_gta6_interchange::textures::export_dictionary(dict, &dir, false)
+                            .inspect_err(|_| {
+                                let _ = fs::remove_dir(&dir);
+                            })?;
                     }
                     _ => return Ok(false),
                 }
@@ -1296,6 +1297,21 @@ fn split_entry(args: &[String]) -> Result<(Option<u32>, Vec<String>), String> {
         None => Ok((None, args.to_vec())),
     }
 }
+/// The `--textures <pack.ttpf|folder>` a textured export takes, and the other words.
+fn split_textures(args: &[String]) -> Result<(Option<PathBuf>, Vec<String>), String> {
+    match args.iter().position(|a| a == "--textures") {
+        Some(i) => {
+            let path = args
+                .get(i + 1)
+                .ok_or("--textures needs a .ttpf texture pack or a folder of them")?;
+            let path = PathBuf::from(path);
+            let mut rest = args.to_vec();
+            rest.drain(i..i + 2);
+            Ok((Some(path), rest))
+        }
+        None => Ok((None, args.to_vec())),
+    }
+}
 
 /// `rpf scan-export`: a scanned GTA VI drawable, fragment or dictionary entry to glTF, as `mesh
 /// export` writes a GTA V drawable.
@@ -1304,7 +1320,7 @@ fn cmd_scan_export(args: &[String]) -> Result<(), Failure> {
     let (limit, args) = split_limit(args).map_err(Usage)?;
     let (effects_at, args) = split_effects(&args).map_err(Usage)?;
     let (entry, args) = split_entry(&args).map_err(Usage)?;
-    let (textures, args) = crate::gta6::export::split_textures(&args).map_err(Usage)?;
+    let (textures, args) = split_textures(&args).map_err(Usage)?;
     let every_lod = args.iter().any(|a| a == "--every-lod");
     let args: Vec<&String> = args.iter().filter(|a| *a != "--every-lod").collect();
     let [path, offset, out] = args[..] else {
@@ -1326,7 +1342,7 @@ fn cmd_scan_export(args: &[String]) -> Result<(), Failure> {
         .map(|at| effects_at_offset(at, limit))
         .transpose()?;
     let packs = (textures.as_deref())
-        .map(crate::gta6::export::open_packs)
+        .map(or_gta6_interchange::export::open_packs)
         .transpose()?;
     let file = fs::File::open(path).map_err(|e| format!("open({path}): {e}"))?;
     let (find, bytes) = read_rpf9_body(&file, offset, limit).map_err(|e| e.to_string())?;
@@ -1341,7 +1357,7 @@ fn cmd_scan_export(args: &[String]) -> Result<(), Failure> {
         )));
     };
     let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh");
-    let scene = crate::gta6::export::export_textured(
+    let scene = or_gta6_interchange::export::export_textured(
         &resource,
         &bytes,
         signature,

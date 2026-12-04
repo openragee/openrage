@@ -10,11 +10,13 @@
 pub mod doctor;
 pub mod extract;
 pub mod fbx;
+pub mod file;
 pub mod gltf;
 pub mod import;
 pub mod scene;
 
 pub use extract::{drawable_scene, report_lines, ExtractOptions, LodSelection, SceneBuilder};
+pub use file::{export_scene, replace_mesh, Exported};
 pub use import::{
     address, replace_geometry, replace_geometry_named, replace_in_file, Destination, ImportNames,
     ImportOptions, ImportReport,

@@ -132,7 +132,8 @@ fn dropped_values_read_in_words(shard: usize) {
     for path in crate::state::tests::support::shards::take(all, shard) {
         let bytes = std::fs::read(&path).expect("staged");
         for remap in [&with, &ParamRemap::default()] {
-            let Ok(out) = or_cli::retarget_file(&file_name(&path), &bytes, remap) else {
+            let Ok(out) = or_io::gta5::retarget::retarget_file(&file_name(&path), &bytes, remap)
+            else {
                 continue;
             };
             for dropped in &out.report.0 {
@@ -163,7 +164,7 @@ mod every_value_the_staged_files_drop_reads_in_words_with_no_engine_path {
 /// Bytes `path` converts to with no shader database, as the command writes them.
 fn converted(path: &Path) -> Vec<u8> {
     let bytes = std::fs::read(path).expect("staged");
-    or_cli::retarget_file(&file_name(path), &bytes, &ParamRemap::default())
+    or_io::gta5::retarget::retarget_file(&file_name(path), &bytes, &ParamRemap::default())
         .expect("it converts")
         .bytes
 }

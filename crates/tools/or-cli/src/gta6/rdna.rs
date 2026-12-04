@@ -20,11 +20,11 @@ use sha1::{Digest, Sha1};
 
 use crate::gta6::rdna_backends::ORDER;
 use crate::gta6::rdna_diff::{place, write_records};
-use crate::gta6::rdna_limits as limits;
 use crate::gta6::rdna_run::{
     scan, Plan, Record, Want, CRASHED, INVALID, OUT_OF_MEMORY, PANICKED, REFUSED, TIMED_OUT,
     TRANSLATED, UNREAD,
 };
+use or_job::memory as limits;
 
 /// The outcomes of a block that stopped a worker or was stopped by one.
 const STOPPED: [&str; 4] = [PANICKED, TIMED_OUT, CRASHED, OUT_OF_MEMORY];

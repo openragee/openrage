@@ -9,13 +9,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_io::gta5::retarget::LossReport;
+use or_io::gta5::retarget::{retarget_file, LossReport, CONVERTED};
 use or_io::gta5::shaders::shader_defs::{self, ParamRemap};
 use or_job::{Cancel, Progress, Step};
 use serde_json::{json, Value};
-
-/// The file-level retarget lives in `or_io`, where a project build reaches it too.
-pub use or_io::gta5::retarget::{retarget_file, Retargeted, CONVERTED};
 
 /// The batch's report, written into the output folder.
 const REPORT: &str = "retarget_report.json";

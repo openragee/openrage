@@ -84,3 +84,18 @@ pub use validate::Problem;
 pub fn is_world_root(inst: &or_io::meta::MetaInstance) -> bool {
     field::is_type(inst, keys::types::C_MAP_DATA) || field::is_type(inst, keys::types::C_MAP_TYPES)
 }
+
+/// A map or archetype name, or the number it hashes to when the name is unrecoverable.
+///
+/// ⚠ Most map and archetype names in an install do not survive as strings, so
+/// a tool that only took names could not address most of the world.
+pub fn name_or_hash(text: &str) -> u32 {
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        if hex.len() == 8 {
+            if let Ok(hash) = u32::from_str_radix(hex, 16) {
+                return hash;
+            }
+        }
+    }
+    or_io::string_hash(text.as_bytes())
+}

@@ -235,7 +235,7 @@ fn write_pack(
     out: &mut impl Write,
 ) -> Result<(Vec<String>, usize, u64), String> {
     check_device(device)?;
-    let spec = crate::dlc::dlc_pack_of_folder(src, device)?;
+    let spec = or_title::dlc::dlc_pack_of_folder(src, device)?;
     if spec.files.is_empty() {
         return Err(format!(
             "{} holds no file for the pack to register",

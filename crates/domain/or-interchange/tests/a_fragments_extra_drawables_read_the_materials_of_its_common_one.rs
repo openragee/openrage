@@ -2,7 +2,7 @@
 //! one of the common drawable, so exporting the fragment gives each of its
 //! primitives a material, and none is left with `None`.
 
-use or_cli::export_scene;
+use or_interchange::export_scene;
 use or_interchange::extract::{ExtractOptions, LodSelection};
 use or_io::decl::{File, Gen8};
 use or_io::gta5::GtaFragType;

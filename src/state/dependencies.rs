@@ -4,7 +4,7 @@
 //! lookup. A file replaced under the install drops what was read, and the next
 //! ask reads it again: a save is never held back for the read.
 //!
-//! ⚠ Uses lists `or_cli::DependencyIndex::uses_checked`, which `uses`, the
+//! ⚠ Uses lists `or_depends::DependencyIndex::uses_checked`, which `uses`, the
 //! call `openrage-cli depends of` makes, runs after reading a map's boxes
 //! itself; a menu reads them on a worker instead. Placed by folds the maps
 //! through `DependencyIndex::place`, the loop `depends placements` runs, so a
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use or_cli::DependencyIndex;
+use or_depends::DependencyIndex;
 use or_depends::Found;
 use or_io::container::RpfCryptoProvider;
 use or_job::{Cancel, Progress};

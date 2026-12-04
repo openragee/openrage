@@ -13,7 +13,6 @@ use crate::project::Failure::{self, Run, Usage};
 mod replace;
 
 pub(crate) use replace::run;
-pub use replace::{replace_gta6_animation, AnimReplace};
 
 /// A quaternion this far from unit length is off it, unless a reconstruct clamped it.
 const UNIT_SLACK: f32 = 0.01;

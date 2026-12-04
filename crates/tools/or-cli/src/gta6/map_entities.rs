@@ -8,7 +8,7 @@ use or_io::gta6::map::grow::{add_entity, child_count_changed, remove_entity};
 use or_io::gta6::map::{self, MapBody, MapData};
 
 use crate::gta6::inverse::{compared, said, sections, verdict, Outcome, READ};
-use crate::gta6::map_entity::place::{
+use or_world_gta6::edit::entities::{
     gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6Extents, Gta6Placement,
 };
 

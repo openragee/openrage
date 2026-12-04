@@ -2,7 +2,7 @@
 //! and how many of them a machine's memory allows side by side.
 
 /// The memory a worker may commit where no `--worker-memory` says, in megabytes.
-pub(crate) const WORKER_MB: u64 = 1024;
+pub const WORKER_MB: u64 = 1024;
 /// The workers of a machine whose memory cannot be asked.
 const WORKERS_UNMEASURED: usize = 4;
 
@@ -136,24 +136,24 @@ mod os {
 
 /// Holds this process to `megabytes` of committed memory: an allocation past it fails, which
 /// ends the process with a word the scan reads. Whether the ceiling is on.
-pub(crate) fn limit_memory(megabytes: u64) -> bool {
+pub fn limit_memory(megabytes: u64) -> bool {
     os::limit_memory(megabytes << 20)
 }
 
 /// The most memory this process has committed so far, in megabytes; 0 where it cannot be asked.
-pub(crate) fn peak_mb() -> u64 {
+pub fn peak_mb() -> u64 {
     os::peak_bytes() >> 20
 }
 
 /// The machine's physical memory in megabytes, where it can be asked.
-pub(crate) fn physical_mb() -> Option<u64> {
+pub fn physical_mb() -> Option<u64> {
     os::physical_bytes().map(|bytes| bytes >> 20)
 }
 
 /// How many workers run side by side: `asked`, else half the threads, since the machine is
 /// shared; and never more than fit `budget_mb` at `worker_mb` each. Without a budget the
 /// machine's is a quarter of its memory.
-pub(crate) fn workers(
+pub fn workers(
     asked: Option<usize>,
     threads: usize,
     budget_mb: Option<u64>,

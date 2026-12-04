@@ -42,14 +42,16 @@ impl Batch {
                     lods: LodSelection::Highest,
                     textures: true,
                 };
-                let exported = or_cli::export_scene(name, bytes, &stem, None, &options)?;
+                let exported = or_interchange::export_scene(name, bytes, &stem, None, &options)?;
                 let files = gltf::write(&exported.scene, &stem, Container::Glb);
                 let dest = folder.join(format!("{stem}.glb"));
                 std::fs::write(&dest, &files.primary)
                     .map_err(|e| format!("{}: {e}", dest.display()))?;
                 Ok(files.primary.len() as u64)
             }
-            Batch::Pictures => or_cli::export_pngs(name, bytes, &folder.join(&stem)),
+            Batch::Pictures => {
+                or_io::gta5::texture_listing::export_pngs(name, bytes, &folder.join(&stem))
+            }
         }
     }
 }

@@ -54,6 +54,40 @@ fn printed(args: &[&str]) -> (bool, String) {
     (tail.starts_with('1'), printed.to_string())
 }
 
+/// One finding as `--json` states it.
+#[derive(serde::Deserialize)]
+struct Stated {
+    code: String,
+    resources: Vec<String>,
+    names: Vec<String>,
+    starts_last: Option<String>,
+    message: String,
+}
+
+/// What `check-build --json` states of one build asked against a server.
+#[derive(serde::Deserialize)]
+struct Answer {
+    resources: usize,
+    whole: bool,
+    build: String,
+    resource: String,
+    problems: Vec<String>,
+    findings: Vec<Stated>,
+}
+
+/// What `check-server --json` states of a server's resources.
+#[derive(serde::Deserialize)]
+struct Report {
+    findings: Vec<Stated>,
+}
+
+/// The documents the command `args` states with `--json`, and whether it passed.
+fn answered<T: serde::de::DeserializeOwned>(args: &[&str]) -> (bool, Vec<T>) {
+    let (ok, json) = printed(&[args, &["--json"][..]].concat());
+    let documents = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{e}: {json}"));
+    (ok, documents)
+}
+
 fn text(path: &Path) -> &str {
     path.to_str().expect("a scratch path is UTF-8")
 }
@@ -169,8 +203,9 @@ fn what_is_printed_names_both_resources_and_the_one_that_starts_last_and_the_jso
     // A file of a resource that the configuration includes is read inside that resource, and its lines start what they name.
     put(&root.join("yard/start.cfg"), b"ensure yard\n");
     put(&cfg, b"ensure [maps]\nexec @yard/start.cfg\n");
-    let report = or_cli::check_server_folder(&root, Some(&cfg), None, None).expect("reads");
-    let clash = (report.findings.iter())
+    let (_, report): (_, Vec<Report>) =
+        answered(&["check-server", text(&root), "--cfg", text(&cfg)]);
+    let clash = (report[0].findings.iter())
         .find(|f| f.code == "file-in-two-resources")
         .expect("the map two resources stream");
     assert_eq!(clash.starts_last.as_deref(), Some("yard"));
@@ -220,17 +255,18 @@ fn a_build_is_asked_what_a_server_already_holds_of_it_before_anything_is_written
     let file = a_project_with_maps(&dir.path().join("project"));
     let root = a_server_with_no_warning(&dir.path().join("server"));
 
-    let found = or_cli::check_build_against(&file, None, None, &root).expect("the project plans");
-    assert_eq!((found.resources, found.whole), (2, true));
-    let [build] = &found.builds[..] else {
+    let (_, found): (_, Vec<Answer>) =
+        answered(&["check-build", text(&file), "--server", text(&root)]);
+    let [build] = &found[..] else {
         panic!("one build");
     };
+    assert_eq!((build.resources, build.whole), (2, true));
     assert_eq!(
         (build.build.as_str(), build.resource.as_str()),
         ("fivem", "harbour")
     );
     let stated: Vec<(&str, &[String], &[String])> = (build.findings.iter())
-        .map(|f| (f.code, f.resources.as_slice(), f.names.as_slice()))
+        .map(|f| (f.code.as_str(), f.resources.as_slice(), f.names.as_slice()))
         .collect();
     let docks = ["[maps]/docks".to_string()];
     // The sources were made from files that keep an archetype's name as its hash, and so does the claim.
@@ -322,8 +358,8 @@ fn a_build_is_asked_what_a_server_already_holds_of_it_before_anything_is_written
 
     // With the server's copies gone, the build is told nothing and the check passes.
     std::fs::remove_dir_all(root.join("[maps]")).unwrap();
-    let found = or_cli::check_build_against(&file, None, None, &root).expect("the project plans");
-    assert_eq!(found.builds[0].findings, []);
+    let (_, found): (_, Vec<Answer>) = answered(&args);
+    assert!(found[0].findings.is_empty());
     assert_eq!(project(&args), ExitCode::SUCCESS);
     // The build's own earlier copy in the server's folder is the resource it replaces.
     resource(
@@ -338,10 +374,10 @@ fn a_build_is_asked_what_a_server_already_holds_of_it_before_anything_is_written
     let over = [&args[..], &["--out", text(&root)][..]].concat();
     assert_eq!(project(&over), ExitCode::SUCCESS);
     let plain = root.join("plain");
-    let placed =
-        or_cli::check_build_against(&file, None, Some(&plain), &root).expect("the project plans");
-    let stated: Vec<(&str, &[String])> = (placed.builds[0].findings.iter())
-        .map(|f| (f.code, f.names.as_slice()))
+    let under = [&args[..], &["--out", text(&plain)][..]].concat();
+    let (_, placed): (_, Vec<Answer>) = answered(&under);
+    let stated: Vec<(&str, &[String])> = (placed[0].findings.iter())
+        .map(|f| (f.code.as_str(), f.names.as_slice()))
         .collect();
     assert_eq!(
         stated,
@@ -350,7 +386,6 @@ fn a_build_is_asked_what_a_server_already_holds_of_it_before_anything_is_written
             ("build-resource-elsewhere", &["harbour".to_string()][..]),
         ]
     );
-    let under = [&args[..], &["--out", text(&plain)][..]].concat();
     assert_eq!(project(&under), ExitCode::from(1));
     let (_, plain) = printed(&under);
     assert!(
@@ -383,9 +418,9 @@ fn a_resource_adopted_where_it_stands_is_asked_about_its_type_file_and_is_placed
     let file = folder.join("harbour.openrage-proj");
 
     let args = ["check-build", text(&file), "--server", text(&root)];
-    let found = or_cli::check_build_against(&file, None, None, &root).expect("the project plans");
-    let stated: Vec<(&str, &[String])> = (found.builds[0].findings.iter())
-        .map(|f| (f.code, f.resources.as_slice()))
+    let (_, found): (_, Vec<Answer>) = answered(&args);
+    let stated: Vec<(&str, &[String])> = (found[0].findings.iter())
+        .map(|f| (f.code.as_str(), f.resources.as_slice()))
         .collect();
     assert_eq!(
         stated,
@@ -445,9 +480,9 @@ fn a_build_whose_plan_has_a_problem_is_not_told_that_nothing_concerns_it() {
     std::fs::write(&xml, sound.replacen("</", "<", 1)).unwrap();
     assert_eq!(project(&["plan", text(&file)]), ExitCode::FAILURE);
 
-    let found = or_cli::check_build_against(&file, None, None, &root).expect("the project loads");
-    assert!(!found.builds[0].problems.is_empty());
-    assert!(found.builds[0].fails());
+    let (ok, found): (_, Vec<Answer>) = answered(&args);
+    assert!(!found[0].problems.is_empty());
+    assert!(!ok);
     let (ok, plain) = printed(&args);
     assert!(!ok, "{plain}");
     assert!(plain.contains("  problem: "), "{plain}");

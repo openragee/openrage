@@ -51,18 +51,19 @@ fn draw_natives_download(ui: &mut egui::Ui) {
                 let done = slot.clone();
                 std::thread::spawn(move || {
                     // A panic is an outcome too, or the spinner never ends.
-                    let outcome = std::panic::catch_unwind(|| or_cli::download_natives(&dir))
-                        .unwrap_or_else(|panic| {
-                            Err(panic
-                                .downcast_ref::<&str>()
-                                .map(|s| s.to_string())
-                                .or_else(|| panic.downcast_ref::<String>().cloned())
-                                .unwrap_or_else(|| format!("{panic:?}")))
-                        })
-                        .map(|files| {
-                            let labels: Vec<String> = files.iter().map(|f| f.label()).collect();
-                            labels.join(", ")
-                        });
+                    let outcome =
+                        std::panic::catch_unwind(|| or_title::natives::download_natives(&dir))
+                            .unwrap_or_else(|panic| {
+                                Err(panic
+                                    .downcast_ref::<&str>()
+                                    .map(|s| s.to_string())
+                                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                                    .unwrap_or_else(|| format!("{panic:?}")))
+                            })
+                            .map(|files| {
+                                let labels: Vec<String> = files.iter().map(|f| f.label()).collect();
+                                labels.join(", ")
+                            });
                     *done
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);

@@ -112,8 +112,8 @@ pub use rpf9::RPF9_MAGIC;
 pub use rpf9::{
     gta6_archive, gta6_chunk_table, gta6_container_write, gta6_content, gta6_dependencies,
     gta6_extract, gta6_form_h, gta6_image, gta6_keygate, gta6_kinds, gta6_mount,
-    gta6_navigation_rows, gta6_patch, gta6_rpf, gta6_strings, gta6_write, rpf9_grow, rpf9_scan,
-    rpf9_toc, rpf9_write,
+    gta6_navigation_rows, gta6_out_name, gta6_patch, gta6_query, gta6_rpf, gta6_strings,
+    gta6_write, rpf9_grow, rpf9_scan, rpf9_toc, rpf9_write,
 };
 #[cfg(feature = "gta6")]
 pub use rpf9::{rpf9_first_entry_end, rpf9_platform_of, Rpf9Header, RPF9_HEADER_SIZE};

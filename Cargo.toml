@@ -58,6 +58,7 @@ members = [
 
     # Things that run: evaluated, simulated, drawn.
     "crates/runtime/or-anim",
+    "crates/runtime/or-gta6-interchange",
     "crates/runtime/or-simulation",
     "crates/runtime/or-renderer",
 
@@ -218,6 +219,7 @@ or-anim = { path = "crates/runtime/or-anim" }
 or-depends = { path = "crates/domain/or-depends" }
 or-editor = { path = "crates/domain/or-editor" }
 or-interchange = { path = "crates/domain/or-interchange" }
+or-gta6-interchange = { path = "crates/runtime/or-gta6-interchange" }
 or-plugin = { path = "crates/domain/or-plugin" }
 or-particle-model = { path = "crates/domain/or-particle-model" }
 or-particles = { path = "crates/domain/or-particles" }
@@ -315,6 +317,8 @@ or-anim = { workspace = true, features = ["gta6"] }
 or-depends.workspace = true
 or-editor.workspace = true
 or-interchange.workspace = true
+# GTA VI's drawables and animations to a glTF and back: the model and animation replaces and the glTF export.
+or-gta6-interchange.workspace = true
 or-particle-model.workspace = true
 # The container keys of a `.openrage-proj`, and the paths it stores, which
 # `openrage-cli project` reads and writes the same way.
@@ -356,7 +360,8 @@ or-gta6-script = { workspace = true, features = ["rayon"] }
 or-gta6-shaders.workspace = true
 # Every audio and video decode, behind one interface: the `.awc` panel and the `.bik` preview.
 or-media.workspace = true
-or-title.workspace = true
+# `download-natives` is the fetch the script panel's Download button makes, only when asked.
+or-title = { workspace = true, features = ["download-natives"] }
 or-renderer.workspace = true
 # The shader baker is a build tool, and the app is what drives it: `Tools ->
 # Bake game shaders` walks a game install and produces a shader pack. It used

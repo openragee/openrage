@@ -95,10 +95,10 @@ pub(super) fn draw_replace(
             if ui.button(tr!("Replace from a file…")).clicked() {
                 let picked = crate::platform::file_dialogs::pick_file("Replace Animation from File");
                 if let Some(from) = picked {
-                    let how = or_cli::Gta6AnimReplace {
+                    let how = or_gta6_interchange::anim::AnimReplace {
                         frames: pick.frames,
                         add_tracks: pick.add_tracks,
-                        ..or_cli::Gta6AnimReplace::default()
+                        ..or_gta6_interchange::anim::AnimReplace::default()
                     };
                     let running =
                         AnimReplacing::start(Arc::clone(resource), pick.animation, from, how);

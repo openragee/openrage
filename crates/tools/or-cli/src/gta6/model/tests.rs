@@ -2,7 +2,11 @@ use std::io::Cursor;
 use std::path::Path;
 
 use or_interchange::gltf::{self, Container};
-use or_io::container::rpf::{read_rpf9_body, write_rpf9_resource, Rpf9Form};
+use or_interchange::Scene;
+use or_io::container::rpf::{
+    read_rpf9_body, write_rpf9_resource, Rpf9Form, Rpf9Role, Rpf9Sections,
+};
+use or_io::gta6::headerless::Geometry;
 
 use super::*;
 
@@ -125,11 +129,11 @@ fn body() -> Rpf9Sections {
 /// The scene `rpf scan-export` makes of `s`.
 fn exported(s: &Rpf9Sections) -> Scene {
     let drawable = drawable_of(s, Rpf9Role::Drawable, None).expect("the drawable reads");
-    let names = crate::gta6::export::Names {
+    let names = or_gta6_interchange::export::Names {
         effect: &|hash| format!("hash_{hash:08X}"),
         texture: &|key| format!("hash_{key:016X}"),
     };
-    crate::gta6::export::scene(&drawable, None, "tri", false, &names)
+    or_gta6_interchange::export::scene(&drawable, None, "tri", false, &names)
 }
 
 fn only(s: &Rpf9Sections) -> Geometry {

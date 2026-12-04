@@ -11,39 +11,16 @@ use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_io::gta5::script::natives::{
-    Coverage, DownloadedFile, NativeDb, NativeDbSet, DOWNLOAD_MANIFEST,
-};
+use or_io::gta5::script::disasm;
+use or_io::gta5::script::natives::{NativeDb, NativeDbSet};
+use or_io::gta5::script::printed::{listing, provenance, source, NATIVES_ENV};
 use or_io::gta5::script::ScrProgram;
-use or_io::gta5::script::{decompile, disasm};
+use or_title::natives::{download_natives, downloaded_natives, natives_dir};
 
 mod compiled;
 mod lifted;
 
 mod gta6;
-
-const NATIVES_ENV: &str = "OPENRAGE_NATIVES";
-
-/// What `script download-natives` fetches: `(repository, branch, path, crossmap)`.
-///
-/// ⚠ The names are alloc8or's, keyed by each native's first hash, and the
-/// crossmap carries them to the hashes version 12 scripts call; that pair
-/// names the most of what retail scripts call (R63). None of it is bundled.
-const NATIVES_UPSTREAM: [(&str, &str, &str, bool); 3] = [
-    (
-        "alloc8or/gta5-nativedb-data",
-        "master",
-        "natives.json",
-        false,
-    ),
-    (
-        "alloc8or/gta5-nativedb-data",
-        "master",
-        "natives_gen9.json",
-        false,
-    ),
-    ("CSY0N/GTA-V-Crossmaps", "main", "Enhanced Crossmap.h", true),
-];
 
 pub fn run(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) == Some("download-natives") {
@@ -221,82 +198,8 @@ fn load(path: &Path) -> Result<ScrProgram, String> {
     ScrProgram::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Where `script download-natives` writes, under the configuration directory the app also uses.
-pub fn natives_dir(config_root: &Path) -> PathBuf {
-    config_root.join("natives")
-}
-
 fn config_root() -> Option<PathBuf> {
     or_title::config::config_dir()
-}
-
-/// The lists a download left in `dir`, or none when nothing was downloaded.
-pub fn downloaded_natives(dir: &Path) -> Result<NativeDbSet, String> {
-    NativeDbSet::from_download(dir)
-        .map(Option::unwrap_or_default)
-        .map_err(|e| format!("the downloaded natives in {}: {e}", dir.display()))
-}
-
-/// Fetch every [`NATIVES_UPSTREAM`] file at its branch's current commit into `dir`, recording the commits.
-///
-/// ⚠ Only on the user's request: every caller is a command or a button the
-/// user chose, and no test calls it. Nothing is written unless every file
-/// arrives and reads.
-pub fn download_natives(dir: &Path) -> Result<Vec<DownloadedFile>, String> {
-    let agent = ureq::Agent::config_builder()
-        .user_agent(concat!("openrage/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .new_agent();
-    let mut fetched = Vec::new();
-    for (repo, branch, path, crossmap) in NATIVES_UPSTREAM {
-        let url = format!("https://api.github.com/repos/{repo}/commits/{branch}");
-        let commit = agent
-            .get(&url)
-            .header("Accept", "application/vnd.github.sha")
-            .call()
-            .and_then(|mut r| r.body_mut().read_to_string())
-            .map_err(|e| format!("{url}: {e}"))?
-            .trim()
-            .to_owned();
-        if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(format!("{url} answered `{commit}`, which is not a commit"));
-        }
-        let url = format!(
-            "https://raw.githubusercontent.com/{repo}/{commit}/{}",
-            path.replace(' ', "%20")
-        );
-        let bytes = agent
-            .get(&url)
-            .call()
-            .and_then(|mut r| r.body_mut().read_to_vec())
-            .map_err(|e| format!("{url}: {e}"))?;
-        let file = DownloadedFile {
-            file: path.rsplit('/').next().unwrap_or(path).to_owned(),
-            repo: repo.to_owned(),
-            path: path.to_owned(),
-            commit,
-            crossmap,
-        };
-        let reads = if crossmap {
-            NativeDb::default()
-                .cross_map(&file.label(), &bytes)
-                .map(drop)
-        } else {
-            NativeDb::parse(file.label(), &bytes).map(drop)
-        };
-        reads.map_err(|e| format!("{url}: {e}"))?;
-        fetched.push((file, bytes));
-    }
-    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    for (file, bytes) in &fetched {
-        let at = dir.join(&file.file);
-        std::fs::write(&at, bytes).map_err(|e| format!("write {}: {e}", at.display()))?;
-    }
-    let files: Vec<DownloadedFile> = fetched.into_iter().map(|(file, _)| file).collect();
-    let manifest = serde_json::to_vec_pretty(&files).map_err(|e| e.to_string())?;
-    let at = dir.join(DOWNLOAD_MANIFEST);
-    std::fs::write(&at, manifest).map_err(|e| format!("write {}: {e}", at.display()))?;
-    Ok(files)
 }
 
 fn download_natives_command() -> ExitCode {
@@ -353,48 +256,6 @@ fn load_lists(named: Vec<PathBuf>) -> Result<NativeDbSet, String> {
         dbs.push(NativeDb::parse(label, &bytes).map_err(|e| e.to_string())?);
     }
     Ok(NativeDbSet::new(dbs))
-}
-
-/// The list naming most of `program`'s natives, and the sentence saying which it is or why none is.
-pub fn provenance(program: &ScrProgram, names: &NativeDbSet) -> (Option<NativeDb>, String) {
-    let distinct = program
-        .native_hashes()
-        .into_iter()
-        .collect::<BTreeSet<_>>()
-        .len();
-    if names.is_empty() {
-        return (
-            None,
-            format!(
-                "{} Supply one with --natives-db or {NATIVES_ENV}, or download one with \
-                 `openrage-cli script download-natives`.",
-                ScrProgram::native_names_are_unavailable()
-            ),
-        );
-    }
-    match names.best_for(program) {
-        None => (
-            None,
-            format!(
-                "No supplied natives list names any of this script's {distinct} native(s); \
-                 they are shown by hash. The lists are per build, and this script's \
-                 globals signature is 0x{:08X}.",
-                program.globals_signature
-            ),
-        ),
-        Some((db, Coverage { named, distinct })) => (
-            Some(db.clone()),
-            format!(
-                "Native names from `{}`: {named} of {distinct} distinct native(s) named{}.",
-                db.label(),
-                if named == distinct {
-                    String::new()
-                } else {
-                    format!("; the other {} are shown by hash", distinct - named)
-                }
-            ),
-        ),
-    }
 }
 
 fn info(program: &ScrProgram, names: &NativeDbSet) -> String {
@@ -478,59 +339,6 @@ fn disassemble(program: &ScrProgram, names: &NativeDbSet, show_bytes: bool) -> E
     }
 }
 
-/// The listing `script disasm` prints under `sentence`, and whether the decode agrees with the file.
-pub fn listing(
-    program: &ScrProgram,
-    names: Option<&NativeDb>,
-    sentence: &str,
-    show_bytes: bool,
-) -> Result<(String, bool), String> {
-    let (instructions, report) =
-        disasm::check(program).map_err(|e| format!("`{}` does not decode: {e}", program.name))?;
-    let write = |out: &mut String| -> std::fmt::Result {
-        writeln!(
-            out,
-            "; {}: {} bytes of code, {} instructions in {} function(s)",
-            program.name, report.code_length, report.instructions, report.functions
-        )?;
-        writeln!(out, "; {sentence}")?;
-        for problem in report.problems() {
-            writeln!(out, "; ⚠ {problem}")?;
-        }
-        disasm::write_listing(out, program, &instructions, names, show_bytes)
-    };
-    let mut out = String::new();
-    write(&mut out).map_err(|e| e.to_string())?;
-    Ok((out, report.is_clean()))
-}
-
-/// The C-like source `script decompile` prints under `sentence`.
-pub fn source(
-    program: &ScrProgram,
-    names: Option<&NativeDb>,
-    sentence: &str,
-) -> Result<String, String> {
-    let out = decompile::decompile(program, names)
-        .map_err(|e| format!("`{}` does not decode: {e}", program.name))?;
-    let s = out.stats;
-    let mut text = String::new();
-    let _ = writeln!(
-        text,
-        "// {}: decompiled from {} bytes of code, {} instructions in {} function(s), {} of them with a goto",
-        program.name, program.code_length, s.instructions, s.functions, s.functions_with_goto
-    );
-    let _ = writeln!(text, "// {sentence}");
-    if s.stack_mismatches > 0 {
-        let _ = writeln!(
-            text,
-            "// ⚠ the stack model failed {} time(s); `__missing` marks each place",
-            s.stack_mismatches
-        );
-    }
-    text.push_str(&out.text);
-    Ok(text)
-}
-
 fn check_all(paths: &[PathBuf]) -> ExitCode {
     let mut clean = 0usize;
     for path in paths {
@@ -580,40 +388,4 @@ fn checked(path: &Path) -> Result<(String, bool), String> {
         ),
         Ok((_, report)) => (format!("{at}: {}", report.problems().join("; ")), false),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use or_io::gta5::script::opcode;
-
-    #[test]
-    fn decompile_prints_the_source_under_its_provenance_sentence() {
-        let code = vec![
-            opcode::ENTER,
-            0,
-            2,
-            0,
-            0,
-            opcode::PUSH_CONST_7,
-            opcode::LEAVE,
-            0,
-            1,
-        ];
-        let program = ScrProgram {
-            code_length: code.len() as u32,
-            code,
-            name: "main".into(),
-            resource_version: 12,
-            ..ScrProgram::default()
-        };
-        let text = source(&program, None, "no list").expect("decompiles");
-        let head = format!("// main: decompiled from {} bytes", program.code_length);
-        assert!(text.starts_with(&head), "{text}");
-        assert!(text.contains("// no list\n"), "{text}");
-        assert!(
-            text.contains("var func_0()\n{\n    return 7;\n}\n"),
-            "{text}"
-        );
-    }
 }

@@ -187,9 +187,9 @@ fn exported(
     bytes: &[u8],
     lods: LodSelection,
     textures: bool,
-) -> Option<or_cli::Exported> {
+) -> Option<or_interchange::Exported> {
     let options = ExtractOptions { lods, textures };
-    or_cli::export_scene(name, bytes, "subject", None, &options).ok()
+    or_interchange::export_scene(name, bytes, "subject", None, &options).ok()
 }
 
 /// Whether its most detailed level goes out to glTF and back in unasked.
@@ -199,7 +199,7 @@ fn comes_back(name: &str, bytes: &[u8]) -> bool {
     };
     let glb = gltf::write(&out.scene, "subject", Container::Glb).primary;
     gltf::read::load(Path::new("subject.glb"), &glb).is_ok_and(|scene| {
-        or_cli::replace_mesh(name, bytes, 0, &scene, &ImportOptions::default()).is_ok()
+        or_interchange::replace_mesh(name, bytes, 0, &scene, &ImportOptions::default()).is_ok()
     })
 }
 
@@ -320,8 +320,9 @@ fn a_ydr_exports_and_imports_back_from_its_menus_and_saves_what_the_cli_writes()
             egui::Rect::EVERYTHING,
             &format!("Export {name} to glTF"),
         );
-        let out = or_cli::export_scene(&name, &bytes, &stem, None, &ExtractOptions::default())
-            .expect("the command exports it");
+        let out =
+            or_interchange::export_scene(&name, &bytes, &stem, None, &ExtractOptions::default())
+                .expect("the command exports it");
         for note in report_lines(&out.scene.report) {
             find(&asked, egui::Rect::EVERYTHING, &note);
         }
@@ -392,8 +393,9 @@ fn a_ydr_exports_and_imports_back_from_its_menus_and_saves_what_the_cli_writes()
         );
         let read =
             gltf::read::load(&edited, &std::fs::read(&edited).expect("read")).expect("a mesh");
-        let (_, report) = or_cli::replace_mesh(&name, &bytes, 0, &read, &ImportOptions::default())
-            .expect("the command imports it");
+        let (_, report) =
+            or_interchange::replace_mesh(&name, &bytes, 0, &read, &ImportOptions::default())
+                .expect("the command imports it");
         for line in report.lines() {
             find(&asked, egui::Rect::EVERYTHING, &line);
         }
@@ -658,16 +660,17 @@ fn an_import_the_library_refuses_says_why_and_changes_nothing() {
     std::fs::copy(&path, &model).expect("staged");
 
     // One geometry more than the model's most detailed level holds.
-    let mut scene = or_cli::export_scene(&name, &bytes, &stem, None, &ExtractOptions::default())
-        .expect("it exports")
-        .scene;
+    let mut scene =
+        or_interchange::export_scene(&name, &bytes, &stem, None, &ExtractOptions::default())
+            .expect("it exports")
+            .scene;
     let mesh = &mut scene.objects[0].meshes[0];
     let extra = mesh.primitives[0].clone();
     mesh.primitives.push(extra);
     let grown = scratch.path().join("grown.glb");
     std::fs::write(&grown, gltf::write(&scene, &stem, Container::Glb).primary).expect("written");
     let read = gltf::read::load(&grown, &std::fs::read(&grown).expect("read")).expect("a mesh");
-    let why = or_cli::replace_mesh(&name, &bytes, 0, &read, &ImportOptions::default())
+    let why = or_interchange::replace_mesh(&name, &bytes, 0, &read, &ImportOptions::default())
         .expect_err("the command refuses it");
 
     let mut state = AppState::from_prefs(Prefs::default());
@@ -703,9 +706,10 @@ fn an_import_the_library_refuses_says_why_and_changes_nothing() {
 
 /// What `name`'s most detailed level exports as, with every normal the mesh states left out.
 fn without_normals(name: &str, stem: &str, bytes: &[u8]) -> Option<Scene> {
-    let mut scene = or_cli::export_scene(name, bytes, stem, None, &ExtractOptions::default())
-        .ok()?
-        .scene;
+    let mut scene =
+        or_interchange::export_scene(name, bytes, stem, None, &ExtractOptions::default())
+            .ok()?
+            .scene;
     for object in &mut scene.objects {
         for mesh in &mut object.meshes {
             for primitive in &mut mesh.primitives {
@@ -722,7 +726,7 @@ fn a_channel_the_mesh_leaves_out_is_refused_in_words_and_never_by_a_flag() {
     let refused = |name: &str, bytes: &[u8]| {
         let stem = name.trim_end_matches(".ydr");
         without_normals(name, stem, bytes).is_some_and(|scene| {
-            or_cli::replace_mesh(name, bytes, 0, &scene, &ImportOptions::default()).is_err()
+            or_interchange::replace_mesh(name, bytes, 0, &scene, &ImportOptions::default()).is_err()
         })
     };
     let Some(path) = staged("ydr", TARGET_GEN8, refused) else {

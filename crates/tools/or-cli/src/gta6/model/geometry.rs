@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use or_io::gta6::headerless::{Drawable, GeometryAt};
 
-use crate::gta6::import::drawable_of;
-use crate::gta6::import::geometry::{replace_gta6_geometry, GeometryReplace};
+use or_gta6_interchange::import::drawable_of;
+use or_gta6_interchange::import::geometry::{replace_gta6_geometry, GeometryReplace};
 
 pub(super) const USAGE: &str = "usage: openrage-cli model replace <resource> --geometry <N|L/M/G> \
 --from <mesh.glb|mesh.gltf> --out <new file> [--entry <code>] [--primitive <K>] [--fill-missing] \

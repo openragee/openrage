@@ -222,7 +222,7 @@ fn a_long_name() -> String {
 /// What a `.ytd` of one texture called `name` drops on its way to Enhanced, each as the question words it.
 fn dropped_in_words(name: &str) -> Vec<String> {
     let bytes = a_ytd_holding(name).to_bytes().expect("a Legacy .ytd saves");
-    let made = or_cli::retarget_file("long.ytd", &bytes, &ParamRemap::default());
+    let made = or_io::gta5::retarget::retarget_file("long.ytd", &bytes, &ParamRemap::default());
     (made.expect("it converts").report.0.iter())
         .map(convert_words::dropped)
         .collect()

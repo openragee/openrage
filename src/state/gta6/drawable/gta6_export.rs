@@ -75,13 +75,18 @@ impl Gta6Export {
         let drawable = drawable_of(&self.body, self.chosen)?;
         let effect = |hash| effect_name(&self.gta6.bodies, hash);
         let texture = |key| texture_name(&self.gta6, key);
-        let names = or_cli::Gta6Names {
+        let names = or_gta6_interchange::export::Names {
             effect: &effect,
             texture: &texture,
         };
-        let mut scene =
-            or_cli::gta6_scene(drawable, self.skeleton.as_ref(), stem, every_lod, &names);
-        or_cli::gta6_carry_images(&mut scene, &self.textures);
+        let mut scene = or_gta6_interchange::export::scene(
+            drawable,
+            self.skeleton.as_ref(),
+            stem,
+            every_lod,
+            &names,
+        );
+        or_gta6_interchange::export::carry_images(&mut scene, &self.textures);
         Some(scene)
     }
 }

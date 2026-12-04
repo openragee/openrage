@@ -7,14 +7,14 @@ use std::fs::File;
 use std::path::Path;
 
 use or_io::container::rpf::{Rpf9BodyKind, Rpf9Scan, Rpf9Sections, Rpf9ZlibRun};
-use or_io::gta6::hash::{name_hash32, name_hash64};
 use or_io::gta6::map::grow::lod_parent;
 use or_io::gta6::map::links::{self, Links};
-use or_io::gta6::map::{self, MapBody, MapData};
+use or_io::gta6::map::{self, MapBody};
 
-pub use or_world_gta6::edit::entities as place;
-
-use place::{gta6_entity_edit, Gta6Archetypes, Gta6EntityEdit, Gta6Extents, Gta6Placement};
+use or_world_gta6::edit::entities::{
+    archetype_named, gta6_entity_edit, template, Gta6Archetypes, Gta6EntityEdit, Gta6Extents,
+    Gta6Placement,
+};
 
 const USAGE: &str = "usage: rpf map-entity add <archive.rpf> <offset> <entity>[,<entity>...] <out_dir> [--orphan] [--offset <x,y,z>] [--limit <bytes>]\n       rpf map-entity new <archive.rpf> <offset> <archetype> <x,y,z> <out_dir> [--from <entity>] [--limit <bytes>]\n       rpf map-entity remove <archive.rpf> <offset> <entity> <out_dir> [--limit <bytes>]";
 
@@ -187,44 +187,6 @@ fn list(ks: &[usize]) -> String {
         .join(", ")
 }
 
-/// The archetype `typed` names: its 32-bit name, the word an entity names it by, and whether `archetypes` states it.
-// Text is hashed, and a `0x` name is looked up.
-pub fn archetype_named(
-    typed: &str,
-    m: &MapData,
-    archetypes: &Gta6Archetypes,
-) -> Result<(u32, u64, bool), String> {
-    let stated = |word: u64| archetypes.contains_key(&word);
-    if let Some(hex) = typed
-        .strip_prefix("0x")
-        .or_else(|| typed.strip_prefix("0X"))
-    {
-        let name = u32::from_str_radix(hex, 16)
-            .map_err(|_| format!("'{typed}' is not a 32-bit archetype name"))?;
-        let word = (archetypes.values().find(|a| a.name == name).map(|a| a.name_word))
-            .or_else(|| (m.entities.iter().find(|e| e.archetype_name == name)).map(|e| e.archetype_word))
-            .ok_or_else(|| format!("the archetype {name:#010X} is in no map types body of the archive and no entity of the map names it, so the 64-bit word an entity names it by is not known: give its name as text"))?;
-        return Ok((name, word, stated(word)));
-    }
-    let text = typed.trim().to_ascii_lowercase();
-    if text.is_empty() {
-        return Err("the archetype's name is empty".to_string());
-    }
-    let word = name_hash64(text.as_bytes());
-    Ok((name_hash32(text.as_bytes()), word, stated(word)))
-}
-
-/// The entity whose record a new one of the archetype `word` starts from.
-// The first that is no interior and places that archetype, else the first HD or ORPHANHD one, else
-// the first that is no interior.
-pub fn template(m: &MapData, word: u64) -> Result<usize, String> {
-    let entities = &m.entities;
-    (entities.iter().position(|e| !e.interior && e.archetype_word == word))
-        .or_else(|| (entities.iter()).position(|e| !e.interior && matches!(e.lod_level, 0 | 5)))
-        .or_else(|| entities.iter().position(|e| !e.interior))
-        .ok_or_else(|| "the map places no CEntityDef to start a new entity from: an entity is added as a copy of a record the map holds".to_string())
-}
-
 fn extents_said(extents: Gta6Extents) -> &'static str {
     match extents {
         Gta6Extents::Kept => "the map's extents already hold it",
@@ -322,59 +284,5 @@ fn loose(s: &Rpf9Sections) -> Result<Vec<u8>, String> {
         Ok(MapBody::Data(_)) => Ok(saved),
         Ok(MapBody::Types(_)) => Err("the written map reads back as map types".to_string()),
         Err(e) => Err(format!("the written map does not read back: {e}")),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_new_entity_of_an_archetype_named_takes_the_defaults_its_map_types_state() {
-        // The Map screen's New: the archetype by its name, the record the verb starts from, the edit.
-        use or_io::gta6::map::ArchetypeClass;
-        use place::made_up::{archetype, entity, lod_entity, map_of, MAP, WORD};
-        /// `LODTYPES_DEPTH_ORPHANHD`.
-        const ORPHAN_HD: u8 = 5;
-        let s = map_of(MAP, &[], &[entity(1, ORPHAN_HD, -1), lod_entity(2, 1)]);
-        let Ok(MapBody::Data(m)) = map::open(&s.virtual_section, &s.physical) else {
-            panic!("a map");
-        };
-        let archetypes = Gta6Archetypes::from([(
-            WORD,
-            archetype(ArchetypeClass::Base, WORD, 0xAAAA_0001, 300.0),
-        )]);
-        let named = archetype_named("0xAAAA0001", &m, &archetypes).expect("known");
-        assert_eq!(named, (0xAAAA_0001, WORD, true));
-        let template = template(&m, WORD).expect("a record");
-        assert_eq!(template, 0, "the first HD or ORPHANHD one");
-        let at = Gta6Placement {
-            position: [4.0, 5.0, 6.0],
-            rotation: [0.0, 0.0, 0.0, 1.0],
-            scale_xy: 1.0,
-            scale_z: 1.0,
-        };
-        let edit = Gta6EntityEdit::New {
-            template,
-            name: named.0,
-            word: named.1,
-            at,
-        };
-        let done = gta6_entity_edit(&s, &[], &edit, &archetypes).expect("added");
-        let read = |s: &Rpf9Sections| match map::open(&s.virtual_section, &s.physical) {
-            Ok(MapBody::Data(m)) => m,
-            _ => panic!("a map"),
-        };
-        let e = &read(&done.map).entities[2];
-        assert_eq!((e.archetype_word, e.archetype_name), (WORD, 0xAAAA_0001));
-        assert_eq!(e.position, [4.0, 5.0, 6.0]);
-        // −1 is where the archetype's stream distance applies, and the extents reach it.
-        assert_eq!(
-            (e.lod_dist, e.lod_level, e.num_children),
-            (-1.0, ORPHAN_HD, 0)
-        );
-        assert_eq!(done.extents, Gta6Extents::Grown);
-        let grown = read(&done.map).streaming_extents;
-        assert_eq!(grown.max, [304.0, 305.0, 306.0]);
     }
 }

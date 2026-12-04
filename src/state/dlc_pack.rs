@@ -2,7 +2,7 @@
 //! `openrage-cli dlc create` packs and refuses before anything is written, a
 //! job builds it, and the line `dlclist.xml` needs waits to be copied.
 //!
-//! ⚠ The pack is built by `or_cli::create_dlc_pack`, the call the command
+//! ⚠ The pack is built by `or_title::dlc::create_dlc_pack`, the call the command
 //! makes, so a folder cannot pack differently from the app and the command.
 
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ pub struct PackQuestion {
 impl PackQuestion {
     /// Ask the command again what it refuses, after an answer changed.
     pub fn recheck(&mut self) {
-        self.refused = or_cli::dlc_refusals(&self.spec, encryption(self.encryption));
+        self.refused = or_title::dlc::dlc_refusals(&self.spec, encryption(self.encryption));
     }
 
     /// The line `dlclist.xml` needs for the pack, as the command prints it.
@@ -150,7 +150,7 @@ impl AppState {
             return;
         }
         // ⚠ No name, as the command has none until `--name` gives it one.
-        let spec = match or_cli::dlc_pack_of_folder(&folder, "") {
+        let spec = match or_title::dlc::dlc_pack_of_folder(&folder, "") {
             Ok(spec) => spec,
             Err(why) => {
                 self.show_error_toast(why);
@@ -213,7 +213,7 @@ impl AppState {
                     .filter_map(|file| std::fs::metadata(&file.source).ok())
                     .map(|meta| meta.len())
                     .sum();
-                or_cli::create_dlc_pack(&asked.spec, &dest, encryption, &mut |written| {
+                or_title::dlc::create_dlc_pack(&asked.spec, &dest, encryption, &mut |written| {
                     progress.reached(written, total);
                     !cancel.is_set()
                 })

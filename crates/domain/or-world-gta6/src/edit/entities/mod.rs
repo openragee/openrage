@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use glam::{Quat, Vec3};
 use or_io::container::rpf::Rpf9Sections;
+use or_io::gta6::hash::{name_hash32, name_hash64};
 use or_io::gta6::map::grow::{
     add_entity_across, child_count_changed, entities_union, remove_entity_across,
     set_entities_extents,
@@ -477,6 +478,44 @@ fn put(
     let dst = section.get_mut(from + at..from + end).ok_or_else(outside)?;
     dst.copy_from_slice(bytes);
     Ok(())
+}
+
+/// The archetype `typed` names: its 32-bit name, the word an entity names it by, and whether `archetypes` states it.
+// Text is hashed, and a `0x` name is looked up.
+pub fn archetype_named(
+    typed: &str,
+    m: &MapData,
+    archetypes: &Gta6Archetypes,
+) -> Result<(u32, u64, bool), String> {
+    let stated = |word: u64| archetypes.contains_key(&word);
+    if let Some(hex) = typed
+        .strip_prefix("0x")
+        .or_else(|| typed.strip_prefix("0X"))
+    {
+        let name = u32::from_str_radix(hex, 16)
+            .map_err(|_| format!("'{typed}' is not a 32-bit archetype name"))?;
+        let word = (archetypes.values().find(|a| a.name == name).map(|a| a.name_word))
+            .or_else(|| (m.entities.iter().find(|e| e.archetype_name == name)).map(|e| e.archetype_word))
+            .ok_or_else(|| format!("the archetype {name:#010X} is in no map types body of the archive and no entity of the map names it, so the 64-bit word an entity names it by is not known: give its name as text"))?;
+        return Ok((name, word, stated(word)));
+    }
+    let text = typed.trim().to_ascii_lowercase();
+    if text.is_empty() {
+        return Err("the archetype's name is empty".to_string());
+    }
+    let word = name_hash64(text.as_bytes());
+    Ok((name_hash32(text.as_bytes()), word, stated(word)))
+}
+
+/// The entity whose record a new one of the archetype `word` starts from.
+// The first that is no interior and places that archetype, else the first HD or ORPHANHD one, else
+// the first that is no interior.
+pub fn template(m: &MapData, word: u64) -> Result<usize, String> {
+    let entities = &m.entities;
+    (entities.iter().position(|e| !e.interior && e.archetype_word == word))
+        .or_else(|| (entities.iter()).position(|e| !e.interior && matches!(e.lod_level, 0 | 5)))
+        .or_else(|| entities.iter().position(|e| !e.interior))
+        .ok_or_else(|| "the map places no CEntityDef to start a new entity from: an entity is added as a copy of a record the map holds".to_string())
 }
 
 #[cfg(any(test, feature = "made-up"))]

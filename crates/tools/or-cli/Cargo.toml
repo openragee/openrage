@@ -16,7 +16,8 @@ or-io = { workspace = true, features = ["authoring", "awc", "fxc", "gfx", "gta6"
 or-gta6-script = { workspace = true, features = ["rayon"] }
 # The one decode of an `.awc` stream, whichever codec it is stored in, for `awc export`.
 or-media.workspace = true
-or-title.workspace = true
+# `download-natives` is the fetch `script download-natives` makes, only when asked.
+or-title = { workspace = true, features = ["download-natives"] }
 # The world core: the contract, the kept file and the driver the neutral world verbs answer through.
 or-world.workspace = true
 # The titles whose world this build opens, for the world verbs any title answers.
@@ -47,6 +48,8 @@ or-content.workspace = true
 or-anim.workspace = true
 # The interchange model, for openrage-cli mesh.
 or-interchange.workspace = true
+# GTA VI's drawables and animations to a glTF and back, for `model`, `gta6 anim`, `rpf scan-export` and `rpf scan-import`.
+or-gta6-interchange.workspace = true
 # Cancellation and progress-as-data. ⚠ This used to be a local module, and a
 # stderr rate limiter is the one shape the editor cannot render.
 or-job.workspace = true
@@ -65,8 +68,6 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-# `script download-natives` fetches the natives lists, only when asked.
-ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
 # Hand-built GTA V installs, maps and type files for the world and maps verb tests.

@@ -171,7 +171,7 @@ fn a_conversion_written_while_another_job_holds_the_slot_names_it_and_keeps_the_
         let bytes = crate::state::tests::support::convert::a_ytd_holding("paint")
             .to_bytes()
             .expect("a Legacy .ytd saves");
-        let made = or_cli::retarget_file("paint.ytd", &bytes, &Default::default());
+        let made = or_io::gta5::retarget::retarget_file("paint.ytd", &bytes, &Default::default());
         state.bg.convert.done = Some(crate::state::convert::Converted {
             files: vec![crate::state::convert::ConvertedFile {
                 name: "paint.ytd".into(),

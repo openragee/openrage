@@ -22,6 +22,7 @@ pub mod decompile;
 pub mod disasm;
 pub mod natives;
 pub mod opcode;
+pub mod printed;
 mod program;
 
 pub use program::{ScrProgram, CODE_PAGE_SIZE};

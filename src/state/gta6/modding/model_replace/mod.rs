@@ -73,8 +73,8 @@ pub(crate) fn forget(modding: &ModdingSession, path: &Path) {
     held(modding).remove(path);
 }
 
-fn how(h: &Held) -> or_cli::GeometryReplace {
-    or_cli::GeometryReplace {
+fn how(h: &Held) -> or_gta6_interchange::import::geometry::GeometryReplace {
+    or_gta6_interchange::import::geometry::GeometryReplace {
         entry: h.code,
         at: h.at,
         primitive: None,
@@ -127,9 +127,20 @@ fn drawable_read(s: &Rpf9Sections, role: Rpf9Role, code: Option<u32>) -> Result<
 fn made(archive: &Path, offset: u64, earlier: &[Held], new: &Held) -> Result<Made, String> {
     let (mut sections, role) = body(archive, offset)?;
     for h in earlier {
-        sections = or_cli::replace_gta6_geometry(&sections, role, &h.scene, &how(h))?.0;
+        sections = or_gta6_interchange::import::geometry::replace_gta6_geometry(
+            &sections,
+            role,
+            &h.scene,
+            &how(h),
+        )?
+        .0;
     }
-    let (sections, lines) = or_cli::replace_gta6_geometry(&sections, role, &new.scene, &how(new))?;
+    let (sections, lines) = or_gta6_interchange::import::geometry::replace_gta6_geometry(
+        &sections,
+        role,
+        &new.scene,
+        &how(new),
+    )?;
     let mut d = drawable_read(&sections, role, new.code)?;
     let gone = || tr!("The replaced geometry does not read back.").to_string();
     let models = (d.levels.get_mut(new.at.level))
@@ -194,7 +205,13 @@ pub(crate) fn edited_save(
                 edit(role, sections)?;
                 let role = role.ok_or_else(|| tr!("The body's role is not known.").to_string())?;
                 for h in &list {
-                    *sections = or_cli::replace_gta6_geometry(sections, role, &h.scene, &how(h))?.0;
+                    *sections = or_gta6_interchange::import::geometry::replace_gta6_geometry(
+                        sections,
+                        role,
+                        &h.scene,
+                        &how(h),
+                    )?
+                    .0;
                 }
                 Ok(())
             });

@@ -17,6 +17,9 @@ use or_io::container::rpf::gta6_patch::{plan_patch_with, OPTIMAL_CAP};
 use or_io::container::rpf::{BodyPatch, GtaViKeys, PatchRefusal};
 use serde::{Deserialize, Serialize};
 
+pub mod archive_diff;
+pub mod changes;
+
 use crate::gta6_mod_engine::{
     self as engine, archive_key, beside, io_at, kept_path, relative_inside, row_key, row_text,
     Kept, OriginalSource, PlannedWrite, PreparedCommit, State, LEGACY_BACKUP_SUFFIX, STATE_DIR,

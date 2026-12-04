@@ -66,7 +66,7 @@ fn scanned(folder: &Path) -> Result<Scan, String> {
 }
 
 /// What the rules find in the server's resources `folder`, read with the configuration `cfg` and the install at `game` where one is given.
-pub fn check_server_folder(
+pub(crate) fn check_server_folder(
     folder: &Path,
     cfg: Option<&Path>,
     game: Option<&Path>,
@@ -130,7 +130,7 @@ pub fn check_server(args: &[String]) -> Result<ExitCode, Failure> {
 const OUT: &str = "--out";
 
 /// What one build of a project is about to write that the server already holds.
-pub struct BuildConcerns {
+pub(crate) struct BuildConcerns {
     /// The build's id.
     pub build: String,
     /// The resource it writes.
@@ -160,32 +160,13 @@ fn cooked(source: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// What a check of the builds of a project against a server's resources found.
-pub struct BuildCheck {
+pub(crate) struct BuildCheck {
     /// The resources read of the server.
     pub resources: usize,
     /// Whether every resource was read whole; where not, the findings are not all there are.
     pub whole: bool,
     /// One for each resource the build writes: several where it divides.
     pub builds: Vec<BuildConcerns>,
-}
-
-/// Ask of each resource the build `build` of the project at `project` writes, into `out` or the project's build folder, what the server's resources `server` already hold of it.
-pub fn check_build_against(
-    project: &Path,
-    build: Option<&str>,
-    out: Option<&Path>,
-    server: &Path,
-) -> Result<BuildCheck, String> {
-    let positional = [project.to_string_lossy().into_owned()];
-    let out = out.map(|folder| (OUT.to_string(), folder.to_string_lossy().into_owned()));
-    let flags = (build
-        .map(|id| (BUILD.to_string(), id.to_string()))
-        .into_iter())
-    .chain(out)
-    .collect();
-    concerns(&positional, &flags, server).map_err(|failure| match failure {
-        Usage(why) | Run(why) => why,
-    })
 }
 
 fn concerns(

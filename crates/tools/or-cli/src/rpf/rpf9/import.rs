@@ -34,7 +34,9 @@ use or_io::meta::{BinaryFormat, DecodeGaps, MetaDocument};
 use or_job::{Cancel, Progress};
 use or_project::gta6_mod::{ModFile, ModPackage, PATCHED_NOTE};
 
-use super::export::{in_a_game_folder, lies_in, roots_of, BulkExport, BulkRoot};
+use or_gta6_interchange::bulk::{roots_of, BulkExport, BulkRoot};
+
+use super::export::{in_a_game_folder, lies_in};
 use super::{
     load_keys, load_resolver, safe_out_name, sanitize_component, take_common, usage, Common,
     CENSUS_MAX_DEPTH,
@@ -569,7 +571,7 @@ impl Compare<'_> {
             under: None,
         };
         let progress = Progress::new();
-        let summary = super::export::run(
+        let summary = or_gta6_interchange::bulk::run(
             &[one],
             &ask,
             self.keys,
@@ -673,7 +675,7 @@ impl Compare<'_> {
                 }
                 let scene = load_scene(&folder.join(format!("{stem}.gltf")))?;
                 let (out, _) =
-                    crate::gta6::import::replace_gta6_mesh(&sections, role, None, &scene)?;
+                    or_gta6_interchange::import::replace_gta6_mesh(&sections, role, None, &scene)?;
                 Ok((stored(&out)?, "geometry from glTF"))
             }
             Some(Rpf9Role::Dictionary) => Ok((
@@ -1250,9 +1252,13 @@ fn dictionary_body(
             .map(|(_, s)| s.clone())
             .unwrap_or_default();
         let scene = load_scene(&folder.join(format!("{stem}.gltf")))?;
-        out =
-            crate::gta6::import::replace_gta6_mesh(&out, Rpf9Role::Dictionary, Some(code), &scene)?
-                .0;
+        out = or_gta6_interchange::import::replace_gta6_mesh(
+            &out,
+            Rpf9Role::Dictionary,
+            Some(code),
+            &scene,
+        )?
+        .0;
     }
     stored(&out)
 }

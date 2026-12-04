@@ -321,7 +321,6 @@ fn the_rules_of_the_kit_that_take_no_built_scene_hold_over_a_real_install() {
     // it holds only where every model and every texture reads, and that suite says which do not.
     let mut rules = vec![
         Rule::Policy,
-        Rule::Frame,
         Rule::Slots,
         Rule::Streams,
         Rule::Draws,

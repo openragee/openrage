@@ -655,20 +655,6 @@ impl WaterQuad {
     }
 }
 
-/// The name a value of a title's day reaches its programs by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FeedName<'a> {
-    /// The name a program's reflection gives the constant.
-    Name(&'a str),
-    /// A binding and the hash of a name, for programs that carry no names.
-    Hash { binding: u32, name: u64 },
-}
-
-/// What takes the values of a title's day, each by name.
-pub trait Feed {
-    fn set(&mut self, name: FeedName<'_>, value: &[f32]);
-}
-
 /// One thing a map places, as a search and a list of placements read it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlacementRow {

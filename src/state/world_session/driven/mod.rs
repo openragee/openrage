@@ -38,8 +38,8 @@ use opening::{open, Refusals};
 
 use super::mesh::{arrived, ArrivedModel};
 use super::{
-    LaidMap, Opened, Picking, Probed, Reason, Selection, Standing, Undrawn, Unread, Waiting,
-    WorldFeed, WorldKey, WorldSession,
+    DrivenWorldSession, LaidMap, Opened, Picking, Probed, Reason, Selection, Standing, Undrawn,
+    Unread, Waiting, WorldFeed, WorldKey, WorldSession,
 };
 use crate::state::prefs::Prefs;
 
@@ -402,33 +402,12 @@ impl WorldSession for DrivenSession {
         self.camera = camera;
     }
 
-    fn layers(&mut self) -> Option<&mut super::layers::Layers> {
-        (!self.layers.kinds.is_empty()).then_some(&mut self.layers)
-    }
-
     fn hour(&self) -> f32 {
         self.hour
     }
 
     fn set_hour(&mut self, hour: f32) {
         self.hour = hour.rem_euclid(24.0);
-    }
-
-    fn weathers(&self) -> Vec<WeatherKind> {
-        self.weathers.clone()
-    }
-
-    fn weather(&self) -> u64 {
-        let first = self.weathers.first().map(|weather| weather.id);
-        self.weather.or(first).unwrap_or(NO_WEATHER)
-    }
-
-    fn set_weather(&mut self, weather: u64) {
-        self.weather = Some(weather);
-    }
-
-    fn undrawn(&self) -> Undrawn {
-        self.undrawn
     }
 
     fn waiting(&self) -> Waiting {
@@ -469,6 +448,41 @@ impl WorldSession for DrivenSession {
         self.pick_open
     }
 
+    fn shift_picked(&mut self, shift: Option<glam::Mat4>) {
+        self.shift = shift;
+    }
+
+    fn contract_session(&self) -> Option<&dyn DrivenWorldSession> {
+        Some(self)
+    }
+
+    fn contract_session_mut(&mut self) -> Option<&mut dyn DrivenWorldSession> {
+        Some(self)
+    }
+}
+
+impl DrivenWorldSession for DrivenSession {
+    fn layers(&mut self) -> Option<&mut super::layers::Layers> {
+        (!self.layers.kinds.is_empty()).then_some(&mut self.layers)
+    }
+
+    fn weathers(&self) -> Vec<WeatherKind> {
+        self.weathers.clone()
+    }
+
+    fn weather(&self) -> u64 {
+        let first = self.weathers.first().map(|weather| weather.id);
+        self.weather.or(first).unwrap_or(NO_WEATHER)
+    }
+
+    fn set_weather(&mut self, weather: u64) {
+        self.weather = Some(weather);
+    }
+
+    fn undrawn(&self) -> Undrawn {
+        self.undrawn
+    }
+
     fn opened(&self) -> Option<Opened> {
         self.opened.clone()
     }
@@ -487,10 +501,6 @@ impl WorldSession for DrivenSession {
         (state.pick_ask, state.pick_open) = (Some(PickAsk::Again), true);
         drop(state);
         self.shared.woken.notify_all();
-    }
-
-    fn shift_picked(&mut self, shift: Option<glam::Mat4>) {
-        self.shift = shift;
     }
 
     fn pick_node(&mut self, node: NodeId) {

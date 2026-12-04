@@ -36,10 +36,9 @@ use crate::layers::{
 };
 use crate::model::{
     interior_key, interior_of_key, rows_at, signed_fade, skipped_of, Alpha, AssetKey, Drawn, Draws,
-    Element, ElementFormat, Feed, FeedName, Gate, Index, Instance, Instances, InteriorPlaced,
-    Light, LightKind, Lod, MapId, MapRow, Mesh, Model, Moment, OccluderBox, Occluders,
-    PlacementRow, Semantic, Surface, SwitchId, Texture, TextureAsk, TextureFormat, VertexLayout,
-    WaterQuad, EVERY_HOUR,
+    Element, ElementFormat, Gate, Index, Instance, Instances, InteriorPlaced, Light, LightKind,
+    Lod, MapId, MapRow, Mesh, Model, Moment, OccluderBox, Occluders, PlacementRow, Semantic,
+    Surface, SwitchId, Texture, TextureAsk, TextureFormat, VertexLayout, WaterQuad, EVERY_HOUR,
 };
 use crate::place::{read_pasted, Pasted};
 use crate::policy::StreamPolicy;
@@ -152,8 +151,6 @@ pub enum Fault {
     IndexPastVertices,
     /// The model the parent of the ladder draws with does not read.
     ModelUnread,
-    /// The hour the look feeds by name is no number.
-    HourNoNumber,
     /// The flat texture the cube's surface asks for does not read.
     TextureUnread,
     /// The cube's texture coordinate is stated past the end of its vertex.
@@ -219,7 +216,7 @@ pub enum Fault {
 }
 
 impl Fault {
-    pub const ALL: [Self; 50] = [
+    pub const ALL: [Self; 49] = [
         Self::LinkForgets,
         Self::ParentUnlinked,
         Self::ChildrenMiscounted,
@@ -238,7 +235,6 @@ impl Fault {
         Self::BandOfNought,
         Self::IndexPastVertices,
         Self::ModelUnread,
-        Self::HourNoNumber,
         Self::TextureUnread,
         Self::ElementPastStride,
         Self::DrawsShort,
@@ -1290,14 +1286,6 @@ impl WorldLook for Install {
             true => vec![fair.clone(), fair],
             false => vec![fair],
         }
-    }
-
-    fn frame(&self, at: &Moment, out: &mut dyn Feed) {
-        let hour = match self.shared.has(Fault::HourNoNumber) {
-            true => f32::NAN,
-            false => at.hour,
-        };
-        out.set(FeedName::Name("fake_hour"), &[hour]);
     }
 }
 

@@ -44,23 +44,24 @@ fn polled(state: &mut AppState, times: usize) {
     }
 }
 
+fn layers(state: &mut AppState) -> &mut crate::state::world_session::layers::Layers {
+    session(state)
+        .contract_session_mut()
+        .and_then(|driven| driven.layers())
+        .expect("a GTA V world states layers")
+}
+
 fn answered(state: &mut AppState) -> u64 {
-    let layers = session(state)
-        .layers()
-        .expect("a GTA V world states layers");
-    layers.answered()
+    layers(state).answered()
 }
 
 /// Show `shown`, and the picture that answers it.
 fn shown(state: &mut AppState, shown: &[(LayerId, f32)]) -> Arc<LayerPicture> {
-    let layers = session(state)
-        .layers()
-        .expect("a GTA V world states layers");
-    layers.show(shown.to_vec());
+    layers(state).show(shown.to_vec());
     let started = Instant::now();
     loop {
         session(state).poll();
-        let layers = session(state).layers().expect("layers");
+        let layers = layers(state);
         let eye = EYE;
         let answers = |picture: &&Arc<LayerPicture>| {
             let asked: Vec<(LayerId, f32)> = (picture.question.asks.iter())
@@ -81,11 +82,9 @@ fn with_no_layer_on_nothing_is_asked_and_a_layer_switched_on_is_answered_about_t
     let dir = tempfile::tempdir().expect("a scratch folder");
     let (mut state, _folders) = over_the_yard(dir.path());
     polled(&mut state, 30);
-    let layers = session(&mut state)
-        .layers()
-        .expect("a GTA V world states layers");
-    assert_eq!(layers.kinds.len(), or_world_gta5::layers::kinds().len());
-    assert!(layers.picture().is_none() && !layers.pending());
+    let initial = layers(&mut state);
+    assert_eq!(initial.kinds.len(), or_world_gta5::layers::kinds().len());
+    assert!(initial.picture().is_none() && !initial.pending());
     assert_eq!(
         answered(&mut state),
         0,
@@ -95,7 +94,10 @@ fn with_no_layer_on_nothing_is_asked_and_a_layer_switched_on_is_answered_about_t
     let picture = shown(&mut state, &[(ROAD_NODES, 300.0)]);
     assert_eq!(picture.question.at, EYE);
     // The answer is the world's own to the same question.
-    let (install, index) = session(&mut state).opened().expect("an open world");
+    let (install, index) = session(&mut state)
+        .contract_session()
+        .and_then(|driven| driven.opened())
+        .expect("an open world");
     let ask = LayerAsk {
         layer: ROAD_NODES,
         radius: 300.0,
@@ -146,9 +148,9 @@ fn with_no_layer_on_nothing_is_asked_and_a_layer_switched_on_is_answered_about_t
     }
 
     // Switched off, the picture goes and nothing more is asked.
-    let layers = session(&mut state).layers().expect("layers");
-    layers.show(Vec::new());
-    assert!(layers.picture().is_none());
+    let held = layers(&mut state);
+    held.show(Vec::new());
+    assert!(held.picture().is_none());
     polled(&mut state, 5);
     let before = answered(&mut state);
     let mut camera = session(&mut state).camera();
@@ -166,9 +168,9 @@ fn a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_aga
     assert!(counts_of(&both, MAP_BOXES).is_some_and(|(count, _)| count > 0));
     let before = answered(&mut state);
     // No poll between: the frame that follows the switch draws and picks from what is held.
-    let layers = session(&mut state).layers().expect("layers");
-    layers.show(vec![(ROAD_NODES, 300.0)]);
-    let held = Arc::clone(layers.picture().expect("the road nodes stay"));
+    let current = layers(&mut state);
+    current.show(vec![(ROAD_NODES, 300.0)]);
+    let held = Arc::clone(current.picture().expect("the road nodes stay"));
     assert_eq!(counts_of(&held, MAP_BOXES), None);
     assert_eq!(counts_of(&held, ROAD_NODES), counts_of(&both, ROAD_NODES));
     let asked: Vec<LayerId> = held.question.asks.iter().map(|ask| ask.layer).collect();
@@ -177,19 +179,16 @@ fn a_layer_switched_off_leaves_the_picture_at_once_and_the_rest_is_not_asked_aga
     polled(&mut state, 30);
     assert_eq!(answered(&mut state), before);
     // An answer that comes for layers since switched off is not taken as the picture.
-    let layers = session(&mut state).layers().expect("layers");
-    layers.show(vec![(ROAD_NODES, 300.0), (ROAD_LINKS, 300.0)]);
+    layers(&mut state).show(vec![(ROAD_NODES, 300.0), (ROAD_LINKS, 300.0)]);
     session(&mut state).poll();
-    let layers = session(&mut state).layers().expect("layers");
-    layers.show(vec![(MAP_BOXES, 300.0)]);
+    layers(&mut state).show(vec![(MAP_BOXES, 300.0)]);
     let started = Instant::now();
     while answered(&mut state) == before {
         std::thread::sleep(Duration::from_millis(5));
         assert!(started.elapsed() < PATIENCE, "the layers were not answered");
     }
     session(&mut state).poll();
-    let layers = session(&mut state).layers().expect("layers");
-    let drawn = layers.picture().map(|picture| {
+    let drawn = layers(&mut state).picture().map(|picture| {
         let asks = picture.question.asks.iter();
         asks.map(|ask| ask.layer).collect::<Vec<_>>()
     });
@@ -228,11 +227,7 @@ fn a_click_on_an_item_of_a_layer_that_is_shown_takes_the_item_and_asks_nothing_o
 
     // With the layer off the click is the world's: the ray is asked of what stands there.
     click(&ctx, &mut state, node);
-    assert!(session(&mut state)
-        .layers()
-        .expect("layers")
-        .picked()
-        .is_none());
+    assert!(layers(&mut state).picked().is_none());
     assert!(
         session(&mut state).pick_pending()
             || !matches!(session(&mut state).picking(), Picking::Nothing),
@@ -243,7 +238,7 @@ fn a_click_on_an_item_of_a_layer_that_is_shown_takes_the_item_and_asks_nothing_o
 
     shown(&mut state, &[(ROAD_NODES, 300.0)]);
     click(&ctx, &mut state, node);
-    let held = session(&mut state).layers().expect("layers");
+    let held = layers(&mut state);
     let picked = held
         .picked()
         .cloned()
@@ -277,9 +272,5 @@ fn a_click_on_an_item_of_a_layer_that_is_shown_takes_the_item_and_asks_nothing_o
     // A click where no item is lets the item go and is the world's again.
     let off = Vec2::new(SIZE.x * 0.1, SIZE.y * 0.1);
     click(&ctx, &mut state, off);
-    assert!(session(&mut state)
-        .layers()
-        .expect("layers")
-        .picked()
-        .is_none());
+    assert!(layers(&mut state).picked().is_none());
 }

@@ -350,7 +350,11 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     assert_eq!(tree_position(&state, doc), Value::Vec3(up));
     let session = state.world.session().expect("a session");
     assert_eq!(
-        session.laid_documents().len(),
+        session
+            .document_edits()
+            .expect("document edits")
+            .laid_documents()
+            .len(),
         1,
         "the map is drawn from its document"
     );
@@ -381,7 +385,15 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     let last = state.toasts.iter().last().map(|t| t.message.clone());
     assert_eq!(state.toasts.iter().count(), said, "{last:?}");
     let session = state.world.session().expect("a session");
-    assert_eq!(session.laid_documents().len(), 1, "and is not forgotten");
+    assert_eq!(
+        session
+            .document_edits()
+            .expect("document edits")
+            .laid_documents()
+            .len(),
+        1,
+        "and is not forgotten"
+    );
     state.redo();
     // Another world in its place, the viewer counting no restart, as an index built again leaves it: the map is laid over that one.
     {
@@ -518,5 +530,9 @@ fn what_a_click_selected_is_moved_in_its_maps_document_drawn_where_it_was_moved_
     assert!(state.document(again).is_none(), "closed");
     state.world_follows_the_documents();
     let session = state.world.session().expect("a session");
-    assert!(session.laid_documents().is_empty());
+    assert!(session
+        .document_edits()
+        .expect("document edits")
+        .laid_documents()
+        .is_empty());
 }

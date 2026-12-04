@@ -986,6 +986,33 @@ pub fn keep_prefs_in(dir: &Path) {
     CONFIG_ROOT_HERE.with(|here| *here.borrow_mut() = Some(dir.to_path_buf()));
 }
 
+/// Restores this thread's configuration root to its previous value when dropped.
+#[cfg(test)]
+pub struct ScopedConfigRoot {
+    previous: Option<PathBuf>,
+    _dir: tempfile::TempDir,
+}
+
+#[cfg(test)]
+impl Drop for ScopedConfigRoot {
+    fn drop(&mut self) {
+        CONFIG_ROOT_HERE.with(|here| *here.borrow_mut() = self.previous.take());
+    }
+}
+
+/// Redirects this thread's configuration root to a fresh temporary directory until the returned
+/// guard is dropped, restoring the previous value even if the test panics.
+#[cfg(test)]
+pub fn keep_prefs_in_scoped() -> ScopedConfigRoot {
+    let dir = tempfile::tempdir().expect("a scratch configuration directory");
+    let previous =
+        CONFIG_ROOT_HERE.with(|here| here.borrow_mut().replace(dir.path().to_path_buf()));
+    ScopedConfigRoot {
+        previous,
+        _dir: dir,
+    }
+}
+
 /// ⚠ **The test binary must not write the developer's preferences.**
 /// `AppState::default()` reaches `save_prefs` and dozens of tests construct
 /// one, so without this the suite rewrites the real `prefs.json`. One
@@ -1340,5 +1367,30 @@ mod tests {
             "the other window's project was written over"
         );
         assert_the_game_survived(&read);
+    }
+
+    #[test]
+    fn keep_prefs_in_scoped_isolates_and_restores_on_drop_and_panic() {
+        let initial = config_root();
+        let scoped_root = {
+            let _guard = keep_prefs_in_scoped();
+            let inside = config_root().expect("scoped config root");
+            assert_ne!(Some(&inside), initial.as_ref());
+            inside
+        };
+        assert_eq!(config_root(), initial);
+        assert!(!scoped_root.exists(), "scoped scratch dir was cleaned up");
+
+        let panicked = std::panic::catch_unwind(|| {
+            let _guard = keep_prefs_in_scoped();
+            assert_ne!(config_root(), initial);
+            panic!("intentional panic to verify restore");
+        });
+        assert!(panicked.is_err());
+        assert_eq!(
+            config_root(),
+            initial,
+            "panic did not restore the thread's config root"
+        );
     }
 }

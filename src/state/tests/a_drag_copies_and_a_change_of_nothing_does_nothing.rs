@@ -17,7 +17,7 @@ use super::undo_from_files_acts_on_what_files_shows::ctrl_z;
 use crate::platform::clipboard::fake;
 use crate::state::navigation::Location;
 use crate::state::panel_ids as ids;
-use crate::state::prefs::EditMode;
+use crate::state::prefs::{keep_prefs_in_scoped, EditMode};
 use crate::state::{AppState, DocPayload, DocumentId, RetailEditDecision};
 
 fn button(at: egui::Pos2, pressed: bool, modifiers: Modifiers) -> egui::Event {
@@ -93,6 +93,7 @@ fn menu_item(ctx: &egui::Context, state: &mut AppState, row: egui::Pos2, item: &
 /// ⚠ Ctrl is held for the last two frames only, as a user presses it during the drag.
 #[test]
 fn a_row_dropped_onto_a_folder_with_ctrl_held_is_copied_and_one_ctrl_z_takes_the_copy_away() {
+    let _config = keep_prefs_in_scoped();
     for panel in [ids::FILES, ids::DOCUMENT] {
         let (mut state, doc) = browsing();
         let root = node(&state, doc, "");
@@ -143,6 +144,7 @@ fn a_row_dropped_onto_a_folder_with_ctrl_held_is_copied_and_one_ctrl_z_takes_the
 /// the rows are added with Ctrl, as a user does.
 #[test]
 fn a_selection_holding_the_folder_being_viewed_copies_and_drags_its_other_rows() {
+    let _config = keep_prefs_in_scoped();
     let (mut state, doc) = browsing();
     let (root, textures) = (node(&state, doc, ""), node(&state, doc, "textures"));
     let ctx = accessible();
@@ -196,6 +198,7 @@ fn a_selection_holding_the_folder_being_viewed_copies_and_drags_its_other_rows()
 /// folder the row is in.
 #[test]
 fn a_row_dropped_onto_the_folder_it_sits_in_records_no_step_whether_it_moves_or_copies() {
+    let _config = keep_prefs_in_scoped();
     let (mut state, doc) = browsing();
     let props = node(&state, doc, "props");
     let lamp = node(&state, doc, "props/lamp.ydr");
@@ -283,6 +286,7 @@ fn a_move_or_a_rename_that_changes_nothing_asks_the_edit_gate_nothing_and_writes
 /// ⚠ Not an install, so no gate asks: the copy lands at once.
 #[test]
 fn a_drag_copy_says_copied_and_three_rows_undo_as_one_step() {
+    let _config = keep_prefs_in_scoped();
     let dir = tempfile::tempdir().expect("a scratch directory");
     let (mut state, tree) = install(
         dir.path(),
@@ -331,6 +335,7 @@ fn a_drag_copy_says_copied_and_three_rows_undo_as_one_step() {
 #[test]
 fn a_drag_out_of_a_selection_made_in_the_tree_that_holds_the_folder_being_viewed_carries_its_rows()
 {
+    let _config = keep_prefs_in_scoped();
     let (mut state, doc) = browsing();
     let root = node(&state, doc, "");
     let ctx = accessible();
@@ -398,6 +403,7 @@ fn a_drag_out_of_a_selection_made_in_the_tree_that_holds_the_folder_being_viewed
 /// ⚠ An install, so Everything asks: the copies are staged for the answer, and gone once it is given.
 #[test]
 fn a_copys_staged_files_are_gone_once_its_gate_question_is_answered() {
+    let _config = keep_prefs_in_scoped();
     let dir = tempfile::tempdir().expect("a scratch directory");
     std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
     let (mut state, tree) = install(
@@ -434,8 +440,6 @@ fn a_copys_staged_files_are_gone_once_its_gate_question_is_answered() {
 }
 
 /// How many of the folders copies are staged under hold a file called `name`.
-///
-/// ⚠ By name: every test of the process that copies stages under the same root.
 fn staged_copies(name: &str) -> usize {
     let probe = crate::state::clipboard::staging_dir("openrage-clipboard");
     let root = probe.parent().expect("a root").to_path_buf();
@@ -450,6 +454,7 @@ fn staged_copies(name: &str) -> usize {
 /// ⚠ An install: Read only refuses outright, and nothing is asked, so nothing is left to answer.
 #[test]
 fn a_copy_the_gate_refuses_leaves_no_staged_file() {
+    let _config = keep_prefs_in_scoped();
     let dir = tempfile::tempdir().expect("a scratch directory");
     std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
     let (mut state, tree) = install(
@@ -483,6 +488,7 @@ fn a_copy_the_gate_refuses_leaves_no_staged_file() {
 /// ⚠ A question is asked while another waits: the one it replaces held copies of its own.
 #[test]
 fn a_copy_that_asks_while_another_question_waits_takes_the_staged_files_of_the_one_it_replaces() {
+    let _config = keep_prefs_in_scoped();
     let dir = tempfile::tempdir().expect("a scratch directory");
     std::fs::write(dir.path().join("gta5.exe"), b"an install marker").expect("marker");
     let (mut state, tree) = install(

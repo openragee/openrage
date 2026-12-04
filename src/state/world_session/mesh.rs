@@ -11,6 +11,22 @@ use or_world::model::{
 };
 use or_world::pick::{Shape, ShapeLod};
 
+/// GTA V shader and material bindings for a mesh drawn by the game's own programs.
+#[derive(Debug, Clone, Default)]
+pub struct Gta5ShadedMesh {
+    /// Every texture its material binds, each by the hash of its sampler's name, where its title's record states them.
+    pub maps: Vec<(u32, TextureAsk)>,
+    /// Its shader as its file states it, where its title's record does: what the game's own programs draw it with.
+    pub shader: Option<Arc<or_renderer::game_shaders::gta5::Shader>>,
+}
+
+/// GTA V lights carried by a model, and the box they are matched against a map's far lights by.
+#[derive(Debug, Clone, Default)]
+pub struct Gta5ShadedModel {
+    pub lights: Arc<[or_world_gta5::lights::ModelLight]>,
+    pub light_box: Option<(Vec3, Vec3)>,
+}
+
 /// One mesh as the device's store takes it: its file's vertex bytes with their layout.
 #[derive(Debug, Clone)]
 pub struct ArrivedMesh {
@@ -19,10 +35,8 @@ pub struct ArrivedMesh {
     /// Three a triangle.
     pub indices: Vec<u32>,
     pub surface: Surface,
-    /// Every texture its material binds, each by the hash of its sampler's name, where its title's record states them.
-    pub maps: Vec<(u32, TextureAsk)>,
-    /// Its shader as its file states it, where its title's record does: what the game's own programs draw it with.
-    pub shader: Option<Arc<or_renderer::game_shaders::gta5::Shader>>,
+    /// GTA V shaded-mode payload, present when the title's record supplies maps or a shader.
+    pub gta5: Option<Gta5ShadedMesh>,
 }
 
 /// One level of detail, drawn while the camera is nearer than `until` metres.
@@ -38,9 +52,8 @@ pub struct ArrivedModel {
     pub lods: Vec<ArrivedLod>,
     /// The same levels as the triangles a pick tests, which the session keeps while the device holds the model.
     pub shape: Arc<Shape>,
-    /// The lights a model of GTA V carries, and the box they are matched against a map's far lights by.
-    pub lights: Arc<[or_world_gta5::lights::ModelLight]>,
-    pub light_box: Option<(Vec3, Vec3)>,
+    /// GTA V shaded-mode model lights, present when the title's record carries lights or a light box.
+    pub gta5: Option<Gta5ShadedModel>,
 }
 
 impl ArrivedModel {
@@ -102,14 +115,18 @@ pub fn arrived(mut model: Model) -> Option<ArrivedModel> {
                 continue;
             };
             shape.push(at, &mesh.indices);
+            // By its place in the model as its title read it, whatever meshes were left out before it.
+            let maps = or_renderer::game_shaders::gta5::maps(&model, level, place);
+            let shader =
+                or_renderer::game_shaders::gta5::shader(&model, level, place).map(Arc::new);
+            let gta5 =
+                (!maps.is_empty() || shader.is_some()).then_some(Gta5ShadedMesh { maps, shader });
             meshes.push(ArrivedMesh {
                 layout: mesh.layout,
                 vertices: mesh.vertices,
                 indices: mesh.indices,
                 surface: mesh.surface,
-                // By its place in the model as its title read it, whatever meshes were left out before it.
-                maps: or_renderer::game_shaders::gta5::maps(&model, level, place),
-                shader: or_renderer::game_shaders::gta5::shader(&model, level, place).map(Arc::new),
+                gta5,
             });
         }
         if !meshes.is_empty() {
@@ -122,11 +139,14 @@ pub fn arrived(mut model: Model) -> Option<ArrivedModel> {
     }
     let record = model.title.as_ref();
     let record = record.and_then(|title| title.downcast_ref::<or_world_gta5::Materials>());
+    let gta5 = record.map(|record| Gta5ShadedModel {
+        lights: record.lights.clone().into(),
+        light_box: record.light_box,
+    });
     (!lods.is_empty()).then_some(ArrivedModel {
         lods,
         shape: Arc::new(Shape { lods: shapes }),
-        lights: record.map_or_else(Default::default, |record| record.lights.clone().into()),
-        light_box: record.and_then(|record| record.light_box),
+        gta5,
     })
 }
 
@@ -198,10 +218,12 @@ mod tests {
         // The bytes are the file's, and each mesh's maps are its own shader's, whatever was left out before it.
         assert_eq!(meshes[0].vertices, whole.vertices);
         assert_eq!(meshes[0].layout, whole.layout);
-        assert_eq!(meshes[0].maps, [(11, ask(101))]);
-        assert_eq!(meshes[1].maps, [(12, ask(102))]);
+        let first = meshes[0].gta5.as_ref().expect("first shaded payload");
+        let second = meshes[1].gta5.as_ref().expect("second shaded payload");
+        assert_eq!(first.maps, [(11, ask(101))]);
+        assert_eq!(second.maps, [(12, ask(102))]);
         // And each carries its shader as the file states it.
-        let shader = meshes[0].shader.as_ref().expect("its shader");
+        let shader = first.shader.as_ref().expect("its shader");
         assert_eq!(
             (shader.effect, shader.bucket, shader.skinned),
             (1, 0, false)
@@ -216,8 +238,7 @@ mod tests {
             title: None,
         };
         let plain = super::arrived(bare).expect("it arrives");
-        assert!(plain.lods[0].meshes[0].maps.is_empty());
-        assert!(plain.lods[0].meshes[0].shader.is_none());
+        assert!(plain.lods[0].meshes[0].gta5.is_none());
         let none = Model {
             lods: vec![Lod {
                 distance: 80.0,

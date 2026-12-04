@@ -293,9 +293,10 @@ is scoped three ways:
   running at 30 s; `--profile all` takes every test.
 - **To one process per test binary.** The gate runs each binary once with its
   tests as threads, where nextest starts a process per test. A binary that
-  fails is run a second time, and then test by test under nextest, whose
-  verdict stands: tests that share state fail together and pass apart, and on
-  Windows a panic ends the whole process, because Cranelift cannot unwind.
+  fails is diagnosed test by test under nextest (on Windows a panic ends the
+  whole process because Cranelift cannot unwind) and still fails the gate even
+  when every test passes apart: parallel-vs-apart disagreement means tests
+  share state, which is a bug to fix rather than pass silently.
 
 Clippy runs beside the build and the tests in a build directory of its own,
 `target/lint`, about 4 GiB, because cargo locks a build directory.

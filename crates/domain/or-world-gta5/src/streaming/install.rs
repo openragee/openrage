@@ -20,7 +20,7 @@ use or_world::contract::{
 use or_world::find::{FindAnswer, FindAsk};
 use or_world::kept::{Input, Inputs, Stamp};
 use or_world::layers::{LayerAsk, LayersAnswer};
-use or_world::model::{Corner, Feed, Gate, Index, Moment, SwitchId, WaterQuad};
+use or_world::model::{Corner, Gate, Index, SwitchId, WaterQuad};
 use or_world::policy::StreamPolicy;
 use or_world::sentence;
 use or_world::slots::{Extras, SwitchKind, WeatherKind};
@@ -155,9 +155,6 @@ impl WorldLook for Gta5World {
         }));
         all
     }
-
-    // GTA V's day is its programs', fed by the viewport's own feeders: nothing is handed by name.
-    fn frame(&self, _at: &Moment, _out: &mut dyn Feed) {}
 }
 
 impl WorldInstall for Gta5World {

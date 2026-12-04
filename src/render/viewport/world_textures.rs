@@ -9,7 +9,22 @@ use or_renderer::MeshVertex;
 use rayon::prelude::*;
 
 use super::budget::{evicted, Idle};
-use crate::state::gta6_world::worldview::CpuTexture;
+
+/// A texture on the CPU: its levels, the largest first, each half the last.
+pub struct CpuTexture {
+    pub width: u32,
+    pub height: u32,
+    /// `Rgba8Unorm` or `Rgba8UnormSrgb` for decoded levels; a `Bc*` format for levels of whole block rows.
+    pub format: wgpu::TextureFormat,
+    pub levels: Vec<Vec<u8>>,
+}
+
+impl CpuTexture {
+    /// The bytes of its levels.
+    pub fn bytes(&self) -> u64 {
+        self.levels.iter().map(|level| level.len() as u64).sum()
+    }
+}
 
 /// The shortest side a texture is asked for at, in pixels: under it a larger answer saves nothing worth a second read.
 const LEAST_SIDE: u32 = 128;

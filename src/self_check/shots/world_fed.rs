@@ -129,7 +129,10 @@ impl Shell {
             WorldStep::Layers(words) => {
                 self.fed_open(state)?;
                 let session = state.world_session().ok_or("no world session is held")?;
-                let layers = session.layers().ok_or("this world states no layers")?;
+                let layers = session
+                    .contract_session_mut()
+                    .and_then(|driven| driven.layers())
+                    .ok_or("this world states no layers")?;
                 let mut shown = Vec::with_capacity(words.len());
                 for (word, radius) in words {
                     let kind = (layers.kinds.iter().find(|kind| kind.word == word))
@@ -142,7 +145,10 @@ impl Shell {
                 loop {
                     self.idle(state, 1)?;
                     let session = state.world_session().ok_or("no world session is held")?;
-                    let layers = session.layers().ok_or("this world states no layers")?;
+                    let layers = session
+                        .contract_session_mut()
+                        .and_then(|driven| driven.layers())
+                        .ok_or("this world states no layers")?;
                     if layers.answers_what_is_shown() {
                         for line in layers.said() {
                             println!("  {line}");
@@ -290,11 +296,18 @@ impl Shell {
                 })
             })
             .collect();
-        let (weather, undrawn) = (session.weather(), session.undrawn());
-        let named = session
-            .weathers()
-            .into_iter()
-            .find(|kind| kind.id == weather);
+        let (weather, undrawn, named) = match session.contract_session() {
+            Some(driven) => {
+                let weather = driven.weather();
+                let named = driven
+                    .weathers()
+                    .into_iter()
+                    .find(|kind| kind.id == weather);
+                (weather, driven.undrawn(), named)
+            }
+            None => (0, Default::default(), None),
+        };
+        let _ = weather;
         // What the frame of the game's own programs drew and left out, where the world is drawn by them.
         let (cost, _) = self.bridge.world_cost();
         let shaded = self.bridge.world_shaded_report().map(|report| {

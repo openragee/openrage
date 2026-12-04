@@ -5,7 +5,9 @@
 //! tier is 1,318 tests, 3.5 s in one process and 14 s as 1,318 of them. The
 //! price is that a failing test on Windows ends its binary's run, because
 //! Cranelift cannot unwind, and that two tests can share state. So a binary
-//! that fails is run again by nextest, each test apart, and that verdict stands.
+//! that fails is diagnosed by nextest, each test apart, to pinpoint whether
+//! tests failed individually or because they share state — either way, the
+//! gate fails.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -32,30 +34,10 @@ const COMMAND_LINE_LIMIT: usize = 32_000;
 /// binary, and whether their tests then run one at a time.
 const APART: &[(&str, &str, bool)] = &[
     // The app's self-check test takes ten seconds and the app's other 1,500
-    // take four, so apart they overlap, and a second run of the others does not
-    // pay for the self-check again.
+    // take four, so apart they overlap.
     (
         "openrage::bin/openrage",
         "self_check::judged_without_an_install::",
-        false,
-    ),
-    // ⚠ Its tests count the files of one staging folder, so two of them at once
-    // miscount: it failed both runs of the binary in one gate in six. It leaves
-    // this list when each of its tests has a folder of its own.
-    (
-        "openrage::bin/openrage",
-        "state::a_drag_copies_and_a_change_of_nothing_does_nothing::",
-        true,
-    ),
-    // ⚠ Its maps are the samples of `or-maps`, which state few of the members
-    // a class has, and a map that gains or loses a record is laid out from the
-    // schema snapshot once anything in the process has installed one: beside
-    // the tests that open metadata, two of its tests failed every run of the
-    // binary on a machine that has a snapshot. It leaves this list when such a
-    // map is laid out from what its file states, a snapshot installed or not.
-    (
-        "openrage::bin/openrage",
-        "state::the_map_screen_holds_a_session::",
         false,
     ),
 ];
@@ -81,8 +63,6 @@ struct Ran {
     seconds: f64,
     /// The tests libtest counted as passed; `None` when the run did not end in a passing summary.
     passed: Option<usize>,
-    /// What a first run said when it failed and a second run of the same binary passed.
-    failed_once: Option<String>,
     log: PathBuf,
 }
 
@@ -228,25 +208,17 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
         print!("{}", std::fs::read_to_string(&clippy_log)?);
     }
 
-    for (run, said) in ran
-        .iter()
-        .filter_map(|r| Some((r, r.failed_once.as_ref()?)))
-    {
-        println!(
-            "\n{} failed once and passed when run again, so tests of it share state:\n{said}",
-            run.id
-        );
-    }
     let mut failed = 0;
     for run in ran.iter().filter(|r| r.passed.is_none()) {
+        failed += 1;
         println!(
-            "\n{} did not pass as one process in two runs ({:.1} s, {}):",
+            "\n{} failed as one process ({:.1} s, {}):",
             run.id,
             run.seconds,
             run.log.display()
         );
         print!("{}", what_failed(&run.log));
-        println!("its tests again, each apart:");
+        println!("diagnosing its tests apart with nextest:");
         let apart = Command::new("cargo")
             .args(["nextest", "run", "--no-tests", "pass", "-p", &run.package])
             .args(["-E", &format!("binary_id(={})", run.id)])
@@ -256,11 +228,10 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
             .context("could not run cargo")?;
         if apart.success() {
             println!(
-                "{}: every test passes apart, so what failed above is tests sharing state, not this change",
+                "{}: every test passed apart under nextest after failing together in one process — \
+                 shared state between parallel tests is a bug and fails the gate",
                 run.id
             );
-        } else {
-            failed += 1;
         }
     }
     if matches!(scope, Scope::Workspace) {
@@ -373,30 +344,17 @@ fn run_all(binaries: Vec<Binary>, tier: &SlowTier, filters: &[String], logs: &Pa
                 let started = Instant::now();
                 let name = format!("{}{}", binary.id, binary.only.unwrap_or_default());
                 let name = name.replace([':', '/'], "_");
-                let attempt = |log: &Path| {
-                    run_one(&binary, tier, filters, log).unwrap_or_else(|error| {
-                        let _ = std::fs::write(log, format!("could not run it: {error:#}\n"));
-                        None
-                    })
-                };
-                // ⚠ One more run before the verdict: two tests that share state fail one run in
-                // five or so, and a second run costs seconds where nextest costs twenty.
-                let mut log = logs.join(format!("{name}.log"));
-                let mut passed = attempt(&log);
-                let mut failed_once = None;
-                if passed.is_none() {
-                    let said = what_failed(&log);
-                    log = logs.join(format!("{name}.again.log"));
-                    passed = attempt(&log);
-                    failed_once = passed.is_some().then_some(said);
-                }
+                let log = logs.join(format!("{name}.log"));
+                let passed = run_one(&binary, tier, filters, &log).unwrap_or_else(|error| {
+                    let _ = std::fs::write(&log, format!("could not run it: {error:#}\n"));
+                    None
+                });
                 ran.lock().unwrap_or_else(|e| e.into_inner()).push(Ran {
                     id: binary.id.clone(),
                     package: binary.package.clone(),
                     only: binary.only,
                     seconds: started.elapsed().as_secs_f64(),
                     passed,
-                    failed_once,
                     log,
                 });
             });

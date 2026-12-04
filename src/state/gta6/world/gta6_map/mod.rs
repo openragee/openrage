@@ -575,7 +575,9 @@ impl AppState {
 
     /// Open the map of what the World screen holds picked on the Map screen, where its session names a document of it: what is picked is selected there once the map is read.
     pub fn open_world_selection_on_the_map(&mut self) {
-        let document = self.world_session().and_then(|s| s.picked_document());
+        let document = self
+            .world_session()
+            .and_then(|s| s.document_edits()?.picked_document());
         let Some((path, place)) = document else {
             return;
         };

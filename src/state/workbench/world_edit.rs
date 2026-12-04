@@ -153,7 +153,8 @@ impl AppState {
     pub fn world_edit_refused(&self) -> Option<NoWorldEdit> {
         // A GTA VI map's document takes the edit: no project is asked for, and only what has no record of its own is refused.
         if self.world_is_of_documents() {
-            let refused = (self.world.peek()).and_then(|held| held.picked_takes_edits().err());
+            let refused = (self.world.peek())
+                .and_then(|held| held.document_edits()?.picked_takes_edits().err());
             return refused.map(|why| NoWorldEdit::Said(crate::i18n::tr(why.key()).to_string()));
         }
         if self.project_path.is_none() {
@@ -211,9 +212,12 @@ impl AppState {
         let Some(session) = self.world.session() else {
             return;
         };
-        let (Some(picked), Some((install, index))) =
-            (session.picking().picked().cloned(), session.opened())
-        else {
+        let (Some(picked), Some((install, index))) = (
+            session.picking().picked().cloned(),
+            session
+                .contract_session()
+                .and_then(|driven| driven.opened()),
+        ) else {
             return;
         };
         let Some(project) = self.project_path.clone() else {
@@ -359,16 +363,23 @@ impl AppState {
         let Some(session) = self.world.session() else {
             return;
         };
-        session.lay(bodies);
-        match keep {
-            true => session.pick_again(),
-            false => session.clear_pick(),
+        if let Some(driven) = session.contract_session_mut() {
+            driven.lay(bodies);
+            if keep {
+                driven.pick_again();
+            }
+        }
+        if !keep {
+            session.clear_pick();
         }
     }
 
     /// Lay the maps of the open project over the world the World screen shows, once a world and a project: what the project changed of the game is drawn, and what another project laid is drawn as the install has it again.
     pub fn world_follows_the_project(&mut self) {
-        let Some((install, index)) = self.world.session().and_then(|session| session.opened())
+        let Some((install, index)) = self
+            .world
+            .session()
+            .and_then(|session| session.contract_session()?.opened())
         else {
             return;
         };
@@ -407,7 +418,10 @@ impl AppState {
         folder: &Path,
         operations: &[Operation],
     ) -> Option<String> {
-        let (install, index) = self.world.session().and_then(|session| session.opened())?;
+        let (install, index) = self
+            .world
+            .session()
+            .and_then(|session| session.contract_session()?.opened())?;
         let world = World::of(&*install, &index).ok()?;
         let maps = &mut self.workbench.maps;
         let open = maps.sessions.open(folder).ok()?;

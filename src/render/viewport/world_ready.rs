@@ -12,15 +12,15 @@ use std::collections::HashMap;
 use glam::Vec3;
 use or_world_gta6::index::ModelRef;
 
+use super::gta6::{Gta6WorldGpu, Lod, Slot};
 use super::textures::{self, Texture};
-use super::{Slot, WorldGpu};
 use crate::state::gta6_world::worldview::CpuModel;
 
 /// What a model read and not yet on the device will sample: the distance each of its levels ends
 /// at, and each map with its level and mesh density.
 pub(super) type Early = (Vec<f32>, Vec<(usize, u64, f32)>);
 
-impl WorldGpu {
+impl Gta6WorldGpu {
     /// Note what `read`, the model `model` read and not yet put on the device, will sample; whether it was not noted before.
     pub(super) fn note_read(&mut self, model: ModelRef, read: &CpuModel) -> bool {
         if self.early.contains_key(&model) {
@@ -71,10 +71,7 @@ impl WorldGpu {
     }
 
     /// The maps the meshes of `lods` sample, with each one's level and mesh density.
-    fn maps_of<'a>(
-        &'a self,
-        lods: &'a [super::Lod],
-    ) -> impl Iterator<Item = (usize, u64, f32)> + 'a {
+    fn maps_of<'a>(&'a self, lods: &'a [Lod]) -> impl Iterator<Item = (usize, u64, f32)> + 'a {
         lods.iter().enumerate().flat_map(move |(level, lod)| {
             lod.meshes.iter().filter_map(move |mesh| {
                 let key = self.materials[mesh.material as usize].colour?;

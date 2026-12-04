@@ -9,7 +9,7 @@ use or_world::model::{rows_at, AssetKey, Instance, Instances, Surface, Texture, 
 use or_world::streaming::NodeState;
 
 use super::RenderBridge;
-use crate::state::world_session::mesh::{ArrivedLod, ArrivedMesh};
+use crate::state::world_session::mesh::{ArrivedLod, ArrivedMesh, Gta5ShadedMesh};
 use crate::state::world_session::{ArrivedModel, Selection, WorldFeed};
 
 /// The side of the frame and of the screen it is laid on, in pixels.
@@ -72,8 +72,10 @@ fn wall() -> One {
                 vertices: bytemuck::cast_slice(&corners).to_vec(),
                 indices: vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2],
                 surface: Surface::default(),
-                maps: Vec::new(),
-                shader: Some(Arc::new(shader)),
+                gta5: Some(Gta5ShadedMesh {
+                    maps: Vec::new(),
+                    shader: Some(Arc::new(shader)),
+                }),
             }],
         }],
         ..ArrivedModel::default()

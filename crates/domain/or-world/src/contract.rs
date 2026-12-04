@@ -19,7 +19,7 @@ use crate::find::{FindAnswer, FindAsk};
 use crate::kept::{Inputs, Section, SectionError};
 use crate::layers::{LayerAsk, LayersAnswer};
 use crate::model::{
-    AssetKey, Drawn, Draws, Feed, Gate, Index, IndexFault, Instances, InteriorPlaced, Light, MapId,
+    AssetKey, Drawn, Draws, Gate, Index, IndexFault, Instances, InteriorPlaced, Light, MapId,
     Model, Moment, Occluders, PlacementRow, Texture, TextureAsk, WaterQuad,
 };
 use crate::policy::StreamPolicy;
@@ -449,7 +449,7 @@ pub trait ModelReader: Sync {
     }
 }
 
-/// What a title's day is to the shared frame.
+/// What a title's switches and weathers are to the shared frame.
 pub trait WorldLook: Sync {
     /// What is switched while the world of `index` is open: a title whose switches its files state reads them from its link.
     fn switches(&self, index: &Index) -> Vec<SwitchKind>;
@@ -457,8 +457,6 @@ pub trait WorldLook: Sync {
     fn weathers(&self, _index: &Index) -> Vec<WeatherKind> {
         Vec::new()
     }
-    /// The title's day at the moment, handed to `out` by name.
-    fn frame(&self, at: &Moment, out: &mut dyn Feed);
 }
 
 /// An operation by the title's number of it.

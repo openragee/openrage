@@ -12,6 +12,8 @@
 //!
 //! An install takes the whole ordered list, the last package winning a row two change, and brings the
 //! install to exactly that list; `--dry-run` plans every body against its row and writes nothing.
+//! Runs on the same unified transactional `.openrage/` patching, backup/restore, and verification
+//! engine in `or_project` as `openrage-cli mod`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

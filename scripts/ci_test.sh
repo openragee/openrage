@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# `cargo test` over the arguments, for a hosted runner: a test that fails is run again alone, in a
-# process of its own, and only one that fails there too is red. Thousands of tests share a process
-# and a few cores here, and a test that waits on a worker or reads a file's time can lose that race;
-# it is the rule `just ready` holds a lane to.
+# `cargo test` over the arguments, for a hosted runner: named test failures always fail CI.
+# Each failed test is still run alone as a diagnostic so the log shows whether it failed on its
+# own or because parallel tests share state. Only a test binary that crashes without naming a
+# failed test (e.g. a software-adapter SIGSEGV under multi-threaded rendering) is retried whole
+# once.
 set -uo pipefail
 
 log=$(mktemp)
 cargo test --no-fail-fast "$@" 2>&1 | tee "$log" && exit 0
 
 # After a binary's tests cargo names it: "to rerun pass `-p or-io --lib`". A binary that failed and
-# names no test died, or is a doctest: it is listed with no name, and run again whole.
+# names no test (and is not a doctest) died without a test verdict and is listed with no name so it
+# can be retried whole once. Doctests and named test failures are never masked.
 awk '
   /^test .* \.\.\. FAILED$/ { failed[n++] = $2 }
   /to rerun pass `/ {
     sub(/.*to rerun pass `/, ""); sub(/`.*/, "")
-    if (n == 0 || $0 ~ /--doc/) print $0 "\t"
+    if ($0 ~ /--doc/) print $0 "\t<doctest>"
+    else if (n == 0) print $0 "\t"
     else for (i = 0; i < n; i++) print $0 "\t" failed[i]
     n = 0
   }' "$log" > "$log.again"
@@ -36,9 +39,19 @@ while IFS=$'\t' read -r target name; do
     echo "::endgroup::"
     continue
   fi
-  echo "::group::again, alone: $name"
+  # Named test failures and doctest failures always fail CI; never mask a parallel failure as green.
+  red=1
+  if [ "$name" = "<doctest>" ]; then
+    echo "::error::$target had a doctest failure"
+    continue
+  fi
+  echo "::group::diagnose alone: $name"
   # shellcheck disable=SC2086 # the target is cargo's own words, several arguments
-  cargo test $target -- --exact "$name" || red=1
+  if cargo test $target -- --exact "$name"; then
+    echo "::error::$target: $name failed in parallel and passed alone — shared state between parallel tests fails CI"
+  else
+    echo "::error::$target: $name failed"
+  fi
   echo "::endgroup::"
 done < "$log.again"
 exit $red

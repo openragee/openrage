@@ -144,10 +144,13 @@ impl crate::ui::panel_state::PanelState for Capture {
     const KEY: &'static str = "world-capture";
 }
 
-/// The folder of the GTA VI install the World screen shows, where the world it shows is GTA VI's.
-fn install(state: &AppState) -> Option<std::path::PathBuf> {
+/// The game and folder of the GTA VI install the World screen shows, where the world it shows is GTA VI's.
+fn install(state: &AppState) -> Option<(crate::state::prefs::Game, std::path::PathBuf)> {
     let world = crate::state::world_session::wanted(&state.prefs, &state.world)?;
-    world.game.is_gta_vi().then_some(world.install)
+    world
+        .game
+        .is_gta_vi()
+        .then_some((world.game, world.install))
 }
 
 /// Whether the World screen has an install to show.
@@ -191,7 +194,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     if fed(state) {
         return plain::draw_view(ui, state, bridge);
     }
-    let Some(root) = install(state) else {
+    let Some((game, root)) = install(state) else {
         ui.vertical_centered(|ui| {
             ui.add_space(theme::SPACING_SECTION);
             said(
@@ -215,7 +218,7 @@ pub fn draw_view(ui: &mut egui::Ui, state: &mut AppState, bridge: Option<&mut Re
     state.world_session();
     let world = state.gta6.world.clone();
     let mut viewer = gta6_worldview::viewer(&world);
-    viewer.open(&root);
+    viewer.open(game, &root);
     viewer.poll();
     remember(ui, state, &mut viewer, &root);
 

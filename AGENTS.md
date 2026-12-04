@@ -267,10 +267,10 @@ recipe.
   or `cargo nextest run --profile all -p CRATE`. `just ready` and
   `just test-lite` run no corpus suite of or-io-verify.
 - The gate runs a binary's tests as threads of one process
-  (`crates/tools/xtask/src/gate.rs`). Tests that share state can fail there
-  and pass apart, so a binary that fails is run again, then test by test under
-  nextest, whose verdict stands; when the gate names such a test, the shared
-  state is a bug to fix.
+  (`crates/tools/xtask/src/gate.rs`). A binary that fails is diagnosed test by
+  test under nextest so the output shows whether tests fail individually or
+  only together, and fails the gate either way: tests that fail together and
+  pass apart share state, which is a bug to fix rather than pass silently.
 - A new test that walks a corpus or an install goes in a module that is
   already slow, or `just slow-tier` is run after the next `just test`: a
   default-tier test still running at 30 s is terminated.

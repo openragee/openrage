@@ -78,7 +78,11 @@ impl AppState {
             return Vec::new();
         }
         let opened = self.world.opened;
-        let Some((_, index)) = self.world.session().and_then(|session| session.opened()) else {
+        let Some((_, index)) = self
+            .world
+            .session()
+            .and_then(|session| session.contract_session()?.opened())
+        else {
             return Vec::new();
         };
         let Ok(linked) = or_world_gta5::linked(&index) else {
@@ -111,7 +115,10 @@ impl AppState {
         let Some(ray) = ray_through(&session.camera(), aspect, 0.5, 0.5) else {
             return;
         };
-        session.probe(ray, AHEAD);
+        let Some(driven) = session.contract_session_mut() else {
+            return;
+        };
+        driven.probe(ray, AHEAD);
         self.workbench.maps.world_add.pending = Some(model);
     }
 
@@ -125,7 +132,10 @@ impl AppState {
             self.workbench.maps.world_add.pending = None;
             return;
         };
-        let Some(probed) = session.probed() else {
+        let Some(probed) = session
+            .contract_session_mut()
+            .and_then(|driven| driven.probed())
+        else {
             return;
         };
         let Some(model) = self.workbench.maps.world_add.pending.take() else {
@@ -187,7 +197,10 @@ impl AppState {
         if let Some(refused) = self.world_add_refused() {
             return self.show_warning_toast(refused);
         }
-        let Some((install, index)) = self.world.session().and_then(|session| session.opened())
+        let Some((install, index)) = self
+            .world
+            .session()
+            .and_then(|session| session.contract_session()?.opened())
         else {
             return;
         };
@@ -283,8 +296,13 @@ impl AppState {
             .map(|(shown, place)| (shown.map.key(), place));
         let bodies = stepped.bodies.into_iter().map(laid).collect();
         self.show_in_the_world(bodies, true);
-        if let (Some(node), Some(session)) = (added, self.world.session()) {
-            session.pick_node(node);
+        if let (Some(node), Some(driven)) = (
+            added,
+            self.world
+                .session()
+                .and_then(|session| session.contract_session_mut()),
+        ) {
+            driven.pick_node(node);
         }
     }
 }

@@ -191,7 +191,7 @@ fn the_world_index_is_a_job_of_its_own_and_a_folder_with_no_game_fails_naming_it
     let folder = tempfile::tempdir().expect("a scratch folder");
     std::fs::write(folder.path().join("readme.txt"), "no game").expect("a file that is no game");
     let mut viewer = Viewer::default();
-    viewer.open(folder.path());
+    viewer.open(crate::state::prefs::Game::GtaVI, folder.path());
     let job = viewer.job().expect("the build is listed while it runs");
     assert_eq!(job.kind, JobKind::WorldIndex);
     assert_eq!(JobKind::WorldIndex.label(), "GTA VI world index");

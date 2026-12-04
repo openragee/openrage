@@ -4,9 +4,9 @@
 //! ⚠ A session is keyed by its game, its install and its options: another key drops the session
 //! held and opens another, and two sessions share no state.
 //!
-//! ⚠ GTA VI's session is a shell over its viewer, which is still one value for the process: its
-//! screen and its bridge reach that viewer themselves, and only what is asked here goes through
-//! the seam.
+//! ⚠ GTA VI's session is a shell over the owning `AppState`'s `gta6.world` viewer: its screen and
+//! its bridge reach that viewer through `AppState.gta6.world`, and only what is asked here goes
+//! through the seam.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -214,6 +214,49 @@ pub struct LaidTree<'a> {
     pub sections: &'a dyn Fn() -> Option<(Vec<u8>, Vec<u8>)>,
 }
 
+/// Document-backed edits of a world whose maps open as metadata documents (GTA VI).
+pub trait DocumentWorldEdit {
+    /// The document that holds what is picked, as the Map screen opens it, and the place of what is picked in it; `None` where nothing is picked and for a world whose maps the Map screen opens no document of.
+    fn picked_document(&self) -> Option<(PathBuf, usize)>;
+    /// Why what is picked takes no edit of a document, said before a document is opened for it.
+    fn picked_takes_edits(&self) -> Result<(), Sentence>;
+    /// The documents of the maps a removal of an entity of the map of the document at `path` renumbers, as the world's index states them: each map that names that map as a level-of-detail parent, and the map named `parent`; `None` where the world holds no index, or no row of that map.
+    fn renumbered_with(&self, path: &std::path::Path, parent: Option<u32>) -> Option<Vec<PathBuf>>;
+    /// The documents whose maps the session draws as their trees place them, each with the number its tree was drawn under; none for a world whose edits no document holds.
+    fn laid_documents(&self) -> Vec<(PathBuf, u64)>;
+    /// Draw the map of the document at `path` as its document holds it under the number `tree` gives, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where what the document holds cannot be drawn.
+    fn lay_document(
+        &mut self,
+        path: &std::path::Path,
+        tree: Option<LaidTree<'_>>,
+    ) -> Result<(), String>;
+}
+
+/// Capabilities of a contract-driven world session (weathers, layers, edit-store map overrides, probing).
+pub trait DrivenWorldSession {
+    /// The weathers the world is looked at under, the one it opened under first; none where its title names no weather.
+    fn weathers(&self) -> Vec<WeatherKind>;
+    /// The weather it is looked at under, by the title's name of it.
+    fn weather(&self) -> u64;
+    fn set_weather(&mut self, weather: u64);
+    /// What the last selection holds that is not drawn.
+    fn undrawn(&self) -> Undrawn;
+    /// The layers of the world and what is shown of them; `None` for a session whose world states no layer.
+    fn layers(&mut self) -> Option<&mut layers::Layers>;
+    /// The opened world and its index, for an edit store to read; `None` until it is open and for a session that lends none.
+    fn opened(&self) -> Option<Opened>;
+    /// Draw each map of `bodies` as the body given for it in place of the install's, or as the install's again where none is given; a map of the store's own, which the index has no row of, is drawn while a body is given for it.
+    fn lay(&mut self, bodies: Vec<(MapId, Option<LaidMap>)>);
+    /// Say again what is picked, as the next selection draws it: an edit moved it or what stands for it.
+    fn pick_again(&mut self);
+    /// Select the node `node` once a selection draws it: what an edit just put in the world.
+    fn pick_node(&mut self, node: NodeId);
+    /// Ask where `ray` first meets what the world draws, else the ground under the point `ahead` metres along it, else that point: [`Self::probed`] answers, and the selection stays.
+    fn probe(&mut self, ray: Ray, ahead: f32);
+    /// The answer to the last [`Self::probe`], given once.
+    fn probed(&mut self) -> Option<Probed>;
+}
+
 /// One world session, as the World screen, its panel and the bridge read it.
 pub trait WorldSession {
     fn key(&self) -> &WorldKey;
@@ -229,91 +272,36 @@ pub trait WorldSession {
     /// The hour of the day, from 0 and below 24.
     fn hour(&self) -> f32;
     fn set_hour(&mut self, hour: f32);
-    /// The weathers the world is looked at under, the one it opened under first; none where its title names no weather.
-    fn weathers(&self) -> Vec<WeatherKind> {
-        Vec::new()
-    }
-    /// The weather it is looked at under, by the title's name of it.
-    fn weather(&self) -> u64 {
-        0
-    }
-    fn set_weather(&mut self, _weather: u64) {}
-    /// What the last selection holds that is not drawn.
-    fn undrawn(&self) -> Undrawn {
-        Undrawn::default()
-    }
     fn waiting(&self) -> Waiting;
     /// What could not be read, each kind and reason once, the most first.
     fn unread(&self) -> Vec<Unread>;
     /// What the bridge's neutral path draws; `None` where the session draws through a path of its own.
     fn feed(&mut self) -> Option<&mut dyn WorldFeed>;
-    /// The layers of the world and what is shown of them; `None` for a session whose world states no layer.
-    fn layers(&mut self) -> Option<&mut layers::Layers> {
-        None
-    }
     /// Ask what stands first along `ray`: a later poll answers, and nothing is tested on the caller's thread.
-    fn click(&mut self, _ray: Ray) {}
+    fn click(&mut self, ray: Ray);
     /// Let go of what was picked.
-    fn clear_pick(&mut self) {}
+    fn clear_pick(&mut self);
     /// What the last click came to, as the last poll took it.
-    fn picking(&self) -> Picking {
-        Picking::Nothing
-    }
+    fn picking(&self) -> Picking;
     /// Whether a click is still to be answered.
-    fn pick_pending(&self) -> bool {
-        false
-    }
-    /// The opened world and its index, for an edit store to read; `None` until it is open and for a session that lends none.
-    fn opened(&self) -> Option<Opened> {
-        None
-    }
-    /// Draw each map of `bodies` as the body given for it in place of the install's, or as the install's again where none is given; a map of the store's own, which the index has no row of, is drawn while a body is given for it.
-    fn lay(&mut self, _bodies: Vec<(MapId, Option<LaidMap>)>) {}
-    /// Say again what is picked, as the next selection draws it: an edit moved it or what stands for it.
-    fn pick_again(&mut self) {}
-    /// Select the node `node` once a selection draws it: what an edit just put in the world.
-    fn pick_node(&mut self, _node: NodeId) {}
-    /// Ask where `ray` first meets what the world draws, else the ground under the point `ahead` metres along it, else that point: [`Self::probed`] answers, and the selection stays.
-    fn probe(&mut self, _ray: Ray, _ahead: f32) {}
-    /// The answer to the last [`Self::probe`], given once.
-    fn probed(&mut self) -> Option<Probed> {
-        None
-    }
-
-    /// The document that holds what is picked, as the Map screen opens it, and the place of what is picked in it; `None` where nothing is picked and for a world whose maps the Map screen opens no document of.
-    fn picked_document(&self) -> Option<(PathBuf, usize)> {
-        None
-    }
-
+    fn pick_pending(&self) -> bool;
     /// Draw what is picked through `shift` over where its body stands it, or as its body stands it for `None`.
-    fn shift_picked(&mut self, _shift: Option<glam::Mat4>) {}
-
-    /// Why what is picked takes no edit of a document, said before a document is opened for it.
-    fn picked_takes_edits(&self) -> Result<(), Sentence> {
-        Ok(())
-    }
-
-    /// The documents of the maps a removal of an entity of the map of the document at `path` renumbers, as the world's index states them: each map that names that map as a level-of-detail parent, and the map named `parent`; `None` where the world holds no index, or no row of that map.
-    fn renumbered_with(
-        &self,
-        _path: &std::path::Path,
-        _parent: Option<u32>,
-    ) -> Option<Vec<PathBuf>> {
+    fn shift_picked(&mut self, shift: Option<glam::Mat4>);
+    /// Document-backed edit operations for a world whose maps open as metadata documents.
+    fn document_edits(&self) -> Option<&dyn DocumentWorldEdit> {
         None
     }
-
-    /// The documents whose maps the session draws as their trees place them, each with the number its tree was drawn under; none for a world whose edits no document holds.
-    fn laid_documents(&self) -> Vec<(PathBuf, u64)> {
-        Vec::new()
+    /// Mutable document-backed edit operations for a world whose maps open as metadata documents.
+    fn document_edits_mut(&mut self) -> Option<&mut dyn DocumentWorldEdit> {
+        None
     }
-
-    /// Draw the map of the document at `path` as its document holds it under the number `tree` gives, or as the install has it for `None`, and say what is picked of it again; why the map is drawn as the install has it instead, where what the document holds cannot be drawn.
-    fn lay_document(
-        &mut self,
-        _path: &std::path::Path,
-        _tree: Option<LaidTree<'_>>,
-    ) -> Result<(), String> {
-        Ok(())
+    /// Contract-driven session facet (weathers, layers, edit-store map overrides, probing).
+    fn contract_session(&self) -> Option<&dyn DrivenWorldSession> {
+        None
+    }
+    /// Mutable contract-driven session facet.
+    fn contract_session_mut(&mut self) -> Option<&mut dyn DrivenWorldSession> {
+        None
     }
 }
 

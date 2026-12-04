@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use or_io::gta6::script::lift::Progress;
-use or_io::gta6::script::program::{FunctionRow, Program};
-use or_io::gta6::script::{lift, Context, Level, Options, Stats};
+use or_gta6_script::lift::Progress;
+use or_gta6_script::program::{FunctionRow, Program};
+use or_gta6_script::{lift, Context, Level, Options, Stats};
 
 use super::{DocPayload, DocumentId, HexDocument};
 use crate::state::AppState;

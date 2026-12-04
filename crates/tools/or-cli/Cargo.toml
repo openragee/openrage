@@ -13,6 +13,7 @@ description = "openrage-cli: convert, inspect, search and serve RAGE resources"
 # `.awc` for `awc`, `.gfx` for `gfx`, the metadata family for `meta`,
 # texture import and encoding for `texture`, and GTA VI's packs for `ttpf`.
 or-io = { workspace = true, features = ["authoring", "awc", "fxc", "gfx", "gta6", "meta", "rayon", "rel"] }
+or-gta6-script = { workspace = true, features = ["rayon"] }
 # The one decode of an `.awc` stream, whichever codec it is stored in, for `awc export`.
 or-media.workspace = true
 or-title.workspace = true

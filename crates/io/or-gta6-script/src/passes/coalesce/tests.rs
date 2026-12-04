@@ -1,0 +1,94 @@
+use super::*;
+use crate::listing::Listing;
+use crate::{Names, Options, Project};
+
+/// A listing of one function of two parameters and eight locals, written by hand, with natives to call.
+const FRAME: &str = r#"[VmProgram(0x00000001U)]
+public static class Program_00000001
+{
+    [VmFunction(0x000010)]
+    public static void func_000010(VmValue arg0, VmValue arg1) // 0x000010
+    {
+        VmValue[] parameters = new VmValue[] { arg0, arg1 };
+        VmValue[] locals = new VmValue[8];
+        VmValue v_000010_0 = default;
+        BODY
+        throw new global::System.InvalidOperationException("Unexpected bytecode fallthrough.");
+    }
+
+    public static class Native
+    {
+        public static class DEMO
+        {
+            public static VmValue GET(VmValue p0) => Vm.Native(0x0000000000000001UL, 0x00000001U, 1, p0)[0];
+            public static void USE(VmValue p0) => Vm.Native(0x0000000000000003UL, 0x00000003U, 0, p0);
+            public static void USE2(VmValue p0, VmValue p1) => Vm.Native(0x0000000000000004UL, 0x00000004U, 0, p0, p1);
+        }
+    }
+}
+"#;
+
+/// The blocks of the function that holds `body`.
+fn read(body: &str) -> cfg::Function {
+    let text = FRAME.replace("BODY", body);
+    let listing = Listing::open(&text).expect("the listing opens");
+    let f = listing
+        .functions()
+        .next()
+        .expect("the listing holds a function")
+        .expect("the function reads");
+    cfg::lower(f).expect("the function lowers")
+}
+
+/// Asserts that this pass alone, with `passes` on, makes of `before` the blocks `after` reads as.
+fn becomes(passes: &[Pass], before: &str, after: &str) {
+    let mut f = read(before);
+    let options = (passes.iter()).fold(Options::baseline(), |options, pass| options.with(*pass));
+    let names = Names::default();
+    let cx = Context::new(&names, Project::empty(), options);
+    run(&mut f, &cx, &mut Stats::default());
+    assert_eq!(f.cfg, read(after).cfg, "from:\n{before}");
+}
+
+fn stays(passes: &[Pass], body: &str) {
+    becomes(passes, body, body);
+}
+
+#[test]
+fn a_variable_a_loop_steps_is_no_constant() {
+    stays(
+        &[Pass::Constants, Pass::Coalesce],
+        "local_1 = 0; while (Truth(true)) { if (((as_i32(local_1) >= as_i32(p0)))) { break; } else { } Native.DEMO.USE(local_1); local_1 = ((as_i32(local_1) + as_i32(1))); } return;",
+    );
+}
+
+#[test]
+fn a_local_an_address_may_reach_is_not_followed() {
+    // A callee handed the address of `local_2` may write `local_3`.
+    stays(
+        &[Pass::Constants, Pass::Coalesce],
+        "local_3 = 5; Native.DEMO.USE(Vm.Address(locals, 2)); Native.DEMO.USE(local_3); local_3 = 6; return;",
+    );
+}
+
+#[test]
+fn a_copy_read_after_its_source_changed_is_a_variable() {
+    stays(
+        &[Pass::Coalesce],
+        "local_1 = Native.DEMO.GET(p0); local_2 = local_1; local_1 = Native.DEMO.GET(p1); Native.DEMO.USE2(local_2, local_1); return;",
+    );
+    // Round a loop the copy lags its source by one turn, though one assignment of the source
+    // reaches both the copy and the read.
+    stays(
+        &[Pass::Coalesce],
+        "local_1 = Native.DEMO.GET(p0); local_2 = local_1; while (Truth(true)) { if (((as_u32(Native.DEMO.GET(local_2)) == 0))) { break; } else { } local_2 = local_1; local_1 = Native.DEMO.GET(p1); } return;",
+    );
+}
+
+#[test]
+fn a_local_does_not_become_the_temporary_it_copies() {
+    stays(
+        &[Pass::Coalesce],
+        "v_000010_0 = Native.DEMO.GET(p0); local_1 = v_000010_0; Native.DEMO.USE2(local_1, v_000010_0); return;",
+    );
+}

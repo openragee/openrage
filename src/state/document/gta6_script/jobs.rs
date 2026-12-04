@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use or_io::gta6::script::lift::Progress;
+use or_gta6_script::lift::Progress;
 
 use super::build::{self, Building};
 use super::{names_dir, set_level, Ask, Gta6ScriptDocument};

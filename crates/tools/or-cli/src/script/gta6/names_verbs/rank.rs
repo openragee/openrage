@@ -10,11 +10,11 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use or_io::gta6::script::cfg::Terminator;
-use or_io::gta6::script::ir::{Callee, Expr, TypeKey};
-use or_io::gta6::script::lift;
-use or_io::gta6::script::program::Program;
-use or_io::gta6::script::{Names, Project};
+use or_gta6_script::cfg::Terminator;
+use or_gta6_script::ir::{Callee, Expr, TypeKey};
+use or_gta6_script::lift;
+use or_gta6_script::program::Program;
+use or_gta6_script::{Names, Project};
 
 /// The most bases a slot's declaring type is looked for up: no hierarchy is that deep, and a ring must end.
 const MAX_BASES: usize = 64;

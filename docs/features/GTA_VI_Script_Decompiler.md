@@ -3,7 +3,7 @@
 OpenRage reads a compiled GTA VI script and writes it as C#-like source: classes, methods,
 `await`, `foreach` and structured statements where the code proves them, and the lower form
 where it does not. The command line, the MCP server and the app all read through
-`crates/io/or-io/src/gta6/script/`, and nothing of a program is ever run.
+`crates/io/or-gta6-script/src/`, and nothing of a program is ever run.
 
 ## What is read
 
@@ -700,7 +700,7 @@ which is off at every start.
   leaves out nor an `async` method is read as the export writes it. ⚠ The reader takes the
   printer's own decision of which boxes compare and convert as `==` and `(int)`, so it does not
   test that decision: its unit tests do.
-- `crates/io/or-io/tests/gta6_script_refuses_hostile_input.rs` holds the readers to an error,
+- `crates/io/or-gta6-script/tests/gta6_script_refuses_hostile_input.rs` holds the readers to an error,
   in bounded time and memory, on truncated and corrupted programs and on valid containers whose
   code is hostile.
 

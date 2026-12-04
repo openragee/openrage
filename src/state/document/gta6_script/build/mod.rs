@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use or_gta6_script::lift::Progress;
+use or_gta6_script::par;
+use or_gta6_script::program::Program;
+use or_gta6_script::project::{index, signatures};
+use or_gta6_script::{Names, Project};
 use or_io::container::rpf::{Gta6Mount, GtaViKeys, RPF9_MAGIC};
-use or_io::gta6::script::lift::Progress;
-use or_io::gta6::script::par;
-use or_io::gta6::script::program::Program;
-use or_io::gta6::script::project::{index, signatures};
-use or_io::gta6::script::{Names, Project};
 
 use super::lists::PROJECT_FILE;
 
@@ -96,11 +96,11 @@ pub(super) fn build(
         .iter()
         .filter_map(|bytes| Program::read(bytes).ok())
         .collect();
-    let derived = or_io::gta6::script::names::slots::derive(
+    let derived = or_gta6_script::names::slots::derive(
         &mut names,
         parsed.iter(),
         &project,
-        &or_io::gta6::script::Options::default(),
+        &or_gta6_script::Options::default(),
     );
     if progress.stopped() {
         return Err(stopped());
@@ -111,7 +111,7 @@ pub(super) fn build(
     }
     let written = put(state, folder, &bytes)?;
     if derived.named > 0 || !names.methods.is_empty() {
-        let slots = or_io::gta6::script::names::slots::table(&names);
+        let slots = or_gta6_script::names::slots::table(&names);
         let _ = put_file(
             state,
             folder,
@@ -236,9 +236,9 @@ fn pooled_project_of(
         .all
         .store(bodies.len() * (1 + index::READINGS), Ordering::Relaxed);
     let tables = index::tables(bodies.iter().map(Vec::as_slice));
-    let table_index = or_io::gta6::script::lift::Index::of(tables.project());
+    let table_index = or_gta6_script::lift::Index::of(tables.project());
     let parts = each(bodies, building, progress, |bytes| {
-        let mut program = or_io::gta6::script::program::Program::read(bytes).ok()?;
+        let mut program = or_gta6_script::program::Program::read(bytes).ok()?;
         Some(index::of_program_in_program(
             &mut program,
             &tables,
@@ -269,7 +269,7 @@ fn pooled_project_of(
     signatures::state_natives(&mut project, built.names);
     for _ in 0..index::READINGS {
         let reading = index::for_reading(&project);
-        let reading_index = or_io::gta6::script::lift::Index::of(&reading);
+        let reading_index = or_gta6_script::lift::Index::of(&reading);
         let typed = each(bodies, building, progress, |bytes| {
             index::typed_part_with_index(
                 bytes,

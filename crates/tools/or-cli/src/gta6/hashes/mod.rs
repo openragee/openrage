@@ -12,14 +12,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use or_gta6_script::compiled::{Compiled, NATIVE};
+use or_gta6_script::native_addresses::NativeAddresses;
 use or_io::container::rpf::{
     read_rpf9_body, Gta6Entry, Gta6Mount, GtaViKeys, NameResolver, RpfArchive, RPF9_MAGIC,
     RPF9_SLOT,
 };
 use or_io::gta6::hash::name_hash32;
 use or_io::gta6::names::{vocabulary_file, Vocabulary};
-use or_io::gta6::script::compiled::{Compiled, NATIVE};
-use or_io::gta6::script::native_addresses::NativeAddresses;
 use or_io::meta::binary::hash_index::spelled_hash;
 use or_io::meta::binary::pso::string_names::document_strings;
 use or_io::meta::binary::root_types;

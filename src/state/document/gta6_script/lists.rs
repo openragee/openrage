@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use or_gta6_script::ir::TypeKey;
+use or_gta6_script::program::Program;
+use or_gta6_script::project::index;
+use or_gta6_script::{Names, Project};
 use or_io::gta5::script::natives::NativeDb;
-use or_io::gta6::script::ir::TypeKey;
-use or_io::gta6::script::program::Program;
-use or_io::gta6::script::project::index;
-use or_io::gta6::script::{Names, Project};
 
 /// The name of the file an export writes its project to.
 pub const PROJECT_FILE: &str = "project.json";

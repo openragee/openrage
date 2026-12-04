@@ -34,6 +34,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use or_gta6_script::compiled::{disasm, Compiled};
+use or_gta6_script::compiled_write::set_int;
 use or_io::authoring::{encode_texture_with_options, TextureBuildOptions};
 use or_io::codec::texture::decode_level;
 use or_io::container::rpf::gta6_chunk_table::entry_chunks;
@@ -48,8 +50,6 @@ use or_io::gta6::headerless::{
     read_dictionary, read_drawable, read_drawable_with_bound, write_dictionary_textures,
     write_geometry, Entry, GeometryAt, GeometryEdit, HeldTexture,
 };
-use or_io::gta6::script::compiled::{disasm, Compiled};
-use or_io::gta6::script::compiled_write::set_int;
 use or_io::gta6::text::{read as read_text, TextItem, TextTable};
 use or_io::meta::binary::hash_index::title_names;
 use or_io::meta::binary::pso::table_strings::write_adding_strings;

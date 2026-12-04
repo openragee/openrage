@@ -1,5 +1,5 @@
 use super::*;
-use or_io::gta6::script::Pass;
+use or_gta6_script::Pass;
 use serde_json::Value;
 
 #[test]

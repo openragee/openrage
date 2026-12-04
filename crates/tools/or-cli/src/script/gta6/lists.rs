@@ -15,9 +15,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use or_gta6_script::native_addresses::NativeAddresses;
+use or_gta6_script::Names;
 use or_io::gta5::script::natives::NativeDb;
-use or_io::gta6::script::native_addresses::NativeAddresses;
-use or_io::gta6::script::Names;
 
 use super::PROJECT_FILE;
 

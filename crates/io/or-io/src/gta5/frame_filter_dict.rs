@@ -189,53 +189,12 @@ pub fn validate(image: Image<'_>, root: usize) -> Result<(), Broken> {
 
 /// The signature a weighted filter carries: CRC-32 over its entries' bytes, then its weights'.
 pub fn checksum_raw(entries: &[Raw<TrackIdIndex>], weights: &[f32]) -> u32 {
-    let mut crc = Crc32::default();
+    let mut crc = flate2::Crc::new();
     for e in entries {
         crc.update(e.as_bytes());
     }
     for w in weights {
         crc.update(&w.to_le_bytes());
     }
-    crc.finish()
-}
-
-/// The reflected CRC-32 of IEEE 802.3, polynomial 0xEDB88320.
-struct Crc32(u32);
-
-impl Default for Crc32 {
-    fn default() -> Self {
-        Self(!0)
-    }
-}
-
-impl Crc32 {
-    fn update(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            let mut c = (self.0 ^ u32::from(b)) & 0xFF;
-            for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xEDB8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
-            }
-            self.0 = c ^ (self.0 >> 8);
-        }
-    }
-
-    fn finish(self) -> u32 {
-        !self.0
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_crc_is_the_ieee_one() {
-        let mut crc = Crc32::default();
-        crc.update(b"123456789");
-        assert_eq!(crc.finish(), 0xCBF4_3926);
-    }
+    crc.sum()
 }

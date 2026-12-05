@@ -70,10 +70,6 @@ pub struct MetaDocument {
 }
 
 impl MetaDocument {
-    pub fn from_bytes(library: &SchemaLibrary, bytes: Vec<u8>) -> crate::meta::Result<Self> {
-        Self::parse(library, bytes)
-    }
-
     pub fn parse(library: &SchemaLibrary, bytes: Vec<u8>) -> crate::meta::Result<Self> {
         let (instance, layout, source_format) = match detect_binary_format(&bytes) {
             Some(format) => {

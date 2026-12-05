@@ -13,9 +13,8 @@
 //! output maps, the two shared tables and the IV are game-derived and live only in the key snapshot,
 //! never in the tree.
 
-use crate::bytes::be;
-
 use super::gta6_write::{invert_byte_table, Rpf9CipherCore};
+use super::rpf9_toc::white_box_block;
 use crate::error::Result;
 
 /// Round-key words in a string key blob; the first four key the input, the rest the thirteen rounds.
@@ -24,8 +23,6 @@ pub const WORDS: usize = 60;
 pub const MAPS: usize = 16;
 /// Entries in one substitution map or table.
 pub const MAP_LEN: usize = 256;
-/// Rounds of the T-box transform between the input and output substitutions.
-const ROUNDS: usize = 13;
 
 /// The string cipher's key material and its own shared tables, read from the key snapshot.
 pub struct StringCipher {
@@ -45,67 +42,7 @@ impl StringCipher {
     /// Decipher one 16-byte ciphertext block: the input substitution, thirteen T-box rounds, then the
     /// output substitution. This is the white-box block primitive the CBC decryption runs per block.
     fn block(&self, data: &[u8; 16]) -> [u8; 16] {
-        let input = &self.input;
-        let mut encoded = [0u8; 16];
-        for (i, slot) in encoded.iter_mut().enumerate() {
-            *slot = input[i][data[i] as usize];
-        }
-        let w = &self.words;
-        let mut state = [0u32; 4];
-        for (i, lane) in state.iter_mut().enumerate() {
-            *lane = be::read_u32(&encoded[i * 4..]) ^ w[i];
-        }
-        let t = &self.round;
-        for r in 1..=ROUNDS {
-            let [a, b, c, d] = state;
-            state = [
-                t[0][(a >> 24) as usize]
-                    ^ t[13][((d >> 16) & 0xFF) as usize]
-                    ^ t[10][((c >> 8) & 0xFF) as usize]
-                    ^ t[7][(b & 0xFF) as usize]
-                    ^ w[4 * r],
-                t[1][((a >> 16) & 0xFF) as usize]
-                    ^ t[14][((d >> 8) & 0xFF) as usize]
-                    ^ t[4][(b >> 24) as usize]
-                    ^ t[11][(c & 0xFF) as usize]
-                    ^ w[4 * r + 1],
-                t[5][((b >> 16) & 0xFF) as usize]
-                    ^ t[2][((a >> 8) & 0xFF) as usize]
-                    ^ t[8][(c >> 24) as usize]
-                    ^ t[15][(d & 0xFF) as usize]
-                    ^ w[4 * r + 2],
-                t[9][((c >> 16) & 0xFF) as usize]
-                    ^ t[6][((b >> 8) & 0xFF) as usize]
-                    ^ t[12][(d >> 24) as usize]
-                    ^ t[3][(a & 0xFF) as usize]
-                    ^ w[4 * r + 3],
-            ];
-        }
-        let [a, b, c, d] = state;
-        let indices = [
-            a >> 24,
-            d >> 16,
-            c >> 8,
-            b,
-            b >> 24,
-            a >> 16,
-            d >> 8,
-            c,
-            c >> 24,
-            b >> 16,
-            a >> 8,
-            d,
-            d >> 24,
-            c >> 16,
-            b >> 8,
-            a,
-        ];
-        let out_maps = &self.output;
-        let mut out = [0u8; 16];
-        for (i, slot) in out.iter_mut().enumerate() {
-            *slot = out_maps[i][(indices[i] & 0xFF) as usize];
-        }
-        out
+        white_box_block(data, &self.input, &self.words, &self.round, &self.output)
     }
 
     /// Decipher `data` in place, CBC-chained from the fixed IV: each 16-byte block is run through

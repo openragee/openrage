@@ -1168,8 +1168,8 @@ mod tests {
             let entries = (0..=u8::MAX)
                 .map(
                     |i| or_io::gta5::data::materials_palette::MaterialPaletteEntry {
-                        name: "TEST",
-                        fx_group: "TEST",
+                        name: "TEST".into(),
+                        fx_group: "TEST".into(),
                         rgb: [i, i.wrapping_mul(3), 255 - i],
                     },
                 )

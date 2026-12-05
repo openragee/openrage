@@ -222,8 +222,8 @@ impl Rpf9CipherCore {
         })
     }
 
-    /// Recover the 16-byte plaintext input of one `block`: the exact inverse of
-    /// [`rpf9_toc`](super::rpf9_toc)'s `block`, so `block(block_encrypt(x)) == x`.
+    /// Recover the 16-byte plaintext input of one block: the exact inverse of
+    /// [`white_box_block`](super::rpf9_toc::white_box_block), so `block(block_encrypt(x)) == x`.
     pub(super) fn block_encrypt(
         &self,
         out: &[u8; 16],

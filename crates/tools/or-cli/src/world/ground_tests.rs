@@ -34,8 +34,8 @@ fn strings(args: &[&str]) -> Vec<String> {
 /// A table of five materials, named for the test alone.
 fn palette() -> MaterialPalette {
     let entries = ["zero", "one", "two", "three", "four"].map(|name| MaterialPaletteEntry {
-        name,
-        fx_group: "none",
+        name: name.into(),
+        fx_group: "none".into(),
         rgb: [0; 3],
     });
     MaterialPalette::from_runtime(entries.to_vec(), MaterialPaletteSource::NotLoaded)

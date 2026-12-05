@@ -7,10 +7,10 @@ pub use parser::{
     build_palette_entries, parse_material_fx, parse_materials_dat, ParsedMaterialRow,
 };
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct MaterialPaletteEntry {
-    pub name: &'static str,
-    pub fx_group: &'static str,
+    pub name: Box<str>,
+    pub fx_group: Box<str>,
     pub rgb: [u8; 3],
 }
 
@@ -88,20 +88,18 @@ impl MaterialPalette {
 
     #[inline]
     pub fn rgb_for(&self, material_type: u8) -> [u8; 3] {
-        let idx = material_type as usize;
-        let entries = self.entries.as_slice();
-        if idx < entries.len() {
-            entries[idx].rgb
-        } else {
-            MATERIAL_PALETTE_DEFAULT_RGB
-        }
+        self.entries
+            .as_slice()
+            .get(material_type as usize)
+            .map_or(MATERIAL_PALETTE_DEFAULT_RGB, |e| e.rgb)
     }
 
     #[inline]
     pub fn name_for(&self, material_type: u8) -> Option<&str> {
-        let idx = material_type as usize;
-        let entries = self.entries.as_slice();
-        entries.get(idx).map(|e| e.name)
+        self.entries
+            .as_slice()
+            .get(material_type as usize)
+            .map(|e| &*e.name)
     }
 }
 

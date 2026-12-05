@@ -13,8 +13,11 @@ use or_io::gta5::PgDictionary;
 use or_project::{Container, Module, Output, OutputKind, Project};
 use or_source::game_import::{decompile, tree_digest, Facts};
 
+mod support;
+
 fn cli(args: &[&str]) -> ExitCode {
     let all: Vec<String> = args.iter().map(ToString::to_string).collect();
+    support::scratch_config();
     or_cli::run(&all)
 }
 

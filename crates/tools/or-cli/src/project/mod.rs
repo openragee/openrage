@@ -100,12 +100,24 @@ pub(crate) fn exit_code_of(result: Result<ExitCode, Failure>) -> ExitCode {
 ///
 /// ⚠ No configuration directory is no lock, as in the window: the command writes.
 pub(crate) fn hold_project(path: &Path) -> Result<Option<or_project::lock::ProjectLock>, Failure> {
-    let Some(dir) = or_title::config::config_dir() else {
+    let Some(dir) = lock_config_dir(path) else {
         return Ok(None);
     };
     or_project::lock::acquire(path, &dir.join("locks"))
         .map(Some)
         .map_err(|held| Run(held.to_string()))
+}
+
+#[cfg(not(test))]
+fn lock_config_dir(_project: &Path) -> Option<PathBuf> {
+    or_title::config::config_dir()
+}
+
+/// ⚠ This crate's own tests keep the lock beside the project, in the scratch folder the test removes: a process-wide
+/// override would also move the keys cache the install suites of this binary read.
+#[cfg(test)]
+fn lock_config_dir(project: &Path) -> Option<PathBuf> {
+    project.parent().map(|folder| folder.join("config"))
 }
 
 /// Load the project at the sole positional path and return the ids of its `kind` modules, or the one `--module` names.

@@ -13,12 +13,15 @@ use or_maps::import::{add_files, Incoming};
 use or_maps::operation::{apply_all, digest_of, EntityAddress, Operation, Operations, PoseData};
 use or_maps::sample::{map_file, types_file, Archetype, Entity};
 
+mod support;
+
 const HARBOUR: &str = "harbour.metadata.src";
 const TYPES: &str = "harbour_types.metadata.src";
 
 fn cli(args: &[&str]) -> ExitCode {
     let mut all = vec!["maps".to_string(), "apply".to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 

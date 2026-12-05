@@ -7,9 +7,12 @@ use std::process::ExitCode;
 use or_project::{Container, Module, Output, OutputKind, Project};
 use or_wardrobe::{Garment, Ped, Slot, Variation, Wardrobe};
 
+mod support;
+
 fn run(group: &str, args: &[&str]) -> ExitCode {
     let mut all = vec![group.to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 

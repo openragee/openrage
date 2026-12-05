@@ -9,9 +9,12 @@ use or_project::Project;
 use or_source::game_import::{decompile, Facts};
 use or_source::sample;
 
+mod support;
+
 fn project(args: &[&str]) -> ExitCode {
     let mut all = vec!["project".to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 

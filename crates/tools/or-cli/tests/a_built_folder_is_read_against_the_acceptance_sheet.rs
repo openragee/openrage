@@ -15,6 +15,8 @@ use or_maps::sample::{map_file, types_file, Archetype, Entity};
 use or_project::acceptance::{kind_of, kinds_in, knows, Place, Seen, Sheet};
 use or_project::Target;
 
+mod support;
+
 const CHILD_TEST: &str = "the_child_that_runs_one_command";
 const CHILD_ENV: &str = "OPENRAGE_TEST_ONE_COMMAND";
 const BEGIN: &str = "<<begin>>";
@@ -38,6 +40,7 @@ fn the_child_that_runs_one_command() {
     let mut out = std::io::stdout();
     let _ = write!(out, "{BEGIN}");
     let _ = out.flush();
+    support::scratch_config();
     let code = or_cli::run(&args);
     let _ = out.flush();
     let _ = write!(out, "{END}{}", u8::from(code == ExitCode::SUCCESS));

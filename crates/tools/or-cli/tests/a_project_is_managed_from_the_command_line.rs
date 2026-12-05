@@ -7,9 +7,12 @@ use std::process::ExitCode;
 
 use serde_json::Value;
 
+mod support;
+
 fn project(args: &[&str]) -> ExitCode {
     let mut all = vec!["project".to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 

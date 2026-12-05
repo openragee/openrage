@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write};
 
-use or_io::gta5::script::opcode::{self, InstructionSet, Op, OpcodeInfo, Shape};
+use super::opcode::{self, InstructionSet, Op, OpcodeInfo, Shape};
 
 use super::natives::NativeDb;
 use super::{ScrProgram, CODE_PAGE_SIZE};

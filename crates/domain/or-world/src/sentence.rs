@@ -1,7 +1,7 @@
 //! The key of a sentence a title shows a person: the English text, which the app's catalogs hold
 //! and turn into the language in use where it is drawn.
 //!
-//! ⚠ A key is made by [`sentence!`](crate::sentence) alone: the language gate reads the source for
+//! ⚠ A key is made by [`sentence!`](macro@crate::sentence) alone: the language gate reads the source for
 //! that macro's literals, so a key built any other way is a text no catalog was asked for.
 
 /// The English text of a sentence, as the key the catalogs hold it by.
@@ -9,7 +9,7 @@
 pub struct Sentence(&'static str);
 
 impl Sentence {
-    /// The key of `text`; called by [`sentence!`](crate::sentence), which the language gate reads.
+    /// The key of `text`; called by [`sentence!`](macro@crate::sentence), which the language gate reads.
     // ⚠ Under a name nothing else bears: the gate finds a key made by hand by this name, under
     // whatever name the type was imported and however the call is laid out.
     #[doc(hidden)]

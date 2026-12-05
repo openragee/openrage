@@ -4,9 +4,9 @@
 //!
 //! ⚠ Only a function the guest calls is imported, and importing one its grants
 //! do not pay for fails instantiation: a guest that never patches must never
-//! call [`patch_field`], and one that never replaces the file must never call
-//! [`write_file`]. A plugin that calls nothing newer than version 0 declares `"abi": 0` in its
-//! `plugin.json` and still loads; [`write_files`], [`pack`] and [`report_with_fix`] are version 1's,
+//! call `patch_field`, and one that never replaces the file must never call
+//! `write_file`. A plugin that calls nothing newer than version 0 declares `"abi": 0` in its
+//! `plugin.json` and still loads; `write_files`, `pack` and `report_with_fix` are version 1's,
 //! and a plugin that calls one declares `"abi": 1`.
 
 mod surface;

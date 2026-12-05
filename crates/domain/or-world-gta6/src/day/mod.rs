@@ -173,7 +173,10 @@ impl DayTables {
         for text in documents {
             let opens = |root: &str| head(text).contains(root);
             if opens(ROOTS[0]) {
-                tables.table = DayTable::parse(text);
+                match DayTable::parse(text) {
+                    Ok(table) => tables.table = table,
+                    Err(error) => tracing::warn!(%error, "GTA VI's time table is not read"),
+                }
             } else if opens(ROOTS[1]) {
                 let before = tables.timecycle.cycles.len();
                 tables.timecycle.add_cycles(text);

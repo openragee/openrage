@@ -24,6 +24,7 @@ use crate::format_summary::{
     truncate_name,
 };
 use crate::texture::Listing;
+use crate::usage_error;
 
 fn get_files_by_ext(dir: &Path, ext: &str) -> Vec<std::path::PathBuf> {
     if !dir.exists() {
@@ -2210,20 +2211,15 @@ fn cmd_diff(original: &Path, converted: &Path) -> Result<(), String> {
     }
 
     println!();
-    Ok(())
+    if total_match {
+        Ok(())
+    } else {
+        Err("decompressed data differs".into())
+    }
 }
 
 fn find_first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
-    let min_len = a.len().min(b.len());
-    for i in 0..min_len {
-        if a[i] != b[i] {
-            return Some(i);
-        }
-    }
-    if a.len() != b.len() {
-        return Some(min_len);
-    }
-    None
+    a.iter().zip(b).position(|(x, y)| x != y)
 }
 
 fn hex_dump_region(data: &[u8], center: usize, context: usize, label: &str) {
@@ -2960,113 +2956,41 @@ fn print_usage(program: &str) {
 pub fn run(args: &[String]) -> ExitCode {
     let program = "openrage-cli inspect";
 
-    if args.is_empty() {
+    let Some((verb, rest)) = args.split_first() else {
         print_usage(program);
         return ExitCode::from(2);
-    }
-
-    let result = match args[0].as_str() {
-        "stats" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing directory argument");
-                eprintln!("Usage: {} stats <directory>", program);
-                return ExitCode::from(2);
-            }
-            cmd_stats(Path::new(&args[1]))
+    };
+    let result = match (verb.as_str(), rest) {
+        ("stats", [dir, ..]) => cmd_stats(Path::new(dir)),
+        ("textures", [file, ..]) => cmd_textures(Path::new(file)),
+        ("drawables", [file, ..]) => cmd_drawables(Path::new(file)),
+        ("bounds", [file, ..]) => cmd_bounds(Path::new(file)),
+        ("skeleton", [file, ..]) => cmd_skeleton(Path::new(file)),
+        ("cloth", [file, ..]) => cmd_cloth(Path::new(file)),
+        ("clips", [file, ..]) => cmd_clips(Path::new(file)),
+        ("anim", [_, _, ..]) => cmd_anim(rest),
+        ("pointers", [file, ..]) => cmd_pointers(Path::new(file)),
+        ("diff", [original, converted, ..]) => cmd_diff(Path::new(original), Path::new(converted)),
+        ("layout", [file, ..]) => cmd_layout(Path::new(file)),
+        ("fxc", [file, ..]) => cmd_fxc(Path::new(file)),
+        ("stats", _) => return usage_error("stats needs <directory>"),
+        ("textures", _) => return usage_error("textures needs <file>"),
+        ("drawables", _) => return usage_error("drawables needs <file>"),
+        ("bounds", _) => return usage_error("bounds needs <file>"),
+        ("skeleton", _) => return usage_error("skeleton needs <file.yft|.ydr>"),
+        ("cloth", _) => return usage_error("cloth needs <file.yld>"),
+        ("clips", _) => return usage_error("clips needs <file.ycd>"),
+        ("anim", _) => {
+            return usage_error(
+                "anim needs <file.ycd> <skeleton.yft|.ydr> [--clip <name>] [--at <seconds>]",
+            )
         }
-        "textures" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} textures <file>", program);
-                return ExitCode::from(2);
-            }
-            cmd_textures(Path::new(&args[1]))
-        }
-        "drawables" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} drawables <file>", program);
-                return ExitCode::from(2);
-            }
-            cmd_drawables(Path::new(&args[1]))
-        }
-        "bounds" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} bounds <file>", program);
-                return ExitCode::from(2);
-            }
-            cmd_bounds(Path::new(&args[1]))
-        }
-        "skeleton" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} skeleton <file.yft|.ydr>", program);
-                return ExitCode::from(2);
-            }
-            cmd_skeleton(Path::new(&args[1]))
-        }
-        "cloth" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} cloth <file.yld>", program);
-                return ExitCode::from(2);
-            }
-            cmd_cloth(Path::new(&args[1]))
-        }
-        "clips" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} clips <file.ycd>", program);
-                return ExitCode::from(2);
-            }
-            cmd_clips(Path::new(&args[1]))
-        }
-        "anim" => {
-            if args.len() < 3 {
-                eprintln!("Error: Missing arguments");
-                eprintln!(
-                    "Usage: {} anim <file.ycd> <skeleton.yft|.ydr> [--clip <name>] [--at <seconds>]",
-                    program
-                );
-                return ExitCode::from(2);
-            }
-            cmd_anim(&args[1..])
-        }
-        "pointers" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} pointers <file>", program);
-                return ExitCode::from(2);
-            }
-            cmd_pointers(Path::new(&args[1]))
-        }
-        "diff" => {
-            if args.len() < 3 {
-                eprintln!("Error: Missing file arguments");
-                eprintln!("Usage: {} diff <original> <converted>", program);
-                return ExitCode::from(2);
-            }
-            cmd_diff(Path::new(&args[1]), Path::new(&args[2]))
-        }
-        "layout" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} layout <file>", program);
-                return ExitCode::from(2);
-            }
-            cmd_layout(Path::new(&args[1]))
-        }
-        "fxc" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing file argument");
-                eprintln!("Usage: {} fxc <file>", program);
-                return ExitCode::from(2);
-            }
-            cmd_fxc(Path::new(&args[1]))
-        }
-        "fixups" => {
-            return match super::fixups::run(&args[1..]) {
+        ("pointers", _) => return usage_error("pointers needs <file>"),
+        ("diff", _) => return usage_error("diff needs <original> <converted>"),
+        ("layout", _) => return usage_error("layout needs <file>"),
+        ("fxc", _) => return usage_error("fxc needs <file>"),
+        ("fixups", _) => {
+            return match super::fixups::run(rest) {
                 Ok(code) => code,
                 Err(e) => {
                     error!("{}", e);
@@ -3075,11 +2999,11 @@ pub fn run(args: &[String]) -> ExitCode {
                 }
             };
         }
-        "-h" | "--help" | "help" => {
+        ("-h" | "--help" | "help", _) => {
             print_usage(program);
             return ExitCode::SUCCESS;
         }
-        cmd => {
+        (cmd, _) => {
             eprintln!("Error: Unknown command '{}'", cmd);
             eprintln!();
             print_usage(program);
@@ -3094,5 +3018,32 @@ pub fn run(args: &[String]) -> ExitCode {
             eprintln!("Error: {}", e);
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_io::container::resource::{Authoring, Compression, ResourceType};
+
+    #[test]
+    fn diff_exits_non_zero_when_the_payloads_differ() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let write = |name: &str, last: u8| {
+            let mut virtual_data = vec![0u8; 8192];
+            virtual_data[8191] = last;
+            let spec = Authoring::new(ResourceType::Ydr, Compression::default());
+            let file = Rsc7::author(spec, virtual_data, Vec::new()).expect("authored");
+            let path = dir.path().join(name);
+            fs::write(&path, file).expect("written");
+            path.to_string_lossy().into_owned()
+        };
+        let original = write("a.ydr", 0);
+        let same = write("b.ydr", 0);
+        let changed = write("c.ydr", 1);
+        let args = |b: &str| vec!["diff".to_string(), original.clone(), b.to_string()];
+        assert!(run(&args(&same)) == ExitCode::SUCCESS);
+        assert!(run(&args(&changed)) != ExitCode::SUCCESS);
+        assert!(run(&["diff".to_string(), original]) == ExitCode::from(2));
     }
 }

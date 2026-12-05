@@ -19,6 +19,75 @@ fn the_identity_names_the_vendored_revision_the_licence_notice_records() {
 mod native {
     use super::*;
 
+    fn dwords(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    /// A signature part with one element: its semantic name, system value, register and mask.
+    fn signature(name: &str, system_value: u32, register: u32, mask: u8) -> Vec<u8> {
+        let mut out = dwords(&[1, 8, 32, 0, system_value, 3, register]);
+        out.extend_from_slice(&[mask, 0, 0, 0]);
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
+        while !out.len().is_multiple_of(4) {
+            out.push(0);
+        }
+        out
+    }
+
+    /// A container holding `program` as its `SHDR`, with the signatures of a pixel shader that writes `SV_Target`.
+    fn container_with(program: &[u32]) -> Vec<u8> {
+        container_reading(program, signature("SV_Position", 1, 0, 15))
+    }
+
+    /// [`container_with`] reading the input signature `isgn`.
+    fn container_reading(program: &[u32], isgn: Vec<u8>) -> Vec<u8> {
+        let parts = [
+            (*b"ISGN", isgn),
+            (*b"OSGN", signature("SV_Target", 0, 0, 15)),
+            (*b"SHDR", dwords(program)),
+        ];
+        let table_end = 32 + parts.len() * 4;
+        let mut offsets = Vec::new();
+        let mut body = Vec::new();
+        for (tag, data) in &parts {
+            offsets.push((table_end + body.len()) as u32);
+            body.extend_from_slice(tag);
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+        }
+        let mut out = b"DXBC".to_vec();
+        out.extend_from_slice(&[0; 16]);
+        out.extend_from_slice(&[1, 0, 0, 0]);
+        out.extend_from_slice(&((table_end + body.len()) as u32).to_le_bytes());
+        out.extend_from_slice(&(parts.len() as u32).to_le_bytes());
+        for offset in offsets {
+            out.extend_from_slice(&offset.to_le_bytes());
+        }
+        out.extend(body);
+        out
+    }
+
+    /// A `ps_4_0` that writes the colour (1, 0, 0, 1): `dcl_output o0.xyzw`, `mov o0.xyzw, l(1, 0, 0, 1)`, `ret`.
+    fn red_pixel_shader() -> Vec<u8> {
+        container_with(&[
+            0x40,
+            14,
+            0x0300_0065,
+            0x0010_20f2,
+            0,
+            0x0800_0036,
+            0x0010_20f2,
+            0,
+            0x4002,
+            0x3f80_0000,
+            0,
+            0,
+            0x3f80_0000,
+            0x0100_003e,
+        ])
+    }
+
     /// A `ps_4_0` that samples `t{texture}` through `s{sampler}` at its first texture coordinate and scales the result by `cb{buffer}[0]`.
     fn textured_pixel_shader(buffer: u32, texture: u32, sampler: u32) -> Vec<u8> {
         let program = [

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::maps::changes::{change, entity, name_hashes, sources_read};
 use crate::maps::{counted, maps_of};
-use crate::project::{parse, Failure};
+use crate::project::{hold_project, parse, Failure};
 use Failure::{Run, Usage};
 
 pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
@@ -130,6 +130,11 @@ pub(crate) fn report(args: &[String]) -> Result<String, Failure> {
             "--inverse keeps the way back of what --apply writes, and --apply is not given".into(),
         ));
     }
+    let _lock = if apply {
+        hold_project(Path::new(path))?
+    } else {
+        None
+    };
     let (project, modules) = maps_of(std::slice::from_ref(path), &flags)?;
     let [id] = modules.as_slice() else {
         return Err(Run(format!(

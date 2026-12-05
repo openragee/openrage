@@ -986,10 +986,7 @@ fn print_json(c: &Census, warnings: &[String]) {
         "mp3NoFrameHeader": c.mp3_no_frame_header,
         "warnings": warnings,
     });
-    match serde_json::to_string_pretty(&doc) {
-        Ok(s) => println!("{s}"),
-        Err(e) => eprintln!("Error: serialize: {e}"),
-    }
+    println!("{doc:#}");
 }
 
 fn as_json(checks: &BTreeMap<String, PeakCheck>) -> serde_json::Value {
@@ -1104,10 +1101,7 @@ fn which(args: &[String]) -> ExitCode {
             "hash": format!("0x{sound:08X}"),
             "hits": hits,
         });
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{doc:#}");
     } else {
         print!("{}", render_which(&index, query, sound, &common.filter));
     }
@@ -1181,10 +1175,7 @@ fn index(args: &[String]) -> ExitCode {
             "refused": index.refused().len(),
             "classes": classes,
         });
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{doc:#}");
     } else {
         print!("{}", render_index(&index, &tally));
     }

@@ -25,36 +25,33 @@ pub struct Names<'a> {
     pub texture: &'a dyn Fn(u64) -> String,
 }
 
+/// What an [`export`] takes besides the drawable: which entry of a dictionary, whether every LOD,
+/// what names its effects, and the packs its textures are carried from.
+#[derive(Default)]
+pub struct ExportOptions<'a> {
+    pub entry: Option<u32>,
+    pub every_lod: bool,
+    pub effects: Option<&'a ShaderDefinitions>,
+    /// Each texture the drawable embeds or one of these packs holds is carried as an image where given.
+    pub packs: Option<&'a [TexturePack]>,
+}
+
 /// The scene `rpf scan-export` writes of the drawable `bytes` hold, a read of `resource`: its own,
-/// its fragment's, or the dictionary entry `entry` keys; its effects named by `effects` and its
-/// texture keys by the names the body states, else `hash_` and the hash.
+/// its fragment's, or the dictionary entry `options.entry` keys; its effects named by
+/// `options.effects` and its texture keys by the names the body states, else `hash_` and the hash.
 pub fn export(
     resource: &Rpf9Resource,
     bytes: &[u8],
     signature: Rpf9Signature,
-    entry: Option<u32>,
-    every_lod: bool,
-    effects: Option<&ShaderDefinitions>,
     stem: &str,
+    options: &ExportOptions<'_>,
 ) -> Result<Scene, String> {
-    export_textured(
-        resource, bytes, signature, entry, every_lod, effects, stem, None,
-    )
-}
-
-/// [`export`], each texture the drawable embeds or one of `packs` holds carried as an image where
-/// `packs` is given.
-#[allow(clippy::too_many_arguments)]
-pub fn export_textured(
-    resource: &Rpf9Resource,
-    bytes: &[u8],
-    signature: Rpf9Signature,
-    entry: Option<u32>,
-    every_lod: bool,
-    effects: Option<&ShaderDefinitions>,
-    stem: &str,
-    packs: Option<&[TexturePack]>,
-) -> Result<Scene, String> {
+    let ExportOptions {
+        entry,
+        every_lod,
+        effects,
+        packs,
+    } = *options;
     use or_io::gta6::headerless::{
         read, read_dictionary_skeletons, read_drawable_head, read_skeleton, Entry, Resource,
     };

@@ -16,12 +16,15 @@ use or_maps::sample::{child_map_file, map_file, Entity};
 use or_maps::Maps;
 use serde_json::{json, Value};
 
+mod support;
+
 const FAR: &str = "harbour_lod.metadata.src";
 const NEAR: &str = "harbour.metadata.src";
 
 fn maps(verb: &str, args: &[&str]) -> ExitCode {
     let mut all = vec!["maps".to_string(), verb.to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 

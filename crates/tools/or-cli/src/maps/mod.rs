@@ -25,7 +25,7 @@ use or_maps::{planned, Depth, Severity};
 use or_project::{ModuleKind, Project};
 use serde_json::json;
 
-use crate::project::{exit_code_of, parse, Failure};
+use crate::project::{exit_code_of, hold_project, parse, Failure};
 use Failure::{Run, Usage};
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -362,6 +362,11 @@ pub(crate) fn applied(
     dry_run: bool,
 ) -> Result<String, Failure> {
     use std::fmt::Write as _;
+    let _lock = if dry_run {
+        None
+    } else {
+        hold_project(Path::new(path))?
+    };
     let (project, modules) = maps_of(&[path.to_string()], flags)?;
     let [id] = modules.as_slice() else {
         return Err(Run(format!(
@@ -456,6 +461,7 @@ fn keep_manifest(args: &[String]) -> Result<ExitCode, Failure> {
     let Some((path, files)) = positional.split_first() else {
         return Err(Usage("expected a <project.openrage-proj>".into()));
     };
+    let _lock = hold_project(Path::new(path))?;
     let (project, modules) = maps_of(std::slice::from_ref(path), &flags)?;
     let [id] = modules.as_slice() else {
         return Err(Usage(format!(
@@ -711,6 +717,11 @@ fn delete(args: &[String]) -> Result<ExitCode, Failure> {
         ))
     })?;
 
+    let _lock = if apply {
+        hold_project(Path::new(path))?
+    } else {
+        None
+    };
     let (project, modules) = maps_of(std::slice::from_ref(path), &flags)?;
     let [id] = modules.as_slice() else {
         return Err(Run(format!(

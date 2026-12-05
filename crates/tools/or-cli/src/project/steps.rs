@@ -15,7 +15,7 @@ use or_source::asset::Source;
 use or_source::cook::{cook_source, Cooker, Recook};
 use serde_json::{json, Value};
 
-use crate::project::{parse, Failure};
+use crate::project::{hold_project, parse, Failure};
 use Failure::{Run, Usage};
 
 /// The first step of a project that has none: the project as it was when its history began.
@@ -155,6 +155,7 @@ pub fn rollback_of(args: &[String]) -> Result<ExitCode, Failure> {
         })?
         .parse()
         .map_err(|_| Usage("a step is a number".into()))?;
+    let _lock = hold_project(&file)?;
     let mut store = Snapshots::open(&history_dir(&file));
     let target = store
         .steps()
@@ -225,6 +226,7 @@ pub fn remove_of(args: &[String]) -> Result<ExitCode, Failure> {
     if wanted.is_empty() {
         return Err(Usage("expected at least one <path> to take out".into()));
     }
+    let _lock = hold_project(&file)?;
     let loaded = Project::load(&file).map_err(|e| Run(format!("{path}: {e}")))?;
     let folder = project_folder(&file);
     let held: Vec<PathBuf> = loaded.members.iter().map(|m| m.path.clone()).collect();
@@ -308,6 +310,7 @@ pub fn recook_of(args: &[String]) -> Result<ExitCode, Failure> {
             "expected at least one <source folder> to cook".into(),
         ));
     }
+    let _lock = hold_project(&file)?;
     Project::load(&file).map_err(|e| Run(format!("{path}: {e}")))?;
     let mut cooker = Cooker::new(shadow_root(&file));
     let mut failed = false;

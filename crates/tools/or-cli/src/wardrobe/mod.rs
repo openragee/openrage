@@ -241,7 +241,7 @@ fn plan_of(args: &[String]) -> Result<ExitCode, Failure> {
             plan.document()
         })
         .collect();
-    let text = serde_json::to_string_pretty(&Value::Array(documents)).expect("JSON serialises");
+    let text = format!("{:#}", Value::Array(documents));
     match flags.get("--out") {
         Some(out) => {
             std::fs::write(out, format!("{text}\n")).map_err(|e| Run(format!("{out}: {e}")))?;

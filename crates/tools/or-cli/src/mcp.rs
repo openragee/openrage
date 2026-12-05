@@ -673,10 +673,7 @@ fn install(clients: &[String]) -> ExitCode {
     println!("  \"{exe}\" mcp");
     println!("which a client that keeps `mcpServers` in a JSON file holds as:");
     let snippet = json!({ "mcpServers": { NAME: entry(&exe) } });
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&snippet).unwrap_or_default()
-    );
+    println!("{snippet:#}");
     ExitCode::SUCCESS
 }
 

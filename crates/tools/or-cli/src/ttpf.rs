@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_gta6_interchange::textures::{export_dictionary, write_faces};
+use or_gta6_interchange::textures::{export_dictionary, write_faces, Exported};
 use or_io::gta6::bcpack::calibrate::{
     keep_supplied, load_cache, save_cache, Among, Probed, Summary,
 };
@@ -787,7 +787,9 @@ pub(crate) fn export_scanned(
     };
     let (virtual_section, physical) = resource.sections(bytes);
     let fragment = match read(*signature, virtual_section, Some(physical)) {
-        Ok(Resource::Dictionary(dict)) => return export_dictionary(dict, out, *as_dds),
+        Ok(Resource::Dictionary(dict)) => {
+            return export_dictionary(dict, out, *as_dds).map(|e| print_exported(&e, out))
+        }
         Ok(Resource::Drawable(_)) => false,
         Ok(Resource::DrawableWithBound(_)) => true,
         _ => return Err(not_one()),
@@ -804,7 +806,23 @@ pub(crate) fn export_scanned(
             Err(e) => (0, Err(e)),
         })
         .collect();
-    export_dictionary(Dictionary { entries }, out, *as_dds)
+    export_dictionary(Dictionary { entries }, out, *as_dds).map(|e| print_exported(&e, out))
+}
+
+/// Each file a dictionary export wrote, each texture it refused on standard error, and the count.
+pub(crate) fn print_exported(exported: &Exported, out: &Path) {
+    for file in &exported.files {
+        println!("{file}");
+    }
+    for (name, why) in &exported.refused {
+        eprintln!("texture {name:?}: {why}");
+    }
+    println!(
+        "\nExported {} texture(s) to {}; {} not readable",
+        exported.textures,
+        out.display(),
+        exported.refused.len()
+    );
 }
 
 /// The texture `#N`, `hash_<key>` or a name hashing to its key names.

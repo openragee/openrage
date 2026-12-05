@@ -13,6 +13,8 @@ use or_maps::import::{add_files, Incoming};
 use or_maps::operation::EntityAddress;
 use or_maps::sample::{child_map_file, map_file, Entity};
 
+mod support;
+
 const FAR: &str = "block_far.metadata.src";
 const NEAR: &str = "block.metadata.src";
 
@@ -23,6 +25,7 @@ fn cli(args: &[&str]) -> ExitCode {
 fn maps(verb: &str, args: &[&str]) -> ExitCode {
     let mut all = vec!["maps".to_string(), verb.to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 
@@ -387,6 +390,7 @@ fn a_linked_content_is_planned_from_the_project_that_links_it_and_written_only_f
         "--id",
         "block",
     ];
+    support::scratch_config();
     assert_eq!(
         or_cli::run(&link.map(str::to_string)),
         ExitCode::SUCCESS,

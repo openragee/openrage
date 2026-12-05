@@ -8,9 +8,12 @@ use std::process::ExitCode;
 use or_project::container::SHIP_UNCHANGED_KEY;
 use serde_json::{json, Value};
 
+mod support;
+
 fn project(args: &[&str]) -> ExitCode {
     let mut all = vec!["project".to_string()];
     all.extend(args.iter().map(|a| a.to_string()));
+    support::scratch_config();
     or_cli::run(&all)
 }
 

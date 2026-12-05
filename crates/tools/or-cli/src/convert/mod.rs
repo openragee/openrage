@@ -176,10 +176,7 @@ pub(super) fn no_reader(subject: Subject) -> String {
 }
 
 pub(super) fn print_json_doc(doc: &Value) {
-    match serde_json::to_string_pretty(doc) {
-        Ok(s) => println!("{s}"),
-        Err(e) => eprintln!("Error: serialize: {e}"),
-    }
+    println!("{doc:#}");
 }
 
 /// A cache file's, `metadata.dat`'s or the audio sector grid's summary.

@@ -15,7 +15,7 @@ use or_source::asset::Source;
 use or_source::origin_check::{check, Installed, Verdict};
 use serde_json::json;
 
-use crate::project::{parse, Failure};
+use crate::project::{hold_project, parse, Failure};
 use crate::wardrobe::fix::without;
 use Failure::{Run, Usage};
 
@@ -38,6 +38,7 @@ pub fn apply_template(args: &[String]) -> Result<ExitCode, Failure> {
         ));
     };
     let path = Path::new(project);
+    let _lock = hold_project(path)?;
     let loaded = Project::load(path).map_err(|e| Run(format!("{project}: {e}")))?;
     let folder = project_folder(path);
     let name = path

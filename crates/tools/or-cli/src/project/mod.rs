@@ -96,6 +96,30 @@ pub(crate) fn exit_code_of(result: Result<ExitCode, Failure>) -> ExitCode {
     }
 }
 
+/// Take the right to write the project file `path` for as long as the lock lives, as a window does, or fail naming the window that has it.
+///
+/// ⚠ No configuration directory is no lock, as in the window: the command writes.
+pub(crate) fn hold_project(path: &Path) -> Result<Option<or_project::lock::ProjectLock>, Failure> {
+    let Some(dir) = lock_config_dir(path) else {
+        return Ok(None);
+    };
+    or_project::lock::acquire(path, &dir.join("locks"))
+        .map(Some)
+        .map_err(|held| Run(held.to_string()))
+}
+
+#[cfg(not(test))]
+fn lock_config_dir(_project: &Path) -> Option<PathBuf> {
+    or_title::config::config_dir()
+}
+
+/// ⚠ This crate's own tests keep the lock beside the project, in the scratch folder the test removes: a process-wide
+/// override would also move the keys cache the install suites of this binary read.
+#[cfg(test)]
+fn lock_config_dir(project: &Path) -> Option<PathBuf> {
+    project.parent().map(|folder| folder.join("config"))
+}
+
 /// Load the project at the sole positional path and return the ids of its `kind` modules, or the one `--module` names.
 pub(crate) fn modules_of(
     positional: &[String],
@@ -643,6 +667,7 @@ fn link(args: &[String]) -> Result<ExitCode, Failure> {
         ));
     };
     let (project, target) = (Path::new(project), PathBuf::from(target));
+    let _lock = hold_project(project)?;
     let only_files = match flags.get("--only").map(String::as_str) {
         None => false,
         Some("files") => true,
@@ -720,6 +745,7 @@ fn unlink(args: &[String]) -> Result<ExitCode, Failure> {
             "expected a <project.openrage-proj> and the <id> of the link".into(),
         ));
     };
+    let _lock = hold_project(Path::new(project))?;
     or_project::project::edit_container(Path::new(project), |container| {
         remove_link(container, id).map_err(ProjectError::from)
     })
@@ -768,6 +794,7 @@ fn add_content(args: &[String]) -> Result<ExitCode, Failure> {
         ));
     };
     let project = Path::new(project);
+    let _lock = hold_project(project)?;
     match flags.get("--kind").map(String::as_str) {
         None | Some("files") => add_the_files(project, files),
         Some("clothing") if files.is_empty() => add_clothing(project),
@@ -863,6 +890,7 @@ fn add_build(args: &[String]) -> Result<ExitCode, Failure> {
     };
     let path = Path::new(path);
     let (_, kind) = build_kind_of(flags.get("--kind").map(String::as_str))?;
+    let _lock = hold_project(path)?;
     let loaded = Project::load(path).map_err(|e| Run(format!("{}: {e}", path.display())))?;
     let target = match flags.get("--target").map(String::as_str) {
         Some(word) => Some(
@@ -905,6 +933,7 @@ fn remove_build(args: &[String]) -> Result<ExitCode, Failure> {
             "expected a <project.openrage-proj> and the <id> of the build".into(),
         ));
     };
+    let _lock = hold_project(Path::new(project))?;
     edit_container(Path::new(project), |container| {
         if container.remove_build(id) {
             Ok(())
@@ -1124,6 +1153,7 @@ fn set_build(args: &[String]) -> Result<ExitCode, Failure> {
     if changes.is_empty() {
         return Err(Usage("name what to change: --name, --kind, --target, --take, --split, --max-files, --max-bytes, --limits, --ship-unchanged, --author, --version, --description or --clothing".into()));
     }
+    let _lock = hold_project(Path::new(project))?;
     edit_container(Path::new(project), |container| {
         container
             .edit_build(id, |output| changes.apply(output))
@@ -1160,6 +1190,7 @@ fn set_file_type(args: &[String]) -> Result<ExitCode, Failure> {
         ));
     };
     let stated = (file_type != "none").then_some(file_type.as_str());
+    let _lock = hold_project(Path::new(project))?;
     edit_container(Path::new(project), |container| {
         let files = (container.modules.iter_mut())
             .find(|m| m.kind == ModuleKind::Files && !m.is_link())

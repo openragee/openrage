@@ -563,7 +563,7 @@ fn report_json(outcomes: &[Outcome]) {
         "unreadable": unreadable,
         "results": results,
     });
-    println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
+    println!("{doc:#}");
 }
 
 fn report_text(outcomes: &[Outcome], verbose: bool) {

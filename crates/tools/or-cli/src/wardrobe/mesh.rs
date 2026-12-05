@@ -156,11 +156,7 @@ pub fn mesh(args: &[String]) -> Result<ExitCode, Failure> {
         }
     }
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::Value::Array(documents))
-                .expect("JSON serialises")
-        );
+        println!("{:#}", serde_json::Value::Array(documents));
     }
     Ok(ExitCode::SUCCESS)
 }

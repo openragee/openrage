@@ -373,7 +373,7 @@ mod tests {
                 position: Vec3::new(70.0, 70.0, 0.5),
                 ..pose_of(&donor)
             };
-            let at = add_entity(side, &donor, Name::from_text("prop_crate_b"), pose).unwrap();
+            let at = add_entity(side, &donor, Name::from_text("prop_crate_b"), pose);
             side.entities[at].lod_dist = distance;
         }
         remove_entity(&mut ours, 2).unwrap();

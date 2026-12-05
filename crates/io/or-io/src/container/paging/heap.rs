@@ -249,22 +249,6 @@ impl ResourceHeap {
             .extend_from_slice(&value.to_bits().to_le_bytes());
     }
 
-    pub fn write_ptr(&mut self, target: Option<u64>) -> Result<()> {
-        let write_offset = self.virtual_offset();
-        let addr = target.unwrap_or(NULL_PTR);
-
-        if addr != NULL_PTR {
-            self.virtual_pointers.push(PgPointerFixup {
-                write_offset,
-                target_address: addr,
-                is_physical: false,
-            });
-        }
-
-        self.write_u64(addr);
-        Ok(())
-    }
-
     pub fn write_u64_array(&mut self, addrs: &[u64]) -> u64 {
         if addrs.is_empty() {
             return NULL_PTR;
@@ -401,7 +385,7 @@ impl ResourceHeap {
     ) -> Result<()> {
         if addr != NULL_PTR {
             self.write_u64_at((header_offset + field_offset) as usize, addr)?;
-            self.register_fixup(header_offset + field_offset, addr)?;
+            self.register_fixup(header_offset + field_offset, addr);
         }
         Ok(())
     }
@@ -423,7 +407,7 @@ impl ResourceHeap {
         Ok(())
     }
 
-    pub fn register_fixup(&mut self, offset: u32, target: u64) -> Result<()> {
+    pub fn register_fixup(&mut self, offset: u32, target: u64) {
         if target != NULL_PTR {
             self.virtual_pointers.push(PgPointerFixup {
                 write_offset: offset,
@@ -431,10 +415,9 @@ impl ResourceHeap {
                 is_physical: false,
             });
         }
-        Ok(())
     }
 
-    pub fn register_physical_fixup(&mut self, offset: u32, target: u64) -> Result<()> {
+    pub fn register_physical_fixup(&mut self, offset: u32, target: u64) {
         if target != NULL_PTR {
             self.physical_pointers.push(PgPointerFixup {
                 write_offset: offset,
@@ -442,7 +425,6 @@ impl ResourceHeap {
                 is_physical: true,
             });
         }
-        Ok(())
     }
 
     pub fn write_string(&mut self, s: &str) -> u64 {

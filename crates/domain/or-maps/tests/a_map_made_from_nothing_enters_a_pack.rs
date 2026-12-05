@@ -227,7 +227,7 @@ fn the_first_record_an_operation_builds_is_to_the_byte_the_one_a_copy_of_another
     let donor = read_entity(&copied.join(YARD), 0).expect("the donor reads");
     let known = boxes(&copied);
     edit_map(&copied.join(MAP), |map| {
-        add_entity(map, &donor, Name::from_text(CRATE), pose)?;
+        add_entity(map, &donor, Name::from_text(CRATE), pose);
         grow_extents(map, |hash| known.get(&hash).copied());
         Ok(())
     })

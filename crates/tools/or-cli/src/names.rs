@@ -113,10 +113,7 @@ pub fn cmd_hash(args: &[String]) -> ExitCode {
                 serde_json::Value::Object(row)
             })
             .collect();
-        match serde_json::to_string_pretty(&serde_json::json!({ "hashes": rows })) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{:#}", serde_json::json!({ "hashes": rows }));
         return ExitCode::SUCCESS;
     }
 
@@ -380,10 +377,7 @@ pub fn cmd_names(args: &[String]) -> ExitCode {
             })).collect::<Vec<_>>(),
             "warnings": warnings,
         });
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{doc:#}");
         return ExitCode::SUCCESS;
     }
 

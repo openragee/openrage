@@ -689,10 +689,7 @@ fn print_json(facts: &BTreeMap<String, ExtensionFacts>, sampling: &Sampling, war
         "budgetBytes": sampling.stopped_at,
         "warnings": warnings,
     });
-    match serde_json::to_string_pretty(&doc) {
-        Ok(s) => println!("{s}"),
-        Err(e) => eprintln!("Error: serialize: {e}"),
-    }
+    println!("{doc:#}");
 }
 
 fn print_usage() {

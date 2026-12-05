@@ -103,10 +103,7 @@ fn import_to(args: &[String], out: &mut impl Write) -> Result<ExitCode, Failure>
     crate::project::steps::keep_import_step(project_path, &report.created);
 
     let text = if json {
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&report_json(&report)).unwrap_or_default()
-        )
+        format!("{:#}\n", report_json(&report))
     } else {
         report_text(&report)
     };

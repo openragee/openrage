@@ -415,7 +415,7 @@ fn print_json(census: &Census) {
             .collect::<Vec<_>>(),
     });
 
-    println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
+    println!("{doc:#}");
 }
 
 pub fn print_usage(program: &str) {

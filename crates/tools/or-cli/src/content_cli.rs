@@ -81,10 +81,7 @@ pub(crate) fn run_validation(
         }
     }
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&Value::Array(reports)).expect("JSON serialises")
-        );
+        println!("{:#}", Value::Array(reports));
     }
     Ok(if blocked {
         ExitCode::FAILURE
@@ -227,10 +224,7 @@ pub(crate) fn run_verification(
         )));
     }
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&Value::Array(json_reports)).expect("JSON serialises")
-        );
+        println!("{:#}", Value::Array(json_reports));
     } else if clean {
         println!("This checks the files. It does not test that GTA V loads them.");
     }

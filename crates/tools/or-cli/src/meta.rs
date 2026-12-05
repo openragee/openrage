@@ -814,10 +814,7 @@ fn report_types(
             "schemaSnapshot": has_schema(),
             "warnings": warnings,
         });
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{doc:#}");
         return;
     }
 

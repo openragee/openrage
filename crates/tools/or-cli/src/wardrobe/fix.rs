@@ -134,8 +134,5 @@ pub fn textures(args: &[String]) -> Result<ExitCode, Failure> {
 }
 
 pub(crate) fn print_json(documents: Vec<Value>) {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&Value::Array(documents)).expect("JSON serialises")
-    );
+    println!("{:#}", Value::Array(documents));
 }

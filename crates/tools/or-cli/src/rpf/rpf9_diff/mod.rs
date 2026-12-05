@@ -75,13 +75,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     match diff_files(Path::new(a), Path::new(b), &keys, &resolver) {
         Ok(changes) if json => {
             let value = serde_json::json!({ "a": a, "b": b, "changes": changes });
-            match serde_json::to_string_pretty(&value) {
-                Ok(text) => println!("{text}"),
-                Err(e) => {
-                    eprintln!("Error: {e}");
-                    return ExitCode::FAILURE;
-                }
-            }
+            println!("{value:#}");
             ExitCode::SUCCESS
         }
         Ok(changes) => {

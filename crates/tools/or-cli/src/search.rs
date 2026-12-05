@@ -322,10 +322,7 @@ fn run_content(
             "progress": progress,
             "warnings": warnings,
         });
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{doc:#}");
         return ExitCode::SUCCESS;
     }
 
@@ -391,10 +388,7 @@ fn run_verify(
             }).collect::<Vec<_>>(),
             "warnings": warnings,
         });
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{doc:#}");
     } else {
         print!("{}", verify::report(&sweep, 25));
     }
@@ -1007,10 +1001,7 @@ pub fn run_dlc_list(args: &[String]) -> ExitCode {
     warnings.extend(game.diagnostics.messages().iter().map(|d| d.to_string()));
 
     if json {
-        match serde_json::to_string_pretty(&dlc_list_json(&game, &warnings, options.mode)) {
-            Ok(s) => println!("{s}"),
-            Err(e) => eprintln!("Error: serialize: {e}"),
-        }
+        println!("{:#}", dlc_list_json(&game, &warnings, options.mode));
     } else {
         for w in &warnings {
             eprintln!("note: {w}");
@@ -1129,10 +1120,7 @@ fn print_text(hits: &[Hit], warnings: &[String]) {
 
 fn print_count_json(count: usize, warnings: &[String]) {
     let doc = serde_json::json!({ "count": count, "warnings": warnings });
-    match serde_json::to_string_pretty(&doc) {
-        Ok(s) => println!("{s}"),
-        Err(e) => eprintln!("Error: serialize results: {e}"),
-    }
+    println!("{doc:#}");
 }
 
 fn print_json(hits: &[Hit], warnings: &[String]) {
@@ -1141,10 +1129,7 @@ fn print_json(hits: &[Hit], warnings: &[String]) {
         "warnings": warnings,
         "count": hits.len(),
     });
-    match serde_json::to_string_pretty(&doc) {
-        Ok(s) => println!("{s}"),
-        Err(e) => eprintln!("Error: serialize results: {e}"),
-    }
+    println!("{doc:#}");
 }
 
 fn print_usage() {

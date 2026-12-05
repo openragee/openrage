@@ -402,10 +402,7 @@ pub fn add_of(args: &[String]) -> Result<ExitCode, Failure> {
         }
     }
     let said = add(&params).map_err(Run)?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&said).expect("JSON serialises")
-    );
+    println!("{said:#}");
     Ok(ExitCode::SUCCESS)
 }
 
@@ -517,10 +514,7 @@ pub fn verify_of(args: &[String]) -> Result<ExitCode, Failure> {
     let backs = read_back(&project, &plans, &root);
     if json_out {
         let documents: Vec<Value> = backs.iter().map(ReadBack::document).collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&Value::Array(documents)).expect("JSON serialises")
-        );
+        println!("{:#}", Value::Array(documents));
     } else {
         for back in &backs {
             println!("{}", back.folder.display());

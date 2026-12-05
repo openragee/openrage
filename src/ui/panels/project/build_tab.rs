@@ -206,7 +206,9 @@ fn verify_option(ui: &mut egui::Ui, state: &mut AppState, output: &or_project::O
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, said));
     if on != verifies(output) {
-        let _ = state.verify_build(&output.id, on);
+        if let Err(why) = state.verify_build(&output.id, on) {
+            state.show_error_toast(why);
+        }
     }
 }
 

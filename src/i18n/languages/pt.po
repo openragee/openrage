@@ -11074,6 +11074,27 @@ msgstr "`{typed}` não está dentro de `{root}`"
 msgid "`{typed}` is on disk, and this has no file there"
 msgstr "`{typed}` está no disco, e isto não tem arquivo lá"
 
+msgid "a .bik is previewed and played; OpenRage writes no video, so it does not write one"
+msgstr "um .bik é pré-visualizado e reproduzido; o OpenRage não grava vídeo, então não grava nenhum"
+
+msgid "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+msgstr "um .dds é aberto e seus pixels são substituídos a partir de uma imagem; o OpenRage não cria um vazio"
+
+msgid "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one"
+msgstr "um .fxc contém bytecode de shader compilado; o OpenRage lê um e não grava nenhum"
+
+msgid "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one"
+msgstr "um .gfx é aberto ou importado de um SWF; o OpenRage não cria um vazio"
+
+msgid "a .mrf is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr "um .mrf é aberto e salvo como foi lido; o OpenRage não cria um vazio"
+
+msgid "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+msgstr "um .nametable nomeia o que seu .dat contém; o OpenRage abre um e não cria um vazio"
+
+msgid "a .rel is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr "um .rel é aberto e salvo como foi lido; o OpenRage não cria um vazio"
+
 msgid "a clip"
 msgstr "um clipe"
 
@@ -11088,6 +11109,9 @@ msgstr "os eventos de uma cutscene são editados na vista de metadados"
 
 msgid "a drawable"
 msgstr "um drawable"
+
+msgid "a file no reader opens is shown as its bytes, read-only"
+msgstr "um arquivo que nenhum leitor abre é mostrado como seus bytes, somente leitura"
 
 msgid "a file the game already has, by its name"
 msgstr "um arquivo que o jogo já tem, pelo nome dele"
@@ -11154,6 +11178,9 @@ msgstr "todos lidos de volta"
 
 msgid "alternate model"
 msgstr "modelo alternativo"
+
+msgid "an .awc is opened and its streams replaced; OpenRage does not author an empty one"
+msgstr "um .awc é aberto e seus fluxos são substituídos; o OpenRage não cria um vazio"
 
 msgid "an OIV package"
 msgstr "um pacote OIV"
@@ -13354,6 +13381,9 @@ msgstr "um pack de texturas do GTA VI é aberto, suas texturas são substituída
 
 msgid "a GTA VI texture pack opens from its own file, which is read a texture at a time"
 msgstr "um pack de texturas do GTA VI é aberto a partir do próprio arquivo, que é lido uma textura por vez"
+
+msgid "a binary world .dat is opened from the game; OpenRage does not author an empty one"
+msgstr "um .dat binário do mundo é aberto a partir do jogo; o OpenRage não cria um vazio"
 
 msgid "Table rows"
 msgstr "Linhas da tabela"
@@ -16511,6 +16541,9 @@ msgstr "é um array ou de um tipo cujo tamanho não é conhecido"
 msgid "a bone's name holds at least one character"
 msgstr "o nome de um osso contém pelo menos um caractere"
 
+msgid "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one"
+msgstr "um arquivo de cache, metadata.dat ou a grade de setores de áudio é aberto a partir do jogo; o OpenRage não cria um vazio"
+
 msgid "a bone's name ends at its first NUL, so it holds none"
 msgstr "o nome de um osso termina no primeiro NUL dele, então não contém nenhum"
 
@@ -17296,6 +17329,9 @@ msgstr "níveis sem codificação lidos, níveis codificados não lidos"
 
 msgid "a coded body not read, the levels above it read"
 msgstr "uma parte codificada não lida, os níveis acima dela lidos"
+
+msgid "a comparison is made from two files and shown, and is never a file of its own"
+msgstr "uma comparação é feita a partir de dois arquivos e mostrada, e nunca é um arquivo próprio"
 
 msgid "The levels read are not all of this texture: a body of it stored through the coder was not read, so nothing is said of the levels that body holds, and the texture is not called exact"
 msgstr "Os níveis lidos não são a textura inteira: uma parte dela armazenada pelo codificador não foi lida, então nada é dito sobre os níveis que essa parte contém, e a textura não é considerada exata"

@@ -644,6 +644,23 @@ fn a_project_closed_without_saving_writes_no_edit_and_one_closed_with_save_write
     );
 }
 
+#[test]
+fn a_typed_name_the_pack_cannot_keep_is_said() {
+    let _english = crate::i18n::pin("en");
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, _) = harbour(dir.path());
+    let pack = folder(&state);
+    // A folder where the pack's file is first written stops the write on every system.
+    std::fs::create_dir(pack.join(format!(".{}.new", or_maps::FILE))).unwrap();
+    select(&mut state, HARBOUR, PickKind::Entity(1));
+    state.rename_selected_entity_archetype("prop_crate_fresh");
+    let errors = said(&state, ToastType::Error);
+    assert!(
+        errors.iter().any(|e| e.contains(or_maps::FILE)),
+        "the pack did not keep the name and nothing said so: {errors:?}"
+    );
+}
+
 /// Move the entity 1 of `harbour` on disk to `x`, as something that is not this window does.
 fn moved_outside(pack: &Path, x: f32) {
     let operation = Operation::PlaceEntity {

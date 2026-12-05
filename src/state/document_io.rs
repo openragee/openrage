@@ -34,13 +34,13 @@ fn unhandled(kind: DocumentKind, what: &str) -> String {
 /// Why a `.fxc` has no write path, said once so the offer and the attempt say
 /// the same thing.
 const READ_ONLY_FXC: &str =
-    "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one";
+    tr_key!("a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one");
 
 /// Why a document of `kind` is never written, for the kinds that never are: what greys Save and Save as… over one.
 pub fn never_written(kind: DocumentKind) -> Option<&'static str> {
     match kind {
-        DocumentKind::Fxc => Some(READ_ONLY_FXC),
-        DocumentKind::Bik => Some(READ_ONLY_BIK),
+        DocumentKind::Fxc => Some(crate::i18n::tr(READ_ONLY_FXC)),
+        DocumentKind::Bik => Some(crate::i18n::tr(READ_ONLY_BIK)),
         DocumentKind::Rpf9 => Some(crate::i18n::tr(READ_ONLY_RPF9)),
         DocumentKind::Gta6AudioData => Some(crate::i18n::tr(READ_ONLY_GTA6_AUDIO_DATA)),
         DocumentKind::Gta6Script => Some(crate::i18n::tr(READ_ONLY_GTA6_SCRIPT)),
@@ -52,23 +52,24 @@ const READ_ONLY_GTA6_SCRIPT: &str =
     tr_key!("a GTA VI script holds compiled bytecode; OpenRage reads one and does not write one");
 
 const READ_ONLY_BIK: &str =
-    "a .bik is previewed and played; OpenRage writes no video, so it does not write one";
+    tr_key!("a .bik is previewed and played; OpenRage writes no video, so it does not write one");
 
 const NO_BLANK_GFX: &str =
-    "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one";
+    tr_key!("a .gfx is opened or imported from an SWF; OpenRage does not author an empty one");
 
 const NO_BLANK_MRF: &str =
-    "a .mrf is opened and saved as it was read; OpenRage does not author an empty one";
+    tr_key!("a .mrf is opened and saved as it was read; OpenRage does not author an empty one");
 
-const NO_BLANK_DDS: &str =
-    "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one";
+const NO_BLANK_DDS: &str = tr_key!(
+    "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+);
 
 const NO_BLANK_AWC: &str =
-    "an .awc is opened and its streams replaced; OpenRage does not author an empty one";
+    tr_key!("an .awc is opened and its streams replaced; OpenRage does not author an empty one");
 
 const NO_BLANK_WORLD_DAT: &str =
-    "a binary world .dat is opened from the game; OpenRage does not author an empty one";
-const READ_ONLY_HEX: &str = "a file no reader opens is shown as its bytes, read-only";
+    tr_key!("a binary world .dat is opened from the game; OpenRage does not author an empty one");
+const READ_ONLY_HEX: &str = tr_key!("a file no reader opens is shown as its bytes, read-only");
 const NO_BLANK_TTPF: &str = tr_key!(
     "a GTA VI texture pack is opened, its textures replaced and saved; OpenRage does not author an empty one"
 );
@@ -132,14 +133,15 @@ const GTA6_SAVE_FROM_FILE: &str = tr_key!(
     "a GTA VI save opens from a file that starts with JSAV or ASAV, and no blank one is made"
 );
 const NO_FILE_COMPARE: &str =
-    "a comparison is made from two files and shown, and is never a file of its own";
+    tr_key!("a comparison is made from two files and shown, and is never a file of its own");
 
 const NO_BLANK_DAT_TABLE: &str =
-    "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one";
+    tr_key!("a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one");
 const NO_BLANK_REL: &str =
-    "a .rel is opened and saved as it was read; OpenRage does not author an empty one";
-const NO_BLANK_NAME_TABLE: &str =
-    "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one";
+    tr_key!("a .rel is opened and saved as it was read; OpenRage does not author an empty one");
+const NO_BLANK_NAME_TABLE: &str = tr_key!(
+    "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+);
 
 pub(super) fn resource_image_for(
     kind: DocumentKind,
@@ -389,7 +391,7 @@ pub(super) fn parse_payload_with(
             bytes: data.to_vec(),
             banner: no_reader(path),
         })),
-        DocumentKind::Compare => Err(NO_FILE_COMPARE.to_string()),
+        DocumentKind::Compare => Err(crate::i18n::tr(NO_FILE_COMPARE).to_string()),
         DocumentKind::Ttpf => Err(crate::i18n::tr(TTPF_FROM_DISK).to_string()),
         DocumentKind::Rpf9 => Err(crate::i18n::tr(RPF9_FROM_DISK).to_string()),
         DocumentKind::Gta6Anim => stored_gta6_anim(data),
@@ -472,8 +474,8 @@ pub(super) fn serialize_payload(
         DocPayload::Ypdb(v) => v.to_bytes().map_err(|e| e.to_string()),
         // Read-only: the DXBC blobs in a `.fxc` are `fxc.exe`'s output, and
         // `or-shader-tool` bakes rather than rewrites them.
-        DocPayload::Fxc(_) => Err(READ_ONLY_FXC.to_string()),
-        DocPayload::Bik(_) => Err(READ_ONLY_BIK.to_string()),
+        DocPayload::Fxc(_) => Err(crate::i18n::tr(READ_ONLY_FXC).to_string()),
+        DocPayload::Bik(_) => Err(crate::i18n::tr(READ_ONLY_BIK).to_string()),
         DocPayload::Awc(awc) => awc.to_bytes(),
         DocPayload::HeightMap(map) => map.to_bytes().map_err(|e| e.to_string()),
         DocPayload::DistantLights(lights) => lights.to_bytes().map_err(|e| e.to_string()),
@@ -495,7 +497,7 @@ pub(super) fn serialize_payload(
             super::rpf9_scan::rpf9_table::keys(&m.rpf9).ok()
         })
         .map_err(|e| format!("meta serialize: {e}")),
-        DocPayload::Hex(_) => Err(READ_ONLY_HEX.to_string()),
+        DocPayload::Hex(_) => Err(crate::i18n::tr(READ_ONLY_HEX).to_string()),
         DocPayload::Ttpf(ttpf) => ttpf.save(),
         DocPayload::Rpf9(_) => Err(crate::i18n::tr(READ_ONLY_RPF9).to_string()),
         // An edited resource no scan holds, as an audio stream's, saves as the loose resource it is.
@@ -511,7 +513,7 @@ pub(super) fn serialize_payload(
         DocPayload::Gta6Expressions(_) => Err(crate::i18n::tr(EXPRESSIONS_FROM_SCAN).to_string()),
         DocPayload::Gta6Save(save) => save.to_bytes(),
         DocPayload::Gta6Script(_) => Err(crate::i18n::tr(READ_ONLY_GTA6_SCRIPT).to_string()),
-        DocPayload::Compare(_) => Err(NO_FILE_COMPARE.to_string()),
+        DocPayload::Compare(_) => Err(crate::i18n::tr(NO_FILE_COMPARE).to_string()),
         other => Err(unhandled(other.kind(), "writer")),
     }
 }
@@ -747,21 +749,21 @@ fn author_blank(kind: DocumentKind) -> Result<Vec<u8>, String> {
         DocumentKind::Ypdb => PoseMatcherDatabase::default()
             .to_bytes()
             .map_err(|e| e.to_string()),
-        DocumentKind::Fxc => Err(READ_ONLY_FXC.to_string()),
-        DocumentKind::Bik => Err(READ_ONLY_BIK.to_string()),
-        DocumentKind::Awc => Err(NO_BLANK_AWC.to_string()),
+        DocumentKind::Fxc => Err(crate::i18n::tr(READ_ONLY_FXC).to_string()),
+        DocumentKind::Bik => Err(crate::i18n::tr(READ_ONLY_BIK).to_string()),
+        DocumentKind::Awc => Err(crate::i18n::tr(NO_BLANK_AWC).to_string()),
         DocumentKind::HeightMap
         | DocumentKind::DistantLights
         | DocumentKind::WaterMap
         | DocumentKind::WorldBlanket
-        | DocumentKind::NavPrecalc => Err(NO_BLANK_WORLD_DAT.to_string()),
-        DocumentKind::DatTable => Err(NO_BLANK_DAT_TABLE.to_string()),
-        DocumentKind::Rel => Err(NO_BLANK_REL.to_string()),
-        DocumentKind::NameTable => Err(NO_BLANK_NAME_TABLE.to_string()),
-        DocumentKind::Gfx => Err(NO_BLANK_GFX.to_string()),
-        DocumentKind::MoveNetwork => Err(NO_BLANK_MRF.to_string()),
-        DocumentKind::Dds => Err(NO_BLANK_DDS.to_string()),
-        DocumentKind::Hex => Err(READ_ONLY_HEX.to_string()),
+        | DocumentKind::NavPrecalc => Err(crate::i18n::tr(NO_BLANK_WORLD_DAT).to_string()),
+        DocumentKind::DatTable => Err(crate::i18n::tr(NO_BLANK_DAT_TABLE).to_string()),
+        DocumentKind::Rel => Err(crate::i18n::tr(NO_BLANK_REL).to_string()),
+        DocumentKind::NameTable => Err(crate::i18n::tr(NO_BLANK_NAME_TABLE).to_string()),
+        DocumentKind::Gfx => Err(crate::i18n::tr(NO_BLANK_GFX).to_string()),
+        DocumentKind::MoveNetwork => Err(crate::i18n::tr(NO_BLANK_MRF).to_string()),
+        DocumentKind::Dds => Err(crate::i18n::tr(NO_BLANK_DDS).to_string()),
+        DocumentKind::Hex => Err(crate::i18n::tr(READ_ONLY_HEX).to_string()),
         DocumentKind::Ttpf => Err(crate::i18n::tr(NO_BLANK_TTPF).to_string()),
         DocumentKind::Rpf9 => Err(crate::i18n::tr(READ_ONLY_RPF9).to_string()),
         DocumentKind::Gta6Anim => Err(crate::i18n::tr(READ_ONLY_GTA6_ANIM).to_string()),
@@ -771,7 +773,7 @@ fn author_blank(kind: DocumentKind) -> Result<Vec<u8>, String> {
         DocumentKind::Gta6Expressions => Err(crate::i18n::tr(EXPRESSIONS_FROM_SCAN).to_string()),
         DocumentKind::Gta6Save => Err(crate::i18n::tr(GTA6_SAVE_FROM_FILE).to_string()),
         DocumentKind::Gta6Script => Err(crate::i18n::tr(READ_ONLY_GTA6_SCRIPT).to_string()),
-        DocumentKind::Compare => Err(NO_FILE_COMPARE.to_string()),
+        DocumentKind::Compare => Err(crate::i18n::tr(NO_FILE_COMPARE).to_string()),
         DocumentKind::Rpf => RpfBuilder::default().to_bytes().map_err(|e| e.to_string()),
         DocumentKind::GameRoot => {
             Err("GameRoot documents have no on-disk byte form; cannot embed in an RPF".to_string())

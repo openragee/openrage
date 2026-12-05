@@ -112,7 +112,9 @@ fn rows(
         });
     }
     if let Some(path) = remove {
-        let _ = state.state_file_type(&path, None);
+        if let Err(why) = state.state_file_type(&path, None) {
+            state.show_error_toast(why);
+        }
     }
 
     let mut stated_now = false;

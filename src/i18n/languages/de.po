@@ -11074,6 +11074,27 @@ msgstr "`{typed}` liegt nicht in `{root}`"
 msgid "`{typed}` is on disk, and this has no file there"
 msgstr "`{typed}` ist auf dem Datenträger vorhanden, und dies hat dort keine Datei"
 
+msgid "a .bik is previewed and played; OpenRage writes no video, so it does not write one"
+msgstr "eine .bik wird in der Vorschau gezeigt und abgespielt; OpenRage schreibt kein Video und daher keine .bik"
+
+msgid "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+msgstr "eine .dds wird geöffnet und ihre Pixel werden aus einem Bild ersetzt; OpenRage erstellt keine leere"
+
+msgid "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one"
+msgstr "eine .fxc enthält kompilierten Shader-Bytecode; OpenRage liest eine und schreibt keine"
+
+msgid "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one"
+msgstr "eine .gfx wird geöffnet oder aus einer SWF importiert; OpenRage erstellt keine leere"
+
+msgid "a .mrf is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr "eine .mrf wird geöffnet und so gespeichert, wie sie gelesen wurde; OpenRage erstellt keine leere"
+
+msgid "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+msgstr "eine .nametable benennt, was ihre .dat enthält; OpenRage öffnet eine und erstellt keine leere"
+
+msgid "a .rel is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr "eine .rel wird geöffnet und so gespeichert, wie sie gelesen wurde; OpenRage erstellt keine leere"
+
 msgid "a clip"
 msgstr "ein Clip"
 
@@ -11088,6 +11109,9 @@ msgstr "die Ereignisse einer Zwischensequenz werden in ihrer Metadatenansicht be
 
 msgid "a drawable"
 msgstr "ein Drawable"
+
+msgid "a file no reader opens is shown as its bytes, read-only"
+msgstr "eine Datei, die kein Leser öffnet, wird als ihre Bytes gezeigt, schreibgeschützt"
 
 msgid "a file the game already has, by its name"
 msgstr "eine Datei, die das Spiel bereits hat, nach ihrem Namen"
@@ -11154,6 +11178,9 @@ msgstr "alle zurückgelesen"
 
 msgid "alternate model"
 msgstr "alternatives Modell"
+
+msgid "an .awc is opened and its streams replaced; OpenRage does not author an empty one"
+msgstr "eine .awc wird geöffnet und ihre Streams werden ersetzt; OpenRage erstellt keine leere"
 
 msgid "an OIV package"
 msgstr "ein OIV-Paket"
@@ -13354,6 +13381,9 @@ msgstr "ein GTA VI-Texturpack wird geöffnet, seine Texturen werden ersetzt und 
 
 msgid "a GTA VI texture pack opens from its own file, which is read a texture at a time"
 msgstr "ein GTA VI-Texturpack wird aus seiner eigenen Datei geöffnet, die texturweise gelesen wird"
+
+msgid "a binary world .dat is opened from the game; OpenRage does not author an empty one"
+msgstr "eine binäre Welt-.dat wird aus dem Spiel geöffnet; OpenRage erstellt keine leere"
 
 msgid "Table rows"
 msgstr "Tabellenzeilen"
@@ -16511,6 +16541,9 @@ msgstr "es ist ein Array oder von einem Typ, dessen Größe nicht bekannt ist"
 msgid "a bone's name holds at least one character"
 msgstr "der Name eines Knochens enthält mindestens ein Zeichen"
 
+msgid "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one"
+msgstr "eine Cache-Datei, metadata.dat oder das Audio-Sektorraster wird aus dem Spiel geöffnet; OpenRage erstellt keine leere"
+
 msgid "a bone's name ends at its first NUL, so it holds none"
 msgstr "der Name eines Knochens endet an seinem ersten NUL, daher enthält er keines"
 
@@ -17296,6 +17329,9 @@ msgstr "uncodierte Stufen gelesen, codierte Stufen nicht gelesen"
 
 msgid "a coded body not read, the levels above it read"
 msgstr "ein codierter Teil nicht gelesen, die Stufen darüber gelesen"
+
+msgid "a comparison is made from two files and shown, and is never a file of its own"
+msgstr "ein Vergleich wird aus zwei Dateien erstellt und gezeigt und ist nie eine eigene Datei"
 
 msgid "The levels read are not all of this texture: a body of it stored through the coder was not read, so nothing is said of the levels that body holds, and the texture is not called exact"
 msgstr "Die gelesenen Stufen sind nicht die ganze Textur: Ein über den Coder gespeicherter Teil von ihr wurde nicht gelesen, daher wird über die Stufen, die dieser Teil enthält, nichts ausgesagt, und die Textur gilt nicht als exakt"

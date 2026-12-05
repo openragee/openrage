@@ -101,13 +101,23 @@ pub(super) fn join(project: &Path, loaded: &mut LoadedProject) {
     let file = private_dir(project).join(FILE);
     // ⚠ The file used to be one for the folder, whatever project files it held: the first project file read here takes it, and a second is not given the first's documents.
     let older = folder.join(PRIVATE_DIR).join(FILE);
+    let mut read_from = file.as_path();
     if !file.exists() && older.is_file() {
-        if let Some(parent) = file.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        let moved = (file.parent())
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::rename(&older, &file));
+        // The move is tried again on the next open; this one reads the file where it is.
+        if let Err(error) = moved {
+            tracing::warn!(
+                from = %older.display(),
+                to = %file.display(),
+                %error,
+                "the machine file was not moved"
+            );
+            read_from = older.as_path();
         }
-        let _ = std::fs::rename(&older, &file);
     }
-    let Ok(bytes) = std::fs::read(&file) else {
+    let Ok(bytes) = std::fs::read(read_from) else {
         return;
     };
     let Ok(Value::Object(top)) = serde_json::from_slice::<Value>(&bytes) else {

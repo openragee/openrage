@@ -232,7 +232,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
         named_choice(&shown.response, tr!("Kind of the build"), &build.kind.words());
         if kind != build.kind {
             let what = tr!("The build {name} is now a {kind}", name = build.name, kind = kind.words());
-            let _ = state.edit_build(id, what, |o| o.kind = kind);
+            if let Err(why) = state.edit_build(id, what, |o| o.kind = kind) {
+                state.show_error_toast(why);
+            }
         }
         let mut target = build.target;
         ui.label(tr!("Edition"));
@@ -251,7 +253,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
         );
         if target != build.target {
             let what = tr!("The build {name} ships {edition}", name = build.name, edition = edition_words(target));
-            let _ = state.edit_build(id, what, |o| o.target = target);
+            if let Err(why) = state.edit_build(id, what, |o| o.target = target) {
+                state.show_error_toast(why);
+            }
         }
     });
 
@@ -280,7 +284,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
                 name = build.name
             )
         };
-        let _ = state.edit_build(id, what, |o| o.split = split);
+        if let Err(why) = state.edit_build(id, what, |o| o.split = split) {
+            state.show_error_toast(why);
+        }
     }
 
     ceilings(ui, state, &build);
@@ -305,7 +311,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
             ship = ship,
             name = build.name
         );
-        let _ = state.edit_build(id, what, |o| o.ship_unchanged = ship);
+        if let Err(why) = state.edit_build(id, what, |o| o.ship_unchanged = ship) {
+            state.show_error_toast(why);
+        }
     }
 
     super::build_options::draw(ui, state, &build);
@@ -393,7 +401,9 @@ fn ceilings(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
                     name = build.name,
                     limit = shown(new)
                 );
-                let _ = state.edit_build_live(id, "files", what, |o| o.max_files = new);
+                if let Err(why) = state.edit_build_live(id, "files", what, |o| o.max_files = new) {
+                    state.show_error_toast(why);
+                }
             }
             if let Some(new) = size_row(ui, tr!("Size"), build.max_bytes, bytes, &mut busy) {
                 let what = tr!(
@@ -401,7 +411,9 @@ fn ceilings(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
                     name = build.name,
                     limit = shown(new)
                 );
-                let _ = state.edit_build_live(id, "bytes", what, |o| o.max_bytes = new);
+                if let Err(why) = state.edit_build_live(id, "bytes", what, |o| o.max_bytes = new) {
+                    state.show_error_toast(why);
+                }
             }
             for (name, used) in figures {
                 let words = figure_words(&name);
@@ -419,14 +431,16 @@ fn ceilings(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
                         limit = shown(new),
                         words = words
                     );
-                    let _ = state.edit_build_live(id, &name, what, |o| match new {
+                    if let Err(why) = state.edit_build_live(id, &name, what, |o| match new {
                         Some(max) => {
                             o.limits.insert(name.clone(), max);
                         }
                         None => {
                             o.limits.remove(&name);
                         }
-                    });
+                    }) {
+                        state.show_error_toast(why);
+                    }
                 }
             }
         });

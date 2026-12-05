@@ -399,6 +399,7 @@ pub fn encode(project: &ProjectFile, project_path: &Path) -> serde_json::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use or_project::snapshot::PRIVATE_DIR;
     use serde_json::json;
 
     #[test]
@@ -441,6 +442,29 @@ mod tests {
         assert_eq!(written["camera_per_document"], json!(true));
         assert_eq!(written["documents"][0]["camera"], json!({ "yaw": 0.5 }));
         assert_eq!(written["documents"][0]["path"], json!("a.ydr"));
+    }
+
+    #[test]
+    fn an_older_machine_file_that_cannot_move_is_read_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let file = dir.path().join("p.openrage-proj");
+        let text = json!({ "schema": PROJECT_SCHEMA, "documents": [] });
+        std::fs::write(&file, text.to_string()).unwrap();
+        let outside = elsewhere.path().join("hat.ydd");
+        let older = dir.path().join(PRIVATE_DIR).join("machine.json");
+        std::fs::create_dir_all(older.parent().unwrap()).unwrap();
+        let kept = json!({ "documents": [{ "path": outside.to_string_lossy() }] });
+        std::fs::write(&older, kept.to_string()).unwrap();
+        // A file where the project's own folder goes stops the move.
+        std::fs::write(dir.path().join(PRIVATE_DIR).join("projects"), b"").unwrap();
+
+        let loaded = load_project(&file).unwrap();
+        assert!(
+            loaded.project.documents.iter().any(|d| d.path == outside),
+            "the documents kept apart were not joined"
+        );
+        assert!(older.is_file(), "the move is tried again on the next open");
     }
 
     #[test]

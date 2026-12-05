@@ -11101,6 +11101,27 @@ msgstr "`{typed}`は`{root}`内にありません"
 msgid "`{typed}` is on disk, and this has no file there"
 msgstr "`{typed}`はディスク上にありますが、ここにはその場所にファイルがありません"
 
+msgid "a .bik is previewed and played; OpenRage writes no video, so it does not write one"
+msgstr ".bikはプレビューと再生ができます。OpenRageは動画を書き込まないため、.bikも書き込みません"
+
+msgid "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+msgstr ".ddsは開いて、画像からピクセルを置き換えます。OpenRageは空の.ddsを新規作成しません"
+
+msgid "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one"
+msgstr ".fxcにはコンパイル済みのシェーダーバイトコードが含まれています。OpenRageは読み取りますが、書き込みは行いません"
+
+msgid "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one"
+msgstr ".gfxは開くか、SWFから取り込みます。OpenRageは空の.gfxを新規作成しません"
+
+msgid "a .mrf is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr ".mrfは開いて、読み取ったとおりに保存します。OpenRageは空の.mrfを新規作成しません"
+
+msgid "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+msgstr ".nametableは対応する.datの中身に名前を付けます。OpenRageは開くことはできますが、空のものを新規作成しません"
+
+msgid "a .rel is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr ".relは開いて、読み取ったとおりに保存します。OpenRageは空の.relを新規作成しません"
+
 msgid "a clip"
 msgstr "クリップ"
 
@@ -11115,6 +11136,9 @@ msgstr "カットシーンのイベントはメタデータビューで編集し
 
 msgid "a drawable"
 msgstr "ドローアブル"
+
+msgid "a file no reader opens is shown as its bytes, read-only"
+msgstr "どのリーダーも開けないファイルは、バイト列として読み取り専用で表示されます"
 
 msgid "a file the game already has, by its name"
 msgstr "ゲームにすでにあるファイル (名前で指定)"
@@ -11181,6 +11205,9 @@ msgstr "すべて読み戻し済み"
 
 msgid "alternate model"
 msgstr "代替モデル"
+
+msgid "an .awc is opened and its streams replaced; OpenRage does not author an empty one"
+msgstr ".awcは開いて、ストリームを置き換えます。OpenRageは空の.awcを新規作成しません"
 
 msgid "an OIV package"
 msgstr "OIVパッケージ"
@@ -13306,6 +13333,9 @@ msgstr "GTA VIのテクスチャパックを開き、テクスチャを置き換
 
 msgid "a GTA VI texture pack opens from its own file, which is read a texture at a time"
 msgstr "GTA VIのテクスチャパックは専用のファイルから開き、テクスチャを1つずつ読み取ります"
+
+msgid "a binary world .dat is opened from the game; OpenRage does not author an empty one"
+msgstr "ワールドのバイナリ.datはゲームから開きます。OpenRageは空の.datを新規作成しません"
 
 msgid "Table rows"
 msgstr "テーブルの行"
@@ -16511,6 +16541,9 @@ msgstr "配列であるか、サイズが不明な型である"
 msgid "a bone's name holds at least one character"
 msgstr "ボーンの名前は1文字以上を含む"
 
+msgid "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one"
+msgstr "キャッシュファイル、metadata.dat、オーディオセクターグリッドはゲームから開きます。OpenRageは空のものを新規作成しません"
+
 msgid "a bone's name ends at its first NUL, so it holds none"
 msgstr "ボーンの名前は最初のNULで終わるため、文字を含まない"
 
@@ -17296,6 +17329,9 @@ msgstr "非符号化レベルは読み取り済み、符号化レベルは未読
 
 msgid "a coded body not read, the levels above it read"
 msgstr "符号化された部分の1つは未読み取り、それより上のレベルは読み取り済み"
+
+msgid "a comparison is made from two files and shown, and is never a file of its own"
+msgstr "比較は2つのファイルから作って表示するもので、それ自体がファイルになることはありません"
 
 msgid "The levels read are not all of this texture: a body of it stored through the coder was not read, so nothing is said of the levels that body holds, and the texture is not called exact"
 msgstr "読み取ったレベルはこのテクスチャのすべてではありません：コーダーを通して保存された部分の1つが読み取られていないため、その部分が保持するレベルについては何も示されず、このテクスチャは正確とは表示されません"

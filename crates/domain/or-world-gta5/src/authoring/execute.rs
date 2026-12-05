@@ -843,7 +843,7 @@ fn set_int(inst: &mut MetaInstance, key: u32, value: i64) {
     }
 }
 
-fn set_hash(inst: &mut MetaInstance, key: u32, hash: u32) {
+pub(super) fn set_hash(inst: &mut MetaInstance, key: u32, hash: u32) {
     match field::get_mut(inst, key) {
         Some(Value::Hash(h)) => {
             h.hash = hash;

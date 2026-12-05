@@ -100,6 +100,9 @@ fn patch_iat_entry(
         return Ok((slot.wrapping_sub(base), source));
     }
     keep.store(current, Ordering::Release);
+    // SAFETY: slot is the import entry find_iat_slot found by name, or the measured RVA used only
+    // when measured; read_usize proved it committed and nonzero, and the original is stored above
+    // before the switch. Nothing checks which function the slot holds.
     unsafe { mem::patch_pointer(slot, replacement) }?;
     Ok((slot.wrapping_sub(base), source))
 }
@@ -252,8 +255,13 @@ fn hook_dstorage_factory(factory: *mut c_void) -> bool {
         .compare_exchange(0, current, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
+        // SAFETY: slot is OpenFile (+0x20) of a vtable just read nonzero and holds a nonzero entry.
+        // Trap: the CAS failed, so an original from an earlier factory is already stored and
+        // nothing compares current with it; this assumes every factory shares one OpenFile.
         return unsafe { mem::patch_pointer(slot, ours) }.is_ok();
     }
+    // SAFETY: slot is OpenFile (+0x20) of a vtable just read nonzero, holding a nonzero entry, and
+    // the CAS above stored that entry as the original first.
     match unsafe { mem::patch_pointer(slot, ours) } {
         Ok(_) => {
             log::line(&format!(
@@ -283,8 +291,12 @@ fn decode_wide_path(ptr: *const u16) -> Option<String> {
     }
     let mut len = 0usize;
     while len < MAX_WIDE_PATH_UNITS {
+        // SAFETY: ptr is non-null and every caller passes a NUL-terminated buffer (a hooked API's
+        // path argument, or a test's own Vec); the loop stops at the first NUL and at
+        // MAX_WIDE_PATH_UNITS, so no read passes either.
         let unit = unsafe { ptr.add(len).read() };
         if unit == 0 {
+            // SAFETY: the len units before the NUL were just read one by one from ptr.
             let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
             return String::from_utf16(slice).ok();
         }
@@ -313,6 +325,8 @@ fn redirect_ansi_path(path: *const c_char, vfs: &VfsIndex) -> Option<CString> {
     if !vfs.has_disk_files() || path.is_null() {
         return None;
     }
+    // SAFETY: path is non-null and every caller passes a NUL-terminated buffer (a hooked API's path
+    // argument, or a test's own Vec); CStr reads up to the first NUL.
     let raw = unsafe { CStr::from_ptr(path) }.to_str().ok()?;
     let parsed = parse_game_file_path(raw, &vfs.game_dir)?;
     let target = vfs.resolve_disk_file(&parsed.relative)?;
@@ -330,10 +344,15 @@ unsafe extern "system" fn our_create_file_w(
     h_template_file: *mut c_void,
 ) -> *mut c_void {
     let original = ORIGINAL_CREATE_FILE_W.load(Ordering::Acquire);
+    // SAFETY: the static holds the nonzero original, stored before this hook was reachable, from
+    // the slot named for CreateFileW; nothing checks that slot's function, so a measured-RVA slot
+    // is trusted to hold CreateFileW.
     let original: CreateFileWFn = unsafe { std::mem::transmute(original) };
     if should_redirect_create_file(dw_desired_access, dw_creation_disposition) {
         if let Some(vfs) = active_vfs() {
             if let Some((wide, rel, mod_id)) = redirect_wide_path(lp_file_name, &vfs) {
+                // SAFETY: wide is a NUL-terminated buffer this frame owns; the other arguments are
+                // the caller's, forwarded.
                 let handle = unsafe {
                     original(
                         wide.as_ptr(),
@@ -361,6 +380,7 @@ unsafe extern "system" fn our_create_file_w(
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe {
         original(
             lp_file_name,
@@ -376,15 +396,21 @@ unsafe extern "system" fn our_create_file_w(
 
 unsafe extern "system" fn our_get_file_attributes_w(lp_file_name: *const u16) -> u32 {
     let original = ORIGINAL_GET_FILE_ATTRS_W.load(Ordering::Acquire);
+    // SAFETY: the static holds the nonzero original, stored before this hook was reachable, from
+    // the slot named for GetFileAttributesW; nothing checks that slot's function, so a measured-RVA
+    // slot is trusted to hold GetFileAttributesW.
     let original: GetFileAttributesWFn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((wide, _, _)) = redirect_wide_path(lp_file_name, &vfs) {
+            // SAFETY: wide is a NUL-terminated buffer this frame owns; the other arguments are the
+            // caller's, forwarded.
             let attrs = unsafe { original(wide.as_ptr()) };
             if attrs != u32::MAX {
                 return attrs;
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(lp_file_name) }
 }
 
@@ -394,29 +420,40 @@ unsafe extern "system" fn our_get_file_attributes_ex_w(
     lp_file_information: *mut c_void,
 ) -> i32 {
     let original = ORIGINAL_GET_FILE_ATTRS_EX_W.load(Ordering::Acquire);
+    // SAFETY: the static holds the nonzero original, stored before this hook was reachable, from
+    // the slot named for GetFileAttributesExW; nothing checks that slot's function, so a
+    // measured-RVA slot is trusted to hold GetFileAttributesExW.
     let original: GetFileAttributesExWFn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((wide, _, _)) = redirect_wide_path(lp_file_name, &vfs) {
+            // SAFETY: wide is a NUL-terminated buffer this frame owns; the other arguments are the
+            // caller's, forwarded.
             let ok = unsafe { original(wide.as_ptr(), f_info_level_id, lp_file_information) };
             if ok != 0 {
                 return ok;
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(lp_file_name, f_info_level_id, lp_file_information) }
 }
 
 unsafe extern "system" fn our_get_file_attributes_a(lp_file_name: *const c_char) -> u32 {
     let original = ORIGINAL_GET_FILE_ATTRS_A.load(Ordering::Acquire);
+    // SAFETY: the static holds the nonzero original, stored before this hook was reachable, from
+    // the slot named for GetFileAttributesA; nothing checks that slot's function, so a measured-RVA
+    // slot is trusted to hold GetFileAttributesA.
     let original: GetFileAttributesAFn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some(redir) = redirect_ansi_path(lp_file_name, &vfs) {
+            // SAFETY: redir is a NUL-terminated CString this frame owns.
             let attrs = unsafe { original(redir.as_ptr()) };
             if attrs != u32::MAX {
                 return attrs;
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(lp_file_name) }
 }
 
@@ -425,9 +462,14 @@ unsafe extern "system" fn our_dstorage_get_factory(
     ppv: *mut *mut c_void,
 ) -> i32 {
     let original = ORIGINAL_DSTORAGE_GET_FACTORY.load(Ordering::Acquire);
+    // SAFETY: the static holds the nonzero original, stored before this hook was reachable, from
+    // the slot named for DStorageGetFactory; nothing checks that slot's function, so a measured-RVA
+    // slot is trusted to hold DStorageGetFactory.
     let original: DStorageGetFactoryFn = unsafe { std::mem::transmute(original) };
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     let hr = unsafe { original(riid, ppv) };
     if hr >= 0 && !ppv.is_null() {
+        // SAFETY: *ppv is read only after the original succeeded (hr >= 0) and ppv is non-null.
         let factory = unsafe { *ppv };
         hook_dstorage_factory(factory);
     }
@@ -441,9 +483,14 @@ unsafe extern "system" fn our_dstorage_open_file(
     ppv: *mut *mut c_void,
 ) -> i32 {
     let original = ORIGINAL_DSTORAGE_OPEN_FILE.load(Ordering::Acquire);
+    // SAFETY: the static holds the nonzero OpenFile entry the CAS in hook_dstorage_factory stored
+    // before it patched the slot that reaches this hook (with the shared-OpenFile trap noted
+    // there).
     let original: DStorageOpenFileFn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((wide, rel, mod_id)) = redirect_wide_path(path, &vfs) {
+            // SAFETY: wide is a NUL-terminated buffer this frame owns; the other arguments are the
+            // caller's, forwarded.
             let hr = unsafe { original(this, wide.as_ptr(), riid, ppv) };
             if hr >= 0 {
                 log::line(&format!("SERVE_DS {rel} (mod={mod_id})"));
@@ -460,6 +507,7 @@ unsafe extern "system" fn our_dstorage_open_file(
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, path, riid, ppv) }
 }
 

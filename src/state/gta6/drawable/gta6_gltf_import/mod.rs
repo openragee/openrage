@@ -164,7 +164,10 @@ impl Gta6Import {
 }
 
 /// The body at `offset` of `archive` read again, as sections, and its role.
-fn body(archive: &Path, offset: u64) -> Result<(Rpf9Sections, Rpf9Role), String> {
+pub(in crate::state) fn body(
+    archive: &Path,
+    offset: u64,
+) -> Result<(Rpf9Sections, Rpf9Role), String> {
     let file = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let (find, bytes) = read_rpf9_body(&file, offset, BODY_LIMIT).map_err(|e| e.to_string())?;
     let sections = Rpf9Sections::of(&find, &bytes).ok_or_else(|| {
@@ -204,7 +207,7 @@ fn how(code: Option<u32>, choice: Choice) -> or_gta6_interchange::model::ModelRe
     }
 }
 
-fn only_a_drawable() -> String {
+pub(in crate::state) fn only_a_drawable() -> String {
     tr!("Only a GTA VI drawable, fragment or dictionary entry takes its geometry from a glTF.")
         .to_string()
 }

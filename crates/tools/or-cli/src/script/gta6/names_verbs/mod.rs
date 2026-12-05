@@ -307,7 +307,7 @@ fn names_rank(asked: &Asked) -> Result<String, String> {
         let mut names = supplied.names;
         let (read, refused) = programs(&asked.compiled);
         for (_, program) in &read {
-            super::bind(&mut names, program);
+            names.bind(program);
         }
         let programs: Vec<Program> = read.into_iter().map(|(_, p)| p).collect();
         let options = or_gta6_script::Options::default();

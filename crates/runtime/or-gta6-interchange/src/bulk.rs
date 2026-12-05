@@ -877,9 +877,8 @@ fn resource_converted(
     }
 }
 
-/// Each drawable of a dictionary by the stem its files take: its name to the first dot, kept to
-/// the characters every file system takes, its code after a name another member took.
-fn member_stems(members: &[(u32, String)]) -> Vec<(u32, String)> {
+/// Each drawable of a dictionary by the stem its files take, its code after a taken name.
+pub fn member_stems(members: &[(u32, String)]) -> Vec<(u32, String)> {
     let mut taken = HashSet::new();
     (members.iter())
         .map(|(code, name)| {
@@ -990,9 +989,8 @@ fn text_json(table: &TextTable) -> serde_json::Value {
     serde_json::Value::Object(texts)
 }
 
-/// The path under the folder of `entry` of kind `kind`: its name, or with none `hash_`, its hash
-/// and its kind as an extension.
-fn entry_name(entry: &Gta6Entry, kind: &str) -> String {
+/// The path under the folder of `entry` of kind `kind`: its name, or with none its hash.
+pub fn entry_name(entry: &Gta6Entry, kind: &str) -> String {
     match entry.name {
         Some(_) => safe_out_name(entry),
         None => format!("hash_{:016x}.{}", entry.name64, kind_extension(kind)),
@@ -1000,7 +998,7 @@ fn entry_name(entry: &Gta6Entry, kind: &str) -> String {
 }
 
 /// `path` with `#` and `index` after its last part's stem, before its extension.
-fn numbered(path: &str, index: u32) -> String {
+pub fn numbered(path: &str, index: u32) -> String {
     let leaf = path.rfind('/').map_or(0, |at| at + 1);
     match path[leaf..].rfind('.') {
         Some(dot) if dot > 0 => {

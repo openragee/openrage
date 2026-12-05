@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use super::ir::{Callee, FunctionKey, TypeKey};
 use super::listing::{Declarations, Target};
-use super::program::EntryRow;
+use super::program::{EntryRow, Program};
 use or_io::gta5::script::natives::{NativeDb, NativeName};
 use or_io::gta6::hash::literal_hash64 as murmur_low;
 use or_io::hash::literal_string_hash;
@@ -460,6 +460,22 @@ impl Names {
             }
         }
         named
+    }
+
+    /// Names each field and method record of `program` that a list names by the hash the record holds, and each entry function a list's text proves.
+    pub fn bind(&mut self, program: &Program) {
+        for ty in &program.types {
+            for field in &ty.fields {
+                self.bind_field(field.name, TypeKey(ty.name), field.offset);
+            }
+        }
+        for method in &program.methods {
+            let owner = program.types.get(method.owner as usize);
+            if let (Some(owner), Some(slot)) = (owner, method.slot) {
+                self.bind_method(method.name, TypeKey(owner.name), slot);
+            }
+        }
+        self.bind_entries(program.program, &program.entries);
     }
 
     /// Names the program of 32-bit hash `program` as its file of 64-bit hash `file` is named, where that name's own 32-bit hash is `program`; `false` where no name has both hashes or the program has another name.

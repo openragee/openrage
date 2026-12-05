@@ -6,7 +6,7 @@
 use std::fmt;
 
 use crate::container::paging::{PgPointerFixup, ResourceHeap};
-use crate::desc::value::ScalarValue;
+use crate::desc::value::{repr_name, ScalarValue};
 use crate::desc::{
     CountSource, FieldRepr, Pack, PackField, PackType, Plans, Pointee, Record, RecordRef,
     RecordRun, Value, AT_ARRAY_SIZE, POINTER_SIZE,
@@ -1994,22 +1994,6 @@ impl BlobHeap for Writer<'_, '_> {
                 found: shape_of(other),
             }),
         }
-    }
-}
-
-fn repr_name(repr: &FieldRepr) -> &'static str {
-    match repr {
-        FieldRepr::Scalar(_) => "a scalar",
-        FieldRepr::ScalarArray { .. } => "a fixed run of scalars",
-        FieldRepr::Enum { .. } => "an enum",
-        FieldRepr::Inline { .. } => "an embedded struct",
-        FieldRepr::InlineArray { .. } => "a fixed run of embedded structs",
-        FieldRepr::Padding { .. } => "padding",
-        FieldRepr::Opaque { .. } => "an undescribed region",
-        FieldRepr::Ptr(_) => "a pointer",
-        FieldRepr::AtArray(_) => "an atArray header",
-        FieldRepr::PtrSlots { .. } => "a fixed run of pointer slots",
-        FieldRepr::Trailing { .. } => "a run trailing the struct",
     }
 }
 

@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use or_io::gta6::hash::name_hash64;
 use or_io::gta6::ttpf::TexturePack;
 use or_io::gta6::ttpf_author::{bcpack_kind, replace_from_image, Replace};
 
@@ -15,18 +14,6 @@ const USAGE: &str = "usage: texture replace <dict.ttpf> <name|#index|hash_KEY> <
 /// Said after every write.
 const STRUCTURAL: &str = "The new pack is a structural result written to a new file: no game has \
                           been seen to load it.";
-
-/// The texture `#N`, `hash_<key>` or a name hashing to its key names.
-fn index_of(pack: &TexturePack, texture: &str) -> Option<usize> {
-    if let Some(index) = texture.strip_prefix('#') {
-        return index.parse().ok().filter(|&i| i < pack.entries.len());
-    }
-    let key = match texture.strip_prefix("hash_") {
-        Some(hex) => u64::from_str_radix(hex, 16).ok()?,
-        None => name_hash64(texture.as_bytes()),
-    };
-    (pack.entries.iter()).position(|e| e.on_disk && e.key == key)
-}
 
 fn same(a: &Path, b: &Path) -> bool {
     std::fs::canonicalize(a).ok() == std::fs::canonicalize(b).ok()
@@ -65,7 +52,7 @@ fn replace(args: &[String]) -> Result<(), String> {
     }
     // The coder's tables the user supplied, which BC6H and BC7 are coded again through.
     let mut pack = crate::ttpf::open(&input)?;
-    let index = index_of(&pack, name)
+    let index = crate::ttpf::index_of(&pack, name)
         .ok_or_else(|| format!("no texture '{name}' in {}", input.display()))?;
     let coded = bcpack_kind(&pack, index);
     let srgb = pack.entries[index].format().is_some_and(|f| f.is_srgb());

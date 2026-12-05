@@ -136,6 +136,22 @@ pub enum PatchRefusal {
     Stopped { entry: u32 },
 }
 
+impl PatchRefusal {
+    /// The bytes the shortest stream, or the body itself, runs past its row, where that is the refusal.
+    pub fn over(&self) -> Option<u64> {
+        match self {
+            Self::ChunkDoesNotFit {
+                deflated,
+                optimal,
+                ceiling,
+                ..
+            } => Some((*deflated).min(*optimal).saturating_sub(*ceiling as usize) as u64),
+            Self::Length { got, want, .. } if got > want => Some(got - want),
+            _ => None,
+        }
+    }
+}
+
 /// What the harder tries reached over a chunk none of them fitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarderMiss {

@@ -18,6 +18,8 @@ use crate::field;
 use crate::keys;
 use crate::map_data::MapData;
 
+use super::execute::set_hash;
+
 /// Why a prefab was not captured or placed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PrefabError {
@@ -484,17 +486,6 @@ fn set_int(inst: &mut MetaInstance, key: u32, value: i64) {
     match field::get_mut(inst, key) {
         Some(Value::Int(v)) => *v = value,
         Some(Value::UInt(v)) => *v = value as u64,
-        _ => {}
-    }
-}
-
-fn set_hash(inst: &mut MetaInstance, key: u32, hash: u32) {
-    match field::get_mut(inst, key) {
-        Some(Value::Hash(h)) => {
-            h.hash = hash;
-            h.raw.clear();
-        }
-        Some(Value::UInt(n)) => *n = hash as u64,
         _ => {}
     }
 }

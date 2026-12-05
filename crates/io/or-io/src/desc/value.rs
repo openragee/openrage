@@ -1949,7 +1949,7 @@ fn embedded_type(field: &PackField) -> &str {
     }
 }
 
-fn repr_name(repr: &FieldRepr) -> &'static str {
+pub(crate) fn repr_name(repr: &FieldRepr) -> &'static str {
     match repr {
         FieldRepr::Scalar(_) => "a scalar",
         FieldRepr::ScalarArray { .. } => "a fixed run of scalars",

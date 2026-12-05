@@ -248,6 +248,44 @@ fn said(args: &[&str]) -> (String, String, bool) {
     )
 }
 
+/// A window holds the lock of the project it has open, so a list applied from the command line meanwhile is refused, naming the
+/// project, and no source changes.
+#[test]
+fn a_list_is_refused_while_a_window_holds_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = a_project_with_maps(dir.path());
+    let folder = dir.path().join("maps");
+    let config = dir.path().join("config");
+    let held = or_project::lock::acquire(&project, &config.join("locks")).unwrap();
+    assert!(held.is_held(), "this system gives no lock to test with");
+    let list = dir.path().join("operations.json");
+    let place = Operation::PlaceEntity {
+        source: HARBOUR.into(),
+        entity: 2,
+        pose: pose([30.0, 20.0, 0.5]),
+        expects: None,
+    };
+    std::fs::write(&list, Operations::new(vec![place]).to_json().unwrap()).unwrap();
+    let before = files(&folder);
+    let output = Command::new(std::env::current_exe().expect("this test binary"))
+        .args([CHILD_TEST, "--exact", "--nocapture", "--test-threads=1"])
+        .env(
+            CHILD_ENV,
+            [text(&project), text(&list)].join(&SEPARATOR.to_string()),
+        )
+        .env("OPENRAGE_CONFIG_DIR", &config)
+        .output()
+        .expect("this test binary runs as a child");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(
+        error.contains("another OpenRage window has harbour.openrage-proj open"),
+        "{error}"
+    );
+    assert!(files(&folder) == before);
+    drop(held);
+}
+
 /// A list is a file a person keeps, and the source it was made for may have been edited since: an operation that states the XML its
 /// source holds is done to that XML and to no other.
 #[test]

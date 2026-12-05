@@ -15,7 +15,7 @@ use or_world_gta5::catalogue::area_of;
 use serde_json::{json, Value};
 
 use crate::maps::maps_of;
-use crate::project::{parse, Failure};
+use crate::project::{hold_project, parse, Failure};
 use Failure::{Run, Usage};
 
 pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
@@ -342,6 +342,11 @@ pub(crate) fn report(args: &[String]) -> Result<String, Failure> {
     }
     let writes = (on("--apply") || moving || listed.is_some()) && !dry_run;
 
+    let _lock = if writes {
+        hold_project(Path::new(path))?
+    } else {
+        None
+    };
     let (project, modules) = maps_of(std::slice::from_ref(path), &flags)?;
     let [id] = modules.as_slice() else {
         return Err(Run(format!(

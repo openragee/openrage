@@ -28,7 +28,7 @@ use or_io::meta::binary::parse_meta_binary_full;
 use or_io::meta::{DecodeGaps, ErrorMode};
 use or_title::install::gta6_files::mounted as build_archives;
 
-use crate::export::export_textured;
+use crate::export::{export, ExportOptions};
 use crate::textures::export_dictionary;
 
 /// The most one body inflates to before it is refused: a body is held whole while it converts.
@@ -231,10 +231,11 @@ struct Leaf {
     path: String,
 }
 
-/// What became of one file, with the bytes of its body where one was written.
+/// What became of one file, with the bytes of its body where one was written, and what a
+/// conversion left out of it.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
-    Converted(u64),
+    Converted(u64, Vec<String>),
     Native(u64),
     Skipped,
     Planned,
@@ -388,9 +389,12 @@ impl Walk<'_> {
             };
             let tally = self.summary.kinds.entry(leaf.kind.clone()).or_default();
             match outcome {
-                Outcome::Converted(bytes) => {
+                Outcome::Converted(bytes, left) => {
                     tally.converted += 1;
                     self.summary.bytes += bytes;
+                    for why in left {
+                        self.summary.failed(why);
+                    }
                 }
                 Outcome::Native(bytes) => {
                     tally.native += 1;
@@ -470,8 +474,9 @@ impl Ctx<'_> {
         };
         let len = body.bytes.len() as u64;
         if self.ask.open {
-            match convert(&body, target, self.ask) {
-                Ok(true) => return Outcome::Converted(len),
+            let mut left = Vec::new();
+            match convert(&body, target, self.ask, &mut left) {
+                Ok(true) => return Outcome::Converted(len, left.into_iter().map(row).collect()),
                 Ok(false) => {}
                 Err(why) => tracing::warn!(
                     "{}",
@@ -738,8 +743,14 @@ impl Drop for Hold<'_> {
 }
 
 /// `body` written as what people open it with at `target` or beside it: `true` once written,
-/// `false` for a body no converter takes, which is then written as the archive stores it.
-fn convert(body: &Body, target: &Path, ask: &BulkExport) -> Result<bool, String> {
+/// `false` for a body no converter takes, which is then written as the archive stores it; each
+/// part a written conversion leaves out is pushed onto `left`.
+fn convert(
+    body: &Body,
+    target: &Path,
+    ask: &BulkExport,
+    left: &mut Vec<String>,
+) -> Result<bool, String> {
     let stem = stem_of(target);
     if let Some(Rpf9ScanFind {
         kind: Rpf9BodyKind::Zlib(run),
@@ -747,7 +758,7 @@ fn convert(body: &Body, target: &Path, ask: &BulkExport) -> Result<bool, String>
     }) = &body.find
     {
         if let Some(resource) = run.resource {
-            return resource_converted(run, &resource, &body.bytes, target, ask, &stem);
+            return resource_converted(run, &resource, &body.bytes, target, ask, &stem, left);
         }
     }
     let bytes = &body.bytes;
@@ -777,7 +788,8 @@ fn schema() -> &'static or_io::meta::SchemaLibrary {
 
 /// The headerless resource `resource` of `run` in `bytes` written as people open it: a text
 /// table as JSON, an RBM document as XML, a drawable as glTF with its embedded textures beside it,
-/// a dictionary's textures as pictures and its drawables as glTF, each in a folder of its name.
+/// a dictionary's textures as pictures and its drawables as glTF, each in a folder of its name;
+/// each texture of a dictionary that does not read is pushed onto `left`.
 fn resource_converted(
     run: &Rpf9ZlibRun,
     resource: &Rpf9Resource,
@@ -785,6 +797,7 @@ fn resource_converted(
     target: &Path,
     ask: &BulkExport,
     stem: &str,
+    left: &mut Vec<String>,
 ) -> Result<bool, String> {
     use or_io::gta6::headerless::{read, Entry, Resource};
     let (virtual_section, physical) = resource.sections(bytes);
@@ -821,17 +834,11 @@ fn resource_converted(
     };
     match signature.role() {
         Some(Rpf9Role::Drawable | Rpf9Role::DrawableWithBound) => {
-            let packs: &[or_io::gta6::ttpf::TexturePack] = &[];
-            let scene = export_textured(
-                resource,
-                bytes,
-                signature,
-                None,
-                false,
-                None,
-                stem,
-                Some(packs),
-            )?;
+            let options = ExportOptions {
+                packs: Some(&[]),
+                ..ExportOptions::default()
+            };
+            let scene = export(resource, bytes, signature, stem, &options)?;
             staged(target, ask.overwrite, true, |folder| {
                 write_gltf(folder, stem, &scene)
             })?;
@@ -854,19 +861,18 @@ fn resource_converted(
             }
             staged(target, ask.overwrite, true, |folder| {
                 if textures {
-                    export_dictionary(dict, folder, ask.dds)?;
+                    let exported = export_dictionary(dict, folder, ask.dds)?;
+                    left.extend(
+                        (exported.refused.into_iter())
+                            .map(|(name, why)| format!("texture {name:?}: {why}")),
+                    );
                 }
                 for (code, member) in member_stems(&members) {
-                    let scene = export_textured(
-                        resource,
-                        bytes,
-                        signature,
-                        Some(code),
-                        false,
-                        None,
-                        &member,
-                        None,
-                    )?;
+                    let options = ExportOptions {
+                        entry: Some(code),
+                        ..ExportOptions::default()
+                    };
+                    let scene = export(resource, bytes, signature, &member, &options)?;
                     write_gltf(folder, &member, &scene)?;
                 }
                 Ok(())

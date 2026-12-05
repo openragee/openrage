@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use or_gta6_interchange::export::ExportOptions;
 use or_io::container::rpf::crypto::{
     extract_keys_from_magic, extract_keys_with_snapshot, ExtractionMode,
 };
@@ -1132,7 +1133,11 @@ fn convert(
                     Some(Rpf9Role::Drawable | Rpf9Role::DrawableWithBound) => {
                         let bytes = body()?.1;
                         let scene = or_gta6_interchange::export::export(
-                            &resource, &bytes, signature, None, false, None, stem,
+                            &resource,
+                            &bytes,
+                            signature,
+                            stem,
+                            &ExportOptions::default(),
                         )?;
                         let files = gltf::write(&scene, stem, Container::Glb);
                         write(format!("{stem}.glb"), &files.primary)?;
@@ -1150,10 +1155,12 @@ fn convert(
                             return Ok(false);
                         }
                         let dir = out_dir.join(stem);
-                        or_gta6_interchange::textures::export_dictionary(dict, &dir, false)
-                            .inspect_err(|_| {
-                                let _ = fs::remove_dir(&dir);
-                            })?;
+                        let exported =
+                            or_gta6_interchange::textures::export_dictionary(dict, &dir, false)
+                                .inspect_err(|_| {
+                                    let _ = fs::remove_dir(&dir);
+                                })?;
+                        crate::ttpf::print_exported(&exported, &dir);
                     }
                     _ => return Ok(false),
                 }
@@ -1357,16 +1364,13 @@ fn cmd_scan_export(args: &[String]) -> Result<(), Failure> {
         )));
     };
     let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh");
-    let scene = or_gta6_interchange::export::export_textured(
-        &resource,
-        &bytes,
-        signature,
+    let options = ExportOptions {
         entry,
         every_lod,
-        effects.as_ref(),
-        stem,
-        packs.as_deref(),
-    )?;
+        effects: effects.as_ref(),
+        packs: packs.as_deref(),
+    };
+    let scene = or_gta6_interchange::export::export(&resource, &bytes, signature, stem, &options)?;
     let files = gltf::write(&scene, stem, container);
     fs::write(out, &files.primary).map_err(|e| format!("write({}): {e}", out.display()))?;
     let directory = out.parent().unwrap_or(Path::new("."));

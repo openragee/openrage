@@ -55,15 +55,26 @@ pub fn write_faces(
     Ok(written)
 }
 
+/// What [`export_dictionary`] wrote and what it refused.
+#[derive(Debug, Default)]
+pub struct Exported {
+    /// The textures written.
+    pub textures: usize,
+    /// A line for each file written: its path, size, format and mips.
+    pub files: Vec<String>,
+    /// Each texture that does not read, by its name, with why.
+    pub refused: Vec<(String, String)>,
+}
+
 /// Write each texture of `dict` that reads into `out`, by its name.
 pub fn export_dictionary(
     dict: or_io::gta6::headerless::Dictionary,
     out: &Path,
     as_dds: bool,
-) -> Result<(), String> {
+) -> Result<Exported, String> {
     use or_io::gta6::headerless::Entry;
     std::fs::create_dir_all(out).map_err(|e| format!("failed to create {}: {e}", out.display()))?;
-    let (mut written, mut refused) = (0usize, 0usize);
+    let mut exported = Exported::default();
     let mut taken = std::collections::HashSet::new();
     for (_, entry) in dict.entries {
         let Ok(Entry::Texture(t)) = entry else {
@@ -88,24 +99,75 @@ pub fn export_dictionary(
                     stem = format!("{named}_{n}");
                 }
                 for file in write_faces(out, &stem, texture, t.dimension == 2, as_dds)? {
-                    println!("{file})");
+                    exported.files.push(format!("{file})"));
                 }
-                written += 1;
+                exported.textures += 1;
             }
-            Err(e) => {
-                eprintln!("texture {:?}: {e}", t.name);
-                refused += 1;
-            }
+            Err(e) => exported.refused.push((t.name, e.to_string())),
         }
     }
-    if written == 0 {
+    if exported.textures == 0 {
         return Err(format!(
-            "no texture of this dictionary reads; {refused} do not"
+            "no texture of this dictionary reads; {} do not",
+            exported.refused.len()
         ));
     }
-    println!(
-        "\nExported {written} texture(s) to {}; {refused} not readable",
-        out.display()
-    );
-    Ok(())
+    Ok(exported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_io::gta6::headerless::{Dictionary, DictionaryTexture, Entry, HeaderlessError};
+    use or_io::gta6::ttpf::Format;
+
+    fn entry(
+        name: &str,
+        texture: Result<Texture, HeaderlessError>,
+    ) -> (u32, Result<Entry, HeaderlessError>) {
+        let texture = DictionaryTexture {
+            name: name.to_string(),
+            width: 4,
+            height: 4,
+            depth: 1,
+            dimension: 1,
+            format: 28,
+            mip_levels: 1,
+            pixels_at: 0,
+            pixels_len: 64,
+            texture,
+        };
+        (0, Ok(Entry::Texture(texture)))
+    }
+
+    #[test]
+    fn a_dictionary_export_returns_the_files_written_and_the_textures_refused() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let good = Texture {
+            width: 4,
+            height: 4,
+            format: Format::of_dxgi(28).expect("RGBA8 is measured"),
+            levels: 1,
+            faces: 1,
+            pixels: vec![0x80; 64],
+        };
+        let refusal = HeaderlessError::Null {
+            what: "texture pixels",
+            at: 0x18,
+        };
+        let why = refusal.to_string();
+        let dict = Dictionary {
+            entries: vec![entry("good", Ok(good)), entry("bad", Err(refusal))],
+        };
+        let exported = export_dictionary(dict, dir.path(), false).expect("one texture reads");
+        assert_eq!(exported.textures, 1);
+        assert_eq!(exported.files.len(), 1, "{:?}", exported.files);
+        assert!(
+            exported.files[0].ends_with("good.png  (4x4 R8G8B8A8Unorm, 1 mip(s))"),
+            "{:?}",
+            exported.files
+        );
+        assert!(dir.path().join("good.png").is_file());
+        assert_eq!(exported.refused, vec![("bad".to_string(), why)]);
+    }
 }

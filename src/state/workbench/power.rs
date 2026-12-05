@@ -372,6 +372,9 @@ impl AppState {
 
     /// Write the pack of `module` as one package file `to`. The pack is not changed, so there is no Undo.
     pub fn export_pack_package(&mut self, to: PathBuf) {
+        if !self.gate_permits_unasked(&to) {
+            return;
+        }
         let Some(pack) = self.wardrobe_pack() else {
             return;
         };

@@ -338,14 +338,8 @@ impl crate::state::AppState {
         level: u32,
         path: &Path,
     ) -> Result<bool, String> {
-        match self.gate_permits(Some(path)) {
-            crate::state::GateOutcome::Proceed => {}
-            crate::state::GateOutcome::Refused => return Ok(false),
-            crate::state::GateOutcome::Confirm(_) => {
-                return Err(crate::state::gta6_modding::mod_package::in_game_folder(
-                    path,
-                ));
-            }
+        if !self.gate_permits_unasked(path) {
+            return Ok(false);
         }
         crate::state::textures::export_texture(texture, level, path)?;
         Ok(true)
@@ -353,15 +347,8 @@ impl crate::state::AppState {
 
     /// Write that texture to `path`: every mip for a `.dds`, else its top mip as a PNG.
     pub fn export_bound_texture(&mut self, doc: crate::state::DocumentId, name: &str, path: &Path) {
-        match self.gate_permits(Some(path)) {
-            crate::state::GateOutcome::Proceed => {}
-            crate::state::GateOutcome::Refused => return,
-            crate::state::GateOutcome::Confirm(_) => {
-                self.show_error_toast(crate::state::gta6_modding::mod_package::in_game_folder(
-                    path,
-                ));
-                return;
-            }
+        if !self.gate_permits_unasked(path) {
+            return;
         }
         let written = resolved_for_gta6(self, doc, None, name)
             .ok_or_else(|| {

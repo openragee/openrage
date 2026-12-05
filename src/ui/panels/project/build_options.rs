@@ -105,7 +105,7 @@ fn words(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
                 label = label.to_lowercase(),
                 text = text
             );
-            let _ = state.edit_build(&build.id, what, |o| match text.is_empty() {
+            if let Err(why) = state.edit_build(&build.id, what, |o| match text.is_empty() {
                 true => {
                     o.extra.remove(key);
                 }
@@ -113,7 +113,9 @@ fn words(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
                     o.extra
                         .insert(key.to_string(), serde_json::Value::String(text.clone()));
                 }
-            });
+            }) {
+                state.show_error_toast(why);
+            }
         }
     }
 }
@@ -228,11 +230,13 @@ fn clothing(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
             prefix = prefix,
             name = build.name
         );
-        let _ = state.edit_build(&build.id, what, |o| {
+        if let Err(why) = state.edit_build(&build.id, what, |o| {
             let (mut options, _) = Options::of(o);
             options.prefix = prefix;
             options.store(o);
-        });
+        }) {
+            state.show_error_toast(why);
+        }
     }
     toggle(
         ui,
@@ -269,11 +273,13 @@ fn clothing(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
                 words.trim()
             }
         );
-        let _ = state.edit_build(&build.id, what, |o| {
+        if let Err(why) = state.edit_build(&build.id, what, |o| {
             let (mut options, _) = Options::of(o);
             let _ = options.set("include-tags", &words);
             options.store(o);
-        });
+        }) {
+            state.show_error_toast(why);
+        }
     }
     dump(ui, state, build, &options, resource);
 }
@@ -316,11 +322,13 @@ fn toggle(ui: &mut egui::Ui, state: &mut AppState, build: &Output, option: &Togg
             option.history.1.clone()
         };
         let set = option.set;
-        let _ = state.edit_build(&build.id, what, |o| {
+        if let Err(why) = state.edit_build(&build.id, what, |o| {
             let (mut options, _) = Options::of(o);
             set(&mut options, value);
             options.store(o);
-        });
+        }) {
+            state.show_error_toast(why);
+        }
     }
 }
 
@@ -354,10 +362,12 @@ fn dump(
             name = build.name,
             chosen = chosen.label()
         );
-        let _ = state.edit_build(&build.id, what, |o| {
+        if let Err(why) = state.edit_build(&build.id, what, |o| {
             let (mut options, _) = Options::of(o);
             options.dump = chosen;
             options.store(o);
-        });
+        }) {
+            state.show_error_toast(why);
+        }
     }
 }

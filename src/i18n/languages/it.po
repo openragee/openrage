@@ -11050,6 +11050,9 @@ msgstr "`{path}` è in lettura ({job}); {then} quando ha finito"
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}` si trova in un'installazione del gioco. {semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}` fa parte del gioco così com'è distribuito, e questa scrittura non chiede di andare lì: scegli una posizione fuori dall'installazione o nel suo overlay delle mod"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}` fa parte del gioco così com'è distribuito. {semantics}"
 
@@ -11071,6 +11074,27 @@ msgstr "`{typed}` non si trova in `{root}`"
 msgid "`{typed}` is on disk, and this has no file there"
 msgstr "`{typed}` è su disco e questo non ha alcun file lì"
 
+msgid "a .bik is previewed and played; OpenRage writes no video, so it does not write one"
+msgstr "un .bik viene visualizzato in anteprima e riprodotto; OpenRage non scrive video, quindi non ne scrive"
+
+msgid "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+msgstr "un .dds viene aperto e i suoi pixel sostituiti da un'immagine; OpenRage non ne crea uno vuoto"
+
+msgid "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one"
+msgstr "un .fxc contiene bytecode di shader compilato; OpenRage ne legge uno e non ne scrive"
+
+msgid "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one"
+msgstr "un .gfx viene aperto o importato da un SWF; OpenRage non ne crea uno vuoto"
+
+msgid "a .mrf is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr "un .mrf viene aperto e salvato così come è stato letto; OpenRage non ne crea uno vuoto"
+
+msgid "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+msgstr "un .nametable dà un nome a ciò che contiene il suo .dat; OpenRage ne apre uno e non ne crea uno vuoto"
+
+msgid "a .rel is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr "un .rel viene aperto e salvato così come è stato letto; OpenRage non ne crea uno vuoto"
+
 msgid "a clip"
 msgstr "una clip"
 
@@ -11085,6 +11109,9 @@ msgstr "gli eventi di una cinematica si modificano nella sua vista dei metadati"
 
 msgid "a drawable"
 msgstr "un drawable"
+
+msgid "a file no reader opens is shown as its bytes, read-only"
+msgstr "un file che nessun lettore apre viene mostrato come i suoi byte, in sola lettura"
 
 msgid "a file the game already has, by its name"
 msgstr "un file che il gioco ha già, tramite il suo nome"
@@ -11151,6 +11178,9 @@ msgstr "tutti riletti"
 
 msgid "alternate model"
 msgstr "modello alternativo"
+
+msgid "an .awc is opened and its streams replaced; OpenRage does not author an empty one"
+msgstr "un .awc viene aperto e i suoi flussi sostituiti; OpenRage non ne crea uno vuoto"
 
 msgid "an OIV package"
 msgstr "un pacchetto OIV"
@@ -13351,6 +13381,9 @@ msgstr "un pack di texture di GTA VI viene aperto, le sue texture sostituite e i
 
 msgid "a GTA VI texture pack opens from its own file, which is read a texture at a time"
 msgstr "un pack di texture di GTA VI si apre dal proprio file, che viene letto una texture alla volta"
+
+msgid "a binary world .dat is opened from the game; OpenRage does not author an empty one"
+msgstr "un .dat binario del mondo viene aperto dal gioco; OpenRage non ne crea uno vuoto"
 
 msgid "Table rows"
 msgstr "Righe della tabella"
@@ -16508,6 +16541,9 @@ msgstr "è un array o di un tipo la cui dimensione non è nota"
 msgid "a bone's name holds at least one character"
 msgstr "il nome di un osso contiene almeno un carattere"
 
+msgid "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one"
+msgstr "un file di cache, metadata.dat o la griglia dei settori audio viene aperto dal gioco; OpenRage non ne crea uno vuoto"
+
 msgid "a bone's name ends at its first NUL, so it holds none"
 msgstr "il nome di un osso termina al suo primo NUL, quindi non ne contiene alcuno"
 
@@ -17293,6 +17329,9 @@ msgstr "livelli in chiaro letti, livelli codificati non letti"
 
 msgid "a coded body not read, the levels above it read"
 msgstr "una parte codificata non letta, i livelli superiori letti"
+
+msgid "a comparison is made from two files and shown, and is never a file of its own"
+msgstr "un confronto viene fatto da due file e mostrato, e non è mai un file a sé"
 
 msgid "The levels read are not all of this texture: a body of it stored through the coder was not read, so nothing is said of the levels that body holds, and the texture is not called exact"
 msgstr "I livelli letti non sono tutta la texture: una sua parte memorizzata tramite il codificatore non è stata letta, quindi nulla viene detto dei livelli che quella parte contiene, e la texture non è detta esatta"

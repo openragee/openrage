@@ -496,9 +496,11 @@ impl AppState {
         };
         if let Ok(mut model) = Maps::read(&folder) {
             if model.remember(typed) {
-                let _ = model.write(&folder);
-                // The scan reads the names the pack remembers, and no edit asks for one any more.
-                self.workbench.want_scan();
+                match model.write(&folder) {
+                    // The scan reads the names the pack remembers, and no edit asks for one any more.
+                    Ok(()) => self.workbench.want_scan(),
+                    Err(why) => self.show_error_toast(why.to_string()),
+                }
             }
         }
     }

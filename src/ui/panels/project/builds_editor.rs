@@ -232,7 +232,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
         named_choice(&shown.response, tr!("Kind of the build"), &build.kind.words());
         if kind != build.kind {
             let what = tr!("The build {name} is now a {kind}", name = build.name, kind = kind.words());
-            let _ = state.edit_build(id, what, |o| o.kind = kind);
+            if let Err(why) = state.edit_build(id, what, |o| o.kind = kind) {
+                state.show_error_toast(why);
+            }
         }
         let mut target = build.target;
         ui.label(tr!("Edition"));
@@ -251,7 +253,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
         );
         if target != build.target {
             let what = tr!("The build {name} ships {edition}", name = build.name, edition = edition_words(target));
-            let _ = state.edit_build(id, what, |o| o.target = target);
+            if let Err(why) = state.edit_build(id, what, |o| o.target = target) {
+                state.show_error_toast(why);
+            }
         }
     });
 
@@ -280,7 +284,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
                 name = build.name
             )
         };
-        let _ = state.edit_build(id, what, |o| o.split = split);
+        if let Err(why) = state.edit_build(id, what, |o| o.split = split) {
+            state.show_error_toast(why);
+        }
     }
 
     ceilings(ui, state, &build);
@@ -305,7 +311,9 @@ fn form(ui: &mut egui::Ui, state: &mut AppState, id: &str, chosen: &mut Option<S
             ship = ship,
             name = build.name
         );
-        let _ = state.edit_build(id, what, |o| o.ship_unchanged = ship);
+        if let Err(why) = state.edit_build(id, what, |o| o.ship_unchanged = ship) {
+            state.show_error_toast(why);
+        }
     }
 
     super::build_options::draw(ui, state, &build);
@@ -376,59 +384,78 @@ fn ceilings(ui: &mut egui::Ui, state: &mut AppState, build: &Output) {
     // ⚠ A number being dragged or typed changes the build as it moves and is said once, when it is let go.
     let id = build.id.as_str();
     let mut busy = false;
+    // ⚠ A refused number is refused again on every frame of its drag: a window that only reads the project offers no ceiling to change.
+    let read_only = state.read_only_reason();
     egui::CollapsingHeader::new(title)
         .id_salt(("builds_limits", id, set > 0))
         .default_open(set > 0)
         .show(ui, |ui| {
-            if let Some(new) = count_row(
-                ui,
-                tr!("Files"),
-                build.max_files,
-                files.max(1),
-                files,
-                &mut busy,
-            ) {
-                let what = tr!(
-                    "The build {name} allows {limit} files",
-                    name = build.name,
-                    limit = shown(new)
+            if let Some(why) = &read_only {
+                ui.label(
+                    egui::RichText::new(tr!("Read only: {why}", why = why)).color(theme::WARNING),
                 );
-                let _ = state.edit_build_live(id, "files", what, |o| o.max_files = new);
             }
-            if let Some(new) = size_row(ui, tr!("Size"), build.max_bytes, bytes, &mut busy) {
-                let what = tr!(
-                    "The build {name} allows {limit} bytes",
-                    name = build.name,
-                    limit = shown(new)
-                );
-                let _ = state.edit_build_live(id, "bytes", what, |o| o.max_bytes = new);
-            }
-            for (name, used) in figures {
-                let words = figure_words(&name);
-                let current = build.limits.get(&name).copied();
-                // A figure that counts bytes is set in MiB, as the size is: a number of single bytes cannot be dragged.
-                let changed = if figure_is_bytes(&name) {
-                    size_row(ui, &words, current, used, &mut busy)
-                } else {
-                    count_row(ui, &words, current, used.max(1), used, &mut busy)
-                };
-                if let Some(new) = changed {
+            ui.add_enabled_ui(read_only.is_none(), |ui| {
+                if let Some(new) = count_row(
+                    ui,
+                    tr!("Files"),
+                    build.max_files,
+                    files.max(1),
+                    files,
+                    &mut busy,
+                ) {
                     let what = tr!(
-                        "The build {name} allows {limit} {words}",
+                        "The build {name} allows {limit} files",
                         name = build.name,
-                        limit = shown(new),
-                        words = words
+                        limit = shown(new)
                     );
-                    let _ = state.edit_build_live(id, &name, what, |o| match new {
-                        Some(max) => {
-                            o.limits.insert(name.clone(), max);
-                        }
-                        None => {
-                            o.limits.remove(&name);
-                        }
-                    });
+                    if let Err(why) =
+                        state.edit_build_live(id, "files", what, |o| o.max_files = new)
+                    {
+                        state.show_error_toast(why);
+                    }
                 }
-            }
+                if let Some(new) = size_row(ui, tr!("Size"), build.max_bytes, bytes, &mut busy) {
+                    let what = tr!(
+                        "The build {name} allows {limit} bytes",
+                        name = build.name,
+                        limit = shown(new)
+                    );
+                    if let Err(why) =
+                        state.edit_build_live(id, "bytes", what, |o| o.max_bytes = new)
+                    {
+                        state.show_error_toast(why);
+                    }
+                }
+                for (name, used) in figures {
+                    let words = figure_words(&name);
+                    let current = build.limits.get(&name).copied();
+                    // A figure that counts bytes is set in MiB, as the size is: a number of single bytes cannot be dragged.
+                    let changed = if figure_is_bytes(&name) {
+                        size_row(ui, &words, current, used, &mut busy)
+                    } else {
+                        count_row(ui, &words, current, used.max(1), used, &mut busy)
+                    };
+                    if let Some(new) = changed {
+                        let what = tr!(
+                            "The build {name} allows {limit} {words}",
+                            name = build.name,
+                            limit = shown(new),
+                            words = words
+                        );
+                        if let Err(why) = state.edit_build_live(id, &name, what, |o| match new {
+                            Some(max) => {
+                                o.limits.insert(name.clone(), max);
+                            }
+                            None => {
+                                o.limits.remove(&name);
+                            }
+                        }) {
+                            state.show_error_toast(why);
+                        }
+                    }
+                }
+            });
         });
     if !busy {
         state.settle_build_edit();

@@ -22,7 +22,7 @@ use super::extract_job::{
 use super::gltf::model_name;
 use super::jobs::{file_name, JobKind, Outcome, RunningJob, Then};
 use super::rpf_session::RpfEditSession;
-use super::{AppState, DocPayload, GateOutcome};
+use super::{AppState, DocPayload};
 
 const ONLY: &str =
     "Only a drawable, a texture dictionary, a drawable dictionary or a fragment converts";
@@ -450,16 +450,8 @@ impl AppState {
             self.show_error_toast(format!("{what} is running; write once it is done"));
             return;
         }
-        match self.gate_permits(Some(&dest)) {
-            GateOutcome::Proceed => {}
-            GateOutcome::Refused => return,
-            GateOutcome::Confirm(_) => {
-                self.show_warning_toast(
-                    "A conversion does not ask to write over the game as shipped: choose a \
-                     place outside the install or in its mods overlay",
-                );
-                return;
-            }
+        if !self.gate_permits_unasked(&dest) {
+            return;
         }
         // ⚠ Each file by its own path, so a job reading one file of the folder does not hold back the rest.
         let targets: Vec<PathBuf> = if several {
@@ -575,12 +567,8 @@ impl AppState {
         wav: &[u8],
         path: &std::path::Path,
     ) -> Result<Option<String>, String> {
-        match self.gate_permits(Some(path)) {
-            GateOutcome::Proceed => {}
-            GateOutcome::Refused => return Ok(None),
-            GateOutcome::Confirm(_) => {
-                return Err(super::gta6_modding::mod_package::in_game_folder(path));
-            }
+        if !self.gate_permits_unasked(path) {
+            return Ok(None);
         }
         std::fs::write(path, wav).map_err(|e| format!("Export failed: {e}"))?;
         Ok(Some(format!("Wrote {}", path.display())))
@@ -592,12 +580,8 @@ impl AppState {
         files: &[(String, Vec<u8>)],
         dir: &std::path::Path,
     ) -> Result<Option<String>, String> {
-        match self.gate_permits(Some(dir)) {
-            GateOutcome::Proceed => {}
-            GateOutcome::Refused => return Ok(None),
-            GateOutcome::Confirm(_) => {
-                return Err(super::gta6_modding::mod_package::in_game_folder(dir));
-            }
+        if !self.gate_permits_unasked(dir) {
+            return Ok(None);
         }
         for (name, bytes) in files {
             std::fs::write(dir.join(name), bytes).map_err(|e| tr!("Export failed: {e}", e = e))?;

@@ -18,7 +18,7 @@ use crate::audio::{
 use crate::video::{Preview, SoundCue};
 
 use super::jobs::{JobKind, Outcome, RunningJob, Then};
-use super::{AppState, DocPayload, DocumentId, DocumentKind, GateOutcome};
+use super::{AppState, DocPayload, DocumentId, DocumentKind};
 
 impl AppState {
     // ── AWC audio containers ──────────────────────────────────────────────────
@@ -217,12 +217,8 @@ impl AppState {
         wav: Option<PathBuf>,
     ) -> Result<(), String> {
         if let Some(ref path) = wav {
-            match self.gate_permits(Some(path)) {
-                GateOutcome::Proceed => {}
-                GateOutcome::Refused => return Ok(()),
-                GateOutcome::Confirm(_) => {
-                    return Err(super::gta6_modding::mod_package::in_game_folder(path));
-                }
+            if !self.gate_permits_unasked(path) {
+                return Ok(());
             }
         }
         let groups = or_media::awc::opus_groups(self.awc_file(doc)?, stream);

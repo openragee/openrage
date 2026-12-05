@@ -140,3 +140,53 @@ fn a_clothing_content_is_locked_in_no_kind_of_build_because_it_is_laid_out_for_e
         );
     }
 }
+
+#[test]
+fn a_ceiling_dragged_on_a_project_another_window_writes_changes_nothing_and_says_so_at_most_once() {
+    let _serial = theme::serial();
+    let dir = tempfile::tempdir().unwrap();
+    let mut shell = a_project_shell(dir.path(), ThemeChoice::Dark);
+    let id = build_named(&shell, "tshirts").id;
+    shell
+        .state
+        .edit_build(&id, "A ceiling".to_string(), |o| o.max_files = Some(10))
+        .unwrap();
+    let file = shell.state.project_path.clone().expect("a project");
+    assert!(shell.state.save_project_to(file.clone()).unwrap());
+    // A second window on the project only reads it, while the first holds it.
+    let mut reader = crate::state::AppState::from_prefs(crate::state::Prefs::default());
+    reader.documents.clear();
+    reader.load_project_from(file);
+    let _writer = std::mem::replace(&mut shell.state, reader);
+    let held = shell
+        .state
+        .read_only_reason()
+        .expect("the second window only reads");
+    open_the_window(&mut shell);
+    scroll_to(&mut shell, "Files ceiling");
+    let from = bounds_of(&shell, "Files ceiling")
+        .unwrap_or_else(|| panic!("no ceiling on files: {:?}", names(&shell)))
+        .center();
+    let press = |at: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    shell.state.clear_toasts();
+    shell.draw(vec![egui::Event::PointerMoved(from)]);
+    shell.draw(vec![press(from, true)]);
+    let mut at = from;
+    for _ in 0..8 {
+        at.x += 12.0;
+        shell.draw(vec![egui::Event::PointerMoved(at)]);
+    }
+    shell.draw(vec![press(at, false)]);
+    shell.settled();
+
+    assert_eq!(build_named(&shell, "tshirts").max_files, Some(10));
+    let said = (shell.state.toasts.iter())
+        .filter(|t| t.message == held)
+        .count();
+    assert!(said <= 1, "one drag said the refusal {said} times");
+}

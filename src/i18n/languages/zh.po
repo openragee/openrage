@@ -11050,6 +11050,9 @@ msgstr "`{path}` 正在被 {job} 读取；完成后再{then}"
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}` 位于游戏安装内。{semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}` 属于原样发行的游戏的一部分，此写入不会请求写到那里：选择安装目录之外的位置，或其 mods 覆盖层中的位置"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}` 属于原样发行的游戏的一部分。{semantics}"
 
@@ -11071,6 +11074,27 @@ msgstr "`{typed}` 不在 `{root}` 内"
 msgid "`{typed}` is on disk, and this has no file there"
 msgstr "`{typed}` 在磁盘上，而此项在那里没有文件"
 
+msgid "a .bik is previewed and played; OpenRage writes no video, so it does not write one"
+msgstr ".bik 可预览和播放；OpenRage 不写入视频，因此不写入此类文件"
+
+msgid "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+msgstr ".dds 打开后可用图像替换其像素；OpenRage 不创作空的 .dds"
+
+msgid "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one"
+msgstr ".fxc 包含已编译的着色器字节码；OpenRage 只读取而不写入此类文件"
+
+msgid "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one"
+msgstr ".gfx 需打开或从 SWF 导入；OpenRage 不创作空的 .gfx"
+
+msgid "a .mrf is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr ".mrf 打开后按读取时的样子保存；OpenRage 不创作空的 .mrf"
+
+msgid "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+msgstr ".nametable 为其 .dat 中的内容命名；OpenRage 可打开但不创作空的 .nametable"
+
+msgid "a .rel is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr ".rel 打开后按读取时的样子保存；OpenRage 不创作空的 .rel"
+
 msgid "a clip"
 msgstr "一个剪辑"
 
@@ -11085,6 +11109,9 @@ msgstr "过场动画的事件在其元数据视图中编辑"
 
 msgid "a drawable"
 msgstr "一个 drawable"
+
+msgid "a file no reader opens is shown as its bytes, read-only"
+msgstr "没有读取器能打开的文件按字节显示，只读"
 
 msgid "a file the game already has, by its name"
 msgstr "游戏已有的文件，按其名称"
@@ -11151,6 +11178,9 @@ msgstr "全部已读回"
 
 msgid "alternate model"
 msgstr "备用模型"
+
+msgid "an .awc is opened and its streams replaced; OpenRage does not author an empty one"
+msgstr ".awc 打开后可替换其音频流；OpenRage 不创作空的 .awc"
 
 msgid "an OIV package"
 msgstr "一个 OIV 安装包"
@@ -13351,6 +13381,9 @@ msgstr "可打开 GTA VI 纹理包，替换其中的纹理并保存；OpenRage �
 
 msgid "a GTA VI texture pack opens from its own file, which is read a texture at a time"
 msgstr "GTA VI 纹理包从其自身的文件打开，一次读取一张纹理"
+
+msgid "a binary world .dat is opened from the game; OpenRage does not author an empty one"
+msgstr "世界的二进制 .dat 需从游戏中打开；OpenRage 不创作空的 .dat"
 
 msgid "Table rows"
 msgstr "表行"
@@ -16508,6 +16541,9 @@ msgstr "它是数组，或其类型的大小未知"
 msgid "a bone's name holds at least one character"
 msgstr "骨骼的名称至少含有一个字符"
 
+msgid "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one"
+msgstr "缓存文件、metadata.dat 或音频扇区网格需从游戏中打开；OpenRage 不创作空的此类文件"
+
 msgid "a bone's name ends at its first NUL, so it holds none"
 msgstr "骨骼的名称在其第一个 NUL 处结束，因此不含任何字符"
 
@@ -17293,6 +17329,9 @@ msgstr "已读取未编码级别，未读取已编码级别"
 
 msgid "a coded body not read, the levels above it read"
 msgstr "有一个已编码部分未读取，其上的级别已读取"
+
+msgid "a comparison is made from two files and shown, and is never a file of its own"
+msgstr "比较由两个文件生成并显示，本身从不是一个文件"
 
 msgid "The levels read are not all of this texture: a body of it stored through the coder was not read, so nothing is said of the levels that body holds, and the texture is not called exact"
 msgstr "已读取的级别并非此纹理的全部：其中经由编码器存储的一个部分未被读取，因此对该部分所含的级别不作任何说明，也不将此纹理称为精确"

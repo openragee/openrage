@@ -733,7 +733,8 @@ pub const WORKSPACE_ACTIONS: [Action; 9] = [
 pub(super) fn save_project_as(state: &mut AppState, _: &egui::Context) {
     if let Some(path) = save_project_dialog(state) {
         match state.save_project_to(path) {
-            Ok(()) => state.show_toast(tr!("Project saved")),
+            Ok(true) => state.show_toast(tr!("Project saved")),
+            Ok(false) => {}
             Err(e) => state.show_error_toast(tr!("Failed to save project: {e}", e = e)),
         }
     }

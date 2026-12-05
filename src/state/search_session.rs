@@ -346,13 +346,8 @@ fn run(
 impl super::AppState {
     /// Write the current search results as TSV to a picker-chosen `path`, gated by the edit gate.
     pub fn export_search_results(&mut self, path: &std::path::Path) {
-        match self.gate_permits(Some(path)) {
-            super::GateOutcome::Proceed => {}
-            super::GateOutcome::Refused => return,
-            super::GateOutcome::Confirm(_) => {
-                self.show_error_toast(super::gta6_modding::mod_package::in_game_folder(path));
-                return;
-            }
+        if !self.gate_permits_unasked(path) {
+            return;
         }
         match std::fs::write(path, self.find.session.export()) {
             Ok(()) => self.show_toast(tr!(

@@ -11059,6 +11059,9 @@ msgstr "`{path}` читается (задача: {job}); после её зав�
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}` находится внутри установки игры. {semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}` — часть игры в поставляемом виде, и эта запись не предлагает писать туда: выберите место вне установки игры или в её оверлее модов"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}` — часть игры в поставляемом виде. {semantics}"
 
@@ -11080,6 +11083,27 @@ msgstr "`{typed}` не находится внутри `{root}`"
 msgid "`{typed}` is on disk, and this has no file there"
 msgstr "`{typed}` есть на диске, но у этого элемента файла там нет"
 
+msgid "a .bik is previewed and played; OpenRage writes no video, so it does not write one"
+msgstr ".bik можно просмотреть и воспроизвести; OpenRage не записывает видео, поэтому не записывает и его"
+
+msgid "a .dds is opened and its pixels replaced from an image; OpenRage does not author an empty one"
+msgstr ".dds открывается, и его пиксели заменяются из изображения; пустой файл OpenRage не создаёт"
+
+msgid "a .fxc holds compiled shader bytecode; OpenRage reads one and does not write one"
+msgstr ".fxc содержит скомпилированный байт-код шейдеров; OpenRage читает такой файл и не записывает его"
+
+msgid "a .gfx is opened or imported from an SWF; OpenRage does not author an empty one"
+msgstr ".gfx открывается или импортируется из SWF; пустой файл OpenRage не создаёт"
+
+msgid "a .mrf is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr ".mrf открывается и сохраняется таким, каким был прочитан; пустой файл OpenRage не создаёт"
+
+msgid "a .nametable names what its .dat holds; OpenRage opens one and does not author an empty one"
+msgstr ".nametable называет то, что содержит его .dat; OpenRage открывает такой файл и не создаёт пустой"
+
+msgid "a .rel is opened and saved as it was read; OpenRage does not author an empty one"
+msgstr ".rel открывается и сохраняется таким, каким был прочитан; пустой файл OpenRage не создаёт"
+
 msgid "a clip"
 msgstr "клип"
 
@@ -11094,6 +11118,9 @@ msgstr "события катсцены редактируются в её пр�
 
 msgid "a drawable"
 msgstr "drawable"
+
+msgid "a file no reader opens is shown as its bytes, read-only"
+msgstr "файл, который не открывает ни один читатель, показывается как байты, только для чтения"
 
 msgid "a file the game already has, by its name"
 msgstr "файл, который уже есть в игре, — по его имени"
@@ -11160,6 +11187,9 @@ msgstr "все прочитаны обратно"
 
 msgid "alternate model"
 msgstr "альтернативная модель"
+
+msgid "an .awc is opened and its streams replaced; OpenRage does not author an empty one"
+msgstr ".awc открывается, и его потоки заменяются; пустой файл OpenRage не создаёт"
 
 msgid "an OIV package"
 msgstr "пакет OIV"
@@ -13416,6 +13446,9 @@ msgstr "пак текстур GTA VI открывается, его тексту
 
 msgid "a GTA VI texture pack opens from its own file, which is read a texture at a time"
 msgstr "пак текстур GTA VI открывается из собственного файла, который читается по одной текстуре"
+
+msgid "a binary world .dat is opened from the game; OpenRage does not author an empty one"
+msgstr "двоичный .dat мира открывается из игры; пустой файл OpenRage не создаёт"
 
 msgid "Table rows"
 msgstr "Строки таблицы"
@@ -16648,6 +16681,9 @@ msgstr "это массив или тип, размер которого неи�
 msgid "a bone's name holds at least one character"
 msgstr "имя кости содержит хотя бы один символ"
 
+msgid "a cache file, metadata.dat or the audio sector grid is opened from the game; OpenRage does not author an empty one"
+msgstr "файл кэша, metadata.dat или сетка аудиосекторов открывается из игры; пустой файл OpenRage не создаёт"
+
 msgid "a bone's name ends at its first NUL, so it holds none"
 msgstr "имя кости заканчивается на первом NUL, поэтому в нём нет ни одного символа"
 
@@ -17445,6 +17481,9 @@ msgstr "обычные уровни прочитаны, закодированн
 
 msgid "a coded body not read, the levels above it read"
 msgstr "закодированная часть не прочитана, уровни выше неё прочитаны"
+
+msgid "a comparison is made from two files and shown, and is never a file of its own"
+msgstr "сравнение строится из двух файлов и показывается, и никогда не бывает отдельным файлом"
 
 msgid "The levels read are not all of this texture: a body of it stored through the coder was not read, so nothing is said of the levels that body holds, and the texture is not called exact"
 msgstr "Прочитанные уровни не составляют всю текстуру: её часть, сохранённая через кодер, не прочитана, поэтому об уровнях, которые содержит эта часть, ничего не говорится, и текстура не называется точной"

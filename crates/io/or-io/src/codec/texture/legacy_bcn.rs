@@ -1,5 +1,5 @@
 use super::super::format::GrcTextureFormat;
-use super::RgbaImage;
+use super::{rgb565_to_rgba, RgbaImage};
 
 pub fn decode(format: GrcTextureFormat, width: u32, height: u32, data: &[u8]) -> Option<RgbaImage> {
     let mut image = RgbaImage::new(width, height);
@@ -307,18 +307,6 @@ fn decode_bc5(data: &[u8], width: u32, height: u32, image: &mut RgbaImage) {
             }
         }
     }
-}
-
-fn rgb565_to_rgba(rgb565: u16) -> [u8; 4] {
-    let r5 = ((rgb565 >> 11) & 0x1F) as u8;
-    let g6 = ((rgb565 >> 5) & 0x3F) as u8;
-    let b5 = (rgb565 & 0x1F) as u8;
-
-    let r = (r5 << 3) | (r5 >> 2);
-    let g = (g6 << 2) | (g6 >> 4);
-    let b = (b5 << 3) | (b5 >> 2);
-
-    [r, g, b, 255]
 }
 
 fn interpolate_color(c0: [u8; 4], c1: [u8; 4], w0: u32, w1: u32) -> [u8; 4] {

@@ -110,7 +110,7 @@ pub(crate) fn sources_read(folder: &Path, model: &Maps) -> PackSources {
     )
 }
 
-fn counts(changes: &SourceChanges) -> String {
+pub(crate) fn counts(changes: &SourceChanges) -> String {
     let (added, deleted, changed, ambiguous, unchanged) = match changes {
         SourceChanges::Map(c) => (
             c.added.len(),

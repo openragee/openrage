@@ -5,13 +5,13 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use or_maps::changes::SourceChanges;
 use or_maps::merge::{
     merge_files, Applied, Conflict, ConflictPolicy, Disagreement, MergeAction, MergeSource, Ref,
     Report, Side,
 };
 use serde_json::json;
 
+use crate::maps::changes::counts;
 use crate::project::{parse, Failure};
 use Failure::{Run, Usage};
 
@@ -84,26 +84,6 @@ pub(crate) fn report(args: &[String]) -> Result<(String, bool), Failure> {
         text(&merge.report, out, take)
     };
     Ok((said, written))
-}
-
-fn counts(changes: &SourceChanges) -> String {
-    let (added, deleted, changed, ambiguous, unchanged) = match changes {
-        SourceChanges::Map(c) => (
-            c.added.len(),
-            c.deleted.len(),
-            c.changed.len(),
-            c.ambiguous.len(),
-            c.unchanged,
-        ),
-        SourceChanges::Types(c) => (
-            c.added.len(),
-            c.deleted.len(),
-            c.changed.len(),
-            c.ambiguous.len(),
-            c.unchanged,
-        ),
-    };
-    format!("{added} added, {deleted} deleted, {changed} changed, {ambiguous} ambiguous, {unchanged} unchanged")
 }
 
 fn by(side: MergeSource) -> &'static str {

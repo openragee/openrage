@@ -26,6 +26,8 @@ use crate::field;
 use crate::keys;
 use crate::manifest::{hashes, Manifest, StatedDependencies};
 
+use super::execute::set_hash;
+
 /// The member of an entry that holds its flags, by the number it is stored under.
 // ⚠ Apart from `keys`: the public table of names lacks it, so a document read with no schema spells it by its hash.
 pub const MANIFEST_FLAGS: u32 = or_io::hash::literal_string_hash(b"manifestFlags");
@@ -431,17 +433,6 @@ fn hash_like(like: Option<&Value>, hash: u32) -> Value {
     match like {
         Some(Value::UInt(_)) => Value::UInt(u64::from(hash)),
         _ => Value::Hash(or_io::meta::instance::value::HashedString::from_hash(hash)),
-    }
-}
-
-fn set_hash(inst: &mut MetaInstance, key: u32, hash: u32) {
-    match field::get_mut(inst, key) {
-        Some(Value::Hash(held)) => {
-            held.hash = hash;
-            held.raw.clear();
-        }
-        Some(Value::UInt(held)) => *held = u64::from(hash),
-        _ => {}
     }
 }
 

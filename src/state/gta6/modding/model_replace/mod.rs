@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use or_interchange::Scene;
-use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Role, Rpf9Sections};
+use or_io::container::rpf::{Rpf9Role, Rpf9Sections};
 use or_io::gta6::headerless::{
     read_dictionary, read_drawable, read_drawable_with_bound, Drawable, Entry, Geometry,
     GeometryAt, HeaderlessError,
@@ -22,9 +22,6 @@ use crate::state::gta6_edit::EditSections;
 use crate::state::gta6_resource_save::EditedSave;
 use crate::state::jobs::{JobKind, Outcome, Then};
 use crate::state::{AppState, DocPayload, DocumentId};
-
-/// The most bytes a replace reads of a body again.
-const BODY_LIMIT: u64 = 1 << 30;
 
 /// One geometry replace made to a document: the dictionary entry whose drawable holds it, `None`
 /// for the body's own or its fragment's, the geometry, and the mesh it was read from.
@@ -82,26 +79,6 @@ fn how(h: &Held) -> or_gta6_interchange::import::geometry::GeometryReplace {
     }
 }
 
-/// The body at `offset` of `archive` read again, as sections, and its role.
-fn body(archive: &Path, offset: u64) -> Result<(Rpf9Sections, Rpf9Role), String> {
-    let file = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    let (find, bytes) = read_rpf9_body(&file, offset, BODY_LIMIT).map_err(|e| e.to_string())?;
-    let sections = Rpf9Sections::of(&find, &bytes).ok_or_else(|| {
-        tr!("The body is not a resource, so no edit of it is written.").to_string()
-    })?;
-    let role = match find.kind {
-        Rpf9BodyKind::Zlib(run) => run.signature.and_then(|s| s.role()),
-        _ => None,
-    };
-    let role = role.ok_or_else(|| tr!("The body's role is not known.").to_string())?;
-    Ok((sections, role))
-}
-
-fn only_a_drawable() -> String {
-    tr!("Only a GTA VI drawable, fragment or dictionary entry takes its geometry from a glTF.")
-        .to_string()
-}
-
 /// The drawable `code` names in sections of `role`: its own or its fragment's for `None`.
 fn drawable_read(s: &Rpf9Sections, role: Rpf9Role, code: Option<u32>) -> Result<Drawable, String> {
     let (v, p) = (&s.virtual_section, Some(s.physical.as_slice()));
@@ -154,7 +131,7 @@ fn made(archive: &Path, offset: u64, earlier: &[Held], new: &Held) -> Result<Mad
     Ok((geometry, d.box_min, d.box_max, lines))
 }
 
-use crate::state::gta6_gltf_import::drawable_mut;
+use crate::state::gta6_gltf_import::{body, drawable_mut, only_a_drawable};
 
 fn geometry_mut(
     payload: &mut DocPayload,

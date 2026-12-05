@@ -10,7 +10,7 @@ use or_io::gta6::accel::Triangle;
 use or_io::gta6::headerless::Model;
 
 /// What a worker builds: nothing yet, then the thing or why it was not built.
-type Slot<T> = Arc<Mutex<Option<Result<Arc<T>, String>>>>;
+pub(super) type Slot<T> = Arc<Mutex<Option<Result<Arc<T>, String>>>>;
 
 /// Where the sun's mask of a model stands, for the host to word.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +63,7 @@ impl<K> Default for TraceState<K> {
 }
 
 /// `work` run on the trace's worker, off the frame.
-fn start<T: Send + Sync + 'static>(
+pub(super) fn start<T: Send + Sync + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Slot<T> {
     let slot: Slot<T> = Arc::default();
@@ -78,7 +78,7 @@ fn start<T: Send + Sync + 'static>(
     slot
 }
 
-fn peek<T>(slot: &Slot<T>) -> Option<Result<Arc<T>, String>> {
+pub(super) fn peek<T>(slot: &Slot<T>) -> Option<Result<Arc<T>, String>> {
     slot.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 

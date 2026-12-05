@@ -808,7 +808,7 @@ pub(crate) fn export_scanned(
 }
 
 /// The texture `#N`, `hash_<key>` or a name hashing to its key names.
-fn index_of(pack: &TexturePack, texture: &str) -> Option<usize> {
+pub(crate) fn index_of(pack: &TexturePack, texture: &str) -> Option<usize> {
     if let Some(index) = texture.strip_prefix('#') {
         return index.parse().ok().filter(|&i| i < pack.entries.len());
     }

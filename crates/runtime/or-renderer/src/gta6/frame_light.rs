@@ -6,20 +6,21 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use crate::game_shaders::meshlets::{
     self, Feed, FrameComputeStages, FrameDrawStages, FrameLightPass, FrameLightStages,
     FrameLightTables, FrameTableStages, FrameTone, FrameToneStages, MeshletScene, TableStages,
     LIT_KINDS,
 };
-use crate::game_shaders::trace;
 use or_gta6_shaders::frame_pass::Gta6Table;
 use or_gta6_shaders::rdna_bind::lighting::Lights as Gta6Lights;
 use or_gta6_shaders::rdna_bind::shading::Feed as Filled;
 use or_gta6_shaders::rdna_bind::shading::Stage;
 use or_io::container::rpf::{read_rpf9_body, Rpf9BodyKind, Rpf9Scan};
 use or_io::gta5::shaders::sgd5::{Sgd5File, Sgd5Program, Sgd5Table};
+
+use super::trace::{peek, start, Slot};
 
 /// The bytes one effect container is read to.
 const CONTAINER_LIMIT: u64 = 1 << 30;
@@ -32,9 +33,6 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) param0_: vec4<
     let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return Out(vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0), vec4<f32>(corner.x, 1.0 - corner.y, 0.0, 1.0));
 }";
-
-/// What a worker makes: nothing yet, then the thing or why there is none.
-type Slot<T> = Arc<Mutex<Option<Result<Arc<T>, String>>>>;
 
 /// One program as its container holds it: inflated, with its own table and the first table of
 /// the effect that runs it.
@@ -110,26 +108,6 @@ pub enum Stood {
     Preparing,
     Lit,
     Refused,
-}
-
-/// `work` run on the trace's worker, off the frame, one task after another.
-fn start<T: Send + Sync + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Slot<T> {
-    let slot: Slot<T> = Arc::default();
-    let theirs = Arc::clone(&slot);
-    let task = move || {
-        let made = work().map(Arc::new);
-        *theirs.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
-    };
-    if let Err(error) = trace::worker().run(task) {
-        *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Err(error.to_string()));
-    }
-    slot
-}
-
-fn peek<T>(slot: &Slot<T>) -> Option<Result<Arc<T>, String>> {
-    slot.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// What a task started after `slot`'s made of it: the worker runs them in turn.

@@ -606,7 +606,7 @@ fn written(
             lift::read(bytes, project).map_err(|e| e.to_string())
         })??),
     };
-    lists::bind(&mut supplied.names, &program);
+    supplied.names.bind(&program);
     let cx = Context::new(&supplied.names, project, Options::at(ask.level));
     let rows: Vec<FunctionRow> = match &ask.picked {
         None => program.functions.clone(),

@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use or_gta6_script::ir::TypeKey;
-use or_gta6_script::program::Program;
 use or_gta6_script::project::index;
 use or_gta6_script::{Names, Project};
 use or_io::gta5::script::natives::NativeDb;
@@ -183,22 +181,6 @@ fn taken(names: &mut Names, label: &str, text: &str) -> Result<Took, String> {
         Ok(took) => Ok(took),
         Err(why) => as_natives().map(Took::Natives).map_err(|_| why),
     }
-}
-
-/// Names each field and method record of `program` that a list names by the hash the record holds, and each entry function a list's text proves.
-pub fn bind(names: &mut Names, program: &Program) {
-    for ty in &program.types {
-        for field in &ty.fields {
-            names.bind_field(field.name, TypeKey(ty.name), field.offset);
-        }
-    }
-    for method in &program.methods {
-        let owner = program.types.get(method.owner as usize);
-        if let (Some(owner), Some(slot)) = (owner, method.slot) {
-            names.bind_method(method.name, TypeKey(owner.name), slot);
-        }
-    }
-    names.bind_entries(program.program, &program.entries);
 }
 
 /// A project file as it was when read: another file under its name is another project.

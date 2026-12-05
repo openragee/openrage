@@ -510,7 +510,7 @@ fn prepare(
                         package: row.package,
                         archive: path,
                         row: text,
-                        over: over(&refusal),
+                        over: refusal.over(),
                         why: refusal.to_string(),
                     })
                 }
@@ -536,18 +536,4 @@ fn prepare(
         total,
         done,
     })
-}
-
-/// The bytes the shortest stream, or the body itself, runs past its row, where that is the refusal.
-fn over(refusal: &PatchRefusal) -> Option<u64> {
-    match refusal {
-        PatchRefusal::ChunkDoesNotFit {
-            deflated,
-            optimal,
-            ceiling,
-            ..
-        } => Some((*deflated).min(*optimal).saturating_sub(*ceiling as usize) as u64),
-        PatchRefusal::Length { got, want, .. } if got > want => Some(got - want),
-        _ => None,
-    }
 }

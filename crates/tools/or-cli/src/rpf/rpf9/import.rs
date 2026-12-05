@@ -34,12 +34,13 @@ use or_io::meta::{BinaryFormat, DecodeGaps, MetaDocument};
 use or_job::{Cancel, Progress};
 use or_project::gta6_mod::{ModFile, ModPackage, PATCHED_NOTE};
 
-use or_gta6_interchange::bulk::{roots_of, BulkExport, BulkRoot};
+use or_gta6_interchange::bulk::{
+    entry_name, member_stems, numbered, roots_of, BulkExport, BulkRoot,
+};
 
 use super::export::{in_a_game_folder, lies_in};
 use super::{
-    load_keys, load_resolver, safe_out_name, sanitize_component, take_common, usage, Common,
-    CENSUS_MAX_DEPTH,
+    load_keys, load_resolver, sanitize_component, take_common, usage, Common, CENSUS_MAX_DEPTH,
 };
 
 /// The most one body inflates to before it is refused, as the export refuses it.
@@ -250,7 +251,9 @@ pub(crate) fn import(
                 }
                 Err(refusal) => {
                     unfit += 1;
-                    let by = over(&refusal).map_or_else(String::new, |n| format!(" by {n} bytes"));
+                    let by = refusal
+                        .over()
+                        .map_or_else(String::new, |n| format!(" by {n} bytes"));
                     lines.push(format!(
                         "{}: {}, does not fit in place{by}: {refusal}",
                         row.path, row.how
@@ -408,20 +411,6 @@ fn under_install(archive: &Path) -> String {
     (rel.components())
         .map(|c| format!("{}/", c.as_os_str().to_string_lossy()))
         .collect()
-}
-
-/// The bytes the shortest stream, or the body itself, runs past its row, where that is the refusal.
-fn over(refusal: &PatchRefusal) -> Option<u64> {
-    match refusal {
-        PatchRefusal::ChunkDoesNotFit {
-            deflated,
-            optimal,
-            ceiling,
-            ..
-        } => Some((*deflated).min(*optimal).saturating_sub(*ceiling as usize) as u64),
-        PatchRefusal::Length { got, want, .. } if got > want => Some(got - want),
-        _ => None,
-    }
 }
 
 /// Where the import says how far it is on stderr: a line a tenth of each stage, none when quiet.
@@ -809,40 +798,6 @@ fn row_part(entry: &Gta6Entry) -> String {
     }
 }
 
-/// The path under the folder of `entry` of kind `kind`, as the export names it.
-fn entry_name(entry: &Gta6Entry, kind: &str) -> String {
-    match entry.name {
-        Some(_) => safe_out_name(entry),
-        None => format!("hash_{:016x}.{}", entry.name64, kind_extension(kind)),
-    }
-}
-
-/// `path` with `#` and `index` after its last part's stem, as the export numbers a repeated path.
-fn numbered(path: &str, index: u32) -> String {
-    let leaf = path.rfind('/').map_or(0, |at| at + 1);
-    match path[leaf..].rfind('.') {
-        Some(dot) if dot > 0 => {
-            let dot = leaf + dot;
-            format!("{}#{index}{}", &path[..dot], &path[dot..])
-        }
-        _ => format!("{path}#{index}"),
-    }
-}
-
-/// The extension the export gives a file of no name.
-fn kind_extension(kind: &str) -> String {
-    match kind {
-        "file" => "bin".to_string(),
-        "archive" => "rpf".to_string(),
-        other => (other.chars())
-            .map(|c| match c.is_ascii_alphanumeric() {
-                true => c.to_ascii_lowercase(),
-                false => '_',
-            })
-            .collect(),
-    }
-}
-
 /// `path`'s parts kept to what a path component may hold, as the export writes them, joined by `/`.
 fn rel_of(path: &str) -> String {
     (path.split('/'))
@@ -1173,30 +1128,6 @@ fn texture_stems(dict: &Dictionary) -> Vec<(String, String, bool)> {
         out.push((stem, t.name.clone(), texture.faces == 1 && t.dimension != 3));
     }
     out
-}
-
-/// Each drawable of a dictionary by the stem the export names its glTF with.
-fn member_stems(members: &[(u32, String)]) -> Vec<(u32, String)> {
-    let mut taken = HashSet::new();
-    (members.iter())
-        .map(|(code, name)| {
-            let base: String = (name.split('.').next().unwrap_or_default().chars())
-                .map(|c| match c.is_ascii_alphanumeric() || "_-".contains(c) {
-                    true => c,
-                    false => '_',
-                })
-                .collect();
-            let base = match base.is_empty() {
-                true => format!("{code:08X}"),
-                false => base,
-            };
-            let stem = match taken.insert(base.to_ascii_lowercase()) {
-                true => base,
-                false => format!("{base}_{code:08X}"),
-            };
-            (*code, stem)
-        })
-        .collect()
 }
 
 /// A dictionary with each texture whose picture in `folder` changed replaced from it, and each

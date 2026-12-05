@@ -502,22 +502,6 @@ fn supplied_lists(asked: &Asked) -> Result<Supplied, String> {
     Ok(supplied)
 }
 
-/// Names each field and method record of `program` that a supplied list names by the hash the record holds.
-pub fn bind(names: &mut Names, program: &Program) {
-    for ty in &program.types {
-        for field in &ty.fields {
-            names.bind_field(field.name, TypeKey(ty.name), field.offset);
-        }
-    }
-    for method in &program.methods {
-        let owner = program.types.get(method.owner as usize);
-        if let (Some(owner), Some(slot)) = (owner, method.slot) {
-            names.bind_method(method.name, TypeKey(owner.name), slot);
-        }
-    }
-    names.bind_entries(program.program, &program.entries);
-}
-
 /// One verb on one program.
 fn one(verb: Verb, asked: &Asked) -> Result<String, String> {
     let src = source::open(&asked.paths, asked.entry.as_deref(), asked.keys())?;
@@ -530,7 +514,7 @@ fn one(verb: Verb, asked: &Asked) -> Result<String, String> {
         (false, Verb::Disasm | Verb::Decompile) => kept_or_built(asked, &mut lists.names),
         _ => None,
     };
-    bind(&mut lists.names, &program);
+    lists.names.bind(&program);
     let names = &lists.names;
     match verb {
         // With a project, a function only another program calls starts where the project holds it.

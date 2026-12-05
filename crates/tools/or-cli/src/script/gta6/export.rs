@@ -1007,7 +1007,7 @@ pub(super) fn built(
             }
             parsed.push(one.map(|(kept, part)| {
                 // A type's members are named in every program that uses the type, so all are bound before any is written.
-                super::bind(names, &kept.program);
+                names.bind(&kept.program);
                 // A word with no hash names a program only where the entry's 64-bit hash is of the same name.
                 if let Some(entry) = &body.entry {
                     names.bind_program(kept.program.program, entry.name64);

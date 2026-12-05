@@ -283,11 +283,14 @@ pub struct Rdr2;
 ///
 /// ⚠ **Naming a target is not describing one.** Nothing in this workspace reads
 /// an RSC8 layout.
-const RDR2_TARGET: Generation = Generation::from_id("rdr2");
+const RDR2_TARGET: Generation = Generation::from_id(RDR2);
+
+/// RDR2's title id, which also names its asset target.
+pub(super) const RDR2: &str = "rdr2";
 
 impl GameProfile for Rdr2 {
     fn id(&self) -> &'static str {
-        "rdr2"
+        RDR2
     }
 
     fn label(&self) -> &'static str {
@@ -312,7 +315,7 @@ impl GameProfile for Rdr2 {
 
     fn target_labels(&self) -> &'static [or_io::TargetDescriptor] {
         &[or_io::TargetDescriptor {
-            id: "rdr2",
+            id: RDR2,
             label: "Red Dead Redemption 2",
         }]
     }
@@ -361,14 +364,14 @@ impl GameProfile for Rdr2 {
 pub struct Gta6;
 
 /// GTA VI's own asset target.
-const GTA6_TARGET: Generation = Generation::from_id("gta-vi");
+const GTA6_TARGET: Generation = Generation::from_id(GTA_VI);
 
 /// The title id every build of GTA VI states.
 pub(super) const GTA_VI: &str = "gta-vi";
 
 impl GameProfile for Gta6 {
     fn id(&self) -> &'static str {
-        "gta-vi"
+        GTA_VI
     }
 
     fn label(&self) -> &'static str {
@@ -401,7 +404,7 @@ impl GameProfile for Gta6 {
 
     fn target_labels(&self) -> &'static [or_io::TargetDescriptor] {
         &[or_io::TargetDescriptor {
-            id: "gta-vi",
+            id: GTA_VI,
             label: "GTA VI",
         }]
     }

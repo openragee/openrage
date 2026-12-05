@@ -34,15 +34,6 @@ pub fn register(profile: &'static dyn GameProfile) -> bool {
     true
 }
 
-fn publish_builtin_targets() {
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        for profile in BUILTIN {
-            publish_targets(*profile);
-        }
-    });
-}
-
 fn publish_targets(profile: &'static dyn GameProfile) {
     for descriptor in profile.target_labels() {
         or_io::generation::register(descriptor);
@@ -50,7 +41,6 @@ fn publish_targets(profile: &'static dyn GameProfile) {
 }
 
 pub fn all() -> Vec<&'static dyn GameProfile> {
-    publish_builtin_targets();
     let mut out: Vec<&'static dyn GameProfile> = BUILTIN.to_vec();
     out.extend(
         registered()
@@ -66,7 +56,6 @@ pub fn supported() -> impl Iterator<Item = &'static dyn GameProfile> {
 }
 
 pub fn by_id(id: &str) -> Option<&'static dyn GameProfile> {
-    publish_builtin_targets();
     BUILTIN.iter().copied().find(|p| p.id() == id).or_else(|| {
         registered()
             .read()
@@ -98,6 +87,20 @@ mod tests {
 
     fn touch(dir: &Path, name: &str) {
         std::fs::write(dir.join(name), b"").expect("touch");
+    }
+
+    #[test]
+    fn or_io_already_knows_every_builtin_title_target() {
+        for profile in BUILTIN {
+            for descriptor in profile.target_labels() {
+                assert_eq!(
+                    or_io::generation::by_id(descriptor.id),
+                    Some(*descriptor),
+                    "{} states a target or-io's builtin list does not hold as stated",
+                    profile.id()
+                );
+            }
+        }
     }
 
     #[test]

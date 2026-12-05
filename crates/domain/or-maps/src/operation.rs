@@ -1598,7 +1598,7 @@ fn change_map(
                     (None, None) => map.entities.iter().find(|entity| fits(entity)),
                 };
                 let copied = copied.ok_or_else(unfit)?.clone();
-                edit::add_entity(map, &copied, placed, pose).map_err(|e| e.to_string())?
+                edit::add_entity(map, &copied, placed, pose)
             };
             grow(map);
             let inverse = Operation::RemoveEntity {

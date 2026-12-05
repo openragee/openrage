@@ -322,14 +322,6 @@ pub(crate) mod rows {
         )
     }
 
-    pub(crate) fn ydr_scene(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
-        ydr(req)
-    }
-
-    pub(crate) fn yft_scene(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
-        yft(req)
-    }
-
     pub(crate) fn ydd_scene(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
         dictionary_meshes(req, req.entry)
     }
@@ -380,10 +372,6 @@ pub(crate) mod rows {
             Some(cloth) => build_cloth_meshes(cloth),
             None => Vec::new(),
         }
-    }
-
-    pub(crate) fn ybn_scene(req: &GeometryRequest<'_>) -> Vec<MeshUpload> {
-        ybn(req)
     }
 
     /// Every polygon as a fan in one neutral colour: no polygon flag bit the corpus sets has a known meaning to colour by.

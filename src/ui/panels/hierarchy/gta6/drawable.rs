@@ -134,7 +134,7 @@ pub(crate) fn draw_gta6_drawable(ui: &mut egui::Ui, state: &mut AppState, doc_id
                 .enumerate()
                 .map(|(i, (code, d))| (i, code, outline_of(d, bones_of(code))))
                 .collect();
-            let target = or_io::Generation::from_id("gta-vi");
+            let target = or_title::game::Game::GtaVI.profile().native_target();
             // A dictionary of frame filters and animation records lists those instead.
             if !super::filters::holds_filters(&resource) || !entries.is_empty() {
                 draw_ydd_dictionary(ui, state, doc_id, &entries, target);

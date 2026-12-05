@@ -235,7 +235,7 @@ pub fn map_file(
     writable(format)?;
     let mut map = map.clone();
     write::refuse_if_broken_typed(&map)?;
-    write::apply_flags_typed(&mut map)?;
+    write::apply_flags_typed(&mut map);
     // ⚠ Refused when `index` lacks an entity's archetype: extents that leave it out are too small, and the game does not stream a
     // map by extents its entities stand outside.
     write::apply_extents_typed(&mut map, index)?;

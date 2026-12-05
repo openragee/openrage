@@ -24,7 +24,8 @@ or-io.workspace = true
 # it gives up JIT throughput — and a plugin here draws panes and reads described
 # fields rather than running hot loops. If one ever needs to, `Runtime` is the
 # seam to swap behind.
-wasmi = "2.0"
+# No `wat`: a plugin is shipped compiled, and the text parser pulls a second `wasmparser`.
+wasmi = { version = "2.0", default-features = false, features = ["stable", "std", "validate", "memory64", "auto-dispatch"] }
 
 [dev-dependencies]
 # The guest half of the plugin ABI, compiled for the host to hold its codec to the host's.

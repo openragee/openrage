@@ -214,7 +214,7 @@ fn one_of_everything() -> (CMapData, CMapData) {
         position: Vec3::new(70.0, 70.0, 0.0),
         ..pose_of(&donor)
     };
-    add_entity(&mut now, &donor, Name::from_text("prop_crate_b"), stands).unwrap();
+    add_entity(&mut now, &donor, Name::from_text("prop_crate_b"), stands);
     (base, now)
 }
 

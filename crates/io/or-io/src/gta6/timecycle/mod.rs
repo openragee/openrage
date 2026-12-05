@@ -69,26 +69,60 @@ pub struct DayTable {
     pub regions: Vec<String>,
 }
 
+/// The root element of GTA VI's time table.
+const TIME_TABLE_ROOT: &str = "time_data";
+
+/// Why a text is not a time table.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TimecycleError {
+    #[error("the text is not a time table: its root element is `{0}`")]
+    NotATimeTable(String),
+    #[error("the time table's sample `{0}` states no hour")]
+    NoHour(String),
+    #[error(
+        "the time table's sample `{sample}` states `{value}` for its hour, which is no number"
+    )]
+    Hour { sample: String, value: String },
+}
+
 impl DayTable {
-    pub fn parse(text: &str) -> Self {
+    pub fn parse(text: &str) -> Result<Self, TimecycleError> {
         let mut table = Self::default();
+        let mut rooted = false;
         for token in tokens(text) {
             let Token::Open { name, attrs, .. } = token else {
                 continue;
             };
+            if !rooted && name != TIME_TABLE_ROOT {
+                return Err(TimecycleError::NotATimeTable(name.to_string()));
+            }
+            rooted = true;
             match name {
-                "sample" => table.samples.push(Sample {
-                    name: attr(attrs, "name").unwrap_or_default().to_string(),
-                    hour: (attr(attrs, "hour").and_then(|v| v.trim().parse().ok())).unwrap_or(0.0),
-                    interpolation_type: (attr(attrs, "interpolation_type"))
-                        .unwrap_or_default()
-                        .to_string(),
-                }),
+                "sample" => {
+                    let sample = attr(attrs, "name").unwrap_or_default().to_string();
+                    let Some(stated) = attr(attrs, "hour") else {
+                        return Err(TimecycleError::NoHour(sample));
+                    };
+                    let Ok(hour) = stated.trim().parse() else {
+                        let value = stated.to_string();
+                        return Err(TimecycleError::Hour { sample, value });
+                    };
+                    table.samples.push(Sample {
+                        name: sample,
+                        hour,
+                        interpolation_type: (attr(attrs, "interpolation_type"))
+                            .unwrap_or_default()
+                            .to_string(),
+                    });
+                }
                 "region" => (table.regions).extend(attr(attrs, "name").map(str::to_string)),
                 _ => {}
             }
         }
-        table
+        match rooted {
+            true => Ok(table),
+            false => Err(TimecycleError::NotATimeTable(String::new())),
+        }
     }
 }
 

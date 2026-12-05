@@ -84,16 +84,12 @@ pub fn build_palette_entries(
                 .copied()
                 .unwrap_or(MATERIAL_PALETTE_DEFAULT_RGB);
             MaterialPaletteEntry {
-                name: leak_str(row.name),
-                fx_group: leak_str(row.fx_group),
+                name: row.name.into_boxed_str(),
+                fx_group: row.fx_group.into_boxed_str(),
                 rgb,
             }
         })
         .collect()
-}
-
-fn leak_str(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
 }
 
 #[cfg(test)]

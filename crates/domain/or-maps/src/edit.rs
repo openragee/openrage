@@ -168,7 +168,7 @@ pub fn add_entity(
     donor: &CEntityDefAny,
     archetype: crate::facts::Name,
     pose: Pose,
-) -> Result<usize, Error> {
+) -> usize {
     let mut entity = donor.clone();
     entity.archetype_name = match archetype.text {
         Some(text) => HashedString::new(text),
@@ -179,7 +179,7 @@ pub fn add_entity(
     entity.num_children = 0;
     set_pose(&mut entity, pose);
     map.entities.push(entity);
-    Ok(map.entities.len() - 1)
+    map.entities.len() - 1
 }
 
 /// Whether an entity with these `flags` names its LOD parent in the parent map's array, which one file cannot see.

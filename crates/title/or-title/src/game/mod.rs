@@ -24,9 +24,9 @@ pub struct Game(GameId);
 impl Game {
     pub const GtaVLegacy: Game = Game("gta-v-legacy");
     pub const GtaVEnhanced: Game = Game("gta-v-enhanced");
-    pub const Rdr2: Game = Game("rdr2");
+    pub const Rdr2: Game = Game(profiles::RDR2);
     /// The Xbox Series build, which keeps the id it had as the only build.
-    pub const GtaVI: Game = Game("gta-vi");
+    pub const GtaVI: Game = Game(profiles::GTA_VI);
     pub const GtaVIPs5: Game = Game("gta-vi-ps5");
 }
 

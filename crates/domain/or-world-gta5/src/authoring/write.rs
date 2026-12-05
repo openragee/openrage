@@ -172,14 +172,14 @@ pub fn apply_flags(root: &mut MetaInstance) -> Result<bool, WriteError> {
 ///
 /// Shares [`ContentFlags::of_typed`] with [`apply_flags`]: additive bit-OR
 /// preserves authoring bits such as `contentFlags` bit 9 (`_critical_`).
-pub fn apply_flags_typed(map: &mut CMapData) -> Result<bool, WriteError> {
+pub fn apply_flags_typed(map: &mut CMapData) -> bool {
     let implied = ContentFlags::of_typed(map);
     let new_flags = map.flags | implied.flags;
     let new_content = map.content_flags | implied.content;
     let changed = new_flags != map.flags || new_content != map.content_flags;
     map.flags = new_flags;
     map.content_flags = new_content;
-    Ok(changed)
+    changed
 }
 
 /// Recompute a map's four extents and write them into the tree.
@@ -486,12 +486,12 @@ mod tests {
         )
         .expect("placed");
         typed.content_flags = crate::content_flags::content::CRITICAL;
-        assert!(apply_flags_typed(&mut typed).expect("applies flags"));
+        assert!(apply_flags_typed(&mut typed));
         assert_eq!(
             typed.content_flags,
             crate::content_flags::content::CRITICAL | crate::content_flags::content::HD
         );
-        assert!(!apply_flags_typed(&mut typed).expect("idempotent"));
+        assert!(!apply_flags_typed(&mut typed), "idempotent");
 
         typed.entities[0].parent_index = 0;
         let err = refuse_if_broken_typed(&typed).unwrap_err();

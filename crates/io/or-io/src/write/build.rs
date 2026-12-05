@@ -1886,12 +1886,12 @@ impl<'p> Writer<'p, '_> {
         }
         self.put_bytes(at, &address.to_le_bytes())?;
         let at = at as u32;
-        let registered = if field.is_physical() {
-            self.builder.register_physical_fixup(at, address)
+        if field.is_physical() {
+            self.builder.register_physical_fixup(at, address);
         } else {
-            self.builder.register_fixup(at, address)
-        };
-        registered.map_err(|e| BuildError::Builder(e.to_string()))
+            self.builder.register_fixup(at, address);
+        }
+        Ok(())
     }
 
     fn put_bytes(&mut self, at: usize, bytes: &[u8]) -> Result<()> {
@@ -1948,9 +1948,8 @@ impl BlobHeap for Writer<'_, '_> {
     }
 
     fn fixup(&mut self, at: usize, address: u64) -> Result<()> {
-        self.builder
-            .register_fixup(at as u32, address)
-            .map_err(|e| BuildError::Builder(e.to_string()))
+        self.builder.register_fixup(at as u32, address);
+        Ok(())
     }
 
     fn place(&mut self, owner: &str, field: &str, value: &Value) -> Result<Option<u64>> {

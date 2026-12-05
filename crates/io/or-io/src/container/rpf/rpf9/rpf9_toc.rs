@@ -406,74 +406,8 @@ impl GtaViKeys {
             })
     }
 
-    /// Transform one 16-byte block under `blob`: the input substitution, thirteen T-box rounds, then
-    /// the output substitution. This is the cipher's block primitive, used for decryption under CBC.
-    fn block(&self, data: &[u8; 16], blob: &KeyBlob) -> [u8; 16] {
-        let input = &self.input_tables;
-        let mut encoded = [0u8; 16];
-        for (i, slot) in encoded.iter_mut().enumerate() {
-            *slot = input[i][data[i] as usize];
-        }
-        let w = &blob.words;
-        let mut state = [0u32; 4];
-        for (i, lane) in state.iter_mut().enumerate() {
-            *lane = be::read_u32(&encoded[i * 4..]) ^ w[i];
-        }
-        let t = &self.round_tables;
-        for r in 1..=ROUNDS {
-            let [a, b, c, d] = state;
-            state = [
-                t[0][(a >> 24) as usize]
-                    ^ t[13][((d >> 16) & 0xFF) as usize]
-                    ^ t[10][((c >> 8) & 0xFF) as usize]
-                    ^ t[7][(b & 0xFF) as usize]
-                    ^ w[4 * r],
-                t[1][((a >> 16) & 0xFF) as usize]
-                    ^ t[14][((d >> 8) & 0xFF) as usize]
-                    ^ t[4][(b >> 24) as usize]
-                    ^ t[11][(c & 0xFF) as usize]
-                    ^ w[4 * r + 1],
-                t[5][((b >> 16) & 0xFF) as usize]
-                    ^ t[2][((a >> 8) & 0xFF) as usize]
-                    ^ t[8][(c >> 24) as usize]
-                    ^ t[15][(d & 0xFF) as usize]
-                    ^ w[4 * r + 2],
-                t[9][((c >> 16) & 0xFF) as usize]
-                    ^ t[6][((b >> 8) & 0xFF) as usize]
-                    ^ t[12][(d >> 24) as usize]
-                    ^ t[3][(a & 0xFF) as usize]
-                    ^ w[4 * r + 3],
-            ];
-        }
-        let [a, b, c, d] = state;
-        let indices = [
-            a >> 24,
-            d >> 16,
-            c >> 8,
-            b,
-            b >> 24,
-            a >> 16,
-            d >> 8,
-            c,
-            c >> 24,
-            b >> 16,
-            a >> 8,
-            d,
-            d >> 24,
-            c >> 16,
-            b >> 8,
-            a,
-        ];
-        let out_maps = &blob.output;
-        let mut out = [0u8; 16];
-        for (i, slot) in out.iter_mut().enumerate() {
-            *slot = out_maps[i][(indices[i] & 0xFF) as usize];
-        }
-        out
-    }
-
     /// Decrypt `data` in place under `registry_id`, CBC-chained from `iv`: each block is run through
-    /// [`Self::block`], XORed with the previous ciphertext (the IV for the first), and the chaining
+    /// [`white_box_block`], XORed with the previous ciphertext (the IV for the first), and the chaining
     /// value advances to the block just read. `data` must be a whole number of 16-byte blocks.
     fn cbc_decrypt(&self, registry_id: u64, iv: &[u8; 16], data: &mut [u8]) -> Result<()> {
         if !data.len().is_multiple_of(16) {
@@ -486,7 +420,13 @@ impl GtaViKeys {
         let mut prev = *iv;
         for chunk in data.chunks_mut(16) {
             let cipher: [u8; 16] = chunk.try_into().expect("chunks_mut(16) yields 16 bytes");
-            let plain = self.block(&cipher, blob);
+            let plain = white_box_block(
+                &cipher,
+                &self.input_tables,
+                &blob.words,
+                &self.round_tables,
+                &blob.output,
+            );
             for (out, (p, pv)) in chunk.iter_mut().zip(plain.iter().zip(prev.iter())) {
                 *out = p ^ pv;
             }
@@ -494,6 +434,74 @@ impl GtaViKeys {
         }
         Ok(())
     }
+}
+
+/// Transform one 16-byte block: the input substitution, thirteen T-box rounds, then the output
+/// substitution. The index and string ciphers' block primitive, used for decryption under CBC.
+pub(super) fn white_box_block(
+    data: &[u8; 16],
+    input: &[[u8; MAP_LEN]; MAPS],
+    words: &[u32; WORDS],
+    round: &[[u32; MAP_LEN]; MAPS],
+    output: &[[u8; MAP_LEN]; MAPS],
+) -> [u8; 16] {
+    let mut encoded = [0u8; 16];
+    for (i, slot) in encoded.iter_mut().enumerate() {
+        *slot = input[i][data[i] as usize];
+    }
+    let mut state = [0u32; 4];
+    for (i, lane) in state.iter_mut().enumerate() {
+        *lane = be::read_u32(&encoded[i * 4..]) ^ words[i];
+    }
+    for r in 1..=ROUNDS {
+        let [a, b, c, d] = state;
+        state = [
+            round[0][(a >> 24) as usize]
+                ^ round[13][((d >> 16) & 0xFF) as usize]
+                ^ round[10][((c >> 8) & 0xFF) as usize]
+                ^ round[7][(b & 0xFF) as usize]
+                ^ words[4 * r],
+            round[1][((a >> 16) & 0xFF) as usize]
+                ^ round[14][((d >> 8) & 0xFF) as usize]
+                ^ round[4][(b >> 24) as usize]
+                ^ round[11][(c & 0xFF) as usize]
+                ^ words[4 * r + 1],
+            round[5][((b >> 16) & 0xFF) as usize]
+                ^ round[2][((a >> 8) & 0xFF) as usize]
+                ^ round[8][(c >> 24) as usize]
+                ^ round[15][(d & 0xFF) as usize]
+                ^ words[4 * r + 2],
+            round[9][((c >> 16) & 0xFF) as usize]
+                ^ round[6][((b >> 8) & 0xFF) as usize]
+                ^ round[12][(d >> 24) as usize]
+                ^ round[3][(a & 0xFF) as usize]
+                ^ words[4 * r + 3],
+        ];
+    }
+    let [a, b, c, d] = state;
+    let indices = [
+        a >> 24,
+        d >> 16,
+        c >> 8,
+        b,
+        b >> 24,
+        a >> 16,
+        d >> 8,
+        c,
+        c >> 24,
+        b >> 16,
+        a >> 8,
+        d,
+        d >> 24,
+        c >> 16,
+        b >> 8,
+        a,
+    ];
+    let mut out = [0u8; 16];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = output[i][(indices[i] & 0xFF) as usize];
+    }
+    out
 }
 
 /// The content cipher's shared tables and per-key blobs from the optional trailing section a cursor

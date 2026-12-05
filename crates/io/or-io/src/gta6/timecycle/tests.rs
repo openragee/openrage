@@ -33,3 +33,31 @@ fn the_values_before_a_cycle_and_the_modifiers_of_a_file_are_read() {
     assert_eq!(mods[0].vars["light_dir_mult"], [1.5, 1.0]);
     assert!(mods[1].vars.is_empty());
 }
+
+#[test]
+fn a_sample_with_no_hour_is_refused() {
+    let table = DayTable::parse(
+        r#"<?xml version="1.0"?><time_data><sample name="a" hour=" 6.5"/><region name="GLOBAL"/></time_data>"#,
+    )
+    .expect("a table whose samples state their hours reads");
+    assert_eq!((table.samples[0].hour, table.regions.len()), (6.5, 1));
+
+    let no_hour = DayTable::parse(r#"<time_data><sample name="dawn"/></time_data>"#);
+    assert_eq!(no_hour, Err(TimecycleError::NoHour("dawn".into())));
+    let bad_hour = DayTable::parse(r#"<time_data><sample name="dawn" hour="six"/></time_data>"#);
+    assert_eq!(
+        bad_hour,
+        Err(TimecycleError::Hour {
+            sample: "dawn".into(),
+            value: "six".into()
+        })
+    );
+    assert_eq!(
+        DayTable::parse("<weather/>"),
+        Err(TimecycleError::NotATimeTable("weather".into()))
+    );
+    assert_eq!(
+        DayTable::parse(""),
+        Err(TimecycleError::NotATimeTable(String::new()))
+    );
+}

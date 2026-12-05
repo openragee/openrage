@@ -483,10 +483,6 @@ impl AwcFile {
     }
 
     /// Parses an `.awc` container from its raw bytes, unscrambling with `key` when encrypted.
-    pub fn from_bytes(data: &[u8], key: AwcKey) -> Result<Self> {
-        Self::parse(data, key)
-    }
-
     pub fn parse(data: &[u8], key: AwcKey) -> Result<Self> {
         if data.len() < HEADER_BYTES {
             return Err(refuse(format!(

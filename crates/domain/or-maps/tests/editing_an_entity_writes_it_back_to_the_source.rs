@@ -144,7 +144,7 @@ fn an_entity_is_added_as_a_copy_with_a_guid_of_its_own_and_taken_out_with_the_li
     };
     edit_map(&dir, |map| {
         let donor = map.entities[3].clone();
-        let at = add_entity(map, &donor, Name::from_text("prop_crate_a"), pose)?;
+        let at = add_entity(map, &donor, Name::from_text("prop_crate_a"), pose);
         assert_eq!(at, 4);
         Ok(())
     })

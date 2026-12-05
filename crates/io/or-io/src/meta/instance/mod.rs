@@ -70,10 +70,6 @@ pub struct MetaDocument {
 }
 
 impl MetaDocument {
-    pub fn from_bytes(library: &SchemaLibrary, bytes: Vec<u8>) -> crate::meta::Result<Self> {
-        Self::parse(library, bytes)
-    }
-
     pub fn parse(library: &SchemaLibrary, bytes: Vec<u8>) -> crate::meta::Result<Self> {
         let (instance, layout, source_format) = match detect_binary_format(&bytes) {
             Some(format) => {
@@ -83,7 +79,10 @@ impl MetaDocument {
             }
             None => match crate::meta::srl::read(&bytes) {
                 Ok(instance) => (instance, None, SourceFormat::Srl),
-                Err(_) => (parse_xml(library, &bytes)?, None, SourceFormat::Xml),
+                Err(_) if looks_like_xml(&bytes) => {
+                    (parse_xml(library, &bytes)?, None, SourceFormat::Xml)
+                }
+                Err(srl) => return Err(srl),
             },
         };
         Ok(Self {
@@ -109,6 +108,13 @@ impl MetaDocument {
     }
 }
 
+/// Whether `bytes` open with `<` after an optional UTF-8 BOM and whitespace.
+// SRL has no magic, but a first count that starts with `<` is at least 0x3C00_0000 words.
+fn looks_like_xml(bytes: &[u8]) -> bool {
+    let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    text.trim_ascii_start().first() == Some(&b'<')
+}
+
 /// XML read through `library`, or as the tree it states when `library` lacks one of its types.
 fn parse_xml(library: &SchemaLibrary, bytes: &[u8]) -> crate::meta::Result<MetaInstance> {
     match parse_meta(library, bytes) {
@@ -118,5 +124,27 @@ fn parse_xml(library: &SchemaLibrary, bytes: &[u8]) -> crate::meta::Result<MetaI
             ))
         }),
         read => read,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_truncated_srl_is_refused_with_the_srl_reason() {
+        // A count of five words with only one after it.
+        let bytes = vec![0, 0, 0, 5, 0, 0, 0, 1];
+        let error = MetaDocument::parse(&SchemaLibrary::default(), bytes)
+            .expect_err("a truncated .srl must be refused");
+        assert!(error.to_string().contains("binary .srl"), "{error}");
+    }
+
+    #[test]
+    fn xml_after_a_bom_and_whitespace_still_reads_as_xml() {
+        let bytes = "\u{feff}\n  <CMapData><name>yard</name></CMapData>".as_bytes();
+        let doc = MetaDocument::parse(&SchemaLibrary::default(), bytes.to_vec())
+            .expect("XML after a BOM opens");
+        assert_eq!(doc.source_format, SourceFormat::Xml);
     }
 }

@@ -71,7 +71,7 @@ fn added(map: &mut CMapData, archetype: &str, at: [f32; 3], parent: Option<usize
         position: Vec3::from_array(at),
         ..pose_of(&donor)
     };
-    let index = add_entity(map, &donor, Name::from_text(archetype), pose).unwrap();
+    let index = add_entity(map, &donor, Name::from_text(archetype), pose);
     if let Some(parent) = parent {
         map.entities[index].parent_index = parent as i32;
         map.entities[parent].num_children += 1;
@@ -627,7 +627,7 @@ fn edit_twins(map: &mut CMapData, rng: &mut Rng, side: usize, steps: usize) {
                     ..pose_of(&donor)
                 };
                 let name = ["prop_new", "prop", "hd", "lod_a"][rng.below(4)];
-                let at = add_entity(map, &donor, Name::from_text(name), pose).unwrap();
+                let at = add_entity(map, &donor, Name::from_text(name), pose);
                 if rng.below(2) == 0 {
                     map.entities[at].guid = [0, 4, 7, 100][rng.below(4)];
                 }

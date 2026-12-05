@@ -76,10 +76,15 @@ fn run(game_dir: Option<&Path>, engine_override: Option<&Path>, args: &[String])
     }
     let mut wide: Vec<u16> = line.encode_utf16().chain([0]).collect();
 
+    // SAFETY: all-zero is a valid STARTUPINFOW (null pointers, zero sizes and flags).
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+    // SAFETY: all-zero is a valid PROCESS_INFORMATION (null handles, zero ids).
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let dir = game_dir.map(to_wide);
+    // SAFETY: the name, command line and directory are NUL-terminated wide buffers alive for the
+    // call (the name's temporary lives to the end of the statement), and the command line is a
+    // writable owned Vec.
     let created = unsafe {
         CreateProcessW(
             to_wide(&engine).as_ptr(),
@@ -101,9 +106,13 @@ fn run(game_dir: Option<&Path>, engine_override: Option<&Path>, args: &[String])
         return 2;
     }
 
+    // SAFETY: hProcess is the full-access handle of the suspended process just created (created !=
+    // 0).
     if !unsafe { inject(info.hProcess, &dll) } {
         eprintln!("openrage-loader: the hook DLL did not go in; the engine runs without it");
     }
+    // SAFETY: both handles come from the CreateProcessW call above, are closed once here and are
+    // not used after.
     unsafe {
         ResumeThread(info.hThread);
         WaitForSingleObject(info.hProcess, INFINITE);
@@ -119,15 +128,22 @@ fn to_wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
+/// # Safety
+///
+/// `process` must be a live process handle with VM_OPERATION, VM_WRITE and CREATE_THREAD rights.
 unsafe fn inject(process: *mut core::ffi::c_void, dll: &Path) -> bool {
     let wide = to_wide(dll);
     let bytes = wide.len() * 2;
     let remote =
+        // SAFETY: process meets inject's contract, and the call reads none of this process's
+        // memory.
         unsafe { VirtualAllocEx(process, std::ptr::null(), bytes, MEM_COMMIT, PAGE_READWRITE) };
     if remote.is_null() {
         return false;
     }
     let mut written = 0usize;
+    // SAFETY: the source is wide, alive and exactly bytes long, and remote is a non-null allocation
+    // of bytes in process.
     let put = unsafe {
         windows_sys::Win32::System::Diagnostics::Debug::WriteProcessMemory(
             process,
@@ -142,13 +158,20 @@ unsafe fn inject(process: *mut core::ffi::c_void, dll: &Path) -> bool {
     }
     let kernel = "kernel32.dll\0".encode_utf16().collect::<Vec<_>>();
     let load = c"LoadLibraryW".as_ptr().cast();
+    // SAFETY: kernel is a NUL-terminated wide name alive for the call.
     let module = unsafe { GetModuleHandleW(kernel.as_ptr()) };
+    // SAFETY: load is a NUL-terminated C string literal.
     let address = unsafe { GetProcAddress(module, load) };
     let Some(address) = address else {
         return false;
     };
     let load_library: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32 =
+        // SAFETY: LoadLibraryW takes one pointer and returns in the same register, so it serves as
+        // a thread start routine whose exit code is never read; the pointer is never called in this
+        // process.
         unsafe { std::mem::transmute(address) };
+    // SAFETY: kernel32 maps at the same base in every same-architecture process, so address is
+    // LoadLibraryW there too, and remote holds the NUL-terminated path.
     let thread = unsafe {
         CreateRemoteThread(
             process,
@@ -163,6 +186,7 @@ unsafe fn inject(process: *mut core::ffi::c_void, dll: &Path) -> bool {
     if thread.is_null() {
         return false;
     }
+    // SAFETY: thread was checked non-null above and is closed once here.
     unsafe {
         WaitForSingleObject(thread, INFINITE);
         CloseHandle(thread);

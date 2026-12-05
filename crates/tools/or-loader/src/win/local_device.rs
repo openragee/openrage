@@ -200,6 +200,8 @@ fn patch_measured_slot(
         return Err("opening bytes mismatch".to_owned());
     }
     keep.store(current, Ordering::Release);
+    // SAFETY: the slot was just read to hold exactly base + fn_rva, that function's first 16 bytes
+    // equal the measured head, and the original is stored above before the switch.
     unsafe { mem::patch_pointer(at, replacement) }?;
     Ok(())
 }
@@ -209,6 +211,8 @@ fn redirect_c_path(name: *const c_char, vfs: &VfsIndex) -> Option<(CString, Stri
     if !vfs.has_disk_files() || name.is_null() {
         return None;
     }
+    // SAFETY: name is non-null and every caller passes a NUL-terminated C string alive for the call
+    // (the name the engine passed a hooked device method, or a test's own CString).
     let raw = unsafe { CStr::from_ptr(name) }.to_str().ok()?;
     let parsed = parse_game_file_path(raw, &vfs.game_dir)?;
     let target = vfs.resolve_disk_file(&parsed.relative)?;
@@ -221,6 +225,8 @@ fn log_unmatched_ttpf(kind: &str, name: *const c_char) {
     if name.is_null() {
         return;
     }
+    // SAFETY: name is non-null and every caller passes a NUL-terminated C string alive for the call
+    // (the name the engine passed a hooked device method, or a test's own CString).
     if let Ok(raw) = unsafe { CStr::from_ptr(name) }.to_str() {
         if raw.to_ascii_lowercase().ends_with(".ttpf") {
             log::line(&format!("{kind} {raw}"));
@@ -230,9 +236,14 @@ fn log_unmatched_ttpf(kind: &str, name: *const c_char) {
 
 unsafe extern "system" fn our_ds_open(this: *mut c_void, name: *const c_char) -> *mut c_void {
     let original = ORIGINAL_DS_OPEN.load(Ordering::Acquire);
+    // SAFETY: the static holds the original verified by patch_measured_slot (slot address and
+    // opening bytes), stored before this hook was reachable (install returns early unless
+    // measured); the alias states its signature, and extern "system" is the x64 member-call ABI.
     let original: DsOpenFn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((redir, rel, mod_id)) = redirect_c_path(name, &vfs) {
+            // SAFETY: redir is a NUL-terminated CString this frame owns; the other arguments are
+            // the caller's, forwarded.
             let handle = unsafe { original(this, redir.as_ptr()) };
             if !handle.is_null() {
                 log::line(&format!("SERVE_DS {rel} (mod={mod_id})"));
@@ -245,6 +256,7 @@ unsafe extern "system" fn our_ds_open(this: *mut c_void, name: *const c_char) ->
             log_unmatched_ttpf("ds_dev_open", name);
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, name) }
 }
 
@@ -256,10 +268,15 @@ unsafe extern "system" fn our_local_open_ex(
     flags: u32,
 ) -> usize {
     let original = ORIGINAL_LOCAL_OPEN_EX.load(Ordering::Acquire);
+    // SAFETY: the static holds the original verified by patch_measured_slot (slot address and
+    // opening bytes), stored before this hook was reachable (install returns early unless
+    // measured); the alias states its signature, and extern "system" is the x64 member-call ABI.
     let original: LocalOpenExFn = unsafe { std::mem::transmute(original) };
     if read_only != 0 {
         if let Some(vfs) = active_vfs() {
             if let Some((redir, rel, mod_id)) = redirect_c_path(name, &vfs) {
+                // SAFETY: redir is a NUL-terminated CString this frame owns; the other arguments
+                // are the caller's, forwarded.
                 let handle = unsafe { original(this, redir.as_ptr(), read_only, share, flags) };
                 if handle != usize::MAX {
                     log::line(&format!("SERVE_FILE {rel} (mod={mod_id}, local_open)"));
@@ -273,6 +290,7 @@ unsafe extern "system" fn our_local_open_ex(
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, name, read_only, share, flags) }
 }
 
@@ -282,9 +300,14 @@ unsafe extern "system" fn our_local_open_bulk(
     out_offset: *mut u64,
 ) -> usize {
     let original = ORIGINAL_LOCAL_OPEN_BULK.load(Ordering::Acquire);
+    // SAFETY: the static holds the original verified by patch_measured_slot (slot address and
+    // opening bytes), stored before this hook was reachable (install returns early unless
+    // measured); the alias states its signature, and extern "system" is the x64 member-call ABI.
     let original: LocalOpenBulkFn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((redir, rel, mod_id)) = redirect_c_path(name, &vfs) {
+            // SAFETY: redir is a NUL-terminated CString this frame owns; the other arguments are
+            // the caller's, forwarded.
             let handle = unsafe { original(this, redir.as_ptr(), out_offset) };
             if handle != usize::MAX {
                 log::line(&format!("SERVE_FILE {rel} (mod={mod_id}, bulk)"));
@@ -297,48 +320,67 @@ unsafe extern "system" fn our_local_open_bulk(
             log_unmatched_ttpf("local_bulk", name);
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, name, out_offset) }
 }
 
 unsafe extern "system" fn our_local_get_file_size(this: *mut c_void, name: *const c_char) -> u64 {
     let original = ORIGINAL_LOCAL_GET_FILE_SIZE.load(Ordering::Acquire);
+    // SAFETY: the static holds the original verified by patch_measured_slot (slot address and
+    // opening bytes), stored before this hook was reachable (install returns early unless
+    // measured); the alias states its signature, and extern "system" is the x64 member-call ABI.
     let original: LocalGetU64Fn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((redir, _, _)) = redirect_c_path(name, &vfs) {
+            // SAFETY: redir is a NUL-terminated CString this frame owns; the other arguments are
+            // the caller's, forwarded.
             let sz = unsafe { original(this, redir.as_ptr()) };
             if sz != 0 {
                 return sz;
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, name) }
 }
 
 unsafe extern "system" fn our_local_get_file_time(this: *mut c_void, name: *const c_char) -> u64 {
     let original = ORIGINAL_LOCAL_GET_FILE_TIME.load(Ordering::Acquire);
+    // SAFETY: the static holds the original verified by patch_measured_slot (slot address and
+    // opening bytes), stored before this hook was reachable (install returns early unless
+    // measured); the alias states its signature, and extern "system" is the x64 member-call ABI.
     let original: LocalGetU64Fn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((redir, _, _)) = redirect_c_path(name, &vfs) {
+            // SAFETY: redir is a NUL-terminated CString this frame owns; the other arguments are
+            // the caller's, forwarded.
             let tm = unsafe { original(this, redir.as_ptr()) };
             if tm != 0 {
                 return tm;
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, name) }
 }
 
 unsafe extern "system" fn our_local_get_attributes(this: *mut c_void, name: *const c_char) -> u32 {
     let original = ORIGINAL_LOCAL_GET_ATTRIBUTES.load(Ordering::Acquire);
+    // SAFETY: the static holds the original verified by patch_measured_slot (slot address and
+    // opening bytes), stored before this hook was reachable (install returns early unless
+    // measured); the alias states its signature, and extern "system" is the x64 member-call ABI.
     let original: LocalGetU32Fn = unsafe { std::mem::transmute(original) };
     if let Some(vfs) = active_vfs() {
         if let Some((redir, _, _)) = redirect_c_path(name, &vfs) {
+            // SAFETY: redir is a NUL-terminated CString this frame owns; the other arguments are
+            // the caller's, forwarded.
             let attrs = unsafe { original(this, redir.as_ptr()) };
             if attrs != u32::MAX {
                 return attrs;
             }
         }
     }
+    // SAFETY: the caller's arguments are forwarded unchanged to the original.
     unsafe { original(this, name) }
 }
 

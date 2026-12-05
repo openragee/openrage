@@ -248,6 +248,26 @@ fn the_gate_stands_in_front_of_every_write() {
             "save_project_as_template",
             "writing a project template JSON file to a path a picker chose",
         ),
+        (
+            "gta6/characters/mod.rs",
+            "save_character_picture",
+            "writing the character's picture as a PNG to a path a picker chose",
+        ),
+        (
+            "gta6/characters/mod.rs",
+            "export_character_gltf",
+            "writing the character as a glTF binary to a path a picker chose",
+        ),
+        (
+            "workbench/power.rs",
+            "export_pack_package",
+            "writing a clothing pack as one package file to a path a picker chose",
+        ),
+        (
+            "project_io.rs",
+            "save_project_to",
+            "writing the project file, to a path a picker chose on Save project as",
+        ),
         // ⚠ Not `answer_gta6_apply` in `gta6_modding/mod_package_install.rs`: installing a
         // package is the one write into GTA VI's install, which the gate refuses in every
         // mode, and it is asked by a question of its own.
@@ -262,7 +282,9 @@ fn the_gate_stands_in_front_of_every_write() {
 
         // ⚠ Not `retail_guard_for(`: asking it only whether to prompt let a
         // refusal fall through to the write.
-        let asks = body.contains("gate_permits(") || body.contains("gate_tree_edit(");
+        let asks = body.contains("gate_permits(")
+            || body.contains("gate_permits_unasked(")
+            || body.contains("gate_tree_edit(");
         assert!(
             asks,
             "`{function}` in {file} writes ({why}) and does not consult the edit \
@@ -498,6 +520,31 @@ fn read_only_refuses_saving_an_archive_in_the_overlay() {
     assert!(
         std::fs::read(&overlay).expect("overlay") == bytes,
         "`ReadOnly` writes nothing inside an install, the overlay included"
+    );
+}
+
+/// A write with no question of its own, aimed at a GTA V install's shipped files in `Everything`, is refused in words that are not GTA VI's rule.
+#[test]
+fn a_write_that_does_not_ask_is_refused_without_gta_vi_s_rule() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let install = tmp.path().join("GTAV");
+    std::fs::create_dir_all(install.join("update")).expect("install dirs");
+    std::fs::write(install.join("gta5.exe"), b"an install marker").expect("marker");
+    let target = install.join("update").join("results.tsv");
+
+    let mut state = crate::state::AppState::new();
+    state.prompts.retail_edit_session_allow = false;
+    state.prefs.edit_mode = EditMode::Everything;
+    state.export_search_results(&target);
+    assert!(!target.exists(), "the write is refused");
+    let said: Vec<&str> = state.toasts.iter().map(|t| t.message.as_str()).collect();
+    assert!(
+        said.iter().any(|m| m.contains("results.tsv")),
+        "the refusal is said: {said:?}"
+    );
+    assert!(
+        said.iter().all(|m| !m.contains("mod package")),
+        "a GTA V install is not refused by GTA VI's rule: {said:?}"
     );
 }
 

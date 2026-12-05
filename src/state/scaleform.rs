@@ -24,12 +24,8 @@ impl AppState {
         swf: &[u8],
         path: &std::path::Path,
     ) -> Result<Option<String>, String> {
-        match self.gate_permits(Some(path)) {
-            super::GateOutcome::Proceed => {}
-            super::GateOutcome::Refused => return Ok(None),
-            super::GateOutcome::Confirm(_) => {
-                return Err(super::gta6_modding::mod_package::in_game_folder(path));
-            }
+        if !self.gate_permits_unasked(path) {
+            return Ok(None);
         }
         std::fs::write(path, swf).map_err(|e| format!("Export failed: {e}"))?;
         Ok(Some(format!("Wrote {}", path.display())))

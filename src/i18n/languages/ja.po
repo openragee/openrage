@@ -11077,6 +11077,9 @@ msgstr "`{path}`は{job}が読み取り中です：完了してから{then}よ�
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}`はゲームのインストール内にあります。{semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}`は配布時のままのゲームの一部で、この書き込み先としては選べません：インストールの外、またはMODオーバーレイ内の場所を選択してください"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}`は配布時のままのゲームの一部です。{semantics}"
 

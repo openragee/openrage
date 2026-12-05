@@ -11050,6 +11050,9 @@ msgstr "`{path}` 正在被 {job} 读取；完成后再{then}"
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}` 位于游戏安装内。{semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}` 属于原样发行的游戏的一部分，此写入不会请求写到那里：选择安装目录之外的位置，或其 mods 覆盖层中的位置"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}` 属于原样发行的游戏的一部分。{semantics}"
 

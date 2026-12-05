@@ -459,8 +459,26 @@ impl AppState {
         }
     }
 
-    /// Write the character shown as one glTF binary at `path`, its parts on one skeleton.
-    pub(crate) fn export_character_gltf(&self, path: &Path) -> Result<(), String> {
+    /// Write the view's `picture` of the character as a PNG at `path`; false where the gate refused it, which is already said.
+    pub(crate) fn save_character_picture(
+        &mut self,
+        path: &Path,
+        picture: image::RgbaImage,
+    ) -> Result<bool, String> {
+        if !self.gate_permits_unasked(path) {
+            return Ok(false);
+        }
+        picture
+            .save_with_format(path, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// Write the character shown as one glTF binary at `path`, its parts on one skeleton; false where the gate refused it, which is already said.
+    pub(crate) fn export_character_gltf(&mut self, path: &Path) -> Result<bool, String> {
+        if !self.gate_permits_unasked(path) {
+            return Ok(false);
+        }
         let shown = self
             .characters
             .shown
@@ -507,7 +525,8 @@ impl AppState {
         let scene = or_gta6_interchange::character::merge_scenes(scenes, &stem);
         let files =
             or_interchange::gltf::write(&scene, &stem, or_interchange::gltf::Container::Glb);
-        std::fs::write(path, files.primary).map_err(|e| e.to_string())
+        std::fs::write(path, files.primary).map_err(|e| e.to_string())?;
+        Ok(true)
     }
 
     /// Keep the members as the composition `name` in the configuration folder.

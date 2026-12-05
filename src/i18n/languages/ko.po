@@ -11050,6 +11050,9 @@ msgstr "`{path}`을(를) {job}이(가) 읽고 있습니다. 완료되면 {then}�
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}`은(는) 게임 설치 안에 있습니다. {semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}`은(는) 출시된 그대로의 게임에 속하며, 이 기록은 그곳에 쓰지 않습니다: 설치 폴더 밖의 위치 또는 mods 오버레이를 선택하십시오"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}`은(는) 출시된 그대로의 게임에 속합니다. {semantics}"
 

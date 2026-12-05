@@ -11059,6 +11059,9 @@ msgstr "`{path}` читается (задача: {job}); после её зав�
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}` находится внутри установки игры. {semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}` — часть игры в поставляемом виде, и эта запись не предлагает писать туда: выберите место вне установки игры или в её оверлее модов"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}` — часть игры в поставляемом виде. {semantics}"
 

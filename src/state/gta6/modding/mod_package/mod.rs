@@ -16,7 +16,7 @@ use crate::state::document::{ArchiveId, RpfNodeId};
 use crate::state::jobs::{JobKind, Outcome, RunningJob, Then};
 use crate::state::rpf_node::{ArchiveSource, RpfNodeBacking};
 use crate::state::rpf_session::RpfEditSession;
-use crate::state::{AppState, DocPayload, GateOutcome};
+use crate::state::{AppState, DocPayload};
 
 /// The manifest a package folder holds.
 pub(crate) const MANIFEST: &str = "mod.json";
@@ -483,13 +483,8 @@ impl AppState {
         if self.gta6_package_job_runs() {
             return false;
         }
-        match self.gate_permits(Some(&dir)) {
-            GateOutcome::Proceed => {}
-            GateOutcome::Refused => return false,
-            GateOutcome::Confirm(_) => {
-                self.show_error_toast(in_game_folder(&dir));
-                return false;
-            }
+        if !self.gate_permits_unasked(&dir) {
+            return false;
         }
         let Some(rows) = self.gta6_package_rows(true) else {
             return false;

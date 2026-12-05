@@ -11050,6 +11050,9 @@ msgstr "`{path}` è in lettura ({job}); {then} quando ha finito"
 msgid "`{path}` is inside a game install. {semantics}"
 msgstr "`{path}` si trova in un'installazione del gioco. {semantics}"
 
+msgid "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay"
+msgstr "`{path}` fa parte del gioco così com'è distribuito, e questa scrittura non chiede di andare lì: scegli una posizione fuori dall'installazione o nel suo overlay delle mod"
+
 msgid "`{path}` is part of the game as shipped. {semantics}"
 msgstr "`{path}` fa parte del gioco così com'è distribuito. {semantics}"
 

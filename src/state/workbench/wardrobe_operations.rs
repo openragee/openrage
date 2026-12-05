@@ -488,13 +488,8 @@ impl AppState {
 
     /// Write garment `id` as a package in `to`, or in a folder of its own inside it when `to` holds something. The pack is not changed, so there is no Undo.
     pub fn package_garment(&mut self, id: String, to: PathBuf) {
-        match self.gate_permits(Some(&to)) {
-            crate::state::GateOutcome::Proceed => {}
-            crate::state::GateOutcome::Refused => return,
-            crate::state::GateOutcome::Confirm(_) => {
-                self.show_error_toast(crate::state::gta6_modding::mod_package::in_game_folder(&to));
-                return;
-            }
+        if !self.gate_permits_unasked(&to) {
+            return;
         }
         let Some(pack) = self.wardrobe_pack() else {
             return;
@@ -561,13 +556,8 @@ impl AppState {
     }
 
     fn export_files(&mut self, ids: Vec<String>, texture: Option<usize>, to: PathBuf) {
-        match self.gate_permits(Some(&to)) {
-            crate::state::GateOutcome::Proceed => {}
-            crate::state::GateOutcome::Refused => return,
-            crate::state::GateOutcome::Confirm(_) => {
-                self.show_error_toast(crate::state::gta6_modding::mod_package::in_game_folder(&to));
-                return;
-            }
+        if !self.gate_permits_unasked(&to) {
+            return;
         }
         let Some(pack) = self.wardrobe_pack() else {
             return;

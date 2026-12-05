@@ -549,6 +549,21 @@ impl AppState {
         }
     }
 
+    /// Ask the gate for a write that raises no question of its own; false once it is refused, which is already said.
+    pub(in crate::state) fn gate_permits_unasked(&mut self, target: &Path) -> bool {
+        match self.gate_permits(Some(target)) {
+            GateOutcome::Proceed => true,
+            GateOutcome::Refused => false,
+            GateOutcome::Confirm(path) => {
+                self.show_warning_toast(tr!(
+                    "`{path}` is part of the game as shipped, and this write does not ask to go there: choose a place outside the install or in its mods overlay",
+                    path = path.display()
+                ));
+                false
+            }
+        }
+    }
+
     /// Ask the gate before a tree edit; `Err` once it refused or raised `action`'s prompt, both already shown.
     pub(in crate::state) fn gate_tree_edit(
         &mut self,

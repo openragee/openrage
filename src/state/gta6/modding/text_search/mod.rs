@@ -23,7 +23,7 @@ use crate::state::rpf_archive_open::tree_verbs::{
     as_read_said, patched_said, plan_save, with_kept, write_planned, Found as RowAt, Replaced,
     Saved,
 };
-use crate::state::{AppState, DocumentId, GateOutcome};
+use crate::state::{AppState, DocumentId};
 
 /// The most bytes a text table read by the search inflates to.
 const LIMIT: u64 = 256 << 20;
@@ -500,10 +500,8 @@ impl AppState {
         if edits.is_empty() {
             return Err(tr!("No text of the keys found is edited").to_string());
         }
-        match self.gate_permits(Some(&folder)) {
-            GateOutcome::Proceed => {}
-            GateOutcome::Refused => return Ok(()),
-            GateOutcome::Confirm(_) => return Err(super::mod_package::in_game_folder(&folder)),
+        if !self.gate_permits_unasked(&folder) {
+            return Ok(());
         }
         let cache = self.gta6.modding.text_search.clone();
         let (cancel, progress) = (Cancel::new(), Progress::new());

@@ -40,12 +40,16 @@ impl AppState {
         self.project_carried.changed || self.map_edits_unwritten()
     }
 
-    pub fn save_project_to(&mut self, path: PathBuf) -> std::io::Result<()> {
+    /// Write the project to `path` and make it the open one; false where the gate refused it, which is already said.
+    pub fn save_project_to(&mut self, path: PathBuf) -> std::io::Result<bool> {
         if let (Some(why), true) = (
             self.read_only_reason(),
             self.project_path.as_ref() == Some(&path),
         ) {
             return Err(std::io::Error::other(why));
+        }
+        if !self.gate_permits_unasked(&path) {
+            return Ok(false);
         }
         // The edits of the Map screen are the project's, held in memory until here: a pack that cannot be written stops the save.
         self.flush_map_sessions().map_err(std::io::Error::other)?;
@@ -79,7 +83,7 @@ impl AppState {
         } else {
             self.project_saved();
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Save the open project, or create one where `choose` says when none is open.
@@ -88,10 +92,11 @@ impl AppState {
             return false;
         };
         match self.save_project_to(path.clone()) {
-            Ok(()) => {
+            Ok(true) => {
                 self.show_toast(tr!("Project saved"));
                 true
             }
+            Ok(false) => false,
             Err(e) => {
                 let msg = tr!("Failed to save project: {e}", e = e);
                 tracing::error!(error = %msg);

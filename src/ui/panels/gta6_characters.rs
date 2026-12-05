@@ -338,13 +338,11 @@ fn save_picture(state: &mut AppState, bridge: &RenderBridge) {
     let Some(path) = picked else {
         return;
     };
-    let saved = (bridge.view_picture()).and_then(|picture| {
-        picture
-            .save_with_format(&path, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())
-    });
+    let saved =
+        (bridge.view_picture()).and_then(|picture| state.save_character_picture(&path, picture));
     match saved {
-        Ok(()) => state.show_info_toast(tr!("Saved {path}", path = path.display())),
+        Ok(true) => state.show_info_toast(tr!("Saved {path}", path = path.display())),
+        Ok(false) => {}
         Err(why) => state.show_error_toast(why),
     }
 }
@@ -360,7 +358,8 @@ fn export_gltf(state: &mut AppState) {
         return;
     };
     match state.export_character_gltf(&path) {
-        Ok(()) => state.show_info_toast(tr!("Saved {path}", path = path.display())),
+        Ok(true) => state.show_info_toast(tr!("Saved {path}", path = path.display())),
+        Ok(false) => {}
         Err(why) => state.show_error_toast(why),
     }
 }

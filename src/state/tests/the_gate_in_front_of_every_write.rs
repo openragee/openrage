@@ -317,7 +317,7 @@ fn every_confirmable_action_can_be_applied() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state");
     let prompts =
         std::fs::read_to_string(dir.join("pending_prompts.rs")).expect("pending_prompts.rs");
-    let tree = std::fs::read_to_string(dir.join("rpf/rpf_tree.rs")).expect("rpf/rpf_tree.rs");
+    let retail = std::fs::read_to_string(dir.join("retail.rs")).expect("retail.rs");
 
     let declared = variants_of(&prompts, "pub enum PendingRetailEdit");
     assert!(
@@ -326,8 +326,8 @@ fn every_confirmable_action_can_be_applied() {
         declared.len()
     );
 
-    let applied = function_body(&tree, "apply_pending_retail_edit")
-        .expect("rpf_tree.rs must still have apply_pending_retail_edit");
+    let applied = function_body(&retail, "apply_pending_retail_edit")
+        .expect("retail.rs must still have apply_pending_retail_edit");
     for variant in &declared {
         assert!(
             applied.contains(&format!("PendingRetailEdit::{variant}")),

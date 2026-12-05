@@ -166,6 +166,26 @@ fn a_guest_cannot_crash_the_host_by_any_of_the_usual_means() {
         .expect("four misbehaving guests later, the host still runs one");
 }
 
+/// A plugin is shipped compiled: WAT text is refused, so the host carries no text parser.
+#[test]
+fn wat_text_is_not_a_module() {
+    let pack = pack();
+    let error = Runtime::new(Limits::default())
+        .run(
+            br#"(module (func (export "go")))"#,
+            "go",
+            subject(&pack),
+            Grants::none(),
+            AlwaysWritable,
+            &AcceptsAnything,
+        )
+        .expect_err("WAT text must be refused rather than compiled");
+    assert!(
+        matches!(error, HostError::NotAModule(_)),
+        "WAT text must arrive as not a module: {error:?}"
+    );
+}
+
 /// Trap isolation does not cover a guest that hangs; fuel does.
 #[test]
 fn a_guest_that_spins_is_stopped_rather_than_waited_for() {

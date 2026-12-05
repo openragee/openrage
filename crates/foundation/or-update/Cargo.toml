@@ -15,7 +15,7 @@ serde_json.workspace = true
 # The stop and the progress of a download, as every long job carries them.
 or-job.workspace = true
 # The releases asked of GitHub and the package downloaded, only when asked.
-ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
+ureq.workspace = true
 # A release's tag against this build's version.
 semver = "1"
 # A package's checksum.

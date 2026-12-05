@@ -169,6 +169,9 @@ rfd = "0.15"
 # Cross-platform user/config dirs (used for prefs.json)
 dirs = "6"
 
+# HTTPS for the update check and the natives download.
+ureq = { version = "3.1", default-features = false, features = ["rustls", "platform-verifier"] }
+
 # Phase F: cross-platform filesystem-event watcher (replaces the
 # poll-based mtime tracker for live YPT reload). Uses the OS-native
 # backend (ReadDirectoryChangesW on Windows, FSEvents on macOS,
@@ -197,10 +200,10 @@ lru = "0.12"
 # editors use for files in the tens / hundreds of MB.
 ropey = "1.6"
 
-# Regex engine for the text editor's Find/Replace UI. Already in the
-# transitive graph through `tracing-subscriber`, promoted to a direct
-# workspace dep so we can use `Regex::find_iter` + `Captures::expand`
-# for capture-group references in replacements.
+# Regex engine for the text editor's Find/Replace UI: `Regex::find_iter`,
+# and `Captures::expand` for capture-group references in replacements.
+# Only the facade is new: `regex-automata`, the engine under it, is
+# already built for `tracing-subscriber`'s env filter.
 regex = "1"
 # Sub-string searcher used by the literal-mode find_iter. SIMD-fast,
 # also already pulled in transitively by `regex`.

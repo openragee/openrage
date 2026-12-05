@@ -1,3 +1,8 @@
+//! Corpus and install discovery, target inference and the skip ledger every suite reads fixtures through.
+//!
+//! ⚠ A query without a target returns Gen8 files only: a Gen9 resource read with the Gen8 layout
+//! returns plausible zeros rather than an error.
+
 use std::path::{Path, PathBuf};
 
 pub mod baseline;

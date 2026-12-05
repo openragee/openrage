@@ -1,3 +1,6 @@
+//! The previews' shared playback position, range and loop mode, and in [`clock`] the frame clock and
+//! random source a shots run fixes.
+
 pub mod clock;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
